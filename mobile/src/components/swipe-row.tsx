@@ -30,6 +30,7 @@ import {
   release,
   stretched,
 } from "../subthreads/swipe";
+import { useRedesignColors } from "../use-redesign-colors";
 import { cn } from "./cn";
 import { Icon } from "./icon";
 import { Text } from "./text";
@@ -190,6 +191,7 @@ export function SweepRow({
   children: ReactNode;
 }) {
   const windowWidth = useWindowDimensions().width;
+  const room = useRedesignColors()?.accent;
   const offset = useSharedValue(0);
   const startX = useSharedValue(0);
   const startY = useSharedValue(0);
@@ -328,7 +330,14 @@ export function SweepRow({
           accessibilityRole="button"
           accessibilityLabel={action.label}
           onPress={act}
-          className="flex-1 flex-row items-center justify-center gap-1.5 rounded-[3px] bg-fill active:bg-foreground"
+          // At rest, the design's row tint where the new design's colours are; pressed, the text colour.
+          style={({ pressed }) =>
+            room && !pressed ? { backgroundColor: room } : undefined
+          }
+          className={cn(
+            "flex-1 flex-row items-center justify-center gap-1.5 rounded-[3px] active:bg-foreground",
+            !room && "bg-fill",
+          )}
         >
           {({ pressed }) => (
             <>

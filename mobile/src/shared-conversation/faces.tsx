@@ -32,11 +32,10 @@ export function PersonFace({
       style={{ width: size, height: size }}
     >
       <Text
-        className="text-muted"
+        className="font-semibold text-muted"
         style={{
           fontSize: size * 0.4,
           lineHeight: size * 0.52,
-          fontWeight: "600",
           letterSpacing: 0,
         }}
       >
@@ -56,7 +55,7 @@ export function BotFace({
 }) {
   return (
     <BotOrb
-      seed={bot.avatarSeed || bot.id}
+      seed={bot.avatarSeed || null}
       finish={bot.finish}
       name={bot.name}
       size={size}

@@ -15,9 +15,11 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { chooseOrganization, setSignedInPerson } from "../src/api";
 import { authClient } from "../src/auth";
 import { AwayCover, useAwayCover } from "../src/away-cover";
+import { checksWords } from "../src/checks-words";
 import { useCriticalUpdate } from "../src/critical-update-gate";
 import { INTER_VARIABLE } from "../src/components/weight";
 import { DeletionGate, useDeletionGate } from "../src/deletion-gate";
+import { useDevLaunchRoute } from "../src/dev-launch-route";
 import { withSecurityFloor } from "../src/floor-gate";
 import { announceGallery } from "../src/gallery/announce";
 import { NO_HEADER_LEFT, useHeaderOptions } from "../src/header";
@@ -38,8 +40,11 @@ import { aboutShownConversation } from "../src/on-screen";
 import { whereDeps } from "../src/open-in-organization";
 import { OrbFlightProvider } from "../src/orb-flight";
 import { forgetEverything, queryClient } from "../src/query-client";
+import { RedesignGround } from "../src/redesign-ground";
 import { onSessionRefused } from "../src/session-refused";
 import { SetupGate, useSetupGate } from "../src/setup-gate";
+// Read and drawn as it loads, so the app's first frame is in the person's own Appearance.
+import { useAppearanceOffered } from "../src/use-appearance";
 import { useVersionVerdict, VersionGate } from "../src/version-gate";
 import { organizationToOpenIn } from "../src/where-it-lives";
 
@@ -161,6 +166,8 @@ function Layout() {
     return () => subscription.remove();
   }, [session]);
   const signedIn = Boolean(session);
+  // The person's Appearance is drawn only where this OpenBot offers the new design: src/use-appearance.ts.
+  useAppearanceOffered(signedIn);
   // Whether a signed-in person has setting up to finish (the terms, onboarding, their AI): src/setup-gate.tsx.
   const setup = useSetupGate(signedIn, session?.user.id);
   // Whether the person's account is being deleted: then only that page is shown (src/deletion-gate.tsx).
@@ -198,6 +205,8 @@ function Layout() {
     forgetKeptAnswers();
   }, [signedOut]);
   const header = useHeaderOptions();
+  // A development build launched at a screen opens it (src/dev-launch-route.ts): the simulator checks' way in.
+  useDevLaunchRoute(answered.current);
   // The status bar's clock and icons in the text color: dark on the light scheme, light on the dark. Android draws
   // them light on its own, which on OpenBot's light background could hardly be read.
   const scheme = useColorScheme();
@@ -227,6 +236,11 @@ function Layout() {
             <Stack.Screen name="bot" options={{ title: "" }} />
             {/* One Bot's subthreads, in the new design: the Subthreads button on a row in the Bots tab. */}
             <Stack.Screen name="bot-subthreads" options={{ title: "" }} />
+            {/* A blank subthread, made on its first send: New subthread (src/main-chat/new-subthread.ts). */}
+            <Stack.Screen
+              name="new-subthread"
+              options={{ title: "New subthread" }}
+            />
             <Stack.Screen
               name="new-conversation"
               options={{
@@ -292,6 +306,16 @@ function Layout() {
               options={{ title: "Browse connectors" }}
             />
             <Stack.Screen name="vault" options={{ title: "Vault" }} />
+            {/* Account access, from Account in the new design, and the two screens it opens. */}
+            <Stack.Screen
+              name="account-access"
+              options={{ title: "Account access" }}
+            />
+            <Stack.Screen
+              name="sessions"
+              options={{ title: "Where you're signed in" }}
+            />
+            <Stack.Screen name="api-keys" options={{ title: "API keys" }} />
             <Stack.Screen
               name="add-server"
               options={{
@@ -329,6 +353,10 @@ function Layout() {
             <Stack.Screen name="routine" options={{ title: "Routine" }} />
             <Stack.Screen name="rules" options={{ title: "Custom rules" }} />
             <Stack.Screen name="general" options={{ title: "General" }} />
+            {/* Help, in the new design: opened from Account. */}
+            <Stack.Screen name="help" options={{ title: "Help" }} />
+            {/* Every Bot, in the new design: opened from Account's Your Bots. */}
+            <Stack.Screen name="every-bot" options={{ title: "Every Bot" }} />
             <Stack.Screen
               name="notification-settings"
               options={{ title: "Notifications" }}
@@ -337,6 +365,9 @@ function Layout() {
               name="organizations"
               options={{ title: "Organizations" }}
             />
+            {/* Import, from Account in the new design, and one import's own screen (src/imports). */}
+            <Stack.Screen name="import" options={{ title: "Import" }} />
+            <Stack.Screen name="import-result" options={{ title: "" }} />
             <Stack.Screen name="plugins" options={{ title: "Connectors" }} />
             <Stack.Screen name="bot-setup" options={{ title: "Setup" }} />
             <Stack.Screen name="bot-sharing" options={{ title: "Sharing" }} />
@@ -350,9 +381,10 @@ function Layout() {
               name="bot-proactivity"
               options={{ title: "Proactivity" }}
             />
+            {/* Today's title; the screen sets its own (Checks across Bots, in the new design). */}
             <Stack.Screen
               name="chief-of-staff"
-              options={{ title: "Chief of Staff" }}
+              options={{ title: checksWords(false).title }}
             />
             <Stack.Screen
               name="chief-of-staff-instructions"
@@ -361,7 +393,7 @@ function Layout() {
             {/* Only the way to the Chief of Staff's conversation, from a brief's notification or the Tasks tab. */}
             <Stack.Screen
               name="chief-of-staff-chat"
-              options={{ title: "Chief of Staff" }}
+              options={{ title: checksWords(false).title }}
             />
             <Stack.Screen
               name="learned-note"
@@ -463,7 +495,10 @@ export default function RootLayout() {
               <HeroUINativeProvider
                 config={{ devInfo: { stylingPrinciples: false } }}
               >
-                <SecuredLayout />
+                {/* The new design's white page, over every screen at once (../src/redesign-ground.tsx). */}
+                <RedesignGround>
+                  <SecuredLayout />
+                </RedesignGround>
               </HeroUINativeProvider>
             </KeyboardProvider>
           )}

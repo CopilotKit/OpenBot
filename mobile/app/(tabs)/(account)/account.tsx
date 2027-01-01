@@ -6,9 +6,13 @@ import {
   AccountPerson,
   AccountRow,
 } from "../../../src/account/account-list";
+import { AccountAppearance } from "../../../src/account/appearance-row";
+import { YOUR_BOTS } from "../../../src/account/every-bot";
+import { accountAccessOffered } from "../../../src/account-access/model";
 import { getAccountDeletion } from "../../../src/api/generated/people/people";
 import { authClient, serverUrl } from "../../../src/auth";
 import { offersBugReports } from "../../../src/bug-reports";
+import { checksWords } from "../../../src/checks-words";
 import {
   ListHeading,
   Notice,
@@ -25,14 +29,18 @@ import {
   IconBuilding,
   IconChecks,
   IconClock,
+  IconDownload,
+  IconHelpCircle,
   IconHierarchy2,
   IconLogout,
   IconPlug,
   IconSettings,
+  IconShieldKey,
   IconSparkles,
   IconTrash,
   type TablerIcon,
 } from "../../../src/icons";
+import { importOffered } from "../../../src/imports/offered";
 import { unregisterPush } from "../../../src/notifications";
 import { queries } from "../../../src/queries";
 import { useShareDetails, VERSION_LINE } from "../../../src/share-details";
@@ -85,7 +93,7 @@ export default function Account() {
   const reportable = offersBugReports(
     useLoad(queries.deployment(), Boolean(session)).data,
   );
-  // The person's Chief of Staff, or null on an OpenBot from before it: its row is left off there.
+  // The person's checks across Bots (today's design names them), or null on an OpenBot from before them: the row is left off there.
   const chiefOfStaff = useLoad(queries.chiefOfStaff(), Boolean(session));
   // The new design's list, where this OpenBot offers it; today's otherwise.
   const redesign = useRedesign(Boolean(session));
@@ -124,9 +132,10 @@ export default function Account() {
   const server = serverUrl.replace(/^https?:\/\//, "").replace(/\/$/, "");
   if (redesign.on) {
     /*
-     * The new design: the same rows, every one of them, drawn as the design's phone settings. Who is signed in is a
-     * row that opens General, where their name is set; the rest sit under Preferences, Your Bots and the
-     * organization's own name.
+     * The new design: the design's phone settings, with every screen today's list opens still reachable
+     * (tests/with-packages/account-reachable.check.ts). Who is signed in is a row that opens General, where their
+     * name is set; the rest sit under Preferences, Your Bots (Every Bot's page holds the rest of today's Every Bot)
+     * and the organization's own name.
      */
     const redesignRow = (part: Part) => (
       <AccountRow
@@ -151,17 +160,38 @@ export default function Account() {
           </View>
         ) : null}
         <AccountHeading title="Preferences" />
-        {YOU.map(redesignRow)}
-        {chiefOfStaff.data ? (
+        {/* Appearance, first in Preferences: Light, Dark or System, on this phone (src/account/appearance-row.tsx). */}
+        <AccountAppearance />
+        {/*
+         * General is the person's own row above. The checks across Bots are the Inbox's now: their settings are
+         * reached from Notifications, as the web app's new design keeps them.
+         */}
+        {YOU.filter((part) => part.href !== "/general").map(redesignRow)}
+        {/* Account access: sessions, keys and saved logins, after Notifications, as the design places it. */}
+        {accountAccessOffered(redesign) ? (
           <AccountRow
-            icon={IconHierarchy2}
-            title="Chief of Staff"
-            {...(chiefOfStaff.data.chiefOfStaff ? {} : { value: "Set up" })}
-            onPress={() => router.push("/chief-of-staff")}
+            icon={IconShieldKey}
+            title="Account access"
+            onPress={() => router.push("/account-access")}
           />
         ) : null}
+        {/* Import, as the design's phone Account draws it under Preferences (src/imports). */}
+        {importOffered(redesign) ? (
+          <AccountRow
+            icon={IconDownload}
+            title="Import"
+            onPress={() => router.push("/import")}
+          />
+        ) : null}
+        {/* Help, last in Preferences: the web app's Help, the phone's way (src/account/help-list.tsx). */}
+        <AccountRow
+          icon={IconHelpCircle}
+          title="Help"
+          onPress={() => router.push("/help")}
+        />
+        {/* Every Bot opens its own page with the rest of today's Every Bot (app/every-bot.tsx), as the web's does. */}
         <AccountHeading title="Your Bots" />
-        {EVERY_BOT.map(redesignRow)}
+        {YOUR_BOTS.map(redesignRow)}
         {listed.length > 0 ? (
           <>
             <AccountHeading title={current?.name || "Organization"} />
@@ -241,7 +271,7 @@ export default function Account() {
       {chiefOfStaff.data ? (
         <SettingRow
           icon={IconHierarchy2}
-          title="Chief of Staff"
+          title={checksWords(false).title}
           value={chiefOfStaff.data.chiefOfStaff ? undefined : "Set up"}
           onPress={() => router.push("/chief-of-staff")}
         />

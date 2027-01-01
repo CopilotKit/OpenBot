@@ -318,7 +318,7 @@ export function ComputerWaitCard({
   busy?: boolean;
   error?: string;
 }) {
-  const title = `${botName} needs you`;
+  const title = `${botName} needs your input`;
   return (
     <View
       accessibilityLabel={`Waiting on you: ${title}`}

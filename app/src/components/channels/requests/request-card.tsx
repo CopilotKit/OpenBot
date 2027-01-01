@@ -83,7 +83,7 @@ export function RequestCard({
 }: {
   request: BotRequest;
   /** The finish of the Bot that asks (`finishAttributes`), so its answers are in that Bot's colour. */
-  finish: { "data-finish": string };
+  finish: { "data-finish"?: string };
   /** Where it comes from, said above it: its work's title, or the Bot's name. */
   source: string;
   onReply: () => void;

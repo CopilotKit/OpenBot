@@ -1,0 +1,327 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { type ReactNode, useEffect, useRef } from "react";
+import { BotApprovalRules } from "@/components/approvals/bot-rules";
+import { AppsSections, SkillsSections } from "@/components/bot-profile/access";
+import { BotActivitySections } from "@/components/bot-profile/activity";
+import {
+  DefaultModelFields,
+  useDefaultModelEditor,
+} from "@/components/bot-profile/default-model";
+import { ConnectionSection } from "@/components/bot-profile/setup";
+import { IdentityForm } from "@/components/bot-profile/setup-fields";
+import { SharingSections } from "@/components/bot-profile/sharing";
+import { ReachingYou } from "@/components/delivery/reaching-you";
+import {
+  IconBell,
+  IconBook,
+  IconBrain,
+  IconPlug,
+  IconShieldCheck,
+} from "@/components/icons";
+import { MemorySources } from "@/components/memory/sources";
+import { Button } from "@/components/ui/button";
+import { updateAgentMutationOptions } from "@/lib/agents/mutations";
+import type { AgentProfile } from "@/lib/agents/queries";
+import { canEditBot } from "@/lib/bot-admin/can-edit";
+import { setBotNotifyMutationOptions } from "@/lib/bot-lifecycle/mutations";
+import {
+  type BotNotify,
+  botLifecycleQueryOptions,
+} from "@/lib/bot-lifecycle/queries";
+import { failureSaid } from "@/lib/load-failure";
+import { queryClient } from "@/query-client";
+import { ButtonRow, LinkRow, useFollow } from "./rows";
+
+/*
+ * THE PAGES OF BOT SETTINGS, opened in the side panel with Back, as the new design opens them
+ * (`botPages`): each draws today's section of the Bot's page for that area, so there is one copy of
+ * each area's reads, writes and rules, and adds the rows the design puts under it.
+ */
+
+/** Every page Bot settings opens in the panel, by the design's name for it, with its title. */
+export const BOT_PAGE_TITLES = {
+  setup: "Setup",
+  skills: "Skills",
+  connectors: "Plugins",
+  memory: "Memory",
+  activity: "Activity",
+  approvals: "Approvals",
+  sharing: "Sharing",
+  reach: "Notifications",
+  identity: "Edit setup",
+  model: "Default model",
+  agent: "Connected agent",
+} as const;
+
+export type BotPageScreen = keyof typeof BOT_PAGE_TITLES;
+
+/** The pages drawn here; Setup is drawn with the profile (bot-settings-panel.tsx). */
+export type BotSectionScreen = Exclude<BotPageScreen, "setup">;
+
+/** Today's levels, in the design's words for the page's choice (Notifications). */
+const NOTIFY_LEVEL: Record<BotNotify, string> = {
+  all: "Everything",
+  needs_input: "Only when it needs me",
+  none: "Nothing (badges only)",
+};
+
+/**
+ * One page of Bot settings for `bot`. `open` opens another page of the panel, as a row that leads to
+ * one does (Approvals' Connector actions opens Plugins); `back` returns to the page before.
+ */
+export function BotSectionPage({
+  bot,
+  screen,
+  open,
+  back,
+}: {
+  bot: AgentProfile;
+  screen: BotSectionScreen;
+  open: (screen: BotPageScreen) => void;
+  back: () => void;
+}) {
+  return (
+    <div className="bot-settings" data-page={screen}>
+      <PageContent back={back} bot={bot} open={open} screen={screen} />
+    </div>
+  );
+}
+
+function PageContent({
+  bot,
+  screen,
+  open,
+  back,
+}: {
+  bot: AgentProfile;
+  screen: BotSectionScreen;
+  open: (screen: BotPageScreen) => void;
+  back: () => void;
+}) {
+  const follow = useFollow();
+  switch (screen) {
+    case "skills":
+      return (
+        <>
+          <Section>
+            <SkillsSections agent={bot} />
+          </Section>
+          <After>
+            <LinkRow
+              icon={IconBook}
+              link={{ to: "/settings/skills" }}
+              onFollow={follow}
+              title="Manage my skills"
+            />
+          </After>
+        </>
+      );
+    case "connectors":
+      return (
+        <>
+          <Section>
+            <AppsSections agent={bot} />
+          </Section>
+          <After>
+            <LinkRow
+              icon={IconPlug}
+              link={{ to: "/connections" }}
+              onFollow={follow}
+              title="All connectors"
+            />
+          </After>
+        </>
+      );
+    case "memory":
+      return (
+        <>
+          <Section>
+            <MemorySources agentId={bot.id} />
+          </Section>
+          <After>
+            <LinkRow
+              icon={IconBrain}
+              link={{ to: "/settings/memory" }}
+              onFollow={follow}
+              title="Manage shared facts"
+            />
+          </After>
+        </>
+      );
+    case "activity":
+      return (
+        <Section>
+          <BotActivitySections agentId={bot.id} />
+        </Section>
+      );
+    case "approvals":
+      return (
+        <>
+          <Section>
+            <BotApprovalRules agentId={bot.id} mayChangeBot={canEditBot(bot)} />
+          </Section>
+          <After>
+            <LinkRow
+              icon={IconShieldCheck}
+              link={{ to: "/settings/approvals" }}
+              onFollow={follow}
+              sub="Every Bot"
+              title="Approval mode"
+            />
+            <ButtonRow
+              icon={IconPlug}
+              onClick={() => open("connectors")}
+              sub="Manage what this Bot can do."
+              title="Connector actions"
+            />
+          </After>
+        </>
+      );
+    case "sharing":
+      return (
+        <Section>
+          <SharingSections agent={bot} />
+        </Section>
+      );
+    case "reach":
+      return (
+        <>
+          <NotifyLevel bot={bot} />
+          <p className="bot-settings-copy">Badges always show in OpenBot.</p>
+          <After>
+            <LinkRow
+              icon={IconBell}
+              link={{ to: "/settings/notifications" }}
+              onFollow={follow}
+              sub="Every Bot"
+              title="Where updates go"
+            />
+          </After>
+          <Section>
+            <ReachingYou agentId={bot.id} />
+          </Section>
+        </>
+      );
+    case "identity":
+      return (
+        <Section>
+          <IdentityForm agent={bot} />
+        </Section>
+      );
+    case "model":
+      return <DefaultModelPage back={back} bot={bot} />;
+    case "agent":
+      return (
+        <Section>
+          <ConnectionSection agent={bot} />
+        </Section>
+      );
+  }
+}
+
+/** Today's section of the Bot's page, drawn in the panel's rows (bot-settings.css). */
+function Section({ children }: { children: ReactNode }) {
+  return <div className="bot-settings-section">{children}</div>;
+}
+
+/** The rows the design puts under a page, after a rule. */
+function After({ children }: { children: ReactNode }) {
+  return <div className="bot-settings-group">{children}</div>;
+}
+
+/** How much of this Bot's work reaches you: the same level the Bot's page sets. */
+function NotifyLevel({ bot }: { bot: AgentProfile }) {
+  const lifecycle = useQuery(botLifecycleQueryOptions(bot.id));
+  const notify = useMutation(setBotNotifyMutationOptions(queryClient));
+  const label = `Notifications from ${bot.name}`;
+  return (
+    <>
+      <label className="bot-settings-select">
+        <span>{label}</span>
+        <select
+          aria-label={label}
+          disabled={!lifecycle.data || notify.isPending}
+          onChange={(event) => {
+            notify.reset();
+            notify.mutate({
+              agentId: bot.id,
+              notify: event.target.value as BotNotify,
+            });
+          }}
+          value={lifecycle.data?.notify ?? "all"}
+        >
+          {(Object.keys(NOTIFY_LEVEL) as BotNotify[]).map((level) => (
+            <option key={level} value={level}>
+              {NOTIFY_LEVEL[level]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {notify.error ? (
+        <p className="bot-settings-refused" role="alert">
+          {failureSaid(notify.error)}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * The Bot's default model, chosen in the page: OpenBot's default or a model of its own, with the
+ * editor Setup's dialog uses. Saved, it returns to Setup.
+ */
+function DefaultModelPage({
+  bot,
+  back,
+}: {
+  bot: AgentProfile;
+  back: () => void;
+}) {
+  const update = useMutation(updateAgentMutationOptions(queryClient));
+  // A refusal stays on the page with the server's words (`DefaultModelFields`); a save goes back.
+  const editor = useDefaultModelEditor(bot, async (defaultModel) => {
+    await update.mutateAsync({ agentId: bot.id, input: { defaultModel } });
+    back();
+  });
+  const follow = useFollow();
+  // The choice starts from what is saved, once the models are known.
+  const started = useRef(false);
+  const { catalogue, open } = editor;
+  useEffect(() => {
+    if (started.current || !catalogue) return;
+    started.current = true;
+    open();
+  }, [catalogue, open]);
+  if (!bot.canManage)
+    return (
+      <p className="bot-settings-copy">The owner chose {editor.summary}.</p>
+    );
+  return (
+    <>
+      <p className="bot-settings-copy">
+        New conversations use this model. Current conversations keep their own
+        choice.
+      </p>
+      <div className="bot-settings-form">
+        <DefaultModelFields editor={editor} saving={update.isPending} />
+        <div>
+          <Button
+            disabled={!editor.changed || update.isPending}
+            onClick={() => void editor.save()}
+            size="sm"
+          >
+            Save
+          </Button>
+        </div>
+      </div>
+      <After>
+        <LinkRow
+          icon={IconBrain}
+          link={{ to: "/settings/providers" }}
+          onFollow={follow}
+          title="AI providers"
+        />
+      </After>
+    </>
+  );
+}

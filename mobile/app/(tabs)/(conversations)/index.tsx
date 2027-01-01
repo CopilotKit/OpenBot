@@ -40,6 +40,7 @@ import {
   IconMessages,
   IconSearch,
 } from "../../../src/icons";
+import { newSubthreadHref } from "../../../src/main-chat/new-subthread";
 import { linkCompanyAccount, onCompanyLinked } from "../../../src/link-company";
 import { shownConversation } from "../../../src/on-screen";
 import { openInPane } from "../../../src/open-conversation";
@@ -131,7 +132,9 @@ export default function Conversations() {
       label: redesign.on ? "New subthread" : "New chat",
       sf: "square.and.pencil",
       icon: IconEdit,
-      onPress: () => router.push("/new-conversation"),
+      // In the new design, pick the Bot, then a blank subthread with it (src/main-chat/new-subthread.ts).
+      onPress: () =>
+        router.push(redesign.on ? newSubthreadHref() : "/new-conversation"),
     },
   ]);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -407,7 +410,7 @@ export default function Conversations() {
           return {
             id,
             name: bot?.name ?? "Bot",
-            seed: bot?.avatarSeed ?? id,
+            seed: bot?.avatarSeed ?? null,
             finish: bot?.finish,
           };
         });
@@ -539,7 +542,11 @@ export default function Conversations() {
               <IconButton
                 icon={IconEdit}
                 label={redesign.on ? "New subthread" : "New chat"}
-                onPress={() => router.push("/new-conversation")}
+                onPress={() =>
+                  router.push(
+                    redesign.on ? newSubthreadHref() : "/new-conversation",
+                  )
+                }
               />
             </View>
             <View className="px-4 pb-2">

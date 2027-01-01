@@ -18,12 +18,19 @@ setDefaultTimeout(15_000);
  * comments, code names (`needsYou`, `needs_you`, `being_handled`, which the API keeps), tests, and
  * the files of the old design below, which render only while the redesign switch is off and go
  * with it. OpenBot Mobile has its own list (mobile/).
+ *
+ * The same holds for the Chief of Staff's schedule: what the Chief of Staff did across the Bots is
+ * Checks across Bots, so a Bot that reports to them looks "on your checks across Bots' schedule"
+ * (lib/inbox/design-words.ts). Any string the web app or the shared copy shows that still says
+ * "Chief of Staff's schedule" fails, outside the same old-design files.
  */
 const REPO = join(import.meta.dir, "..");
 const OLD_WORDS = /\b(Needs you|Being handled)\b/;
 /** A string that is a label on its own: it starts with the words and is short, as a label is. */
 const LABEL = /^(needs you|being handled)\b.{0,40}$/i;
 const LABEL_ATTRIBUTES = new Set(["label", "aria-label", "title", "spoken"]);
+/** The Chief of Staff's schedule, said anywhere in a string a person reads. */
+const OLD_SCHEDULE = /Chief of Staff['’]s schedule/i;
 /** In the docs: the words as a label, capitalised or in bold. */
 const DOCS_LABEL =
   /\b(Needs you|Being handled)\b|\*\*(needs you|being handled)\*\*/;
@@ -105,6 +112,37 @@ export function sayingOldWords(path: string, text: string): string[] {
   return found;
 }
 
+/** Every string or JSX text in a source file that says the Chief of Staff's schedule. */
+export function sayingOldSchedule(path: string, text: string): string[] {
+  const file = ts.createSourceFile(
+    path,
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+    path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
+  const found: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (
+      (ts.isJsxText(node) ||
+        ts.isStringLiteral(node) ||
+        ts.isNoSubstitutionTemplateLiteral(node) ||
+        ts.isTemplateHead(node) ||
+        ts.isTemplateMiddle(node) ||
+        ts.isTemplateTail(node)) &&
+      OLD_SCHEDULE.test(node.text)
+    ) {
+      const line = file.getLineAndCharacterOfPosition(node.getStart(file)).line;
+      found.push(
+        `${relative(REPO, path)}:${line + 1}  ${node.text.replace(/\s+/g, " ").trim()}`,
+      );
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+}
+
 /** Every line of a doc that says the old words as a label, as `file:line  text`. */
 export function docsSayingOldWords(path: string, text: string): string[] {
   return text
@@ -124,6 +162,24 @@ test("no label a person reads in the docs, the web app or the shared copy says N
   );
   const docs = [...files(join(REPO, "docs"), /\.md$/)].flatMap((path) =>
     docsSayingOldWords(path, readFileSync(path, "utf8")),
+  );
+  expect([...docs, ...source]).toEqual([]);
+});
+
+test("no string the web app, the shared copy or the docs show says the Chief of Staff's schedule", () => {
+  const source = ["app/src", "shared"].flatMap((root) =>
+    [...files(join(REPO, root), /\.tsx?$/)]
+      .filter((path) => !oldDesign(relative(REPO, path)))
+      .flatMap((path) => sayingOldSchedule(path, readFileSync(path, "utf8"))),
+  );
+  const docs = [...files(join(REPO, "docs"), /\.md$/)].flatMap((path) =>
+    readFileSync(path, "utf8")
+      .split("\n")
+      .flatMap((line, index) =>
+        OLD_SCHEDULE.test(line)
+          ? [`${relative(REPO, path)}:${index + 1}  ${line.trim()}`]
+          : [],
+      ),
   );
   expect([...docs, ...source]).toEqual([]);
 });
@@ -160,6 +216,18 @@ test("the scan finds a label, an attribute, a short label string and a doc's lab
     "sample.tsx:4  Being handled",
     "sample.tsx:5  needs you",
     "sample.tsx:6  Needs you:",
+  ]);
+  const schedule = [
+    'const a = "On your Chief of Staff\'s schedule";',
+    "const b = `Looks on your Chief of Staff's schedule ${when}`;",
+    "const c = <p>Checks on your Chief of Staff's schedule</p>;",
+    "// The Chief of Staff's schedule, in a comment, is not shown.",
+    'const d = "On your checks across Bots\' schedule";',
+  ].join("\n");
+  expect(sayingOldSchedule(join(REPO, "sample.tsx"), schedule)).toEqual([
+    "sample.tsx:1  On your Chief of Staff's schedule",
+    "sample.tsx:2  Looks on your Chief of Staff's schedule",
+    "sample.tsx:3  Checks on your Chief of Staff's schedule",
   ]);
   const doc = [
     "Open **Needs you** at the top.",

@@ -496,7 +496,7 @@ export function AnswerDialog({
             <BotOrb
               finish={bot?.finish}
               name={name}
-              seed={bot?.avatarSeed || asker}
+              seed={bot?.avatarSeed || null}
               size={20}
             />
             <MetaLine className="flex-1">

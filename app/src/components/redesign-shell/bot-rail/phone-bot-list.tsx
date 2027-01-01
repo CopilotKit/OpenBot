@@ -249,7 +249,7 @@ function PhoneBotRow({
   const detail = railSignalLabel(signal) || specialty(profile);
   const pinned =
     botEntry(model.order, botId)?.pinned ?? profile?.pinned === true;
-  const seed = profile?.avatarSeed ?? botId;
+  const seed = profile?.avatarSeed ?? null;
   return (
     <div
       className="relative flex items-center hover:bg-accent"
@@ -258,7 +258,7 @@ function PhoneBotRow({
       data-folded={folded ? "" : undefined}
       data-section={section ?? "other"}
       id={phoneRowId(botId)}
-      {...finishAttributes(seed, profile?.finish)}
+      {...(seed === null ? {} : finishAttributes(seed, profile?.finish))}
     >
       {arrangeable ? (
         <button

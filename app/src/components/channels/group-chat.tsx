@@ -1,3 +1,8 @@
+import {
+  type MembershipEvent,
+  membershipRuns,
+  membershipSaid,
+} from "@openbot/shared/membership-words";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -106,7 +111,6 @@ import { newId } from "@/lib/new-id";
 import { DELETED_USER, isDeletedUser } from "@/lib/people/deleted-user";
 import { sentFilesOf } from "@/lib/shared-conversations/sent-files";
 import { labelledLines } from "@/lib/shared-conversations/speakers";
-import type { MembershipEvent } from "@/lib/shared-conversations/wire";
 import { cn } from "@/lib/utils";
 import { AccessLost } from "./access-lost";
 import { ChannelAvatar } from "./avatar";
@@ -211,22 +215,31 @@ export function GroupChat({
   const takesFiles = useSharedConversationAttachments() && newLook;
   const attachmentLimits = useAttachmentLimits();
   const agents = useQuery(agentListQueryOptions()).data;
+  // No record of the Bot: the neutral orb, never a colour from its id.
   const seedOf = (botId: string) =>
-    agents?.find((bot) => bot.id === botId)?.avatarSeed || botId;
+    agents?.find((bot) => bot.id === botId)?.avatarSeed ?? null;
   // The finish the Bot saved; null for a Bot the person can't list, drawn in the finish named like its seed.
   const finishOf = (botId: string) =>
     agents?.find((bot) => bot.id === botId)?.finish ?? null;
-  const bots = group.data?.bots ?? [];
+  const listed = agents;
+  // The roster names each Bot by id alone: its seed and finish come from the person's Bots list.
+  const bots = (group.data?.bots ?? []).map((bot) => {
+    const own = listed?.find((one) => one.id === bot.id);
+    return own
+      ? { ...bot, avatarSeed: own.avatarSeed, finish: own.finish }
+      : bot;
+  });
   /*
    * THE CONVERSATION'S COLOUR, in the new design: its first Bot's finish, the one that Bot saved, as a
    * group subthread takes its lead Bot's. Your own messages and everything else that takes a Bot's
    * colour (`bot-message` and the rest) read it from here. A Bot the person can't list has no record,
-   * so its finish is the one named like its seed.
+   * so the conversation takes no Bot's colour: never one worked out from its id.
    */
   const lead = bots[0];
+  const leadSeed = lead ? seedOf(lead.id) : null;
   const conversationFinish =
-    newLook && lead
-      ? finishAttributes(seedOf(lead.id), finishOf(lead.id))
+    newLook && lead && leadSeed !== null
+      ? finishAttributes(leadSeed, finishOf(lead.id))
       : undefined;
   /*
    * READ ONLY, from its Bot's sharing (Bot Admin): this person reads along live but may not post,
@@ -257,7 +270,7 @@ export function GroupChat({
       id: person.userId,
       name: person.name || person.email,
       description: person.name ? person.email : undefined,
-      avatarSeed: person.userId,
+      avatarSeed: null,
       person: { email: person.email },
     }));
   // The new design's mention list names the people first, then the Bots.
@@ -392,9 +405,7 @@ export function GroupChat({
   const askerId = shared
     ? myQuestionWait?.botId
     : (question?.conversationBotId ?? question?.botId);
-  const asker = useQuery(agentListQueryOptions()).data?.find(
-    (bot) => bot.id === askerId,
-  );
+  const asker = listed?.find((bot) => bot.id === askerId);
   const answer = useMutation(answerPersonQuestionMutationOptions(queryClient));
   const answerShared = useMutation(
     respondSharedQuestionMutationOptions(queryClient, channelId),
@@ -627,7 +638,7 @@ export function GroupChat({
     question && !readOnly ? (
       <QuestionNotice
         key={question.id}
-        avatarSeed={asker?.avatarSeed || (askerId ?? question.id)}
+        avatarSeed={asker?.avatarSeed ?? null}
         botName={(askerId && names.get(askerId)) || asker?.name || "A Bot"}
         finish={asker?.finish}
         onAnswered={(text) => answerTo(text, question)}
@@ -758,17 +769,18 @@ export function GroupChat({
                     </MessageScrollerItem>
                   )
                 ) : message.event ? (
-                  shared && membership.heads.has(message.id) ? (
+                  shared && membership.has(message.id) ? (
                     <MessageScrollerItem
                       key={message.id}
                       messageId={message.id}
                     >
                       <MembershipLine
-                        line={membershipSaid(
-                          membership.heads.get(message.id) ?? [],
-                          { me: me?.id, people, bots: names },
-                        )}
-                        run={membership.heads.get(message.id) ?? []}
+                        line={membershipSaid(membership.get(message.id) ?? [], {
+                          me: me?.id,
+                          people,
+                          bots: names,
+                        })}
+                        run={membership.get(message.id) ?? []}
                       />
                     </MessageScrollerItem>
                   ) : null
@@ -1003,123 +1015,6 @@ export function GroupChat({
       </ComposerColumn>
     </div>
   );
-}
-
-/**
- * Back-to-back membership lines with the same action by the same person, as one: the first line of
- * each run, with every event in it. Slack merges "Ada and Grace joined" the same way. A line whose
- * action the app doesn't know stands alone, in the server's own words.
- */
-export function membershipRuns(messages: readonly GroupMessage[]): {
-  heads: Map<string, MembershipEvent[]>;
-} {
-  const heads = new Map<string, MembershipEvent[]>();
-  let run: { id: string; action: string; actorId?: string } | null = null;
-  for (const message of messages) {
-    const event = message.event;
-    if (!event) {
-      run = null;
-      continue;
-    }
-    if (
-      run &&
-      MERGED_ACTIONS.has(event.action) &&
-      run.action === event.action &&
-      run.actorId === event.actorId
-    ) {
-      heads.get(run.id)?.push(event);
-      continue;
-    }
-    run = { id: message.id, action: event.action, actorId: event.actorId };
-    heads.set(message.id, [event]);
-  }
-  return { heads };
-}
-
-/** The actions whose back-to-back lines are said as one. */
-const MERGED_ACTIONS = new Set([
-  "added",
-  "removed",
-  "left",
-  "bot_added",
-  "bot_removed",
-]);
-
-/** A list of names as a sentence says it: "Ada", "Ada and Grace", "Ada, Grace and Lin". */
-function listSaid(names: readonly string[]): string {
-  if (names.length <= 1) return names[0] ?? "";
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-}
-
-/**
- * One run of membership events in words, naming the reader "you": "Ada added Grace and Lin",
- * "You removed Planner", "Grace left". An action the app doesn't know is the server's sentence.
- */
-export function membershipSaid(
-  run: readonly MembershipEvent[],
-  who: {
-    me: string | undefined;
-    people: ReadonlyMap<string, string>;
-    bots: ReadonlyMap<string, string>;
-  },
-): string {
-  const first = run[0];
-  if (!first) return "";
-  /*
-   * SOMEONE NO LONGER HERE IS STILL NAMED. The names the app has are the people and Bots in the
-   * conversation now, and a line about leaving or being taken out is about someone who isn't: read
-   * from those alone, "You removed Ines" came out "You removed someone", and every Bot taken out "a
-   * Bot no longer here". Slack and Teams keep the name in the line ("Ana removed Ines from the
-   * conversation"). Where the app can't name everyone in a line, it says the server's sentence,
-   * which names them.
-   */
-  const knows = (event: MembershipEvent) =>
-    [event.actorId, event.personId].every(
-      (id) => id === undefined || id === who.me || who.people.has(id),
-    ) &&
-    (event.botId === undefined || who.bots.has(event.botId));
-  if (MERGED_ACTIONS.has(first.action) && !run.every(knows))
-    return run.map((event) => event.text).join(" ");
-  const person = (id: string | undefined, capital: boolean) =>
-    id !== undefined && id === who.me
-      ? capital
-        ? "You"
-        : "you"
-      : (id && who.people.get(id)) || (capital ? "Someone" : "someone");
-  const bot = (id: string | undefined) =>
-    (id && who.bots.get(id)) || "a Bot no longer here";
-  const actor = person(first.actorId, true);
-  const people = (capital: boolean) =>
-    listSaid(run.map((event) => person(event.personId, capital)));
-  const bots = listSaid(run.map((event) => bot(event.botId)));
-  switch (first.action) {
-    case "added":
-      return `${actor} added ${people(false)}`;
-    case "removed":
-      return `${actor} removed ${people(false)}`;
-    case "left":
-      return `${listSaid(run.map((event) => person(event.actorId ?? event.personId, true)))} left`;
-    case "bot_added":
-      return `${actor} added ${bots}`;
-    case "bot_removed":
-      return `${actor} removed ${bots}`;
-    case "started_from":
-      return first.actorId
-        ? `${actor} started this conversation from another one. Nothing said there is copied here.`
-        : first.text;
-    // "Ada made Grace the owner", "You made Grace the owner", "Ada made you the owner".
-    case "owner_changed":
-      return knows(first) && first.personId
-        ? `${actor} made ${person(first.personId, false)} the owner`
-        : first.text;
-    // "Ada took over this conversation", "You took over this conversation".
-    case "took_over":
-      return knows(first) && first.actorId
-        ? `${actor} took over this conversation`
-        : first.text;
-    default:
-      return first.text;
-  }
 }
 
 /**

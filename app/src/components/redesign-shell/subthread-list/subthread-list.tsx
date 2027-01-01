@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { segmentsToPlainText } from "prompt-area/helpers";
 import {
   Fragment,
   type ReactNode,
@@ -19,6 +20,10 @@ import {
   NONE_DELEGATING,
 } from "@/components/app-sidebar/conversations-panel";
 import {
+  BOT_SETTINGS_PANEL,
+  openBotSettings,
+} from "@/components/bot-settings/bot-settings-panel";
+import {
   conversationDraftKey,
   readSavedDraft,
   savedDraftKey,
@@ -27,7 +32,7 @@ import { DeleteConversationDialog } from "@/components/channels/delete-conversat
 import { RenameConversationDialog } from "@/components/channels/rename-conversation-dialog";
 import { toast } from "@/components/ui/toast";
 import { useFocusBand } from "@/hooks/use-focus-band";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { INBOX_WORDS } from "@/lib/inbox/words";
 import {
@@ -41,6 +46,7 @@ import {
   loadFailureText,
 } from "@/lib/load-failure";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
+import { relativeTimeShort } from "@/lib/relative-time";
 import { movePinMutationOptions } from "@/lib/sidebar-layout/mutations";
 import {
   DRIVER_FILTER_EMPTY,
@@ -67,6 +73,9 @@ import {
 import {
   type Group,
   type RowActions,
+  type RowOption,
+  type RowPreview,
+  rowOptions,
   SubthreadRowView,
   type WrapRow,
 } from "./row";
@@ -104,6 +113,54 @@ function useOpenSubthread(): string | undefined {
 function hasDraft(id: string): boolean {
   const key = savedDraftKey(conversationDraftKey(id));
   return key !== undefined && readSavedDraft(key) !== undefined;
+}
+
+/**
+ * What holding a row on a phone shows (the design's phoneGestures.preview): the Bot that owns it,
+ * where it stands ("Draft", "Working", else when it last moved), its title, and its latest words,
+ * the person's unsent draft first, else the last message. Reads nothing from the server and marks
+ * nothing read.
+ */
+function rowPreview(
+  row: ListRow,
+  facts: {
+    bot: AgentProfile | undefined;
+    working: boolean;
+    open: () => void;
+    options: RowOption[];
+  },
+): RowPreview {
+  const key = savedDraftKey(conversationDraftKey(row.id));
+  const saved = key === undefined ? undefined : readSavedDraft(key);
+  const draft = saved ? segmentsToPlainText(saved.segments).trim() : "";
+  const channel = row.channel;
+  const at = channel.lastMessageAt ?? channel.createdAt;
+  return {
+    bot: {
+      name: facts.bot?.name ?? "",
+      // No record of the Bot: the neutral orb, never a colour worked out from an id.
+      seed: facts.bot?.avatarSeed || null,
+      finish: facts.bot?.finish ?? null,
+    },
+    status: draft
+      ? "Draft"
+      : facts.working
+        ? "Working"
+        : at
+          ? relativeTimeShort(at)
+          : undefined,
+    title: row.title,
+    text: draft || channel.lastMessage || "",
+    // The person's own words: no Bot, no one else, and not a notice.
+    byYou:
+      !draft &&
+      Boolean(channel.lastMessage) &&
+      !channel.lastMessageAgentId &&
+      !channel.lastMessagePersonId &&
+      !channel.lastMessageIsNotice,
+    open: facts.open,
+    options: facts.options,
+  };
 }
 
 /** A failed change said where every change's failure is said. */
@@ -350,7 +407,7 @@ export function ScopedList({
   const botOf = (row: ListRow) => bots?.find((one) => one.id === row.botId);
   const botName = (row: ListRow) =>
     home ? (botOf(row)?.name ?? row.channel.name) : undefined;
-  const seedOf = (row: ListRow) => botOf(row)?.avatarSeed || row.botId;
+  const seedOf = (row: ListRow) => botOf(row)?.avatarSeed;
   const finishOf = (row: ListRow) => botOf(row)?.finish;
 
   const rowFor = (row: ListRow, group: Group, index: number) => {
@@ -381,6 +438,21 @@ export function ScopedList({
               title: row.title,
               pinned: row.pinned,
               togglePin: () => actions.togglePin(row),
+              preview: () =>
+                rowPreview(row, {
+                  bot: botOf(row),
+                  working: isWorking(row.channel, delegating),
+                  open: () => actions.open(row),
+                  options: rowOptions({
+                    row,
+                    group,
+                    index,
+                    pins: pinned.length,
+                    canMove: group === "pinned" && canMove,
+                    archive: personalOrder,
+                    actions,
+                  }),
+                }),
             })
           : view}
       </Fragment>
@@ -398,14 +470,16 @@ export function ScopedList({
       ? {
           botId: scope.botId,
           name: bot?.name ?? "",
-          seed: bot?.avatarSeed || scope.botId,
+          seed: bot?.avatarSeed ?? null,
           finish: bot?.finish,
+          // The design's sliders: Bot settings opens in the side panel, beside what is open. On a
+          // phone the list is in that panel, so Bot settings comes in over it and Back returns.
           openDetails: () => {
-            void navigate({
-              to: "/bots/$agentId",
-              params: { agentId: scope.botId },
+            openBotSettings(panel, {
+              botId: scope.botId,
+              chatId: openId ?? null,
             });
-            leave();
+            if (!phone && shell.small) shell.setRailsOpen(false);
           },
           openMain: () => {
             void openMain.open(scope.botId);
@@ -572,7 +646,7 @@ const noCounts = (): Record<DriverFilter, number | null> => ({
   all: null,
 });
 
-/** The Bot's main chat and its details, at the top of its list. */
+/** The Bot's main chat and its settings ("{Bot} settings"), at the top of its list. */
 function BotHeader({
   botId,
   name,
@@ -583,13 +657,17 @@ function BotHeader({
 }: {
   botId: string;
   name: string;
-  seed: string;
+  seed: string | null;
   /** The Bot's saved finish, which wins over its seed's. */
   finish: string | null | undefined;
   openMain: () => void;
   openDetails: () => void;
 }) {
   const current = useMainChatOpen(botId);
+  const shown = useSidePanel().current;
+  // Expanded while this Bot's settings are in the panel, as the design marks its sliders.
+  const settingsOpen =
+    shown?.name === BOT_SETTINGS_PANEL && shown.bot === botId;
   return (
     <div className="returnRow" id="returnRow" {...rowFinish(seed, finish)}>
       <button
@@ -609,11 +687,12 @@ function BotHeader({
         <ListIcon.chat aria-hidden="true" />
       </button>
       <button
-        aria-label="Bot details"
+        aria-expanded={settingsOpen}
+        aria-label={`${name} settings`}
         className="botConfig"
         id="railDetails"
         onClick={openDetails}
-        title="Bot details"
+        title={`${name} settings`}
         type="button"
       >
         <ListIcon.details aria-hidden="true" />
@@ -638,7 +717,7 @@ function PhoneBotTools({
 }: {
   botId: string;
   name: string;
-  seed: string;
+  seed: string | null;
   /** The Bot's saved finish, which wins over its seed's. */
   finish: string | null | undefined;
   openMain: () => void;

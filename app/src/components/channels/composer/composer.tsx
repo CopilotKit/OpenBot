@@ -3379,7 +3379,13 @@ function isLockedChip(segment: Segment | undefined, agent: AgentOption) {
 
 /** What a Bot shows in the box: its chip and its line in the `@` menu. */
 function agentKey(agent: AgentOption) {
-  return [agent.id, agent.name, agent.description ?? null, agent.avatarSeed];
+  return [
+    agent.id,
+    agent.name,
+    agent.description ?? null,
+    agent.avatarSeed,
+    agent.finish ?? null,
+  ];
 }
 
 /** `value`, or the one kept before it while `key` is the same: a new object only once it says something new. */

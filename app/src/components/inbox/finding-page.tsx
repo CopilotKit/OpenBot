@@ -126,7 +126,7 @@ export function FindingPage({ itemId }: { itemId: string }) {
     bot?.name ??
     item.originBots?.find((one) => one.id === botId)?.name ??
     "Your Bot";
-  const seed = bot?.avatarSeed ?? botId;
+  const seed = bot?.avatarSeed ?? null;
   const isOpen = item.status === "open";
   const busy = work.isPending || reply.isPending || sending.current;
 
@@ -159,7 +159,7 @@ export function FindingPage({ itemId }: { itemId: string }) {
   return (
     <Frame botId={item.botId}>
       <article
-        {...finishAttributes(seed, bot?.finish)}
+        {...(seed === null ? {} : finishAttributes(seed, bot?.finish))}
         aria-labelledby="inbox-finding-title"
         className="inbox-finding"
       >

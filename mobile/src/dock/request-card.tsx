@@ -330,8 +330,12 @@ export function RequestCard({
           <ApprovalLines card={card} />
         </View>
       ) : null}
+      {/* Why it asks, as the design's `.decisionReason`: 13px on a 1.5 line, muted, 7px over and 4px under. */}
       {reason ? (
-        <Text tone="muted" className="mt-1 text-[12px] leading-4">
+        <Text
+          tone="muted"
+          className="mt-[7px] mb-1 text-[13px] leading-[19.5px]"
+        >
           {reason}
         </Text>
       ) : null}
@@ -404,7 +408,11 @@ export function RequestCard({
                   accessibilityRole="button"
                   accessibilityLabel="More approval options"
                   disabled={busy}
-                  className={cn(HIT, "w-11 rounded-[3px] active:bg-fill")}
+                  // At the row's end, past Deny, as the design's `.permMore` (`margin-inline-start: auto`).
+                  className={cn(
+                    HIT,
+                    "ml-auto w-11 rounded-[3px] active:bg-fill",
+                  )}
                 >
                   <Icon icon={IconDots} size={18} color="accent-muted" />
                 </Pressable>
@@ -464,21 +472,21 @@ export function RequestCard({
               onPress={() => send({ response: option })}
             />
           ))}
+          {/* The design's pencil right after the answers, its words for a screen reader only, as the web app's at a
+              phone's width: it opens the one reply the message box writes, never a second field. */}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={replyBegun ? "Resume reply" : "Write a reply"}
+            accessibilityState={{ disabled: busy }}
             disabled={busy}
             onPress={onReply}
             className={cn(
               HIT,
-              "flex-row gap-1.5 rounded-[3px] px-2.5 active:bg-fill",
+              "w-11 rounded-[3px] active:bg-fill",
               busy && "opacity-50",
             )}
           >
             <Icon icon={IconPencil} size={16} color="accent-muted" />
-            <Text tone="muted" className="font-medium text-[13px]">
-              {replyBegun ? "Resume reply" : "Write a reply"}
-            </Text>
           </Pressable>
         </View>
       ) : null}

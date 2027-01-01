@@ -105,7 +105,7 @@ export function InboxRow({
           <BotOrb
             finish={bot.finish ?? null}
             name={bot.name}
-            seed={bot.avatarSeed ?? bot.id}
+            seed={bot.avatarSeed ?? null}
             size={orbSize}
           />
         </span>
@@ -203,7 +203,7 @@ export function InboxRow({
 
   const row = (
     <article
-      {...(bot ? finishAttributes(bot.avatarSeed ?? bot.id, bot.finish) : {})}
+      {...(bot?.avatarSeed ? finishAttributes(bot.avatarSeed, bot.finish) : {})}
       aria-label={entry.title}
       className="inbox-row"
       data-entry-key={entry.id}

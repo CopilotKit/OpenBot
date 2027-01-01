@@ -6,7 +6,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
-import { RedesignFrame } from "@/components/redesign-shell/frame";
+import { RedesignFrame, swipeToPin } from "@/components/redesign-shell/frame";
 import { useOpenPhoneList } from "@/components/redesign-shell/side-panel/phone-list";
 import type { WrapRow } from "@/components/redesign-shell/subthread-list/row";
 import { queryClient } from "@/query-client";
@@ -362,6 +362,13 @@ function PhonePage() {
         type="button"
       >
         Subthreads
+      </button>
+      <button
+        id="open-phone-rows"
+        onClick={() => openPhoneList("chats", { wrapRow: swipeToPin })}
+        type="button"
+      >
+        Subthreads, as the phone shell opens them
       </button>
     </main>
   );

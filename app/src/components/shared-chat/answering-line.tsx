@@ -19,7 +19,7 @@ export function AnsweringLine({
   pending = false,
 }: {
   /** `finish`: the one the Bot saved, so its orb is the one it has everywhere. */
-  bot: { name: string; seed: string; finish: string | null };
+  bot: { name: string; seed: string | null; finish: string | null };
   /** The person the Bot is working for: the one driving it. */
   person: { id: string; name: string };
   onTakeOver?: () => void;

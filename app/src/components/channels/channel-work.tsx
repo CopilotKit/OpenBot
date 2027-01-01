@@ -41,13 +41,12 @@ export function ChannelWorkRows({
           <ProgressRow
             key={entry.key}
             label={labelFor(entry, name)}
-            // Seeded by the id when the person does not know the Bot, so the same Bot still draws
-            // the same face every time.
+            // A Bot the person does not know is the neutral orb: its id seeds a colour it doesn't have.
             media={
               <AbstractAvatar
                 finish={known?.finish}
                 name={name ?? "Bot"}
-                seed={known?.avatarSeed ?? entry.botId}
+                seed={known?.avatarSeed ?? null}
                 size={20}
               />
             }

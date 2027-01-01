@@ -22,6 +22,7 @@ import type {
   ConversationSummary,
   Deployment,
 } from "../api/generated/model";
+import { type HeldFile, holdFilesIn } from "../hold-files";
 import { KINDS, queries } from "../queries";
 import { queryClient, readAgain } from "../query-client";
 import { redesignOffer } from "../redesign";
@@ -68,12 +69,14 @@ export async function openMainChat(botId: string): Promise<Conversation> {
 export async function startSubthread(
   mainId: string,
   botIds: readonly string[],
+  /** The write's own key, where a try again must find the subthread the first try started; else one for this press. */
+  key?: string,
 ): Promise<Conversation> {
   const { conversation } = await createSubthread(
     ORGANIZATION_ID,
     mainId,
     botIds.length ? { botIds: [...botIds] } : {},
-    once(),
+    key ? { headers: { "Idempotency-Key": key } } : once(),
   );
   keep(conversation);
   readAgain([...KINDS.conversations, "subthreads", mainId]);
@@ -81,17 +84,57 @@ export async function startSubthread(
 }
 
 /**
+ * THE FIRST MESSAGE OF A NEW SUBTHREAD, from the blank one New subthread opens (app/new-subthread.tsx): only now is the
+ * subthread started from the Bot's main chat, and the message goes there, to the Bot. Nothing is made before the
+ * person sends, so leaving a blank subthread leaves nothing behind, as the web app's New subthread (a blank chat made on
+ * its first send). Answers the subthread, for the screen to open.
+ *
+ * `startKey` and `id` are made once per blank subthread and kept until it is made, so a try again after a dropped send
+ * finds the subthread the first try started and is the same message.
+ */
+export async function sendNewSubthread({
+  botId,
+  mainId,
+  text,
+  id,
+  startKey,
+}: {
+  botId: string;
+  /** The Bot's main chat, where the screen knows it; else it is opened (started on first use). */
+  mainId?: string;
+  text: string;
+  id: string;
+  startKey: string;
+}): Promise<string> {
+  const main = mainId || (await openMainChat(botId)).id;
+  const subthread = await startSubthread(main, [], startKey);
+  await sendConversationMessage(ORGANIZATION_ID, subthread.id, {
+    id,
+    text,
+    botId,
+  });
+  readAgain([...KINDS.conversations, subthread.id]);
+  return subthread.id;
+}
+
+/**
  * SEND A MESSAGE THAT TAGS BOTS, as the line over the box said (the web app's main-chat send):
  * - in a main chat, it starts a subthread with them and goes there, so the main chat stays the person's conversation
  *   with its own Bot alone;
  * - in a subthread, it adds the Bots not there yet, then goes to every Bot it names.
- * One Bot tagged answers alone; several answer in turn. Answers the conversation it went to, for the screen to open.
+ * One Bot tagged answers alone; several answer in turn. The files going with it go where it goes (../hold-files.ts),
+ * so a message that starts a subthread takes its files there. Answers the conversation it went to, for the screen to
+ * open.
  */
 export async function sendTagged({
   scope,
   conversationId,
   members,
   text,
+  id = Crypto.randomUUID(),
+  files = [],
+  onHeld,
+  startKey,
 }: {
   scope: SendScope;
   /** The main chat or the subthread the message was typed in. */
@@ -99,17 +142,26 @@ export async function sendTagged({
   /** The Bots already in it: not added again. */
   members: readonly string[];
   text: string;
+  /** The message's own id, where a try again must be the same message; else a new one. */
+  id?: string;
+  /** The files going with it, wherever the server holds them now. */
+  files?: readonly HeldFile[];
+  /** Told each file as it is held where the message goes, so a try again doesn't upload it twice. */
+  onHeld?: (files: HeldFile[]) => void;
+  /** The key for starting the subthread, where a try again must find the one the first try started. */
+  startKey?: string;
 }): Promise<string> {
   const target =
     scope.action === "new-subthread"
-      ? (await startSubthread(conversationId, scope.botIds)).id
+      ? (await startSubthread(conversationId, scope.botIds, startKey)).id
       : conversationId;
   if (scope.action === "add")
-    for (const botId of scope.botIds.filter((id) => !members.includes(id)))
+    for (const botId of scope.botIds.filter((one) => !members.includes(one)))
       await addConversationBot(ORGANIZATION_ID, target, { botId }, once());
+  if (files.length) await holdFilesIn(target, files, onHeld);
   const only = scope.botIds.length === 1 ? scope.botIds[0] : undefined;
   await sendConversationMessage(ORGANIZATION_ID, target, {
-    id: Crypto.randomUUID(),
+    id,
     text,
     ...(only ? { botId: only } : {}),
   });

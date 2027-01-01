@@ -125,7 +125,8 @@ export function scopeBots(
       {
         id: profile.id,
         name: profile.name,
-        seed: profile.avatarSeed ?? profile.id,
+        // No seed: a Bot with no record here, the neutral orb, never a colour from its id.
+        seed: profile.avatarSeed ?? null,
         finish: profile.finish ?? null,
       },
     ]),
@@ -257,8 +258,8 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
   const lead = input.bots.get(place.lead) ?? {
     id: place.lead,
     name: input.channel.name,
-    seed: place.lead,
-    // Not in the person's list of Bots, so no record of a finish: drawn from its id.
+    // Not in the person's list of Bots, so no record of it: the neutral orb, never its id's colour.
+    seed: null,
     finish: null,
   };
   const chat: DrivenChat = {
@@ -289,8 +290,11 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
   };
 
   return {
-    // The finish somebody chose for the Bot, else its seed's.
-    finish: finishAttributes(lead.seed, lead.finish)["data-finish"],
+    // The finish somebody chose for the Bot, else its seed's; none for a Bot with no record here.
+    finish:
+      lead.seed === null
+        ? undefined
+        : finishAttributes(lead.seed, lead.finish)["data-finish"],
     transcriptLabel:
       place.kind === "main" ? `Chat with ${lead.name}` : `Subthread, ${title}`,
     greets: place.kind === "main" && entries.length === 0,

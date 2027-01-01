@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/item";
 import { statusFill } from "@/components/ui/status-tint";
 import { useRedesign } from "@/lib/deployment/queries";
+import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { NOT_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import type { LastCheckIn } from "@/lib/proactive";
@@ -395,6 +396,7 @@ function CoverageSection({
   bots: readonly CoveredBot[];
   title: string;
 }) {
+  const words = useCoordinatorWords();
   return (
     <OwnSection
       empty="No Bots yet. Bots you start using join here, switched on."
@@ -408,7 +410,7 @@ function CoverageSection({
         return (
           <CosRow
             // What its switch on the Settings row is set to, in that row's words, and nothing else.
-            description={`${whose} · ${used} · ${coverageLine(bot.covered, routeOf(bot.route))}`}
+            description={`${whose} · ${used} · ${coverageLine(bot.covered, routeOf(bot.route), words)}`}
             id={bot.botId}
             key={bot.botId}
             media={

@@ -96,6 +96,11 @@ import { IconChevronRight, IconTool } from "../icons";
 import { conversationOf, showConversation } from "../on-screen";
 import { queries } from "../queries";
 import { readAgain } from "../query-client";
+import {
+  listSaid,
+  type MembershipEvent,
+  membershipSaid,
+} from "../shared-copy/membership-words";
 import { readToolName } from "../shared-copy/tool-name";
 import { StepCard } from "../step-card";
 import { useLoad } from "../use-load";
@@ -140,10 +145,7 @@ import {
   CONVERSATION_TURN_OVER,
   CONVERSATION_WAIT_ANSWERED,
   emptyLine,
-  listSaid,
-  type MembershipEvent,
   membershipRuns,
-  membershipSaid,
   mentionQuery,
   type Names,
   namedIn,
@@ -163,7 +165,7 @@ const SOMEONE_WHO_LEFT = "Someone who left";
 type Bot = {
   id: string;
   name: string;
-  seed: string;
+  seed: string | null;
   /** Its finish (its orb's colour); null where the server names none. */
   finish: FinishedBot["finish"] | undefined;
 };
@@ -195,7 +197,7 @@ function BotMark({
         bot={{
           id,
           name,
-          avatarSeed: bot?.seed ?? id,
+          avatarSeed: bot?.seed ?? null,
           finish: bot?.finish ?? null,
         }}
         size={size}
@@ -203,7 +205,7 @@ function BotMark({
     );
   return (
     <BotOrb
-      seed={bot?.seed ?? id}
+      seed={bot?.seed ?? null}
       finish={bot?.finish ?? null}
       name={name}
       size={size}
@@ -363,7 +365,7 @@ export function SharedConversation({
       return {
         id,
         name: member?.name?.trim() || held?.name || "Bot",
-        seed: held?.avatarSeed || id,
+        seed: held?.avatarSeed ?? null,
         finish: held?.finish ?? null,
       };
     });

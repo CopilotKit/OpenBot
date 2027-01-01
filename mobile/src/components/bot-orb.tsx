@@ -69,7 +69,11 @@ export function BotOrb({
   size = 40,
   state = "idle",
 }: {
-  seed: string;
+  /**
+   * The Bot's own seed, or null where this phone holds no record of the Bot (not loaded yet, or not
+   * the person's to see): then it is the neutral orb, never a colour worked out from its id.
+   */
+  seed: string | null;
   /**
    * The finish the Bot saved (null: none, or no Bot record yet): a name this app may not know, drawn
    * as its seed's then. Always passed, so no place draws a Bot from its seed alone.
@@ -79,10 +83,10 @@ export function BotOrb({
   size?: number;
   state?: "idle" | "working";
 }) {
-  const colors = orbPalette(seed);
+  const colors = seed === null ? null : orbPalette(seed);
   const redesign = useRedesign().on;
   const dark = useColorScheme() === "dark";
-  const drawn = redesign ? botFinish(seed, finish) : undefined;
+  const drawn = redesign && seed !== null ? botFinish(seed, finish) : undefined;
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const reduceMotion = useReducedMotion();
   const breath = useSharedValue(1);
@@ -112,8 +116,14 @@ export function BotOrb({
     >
       {drawn ? (
         <FinishSphere finish={drawn.finish} dark={dark} id={id} size={size} />
-      ) : (
+      ) : colors ? (
         <TodaySphere colors={colors} id={id} size={size} />
+      ) : (
+        // No record of the Bot: a plain disc in the muted fill, named for who it is.
+        <View
+          className="rounded-full border border-border bg-fill"
+          style={{ width: size, height: size }}
+        />
       )}
     </Animated.View>
   );

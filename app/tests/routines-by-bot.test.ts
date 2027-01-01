@@ -1,13 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { OLD_COORDINATOR_WORDS } from "@/lib/inbox/old-design-words";
 import type { CheckIn } from "../src/lib/api/generated/model/checkIn";
 import type { Goal } from "../src/lib/api/generated/model/goal";
 import {
   isRunning,
   nextRunWords,
   type RowFact,
+  routinesByBot,
   rowFact,
   rowName,
-  routinesByBot,
 } from "../src/lib/routines/by-bot";
 import type { MergedRoutine } from "../src/lib/routines/merged";
 import type { RoutineRecord } from "../src/lib/routines/queries";
@@ -156,7 +157,7 @@ describe("rowName", () => {
 
 describe("rowFact", () => {
   const fact = (row: MergedRoutine, goalStarts: string | null = null) =>
-    rowFact(row, goalStarts);
+    rowFact(row, goalStarts, OLD_COORDINATOR_WORDS);
   const said = (text: string, tone: RowFact["tone"]): RowFact => ({
     text,
     tone,
@@ -314,11 +315,12 @@ describe("routinesByBot", () => {
       true,
       false,
     ]);
+    // A Bot no list knows has no seed: the neutral orb, never a colour from its id.
     expect(groups.map((group) => group.seed)).toEqual([
       "seed-s1",
       "seed-s2",
       "seed-h1",
-      "stray",
+      null,
     ]);
   });
 
@@ -495,7 +497,9 @@ describe("nextRunWords", () => {
     expect(scheduleWords(event, "America/New_York")).toBe(
       "Gmail sends a new email",
     );
-    expect(rowFact(routineRow("r1", event), null).text).not.toContain("·");
+    expect(
+      rowFact(routineRow("r1", event), null, OLD_COORDINATOR_WORDS).text,
+    ).not.toContain("·");
     // One on a schedule still names its clock where the device keeps another.
     expect(
       scheduleWords(routine("r2", { timezone: "Europe/Madrid" }), "UTC"),

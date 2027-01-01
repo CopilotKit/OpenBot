@@ -143,14 +143,19 @@ test("where OpenBot has a license of its own, a run declares both of its cards, 
   expect(on.filter((ref) => !LICENCE_CARDS.includes(ref))).toEqual(off);
 });
 
-test("where the new design is on, a run declares arranging the Bot rail, and nowhere else", () => {
+test("where the new design is on, a run declares arranging the Bot rail and finding connectors, and nowhere else", () => {
   const on = drawnCards({ ...NOWHERE, redesign: true }).tools;
   const off = drawnCards(NOWHERE).tools;
-  const arrange = "openbot-settings/arrange_my_bots";
-  expect(on).toContain(arrange);
-  expect(off).not.toContain(arrange);
+  const redesign = [
+    "openbot-settings/arrange_my_bots",
+    "openbot-settings/find_connectors",
+  ];
+  for (const ref of redesign) {
+    expect(on).toContain(ref);
+    expect(off).not.toContain(ref);
+  }
   // And nothing else differs: the rest, in the same order.
-  expect(on.filter((ref) => ref !== arrange)).toEqual(off);
+  expect(on.filter((ref) => !redesign.includes(ref))).toEqual(off);
 });
 
 /** The name a call reaches the transcript under: a ref's server and tool, as an MCP tool's are. */

@@ -17,7 +17,7 @@ export function BotTile({
   onPress,
 }: {
   name: string;
-  seed: string;
+  seed: string | null;
   /** The finish somebody chose for the Bot, drawn with its seed. */
   finish: string | null | undefined;
   title?: string;

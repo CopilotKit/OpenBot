@@ -57,7 +57,7 @@ test("the counting tab keeps its spoken count and its 99+ badge in both designs"
     const tab = counting[0];
     if (!tab) throw new Error("no counting tab");
     expect(tabSpoken(tab, 0)).toBe(tab.label);
-    expect(tabSpoken(tab, 3)).toBe(`${tab.label}, 3 need you`);
+    expect(tabSpoken(tab, 3)).toBe(`${tab.label}, 3 for review`);
     // Only the counting tab says a count.
     expect(tabSpoken(tabOf(on, "(bots)"), 3)).toBe("Bots");
   }

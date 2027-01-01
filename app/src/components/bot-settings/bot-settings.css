@@ -270,12 +270,149 @@
   color: var(--destructive);
 }
 
+/*
+ * ---------- A page's section (bot-pages.tsx) ----------
+ * Today's section of the Bot's page, drawn in the panel as the design's page draws its rows: no card,
+ * no dividers, each row 48px (60px with a line under it), padded 11px 10px, 13.5px, corners 3px and
+ * a fill on hover; each section's label 13px at 530 in the muted ink, 15px above and 7px below.
+ */
+:root[data-redesign] .bot-settings-section [data-slot="page-section"] {
+  margin-top: 15px;
+}
+:root[data-redesign]
+  .bot-settings-section
+  > [data-slot="page-section"]:first-child {
+  margin-top: 0;
+}
+/* A section after the rows under a rule keeps the gap the design keeps between its groups. */
+:root[data-redesign] .bot-settings-group + .bot-settings-section {
+  margin-top: 15px;
+}
+/* What a section says in words (a refusal, a line, an empty list) starts where its rows' words do. */
+:root[data-redesign]
+  .bot-settings-section
+  [data-slot="page-section"]
+  > :is(p, [role="alert"], [data-slot="empty"]) {
+  margin-inline: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+:root[data-redesign] .bot-settings-section [data-slot="page-section-title"] {
+  margin: 0 10px 7px;
+  font-size: 13px;
+  font-weight: 530;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .bot-settings-section [data-slot="page-intro"] {
+  margin: 0 10px 8px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .bot-settings-section [data-slot="page-rows"] {
+  margin-top: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+:root[data-redesign] .bot-settings-section [data-slot="page-rows"]::before,
+:root[data-redesign]
+  .bot-settings-section
+  [data-slot="page-rows"]
+  [data-slot="separator"] {
+  display: none;
+}
+:root[data-redesign] .bot-settings-section [data-slot="item"] {
+  gap: 12px;
+  min-height: 48px;
+  padding: 11px 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  font-size: 13.5px;
+  line-height: 1.42;
+}
+:root[data-redesign]
+  .bot-settings-section
+  [data-slot="item"]:has([data-slot="item-description"]) {
+  min-height: 60px;
+}
+:root[data-redesign]
+  .bot-settings-section
+  :is(a, button)[data-slot="item"]:hover {
+  background: var(--accent);
+}
+:root[data-redesign] .bot-settings-section [data-slot="item-title"] {
+  font-size: 13.5px;
+  font-weight: 510;
+  line-height: 1.5;
+}
+:root[data-redesign] .bot-settings-section [data-slot="item-description"] {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 420;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .bot-settings-section [data-slot="item-content"] {
+  min-width: 0;
+}
+/* A form of today's page (Edit setup): the design's form, 10px in, 8px between its fields. */
+:root[data-redesign] .bot-settings-section form,
+:root[data-redesign] .bot-settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 510px;
+  margin-inline: 10px;
+  padding-block: 6px;
+  min-width: 0;
+}
+
+/* A choice with its label at the start and the menu at the end (Notifications from a Bot). */
+:root[data-redesign] .bot-settings-select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  margin-inline: 10px;
+  font-size: 14px;
+  font-weight: 515;
+  line-height: 1.4;
+}
+:root[data-redesign] .bot-settings-select select {
+  width: auto;
+  max-width: 58%;
+  min-height: 44px;
+  padding: 10px 5px 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 435;
+  line-height: 1.5;
+  color: var(--foreground);
+}
+:root[data-redesign] .bot-settings-select select:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
 /* ---------- Phone (the panel's own phone layout, `data-phone`) ---------- */
 
-:root[data-redesign] .side-panel[data-phone] .bot-settings-row {
+:root[data-redesign]
+  .side-panel[data-phone]
+  :is(.bot-settings-row, .bot-settings-section [data-slot="item-title"]) {
   font-size: 15px;
 }
-:root[data-redesign] .side-panel[data-phone] .bot-settings-text em {
+:root[data-redesign]
+  .side-panel[data-phone]
+  :is(
+    .bot-settings-text em,
+    .bot-settings-section [data-slot="item-description"]
+  ) {
   font-size: 13px;
 }
 :root[data-redesign]

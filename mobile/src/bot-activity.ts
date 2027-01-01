@@ -22,7 +22,7 @@ export const ACTIVITY_GROUPS: readonly {
   id: ActivityGroupId;
   title: string;
 }[] = [
-  { id: "needs_you", title: "Needs you" },
+  { id: "needs_you", title: "For review" },
   { id: "working", title: "Working" },
   { id: "scheduled", title: "Scheduled" },
   { id: "done", title: "Done" },
@@ -212,7 +212,7 @@ export function groupActivity({
 export function itemLine(item: BotActivityItem, when: string): string {
   return [
     kindLabel(item.kind),
-    item.needsYou ? "needs you" : item.status,
+    item.needsYou ? "for review" : item.status,
     when,
     item.detail,
   ]

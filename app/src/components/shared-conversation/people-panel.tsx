@@ -1,3 +1,4 @@
+import { listSaid } from "@openbot/shared/membership-words";
 import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
@@ -130,7 +131,7 @@ export function SharedPeoplePanel({
   const botsIn = new Set(bots.map((bot) => bot.id));
   const invitable = mine.filter((bot) => !botsIn.has(bot.id));
   const recordOf = (botId: string) => mine.find((bot) => bot.id === botId);
-  const seedOf = (botId: string) => recordOf(botId)?.avatarSeed ?? botId;
+  const seedOf = (botId: string) => recordOf(botId)?.avatarSeed ?? null;
   // A Bot in it the person can't list (somebody else's private one) has no record here: null draws
   // it from its seed, as before a finish was chosen.
   const finishOf = (botId: string) => recordOf(botId)?.finish ?? null;
@@ -492,11 +493,6 @@ function addedSaid(added: readonly string[], joining: readonly string[]) {
       `${listSaid(joining)} ${joining.length === 1 ? "joins" : "join"} when they first sign in.`,
     );
   return parts.join(" ");
-}
-
-function listSaid(names: readonly string[]): string {
-  if (names.length <= 1) return names[0] ?? "";
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
 /** Who is being taken out right now, each row waiting on its own write. */

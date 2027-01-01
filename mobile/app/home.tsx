@@ -15,6 +15,8 @@ import { Notice, Screen, Text } from "../src/components";
 import { fieldOpacity, fieldSize, fieldTint, homeRecipient } from "../src/home";
 import { type HomeChoice, HomeComposer } from "../src/home/home-composer";
 import { HomeField } from "../src/home/home-field";
+import { useHomeBox } from "../src/home/use-home-box";
+import { attachingOffered } from "../src/held-files";
 import { keepHomeRecipient, readHomeRecipient } from "../src/home-recipient";
 import { sendFromHome } from "../src/home-send";
 import { queries } from "../src/queries";
@@ -30,7 +32,9 @@ const ORB = require("../assets/orb.png");
  * feed, no counter, no second search.
  *
  * Sending delivers the message to the picked Bot and opens the conversation it went to: the Bot's main chat where the
- * server serves main chats, else the one New chat opens with it (../src/home-send.ts). What was written stays in the
+ * server serves main chats, else the one New chat opens with it (../src/home-send.ts). Between the Bot and Send, the
+ * box's + attaches photos and files, and its @ tags Bots, which starts a subthread with them as the main chat does
+ * (../src/home/use-home-box.tsx); each only where that send carries it. What was written stays in the
  * box until it is delivered, and a failure says why beside it. While the keyboard is up OpenBot's name steps aside, so
  * the box, its Bot and Send stay in sight.
  *
@@ -67,19 +71,30 @@ export default function Home() {
     };
   }, [person]);
 
-  // Only once this OpenBot has said what it offers: until then Home waits rather than leaving.
-  if (deployment.data && !offer.on) return <Redirect href="/" />;
-
   const offered = orderBots((bots.data ?? []).filter((bot) => !bot.hidden));
   const bot = homeRecipient(offered, remembered);
   const choices: HomeChoice[] = offered.map((one) => ({
     id: one.id,
     name: one.name,
-    seed: one.avatarSeed || one.id,
+    seed: one.avatarSeed || null,
+    finish: one.finish,
   }));
   const picked = choices.find((choice) => choice.id === bot?.id) ?? null;
-  const paint = bot ? finishPaint(finishOf(bot).finish, scheme) : null;
+  const paint = bot ? finishPaint(finishOf(bot)?.finish, scheme) : null;
   const none = Boolean(bots.data) && offered.length === 0;
+  const unusable = !bot || Boolean(bots.error && !bots.data);
+  // What goes with the message beside its words: files and tags, with the box's +, @ and microphone.
+  const homeBox = useHomeBox({
+    mainConversations: offer.mainConversations,
+    attaching: attachingOffered(deployment.data),
+    choices,
+    picked: bot?.id,
+    sending: busy,
+    disabled: unusable,
+  });
+
+  // Only once this OpenBot has said what it offers: until then Home waits rather than leaving.
+  if (deployment.data && !offer.on) return <Redirect href="/" />;
 
   async function send() {
     const message = text.trim();
@@ -87,18 +102,24 @@ export default function Home() {
     setBusy(true);
     setError("");
     try {
+      const tagged = homeBox.tagged;
       const channelId = await sendFromHome({
         botId: bot.id,
         text: message,
         id: messageId.current,
         mainConversations: offer.mainConversations,
+        tagged,
+        files: homeBox.files,
+        ...homeBox.attempt(bot.id),
       });
       void keepHomeRecipient(person, bot.id);
       messageId.current = Crypto.randomUUID();
       setText("");
+      homeBox.sent();
       router.push({
         pathname: "/conversation",
-        params: { channelId, agentId: bot.id },
+        // A tag started a subthread with the Bots tagged, and it opens as the main chat's tagged send opens it.
+        params: tagged.length ? { channelId } : { channelId, agentId: bot.id },
       });
     } catch (failure) {
       setError(
@@ -164,11 +185,13 @@ export default function Home() {
               onPick={setRemembered}
               paint={paint}
               sending={busy}
-              disabled={!bot || Boolean(bots.error && !bots.data)}
+              disabled={unusable}
+              draft={homeBox.draft}
+              tools={homeBox.tools}
             />
           </View>
           <View className="mx-4 mt-3 gap-3">
-            <Notice message={error || bots.error} />
+            <Notice message={error || homeBox.error || bots.error} />
             {bots.error && !bots.data ? (
               <Button variant="outline" onPress={() => void bots.refresh()}>
                 Try again

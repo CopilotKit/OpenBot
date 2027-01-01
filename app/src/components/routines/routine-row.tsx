@@ -26,6 +26,8 @@ import {
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
 import { useGoalEventSources } from "@/lib/deployment/queries";
+import type { ScheduleWords } from "@/lib/inbox/design-words";
+import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import { stopIfReadOnly, useReadOnly } from "@/lib/licence/read-only";
 import { loadFailure } from "@/lib/load-failure";
 import { changeProactiveSettingMutationOptions } from "@/lib/proactive";
@@ -229,12 +231,12 @@ function RowLink({
 }
 
 /** What a paused row still says after "Paused": when it would run, so turning it on is no guess. */
-function pausedWhen(row: MergedRoutine): string | null {
+function pausedWhen(row: MergedRoutine, words: ScheduleWords): string | null {
   switch (row.kind) {
     case "routine":
       return scheduleWords(row.routine);
     case "check-in":
-      return checkInWhen(row.checkIn);
+      return checkInWhen(row.checkIn, words);
     case "goal":
       return null;
   }
@@ -248,12 +250,13 @@ function pausedWhen(row: MergedRoutine): string | null {
 export function routineLine(
   row: MergedRoutine,
   starts: string | null,
+  words: ScheduleWords,
   off: ProactivityOff = null,
   readOnly = false,
 ): { text: string; tone: RowTone } {
-  const fact = rowFact(row, starts);
+  const fact = rowFact(row, starts, words);
   if (fact.tone === "muted" && fact.text === "Paused") {
-    const when = pausedWhen(row);
+    const when = pausedWhen(row, words);
     return { text: when ? `Paused · ${when}` : "Paused", tone: "muted" };
   }
   if (fact.tone !== "normal") return fact;
@@ -289,7 +292,8 @@ function RowBody({
   const locked = row.kind === "check-in" && off === "admin";
   const name = rowName(row);
   const readOnly = useReadOnly();
-  const line = routineLine(row, starts, off, readOnly);
+  const words = useCoordinatorWords();
+  const line = routineLine(row, starts, words, off, readOnly);
   const held = heldBy(row, off, readOnly);
   return (
     <Item

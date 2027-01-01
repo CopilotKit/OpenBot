@@ -205,6 +205,30 @@ const sent = (page: Page) =>
       ).sent,
   );
 
+/** The class of each part of the list that draws `name` where it can be seen. */
+const namesDrawn = (page: Page, name: string) =>
+  page.evaluate(
+    (name) =>
+      [...document.querySelectorAll<HTMLElement>(".phone-bots *")]
+        .filter(
+          (el) =>
+            [...el.childNodes].some(
+              (node) =>
+                node.nodeType === Node.TEXT_NODE &&
+                node.textContent?.trim() === name,
+            ) &&
+            el.checkVisibility({ opacityProperty: true }) &&
+            el.getBoundingClientRect().width > 0,
+        )
+        .map(
+          (el) =>
+            el.closest("button")?.className ||
+            el.className ||
+            el.tagName.toLowerCase(),
+        ),
+    name,
+  );
+
 const list = (page: Page) => page.locator(".phone-bots");
 const grip = (page: Page, id: string) =>
   page.locator(`.phone-bots [data-bot-row="${id}"] [data-grip]`);
@@ -283,6 +307,10 @@ describe.skipIf(!asked)("the phone's Bots list", () => {
         const ungroup = page.locator(".side-panel [data-phone-ungroup]");
         // At rest the tabs show and Ungroup doesn't.
         await expectSettled(() => ungroup.isVisible()).toBe(false);
+        // The group's heading names it once.
+        expect(await namesDrawn(page, "Research")).toEqual([
+          "rail-group-toggle",
+        ]);
         const box = await steadyBox(grip(page, "atlas"));
         if (!box) throw new Error("no grip");
         const x = box.x + box.width / 2;
@@ -295,6 +323,10 @@ describe.skipIf(!asked)("the phone's Bots list", () => {
         if (!target) throw new Error("no Ungroup");
         await page.mouse.move(x, target.y + target.height / 2, { steps: 16 });
         await ungroup.and(page.locator("[data-over]")).waitFor();
+        // And still once while one of its Bots is carried.
+        expect(await namesDrawn(page, "Research")).toEqual([
+          "rail-group-toggle",
+        ]);
         if (shots && engine === "chromium") {
           mkdirSync(shots, { recursive: true });
           await page.screenshot({

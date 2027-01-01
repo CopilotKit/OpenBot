@@ -12,6 +12,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { cn, Icon, Text } from "../components";
 import type { TablerIcon } from "../icons";
+import { useRedesignColors } from "../use-redesign-colors";
 import {
   restingFor,
   SWEEP,
@@ -219,7 +220,7 @@ export function SweepRow({
 }
 
 /**
- * An action in the room the row leaves: 98 points wide, its glyph and word at 13 points, on the scheme's quiet fill,
+ * An action in the room the row leaves: 98 points wide, its glyph and word at 13 points, on the row tint (`accent`),
  * and in the text colour, inverted, once letting go would do it.
  */
 function Behind({
@@ -233,16 +234,23 @@ function Behind({
   start?: boolean;
   onPress: () => void;
 }) {
+  // At rest, the design's row tint where the new design's colours are; ready or pressed, the text colour.
+  const room = useRedesignColors()?.accent;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={action.description}
       onPress={onPress}
-      style={{ width: SWEEP.action }}
+      style={({ pressed }) => ({
+        width: SWEEP.action,
+        ...(room && !ready && !pressed ? { backgroundColor: room } : {}),
+      })}
       className={cn(
         "absolute top-0 bottom-0 min-h-11 flex-row items-center justify-center gap-1.5 rounded-md",
         start ? "left-0" : "right-0",
-        ready ? "bg-foreground" : "bg-fill active:bg-foreground",
+        ready
+          ? "bg-foreground"
+          : cn(!room && "bg-fill", "active:bg-foreground"),
       )}
     >
       <Icon

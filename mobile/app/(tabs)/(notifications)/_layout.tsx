@@ -1,7 +1,8 @@
 import { router, Stack } from "expo-router";
 import { authClient } from "../../../src/auth";
+import { checksWords } from "../../../src/checks-words";
 import { useHeaderOptions, useTabRoot } from "../../../src/header";
-import { IconMessages, IconSettings } from "../../../src/icons";
+import { IconMessages } from "../../../src/icons";
 import { useRedesign } from "../../../src/use-redesign";
 
 /**
@@ -9,33 +10,27 @@ import { useRedesign } from "../../../src/use-redesign";
  * opens the Chief of Staff's conversation, where the morning brief and each look that raised something arrive, as
  * Claude Duet's Chat sits beside its Tasks.
  *
- * In the new design it is Inbox. Chief of Staff is no longer a place of its own: its work is the Inbox's rows, and its
- * conversation and its settings are the two buttons here.
+ * In the new design it is Inbox, the one list of what every Bot brings the person, and Chief of Staff is no longer a
+ * place of its own: its work is the Inbox's rows, and what it did across Bots is Checks across Bots, under Settings →
+ * Notifications, whose page opens its conversation. So the Inbox's bar carries no button of its own for it, as the
+ * design draws it.
  */
 export default function TasksLayout() {
   const { data: session } = authClient.useSession();
   const redesign = useRedesign(Boolean(session)).on;
-  const chat = {
-    label: "Chief of Staff",
-    sf: "text.bubble",
-    icon: IconMessages,
-    onPress: () => router.push("/chief-of-staff-chat"),
-  } as const;
-  // The tab's bar: its title from the tabs model (Tasks, or Inbox in the new design, with Home at its start), and in the
-  // new design the Chief of Staff's settings beside its conversation.
+  // The tab's bar: its title from the tabs model (Tasks, or Inbox in the new design, with Home at its start).
   const bar = useTabRoot(
     "(notifications)",
     redesign
-      ? [
-          chat,
+      ? []
+      : [
           {
-            label: "Chief of Staff settings",
-            sf: "gearshape",
-            icon: IconSettings,
-            onPress: () => router.push("/chief-of-staff"),
+            label: checksWords(false).title,
+            sf: "text.bubble",
+            icon: IconMessages,
+            onPress: () => router.push("/chief-of-staff-chat"),
           },
-        ]
-      : [chat],
+        ],
   );
   return (
     <Stack screenOptions={useHeaderOptions()}>

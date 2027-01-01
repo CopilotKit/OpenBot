@@ -26,6 +26,7 @@ import {
 } from "../components";
 import { searchable, searchText } from "../conversation-search";
 import { IconCheck, IconMessages, IconSearch } from "../icons";
+import { newSubthreadHref } from "../main-chat/new-subthread";
 import { KINDS, queries } from "../queries";
 import { readAgain, writePinned } from "../query-client";
 import type { RedesignOffer } from "../redesign";
@@ -34,6 +35,7 @@ import { useLoad } from "../use-load";
 import { useLoadPages } from "../use-load-pages";
 import { useNewestPages } from "../use-newest-pages";
 import { usePull } from "../use-pull";
+import { rowPaint } from "./paint";
 import {
   NoHits,
   type PinDrag,
@@ -342,8 +344,7 @@ export function SubthreadList({
   const paintOf = (row: ListRow): RowPaint | undefined => {
     const bot = row.botId ? byId.get(row.botId) : undefined;
     if (!bot) return undefined;
-    const paint = finishPaint(finishOf(bot).finish, scheme);
-    return { badge: paint.badge, selected: paint.selected };
+    return rowPaint(finishPaint(finishOf(bot)?.finish, scheme));
   };
 
   const drawRow = (
@@ -477,7 +478,7 @@ export function SubthreadList({
       icon={IconMessages}
       title="No subthreads yet."
       action={
-        <Button onPress={() => router.push("/new-conversation")}>
+        <Button onPress={() => router.push(newSubthreadHref(botId))}>
           New subthread
         </Button>
       }
