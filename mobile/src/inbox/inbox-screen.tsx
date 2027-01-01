@@ -14,6 +14,7 @@ import {
 } from "../components";
 import { IconInbox } from "../icons";
 import { PushRow, usePushSwitch } from "../push-switch";
+import { INBOX_WORDS } from "../shared-copy/inbox-words";
 import { useAnswering } from "../task-cards";
 import { usePull } from "../use-pull";
 import { useRedesign } from "../use-redesign";
@@ -48,7 +49,7 @@ type Row =
 
 const HISTORY_TITLES: Record<HistoryView, string> = {
   done: "Done before today",
-  dismissed: "Dismissed",
+  dismissed: INBOX_WORDS.dismissed,
 };
 
 /**

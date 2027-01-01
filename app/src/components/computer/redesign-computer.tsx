@@ -35,6 +35,7 @@ import {
 import { readScreenshot } from "@/lib/computers/screen";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { finishAttributes } from "@/lib/finish";
+import { INBOX_WORDS } from "@/lib/inbox/words";
 import { ComputerViewPanel } from "./computer-panel";
 import { PANEL_PRIMARY_ID, useWho } from "./panel-control";
 import { useComputerInUse } from "./use-computer-in-use";
@@ -400,7 +401,7 @@ export function ComputerPanelButton({
     >
       <IconDeviceDesktop aria-hidden />
       {needsYou ? (
-        <span aria-label="Needs you" data-dot="needs-you" role="img" />
+        <span aria-label={INBOX_WORDS.input} data-dot="needs-you" role="img" />
       ) : inUse ? (
         <span aria-label="In use" data-dot="in-use" role="img" />
       ) : null}

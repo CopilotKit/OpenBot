@@ -47,6 +47,11 @@
  * - feature-gates.ts: shared/feature-gates.ts, word for word, so a feature this OpenBot doesn't have set up
  *   reads on the phone as it does in the web app ("Slack isn't available on this OpenBot yet."), never sending
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
+ * - inbox-words.ts and old-design-words.ts: shared/inbox-words.ts and shared/old-design-words.ts, word for word, so
+ *   the phone says where something stands, and whose schedule a Bot looks on and where it reports, in the web app's
+ *   words in either design: For review and "On your checks across Bots' schedule" in the new one, Needs you and "On
+ *   your Chief of Staff's schedule" in the old. The phone kept its own copies of these lines, which said the Chief of
+ *   Staff in the new design too. inbox-words.ts imports only old-design-words.ts, copied beside it.
  * - membership-words.ts: shared/membership-words.ts, word for word, so a shared conversation's membership lines
  *   ("You added Grace and Lin", "Lin left", "Ada made Grace the owner", "Ada took over this conversation") read on
  *   the phone as they do in the web app.
@@ -92,8 +97,10 @@ export const COPIED = [
   "approval-outcomes.ts",
   "approval-settings-words.ts",
   "feature-gates.ts",
+  "inbox-words.ts",
   "membership-words.ts",
   "new-conversation-words.ts",
+  "old-design-words.ts",
   "outside-steps.ts",
   "people-actions.ts",
   "retry-wait.ts",

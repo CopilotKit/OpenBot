@@ -10,6 +10,7 @@ import Svg, { Path } from "react-native-svg";
 import { finishOf, finishPaint } from "../bot-finish";
 import { BotOrb, Icon, Text } from "../components";
 import { IconGripVertical, IconMessageRound, IconPin } from "../icons";
+import { INBOX_WORDS } from "../shared-copy/inbox-words";
 import { HIT, ORB, ROW_MIN } from "./row-geometry";
 
 /**
@@ -103,7 +104,7 @@ export function BotRow({
   const menuRef = useRef<MenuComponentRef>(null);
   const [width, setWidth] = useState(0);
   const paint = finishPaint(finishOf(bot)?.finish, scheme);
-  const line = needsYou ? "Needs your input" : bot.title?.trim() || "";
+  const line = needsYou ? INBOX_WORDS.input : bot.title?.trim() || "";
   const choices = (menu?.actions ?? []).flatMap((action) =>
     action.subactions?.length ? action.subactions : [action],
   );

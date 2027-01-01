@@ -30,6 +30,7 @@ import { newSubthreadHref } from "../main-chat/new-subthread";
 import { KINDS, queries } from "../queries";
 import { readAgain, writePinned } from "../query-client";
 import type { RedesignOffer } from "../redesign";
+import { INBOX_WORDS } from "../shared-copy/inbox-words";
 import { mentionsUnread, unseen } from "../shared-copy/unread";
 import { useLoad } from "../use-load";
 import { useLoadPages } from "../use-load-pages";
@@ -66,7 +67,7 @@ type Line =
 
 const TITLES: Record<Group, string> = {
   pinned: "Pinned",
-  review: "For review",
+  review: INBOX_WORDS.review,
   rest: "Subthreads",
 };
 

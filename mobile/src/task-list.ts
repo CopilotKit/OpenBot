@@ -17,7 +17,9 @@
  *
  * Imports nothing that needs a phone, so the tests read it.
  */
+
 import type { TaskListEntry, TaskListPage } from "./api/generated/model";
+import { INBOX_WORDS } from "./shared-copy/inbox-words";
 import { WAITS_ON_YOU } from "./tasks";
 
 /** Which part of the list an entry is in. */
@@ -288,9 +290,9 @@ export function needsYouCount(list: TaskList): number {
  */
 export const TASKS_TITLE = "Tasks";
 export const SECTION_TITLES: Record<TaskSection, string> = {
-  needs_you: "For review",
-  being_handled: "In progress",
-  done: "Done today",
+  needs_you: INBOX_WORDS.review,
+  being_handled: INBOX_WORDS.progress,
+  done: INBOX_WORDS.doneToday,
 };
 
 /** A part's heading with how many are in it: "For review · 3". */

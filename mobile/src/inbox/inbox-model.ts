@@ -13,11 +13,13 @@
  *   a Bot is on; Done today is what was finished on the person's business day, the server's day, never the device's.
  * - Swipes only look or dismiss (./sweep.ts): no swipe starts work, answers, approves or takes over.
  */
+
 import type {
   TaskListCounts,
   TaskListDay,
   TaskListEntry,
 } from "../api/generated/model";
+import { INBOX_WORDS } from "../shared-copy/inbox-words";
 import { formatDate, formatTime } from "../shared-copy/tool-name";
 
 /** What of an entry the Inbox reads. Every enum is open: a value it doesn't know reads as the nearest it does. */
@@ -60,9 +62,9 @@ export const INBOX_TITLE = "Inbox";
 /** The three tabs, in order, and their names. */
 export type InboxTab = "review" | "progress" | "done";
 export const INBOX_TABS: readonly { tab: InboxTab; label: string }[] = [
-  { tab: "review", label: "For review" },
-  { tab: "progress", label: "In progress" },
-  { tab: "done", label: "Done today" },
+  { tab: "review", label: INBOX_WORDS.review },
+  { tab: "progress", label: INBOX_WORDS.progress },
+  { tab: "done", label: INBOX_WORDS.doneToday },
 ];
 
 /** Where an entry is drawn: one of the tabs, the Later list under For review, or nowhere (dismissed). */

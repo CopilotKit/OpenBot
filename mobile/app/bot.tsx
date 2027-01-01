@@ -78,6 +78,7 @@ import { openConversationWith } from "../src/open-conversation";
 import { followsChiefOfStaff, proactiveLine } from "../src/proactivity";
 import { queries } from "../src/queries";
 import { routineLines } from "../src/routines";
+import { INBOX_WORDS } from "../src/shared-copy/inbox-words";
 import { useAction } from "../src/use-action";
 import { useBotActivity } from "../src/use-bot-activity";
 import { useBotContext } from "../src/use-bot-context";
@@ -422,7 +423,7 @@ export default function BotScreen() {
           ) : (
             <View className="gap-6">
               {found?.length ? (
-                <Section title="For review">
+                <Section title={INBOX_WORDS.review}>
                   <Rows iconless>
                     {found.map((item) => (
                       <ItemRow

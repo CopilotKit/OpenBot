@@ -37,6 +37,7 @@ import {
   suggestedItemOf,
   workOnMessage,
 } from "../src/proactivity";
+import { checksWords as sharedChecksWords } from "../src/shared-copy/inbox-words";
 import {
   CHIEF_OF_STAFF_WHAT_IT_IS,
   readLiveCheckIn,
@@ -236,9 +237,20 @@ describe("the Chief of Staff's schedule", () => {
     ).toContain("CHIEF_OF_STAFF_DEFAULT_WORDS");
     const page = web("src", "components", "chief-of-staff", "page-frame.tsx");
     expect(page).toContain(`"${today.whatItDoes}"`);
-    // The web app keeps today's design's words in one place now (its Routines rows read them from there).
+    // Whose schedule a Bot looks on, and where it reports, is the one source both apps read
+    // (shared/inbox-words.ts and shared/old-design-words.ts), in either design.
+    for (const on of [true, false]) {
+      const shared = sharedChecksWords(on);
+      expect(checksWords(on).onSchedule).toBe(shared.onSchedule);
+      expect(checksWords(on).onScheduleInLine).toBe(shared.onScheduleInLine);
+      expect(checksWords(on).looksOnSchedule).toBe(shared.looksOnSchedule);
+      expect(checksWords(on).reportsTo).toBe(shared.reportsTo);
+    }
+    expect(web("src", "lib", "inbox", "design-words.ts")).toContain(
+      "@openbot/shared/inbox-words",
+    );
     expect(web("src", "lib", "inbox", "old-design-words.ts")).toContain(
-      `"${today.onSchedule}"`,
+      "@openbot/shared/old-design-words",
     );
   });
 
