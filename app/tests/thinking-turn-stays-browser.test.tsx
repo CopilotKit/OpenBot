@@ -1,16 +1,16 @@
-import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { test } from "./renderer-crash";
-import { waitUntil } from "../../tests/support/wait-until";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { style } from "./page-style";
+import { isPhoenixFrame } from "./phoenix-frame";
+import { test } from "./renderer-crash";
 
 /**
  * WHILE THE BOT THINKS, THE TURN STAYS ON SCREEN: THE PERSON'S MESSAGE AND THE LINE SAYING WHAT THE
@@ -547,52 +547,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const entry = pkg.exports?.[`.${id.slice(name.length)}`];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
-/** The page styled for every class it draws now: the room the scroller holds is a matter of layout. */
-async function styled(page: Page, done: Set<string>) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  const fresh = classes.filter((name) => !done.has(name));
-  if (fresh.length === 0) return;
-  for (const name of fresh) done.add(name);
-  await page.addStyleTag({ content: await stylesheet([...done]) });
-}
-
 type Frame = [string | null, string | null, string, string, unknown];
 const browsers = new Map<string, Browser>();
 let server: ReturnType<typeof Bun.serve<SocketData>> | undefined;
@@ -745,7 +699,6 @@ describe.skipIf(!asked)("a turn the Bot thinks on for a long time", () => {
           viewport: { width: 1280, height: 800 },
         });
         page.on("pageerror", (error) => console.error(error));
-        const classes = new Set<string>();
         try {
           await page.goto(
             `${origin}/channel/${CONVERSATION}?quietMs=${QUIET_MS}`,
@@ -753,7 +706,7 @@ describe.skipIf(!asked)("a turn the Bot thinks on for a long time", () => {
           await page
             .getByText(`Question ${TURNS} about the numbers`)
             .waitFor({ timeout: 30_000 });
-          await styled(page, classes);
+          await style(page);
           const box = page.getByRole("textbox", { name: "Message" });
           await box.click();
           await page.keyboard.type(ASKED);
@@ -779,7 +732,7 @@ describe.skipIf(!asked)("a turn the Bot thinks on for a long time", () => {
           emit({ type: "REASONING_MESSAGE_END", messageId: "doing" });
           emit({ type: "REASONING_END", messageId: "doing" });
           await page.getByRole("status").filter({ hasText: DOING }).waitFor();
-          await styled(page, classes);
+          await style(page);
           // Watched from once the conversation has followed the line into view.
           await page.waitForFunction(() => {
             const viewport = document.querySelector(
@@ -804,7 +757,7 @@ describe.skipIf(!asked)("a turn the Bot thinks on for a long time", () => {
           const rejoinsBefore = scene.rejoins;
           for (let quiet = 0; quiet < QUIET_PERIODS; quiet += 1) {
             await sleep(QUIET_MS);
-            await styled(page, classes);
+            await style(page);
           }
           await sleep(QUIET_MS / 2);
           if (shots) {

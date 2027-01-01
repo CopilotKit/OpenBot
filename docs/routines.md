@@ -443,6 +443,15 @@ doesn't make a new one behind your back: the routine pauses, and that start is i
 skipped, with why: "Paused: its conversation was deleted". Turn it back on, or press **Run now**, and it starts a fresh conversation
 named after the routine and reports there from then on.
 
+### While a run waits for you
+
+When a run stops to ask you something (an approval, a question, a sign-in, or whether to carry on
+past its limit), the routine doesn't ask again at its next time. Each time it would have run while
+you haven't answered is skipped, and its **Runs** say why: "its last run is still waiting on you".
+The conversation where it's waiting counts them on one line, such as "Skipped 2 runs: still waiting
+on you." Answer there once, and the routine runs at its next time as usual. **Run now** still runs
+it, and a routine that starts when something happens in a connector still runs for each event.
+
 ### When a run is refused before it starts
 
 A run can be refused before it starts: an admin has turned off **Use Bots**, or the Bot's model isn't

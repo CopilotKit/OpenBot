@@ -484,6 +484,19 @@ describe("a Bot's Proactivity at a phone's size", () => {
     expect(screen).toContain("if (looks.data === null");
   });
 
+  /*
+   * Found on staging, 1 Jan 2027: what the checks across Bots held back of a Bot's showed with no
+   * reason and no Raise anyway. A held row says why and offers Raise anyway, as the web app's tab does,
+   * through the spec's own operation, and opens what it raised.
+   */
+  test("a held row says why and offers Raise anyway, which raises it through the API and opens it", () => {
+    const screen = source("app", "bot-proactivity.tsx");
+    expect(screen).toContain("raiseHeldBackItem(ORGANIZATION_ID, ME, itemId)");
+    expect(screen).toContain('"Raise anyway"');
+    expect(screen).toContain("closedItem.why");
+    expect(screen).toContain("params: { itemId: raised.itemId }");
+  });
+
   /** One spec file's named example, as the server answers it. */
   const example = <T>(file: string, name: string): T =>
     parse(

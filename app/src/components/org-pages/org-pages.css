@@ -333,8 +333,68 @@
 }
 
 /* The note starts at the breakdown's own 21 below, not 24 more. */
-:is(:root[data-redesign], [data-org-card]) .org-price + .org-estimate-note {
+:is(:root[data-redesign], [data-org-card]) .org-price + .org-estimate-note,
+:root[data-redesign] .org-estimate-live + .org-estimate-note {
   margin-top: 0;
+}
+
+/*
+ * `.formPair.estimateInput` (prototype 1796, 1885, 1926): the fields two to a row, 14 apart, 18
+ * under the words; one to a row on a phone, 10 apart. `.setField` (1790): the label 13px at 515,
+ * 6 above its field.
+ */
+:root[data-redesign] .org-estimate-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 14px;
+}
+
+:root[data-redesign] .org-estimate-lead + .org-estimate-fields {
+  margin-top: 18px;
+}
+
+:root[data-redesign] .org-estimate-fields [data-slot="field"] {
+  gap: 6px;
+}
+
+:root[data-redesign] .org-estimate-fields [data-slot="field-label"] {
+  font-size: 13px;
+  font-weight: 515;
+  letter-spacing: -0.014em;
+}
+
+:root[data-redesign] .org-estimate-fields [data-slot="input"] {
+  min-height: 44px;
+}
+
+/* The breakdown's own 21 above and below, whether or not an amount is drawn in it yet. */
+:root[data-redesign] .org-estimate-live {
+  margin-block: 21px;
+}
+
+:root[data-redesign] .org-estimate-live > .org-price {
+  margin-block: 0;
+}
+
+/* Straight under the breakdown, the bar starts at the breakdown's own 21 below. */
+:root[data-redesign] .org-price + .org-actions {
+  margin-top: 0;
+}
+
+/* `.setActions+.setHint` (prototype 1749): 24 under the action bar. */
+:root[data-redesign] .org-actions + .org-estimate-note {
+  margin-top: 24px;
+}
+
+@container org-page (max-width: 540px) {
+  :root[data-redesign] .org-estimate-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  :root[data-redesign] .org-estimate-fields [data-slot="field-label"] {
+    font-size: 12.5px;
+  }
 }
 
 /* ---------- Usage ---------- */
@@ -516,10 +576,12 @@
   font-size: 13px;
 }
 
+/* `#globalSettings .bandList summary` (prototype 3187): a 44 target. */
 :root[data-redesign] .org-more > summary {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-height: 44px;
   margin-inline: -6px;
   padding: 6px;
   border-radius: var(--radius);
@@ -945,4 +1007,46 @@
 /* Keep going?: the picked answer's icon in the Bot's colour. */
 :root[data-redesign] .run-limit-options > label:has(input:checked) svg {
   color: var(--bot-accent, var(--foreground));
+}
+
+/* Estimate your bill: All seat rates, a band to a line (`.bandList` with `line()`, prototype 1273). */
+:root[data-redesign] .org-more dd {
+  margin: 0;
+  color: var(--foreground);
+  font-weight: 505;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-redesign] .org-more > dl > [data-rate] {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 5px;
+  color: var(--muted-foreground);
+  line-height: 1.45;
+}
+
+/* `.bandList summary:hover` (prototype 1738), and every control's solid ring for the keyboard. */
+:root[data-redesign] .org-more > summary:hover {
+  background: var(--page-active);
+  color: var(--foreground);
+}
+
+:root[data-redesign] .org-more > summary:focus-visible {
+  outline: 4px solid var(--ring);
+  outline-offset: 0;
+}
+
+/* `#estimateOutput .moneyLine` (prototype 1886): an amount never wraps. */
+:root[data-redesign] .org-price[data-estimate] dd {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* `.moneyLine.total>span+span` (prototype 1884): the total 17px at 610. */
+:root[data-redesign] .org-price[data-estimate] > div[data-total] dd {
+  font-size: 17px;
+  font-weight: 610;
+  letter-spacing: -0.038em;
 }

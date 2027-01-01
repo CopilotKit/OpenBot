@@ -554,11 +554,11 @@
     },
     "_authed/settings/billing.tsx": {
       "partOf": "organization",
-      "why": "Billing in the new design: the organization's plan, its card, billing address and invoices, on a page of its own in Settings. The plan jobs on the Organization page walk through it."
+      "why": "Billing in the new design: the organization's plan, its card, Billing details (the billing address and the email invoices go to, on the payment company's page) and invoices, on a page of its own in Settings. The plan jobs on the Organization page walk through it."
     },
     "_authed/settings/billing_.estimate.tsx": {
       "partOf": "organization",
-      "why": "Estimate your bill in the new design: what the plan costs a month as the server prices it, its seats and what one more adds, opened from Billing."
+      "why": "Estimate your bill in the new design: what the plan costs a month as the server prices it, opened from Billing. Type a number of seats to price it by the server's seat rates, open All seat rates for the list, and, before the plan starts, Set up billing or Back to billing."
     },
     "_authed/settings/browsers.tsx": {
       "oldAddress": true
