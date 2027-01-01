@@ -340,6 +340,29 @@
     outline-offset: 2px;
     border-radius: 2px;
   }
+  /* A question, said once under its row's title (the design's `pNext`), then its chips and the box. */
+  & .inbox-answer-asked {
+    margin: 0 0 10px;
+    color: var(--muted-foreground);
+    font-size: 13px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  & .inbox-answer .inbox-suggestions {
+    margin: 0 0 10px;
+  }
+  & .inbox-answer .inbox-suggestions button {
+    min-height: 34px;
+    height: auto;
+    padding-block: 6px;
+    color: var(--muted-foreground);
+    font-weight: 510;
+    white-space: normal;
+  }
+  & .inbox-answer .inbox-suggestions button:hover {
+    color: var(--foreground);
+  }
   & .inbox-answer-summary {
     margin: 0 0 10px;
     font-size: 14px;
@@ -666,7 +689,7 @@
       min-height: 44px;
     }
     /* Answers under a row are thumb-sized. */
-    & .inbox-answer .inbox-act {
+    & .inbox-answer :is(.inbox-act, .inbox-suggestions button) {
       min-height: 44px;
     }
     & .inbox-count {

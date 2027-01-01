@@ -29,7 +29,6 @@ import {
   bringBackMutationOptions,
   dismissEntry,
   dismissEntryMutationOptions,
-  laterMutationOptions,
   restoreEntryMutationOptions,
 } from "@/lib/inbox/mutations";
 import { useInbox } from "@/lib/inbox/queries";
@@ -83,7 +82,6 @@ export function InboxPage({
   const [held, setHeld] = useState<ReadonlySet<string>>(new Set());
   const dismiss = useMutation(dismissEntryMutationOptions(queryClient));
   const restore = useMutation(restoreEntryMutationOptions(queryClient));
-  const later = useMutation(laterMutationOptions(queryClient));
   const bringBack = useMutation(bringBackMutationOptions(queryClient));
   const undo = useUndo<TaskListEntry>();
   const page = useRef<HTMLElement>(null);
@@ -243,20 +241,7 @@ export function InboxPage({
     });
   };
 
-  /** Later, for a row with a request behind it: saved at the version the person saw. */
-  const saveForLater = (entry: TaskListEntry) => {
-    const request = inbox.requestOf.get(entry.id);
-    if (!request || request.later) return undefined;
-    return () => {
-      const after = new Set(keys.filter((key) => key !== entry.id));
-      focusNext.current = { key: nextFocus(keys, entry.id, after) };
-      setExpanded(null);
-      later.mutate(request);
-    };
-  };
-
   const drawRow = (entry: TaskListEntry, inReview: boolean) => {
-    const onLater = inReview ? saveForLater(entry) : undefined;
     const lane = taskAct(entry);
     return (
       <InboxRow
@@ -270,7 +255,7 @@ export function InboxPage({
         {...(inReview && dismissable(entry, inbox.offers.inbox)
           ? { onDismiss: () => take(entry) }
           : {})}
-        {...(onLater ? { onLater } : {})}
+        request={inbox.requestOf.get(entry.id)}
         onToggle={(byKey) => toggle(entry, byKey)}
       />
     );
@@ -284,7 +269,7 @@ export function InboxPage({
     rows.length === 0 &&
     !(tab === "review" && laterRows.length > 0);
   const actionError =
-    dismiss.error ?? restore.error ?? later.error ?? bringBack.error;
+    dismiss.error ?? restore.error ?? bringBack.error;
 
   return (
     <main
