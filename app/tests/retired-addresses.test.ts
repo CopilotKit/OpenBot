@@ -28,12 +28,15 @@ import { redirectOf } from "./route-redirect";
 test.each([
   ["/settings/this-computer", ThisComputerRoute, "this-computer"],
   ["/settings/browsers", BrowsersRoute, "browsers"],
-])("%s opens Settings → Computer at its section", async (_from, route, hash) => {
-  expect(await redirectOf(route as never)).toMatchObject({
-    to: "/settings/computer",
-    hash,
-  });
-});
+])(
+  "%s opens Settings → Computer at its section",
+  async (_from, route, hash) => {
+    expect(await redirectOf(route as never)).toMatchObject({
+      to: "/settings/computer",
+      hash,
+    });
+  },
+);
 
 test("/settings/skills opens Skills and keeps which panel was open", async () => {
   expect(
