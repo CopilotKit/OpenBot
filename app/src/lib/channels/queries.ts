@@ -17,6 +17,7 @@ import type {
   Conversation,
   ConversationAudience,
   ConversationImportedFrom,
+  ConversationMatchedMessage,
   ConversationSummary,
   ListConversationsMatch,
   LostBot,
@@ -241,6 +242,13 @@ export type ChannelSummary = AgentChannel & {
   archivedAt?: string | null;
   /** Who drives it: "person" or "bot", and others the server may add. */
   driver?: string;
+  /**
+   * On a search's page: the message the words were found in, when they were in the first words or
+   * the last message and not in what it is called. Its id opens the conversation there
+   * (`conversationAt`), and its text is the line quoted under the result. Absent otherwise, and from
+   * a server that predates it, where the search guesses the line itself (`matchLine`).
+   */
+  matchedMessage?: ConversationMatchedMessage;
 };
 
 export const channelKeys = {

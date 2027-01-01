@@ -1258,7 +1258,7 @@ export const RevokeBotAgentCallbackTokenResponse = zod.object({
 });
 
 /**
- * Return how a Bot the caller can see works: on its own agent (mode self, every Bot made before agents were a list), or handing work to the agents it may use (mode orchestrate). The first agent is its default: a Bot in mode self runs on it, and a Bot in mode orchestrate hands it work the Bot names no agent for and every run nobody is waiting on (a routine, a check-in, a goal, another Bot's hand-off, a group conversation). Whoever uses a Bot uses its agents: an agent that is private to the Bot's owner still does the work for everybody the Bot is shared with, and to anybody else it is named Private agent, with its description withheld. An agent that was deleted, or that the Bot's owner can no longer use, is listed with available false, and the Bot hands it nothing.
+ * Return how a Bot the caller can see works: on its own agent (mode self, every Bot made before agents were a list), or handing work to the agents it may use (mode orchestrate). The first agent is its default: a Bot in mode self runs on it, and a Bot in mode orchestrate hands it work the Bot names no agent for and every run nobody is waiting on (a routine, a check-in, a goal, another Bot's hand-off, a group conversation). Whoever uses a Bot uses its agents: an agent that is private to the Bot's owner still does the work for everybody the Bot is shared with, and to anybody else it is named Private agent, with its description withheld. An agent that was deleted, or that the Bot's owner can no longer use, is listed with available false, and the Bot hands it nothing. A read answers modeChosen false until a person chooses the mode, and again once it is put back to the default.
  * @summary Read a Bot's delegation
  */
 export const getBotDelegationPathOrganizationIdMin = 1;
@@ -1344,13 +1344,19 @@ export const GetBotDelegationResponse = zod
       )
       .min(getBotDelegationResponseAgentsMin),
     canManage: zod.boolean().describe("Whether the caller may change it."),
+    modeChosen: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a person chose the mode. False for a Bot nobody set, or one put back to the default: mode is then how such a Bot works on this server. Absent from a server that predates it.",
+      ),
   })
   .describe(
     "How a Bot works, and the agents it may use, the first being its default.",
   );
 
 /**
- * Replace how a Bot works. Mode self takes exactly one agent, which the Bot runs on with its apps, as every Bot did before agents were a list. Mode orchestrate takes one to twenty agents, in order, the first being the default: the Bot then answers on its own model with only the tools for replying, reacting, finding a task's thread and handing work to an agent, plus reading the person's memory, and each agent works with the Bot's apps as the person who asked. model and effort are the Bot's own when it orchestrates, one the model catalogue offers, or null for the organization's default; they are ignored in mode self. instructions steer how it hands work out and answers, and are read only in mode orchestrate. Every agent named must be one the caller can see, or one the Bot already has. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed.
+ * Replace how a Bot works. Mode self takes exactly one agent, which the Bot runs on with its apps, as every Bot did before agents were a list. Mode orchestrate takes one to twenty agents, in order, the first being the default: the Bot then answers on its own model with only the tools for replying, reacting, finding a task's thread and handing work to an agent, plus reading the person's memory, and each agent works with the Bot's apps as the person who asked. model and effort are the Bot's own when it orchestrates, one the model catalogue offers, or null for the organization's default; they are ignored in mode self. instructions steer how it hands work out and answers, and are read only in mode orchestrate. Every agent named must be one the caller can see, or one the Bot already has. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Mode null puts how the Bot works back to the default, as though nobody had chosen: it then works as a Bot nobody set works on this server, the mode a read answers with modeChosen false, and it takes agents as that mode does.
  * @summary Set a Bot's delegation
  */
 export const replaceBotDelegationPathOrganizationIdMin = 1;
@@ -1405,9 +1411,16 @@ export const replaceBotDelegationBodyAgentIdsMax = 20;
 
 export const ReplaceBotDelegationBody = zod.object({
   mode: zod
-    .enum(["self", "orchestrate"])
+    .union([
+      zod
+        .enum(["self", "orchestrate"])
+        .describe(
+          "self: the Bot runs on its one agent with its apps. orchestrate: the Bot answers on its own model and hands work to the agents it may use.",
+        ),
+      zod.null(),
+    ])
     .describe(
-      "self: the Bot runs on its one agent with its apps. orchestrate: the Bot answers on its own model and hands work to the agents it may use.",
+      "self or orchestrate, which is then the mode a person chose. null puts it back to the default, as though nobody had chosen, as model and effort take null for theirs.",
     ),
   model: zod
     .string()
@@ -1444,7 +1457,7 @@ export const ReplaceBotDelegationBody = zod.object({
     .min(replaceBotDelegationBodyAgentIdsMin)
     .max(replaceBotDelegationBodyAgentIdsMax)
     .describe(
-      "The agents it may use, in order, the first being its default. Exactly one in mode self.",
+      "The agents it may use, in order, the first being its default. Exactly one in mode self. With mode null, as many as the mode the Bot then works in takes.",
     ),
 });
 
@@ -1511,6 +1524,12 @@ export const ReplaceBotDelegationResponse = zod
       )
       .min(replaceBotDelegationResponseAgentsMin),
     canManage: zod.boolean().describe("Whether the caller may change it."),
+    modeChosen: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a person chose the mode. False for a Bot nobody set, or one put back to the default: mode is then how such a Bot works on this server. Absent from a server that predates it.",
+      ),
   })
   .describe(
     "How a Bot works, and the agents it may use, the first being its default.",

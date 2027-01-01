@@ -297,6 +297,7 @@ function Layout() {
               }}
             />
             <Stack.Screen name="approvals" options={{ title: "Tasks" }} />
+            <Stack.Screen name="inbox-search" options={{ title: "Search" }} />
             <Stack.Screen name="computer" options={{ title: "Computer" }} />
             <Stack.Screen name="routines" options={{ title: "Routines" }} />
             <Stack.Screen name="memory" options={{ title: "Memory" }} />

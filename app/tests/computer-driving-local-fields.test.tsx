@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { BotBrowserBar } from "@/components/computer/bot-browser";
 import { LiveScreen } from "@/components/computer/live-screen";
+import { learningKeys } from "@/lib/learning/queries";
 import { queryClient } from "@/query-client";
 import {
   ME_PATH,
@@ -133,6 +134,8 @@ function Field() {
 }
 
 async function driving(extra?: React.ReactNode) {
+  // The organization has Learning, so Record is offered: the server said so (`learning` on the deployment).
+  queryClient.setQueryData(learningKeys.offered, true);
   const view = render(
     <QueryClientProvider client={queryClient}>
       <LiveScreen computerId="fields-test" driving />

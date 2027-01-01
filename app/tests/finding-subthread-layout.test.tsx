@@ -96,7 +96,7 @@ async function open(
   engine: string,
   theme: (typeof THEMES)[number],
   window: { width: number; height: number },
-  scene: "answered" | "failed" | "helper" = "answered",
+  scene: "answered" | "failed" | "refused" | "helper" = "answered",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -135,9 +135,10 @@ async function open(
   await page
     .getByRole("link", { name: "Found by a proactive check" })
     .waitFor();
-  if (scene === "failed")
+  if (scene !== "answered")
     await page.getByRole("button", { name: "Try again" }).waitFor();
-  else await page.getByText("Nothing else in the document").waitFor();
+  if (scene !== "failed")
+    await page.getByText("Nothing else in the document").waitFor();
   await style(page);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
@@ -344,6 +345,61 @@ describe.skipIf(!asked)(
               expect(drawn.sameColumn).toBe(true);
               expect(drawn.inside).toBe(true);
               expect(drawn.again).toBe("Try again");
+            } finally {
+              await page.close();
+            }
+          }, 90_000);
+  },
+);
+
+/*
+ * FOUND ON STAGING (1.5, E2E 297): the turn named the finding, then the AI provider refused it with a
+ * 400, and the subthread said nothing of it: the worker ran the turn, so the browser never heard it
+ * fail. Couldn't finish, why, and Try again sit over the box, read from the task itself, in the
+ * composer's column at every width, and the alert is never drawn twice.
+ */
+describe.skipIf(!asked)(
+  "a finding's subthread whose named turn the AI provider refused",
+  () => {
+    for (const engine of engines)
+      for (const theme of THEMES)
+        for (const window of WINDOWS)
+          test(`says it couldn't finish, why, and Try again over the box, in ${engine}, ${theme}, ${window.width}px`, async () => {
+            const page = await open(engine, theme, window, "refused");
+            try {
+              await shoot(
+                page,
+                `finding-subthread-refused-${engine}-${theme}-${window.width}`,
+              );
+              const drawn = await page.evaluate(() => {
+                const box = (element: Element | null) =>
+                  element?.getBoundingClientRect() ?? new DOMRect();
+                const alerts = document.querySelectorAll(
+                  '[data-slot="finding-turn-failed"]',
+                );
+                const failed = alerts[0] ?? null;
+                const answer = document.querySelector(
+                  '[data-message-id="answer"]',
+                );
+                const box2 = document.querySelector("textarea");
+                return {
+                  count: alerts.length,
+                  said: failed?.textContent ?? "",
+                  afterAnswer: box(failed).top >= box(answer).bottom,
+                  overBox: box(failed).bottom <= box(box2).top,
+                  inside:
+                    box(failed).left >= 0 && box(failed).right <= innerWidth,
+                };
+              });
+              expect(drawn.count).toBe(1);
+              expect(drawn.said).toContain("Couldn't finish");
+              expect(drawn.said).toContain(
+                "Your AI provider refused the request",
+              );
+              expect(drawn.said).toContain("Try again");
+              expect(drawn.afterAnswer).toBe(true);
+              expect(drawn.overBox).toBe(true);
+              expect(drawn.inside).toBe(true);
             } finally {
               await page.close();
             }

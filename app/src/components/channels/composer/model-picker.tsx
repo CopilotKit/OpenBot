@@ -151,7 +151,7 @@ function DefaultTag() {
  * Renders nothing when there is nothing to pick: a plan, a provider that could not be read, or an
  * allowlist that leaves one model. In the new design a message box's picker is drawn even then
  * (`modelControlFor`): it says Auto, and its popup is the Auto switch, on and held there, since
- * there is nothing else to run, as it is for a Bot that hands work out.
+ * there is nothing else to run.
  */
 export function ModelPicker({
   catalogue,
@@ -391,7 +391,7 @@ export function ModelPicker({
       shownDefault: defaultModel ?? fallback?.default ?? catalogue.default,
     });
   }
-  // Auto alone needs no pick: a Bot that hands work out keeps none, and answers on its own default.
+  // Auto alone needs no pick: with one model there is nothing to keep, and the default runs.
   if (!value && !alone) return null;
   const selected =
     catalogue.models.find((model) => model.id === value?.model) ??

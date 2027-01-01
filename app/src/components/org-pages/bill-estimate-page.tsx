@@ -22,7 +22,7 @@ import {
   seatsTyped,
 } from "@/lib/plan/estimate";
 import type { PlanStatus, SeatPrice } from "@/lib/plan/queries";
-import { usePlan, useSeatPrice } from "@/lib/plan/queries";
+import { usePlan, useShownSeatPrice } from "@/lib/plan/queries";
 import { cardAction, money, PRICING_URL, SEE_PRICING } from "@/lib/plan/words";
 import { cn } from "@/lib/utils";
 
@@ -76,7 +76,8 @@ export function upgradeAddress(plan: PlanStatus): string | null {
 export function BillEstimatePage() {
   const redesign = useRedesignAnswer();
   const plan = usePlan();
-  const price = useSeatPrice(plan);
+  // Shown before there is a payment page too; paying (`upgradeAddress`) still needs one.
+  const price = useShownSeatPrice(plan);
   // Decided on the server's answer, never before it is in (`useRedesignAnswer`).
   if (redesign === undefined) return null;
   if (!redesign) return <Navigate replace to="/settings/organization" />;

@@ -11,7 +11,7 @@ export interface MessageWork {
   /** The job it belongs to (a Task's id), when it names one. Absent on a combined result, which names its jobs in taskIds. */
   taskId?: string;
   /**
-   * On a combined result: every job that started from the same message of the person's, in the order they started. When one message starts several jobs, the server holds their results and says them in one result once each of them has finished, failed or stopped to wait on the person (failed true when any failed). A job waiting on the person is named in it as waiting, and its own result is said later, on its own, once. A lone job's result names it in taskId, as before.
+   * On a combined result: every job that started from the same message of the person's, in the order they started (failed true when any failed). Only older messages carry it: a server that gives each job's result its own message, as soon as it lands, names the job in taskId, and keeps taskIds on the combined results it said before.
    * @minItems 2
    */
   taskIds?: string[];

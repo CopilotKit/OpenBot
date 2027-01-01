@@ -1,0 +1,51 @@
+/**
+ * THE HAND BACK DIALOG'S WORDS, one source for the web app and OpenBot Mobile (which reads a generated copy,
+ * scripts/generate-mobile-shared.ts): a subthread the person took over, handed back to its Bot.
+ *
+ * It names the Bot AND the work first (the orchestrator design's "Hand back the Subthread": "OpenBot names the Bot and
+ * the work first"), so the person sees which work goes back to whom before anything else. Then what will happen: the
+ * Bot reports back, and what stays as it is. Handing back leaves computer control and approvals alone: it decides
+ * nothing and gives no computer back. The person's unsent draft stays theirs, where it is.
+ */
+
+/** The dialog's title: "Hand back {work} to {Bot}?", or the Bot alone where the work has no name. */
+export function handBackTitle(bot: string, work?: string | null): string {
+  const named = work?.trim();
+  return named ? `Hand back ${named} to ${bot}?` : `Hand back to ${bot}?`;
+}
+
+/** What waits on the person in the subthread, as far as the dialog tells it. */
+export type HandBackWaiting = { kind: string };
+
+/** What the dialog says will happen, after "{Bot} will report back in your chat." */
+export function handBackDetail({
+  waiting,
+  computerStep,
+  unsent,
+}: {
+  waiting: HandBackWaiting;
+  /** The work waits on the person at its Bot's computer. */
+  computerStep: boolean;
+  /** Something is typed in the message box and not sent. */
+  unsent: boolean;
+}): string {
+  const parts: string[] = [];
+  if (computerStep)
+    parts.push(
+      "This hands back the subthread only. Computer control stays the same.",
+    );
+  else if (waiting.kind === "approval")
+    parts.push("Your decision is still required.");
+  else if (waiting.kind === "question")
+    parts.push("The question will stay open.");
+  if (unsent) parts.push("Your draft stays here.");
+  return parts.join(" ");
+}
+
+/** The dialog's sentence under its title: the Bot reports back, and what stays as it is. */
+export function handBackSummary(bot: string, detail: string): string {
+  return `${bot} will report back in your chat.${detail ? ` ${detail}` : ""}`;
+}
+
+/** The longest note a person can leave when handing back. */
+export const HAND_BACK_NOTE_MAX = 2000;

@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { ComputerView } from "@/components/computer/computer-view";
+import { learningKeys } from "@/lib/learning/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { WatchedQueryClient } from "./watched-query-client";
 
@@ -15,16 +16,20 @@ import { WatchedQueryClient } from "./watched-query-client";
  */
 setCurrentOrganization("default");
 
+const client = new WatchedQueryClient({
+  defaultOptions: { queries: { retry: false } },
+});
+/*
+ * The organization has Learning, so Record is offered: the server said so (`learning` on the
+ * deployment). Kept as said, so no read again turns it into a no.
+ */
+client.setQueryDefaults(learningKeys.offered, { staleTime: Infinity });
+client.setQueryData(learningKeys.offered, true);
+
 const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
-    <QueryClientProvider
-      client={
-        new WatchedQueryClient({
-          defaultOptions: { queries: { retry: false } },
-        })
-      }
-    >
+    <QueryClientProvider client={client}>
       <div style={{ width: 380 }}>
         <ComputerView
           active

@@ -1,6 +1,13 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, type LinkOptions } from "@tanstack/react-router";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
+import {
+  BotAppSwitch,
+  type YourConnectorRow,
+  useYourConnectorSwitches,
+  yourConnectorRows,
+  yoursSaid,
+} from "@/components/bot-profile/access";
 import { IconApps, IconChevronRight } from "@/components/icons";
 import {
   PageEmpty,
@@ -9,6 +16,7 @@ import {
 } from "@/components/layout/page-shell";
 import { AppAccessAction } from "@/components/plugins/app-access-action";
 import { ConnectorTile } from "@/components/plugins/connector-tile";
+import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
@@ -23,11 +31,12 @@ import {
   type AppAccess,
   botAppQueryOptions,
   botAppsQueryOptions,
+  giveableAppsQueryOptions,
 } from "@/lib/app-access/queries";
 import { appsQueryOptions, catalogueQueryOptions } from "@/lib/apps/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
-import { loadFailure } from "@/lib/load-failure";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
   connectionsQueryOptions,
   personalConnections,
@@ -120,11 +129,53 @@ export function offeredKeys(
   return [...new Set(keys)].filter((key) => !using.has(key));
 }
 
+/*
+ * YOUR CONNECTORS' SWITCHES, KEPT FROM TODAY'S BOT PAGE. On your own Bot, each of your connectors it
+ * uses has a switch, "Let {Bot} use {connector}", as today's Connectors page of a Bot draws them under
+ * Your connectors (`bot-profile/access.tsx`): the same list (`yourConnectorRows`), the same rules
+ * (your own Bot only, never in the personal edition, an admin's give locked on) and the same write.
+ * The design's own switch for this choice is its connector page's "Use my work account".
+ *
+ * WHERE EACH ROW IS. The design's lists hold: what the Bot uses under its name, and one of yours it
+ * doesn't under Add connector, with Allow access. A switch pressed here keeps its row, on or off,
+ * under the Bot's name until the page closes (`kept`), so a switch never leaves from under the
+ * pointer; the page opened again draws the lists as the design does. The row keeps the way to the
+ * connector's page, as a chevron of its own beside the switch, since a switch inside a link is two
+ * controls answering one click.
+ */
+
+/** One row under the Bot's name: a connector it uses, or one of yours with its switch. */
+type BotConnector = {
+  key: string;
+  displayName: string;
+  logo: string | null;
+  /** What the Bot's apps read says of it, where it lists it. */
+  access?: AppAccess;
+  /** Your connector's switch, on your own Bot. */
+  yours?: YourConnectorRow;
+};
+
 export function BotPluginsSections({ agent }: { agent: AgentProfile }) {
   const apps = useQuery(botAppsQueryOptions(agent.id));
   const connections = useQuery(connectionsQueryOptions());
+  const switches = useYourConnectorSwitches(agent);
+  const giveable = useQuery({
+    ...giveableAppsQueryOptions(),
+    enabled: switches === true,
+  });
+  // The last switch the server refused, said once for the section. Each switch writes on its own.
+  const [refused, setRefused] = useState<Error | null>(null);
+  // The connectors whose switch was pressed here: their rows stay where they are, on or off.
+  const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set());
   const follow = useFollow();
+  /*
+   * Drawn once the Bot's connectors, and your connectors where they have switches, are read, so no
+   * row arrives late and moves the page. Never held on the edition alone: its read can start again
+   * (a new organization, a refetch), and the page once drawn went blank while it did. Until it is
+   * known, rows are drawn as links and gain their switch in place.
+   */
   if (apps.isPending) return null;
+  if (switches && giveable.isPending) return null;
   if (apps.error)
     return (
       <p className="text-page-danger text-sm" role="alert">
@@ -140,25 +191,62 @@ export function BotPluginsSections({ agent }: { agent: AgentProfile }) {
       row.accountName,
     ]),
   );
-  const using = apps.data.filter((app) => app.granted);
+  const yours = switches
+    ? yourConnectorRows(giveable.data ?? [], apps.data)
+    : [];
+  const rows = botConnectors(apps.data, yours, kept);
   return (
     <>
       <PageSection title={agent.name}>
-        {using.length === 0 ? (
+        {refused ? (
+          <p className="text-page-danger text-sm" role="alert">
+            {failureSaid(refused)}
+          </p>
+        ) : null}
+        {/* Without your connectors, their switches can't be drawn: said, and the rest drawn. */}
+        {switches && giveable.error ? (
+          <p className="text-page-danger text-sm" role="alert">
+            {loadFailure(
+              giveable.error,
+              "Couldn't load your connectors. Try again in a moment.",
+            )}
+          </p>
+        ) : null}
+        {rows.length === 0 ? (
           <PageEmpty icon={IconApps} title="No connectors yet">
             This Bot has no connected accounts.
           </PageEmpty>
         ) : (
           <PageRows>
-            {using.map((app, index) => (
-              <Fragment key={app.key}>
+            {rows.map((row, index) => (
+              <Fragment key={row.key}>
                 {index > 0 ? <Separator /> : null}
-                <ConnectorRow
-                  app={app}
-                  detail={accountWords(app, accounts.get(app.key))}
-                  link={{ to: "/connections/$key", params: { key: app.key } }}
-                  onFollow={follow}
-                />
+                {row.yours ? (
+                  <SwitchRow
+                    agent={agent}
+                    detail={
+                      row.yours.locked
+                        ? "An admin gave it to this Bot."
+                        : row.yours.granted && row.access
+                          ? accountWords(row.access, accounts.get(row.key))
+                          : `${agent.name} can't use ${yoursSaid(row.yours)}.`
+                    }
+                    onFollow={follow}
+                    onPress={() => {
+                      setRefused(null);
+                      setKept((was) => new Set(was).add(row.key));
+                    }}
+                    onRefused={setRefused}
+                    row={row.yours}
+                  />
+                ) : row.access ? (
+                  <ConnectorRow
+                    app={row.access}
+                    detail={accountWords(row.access, accounts.get(row.key))}
+                    link={connectorLink(row.key)}
+                    onFollow={follow}
+                  />
+                ) : null}
               </Fragment>
             ))}
           </PageRows>
@@ -168,9 +256,48 @@ export function BotPluginsSections({ agent }: { agent: AgentProfile }) {
         agentId={agent.id}
         connected={new Set(accounts.keys())}
         held={apps.data}
+        switched={kept}
       />
     </>
   );
+}
+
+/**
+ * The rows under the Bot's name, by name: every connector it uses, each of yours with its switch,
+ * and any of yours whose switch was pressed here (`kept`), on or off, so it stays where it was.
+ */
+export function botConnectors(
+  held: readonly AppAccess[],
+  yours: readonly YourConnectorRow[],
+  kept: ReadonlySet<string>,
+): BotConnector[] {
+  const rows = new Map<string, BotConnector>();
+  for (const app of held)
+    if (app.granted)
+      rows.set(app.key, {
+        key: app.key,
+        displayName: app.displayName,
+        logo: app.logo,
+        access: app,
+      });
+  for (const row of yours)
+    if (row.granted || rows.has(row.key) || kept.has(row.key))
+      rows.set(row.key, {
+        key: row.key,
+        displayName: row.access?.displayName ?? row.displayName,
+        logo: row.access?.logo ?? row.logo,
+        access: row.access ?? rows.get(row.key)?.access,
+        yours: row,
+      });
+  return [...rows.values()].sort((a, b) =>
+    a.displayName.localeCompare(b.displayName, undefined, {
+      sensitivity: "base",
+    }),
+  );
+}
+
+function connectorLink(key: string): LinkOptions {
+  return { to: "/connections/$key", params: { key } };
 }
 
 /**
@@ -182,17 +309,22 @@ function AddConnector({
   agentId,
   connected,
   held,
+  switched,
 }: {
   agentId: string;
   connected: ReadonlySet<string>;
   held: readonly AppAccess[];
+  /** Your connectors with a switch under the Bot's name, not offered again here. */
+  switched: ReadonlySet<string>;
 }) {
   const added = useQuery(appsQueryOptions());
   const catalogue = useQuery(catalogueQueryOptions());
   const role = useQuery(currentUserQueryOptions()).data?.role;
   const keys =
     added.data && catalogue.data
-      ? offeredKeys(held, added.data, catalogue.data)
+      ? offeredKeys(held, added.data, catalogue.data).filter(
+          (key) => !switched.has(key),
+        )
       : [];
   const reads = useQueries({
     queries: keys.map((key) => botAppQueryOptions(agentId, key)),
@@ -256,6 +388,63 @@ function AddConnector({
  */
 const CENTRED =
   "self-center group-has-data-[slot=item-description]/item:translate-y-0 group-has-data-[slot=item-description]/item:self-center";
+
+/**
+ * One of your connectors on your own Bot: its mark, its name, what the Bot has of it, its switch, and
+ * the way to the connector's page.
+ */
+function SwitchRow({
+  agent,
+  row,
+  detail,
+  onFollow,
+  onPress,
+  onRefused,
+}: {
+  agent: AgentProfile;
+  row: YourConnectorRow;
+  detail: string;
+  onFollow: () => void;
+  onPress: () => void;
+  onRefused: (error: Error) => void;
+}) {
+  const name = row.access?.displayName ?? row.displayName;
+  return (
+    <Item data-app={row.key} data-your-connector="" size="sm">
+      <ItemMedia className={CENTRED}>
+        <ConnectorTile
+          appId={row.key}
+          logo={row.access?.logo ?? row.logo}
+          look="glyph"
+          name={name}
+        />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>{name}</ItemTitle>
+        <ItemDescription>{detail}</ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <BotAppSwitch
+          agentId={agent.id}
+          app={row.key}
+          granted={row.granted}
+          label={`Let ${agent.name} use ${name}`}
+          locked={row.locked}
+          onPress={onPress}
+          onRefused={onRefused}
+        />
+        <Button
+          aria-label={`Open ${name}`}
+          render={<Link {...connectorLink(row.key)} onClick={onFollow} />}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <IconChevronRight className="icon-chevron-right size-4 shrink-0 text-muted-foreground" />
+        </Button>
+      </ItemActions>
+    </Item>
+  );
+}
 
 /** One connector this Bot uses: its mark, its name, whose account it uses, and the way to it. */
 function ConnectorRow({

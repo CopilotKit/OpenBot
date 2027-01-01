@@ -268,6 +268,10 @@
       "class": "history",
       "why": "Retired: folded into agent_preferences by migrations 0096 and 0145, which keep every id and stop the release unless every row arrived. The server no longer writes it, and agent_preferences is carried."
     },
+    "bot_actions": {
+      "class": "history",
+      "why": "History of what already happened: what a Bot sent to an app and what came of it. Nothing in it is set by a person; a try of a change whose outcome was unknown asks the person again after a move, as a new conversation would."
+    },
     "bot_requests": {
       "class": "history",
       "why": "Made from approval_requests and the waits on a person, which aren't carried either: a request still waiting is raised again, as its approval or question is, when its run goes on. A Later set on one is lost with it."
