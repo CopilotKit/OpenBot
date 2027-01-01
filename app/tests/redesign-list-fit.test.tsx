@@ -215,7 +215,12 @@ describe.skipIf(!asked)(
         test(`the Subthreads filter, ${theme}, ${width}px`, async () => {
           const page = phone
             ? await open("/?frame=phone", theme, width, "#open-subthreads")
-            : await open(ATLAS, theme, width, "#topicList button[data-topic]");
+            : await open(
+                `${ATLAS}&served=1`,
+                theme,
+                width,
+                "#topicList button[data-topic]",
+              );
           try {
             const list = phone ? "#phoneTopics" : "#topicList";
             if (phone) {
@@ -235,10 +240,11 @@ describe.skipIf(!asked)(
               : page.getByRole("menuitemradio").first()
             ).waitFor();
             await style(page);
-            // A count is said once known for certain: the choice shown has one, the others may not.
+            // The server counts all choices up front. A phone on the older roster only counts
+            // what it has read to the end. Neither layout needs to fetch unseen rows for a count.
             await expectSettled(() =>
               page.locator(".driver-choices .driver-count").count(),
-            ).toBeGreaterThan(0);
+            ).toBeGreaterThan(phone ? 0 : 2);
             await expectSettled(async () => {
               const fit = await menuFit(page);
               return {
