@@ -344,6 +344,17 @@ export type DeploymentCapabilities = {
    */
   conversationSearchWords?: boolean;
   /**
+   * Whether the server lists the new design's subthreads itself (`subthreads` on listConversations),
+   * the list the sidebar reads. False from a server that doesn't say.
+   */
+  subthreadList?: boolean;
+  /**
+   * Whether a search (`q`) may go with `subthreads`: everything the sidebar lists, main chats
+   * included, matched by the sidebar's own titles. False from a server that doesn't say, which
+   * refuses the two together: there search reads the conversations it always did.
+   */
+  subthreadSearch?: boolean;
+  /**
    * Whether this OpenBot lists a conversation's files, artifacts, links and the sites its Bots read
    * (`conversationFiles`, listConversationFiles), so the conversation's header offers Files and
    * links. False from a server that doesn't say: there the button isn't drawn.
@@ -1032,6 +1043,8 @@ export function deploymentCapabilitiesQueryOptions() {
         partialComponentDraftChanges:
           body.partialComponentDraftChanges === true,
         conversationSearchWords: body.conversationSearchWords === true,
+        subthreadList: body.subthreadList === true,
+        subthreadSearch: body.subthreadSearch === true,
         conversationFiles: body.conversationFiles === true,
         goalEventSources: Array.isArray(body.goalEventSources)
           ? body.goalEventSources.filter(

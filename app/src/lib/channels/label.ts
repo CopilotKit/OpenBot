@@ -1,4 +1,7 @@
-import { untitledLine as serverUntitledLine } from "@openbot/shared/conversation-title";
+import {
+  untitledLine as serverUntitledLine,
+  shownTitle,
+} from "@openbot/shared/conversation-title";
 import { openingOf } from "@/lib/voice/cut";
 import { startedOpening } from "./started-openings";
 
@@ -86,5 +89,27 @@ export function subthreadTitle(channel: {
   opening?: string | null;
   lastMessage?: string | null;
 }): string {
-  return conversationTitle(channel) || "New subthread";
+  return shownTitle({ ...channel, main: false }, "", (line) =>
+    untitledLine({ ...line, id: channel.id }),
+  );
+}
+
+/**
+ * What the new design's sidebar calls a conversation, main chats included ("Chat with {Bot}"), and
+ * so what its search shows: the one rule (shared/conversation-title.ts `shownTitle`), which the
+ * server's search matches by too.
+ */
+export function sidebarTitle(
+  channel: {
+    id?: string;
+    main?: boolean | null;
+    summary?: string | null;
+    opening?: string | null;
+    lastMessage?: string | null;
+  },
+  botName: string,
+): string {
+  return shownTitle(channel, botName, (line) =>
+    untitledLine({ ...line, id: channel.id }),
+  );
 }

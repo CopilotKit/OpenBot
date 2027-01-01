@@ -167,6 +167,11 @@ conversations (each naming its Bot and where the words were), files in your conv
 where your OpenBot offers it, and the pages and actions whose name matches. Use the arrow keys and
 Enter, or press a row. **Show more conversations** lists more.
 
+Search looks through everything your sidebar lists (your subthreads, the work your Bots handed out,
+group and shared conversations, and your chat with each Bot), and finds each one by the title the
+sidebar shows for it: a chat with a Bot is **Chat with** and the Bot's name, and a subthread nobody
+has named yet is **New subthread**.
+
 The filter button beside the search box narrows the conversations, where your OpenBot offers it:
 
 - **All Bots**, or one Bot: only conversations with it.
