@@ -1,4 +1,10 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+} from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
@@ -7,6 +13,9 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { stylesheet } from "./page-style";
 import { test } from "./renderer-crash";
+
+// It reads a directory tree: 5x its slowest test, at least 15 s, not bun's default 5 s (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /**
  * THE NEW DESIGN'S GLASS READS, AND A DIALOG DIMS THE PAGE BEHIND IT, IN EVERY BROWSER.

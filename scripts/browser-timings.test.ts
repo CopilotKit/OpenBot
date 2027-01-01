@@ -114,7 +114,9 @@ describe("refreshing an engine's record from a run", () => {
     expect(lostFromRecord(list, record, ran)).toEqual([]);
     // A file that run ran, gone from the record since, fails; the one added since waits.
     record.delete("scripts/ci-changes.ts");
-    expect(lostFromRecord(list, record, ran)).toEqual(["scripts/ci-changes.ts"]);
+    expect(lostFromRecord(list, record, ran)).toEqual([
+      "scripts/ci-changes.ts",
+    ]);
   });
 
   test("a run with as many shards as WEBKIT_SHARDS refreshes by default, and one with fewer is refused", () => {

@@ -217,9 +217,7 @@ export function recordsFromRun(
     for (const file of Object.keys(reported)) ran.add(file);
     const kept = Object.fromEntries(
       [...recordMinutes(engine, root)]
-        .filter(
-          ([file]) => !(file in reported) && existsSync(join(root, file)),
-        )
+        .filter(([file]) => !(file in reported) && existsSync(join(root, file)))
         .map(([file, minutes]) => [file, Math.round(minutes * 60000)]),
     );
     return [
