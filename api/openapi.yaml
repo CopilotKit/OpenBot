@@ -45714,6 +45714,9 @@ components:
         partialSkillChanges:
           type: boolean
           description: 'Whether updateSkill is served, which changes only the fields it is sent and a skill''s tools one at a time, so an app sends just what the person changed. Absent from a server older than it, which answers 405 to it: an app there saves the whole skill with replaceSkill, as before.'
+        skillsReachEveryBot:
+          type: boolean
+          description: Whether a person's own skills reach the Bots they own by themselves, Bots and skills made later included. Each such skill is granted once to each such Bot that nobody else can use (not shared and not published); on a Bot other people use it is on for them only once somebody switches it on (replaceBotGrant), and a Bot that starts being shared loses the skills it was given this way. A skill switched off for a Bot (deleteBotGrant) stays off, in the owner's own conversations with that Bot too, and is never given back by itself. What each skill was on each Bot before the server took this on is kept. Organization skills and a Bot's own skills are given as before. Absent from a server older than it, where a person's skill is on only for the Bots they switch it on for.
         partialAppChanges:
           type: boolean
           description: 'Whether replaceApp takes only the fields that change on a server already at the id, keeping its title and url when they are absent, so an app sends just what the person changed. Absent from a server older than it, which needs title and url on every replaceApp: an app there sends them as it last read them.'
@@ -54565,6 +54568,11 @@ components:
         usableOnYourBots:
           type: boolean
           description: 'Whether the caller may put it on a Bot they own: it is their own, or it is granted to a team they are in. A Bot''s Skills page offers these.'
+        switchedOffOn:
+          type: array
+          description: 'For the caller''s own skill, the Bots of theirs it was switched off for (deleteBotGrant), by id: it is not offered there, in their own conversations either, and is never given back by itself. Their own skill reaches every other Bot of theirs in their own conversations, in botIds or not. Empty for any other skill, and absent from a server older than skillsReachEveryBot in getDeployment.'
+          items:
+            type: string
         files:
           type: array
           description: The files that came with a skill in the Agent Skills format, SKILL.md first, by path inside the skill's folder. A Bot that offers the skill finds them on its computer under skills/<slug>/. Empty for a skill written here.
