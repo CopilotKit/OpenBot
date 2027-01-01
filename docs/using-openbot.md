@@ -388,8 +388,9 @@ top are the Bot's orb, its name and what it does. Under them:
 - Where Bot Admin is on, Sharing also has **Share conversations**: turn it on, then choose who can
   see the Bot's conversations, everyone with access (**Read** or **Read & reply**) or only some
   people and teams, each at their own level.
-- **Activity** lists your conversations with the Bot, the latest first, each with what it's doing
-  and when; press one to open it. For the organization's admins, where Bot Admin is on,
+- **Activity** lists your conversations with the Bot, the latest first, each with where it stands
+  and when: **Approval** (an approval waits for you), **Needs input** (a question waits for you),
+  **Working**, **Done** (the Bot said the last thing) or **Idle**. Press one to open it. For the organization's admins, where Bot Admin is on,
   **Changes** follows: who changed the Bot (its settings, sharing, roles, exports) and when, newest
   first. The Bot's work follows.
 - **Memory** lists what the Bot has learned about you, then **Add fact**. A fact you add is

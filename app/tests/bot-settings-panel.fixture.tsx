@@ -72,12 +72,30 @@ const HIDDEN = [
   },
 ];
 
+/*
+ * The Bot's conversations, one in each state the server says (listConversations `state`), as the
+ * design's Activity lists them: three today (a time), two before (a date). The layout test holds each
+ * row to its state (CONVERSATION_STATES there).
+ */
 const CONVERSATIONS = [
-  ["enterprise", "Enterprise pipeline impact", "2026-12-30T10:48:00Z"],
-  ["funnel", "Weekly funnel report", "2026-12-29T16:05:00Z"],
-  ["activation", "Activation by channel", "2026-12-28T09:12:00Z"],
-].map(([id, summary, lastMessageAt]) => ({
+  [
+    "enterprise",
+    "Enterprise pipeline impact",
+    "2026-12-31T10:48:00Z",
+    "working",
+  ],
+  [
+    "signups",
+    "Signups after the pricing launch",
+    "2026-12-31T10:42:00Z",
+    "input",
+  ],
+  ["activation", "Activation by channel", "2026-12-31T10:18:00Z", "approval"],
+  ["trial", "Trial conversion by cohort", "2026-12-30T09:56:00Z", "idle"],
+  ["funnel", "Weekly funnel report", "2026-12-29T16:05:00Z", "done"],
+].map(([id, summary, lastMessageAt, state]) => ({
   id,
+  state,
   name: BOT.name,
   botIds: [BOT.id],
   threadId: `thread-${id}`,

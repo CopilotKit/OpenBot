@@ -12,6 +12,7 @@ import {
   PERSON_LEVELS,
   SHARE_CONVERSATIONS,
 } from "@/components/bot-admin/sharing/words";
+import { ConversationStateLine } from "@/components/channels/conversation-state";
 import {
   IconBuilding,
   IconCheck,
@@ -53,11 +54,7 @@ import {
   levelOf,
 } from "@/lib/bot-sharing/queries";
 import { conversationTitle } from "@/lib/channels/label";
-import {
-  botConversationsInfiniteQueryOptions,
-  type ChannelSummary,
-} from "@/lib/channels/queries";
-import { hasUnseenActivity } from "@/lib/channels/unread";
+import { botConversationsInfiniteQueryOptions } from "@/lib/channels/queries";
 import { failureSaid } from "@/lib/load-failure";
 import {
   createMemoryMutationOptions,
@@ -695,17 +692,12 @@ function when(at: string): string {
   );
 }
 
-/** What a conversation is doing, where the list knows: a Bot at work in it, or something unread. */
-function stateOf(channel: ChannelSummary): string {
-  if (channel.busy || (channel.work?.length ?? 0) > 0) return "Working";
-  if (channel.archivedAt) return "Archived";
-  if (hasUnseenActivity(channel)) return "Unread";
-  return "";
-}
-
 /**
  * The Bot's conversations, the most recently used first, each opening the conversation: the
  * design's Conversations section of Activity, read from the server (`botId`), a page at a time.
+ * Each row's line is where it stands, then when ("Needs input · 10:42 AM"), as the design draws it:
+ * the server's state (listConversations `state`) in the words every app shares
+ * (ConversationStateLine), never worked out here.
  */
 export function BotConversations({ bot }: { bot: AgentProfile }) {
   const follow = useFollow();
@@ -744,12 +736,12 @@ export function BotConversations({ bot }: { bot: AgentProfile }) {
             params: { channelId: channel.id },
           }}
           onFollow={follow}
-          sub={[
-            stateOf(channel),
-            when(channel.lastMessageAt ?? channel.createdAt),
-          ]
-            .filter(Boolean)
-            .join(" · ")}
+          sub={
+            <ConversationStateLine
+              state={channel.state}
+              when={when(channel.lastMessageAt ?? channel.createdAt) || null}
+            />
+          }
           title={conversationTitle(channel) || "New conversation"}
         />
       ))}

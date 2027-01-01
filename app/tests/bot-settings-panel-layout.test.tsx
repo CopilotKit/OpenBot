@@ -178,6 +178,18 @@ async function open(
 /** The moment the page's clock is pinned to: midday the day after the fixture's newest change. */
 const NOW = new Date("2026-12-31T12:00:00Z");
 
+/**
+ * Activity's conversations, newest first, each with the state the fixture's server gives it: one of
+ * each (approval, input, working, done, idle), as the design's activity scene lists them.
+ */
+const CONVERSATION_STATES = [
+  ["/channel/enterprise", "working"],
+  ["/channel/signups", "input"],
+  ["/channel/activation", "approval"],
+  ["/channel/trial", "idle"],
+  ["/channel/funnel", "done"],
+];
+
 const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 
@@ -523,6 +535,54 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
                 .w,
               22,
             );
+            // Each row's line is where it stands, as the server said it (the fixture's `state`),
+            // found by what carries it (`data-conversation-state`) on the row that opens it.
+            const states = await page
+              .locator("[data-conversations] .bot-settings-row")
+              .evaluateAll((rows) =>
+                rows.map((row) => [
+                  row.getAttribute("href"),
+                  row
+                    .querySelector("[data-conversation-state]")
+                    ?.getAttribute("data-conversation-state") ?? null,
+                ]),
+              );
+            expect(states).toEqual(CONVERSATION_STATES);
+            // The line is the row's own line under its title (the activity scene's `.wRow em`: 12px,
+            // 13px on a phone), 2px under it, one line inside the row, nothing spilling out.
+            for (const state of [
+              "approval",
+              "input",
+              "working",
+              "done",
+              "idle",
+            ]) {
+              const selector = `[data-conversations] [data-conversation-state="${state}"]`;
+              const line = await measure(page, selector);
+              near(line.size, device === "desktop" ? 12 : 13);
+              const fits = await page.locator(selector).evaluate((element) => {
+                const row = element.closest(".bot-settings-row");
+                const title = row?.querySelector(".bot-settings-text b");
+                if (!row || !title) return null;
+                const box = element.getBoundingClientRect();
+                const rowBox = row.getBoundingClientRect();
+                const titleBox = title.getBoundingClientRect();
+                return {
+                  gap: box.top - titleBox.bottom,
+                  inside: box.left >= rowBox.left && box.right <= rowBox.right,
+                  oneLine:
+                    box.height <
+                    Number.parseFloat(getComputedStyle(element).lineHeight) *
+                      1.5,
+                  spills: element.scrollWidth > element.clientWidth,
+                };
+              });
+              expect(fits).not.toBeNull();
+              near(fits?.gap ?? -1, 2);
+              expect(fits?.inside).toBe(true);
+              expect(fits?.oneLine).toBe(true);
+              expect(fits?.spills).toBe(false);
+            }
             await save(page, `bot-activity-${device}-${theme}-${engine}`);
 
             // Changes, from the audit log: each a row of two lines, padded and cornered as every

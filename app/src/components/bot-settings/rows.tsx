@@ -28,7 +28,8 @@ function RowBody({
 }: {
   icon?: Glyph;
   title: string;
-  sub?: string;
+  /** The line under the title: words, or a piece that draws them (a conversation's state line). */
+  sub?: ReactNode;
   value?: string;
   chevron?: boolean;
 }) {

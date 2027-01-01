@@ -799,6 +799,16 @@
 :root[data-redesign] [data-conversations] .bot-settings-text b {
   font-weight: 560;
 }
+/*
+ * A conversation's line under its title is its state, then when (ConversationStateLine): set as every
+ * row's line (`.bot-settings-text em`, 12px on 1.5, the phone's 13px on 1.4), one line cut short,
+ * with a state or without one (a server from before it).
+ */
+:root[data-redesign] [data-conversations] .bot-settings-text em > span {
+  display: block;
+  font-size: inherit;
+  line-height: inherit;
+}
 :root[data-redesign] .bot-settings-group[data-changes] > .bot-settings-subhead {
   margin-inline: 0;
 }
