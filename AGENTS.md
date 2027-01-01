@@ -33,9 +33,10 @@ Run applicable tests locally as you work. Avoid using GitHub Actions as an itera
 environment. Keep your PR in draft until ready for review.
 
 To open a draft, use `gh pr create --draft` (or `draft=true` in the API). Batch changes before
-pushing. Security, policy and merge guards still run; Desktop's separate OS builds also run when
-applicable. CI defers ordinary tests and builds and keeps `verify` red until ready validation
-succeeds. Once authorized for review, mark ready: checks applicable to the changes run, including
+pushing. Security, release policies and merge guards still run. CI defers ordinary tests, static
+validation and Desktop builds, and holds `verify` until ready validation succeeds. Title and body
+edits recheck the release note and existing CI evidence. Retargets validate against the new base.
+Once authorized for review, mark ready: checks applicable to the changes run, including
 on subsequent ready pushes. Drafts are encouraged, not required; never change a pull request's
 state without authorization.
 

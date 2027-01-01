@@ -86,7 +86,12 @@ function supersede(
         one.id >= TRIGGER ? "2026-12-31T00:10:00Z" : "2026-12-31T00:05:00Z",
       run_attempt: 1,
       ...one,
-      ...(one.id === TRIGGER ? head.trigger : {}),
+      ...(one.id === TRIGGER
+        ? {
+            jobs: [fake.job("changes", null, [null], { ends_at_look: 1000 })],
+            ...head.trigger,
+          }
+        : {}),
     })),
     {},
     pulls,
@@ -251,7 +256,7 @@ describe("live PR identity bounds supersession", () => {
       readFileSync(join(ROOT, ".github/api-budgets.json"), "utf8"),
     );
     const after = supersede([stale(100, "ci.yml")]);
-    expect(after.calls.length).toBe(6);
+    expect(after.calls.length).toBe(7);
     expect(after.calls.length).toBe(
       budget["supersede before cancels"].rest +
         budget["supersede per cancel including run and PR rechecks"].rest,
@@ -259,7 +264,7 @@ describe("live PR identity bounds supersession", () => {
     expect(budget["per run"]["supersede.yml"].rest).toBe(after.calls.length);
     expect(
       supersede([stale(100, "ci.yml"), stale(101, "desktop.yml")]).calls.length,
-    ).toBe(9);
+    ).toBe(10);
   });
 });
 
@@ -292,7 +297,7 @@ test("all current PR workflows and their matrix jobs are covered, but other trig
       true,
     );
   }
-  expect(after.calls.length).toBe(3 + 3 * files.length + 1); // one read rejects the unknown path
+  expect(after.calls.length).toBe(4 + 3 * files.length + 1); // one read rejects the unknown path
 });
 
 test("a missing live recheck stops before cancelling anything", () => {
@@ -367,6 +372,7 @@ test("recorded cancellation 52887628034 still ends the obsolete CI run with empt
   const trigger = {
     ...run(recorded.trigger.id, "desktop.yml"),
     ...recorded.trigger,
+    jobs: [fake.job("changes", null, [null], { ends_at_look: 1000 })],
   };
   const target = { ...stale(recorded.target.id, "ci.yml"), ...recorded.target };
   const after = fake.bash(step?.run ?? "", env, [trigger, target], {}, [
@@ -421,7 +427,7 @@ test("a cancellation retry rechecks the head after backoff", () => {
   expect(
     unchanged.calls.filter((call) => call.includes("/force-cancel")),
   ).toHaveLength(2);
-  expect(unchanged.calls.length).toBe(9); // first attempt 6, then two reads and the retried POST
+  expect(unchanged.calls.length).toBe(10); // first attempt 6, then two reads and the retried POST
 });
 
 test("a reused branch keeps ordinary supersession when runs explicitly name the open PR", () => {
@@ -429,4 +435,16 @@ test("a reused branch keeps ordinary supersession when runs explicitly name the 
     [pull(), { ...pull(SHA, 102), state: "closed" }],
   ]);
   expect(after.forceCancelled).toEqual(["100"]);
+});
+
+test("a requested run with skipped or unavailable planning leaves older heads alone", () => {
+  for (const jobs of [
+    [],
+    [fake.job("changes", "skipped", []), fake.job("verify", null, [null])],
+  ]) {
+    const after = supersede([stale(100, "ci.yml")], { trigger: { jobs } });
+    expect(after.forceCancelled).toEqual([]);
+    expect(after.lists).toBe(0);
+    expect(after.calls.at(-1)).toContain(`/runs/${TRIGGER}/attempts/1/jobs`);
+  }
 });

@@ -306,7 +306,7 @@ describe("only full-ci starts a CI replacement; any other label preserves the ac
       // CI runs its normal decision/check graph for every label, including the full-ci override.
       // Replacing the active run is safe because the new run supplies every required obligation.
       expect(triggers(file).pull_request?.types).toContain("labeled");
-      expect(workflow(file).jobs?.changes?.if).toBeUndefined();
+      expect(workflow(file).jobs?.changes?.if).toContain("action == 'edited'");
       expect(workflow(file).jobs?.verify?.if).toBe("always()");
       expect(concurrency(file, label)?.group).toBe(
         concurrency(file, pullRequest(file, 101, "same-push"))?.group,
@@ -611,4 +611,42 @@ describe("nothing on a pull request's commit cancels that commit's own run", () 
       );
     },
   );
+});
+
+test("a metadata edit joins no active or pending validation group, including a fork", () => {
+  for (const file of [
+    "ci.yml",
+    "guards.yml",
+    "desktop.yml",
+    "desktop-upgrade.yml",
+    "desktop-macos-signing.yml",
+    "desktop-signing.yml",
+    "model-lock.yml",
+    "release-note.yml",
+    "release-freeze-check.yml",
+  ]) {
+    const original = pullRequest(file, 101, "same-head");
+    const edit: Run = {
+      ...original,
+      event: {
+        ...original.event,
+        action: "edited",
+        changes: { body: { from: "old" } },
+      },
+    };
+    const retarget: Run = {
+      ...edit,
+      event: {
+        ...edit.event,
+        changes: { body: { from: "old" }, base: { ref: { from: "other" } } },
+      },
+    };
+    expect(concurrency(file, edit)?.cancel).toBe(false);
+    expect(concurrency(file, edit)?.group).not.toBe(
+      concurrency(file, original)?.group,
+    );
+    expect(concurrency(file, retarget)?.group).toBe(
+      concurrency(file, original)?.group,
+    );
+  }
 });

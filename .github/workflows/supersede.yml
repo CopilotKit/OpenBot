@@ -144,6 +144,21 @@ jobs:
             (.pull_requests | type == "array" and (length > 0 or $identity.unique) and all(.number == $identity.number))
           ' <<< "$trigger" >/dev/null \
             || { echo "::warning::Trigger identity changed or is ambiguous; nothing is cancelled."; exit 0; }
+          # A requested workflow_run does not carry the PR activity type. Read job admission
+          # in the requested attempt before treating it as a cancellation signal. An empty or
+          # skipped plan cancels nothing. Native concurrency and CI's admitted planner also
+          # clean up older heads once the new run can proceed.
+          case "$(jq -r '.path | split("@")[0]' <<< "$trigger")" in
+            .github/workflows/ci.yml|.github/workflows/desktop.yml) plan=changes ;;
+            .github/workflows/desktop-upgrade.yml) plan='still a draft' ;;
+            *) exit 0 ;;
+          esac
+          admitted=$(retry gh api "repos/$REPOSITORY/actions/runs/$TRIGGER/attempts/1/jobs?per_page=100") || exit 0
+          jq -e --arg plan "$plan" '
+            .total_count == (.jobs | length) and
+            ([.jobs[] | select(.name == $plan and
+              (.status == "queued" or .status == "in_progress" or .conclusion == "success"))] | length == 1)
+          ' <<< "$admitted" >/dev/null || exit 0
           # This predicate is used for the list and again on the fresh candidate. It never relies
           # on commit ancestry (a force push may replace history), nor on run ordering alone.
           # shellcheck disable=SC2016 # These are jq variables, bound with --arg below.

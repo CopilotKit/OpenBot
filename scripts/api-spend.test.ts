@@ -237,9 +237,13 @@ describe("every caller declares its cost", () => {
         rest: 0,
         why: "reads the run's jobs only on a red run",
       },
+      "verify: Follow current code validation": {
+        rest: 0,
+        why: "Only a metadata edit polls for existing validation.",
+      },
       "verify: Require current ready validation": {
         rest: rest("ci-ready per ready pull request run"),
-        why: "reads the current run, one bounded page of that workflow's same-head runs, and the live pull request (ci-ready.test.ts); deferred runs fail before this step",
+        why: "reads the current run, one bounded page of that workflow's same-head runs, the live pull request and its lifecycle (ci-ready.test.ts); deferred runs fail before this step",
       },
       "verify: Wait for the release ahead to be tagged": {
         rest: rest("release-refs freeze, not behind a release"),

@@ -41,9 +41,10 @@ const state = JSON.parse(readFileSync(file, "utf8"));
 const save = () => writeFileSync(file, JSON.stringify(state));
 const args = process.argv.slice(2);
 state.calls.push(args.join(" "));
-const jobsOf = (run) => (run.jobs ?? []).map((job) => {
+const jobsOf = (run) => (run.jobs ?? []).map((job, index) => {
   const over = job.ends_at_look === undefined || (state.looks[run.id] ?? 0) >= job.ends_at_look;
-  return { ...job, status: over ? "completed" : "in_progress", conclusion: over ? job.conclusion : null };
+  return { id: index + 1, run_id: run.id, run_attempt: run.run_attempt ?? 1, head_sha: run.head_sha,
+    ...job, status: over ? "completed" : "in_progress", conclusion: over ? job.conclusion : null };
 });
 // A run's conclusion as GitHub lists it: none until it completes; a cancelled run (a stop, a newer
 // push, by hand) is cancelled whatever its jobs say, even its failed ones (run 48740078712, 11 Dec
@@ -132,14 +133,16 @@ if (pull) {
     (!params.head || params.head === p.head.repo.full_name.split("/")[0] + ":" + p.head.ref));
   if (!body) { save(); process.exit(1); }
 } else {
-const one = /\\/actions\\/runs\\/(\\d+)(\\/jobs)?$/.exec(parsed.pathname);
+const one = /\\/actions\\/runs\\/(\\d+)((?:\\/attempts\\/(\\d+))?\\/jobs)?$/.exec(parsed.pathname);
 if (one) {
   const run = state.runs.find((r) => String(r.id) === one[1]);
   if (!run) process.exit(1);
   if (run.on_read) Object.assign(run, run.on_read);
   if (one[2]) {
+    if (one[3] && Number(one[3]) !== (run.run_attempt ?? 1)) process.exit(1);
     state.looks[run.id] = (state.looks[run.id] ?? 0) + 1;
-    body = { jobs: jobsOf(run) };
+    const jobs = jobsOf(run);
+    body = { jobs, total_count: jobs.length };
   } else body = run;
 } else {
   state.lists += 1;
@@ -148,6 +151,7 @@ if (one) {
     (!params.head_sha || run.head_sha === params.head_sha) &&
     (!params.branch || run.head_branch === params.branch) &&
     (!params.event || run.event === params.event)).map((run) => ({ ...run, conclusion: conclusionOf(run) })) };
+  body.total_count = body.workflow_runs.length;
 }
 }
 save();
@@ -169,11 +173,13 @@ export type FakePull = {
   number: number;
   state: string;
   created_at: string;
+  draft?: boolean;
   base: { ref: string; sha: string; repo: { full_name: string } };
   head: { sha: string; ref: string; repo: { full_name: string } };
 };
 export type FakeRun = {
-  pull_requests?: { number: number }[];
+  pull_requests?: { number: number; base?: { ref?: string } }[];
+  marker?: string | false;
   created_at?: string;
   run_attempt?: number;
   force_errors?: number;

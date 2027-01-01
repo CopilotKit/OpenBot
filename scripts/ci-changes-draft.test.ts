@@ -77,14 +77,14 @@ test("`ci-changes.ts draft`, the step Desktop upgrade runs, writes the draft sta
   const dir = mkdtempSync(join(tmpdir(), "ci-changes-draft-"));
   try {
     // A `gh` on PATH that answers `gh api repos/{o}/{r}/pulls/{n} --jq .draft` as GitHub's does for
-    // a pull request marked ready, and records what it was asked.
+    // a ready pull request, and records what it was asked.
     const asked = join(dir, "asked");
     writeFileSync(
       join(dir, "gh"),
       `#!/usr/bin/env bash\necho "$*" >> "${asked}"\necho false\n`,
     );
     chmodSync(join(dir, "gh"), 0o755);
-    writeFileSync(join(dir, "event.json"), JSON.stringify(event(true)));
+    writeFileSync(join(dir, "event.json"), JSON.stringify(event(false)));
     const out = join(dir, "output");
     writeFileSync(out, "");
     const run = Bun.spawn(

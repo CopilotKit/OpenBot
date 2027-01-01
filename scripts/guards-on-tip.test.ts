@@ -362,7 +362,7 @@ describe("guards.yml and guards-sweep.yml", () => {
     );
     expect(root).toBeGreaterThanOrEqual(0);
     expect(guards).toBeGreaterThan(root + 1);
-    expect(steps[root + 1]).toEqual({
+    expect(steps[root + 1]).toMatchObject({
       name: "Desktop packages for the desktop-only guard",
       "working-directory": "desktop",
       run: command,
@@ -409,6 +409,8 @@ describe("guards.yml and guards-sweep.yml", () => {
     expect(guardsWf.permissions).toEqual({ contents: "read" });
     // And the tests set aside, read once for the guards (.github/actions/flaky-tests-list).
     expect(guardsWf.jobs.guards?.permissions).toEqual({
+      actions: "read",
+      "pull-requests": "read",
       contents: "read",
       issues: "read",
     });

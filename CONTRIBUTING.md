@@ -77,7 +77,7 @@ of `CHANGELOG.md`.
 The required `release note` check fails a pull request that changes `CHANGELOG.md`, has no note,
 or deprecates part of the API without naming it in the note with its sunset. A change to CI alone
 still needs the section, with `none`. The check is a workflow of its own: editing the description
-runs it again in seconds. CI also checks edited pull requests for retargeting and reuses unchanged passing checks. Nothing needs to be pushed. A note can still be corrected after the pull
+runs it again in seconds. CI starts fresh validation for retargets. Title and description edits check existing validation evidence. Nothing needs to be pushed. A note can still be corrected after the pull
 request merges, by editing its description before the release is prepared.
 
 ## How CI runs on your pull request
@@ -88,14 +88,17 @@ Drafts are encouraged, not mandatory. Once authorized for review, mark ready: ev
 commit, CI runs the checks applicable to the changes, with the existing path selection and reuse.
 Subsequent ready pushes do the same. Returning to draft defers ordinary tests and builds again.
 
-Drafts still run static/security checks, API policy checks, budget checks, merge guards and
-applicable Desktop OS builds. The required `verify` deliberately stays red on a deferred run;
-a draft's skips never authorize a merge. A ready run must pass every job its selection requires,
-and the final read-only check rejects a changed head, changed target or superseded CI run.
-Retargeting starts CI too; GitHub's `edited` event also covers description edits, which reuse
-unchanged passing checks. The separate Desktop workflow keeps running because its path-filtered
-results are read across workflows; it is not part of this deferral. Scheduled, manual, release
-and post-merge checks keep their existing behavior.
+Drafts still run security and release policies, selected API compatibility checks and the separate
+moving-base guards. Desktop builds, ordinary tests, static validation, the CI server dispatch and
+budget checks wait for ready. The required `verify` holds deferred drafts. When ready, it requires
+every job selected by the current plan. It rejects stale head, target, lifecycle and attempt evidence.
+
+A title or description edit runs the release-note check and the required evidence gates in separate
+concurrency groups. The gates follow the current applicable validation for a bounded period. A
+failed, missing, cancelled or ambiguous attempt leaves the PR blocked. Retargets validate against
+the new target, including when the edit also changes prose. Scheduled, manual, release and
+post-merge checks retain their triggers. The explicit Windows signing label still requests its
+environment-gated operation.
 
 
 - **A maintainer approves it first.** CI on a pull request from an outside contributor waits for a
