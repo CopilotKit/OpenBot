@@ -473,8 +473,14 @@
 
 /* ---------- Usage ---------- */
 
+/*
+ * The Usage and Estimate your bill pages' parts reach the chat cards a Bot draws from them
+ * (`[data-org-card]`: get_run_usage's and get_plan_price's, settings-tools/), in either design, so a
+ * card reads as the page itself. `:is()` weighs as its heaviest argument, so nothing here reorders.
+ */
+
 /* `.usageTop`: the total and its days, and the range beside them. */
-:root[data-redesign] .org-usage-top {
+:is(:root[data-redesign], [data-org-card]) .org-usage-top {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -482,14 +488,14 @@
   gap: 7px;
 }
 
-:root[data-redesign] .org-usage-top > div:first-child {
+:is(:root[data-redesign], [data-org-card]) .org-usage-top > div:first-child {
   display: flex;
   flex-direction: column;
   gap: 1px;
   min-width: 0;
 }
 
-:root[data-redesign] .org-usage-top strong {
+:is(:root[data-redesign], [data-org-card]) .org-usage-top strong {
   font-size: 24px;
   font-weight: 605;
   letter-spacing: -0.043em;
@@ -497,27 +503,30 @@
   font-variant-numeric: tabular-nums;
 }
 
-:root[data-redesign] .org-usage-top strong > span {
+:is(:root[data-redesign], [data-org-card]) .org-usage-top strong > span {
   color: var(--muted-foreground);
   font-weight: 455;
 }
 
-:root[data-redesign] .org-usage-top > div:first-child > span {
+:is(:root[data-redesign], [data-org-card])
+  .org-usage-top
+  > div:first-child
+  > span {
   color: var(--muted-foreground);
   font-size: 13px;
 }
 
 /* ---------- Estimate your bill ---------- */
 
-:root[data-redesign] .org-estimate-lead,
-:root[data-redesign] .org-estimate-note {
+:is(:root[data-redesign], [data-org-card]) .org-estimate-lead,
+:is(:root[data-redesign], [data-org-card]) .org-estimate-note {
   color: var(--muted-foreground);
   font-size: 13px;
   line-height: 1.45;
 }
 
 /* `.priceBreakdown` and `.moneyLine` (prototype 1880-1883). */
-:root[data-redesign] .org-price {
+:is(:root[data-redesign], [data-org-card]) .org-price {
   /* The page's body already spaces its parts; the design's 21px is that space. */
   margin-block: 0;
   padding: 15px 21px;
@@ -525,7 +534,7 @@
   background: var(--page-pale);
 }
 
-:root[data-redesign] .org-price > div {
+:is(:root[data-redesign], [data-org-card]) .org-price > div {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -537,7 +546,7 @@
   overflow-wrap: anywhere;
 }
 
-:root[data-redesign] .org-price dd {
+:is(:root[data-redesign], [data-org-card]) .org-price dd {
   min-width: 0;
   margin: 0;
   color: var(--foreground);
@@ -546,7 +555,7 @@
   text-align: right;
 }
 
-:root[data-redesign] .org-price > div[data-total] {
+:is(:root[data-redesign], [data-org-card]) .org-price > div[data-total] {
   margin-top: 9px;
   padding-top: 14px;
   border-top: 1px solid var(--page-line);
@@ -555,7 +564,7 @@
   font-weight: 535;
 }
 
-:root[data-redesign] .org-estimate-note {
+:is(:root[data-redesign], [data-org-card]) .org-estimate-note {
   margin-bottom: 12px;
 }
 
@@ -565,18 +574,20 @@
 }
 
 /* `.hint` in Runs by Bot: no Bot ran in the range. */
-:root[data-redesign] .org-use-none {
+:is(:root[data-redesign], [data-org-card]) .org-use-none {
   color: var(--muted-foreground);
   font-size: 13px;
 }
 
 /* A range keeps to one line ("12 months"), as the design's `.rangeTabs` do at a phone's width. */
-:root[data-redesign] .org-usage-top [data-slot="segmented-option"] {
+:is(:root[data-redesign], [data-org-card])
+  .org-usage-top
+  [data-slot="segmented-option"] {
   white-space: nowrap;
 }
 
 /* The interval on the left, the day being read on the right. */
-:root[data-redesign] .org-chart-head {
+:is(:root[data-redesign], [data-org-card]) .org-chart-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -586,7 +597,7 @@
 }
 
 /* `.chartRead`: 12px at 485, tabular. */
-:root[data-redesign] .org-chart-read {
+:is(:root[data-redesign], [data-org-card]) .org-chart-read {
   margin-block: 4px 10px;
   margin-inline-start: auto;
   color: var(--muted-foreground);
@@ -597,7 +608,7 @@
 }
 
 /* `.daysGraph`: 116 tall, thirds ruled in the page's line. */
-:root[data-redesign] .org-days {
+:is(:root[data-redesign], [data-org-card]) .org-days {
   display: flex;
   height: 116px;
   background: repeating-linear-gradient(
@@ -608,7 +619,7 @@
   box-shadow: 0 1px var(--page-line);
 }
 
-:root[data-redesign] .org-day {
+:is(:root[data-redesign], [data-org-card]) .org-day {
   display: flex;
   flex: 1;
   align-items: flex-end;
@@ -622,13 +633,13 @@
   cursor: pointer;
 }
 
-:root[data-redesign] .org-day:focus-visible {
+:is(:root[data-redesign], [data-org-card]) .org-day:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
 
 /* A bar: 72% of its column, 36 at most; the design's violet (prototype 1898-1899). */
-:root[data-redesign] .org-day > span {
+:is(:root[data-redesign], [data-org-card]) .org-day > span {
   width: 72%;
   max-width: 36px;
   height: var(--height);
@@ -638,14 +649,14 @@
   opacity: 0.72;
 }
 
-:root[data-redesign] .org-day[data-picked] > span,
-:root[data-redesign] .org-day:hover > span {
+:is(:root[data-redesign], [data-org-card]) .org-day[data-picked] > span,
+:is(:root[data-redesign], [data-org-card]) .org-day:hover > span {
   background: linear-gradient(170deg, #8d84ff, #5158d3);
   opacity: 1;
 }
 
 /* `.rangeEnds`. */
-:root[data-redesign] .org-range-ends {
+:is(:root[data-redesign], [data-org-card]) .org-range-ends {
   display: flex;
   justify-content: space-between;
   margin: 9px 0 23px;
@@ -654,7 +665,7 @@
 }
 
 /* `.useRow`: a mark, the name, a small bar and the count. */
-:root[data-redesign] .org-use-row {
+:is(:root[data-redesign], [data-org-card]) .org-use-row {
   display: flex;
   align-items: center;
   gap: 11px;
@@ -663,7 +674,7 @@
   font-weight: 510;
 }
 
-:root[data-redesign] .org-use-row > span:nth-child(2) {
+:is(:root[data-redesign], [data-org-card]) .org-use-row > span:nth-child(2) {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -671,7 +682,7 @@
   white-space: nowrap;
 }
 
-:root[data-redesign] .org-use-row > b {
+:is(:root[data-redesign], [data-org-card]) .org-use-row > b {
   /* The design's 35px holds a count of runs; a compact count of tokens ("237.2K") needs 6 figures,
      so every bar starts at one place. */
   min-width: 6ch;
@@ -680,7 +691,7 @@
   text-align: right;
 }
 
-:root[data-redesign] .org-use-mark {
+:is(:root[data-redesign], [data-org-card]) .org-use-mark {
   display: inline-grid;
   flex: none;
   place-items: center;
@@ -688,14 +699,14 @@
   height: 22px;
 }
 
-:root[data-redesign] .org-use-mark > i {
+:is(:root[data-redesign], [data-org-card]) .org-use-mark > i {
   width: 10px;
   height: 10px;
   border-radius: 50%;
 }
 
 /* `.tinyBar`: 5 tall, 36% wide, the group's colour at .7. */
-:root[data-redesign] .org-tiny-bar {
+:is(:root[data-redesign], [data-org-card]) .org-tiny-bar {
   flex: none;
   width: 36%;
   height: 5px;
@@ -704,7 +715,7 @@
   background: var(--page-pale);
 }
 
-:root[data-redesign] .org-tiny-bar > span {
+:is(:root[data-redesign], [data-org-card]) .org-tiny-bar > span {
   display: block;
   height: 100%;
   border-radius: 10px;
