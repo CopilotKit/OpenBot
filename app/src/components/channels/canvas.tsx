@@ -10,6 +10,7 @@ import { CANVAS_DESCRIPTION } from "@openbot/shared/native-ui-guidance";
 import {
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -131,8 +132,8 @@ export function rejectedParts(surface: Surface | undefined) {
  *   turn still running in another conversation would take the canvas over.
  * - Reads every canvas surface the conversation holds, so a reloaded conversation's canvas is its
  *   newest answer whichever page of the history drew it.
- * - Opens the canvas when a surface is drawn into while the Bot works, the first time and for every
- *   follow-up that updates it, even after the person closed it.
+ * - Opens the canvas once for each drawing that is new in a turn, the first time and for every
+ *   follow-up that updates it, even after the person closed it (`canvasOpening`, which says when).
  *
  * WHETHER THE BOT WORKS IS ASKED AT THE MOMENT THE SURFACE CHANGES, NOT TAKEN FROM THE LAST RENDER.
  * CopilotKit reads a surface into the manager as the agent hears it (`onMessagesChanged`), before
@@ -195,40 +196,126 @@ export function CanvasHost({
   liveRef.current = live;
   const openRef = useRef(onOpen);
   openRef.current = onOpen;
+  // The transcript as last drawn, to place a surface in it when the surfaces change between renders.
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  // One judge for the life of the conversation on screen: what it has seen outlives a re-subscribe.
+  const judge = useRef<CanvasOpening | null>(null);
+  judge.current ??= canvasOpening();
+  const look = useCallback(() => {
+    if (!runtime) return;
+    const surface = runtime.manager.getSurfaceForTarget(
+      CANVAS_TARGET,
+      threadId,
+    );
+    const seen = surface
+      ? {
+          key: surface.key,
+          drawn: `${surface.createdAt}:${surface.operations.length}`,
+          shows: hasRoot(surface),
+          place: placeInTranscript(messagesRef.current, surface.surfaceId),
+        }
+      : undefined;
+    if (judge.current?.(seen, liveRef.current())) openRef.current();
+  }, [runtime, threadId]);
+  // On every change of the surfaces, as it happens.
   useEffect(() => {
     if (!runtime) return;
-    const { manager } = runtime;
-    /** What each canvas surface was when last looked at, to tell a change from any other notice. */
-    const last = new Map<string, string>();
-    /**
-     * The surfaces whose round of drawing has opened the canvas. A round is the time a surface streams
-     * with something to show (not before its root: a surface created with no components draws
-     * nothing); it ends when the surface stops streaming, and a follow-up starts the next.
-     */
-    const opened = new Set<string>();
-    const watch = () => {
-      const surface = manager.getSurfaceForTarget(CANVAS_TARGET, threadId);
-      if (!surface) return;
-      const drawing = surface.status === "streaming" && hasRoot(surface);
-      if (!drawing) {
-        opened.delete(surface.key);
-        last.set(surface.key, "");
-        return;
-      }
-      // Drawn into: streaming again, or a part more. A surface left streaming in the history, with
-      // nothing more coming, is not drawn into by a later turn, and opens nothing then.
-      const now = `${surface.operations.length}`;
-      const changed = last.get(surface.key) !== now;
-      last.set(surface.key, now);
-      if (!changed || opened.has(surface.key) || !liveRef.current()) return;
-      opened.add(surface.key);
-      openRef.current();
-    };
-    watch();
-    return manager.subscribe(watch);
-  }, [runtime, threadId]);
+    look();
+    return runtime.manager.subscribe(look);
+  }, [runtime, look]);
+  // And on every render, with the transcript as drawn: how a turn's end, and a drawing that only
+  // reached the transcript with it, are looked at when the surfaces change no more.
+  useEffect(() => {
+    look();
+  });
 
   return null;
+}
+
+/**
+ * Where a surface's drawing sits in the transcript: after the person's last message (the latest turn),
+ * before it (an earlier turn, or an older page of the history), or not in it yet.
+ */
+function placeInTranscript(
+  messages: readonly Message[],
+  surfaceId: string,
+): SeenSurface["place"] {
+  let lastAsk = -1;
+  let drawing = -1;
+  messages.forEach((message, index) => {
+    if (message.role === "user") lastAsk = index;
+    if (surfaceContent(message)?.surfaceId === surfaceId) drawing = index;
+  });
+  if (drawing === -1) return "unknown";
+  return drawing > lastAsk ? "latest" : "earlier";
+}
+
+/** What the canvas's opener knows of the newest canvas surface when it looks. */
+type SeenSurface = {
+  key: string;
+  /** What is drawn so far: a new part, or the surface made again, changes it. */
+  drawn: string;
+  /** It has something to show (its root). */
+  shows: boolean;
+  /** Where its drawing sits in the transcript (`placeInTranscript`). */
+  place: "latest" | "earlier" | "unknown";
+};
+
+/** Whether the canvas opens now, asked on every look at the surfaces: `(surface, live) => open`. */
+export type CanvasOpening = (
+  surface: SeenSurface | undefined,
+  live: boolean,
+) => boolean;
+
+/**
+ * WHEN THE CANVAS OPENS BY ITSELF: once for each drawing that is new in a turn, as soon as it has
+ * something to show, whatever order and pace its parts reach the page in.
+ *
+ * It follows what is drawn, not the moment it is drawn in. Opening used to wait for one moment, the
+ * surface streaming with its root in, while the run was live, and a real page often never sees that
+ * moment: a drawing can arrive whole and finished (a stored turn read back when its stream went
+ * quiet, the history read when a turn ends, a stock agent that writes its surface once), or finished
+ * before its root, or after the run is over. On staging (build 258) the canvas opened by itself in
+ * one run in three. Now:
+ *
+ * - What the conversation held before any turn went on this screen (its history, a reload, a replay
+ *   before the join finds the Bot answering) is noted as seen, and never opens the canvas.
+ * - While a turn goes, a drawing with something to show that differs from what was seen (new, a part
+ *   more, or made again) opens the canvas, streaming or finished.
+ * - After a turn, a drawing that first reaches the page then (read with the history as the turn
+ *   ends) opens it too, when it sits in the latest turn: after the person's last message. A drawing
+ *   of an earlier turn, such as an older page read as the person scrolls back, never does. One not in
+ *   the transcript yet is looked at again once it is.
+ * - Once a turn: closed by the person, more of the same turn leaves it closed; a follow-up turn that
+ *   draws into it opens it again.
+ *
+ * Claude's artifacts and ChatGPT's canvas open beside the chat as the answer is made
+ * (support.claude.com/en/articles/9487310, help.openai.com/en/articles/9930697).
+ */
+export function canvasOpening(): CanvasOpening {
+  /** What each canvas surface showed when last looked at. */
+  const seen = new Map<string, string>();
+  /** The surfaces that have opened the canvas since the last turn started. */
+  const opened = new Set<string>();
+  /** A turn is going, as of the last look. */
+  let going = false;
+  /** A turn has gone on this screen: before one, everything is history. */
+  let hadTurn = false;
+  return (surface, live) => {
+    if (live && !going) opened.clear();
+    going = live;
+    if (live) hadTurn = true;
+    if (!surface?.shows) return false;
+    if (!live && surface.place === "unknown") return false;
+    const before = seen.get(surface.key);
+    seen.set(surface.key, surface.drawn);
+    if (before === surface.drawn || opened.has(surface.key)) return false;
+    const ours = live || (hadTurn && surface.place === "latest");
+    if (!ours) return false;
+    opened.add(surface.key);
+    return true;
+  };
 }
 
 /** The canvas's name in its header: the newest answer's heading, or "Canvas". */

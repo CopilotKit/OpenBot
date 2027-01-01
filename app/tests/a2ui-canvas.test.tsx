@@ -891,7 +891,11 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         for (const [way, turn] of Object.entries(ARRIVALS)) {
           const page = await open(engine);
           try {
-            await play(page, turn(), "What were bookings by region last quarter?");
+            await play(
+              page,
+              turn(),
+              "What were bookings by region last quarter?",
+            );
             await idle(page);
             await page.getByText("EMEA led the rise.").waitFor();
             const shown = `${way}, round ${round + 1}`;

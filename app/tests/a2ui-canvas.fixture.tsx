@@ -104,10 +104,10 @@ class StockBot extends AbstractAgent {
             });
             continue;
           }
-          if ("together" in entry) {
+          if ("together" in entry && Array.isArray(entry.together)) {
             // One read of the stream hands over every event in it at once, with no frame between.
             await new Promise((resolve) => setTimeout(resolve, 15));
-            for (const event of entry.together)
+            for (const event of entry.together as Record<string, unknown>[])
               subscriber.next(event as unknown as BaseEvent);
             continue;
           }
