@@ -166,6 +166,11 @@ const tasksHeader = (page: Page) => header(page, { lookNow: true });
 const madeHeader = (page: Page) => header(page, { lookNow: false });
 
 const SCREENS: Record<string, Screen> = {
+  // A person with none: its page offers Set up, a press; opening it made nothing.
+  "set-up": {
+    ready: "Chief of Staff",
+    check: (page) => visible(page, "button", "Set up"),
+  },
   tasks: {
     ready: "Draft the Q4 renewal forecast",
     check: async (page) => {

@@ -3,6 +3,7 @@ import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import {
   IconArrowsExchange,
   IconCopy,
+  IconDeviceDesktop,
   IconEyeOff,
   IconHistory,
   IconLayoutGrid,
@@ -125,7 +126,48 @@ const ACTIONS: Record<
     done: "Restoring",
     takes: true,
   },
+  turn_on_computer: {
+    icon: IconDeviceDesktop,
+    running: "Turning on",
+    done: "Starting",
+  },
 };
+
+/** Where a computer is, in the words the Computer beside a conversation uses: its badge, and its line. */
+function computerWords(computer: ManageBotResult["computer"]): {
+  badge: string;
+  line: string;
+  ok: boolean;
+} {
+  switch (computer?.state) {
+    case "ready":
+      return {
+        badge: "On",
+        line: "On. Its screen shows in the Computer.",
+        ok: true,
+      };
+    case "failed":
+      return {
+        badge: "Couldn't start",
+        line: computer.reason ?? "It couldn't start.",
+        ok: false,
+      };
+    case "unreachable":
+      return {
+        badge: "Can't be reached",
+        line: computer.reason ?? "It can't be reached right now.",
+        ok: false,
+      };
+    case "absent":
+      return { badge: "Off", line: "Off.", ok: false };
+    default:
+      return {
+        badge: "Starting",
+        line: "Starting. It's ready in about a minute.",
+        ok: true,
+      };
+  }
+}
 
 /** The card's title before its Bot is known, by action: what the Templates tab is about. */
 function fallbackTitleOf(action: ManageBotAction | undefined): string {
@@ -399,6 +441,22 @@ function Done({ result }: { result: ManageBotResult }) {
         </div>
       ) : null;
     }
+    case "turn_on_computer":
+      return (
+        <CardRows>
+          <Item size="sm">
+            <ItemMedia variant="icon">
+              <IconDeviceDesktop />
+            </ItemMedia>
+            <ItemContent className="min-w-0">
+              <ItemTitle>Computer</ItemTitle>
+              <ItemDescription>
+                {computerWords(result.computer).line}
+              </ItemDescription>
+            </ItemContent>
+          </Item>
+        </CardRows>
+      );
   }
 }
 
@@ -455,6 +513,10 @@ function doneCaption(result: ManageBotResult): string {
     }
     case "restore_computer":
       return restoredCaption(result.savedCopies?.restore ?? null);
+    case "turn_on_computer":
+      return computerWords(result.computer).ok
+        ? "Turned on for you. It turns off again once nobody has used it for a while."
+        : "Its computer didn't turn on.";
   }
 }
 
@@ -499,6 +561,12 @@ export function ManageBotCard({
         : restoreState === "failed"
           ? "Didn't finish"
           : "Restoring";
+  // A computer goes on starting after the card: its badge is where it is, as the Computer says it.
+  const computer =
+    action === "turn_on_computer" && result
+      ? computerWords(result.computer)
+      : undefined;
+  if (computer) words.done = computer.badge;
   const link =
     result && state === "done"
       ? result.action === "duplicate" && result.copy
@@ -519,9 +587,13 @@ export function ManageBotCard({
             ? restoreState === "done"
               ? "positive"
               : "caution"
-            : look?.takes
-              ? "caution"
-              : "positive"
+            : computer
+              ? computer.ok
+                ? "positive"
+                : "caution"
+              : look?.takes
+                ? "caution"
+                : "positive"
       }
       fallbackTitle={fallbackTitleOf(action)}
       icon={look?.icon ?? IconRobot}
