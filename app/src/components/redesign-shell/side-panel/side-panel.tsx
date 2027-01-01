@@ -11,7 +11,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { IconArrowLeft, IconX } from "@/components/icons";
+import { IconArrowLeft, IconSearch, IconX } from "@/components/icons";
+import {
+  COMMAND_MENU_KEYS,
+  CommandMenuKeys,
+  openCommandMenu,
+} from "@/components/navigation/command-menu";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import {
@@ -46,8 +51,17 @@ const BODY_ID = "side-panel-body";
 const PANEL_ID = "side-panel";
 
 export type SidePanel = {
-  /** Open `content` as the panel `place`, titled `label`. Opening a panel on the way back unwinds to it. */
-  open: (place: PanelPlace, label: string, content: ReactNode) => void;
+  /**
+   * Open `content` as the panel `place`, titled `label`. Opening a panel on the way back unwinds to it.
+   * `actions` are the panel's own controls, drawn in its head just before Close and kept with it on
+   * the way back.
+   */
+  open: (
+    place: PanelPlace,
+    label: string,
+    content: ReactNode,
+    options?: PanelOptions,
+  ) => void;
   /** Go back to the panel this one was opened from. */
   back: () => void;
   /** Close the panel. `focus: false` leaves focus where it is (a shortcut that moves on anyway). */
@@ -65,7 +79,30 @@ export function useSidePanel(): SidePanel {
   return panel;
 }
 
-type Shown = { place: PanelPlace; label: string; content: ReactNode };
+/** The side panel where there is one (the new design's frame), else null: for parts drawn in both designs. */
+export function useSidePanelIfAny(): SidePanel | null {
+  return useContext(SidePanelContext);
+}
+
+export type PanelOptions = {
+  /**
+   * What the head's title draws in place of `label`, such as the phone's Subthreads chooser. `label`
+   * still names the panel for Back.
+   */
+  title?: ReactNode;
+  /** The panel's own controls, in its head just before Close. */
+  actions?: ReactNode;
+  /** Fill the screen (the phone's Subthreads and Bots tabs). */
+  fullScreen?: boolean;
+  /** Drawn above the panel's head (the phone's Home button). */
+  phoneHeader?: ReactNode;
+  /** Drawn below the panel's body (the phone's tab bar). */
+  phoneFooter?: ReactNode;
+};
+
+type Drawn = PanelOptions & { content: ReactNode };
+
+type Shown = Drawn & { place: PanelPlace; label: string };
 
 type HostState = {
   compact: boolean;
@@ -115,8 +152,8 @@ const visible = (
 export function SidePanelProvider({ children }: { children: ReactNode }) {
   const shell = useShell();
   const path = useRef(new PanelPath()).current;
-  // The content of each panel on the way back, so Back can draw it again.
-  const contents = useRef(new WeakMap<PanelFrame, ReactNode>()).current;
+  // The content and actions of each panel on the way back, so Back can draw it again.
+  const contents = useRef(new WeakMap<PanelFrame, Drawn>()).current;
   const [shown, setShown] = useState<Shown | null>(null);
   const [width, setWidth] = useState<number | null>(null);
   const [backLabel, setBackLabel] = useState<string | null>(null);
@@ -151,7 +188,10 @@ export function SidePanelProvider({ children }: { children: ReactNode }) {
       top: bodyRef.current?.scrollTop ?? 0,
       focus,
     });
-    if (frame) contents.set(frame, now.content);
+    if (frame) {
+      const { place: _place, label: _label, ...drawn } = now;
+      contents.set(frame, drawn);
+    }
     return frame;
   }, [clicked, contents, path]);
 
@@ -165,16 +205,26 @@ export function SidePanelProvider({ children }: { children: ReactNode }) {
       returning.current = frame ?? "title";
       if (small) setRailsOpen(false);
       setBackLabel(path.back ? path.backLabel() : null);
+      /*
+       * Known at once, not at the next render: panels opened one after another in one go (an address
+       * that names a page of Bot settings opens its parents first) each have the one before as Back.
+       */
+      shownRef.current = next;
       setShown(next);
     },
     [clicked, path, setRailsOpen, small],
   );
 
   const open = useCallback(
-    (place: PanelPlace, label: string, content: ReactNode) => {
+    (
+      place: PanelPlace,
+      label: string,
+      content: ReactNode,
+      options?: PanelOptions,
+    ) => {
       const source = capture();
       const frame = path.visit(place, source);
-      show({ place, label, content }, frame);
+      show({ ...options, place, label, content }, frame);
     },
     [capture, path, show],
   );
@@ -190,7 +240,10 @@ export function SidePanelProvider({ children }: { children: ReactNode }) {
       label,
       ...place
     } = frame;
-    show({ place, label, content: contents.get(frame) ?? null }, frame);
+    show(
+      { place, label, ...(contents.get(frame) ?? { content: null }) },
+      frame,
+    );
   }, [contents, path, show]);
 
   const close = useCallback(
@@ -278,6 +331,8 @@ export function SidePanelHost() {
           aria-modal
           className="side-panel"
           data-compact=""
+          data-full-screen={host.shown.fullScreen ? "" : undefined}
+          data-panel={host.shown.place.name}
           data-phone={small ? "" : undefined}
           finalFocus={false}
           id={PANEL_ID}
@@ -288,8 +343,10 @@ export function SidePanelHost() {
           showCloseButton={false}
           side="right"
         >
+          {host.shown.phoneHeader}
           <PanelHead compact />
           <PanelBody />
+          <PhoneFooter />
         </SheetContent>
       </Sheet>
     );
@@ -304,6 +361,7 @@ function WidePanel() {
     <aside
       aria-labelledby={TITLE_ID}
       className="side-panel"
+      data-panel={host.shown?.place.name}
       id={PANEL_ID}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -316,8 +374,10 @@ function WidePanel() {
       style={host.width === null ? undefined : { width: host.width }}
     >
       <ResizeGrip />
+      {host.shown?.phoneHeader}
       <PanelHead />
       <PanelBody />
+      <PhoneFooter />
     </aside>
   );
 }
@@ -330,7 +390,7 @@ function PanelHead({ compact = false }: { compact?: boolean }) {
     id: TITLE_ID,
     ref: host.titleRef,
     tabIndex: -1,
-    children: host.shown.label,
+    children: host.shown.title ?? host.shown.label,
   };
   return (
     <div className="side-panel-head">
@@ -354,6 +414,7 @@ function PanelHead({ compact = false }: { compact?: boolean }) {
         </Tooltip>
       ) : null}
       {compact ? <SheetTitle {...titleProps} /> : <h2 {...titleProps} />}
+      {host.shown.actions}
       <Tooltip>
         <TooltipTrigger
           render={
@@ -370,6 +431,26 @@ function PanelHead({ compact = false }: { compact?: boolean }) {
         />
         <TooltipContent side="bottom">Close panel</TooltipContent>
       </Tooltip>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              aria-haspopup="dialog"
+              aria-keyshortcuts={COMMAND_MENU_KEYS}
+              aria-label="Search OpenBot"
+              className="side-panel-search"
+              onClick={openCommandMenu}
+              size="icon"
+              variant="ghost"
+            >
+              <IconSearch aria-hidden />
+            </Button>
+          }
+        />
+        <TooltipContent side="bottom">
+          Search OpenBot <CommandMenuKeys />
+        </TooltipContent>
+      </Tooltip>
     </div>
   );
 }
@@ -382,6 +463,13 @@ function PanelBody() {
       {host.shown.content}
     </div>
   );
+}
+
+function PhoneFooter() {
+  const host = useContext(HostContext);
+  const footer = host?.shown?.phoneFooter;
+  if (!footer) return null;
+  return <div className="side-panel-phone-footer">{footer}</div>;
 }
 
 /** The panel's narrowest width, and the room the page keeps beside it. */

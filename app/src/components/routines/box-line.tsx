@@ -91,7 +91,8 @@ export function BoxLineView({
   undoing = false,
 }: {
   line: BoxLine;
-  bot: { name: string; avatarSeed: string };
+  /** Its seed is null for a Bot the list can't show: the neutral orb. */
+  bot: { name: string; avatarSeed: string | null; finish?: string | null };
   onUndo: () => void;
   undoing?: boolean;
 }) {
@@ -105,10 +106,20 @@ export function BoxLineView({
        */}
       {leadsWithName ? (
         <span aria-hidden="true" className="contents">
-          <BotOrb seed={bot.avatarSeed} name={bot.name} size={18} />
+          <BotOrb
+            finish={bot.finish}
+            seed={bot.avatarSeed}
+            name={bot.name}
+            size={18}
+          />
         </span>
       ) : (
-        <BotOrb seed={bot.avatarSeed} name={bot.name} size={18} />
+        <BotOrb
+          finish={bot.finish}
+          seed={bot.avatarSeed}
+          name={bot.name}
+          size={18}
+        />
       )}
       <p
         className={cn(

@@ -15,6 +15,29 @@ import { windowsComputerQueryOptions } from "@/lib/windows-computer/queries";
 import { queryClient } from "@/query-client";
 
 /**
+ * The choice itself, for this section and for Computer settings in the new design: null where Windows computers are
+ * off (the caller's Windows computer can't be read) or the Bot is unread. `choose` saves the computer alone.
+ */
+export function useWindowsComputerChoice(agentId: string) {
+  const computer = useQuery(windowsComputerQueryOptions());
+  const bot = useQuery(agentQueryOptions(agentId));
+  const update = useMutation(updateAgentMutationOptions(queryClient));
+  if (!computer.data || !bot.data) return null;
+  const profile = bot.data;
+  return {
+    profile,
+    onWindows: profile.computer === "windows",
+    update,
+    choose: (windows: boolean) =>
+      // The computer alone: every other field stays as the server has it.
+      update.mutate({
+        agentId,
+        input: { computer: windows ? "windows" : "browser" },
+      }),
+  };
+}
+
+/**
  * Whether this Bot works on a Windows computer instead of its browser computer (Bot.computer): the Windows computer
  * of the person it works for, whoever that is.
  *
@@ -23,12 +46,9 @@ import { queryClient } from "@/query-client";
  * Guido's UX for choosing a computer.
  */
 export function WindowsComputerChoice({ agentId }: { agentId: string }) {
-  const computer = useQuery(windowsComputerQueryOptions());
-  const bot = useQuery(agentQueryOptions(agentId));
-  const update = useMutation(updateAgentMutationOptions(queryClient));
-  if (!computer.data || !bot.data) return null;
-  const profile = bot.data;
-  const onWindows = profile.computer === "windows";
+  const choice = useWindowsComputerChoice(agentId);
+  if (!choice) return null;
+  const { onWindows, profile, update, choose } = choice;
   return (
     <PageSection title="Windows computer">
       <PageRows>
@@ -54,13 +74,7 @@ export function WindowsComputerChoice({ agentId }: { agentId: string }) {
               aria-label="Work on your Windows computer"
               checked={onWindows}
               disabled={update.isPending || !profile.canManage}
-              onCheckedChange={(checked: boolean) =>
-                // The computer alone: every other field stays as the server has it.
-                update.mutate({
-                  agentId,
-                  input: { computer: checked ? "windows" : "browser" },
-                })
-              }
+              onCheckedChange={choose}
             />
           </ItemActions>
         </Item>

@@ -1,3 +1,4 @@
+import type { ScheduleWords } from "@/lib/inbox/design-words";
 import type { ProactiveSetting } from "@/lib/proactive";
 import type { ResponsibilityRecord } from "@/lib/responsibilities";
 import type { RoutineRecord } from "./queries";
@@ -30,7 +31,7 @@ export type MergedRoutine =
     };
 
 /** Whether a row is working now: on, active, not paused. Working rows come first. */
-function working(row: MergedRoutine): boolean {
+export function working(row: MergedRoutine): boolean {
   switch (row.kind) {
     case "routine":
       return row.routine.enabled;
@@ -135,22 +136,19 @@ export function intervalLabel(minutes: number): string {
 }
 
 /**
- * What a check-in that follows the person's Chief of Staff says in place of how often it looks: it
- * looks when the Chief of Staff runs, on the Chief of Staff's schedule, not its own.
- */
-export const ON_CHIEF_OF_STAFF_SCHEDULE = "On your Chief of Staff's schedule";
-
-/**
  * How often a check-in looks, as a Routines row says it: "Checks every hour", or, while its Bot
- * reports to the person's Chief of Staff, "Checks on your Chief of Staff's schedule". A server from
+ * reports to the checks across Bots, whose schedule it looks on (`words.checksOnSchedule`). A server from
  * before Chief of Staff schedules sends no `followsChiefOfStaff`, which is its own schedule.
  */
-export function checkInWhen(checkIn: {
-  intervalMinutes: number;
-  followsChiefOfStaff?: boolean;
-}): string {
+export function checkInWhen(
+  checkIn: {
+    intervalMinutes: number;
+    followsChiefOfStaff?: boolean;
+  },
+  words: ScheduleWords,
+): string {
   return checkIn.followsChiefOfStaff
-    ? "Checks on your Chief of Staff's schedule"
+    ? words.checksOnSchedule
     : `Checks ${intervalLabel(checkIn.intervalMinutes).toLowerCase()}`;
 }
 

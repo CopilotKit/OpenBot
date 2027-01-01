@@ -37,10 +37,9 @@ import {
   closedLine,
   followsChiefOfStaff,
   lookLine,
-  ON_CHIEF_OF_STAFF_SCHEDULE,
   proactiveLine,
-  ROUTES,
   routeLabel,
+  routes,
   SCHEDULES,
   scheduleLabel,
   wakeUpLine,
@@ -49,6 +48,7 @@ import {
 import { KINDS, queries } from "../src/queries";
 import { readAgain } from "../src/query-client";
 import { useAction } from "../src/use-action";
+import { useChecksWords } from "../src/use-checks-words";
 import { useLoad } from "../src/use-load";
 import { usePendingHides } from "../src/use-pending-hides";
 import { usePull } from "../src/use-pull";
@@ -64,7 +64,7 @@ const FIRST_INTERVAL = 1440;
  * - Reports to: the person's Chief of Staff, or the person directly.
  * - What it watches: each thing it looks at.
  * - When it looks: its schedule (the Chief of Staff's, or its own), and the app events that wake it.
- * - What it raised: what still waits, each a card that swipes right to Work on it and left to hide it, with Useful
+ * - What it raised: what still waits, each a card with a Work on it button that swipes left to hide it, with Useful
  *   and Not useful; then what the Chief of Staff raised or held back of it.
  * - What it has learned: the note it reads on every look, on a screen of its own.
  * - Recent looks: when it looked, what woke it, what came of it and what it cost.
@@ -83,6 +83,7 @@ export default function BotProactivityScreen() {
   const closed = useLoad(queries.closedItems(botId), signedIn);
   const checks = useLoad(queries.proactiveChecks(), signedIn);
   const chiefOfStaff = useLoad(queries.chiefOfStaff(), signedIn);
+  const words = useChecksWords(Boolean(session));
   const coverage = useLoad(
     queries.chiefOfStaffCoverage(),
     signedIn && Boolean(chiefOfStaff.data?.chiefOfStaff),
@@ -202,7 +203,7 @@ export default function BotProactivityScreen() {
           <Rows iconless>
             <Row
               title="Proactive"
-              description={proactiveLine(on, follows, interval)}
+              description={proactiveLine(on, follows, words, interval)}
               trailing={
                 <Toggle
                   label="Proactive"
@@ -238,7 +239,7 @@ export default function BotProactivityScreen() {
                 icon={IconRoute}
                 title={
                   covered.enabled
-                    ? routeLabel(covered.route)
+                    ? routeLabel(covered.route, words)
                     : "Reaches me directly"
                 }
                 description={`Where what ${name || "it"} raises goes`}
@@ -246,7 +247,7 @@ export default function BotProactivityScreen() {
                 disabled={Boolean(action.busy)}
                 groups={[
                   {
-                    choices: ROUTES.map((route) => ({
+                    choices: routes(words).map((route) => ({
                       id: route.value,
                       title: route.label,
                       on: covered.enabled
@@ -287,7 +288,7 @@ export default function BotProactivityScreen() {
                * with the one place to change it.
                */
               <Row
-                title={ON_CHIEF_OF_STAFF_SCHEDULE}
+                title={words.onSchedule}
                 trailing={
                   <Button
                     size="sm"
@@ -357,7 +358,7 @@ export default function BotProactivityScreen() {
                     closedItem.outcome === "raised" ? IconCheck : IconEyeOff
                   }
                   title={closedItem.item.title}
-                  description={`Your Chief of Staff · ${closedLine(closedItem, new Date(), zone)}`}
+                  description={`${words.closedBy} · ${closedLine(closedItem, new Date(), zone)}`}
                   onPress={
                     closedItem.raisedAsItemId
                       ? () =>

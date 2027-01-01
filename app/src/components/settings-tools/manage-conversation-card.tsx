@@ -1,10 +1,15 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ComponentType } from "react";
+import { BotOrb } from "@/components/agents/bot-orb";
 import { ChannelItemContent } from "@/components/app-sidebar/channel-item-content";
 import { Badge } from "@/components/gallery/frame";
 import {
   IconArchive,
+  IconArrowRight,
   IconArrowsVertical,
+  IconFilter,
+  IconHandStop,
   IconLogout,
   IconMessages,
   IconPencil,
@@ -14,6 +19,7 @@ import {
   IconUserMinus,
   IconUserPlus,
   IconUsers,
+  ListIcon,
 } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
 import {
@@ -24,6 +30,8 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { agentListQueryOptions } from "@/lib/agents/queries";
+import { useRedesign } from "@/lib/deployment/queries";
 import { relativeTimeShort } from "@/lib/relative-time";
 import { useMessageListEmphasis } from "@/lib/settings/message-list";
 import { cn } from "@/lib/utils";
@@ -46,6 +54,10 @@ import { SettingsReadCard } from "./settings-read-card";
  * says it can't be undone, in the destructive tint, while it waits. Archiving shows the conversation
  * where it went (Search's Archived), unarchiving shows it back in the list, and moving a pin shows
  * every pin in its new order with the one moved marked.
+ *
+ * A list says what it was narrowed by: the Bot and the words in its title, and each yes-or-no
+ * filter (unread, pinned, shared, waiting on you) as a chip, from the output's `filters`. With the
+ * new design on, its rows are the new list's (`DesignConversationRow`).
  *
  * Drawn from the tool's structured output alone, so it is the same live and after a reload, and for
  * a Bot connected over AG-UI as for a built-in one. Stacked for the chat column.
@@ -71,14 +83,32 @@ type Person = {
   you: boolean;
 };
 
+/** What a list was narrowed by, as the tool's output says it (`filters`): each absent when unused. */
+export type ListFilters = {
+  bot?: string;
+  search?: string;
+  unread?: boolean;
+  pinned?: boolean;
+  shared?: boolean;
+  needsInput?: boolean;
+};
+
 export type ConversationResult = {
   action: string;
   note?: string;
+  /** For list: what it was narrowed by. */
+  filters?: ListFilters;
   conversation?: Conversation;
   conversations: Listed[];
   people?: Person[];
   person?: { name: string; email: string };
   change?: ChangeView;
+  /**
+   * After take_over or hand_back: who drives the subthread now, from the output's
+   * `driver` (`ConversationDriverChange`): `person` or `bot`; a value this app doesn't know reads as
+   * the person.
+   */
+  driver?: string;
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -122,6 +152,25 @@ function personOf(value: unknown): Person | undefined {
   };
 }
 
+const FLAGS = ["unread", "pinned", "shared", "needsInput"] as const;
+
+/**
+ * What a list was narrowed by: the output's `filters` once answered, else what the call asked
+ * (`args`), so the card says the same while it runs and after a reload. Words are trimmed; anything
+ * not a string or a boolean is left out.
+ */
+export function listFiltersOf(value: unknown): ListFilters {
+  if (!isObject(value)) return {};
+  const filters: ListFilters = {};
+  const bot = asText(value.bot);
+  const search = asText(value.search);
+  if (bot) filters.bot = bot;
+  if (search) filters.search = search;
+  for (const flag of FLAGS)
+    if (typeof value[flag] === "boolean") filters[flag] = value[flag];
+  return filters;
+}
+
 /** The tool's output as this card reads it, or undefined when it doesn't read as one. */
 export function conversationResultOf(
   output: Record<string, unknown> | null,
@@ -139,6 +188,9 @@ export function conversationResultOf(
   return {
     action: output.action,
     ...(typeof output.note === "string" ? { note: output.note } : {}),
+    ...(isObject(output.filters)
+      ? { filters: listFiltersOf(output.filters) }
+      : {}),
     ...(conversation ? { conversation } : {}),
     conversations: (Array.isArray(output.conversations)
       ? output.conversations
@@ -158,6 +210,9 @@ export function conversationResultOf(
     ...(people ? { people } : {}),
     ...(person ? { person: { name: person.name, email: person.email } } : {}),
     ...(change ? { change } : {}),
+    ...(isObject(output.driver) && typeof output.driver.driver === "string"
+      ? { driver: output.driver.driver }
+      : {}),
   };
 }
 
@@ -175,6 +230,8 @@ const ACTION_ICONS: Record<string, IconLike> = {
   archive: IconArchive,
   unarchive: IconArchive,
   move_pin: IconArrowsVertical,
+  take_over: IconHandStop,
+  hand_back: IconArrowRight,
 };
 
 const iconOf = (action: string): IconLike =>
@@ -197,7 +254,10 @@ function askedTitle(args: Record<string, unknown>): string {
     case "unpin":
       return `Unpin ${which}`;
     case "delete":
-      return `Delete ${which}`;
+      // Its owner deleting a shared conversation for everyone in it says so before the answer.
+      return args.forEveryone === true
+        ? `Delete ${which} for everyone`
+        : `Delete ${which}`;
     case "archive":
       return `Archive ${which}`;
     case "unarchive":
@@ -214,6 +274,14 @@ function askedTitle(args: Record<string, unknown>): string {
       return `Leave ${group}`;
     case "members":
       return `People in ${group}`;
+    case "take_over":
+      return asText(args.conversation)
+        ? "Take over a subthread"
+        : "Take over this subthread";
+    case "hand_back":
+      return asText(args.conversation)
+        ? "Hand back a subthread"
+        : "Hand back this subthread";
     default:
       return "Your conversations";
   }
@@ -358,6 +426,20 @@ function ConversationChangeBody({
           />
         </CardRows>
       </div>
+    ) : action === "take_over" || action === "hand_back" ? (
+      <div data-driver={result?.driver === "bot" ? "bot" : "person"}>
+        <CardLabel>Who drives it now</CardLabel>
+        <CardRows className="bg-background p-1">
+          <ConversationRow
+            conversation={{ ...conversation, lastMessageAt: null }}
+          />
+          <p className="px-2.5 pt-1 pb-2 text-muted-foreground text-sm">
+            {result?.driver === "bot"
+              ? `${conversation.bots[0] ?? "The Bot"} is driving. It reports back in your chat.`
+              : "You're driving. You can send a message."}
+          </p>
+        </CardRows>
+      </div>
     ) : (action === "add_person" || action === "remove_person") &&
       people &&
       people.length > 0 ? (
@@ -444,13 +526,95 @@ function pinnedFirst(conversations: readonly Listed[]): Listed[] {
   ];
 }
 
-function listTitle(args: Record<string, unknown>): string {
-  const bot = asText(args.bot);
-  const search = asText(args.search);
+function listTitle({ bot, search }: ListFilters): string {
   if (bot && search) return `Conversations with ${bot} about "${search}"`;
   if (bot) return `Your conversations with ${bot}`;
   if (search) return `Conversations that mention "${search}"`;
   return "Your conversations";
+}
+
+/** Each yes-or-no narrowing as the list's filter says it: what it keeps. */
+const FLAG_WORDS: Record<(typeof FLAGS)[number], [yes: string, no: string]> = {
+  unread: ["Unread", "Read"],
+  pinned: ["Pinned", "Not pinned"],
+  shared: ["Shared", "Just you and one Bot"],
+  needsInput: ["Waiting on you", "Not waiting on you"],
+};
+
+/**
+ * The yes-or-no narrowings the list was read with, beside the title (which says the Bot and the
+ * words): one chip each, marked with what it is (`data-filter`) and which way (`data-value`).
+ */
+function FilterChips({ filters }: { filters: ListFilters }) {
+  const used = FLAGS.flatMap((flag) => {
+    const value = filters[flag];
+    return value === undefined ? [] : [{ flag, value }];
+  });
+  if (used.length === 0) return null;
+  return (
+    <ul
+      aria-label="Narrowed to"
+      className="flex flex-wrap gap-1.5"
+      data-filters=""
+    >
+      {used.map(({ flag, value }) => (
+        <li
+          className="inline-flex h-6 items-center gap-1 rounded-full bg-muted px-2.5 font-medium text-foreground text-xs"
+          data-filter={flag}
+          data-value={String(value)}
+          key={flag}
+        >
+          <IconFilter
+            aria-hidden="true"
+            className="size-3 text-muted-foreground"
+          />
+          {FLAG_WORDS[flag][value ? 0 : 1]}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * One conversation as the new design's list draws a row: its Bot's orb, the title on one line, the
+ * pin, and when it last moved. Opens the conversation; the one the Bot runs in is marked current.
+ */
+function DesignConversationRow({ conversation }: { conversation: Listed }) {
+  const bots = useQuery(agentListQueryOptions()).data;
+  const botId = conversation.botIds[0];
+  const bot = bots?.find((one) => one.id === botId);
+  const group = conversation.botIds.length > 1;
+  return (
+    <Link
+      aria-current={conversation.current ? "page" : undefined}
+      className="flex h-9 w-full min-w-0 items-center gap-2.5 rounded-md px-2.5 text-sm outline-none hover:bg-foreground/5 focus-visible:ring-3 focus-visible:ring-ring aria-[current=page]:bg-foreground/5"
+      data-conversation={conversation.id}
+      data-pinned={conversation.pinned ? "" : undefined}
+      params={{ channelId: conversation.id }}
+      to={group ? "/group/$channelId" : "/channel/$channelId"}
+    >
+      <BotOrb
+        finish={bot?.finish ?? null}
+        name={bot?.name ?? conversation.bots[0] ?? "A Bot"}
+        seed={bot?.avatarSeed || null}
+        size={18}
+      />
+      <span className="min-w-0 flex-1 truncate" dir="auto">
+        {conversation.title}
+      </span>
+      {conversation.pinned ? (
+        <ListIcon.pin
+          aria-label="Pinned"
+          className="size-3.5 shrink-0 text-muted-foreground"
+        />
+      ) : null}
+      {conversation.lastMessageAt ? (
+        <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+          {relativeTimeShort(conversation.lastMessageAt)}
+        </span>
+      ) : null}
+    </Link>
+  );
 }
 
 function ConversationListCard({
@@ -464,8 +628,12 @@ function ConversationListCard({
   state: SettingsToolCardProps["state"];
   reason?: string;
 }) {
+  const redesign = useRedesign();
   const conversations = pinnedFirst(result?.conversations ?? []);
   const count = conversations.length;
+  // What the server says it narrowed by once answered; what was asked until then.
+  const filters = result?.filters ?? listFiltersOf(args);
+  const Row = redesign ? DesignConversationRow : ConversationRow;
   return (
     <SettingsReadCard
       caption={
@@ -475,10 +643,11 @@ function ConversationListCard({
       }
       icon={IconMessages}
       state={result || state !== "done" ? state : "failed"}
-      title={listTitle(args)}
+      title={listTitle(filters)}
       wrapTitle
       {...(reason ? { reason } : {})}
     >
+      <FilterChips filters={filters} />
       {count === 0 ? (
         <NothingListed>No conversations found.</NothingListed>
       ) : (
@@ -486,7 +655,7 @@ function ConversationListCard({
           <ul aria-label="Conversations" className="flex flex-col gap-0.5">
             {conversations.map((conversation) => (
               <li key={conversation.id}>
-                <ConversationRow conversation={conversation} />
+                <Row conversation={conversation} />
               </li>
             ))}
           </ul>

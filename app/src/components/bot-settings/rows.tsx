@@ -1,0 +1,139 @@
+import { Link, type LinkComponentProps } from "@tanstack/react-router";
+import { type ComponentType, type ReactNode, useId } from "react";
+import { IconChevronRight } from "@/components/icons";
+import { useMedia } from "@/components/redesign-shell/shell-state";
+import {
+  COMPACT_PANEL,
+  useSidePanel,
+} from "@/components/redesign-shell/side-panel/side-panel";
+
+/*
+ * The rows of Bot settings and its pages, as the design draws them: a glyph, a title, a line under it
+ * or a value at its end, and a chevron.
+ */
+
+/** A row's glyph, as the design draws it. */
+export type Glyph = ComponentType<{
+  "aria-hidden"?: boolean;
+  className?: string;
+}>;
+
+/** What a row says: its glyph, its title, a line under it or a value at its end, and a chevron. */
+function RowBody({
+  icon: Icon,
+  title,
+  sub,
+  value,
+  chevron = true,
+}: {
+  icon?: Glyph;
+  title: string;
+  sub?: string;
+  value?: string;
+  chevron?: boolean;
+}) {
+  return (
+    <>
+      {Icon ? <Icon aria-hidden className="bot-settings-glyph" /> : null}
+      <span className="bot-settings-text">
+        <b>{title}</b>
+        {sub ? <em>{sub}</em> : null}
+      </span>
+      {value !== undefined ? (
+        <em className="bot-settings-value">{value}</em>
+      ) : null}
+      {chevron ? (
+        <IconChevronRight aria-hidden className="bot-settings-chevron" />
+      ) : null}
+    </>
+  );
+}
+
+type RowProps = Parameters<typeof RowBody>[0];
+
+/** A row that opens a screen of the app. */
+export function LinkRow({
+  link,
+  onFollow,
+  ...body
+}: RowProps & { link: LinkComponentProps; onFollow?: () => void }) {
+  return (
+    <Link {...link} className="bot-settings-row" onClick={onFollow}>
+      <RowBody {...body} />
+    </Link>
+  );
+}
+
+/** A row that does something here, or opens a page of the panel. */
+export function ButtonRow({
+  onClick,
+  disabled,
+  tone,
+  ...body
+}: RowProps & {
+  onClick: () => void;
+  disabled?: boolean;
+  /** "danger": a change that can't be undone, drawn in red as the design draws Delete skill. */
+  tone?: "danger";
+}) {
+  return (
+    <button
+      className="bot-settings-row"
+      data-tone={tone}
+      disabled={disabled}
+      onClick={onClick}
+      type="button"
+    >
+      <RowBody {...body} />
+    </button>
+  );
+}
+
+/** A row that is a switch: the whole row turns it, and the line under it says what it does. */
+export function SwitchRow({
+  title,
+  sub,
+  on,
+  disabled,
+  onChange,
+}: {
+  title: string;
+  sub?: ReactNode;
+  on: boolean;
+  disabled?: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  // Named by its title alone; the line under it describes it.
+  const id = useId();
+  return (
+    <button
+      aria-checked={on}
+      aria-describedby={sub ? `${id}-sub` : undefined}
+      aria-labelledby={`${id}-title`}
+      className="bot-settings-row"
+      data-switch=""
+      disabled={disabled}
+      onClick={() => onChange(!on)}
+      role="switch"
+      type="button"
+    >
+      <span className="bot-settings-text">
+        <b id={`${id}-title`}>{title}</b>
+        {sub ? <em id={`${id}-sub`}>{sub}</em> : null}
+      </span>
+      <i aria-hidden className="bot-settings-track" data-on={on} />
+    </button>
+  );
+}
+
+/**
+ * Leaving the panel for a screen of the app: below 1,120px the panel lies over the page, so it closes
+ * to show the screen; beside the page it stays.
+ */
+export function useFollow() {
+  const panel = useSidePanel();
+  const compact = useMedia(COMPACT_PANEL);
+  return () => {
+    if (compact) panel.close({ focus: false });
+  };
+}

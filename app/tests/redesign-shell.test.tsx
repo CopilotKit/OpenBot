@@ -3,9 +3,11 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { headOverlaps } from "./head-overlaps";
 import { still } from "./page-still";
 import geometry from "./redesign-shell-geometry.json";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
@@ -226,6 +228,50 @@ async function press(page: Page, keys: string) {
   await page.keyboard.press(keys.replace("Mod", mod));
 }
 
+const HEAD_SIZES = [
+  { width: 1440, height: 900 },
+  { width: 1024, height: 800 },
+  { width: 390, height: 844 },
+];
+
+/**
+ * Every page with a head of its own, and what shows once it is drawn. A head added to the app is
+ * added here; another region's heads (the Settings frame's, a panel's) use `headOverlaps` with their
+ * own `scope`.
+ */
+const HEADS = [
+  { name: "inbox", path: "/inbox", ready: ".shell-main h1, .shell-main h2" },
+  {
+    name: "chat",
+    path: "/channel/main-ledger",
+    ready: "[data-slot=main-chat-heading]",
+  },
+  {
+    name: "subthread",
+    path: "/channel/sub-speed",
+    ready: "[data-slot=subthread-heading]",
+  },
+  {
+    name: "shared chat",
+    path: "/group/group-parity",
+    ready: "[data-slot=conversation-header] >> text=Parity test G",
+  },
+  {
+    name: "new chat",
+    path: "/channel/new?agent=ledger",
+    ready: "[data-slot=conversation-header]",
+  },
+  {
+    name: "home",
+    path: "/",
+    ready: ".shell-main [data-slot=composer], .shell-main h1",
+  },
+  { name: "bots", path: "/bots", ready: "[data-slot=page-title]" },
+  { name: "skills", path: "/skills", ready: "[data-slot=page-title]" },
+  { name: "routines", path: "/routines", ready: ".shell-main h1" },
+  { name: "settings", path: "/settings", ready: "[data-slot=page-title]" },
+];
+
 describe.skipIf(!asked)("the new design's frame", () => {
   for (const engine of ["chromium", "webkit"] as const)
     for (const theme of ["light", "dark"] as const) {
@@ -243,10 +289,12 @@ describe.skipIf(!asked)("the new design's frame", () => {
           near(button.y, want.toggle.y);
           near(button.w, want.toggle.w);
           near(button.h, want.toggle.h);
-          expect(await toggle(page).getAttribute("aria-expanded")).toBe("true");
-          expect(await toggle(page).getAttribute("aria-label")).toBe(
-            "Hide subthreads",
-          );
+          await expectSettled(() =>
+            toggle(page).getAttribute("aria-expanded"),
+          ).toBe("true");
+          await expectSettled(() =>
+            toggle(page).getAttribute("aria-label"),
+          ).toBe("Hide subthreads");
 
           // Mod+B hides the list and keeps the Bot rail.
           // The list's wrapper draws no box of its own, so it is its `hidden` that says.
@@ -261,12 +309,12 @@ describe.skipIf(!asked)("the new design's frame", () => {
               .locator("#shell-rails")
               .evaluate((el) => getComputedStyle(el).display),
           ).toBe("flex");
-          expect(await toggle(page).getAttribute("aria-expanded")).toBe(
-            "false",
-          );
-          expect(await toggle(page).getAttribute("aria-label")).toBe(
-            "Show subthreads",
-          );
+          await expectSettled(() =>
+            toggle(page).getAttribute("aria-expanded"),
+          ).toBe("false");
+          await expectSettled(() =>
+            toggle(page).getAttribute("aria-label"),
+          ).toBe("Show subthreads");
           await press(page, "Mod+b");
           expect(await listHidden()).toBe(false);
 
@@ -277,12 +325,14 @@ describe.skipIf(!asked)("the new design's frame", () => {
               .evaluate((el) => getComputedStyle(el).display);
           await press(page, "Shift+Mod+b");
           expect(await railsDisplay()).toBe("none");
-          expect(await toggle(page).getAttribute("aria-label")).toBe(
-            "Exit focus mode",
-          );
+          await expectSettled(() =>
+            toggle(page).getAttribute("aria-label"),
+          ).toBe("Exit focus mode");
           await press(page, "Shift+Mod+b");
           expect(await railsDisplay()).toBe("flex");
-          expect(await toggle(page).getAttribute("aria-expanded")).toBe("true");
+          await expectSettled(() =>
+            toggle(page).getAttribute("aria-expanded"),
+          ).toBe("true");
 
           // The panel beside the page.
           await page.locator("#open-panel").click();
@@ -310,8 +360,8 @@ describe.skipIf(!asked)("the new design's frame", () => {
           expect(await page.evaluate(() => document.activeElement?.id)).toBe(
             "side-panel-title",
           );
-          expect(
-            await panel.getByRole("button", { name: "Back" }).count(),
+          await expectSettled(() =>
+            panel.getByRole("button", { name: "Back" }).count(),
           ).toBe(0);
           await panelOnTop(page);
           await save(page, `panel-desktop-${theme}-${engine}`);
@@ -320,7 +370,9 @@ describe.skipIf(!asked)("the new design's frame", () => {
           await page.locator("#row-skills").click();
           await page.getByRole("complementary", { name: "Skills" }).waitFor();
           const back = page.getByRole("button", { name: "Back" });
-          expect(await back.getAttribute("data-panel-back")).toBe("");
+          await expectSettled(() => back.getAttribute("data-panel-back")).toBe(
+            "",
+          );
           await back.click();
           await page
             .getByRole("complementary", { name: "Bot settings" })
@@ -365,7 +417,9 @@ describe.skipIf(!asked)("the new design's frame", () => {
           const panel = page.getByRole("dialog", { name: "Bot settings" });
           await panel.waitFor();
           await style(page);
-          expect(await panel.getAttribute("aria-modal")).toBe("true");
+          await expectSettled(() => panel.getAttribute("aria-modal")).toBe(
+            "true",
+          );
           const box = await measure(page, "#side-panel");
           near(box.w, geometry.compactPanel.w);
           near(box.x, NARROW.width - geometry.compactPanel.w);
@@ -389,8 +443,12 @@ describe.skipIf(!asked)("the new design's frame", () => {
           near(button.y, want.toggle.y);
           near(button.w, want.toggle.w);
           near(button.h, want.toggle.h);
-          expect(await toggle(page).getAttribute("aria-label")).toBe("Bots");
-          expect(await page.locator("#shell-rails").isHidden()).toBe(true);
+          await expectSettled(() =>
+            toggle(page).getAttribute("aria-label"),
+          ).toBe("Bots");
+          await expectSettled(() =>
+            page.locator("#shell-rails").isHidden(),
+          ).toBe(true);
 
           await toggle(page).click();
           await page.locator("#shell-rails[data-overlay]").waitFor();
@@ -432,6 +490,68 @@ describe.skipIf(!asked)("the new design's frame", () => {
       }, 120_000);
     }
 
+  /*
+   * No button of a page's head over its title, on every page that has one, as the app draws it. The
+   * rails toggle was drawn over the frame's corner, on top of the chat's title ("ock AG-UI speed
+   * test"), with the subthreads shown and hidden alike; the design draws it in the head's row.
+   */
+  for (const engine of ["chromium", "webkit"] as const)
+    for (const theme of ["light", "dark"] as const)
+      for (const size of HEAD_SIZES)
+        test(`no head's button covers its title, at ${size.width}px, in ${engine}, ${theme}`, async () => {
+          const found: string[] = [];
+          for (const head of HEADS) {
+            const page = await open(
+              engine,
+              `${head.path}${head.path.includes("?") ? "&" : "?"}frame=app`,
+              theme,
+              size,
+            );
+            try {
+              await page
+                .locator(head.ready)
+                .first()
+                .waitFor({ timeout: 15_000 })
+                .catch(async () => {
+                  // What the page drew instead, and what it asked the stand-in server for in vain.
+                  const drawn = await page.evaluate(() => ({
+                    head: document
+                      .querySelector(".shell-main")
+                      ?.textContent?.slice(0, 300),
+                    errors: (window as unknown as { appErrors: unknown[] })
+                      .appErrors,
+                  }));
+                  throw new Error(
+                    `${head.name} never drew ${head.ready}: ${JSON.stringify(drawn)}`,
+                  );
+                });
+              await style(page);
+              // With the subthreads shown, and hidden: the overlap was in both.
+              for (const rails of ["shown", "hidden"] as const) {
+                if (rails === "hidden") {
+                  // A phone's rails open over the page; Settings draws no toggle.
+                  if (size.width < 800 || !(await toggle(page).isVisible()))
+                    break;
+                  await toggle(page).click();
+                  await still(page);
+                }
+                found.push(
+                  ...(await headOverlaps(page)).map(
+                    (one) => `${head.name} (subthreads ${rails}): ${one}`,
+                  ),
+                );
+                await save(
+                  page,
+                  `heads-${head.name.replaceAll(" ", "-")}-${rails}-${size.width}-${theme}-${engine}`,
+                );
+              }
+            } finally {
+              await page.close();
+            }
+          }
+          expect(found).toEqual([]);
+        }, 240_000);
+
   for (const engine of ["chromium", "webkit"] as const)
     test(`the switch: without the new design the app draws today's frame and lists no focus mode; with it, the new frame, in ${engine}`, async () => {
       const off = await open(
@@ -442,7 +562,9 @@ describe.skipIf(!asked)("the new design's frame", () => {
       );
       try {
         await off.locator('[data-hotkey="command-menu"]').waitFor();
-        expect(await off.locator('[data-hotkey="focus-mode"]').count()).toBe(0);
+        await expectSettled(() =>
+          off.locator('[data-hotkey="focus-mode"]').count(),
+        ).toBe(0);
         expect(
           await off.evaluate(
             () => "redesign" in document.documentElement.dataset,
@@ -450,11 +572,19 @@ describe.skipIf(!asked)("the new design's frame", () => {
         ).toBe(false);
         await off.goto(`${ORIGIN}/bots?frame=app&redesign=0`);
         await off.locator("[data-slot=strip-item]").first().waitFor();
-        expect(await off.locator(".redesign-shell").count()).toBe(0);
+        await expectSettled(() => off.locator(".redesign-shell").count()).toBe(
+          0,
+        );
       } finally {
         await off.close();
       }
-      const on = await open(engine, "/settings?frame=app", "light", DESKTOP);
+      // The new design lists the shortcuts in Help, not General.
+      const on = await open(
+        engine,
+        "/settings/help?frame=app",
+        "light",
+        DESKTOP,
+      );
       try {
         await on.locator('[data-hotkey="focus-mode"]').waitFor();
         await on.goto(`${ORIGIN}/bots?frame=app`);
@@ -464,7 +594,9 @@ describe.skipIf(!asked)("the new design's frame", () => {
             () => "redesign" in document.documentElement.dataset,
           ),
         ).toBe(true);
-        expect(await on.locator("[data-slot=strip-item]").count()).toBe(0);
+        await expectSettled(() =>
+          on.locator("[data-slot=strip-item]").count(),
+        ).toBe(0);
       } finally {
         await on.close();
       }

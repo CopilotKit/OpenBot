@@ -17,6 +17,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
@@ -34,7 +35,7 @@ import { ChannelItemContent } from "./channel-item-content";
  *
  * Right-click opens Pin, Rename, Move to… and Delete. Rename and Move to… are offered only to the
  * person who started the conversation, which is who the server lets rename it or move it to another
- * Bot (`mayMoveConversation`). Deleting is confirmed in a dialog that
+ * Bot (`mayMoveConversation`); Delete never for their main chat (`mayDeleteConversation`). Deleting is confirmed in a dialog that
  * names the channel, because the row it was invoked on is one of several identical-looking rows.
  */
 export const Channel = memo(function Channel({
@@ -48,6 +49,7 @@ export const Channel = memo(function Channel({
   pinned,
   canRename,
   task = false,
+  main = false,
   unread,
   routine = false,
   importedFrom,
@@ -75,6 +77,8 @@ export const Channel = memo(function Channel({
   canRename: boolean;
   /** Whether it is a task's own conversation, which stays with the Bot doing the task. */
   task?: boolean;
+  /** Whether it is the person's main chat with its Bot, which is never offered Delete or Move to…. */
+  main?: boolean;
   unread: boolean;
   /** Whether a routine spoke last and nobody has written since (`routineSpokeLast`). */
   routine?: boolean;
@@ -116,8 +120,10 @@ export const Channel = memo(function Channel({
     botCount: participantIds.length,
     startedByYou: canRename,
     task,
+    main,
   });
   const botId = participantIds[0];
+  const deletable = mayDeleteConversation({ main });
   /**
    * Why a pin did not take, said on the row it was asked of.
    *
@@ -203,13 +209,15 @@ export const Channel = memo(function Channel({
               Move to…
             </ContextMenuItem>
           ) : null}
-          <ContextMenuItem
-            variant="destructive"
-            onClick={() => setConfirming(true)}
-          >
-            <IconTrash />
-            Delete conversation…
-          </ContextMenuItem>
+          {deletable ? (
+            <ContextMenuItem
+              variant="destructive"
+              onClick={() => setConfirming(true)}
+            >
+              <IconTrash />
+              Delete conversation…
+            </ContextMenuItem>
+          ) : null}
         </ContextMenuContent>
       </ContextMenu>
       {pinProblem ? (
@@ -232,14 +240,16 @@ export const Channel = memo(function Channel({
           open={moving}
         />
       ) : null}
-      <DeleteConversationDialog
-        channelId={channelId}
-        // Away first when this row's channel is the one on screen.
-        leave={isOpen ? () => navigate({ to: "/" }) : undefined}
-        onOpenChange={setConfirming}
-        open={confirming}
-        title={summary || untitled || ""}
-      />
+      {deletable ? (
+        <DeleteConversationDialog
+          channelId={channelId}
+          // Away first when this row's channel is the one on screen.
+          leave={isOpen ? () => navigate({ to: "/" }) : undefined}
+          onOpenChange={setConfirming}
+          open={confirming}
+          title={summary || untitled || ""}
+        />
+      ) : null}
     </>
   );
 });

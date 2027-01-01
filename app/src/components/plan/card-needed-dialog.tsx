@@ -260,7 +260,12 @@ function PausedBots({ bots }: { bots: readonly AgentProfile[] }) {
             )}
             key={bot.id}
           >
-            <AbstractAvatar name={bot.name} seed={bot.avatarSeed} size={36} />
+            <AbstractAvatar
+              finish={bot.finish}
+              name={bot.name}
+              seed={bot.avatarSeed}
+              size={36}
+            />
           </span>
         ))}
         {more > 0 ? (

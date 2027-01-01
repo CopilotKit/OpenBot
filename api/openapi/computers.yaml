@@ -206,6 +206,73 @@ paths:
           $ref: '#/components/responses/ComputerUnavailable'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/computers/clear-browser:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags: [Computers]
+      operationId: clearComputerBrowser
+      summary: Clear a Bot's browser on a computer
+      description: >-
+        Clear one Bot's browser on one of the organization's computers: its
+        cookies, site storage and history, which signs that Bot out of every
+        site. Its files, the person's saved logins and conversations stay, and
+        no other Bot's browser is touched. Recorded on the audit trail. The
+        computer is named by whose it is, person:<id> or bot:<id>; botId names
+        the Bot on a person's computer. A computer in use (its activity
+        working, waiting or held) is refused, so a session is never cut off
+        part way. A computer that is not one of the organization's is not
+        found. Only an administrator of the organization may do this.
+      security:
+        - webSession: []
+        - appOAuth: [computers:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComputerTarget'
+            examples:
+              request:
+                value:
+                  computer: 'person:user_2b8kq4'
+                  botId: research-assistant
+      responses:
+        '200':
+          description: Whether there was a browser to clear.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComputerBrowserCleared'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ComputerBrowserClearedExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationComputerNotFound'
+        '409':
+          $ref: '#/components/responses/ComputerInUseConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ComputerUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/computers/update:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -339,6 +406,114 @@ paths:
       responses:
         '200':
           description: The computer's state, starting for one just started.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComputerStatus'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ComputerStatusExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ComputerBotNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ComputerUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/computers/{botId}/pause:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+    post:
+      tags: [Computers]
+      operationId: pauseComputer
+      summary: Pause a Bot's computer for the caller
+      description: >-
+        Pause the Bot's use of the caller's own computer: the Bot's browser
+        there closes, its files and sign-ins stay, and nothing starts, wakes
+        or acts on it for this Bot and this person until resumeComputer. The
+        caller's other Bots, and other people, carry on. Only the caller's own
+        computer can be paused: an isolated Bot's computer, which everyone who
+        uses the Bot shares, is refused, and so is a computer in use now (its
+        activity working, waiting or held). The stop is recorded on the audit
+        trail. Pausing one already paused answers its state as it is.
+      security:
+        - webSession: []
+        - appOAuth: [computers:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The computer's state, paused.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComputerStatus'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ComputerPausedStatusExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ComputerBotNotFound'
+        '409':
+          $ref: '#/components/responses/ComputerPauseConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ComputerUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/computers/{botId}/resume:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+    post:
+      tags: [Computers]
+      operationId: resumeComputer
+      summary: Resume a Bot's paused computer for the caller
+      description: >-
+        End the caller's pause of the Bot's use of their computer, so the Bot
+        may use it again. It starts on the Bot's next action, or when the
+        screen is opened; resuming never starts it. Resuming one that is not
+        paused answers its state as it is.
+      security:
+        - webSession: []
+        - appOAuth: [computers:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The computer's state, no longer paused.
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
@@ -2120,6 +2295,25 @@ components:
             Set when state is failed. True when starting it again may work
             (wakeComputer starts it afresh). False when it would fail the same
             way, until something about the computer changes.
+        activity:
+          description: >-
+            Whether it is in use now, and by what. Absent from a server that
+            doesn't say.
+          allOf:
+            - $ref: '#/components/schemas/ComputerActivity'
+        pausable:
+          type: boolean
+          description: >-
+            Whether the caller may pause the Bot's use of this computer
+            (pauseComputer): true on their own computer, false on an isolated
+            Bot's, which everyone who uses the Bot shares. Absent from a server
+            that can't pause computers.
+        paused:
+          type: boolean
+          description: >-
+            True while the caller has paused the Bot's use of this computer:
+            nothing starts, wakes or acts on it for them until resumeComputer.
+            Absent from a server that can't pause computers.
     ComputerFrame:
       type: object
       description: One picture of the screen.
@@ -2860,6 +3054,13 @@ components:
           description: >-
             True when it runs an older image than a new computer would.
             Absent where that cannot be told.
+        activity:
+          description: >-
+            Whether it is in use now, and by what. A computer in use is not
+            changed: clearComputerBrowser refuses it. Absent from a server
+            that doesn't say.
+          allOf:
+            - $ref: '#/components/schemas/ComputerActivity'
     ComputerPage:
       type: object
       required: [computers, isolation, nextCursor]
@@ -2903,6 +3104,53 @@ components:
       properties:
         wasRunning:
           type: boolean
+    ComputerBrowserCleared:
+      type: object
+      required: [cleared]
+      properties:
+        cleared:
+          type: boolean
+          description: False when the Bot's browser had nothing to clear.
+    ComputerActivityState:
+      type: string
+      x-extensible-enum: [idle, working, waiting, held]
+      description: >-
+        What is happening on a computer now. idle: nothing is using it.
+        working: a Bot's run is taking steps on it. waiting: a Bot asked the
+        person to take over and waits for them. held: a person holds control
+        of it. Read a value you don't know as working.
+    ComputerActivity:
+      type: object
+      description: Whether a computer is in use now, and by what.
+      required: [state, since, conversation]
+      properties:
+        state:
+          $ref: '#/components/schemas/ComputerActivityState'
+        since:
+          type: [string, 'null']
+          format: date-time
+          description: When that began. Null when idle.
+        conversation:
+          description: >-
+            The conversation the computer is in use for, only where the
+            reader may read it. Null when idle, or when the reader may not
+            read it.
+          oneOf:
+            - $ref: '#/components/schemas/ComputerActivityConversation'
+            - type: 'null'
+    ComputerActivityConversation:
+      type: object
+      required: [id, threadId, title]
+      properties:
+        id:
+          type: string
+          description: The conversation.
+        threadId:
+          type: string
+          description: The thread in it whose run uses the computer.
+        title:
+          type: string
+          description: The conversation's title.
     ComputerReset:
       type: object
       required: [cleared]
@@ -3473,6 +3721,17 @@ components:
                 retryable: true
                 requestId: req_example
                 traceId: trace_example
+            paused:
+              value:
+                type: https://open.bot/errors/computer-paused
+                title: The computer is paused.
+                status: 503
+                detail: This Bot's computer is paused. Nothing runs on it until it's resumed on the Bot's Computer page.
+                code: COMPUTER_PAUSED
+                category: dependency
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
             cantStart:
               value:
                 type: https://open.bot/errors/computer-cant-start
@@ -3575,7 +3834,88 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    ComputerPauseConflict:
+      description: >-
+        Others share the computer, it is in use, or the Idempotency-Key was
+        used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ComputerProblem'
+          examples:
+            shared:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: Everyone who uses this Bot shares its computer, so one person can't pause it. An admin can stop it on the Computers page.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            inUse:
+              value:
+                type: https://open.bot/errors/computer-in-use
+                title: This computer is in use.
+                status: 409
+                detail: Finish the current session before changing this computer.
+                code: COMPUTER_IN_USE
+                category: conflict
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ComputerInUseConflict:
+      description: The computer is in use, or the Idempotency-Key was used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ComputerProblem'
+          examples:
+            inUse:
+              value:
+                type: https://open.bot/errors/computer-in-use
+                title: This computer is in use.
+                status: 409
+                detail: Finish the current session before changing this computer.
+                code: COMPUTER_IN_USE
+                category: conflict
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
   examples:
+    ComputerBrowserClearedExample:
+      summary: A Bot's browser, cleared.
+      value:
+        cleared: true
     WorkspaceSnapshotsExample:
       summary: A computer with two daily copies and one from before a restore.
       value:
@@ -3625,6 +3965,13 @@ components:
       value:
         botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
         state: ready
+    ComputerPausedStatusExample:
+      summary: A computer paused for the caller, and off.
+      value:
+        botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+        state: absent
+        pausable: true
+        paused: true
     ComputerControlExample:
       summary: The Bot is driving, and nothing is asked.
       value:

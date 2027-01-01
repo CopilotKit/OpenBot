@@ -137,9 +137,13 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "a person hands over a computer (sessionStorage)",
   },
+  "app/src/lib/connections/connect-press.ts": {
+    calls: 1,
+    when: "a person presses Connect for the shared account, which opens a new tab: a one-time note for that tab",
+  },
   "app/src/lib/copilot/bot-thread.ts": {
     calls: 1,
-    when: "once per Bot, its thread's id",
+    when: "a person sends the first message of a Bot's conversation: its thread's id",
   },
   "app/src/lib/copilot/carry-on-group.ts": {
     calls: 1,
@@ -207,6 +211,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "once per consent hand-off",
   },
+  "app/src/lib/requests/dock-memory.ts": {
+    calls: 1,
+    when: "once each time the decision dock's selected request changes",
+  },
   "app/src/lib/sections.tsx": {
     calls: 1,
     when: "a conversation opens and its path differs from the last one saved for this account and organization (sessionStorage)",
@@ -214,6 +222,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
   "app/src/lib/settings/conversation-view.ts": {
     calls: 1,
     when: "a person picks a conversation view",
+  },
+  "app/src/lib/sidebar-layout/device.ts": {
+    calls: 1,
+    when: "a person shows or hides Bot names, folds a section or picks a list's filter in the new design",
   },
   "app/src/lib/support-access/session-memory.ts": {
     calls: 1,

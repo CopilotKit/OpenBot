@@ -1,5 +1,7 @@
+import { RAISED_ANYWAY } from "@openbot/shared/inbox-words";
 import { lookSentences } from "@openbot/shared/proactivity-look-words";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { IconInbox } from "@/components/icons";
@@ -28,6 +30,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
+import { toast } from "@/components/ui/toast";
 import type { ProactivityHeldBackItem } from "@/lib/api/generated/model";
 import { raiseHeldBackMutationOptions } from "@/lib/chief-of-staff/mutations";
 import {
@@ -36,6 +39,7 @@ import {
   chiefOfStaffQueryOptions,
   type Look,
 } from "@/lib/chief-of-staff/queries";
+import { useRedesign } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
 import { activityLookRun, lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
@@ -193,7 +197,7 @@ export function ChiefOfStaffActivityScreen() {
  * each a whole sentence (`lookSentences`, shared/proactivity-look-words.ts). A look that was skipped,
  * couldn't finish or wasn't woken says why, in the server's sentence.
  */
-function LookRow({ look }: { look: Look }) {
+export function LookRow({ look }: { look: Look }) {
   const outcome = outcomeOf(look);
   return (
     <Item
@@ -206,8 +210,9 @@ function LookRow({ look }: { look: Look }) {
     >
       <ItemMedia>
         <AbstractAvatar
+          finish={look.bot.finish}
           name={look.bot.name}
-          seed={look.bot.avatarSeed || look.bot.id}
+          seed={look.bot.avatarSeed || null}
           size={28}
         />
       </ItemMedia>
@@ -232,21 +237,32 @@ function LookRow({ look }: { look: Look }) {
 }
 
 /** Something held back: what the Bot raised, which Bot and when, and Raise anyway. */
-function HeldBackRow({
+export function HeldBackRow({
   item,
   at,
 }: {
   item: ProactivityHeldBackItem;
   at: string;
 }) {
-  const raise = useMutation(raiseHeldBackMutationOptions(queryClient));
+  const redesign = useRedesign();
+  const navigate = useNavigate();
+  const raise = useMutation({
+    ...raiseHeldBackMutationOptions(queryClient),
+    // The new design says where it went and opens it: For review, as its Raise anyway does.
+    onSuccess: () => {
+      if (!redesign) return;
+      toast.add({ title: RAISED_ANYWAY, type: "success" });
+      void navigate({ to: "/inbox" });
+    },
+  });
   const raised = item.raisedAnyway || raise.isSuccess;
   return (
     <Item data-raised={raised} data-row="held-back-row" size="sm">
       <ItemMedia>
         <AbstractAvatar
+          finish={item.fromBot.finish}
           name={item.fromBot.name}
-          seed={item.fromBot.avatarSeed || item.fromBot.id}
+          seed={item.fromBot.avatarSeed || null}
           size={28}
         />
       </ItemMedia>

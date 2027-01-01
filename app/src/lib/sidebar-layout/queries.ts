@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
-import { getBotOrder } from "@/lib/api/generated/personal-order/personal-order";
 import type { BotOrder } from "@/lib/api/generated/model";
+import { getBotOrder } from "@/lib/api/generated/personal-order/personal-order";
 import { organizationId } from "@/lib/api/request";
 
 /**

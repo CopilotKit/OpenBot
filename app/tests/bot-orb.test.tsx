@@ -19,25 +19,37 @@ afterAll(async () => {
 });
 
 test("the orb is announced by the Bot's name", () => {
-  const view = render(<BotOrb name="Expense Review" seed="expense-review" />);
+  const view = render(
+    <BotOrb finish={null} name="Expense Review" seed="expense-review" />,
+  );
   expect(view.getByRole("img").getAttribute("aria-label")).toBe(
     "Expense Review",
   );
 });
 
 test("a small, idle orb is drawn still", () => {
-  const view = render(<BotOrb name="Knowledge" seed="knowledge" size={24} />);
+  const view = render(
+    <BotOrb finish={null} name="Knowledge" seed="knowledge" size={24} />,
+  );
   expect(view.getByRole("img").dataset.variant).toBe("static");
 });
 
 test("an idle orb is still at any size", () => {
-  const view = render(<BotOrb name="Knowledge" seed="knowledge" size={96} />);
+  const view = render(
+    <BotOrb finish={null} name="Knowledge" seed="knowledge" size={96} />,
+  );
   expect(view.getByRole("img").dataset.variant).toBe("static");
 });
 
 test("a waiting orb is still: the next move is the person's", () => {
   const view = render(
-    <BotOrb name="Knowledge" seed="knowledge" size={96} state="waiting" />,
+    <BotOrb
+      finish={null}
+      name="Knowledge"
+      seed="knowledge"
+      size={96}
+      state="waiting"
+    />,
   );
   expect(view.getByRole("img").dataset.variant).toBe("static");
 });
@@ -45,8 +57,14 @@ test("a waiting orb is still: the next move is the person's", () => {
 test("an orb says its state for its arcs to be drawn by, and names the Bot alone, waiting or not", () => {
   const view = render(
     <>
-      <BotOrb name="Knowledge" seed="knowledge" size={24} state="waiting" />
-      <BotOrb name="Research" seed="research" size={24} />
+      <BotOrb
+        finish={null}
+        name="Knowledge"
+        seed="knowledge"
+        size={24}
+        state="waiting"
+      />
+      <BotOrb finish={null} name="Research" seed="research" size={24} />
     </>,
   );
   const [waiting, idle] = view.getAllByRole("img");
@@ -57,7 +75,13 @@ test("an orb says its state for its arcs to be drawn by, and names the Bot alone
 
 test("an orb hands its size to what its state draws around it, so its arcs scale with the orb", () => {
   const view = render(
-    <BotOrb name="Knowledge" seed="knowledge" size={24} state="waiting" />,
+    <BotOrb
+      finish={null}
+      name="Knowledge"
+      seed="knowledge"
+      size={24}
+      state="waiting"
+    />,
   );
   expect(view.getByRole("img").style.getPropertyValue("--bot-orb-size")).toBe(
     "24px",
@@ -67,8 +91,14 @@ test("an orb hands its size to what its state draws around it, so its arcs scale
 test("an orb whose routine spoke last says so for its clock to be drawn by; others say nothing", () => {
   const view = render(
     <>
-      <BotOrb name="Digest" seed="digest" size={20} startedBy="routine" />
-      <BotOrb name="Research" seed="research" size={20} />
+      <BotOrb
+        finish={null}
+        name="Digest"
+        seed="digest"
+        size={20}
+        startedBy="routine"
+      />
+      <BotOrb finish={null} name="Research" seed="research" size={20} />
     </>,
   );
   const [routine, own] = view.getAllByRole("img");
@@ -79,14 +109,22 @@ test("an orb whose routine spoke last says so for its clock to be drawn by; othe
 
 test("a working orb is live at any size", () => {
   const view = render(
-    <BotOrb name="Knowledge" seed="knowledge" size={24} state="working" />,
+    <BotOrb
+      finish={null}
+      name="Knowledge"
+      seed="knowledge"
+      size={24}
+      state="working"
+    />,
   );
   expect(view.getByRole("img").dataset.variant).toBe("live");
 });
 
 test("two Bots with different seeds get different colors", () => {
   const colors = (seed: string) => {
-    const view = render(<BotOrb name={seed} seed={seed} size={24} />);
+    const view = render(
+      <BotOrb finish={null} name={seed} seed={seed} size={24} />,
+    );
     const orb = view.getByRole("img");
     // The ground's sweep, by its first color.
     const fill = orb.querySelector(".bot-orb-ground")?.getAttribute("fill");
@@ -108,7 +146,7 @@ test("the designers' silk folds are drawn at every size, the sidebar's included"
   // sidebar's 24px orbs read as a low-resolution picture beside the designers' orbs.
   const silk = (size: number) => {
     const view = render(
-      <BotOrb name="Knowledge" seed="knowledge" size={size} />,
+      <BotOrb finish={null} name="Knowledge" seed="knowledge" size={size} />,
     );
     const found = view.getByRole("img").querySelector(".bot-orb-silk");
     view.unmount();
@@ -126,7 +164,9 @@ test("the designers' silk folds are drawn at every size, the sidebar's included"
 
 test("a starter's folds sit as the designers drew them, another Bot's turn a little", () => {
   const tilt = (seed: string) => {
-    const view = render(<BotOrb name={seed} seed={seed} size={24} />);
+    const view = render(
+      <BotOrb finish={null} name={seed} seed={seed} size={24} />,
+    );
     const turn = view
       .getByRole("img")
       .querySelector(".bot-orb-silk")
@@ -142,8 +182,8 @@ test("a starter's folds sit as the designers drew them, another Bot's turn a lit
 test("each orb draws with its own gradients, never another orb's", () => {
   const view = render(
     <>
-      <BotOrb name="Knowledge" seed="knowledge" size={96} />
-      <BotOrb name="Risk" seed="risk-analyst" size={96} />
+      <BotOrb finish={null} name="Knowledge" seed="knowledge" size={96} />
+      <BotOrb finish={null} name="Risk" seed="risk-analyst" size={96} />
     </>,
   );
   const ids = [...view.container.querySelectorAll("[id]")].map(
@@ -170,7 +210,9 @@ test("each orb draws with its own gradients, never another orb's", () => {
 test("the orb clips to its box with a pixel's margin, so a fractional place never shaves its edge", () => {
   // A browser snaps an svg's clip to whole device pixels and draws inside it at the exact place: in
   // a zoomed window, rows whose orb sat past half a pixel had the circle's bottom row cut flat.
-  const view = render(<BotOrb name="Knowledge" seed="knowledge" size={24} />);
+  const view = render(
+    <BotOrb finish={null} name="Knowledge" seed="knowledge" size={24} />,
+  );
   const art = view.getByRole("img").querySelector("svg");
   expect(art?.getAttribute("style")).toContain("overflow: clip");
   expect(art?.getAttribute("style")).toContain("overflow-clip-margin: 1px");

@@ -8,6 +8,7 @@ import {
   IconDeviceDesktop,
   IconKey,
   IconListCheck,
+  IconLogout,
   IconPlayerStop,
   IconReceipt,
 } from "@/components/icons";
@@ -109,6 +110,11 @@ const CHANGES: Record<
   revoke_key: { icon: IconKey, where: VAULT.label },
   reset_computer: { icon: IconDeviceDesktop, where: "Computers" },
   update_computer: { icon: IconDeviceDesktop, where: "Computers" },
+  clear_browser: {
+    icon: IconDeviceDesktop,
+    rowIcon: IconLogout,
+    where: "Computers",
+  },
   stop_person_computers: {
     icon: IconDeviceDesktop,
     rowIcon: IconPlayerStop,
@@ -135,6 +141,8 @@ function askedTitle(args: Record<string, unknown>): string {
       return "Reset a computer";
     case "update_computer":
       return "Update a computer";
+    case "clear_browser":
+      return "Clear a Bot's browser";
     case "stop_person_computers":
       return spokenName(asText(args.person))
         ? `Stop ${spokenName(asText(args.person))}'s computers`
@@ -156,6 +164,8 @@ function askedTitle(args: Record<string, unknown>): string {
 function cantUndoOf(action: string): string | undefined {
   if (action === "reset_computer")
     return "Every Bot on it is signed out of everything.";
+  if (action === "clear_browser")
+    return "Signs this Bot out of every site in its browser. Files, saved logins and conversations stay.";
   return undefined;
 }
 
@@ -475,9 +485,13 @@ function ComputerRowItem({ computer }: { computer: ComputerRow }) {
         <ItemTitle className="w-auto min-w-0">
           <span className="truncate">{computer.label}</span>
         </ItemTitle>
-        {/* As Computers says it: whether its browser runs, then an update waiting. */}
+        {/* As Computers says it: in use, else whether its browser runs, then an update waiting. */}
         <ItemDescription>
-          {computer.running ? "Browser running" : "No browser running"}
+          {computer.inUse
+            ? "In use"
+            : computer.running
+              ? "Browser running"
+              : "No browser running"}
           {computer.updateAvailable ? " · Update available" : ""}
         </ItemDescription>
       </ItemContent>

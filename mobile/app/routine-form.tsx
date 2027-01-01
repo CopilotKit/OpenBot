@@ -46,6 +46,11 @@ import {
   WEEKDAY_LABEL,
 } from "../src/routine-schedule";
 import { useLoad } from "../src/use-load";
+import { usePickableBots } from "../src/use-pickable-bots";
+import { useRedesign } from "../src/use-redesign";
+
+/** No Bots yet: one array, so the effect that picks the first isn't run on every render. */
+const EMPTY: never[] = [];
 
 /** A time zone as a person says it: "America/Los_Angeles" as "Los Angeles". */
 const zoneName = (zone: string) =>
@@ -57,14 +62,25 @@ const zoneName = (zone: string) =>
  * conversation with its Bot. Its time is the phone's own time zone.
  */
 export default function RoutineForm() {
-  const { routineId, botId: askedBot } = useLocalSearchParams<{
+  const {
+    routineId,
+    botId: askedBot,
+    conversationId: reportsIn,
+  } = useLocalSearchParams<{
     routineId?: string;
     botId?: string;
+    /** Schedule a routine from a subthread's menu: it reports in that subthread, with its Bot. */
+    conversationId?: string;
   }>();
   const editing = Boolean(routineId);
   const { data: session } = authClient.useSession();
   const { theme } = useUniwind();
   const bots = useLoad(queries.bots(), Boolean(session));
+  const pickable = usePickableBots(
+    bots.data,
+    useRedesign(Boolean(session)),
+    Boolean(session),
+  );
   const routines = useLoad(
     queries.routine(routineId ?? ""),
     Boolean(session) && editing,
@@ -90,7 +106,8 @@ export default function RoutineForm() {
     if (picked) setSchedule(picked);
     else setKeepsSchedule(true);
   }, [routine, loaded]);
-  const listed = (bots.data ?? []).filter((bot) => !bot.hidden);
+  // Every Bot picker's Bots (../src/use-pickable-bots.ts): none hidden, in the person's own order.
+  const listed = pickable ?? EMPTY;
   useEffect(() => {
     if (!editing && !botId && listed[0]) setBotId(listed[0].id);
   }, [editing, botId, listed]);
@@ -112,13 +129,19 @@ export default function RoutineForm() {
           ...(keepsSchedule ? {} : { cron, timezone: phoneTimeZone() }),
         });
       } else {
-        // It reports in the person's conversation with its Bot: the API hands back the one they have, or starts one.
-        const { conversation } = await createConversation(ORGANIZATION_ID, {
-          botIds: [botId],
-        });
+        // It reports in the subthread it was scheduled from, with that subthread's Bot; otherwise in the person's
+        // conversation with its Bot: the API hands back the one they have, or starts one.
+        const conversationId =
+          reportsIn && botId === askedBot
+            ? reportsIn
+            : (
+                await createConversation(ORGANIZATION_ID, {
+                  botIds: [botId],
+                })
+              ).conversation.id;
         await createRoutine(ORGANIZATION_ID, {
           botId,
-          conversationId: conversation.id,
+          conversationId,
           instruction: instruction.trim(),
           ...(title.trim() ? { title: title.trim() } : {}),
           cron,
@@ -163,7 +186,10 @@ export default function RoutineForm() {
             <BotOrb
               seed={
                 bots.data?.find((bot) => bot.id === routine.botId)
-                  ?.avatarSeed || routine.botId
+                  ?.avatarSeed ?? null
+              }
+              finish={
+                bots.data?.find((bot) => bot.id === routine.botId)?.finish
               }
               name="Bot"
               size={20}

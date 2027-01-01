@@ -33,7 +33,6 @@ import {
   channelListQueryOptions,
   channelQueryOptions,
 } from "@/lib/channels/queries";
-import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { appConfig } from "@/lib/generated/application-config";
 import { loadFailureText } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
@@ -64,8 +63,6 @@ const TABS: { id: FuseTab; label: string; icon: FuseIcon }[] = [
  * conversations are OpenBot's own chat routes, rendered as `children`.
  */
 export function OpenFuseFrame({ children }: { children: ReactNode }) {
-  // The roster's socket. OpenBot opens it in its sidebar, which this frame replaces.
-  useChannelEvents();
   // One screen tall: while the keyboard is up, it is the part of the screen above it.
   useFollowTheKeyboard();
   const pathname = useRouterState({
@@ -201,6 +198,7 @@ export function OpenFuseFrame({ children }: { children: ReactNode }) {
                 <span className="mt-1 mb-1 flex size-11 items-center justify-center min-[900px]:size-[52px] [&>[role=img]]:size-full! [&_svg]:size-full">
                   {bot ? (
                     <AbstractAvatar
+                      finish={bot.finish}
                       name={bot.name}
                       seed={bot.avatarSeed}
                       size={52}

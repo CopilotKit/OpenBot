@@ -44,6 +44,7 @@ export const LOOKUP_TOOLS: ReadonlySet<string> = new Set([
   "get_learned_skills",
   "get_my_memories",
   "search_openbot_docs",
+  // Not find_connectors: the person asked which app can do the job, and its matches are the answer.
   "check_what_if",
   "search_activity",
   "get_proactivity_activity",

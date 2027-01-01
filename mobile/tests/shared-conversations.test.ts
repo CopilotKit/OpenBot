@@ -21,7 +21,6 @@ import {
   botLineNote,
   emptyLine,
   membershipRuns,
-  membershipSaid,
   mentionQuery,
   namedIn,
   sharedFailureSaid,
@@ -30,6 +29,7 @@ import {
   waitingOnSaid,
   withMention,
 } from "../src/shared-conversation/words";
+import { membershipSaid } from "../src/shared-copy/membership-words";
 
 const system = (
   id: string,
@@ -215,6 +215,38 @@ describe("membership lines", () => {
     ]);
     expect(membershipSaid(from.get("s1") ?? [], names)).toBe(
       "Grace started this conversation from another one. Nothing said there is copied here.",
+    );
+  });
+
+  // The same cases, and the same words, as shared/membership-words.test.ts, read from the phone's own messages.
+  test("a hand-over says who made whom the owner, naming the reader you, and stands alone", () => {
+    const runs = membershipRuns([
+      system(
+        "s1",
+        { action: "owner_changed", actorId: "p_ada", personId: "p_grace" },
+        "Ada made Grace the owner.",
+      ),
+      system(
+        "s2",
+        { action: "owner_changed", actorId: "p_grace", personId: "p_ada" },
+        "Grace made Ada the owner.",
+      ),
+      system(
+        "s3",
+        { action: "owner_changed", actorId: "p_grace", personId: "p_ines" },
+        "Grace made Ines the owner.",
+      ),
+    ]);
+    expect([...runs.keys()]).toEqual(["s1", "s2", "s3"]);
+    expect(membershipSaid(runs.get("s1") ?? [], names)).toBe(
+      "You made Grace the owner",
+    );
+    expect(membershipSaid(runs.get("s2") ?? [], names)).toBe(
+      "Grace made you the owner",
+    );
+    // Somebody the phone can't name now is said as the server says it.
+    expect(membershipSaid(runs.get("s3") ?? [], names)).toBe(
+      "Grace made Ines the owner.",
     );
   });
 });

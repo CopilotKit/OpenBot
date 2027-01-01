@@ -3,8 +3,14 @@
  */
 import type { ConversationAudience } from "./conversationAudience";
 import type { ConversationDriver } from "./conversationDriver";
+import type { ConversationDriverPerson } from "./conversationDriverPerson";
 import type { ConversationImportedFrom } from "./conversationImportedFrom";
+import type { ConversationMain } from "./conversationMain";
 import type { ConversationMemberAccess } from "./conversationMemberAccess";
+import type { ConversationOrigin } from "./conversationOrigin";
+import type { ConversationRunNumber } from "./conversationRunNumber";
+import type { ConversationTookOver } from "./conversationTookOver";
+import type { ConversationUnread } from "./conversationUnread";
 import type { ConversationWork } from "./conversationWork";
 
 /**
@@ -46,6 +52,11 @@ export interface ConversationSummary {
    * @nullable
    */
   lastMessageBotId: string | null;
+  /**
+   * The person who said the last thing in it, when that is somebody other than the caller: another person in a shared conversation. Null when a Bot said it, when the caller did (from any device), for a notice, and when the server can't say. Absent from a server that predates it. The conversation is unread while a Bot or another person said the last thing after the caller's lastReadAt; an app that reads null and absence alike keeps the rule from before this field, where only a Bot's message is unread.
+   * @nullable
+   */
+  lastMessagePersonId?: string | null;
   /** True when lastMessage is a notice and not a message in the conversation: a routine that failed, a step that was skipped, work waiting for an answer. The conversation's messages hold no message that says it, so an app doesn't look for one. Absent when it is a message, and when the server can't say, which includes a server that predates this field. An app reads absence and false alike: as a message. */
   lastMessageIsNotice?: boolean;
   /**
@@ -69,11 +80,17 @@ export interface ConversationSummary {
    */
   archivedAt?: string | null;
   driver?: ConversationDriver;
+  driverPersonId?: ConversationDriverPerson;
   /**
    * When the caller last had it open. Null for never.
    * @nullable
    */
   lastReadAt: string | null;
+  /**
+   * How many messages @mentioned the caller in it since they last read it: what a count is drawn for, as a message from another person that names nobody only makes the conversation unread. Never counts the caller's own messages. Zero once the caller reads it, from any device. Absent from a server that predates it, which an app reads as zero. An app that marks the conversation read clears it at once, and a count stands only while something was said after lastReadAt.
+   * @minimum 0
+   */
+  unreadMentions?: number;
   /**
    * The newest message the caller had on screen when they last read it, as their app named it to markConversationRead: where they left off. A conversation with something new opens at the first message after it. Null when that read named no message (never read, or read by an app that doesn't say). Absent from a server that predates it. An app reads null and absence alike, and opens as it did before.
    * @maxLength 500
@@ -93,4 +110,9 @@ export interface ConversationSummary {
   shared?: boolean;
   audience?: ConversationAudience;
   access?: ConversationMemberAccess;
+  main?: ConversationMain;
+  originConversationId?: ConversationOrigin;
+  tookOver?: ConversationTookOver;
+  run?: ConversationRunNumber;
+  unread?: ConversationUnread;
 }

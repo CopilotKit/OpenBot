@@ -128,6 +128,8 @@ let trail: string[] = [];
 let saved: ConversationModel = { model: null, effort: null };
 /** How the Bot works: on OpenBot's model itself, or handing work to agents. */
 let mode: "self" | "orchestrate" = "self";
+/** Whether the server offers the new design, where Bots set to hand work out do (task threads). */
+let redesign = false;
 /** Whether the Bot's Bot admin allows it only GPT-6.1 Terra (Bot Admin). */
 let botAllowsOnlyTerra = false;
 /** The Bot each catalogue read named, or null for none. */
@@ -224,6 +226,12 @@ beforeAll(() => {
           ],
           canManage: true,
         });
+      // getDeployment, read only for its `redesign` here; today's design unless a test turns it on.
+      if (
+        url.pathname === "/api/v2/organizations/default/deployment" &&
+        redesign
+      )
+        return NativeResponse.json({ redesign: true });
       if (url.pathname === botGrantsPath(BOT)) return botGrantsResponse();
       if (url.pathname === botComponentsPath(BOT))
         return botComponentsResponse();
@@ -290,6 +298,7 @@ afterEach(() => {
   trail = [];
   saved = { model: null, effort: null };
   mode = "self";
+  redesign = false;
   bot.runsOnOpenBotModel = true;
   botAllowsOnlyTerra = false;
   catalogueReads = [];
@@ -400,8 +409,29 @@ test("a model picked on the home composer is saved with the default Bot's conver
 });
 
 /*
- * Task threads are hidden for now (`TASK_THREADS_OFFERED`), and OpenBot runs every Bot as one that
- * does the work itself, so a Bot set to hand work out takes the pick like any Bot on OpenBot's model.
+ * Wherever the server offers the new design, task threads are on through that same switch: a Bot
+ * set to hand work out answers on its own model and hands the work out, so it takes no pick, as the
+ * server runs it (sweep answer 12, 1 Jan 2027).
+ */
+test("in the new design, a routed Bot set to hand work to agents takes no pick, as the server runs it", async () => {
+  mode = "orchestrate";
+  redesign = true;
+  const view = renderHome();
+  const user = userEvent.setup({ document });
+
+  await pickTerraExtraHigh(view, user);
+  await user.click(await view.findByRole("textbox", { name: "Message" }));
+  await user.keyboard("Plan the launch.{Enter}");
+
+  await waitFor(() => expect(trail).toContain("run"), { timeout: 5000 });
+  expect(trail.some((step) => step.startsWith("save"))).toBe(false);
+  expect(saved).toEqual({ model: null, effort: null });
+});
+
+/*
+ * In today's design task threads are hidden (`TASK_THREADS_OFFERED`), and OpenBot runs every Bot as
+ * one that does the work itself, so a Bot set to hand work out takes the pick like any Bot on
+ * OpenBot's model.
  */
 test("a routed Bot set to hand work to agents takes the pick, as a Bot that does the work itself", async () => {
   mode = "orchestrate";

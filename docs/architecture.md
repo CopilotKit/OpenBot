@@ -269,7 +269,8 @@ which belongs to the conversation in Intelligence rather than to a person; the p
 turn stays its actor. A run there reaches nothing that belongs to one person (their connected
 accounts, memory, saved logins, their own conversations), so every member reads every reply as it
 is written. Only the Bots a message names with `@` answer, side by side, one turn per Bot at a time;
-a message naming no Bot is for the people and no Bot answers it, as in Slack and Microsoft Teams. Only
+a message naming no Bot is for the people and no Bot answers it, as in Slack and Microsoft Teams,
+unless its sender is the only person in it with one Bot, which then answers, as in a direct message. Only
 the person who asked a turn can stop it, answer its question or decide its approval
 (`CONVERSATION_ONLY_ASKER`); a wait says whom it is waiting on (`askedFor`). Shared conversations are
 offered per person (`getDeployment.sharedConversations`), an admin can turn them off for the
@@ -287,7 +288,11 @@ run on the gateway from its line's `runId` (`app/src/lib/live/run-stream.ts`), a
 The gateway replays a run from its start on every join, compacted, so after a drop the app joins
 again with a new token and builds that connection's reply from nothing, drawing it once it has caught
 up. A line it does not follow, or whose connection is down, grows by the transcript's 1.5-second
-refresh, as before; after three joins in a row that hear nothing it stops asking. Presence is said on open and every 20 seconds and
+refresh, as before; after three joins in a row that hear nothing it stops asking. That token always
+comes with OpenBot's own address for the socket, `/api/intelligence/client`, on every deployment and
+whatever `INTELLIGENCE_GATEWAY_PROXY` says, so the server carries it: a person taken out of the
+conversation is cut off mid-reply (closed with 4404, `CONVERSATION_NOT_FOUND`), and a token they
+were handed before opens nothing. Presence is said on open and every 20 seconds and
 dropped on close (`joinConversationPresence`, `leaveConversationPresence`), behind the same switch as
 artifact presence; typing is said at most every 3 seconds and shown for 6.
 
@@ -299,6 +304,20 @@ capability switches and network policies read it; channel access does not. Treat
 `allowed_groups` as a declaration, not as a control that is running.
 
 See [coworkers.md](coworkers.md).
+
+### Main chats, subthreads and conversations: what the apps decide
+
+The server's operations say what the server does. What an app does around them is here:
+
+- An app opens a Bot's main chat (`openMainConversation`) only where `getDeployment` says
+  `mainConversations`.
+- An app offers changing a conversation's Bot (`botId` on `updateConversation`) only where
+  `getDeployment` says `conversationBotChange`, and archiving only where it says `personalOrder`.
+- A call with a Bot runs in the person's app, so the app keeps them from handing a subthread back
+  (`handBackConversation`) during one.
+- When the outcome of a conversation's first message is unknown (the connection dropped), the app
+  reads the conversation's messages for its own message id before it discards anything, and sends
+  `discardFailedStart` on `deleteConversation` only when the message isn't there.
 
 ## Routines
 

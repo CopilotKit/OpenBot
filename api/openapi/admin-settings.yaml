@@ -1964,6 +1964,14 @@ components:
           description: >-
             Whether a person can stop a Bot's run from an app with
             stopConversationRun. Absent from a server older than it.
+        requests:
+          type: boolean
+          description: >-
+            Whether this server serves requests: what a person's Bots wait on
+            them for as one record each, with an id and a version (listRequests,
+            getRequest, answerRequest, deferRequest, bringBackRequest), and
+            tells a socket opened with data-changed when they change
+            (dataChanged with requests). Absent from a server older than it.
         conversationBotChange:
           type: boolean
           description: >-
@@ -1971,6 +1979,15 @@ components:
             change which Bot carries it on (botId on updateConversation), the
             whole conversation so far going to the new Bot. Absent from a
             server older than it, which refuses botId.
+        mainConversations:
+          type: boolean
+          description: >-
+            Whether the server keeps a main chat per person and Bot
+            (openMainConversation), with its subthreads (createSubthread,
+            subthreadsOf on listConversations), who drives each
+            (takeOverConversation, handBackConversation), work tags on
+            messages, and unread decided by the server. Absent from a server
+            older than it.
         personalOrder:
           type: boolean
           description: >-
@@ -1982,6 +1999,33 @@ components:
             filters, and bringing back an entry they took off their Tasks list
             (restoreTaskListEntry). Absent from a server older than it, which
             serves none of them.
+        inbox:
+          type: boolean
+          description: >-
+            Whether the server serves Inbox, the person's work list across
+            their Bots: dismissing an entry from review
+            (dismissTaskListEntry), what they finished or dismissed a page at
+            a time however long ago (listTaskListHistory), and on the Tasks
+            list the person's business day (`day`), what they saved for Later
+            (`later`, counts.later) and each closed entry's day. Reading any of
+            it never starts a run. Absent from a server older than it, which
+            serves none of them.
+        listFilters:
+          type: boolean
+          description: >-
+            Whether search and lists can be narrowed on the server:
+            listConversations takes q and botId together, the unread,
+            needsInput, pinned and shared filters and order title-first, and
+            listArtifacts takes botId, a Bot's own artifacts, with each
+            artifact's source naming the message that made it. Absent from a
+            server older than it, which refuses q with botId and lists every
+            artifact for botId.
+        fileSearch:
+          type: boolean
+          description: >-
+            Whether searchConversationFiles answers: the files and artifacts
+            of every conversation the caller is in, found by their names.
+            Absent from a server older than it, which doesn't serve it.
         listEntryChanges:
           type: boolean
           description: >-
@@ -2007,6 +2051,22 @@ components:
             the person changed. Absent from a server older than it, which
             answers 405 to it: an app there saves the whole skill with
             replaceSkill, as before.
+        skillsReachEveryBot:
+          type: boolean
+          description: >-
+            Whether a person's own skills reach the Bots they own by
+            themselves, Bots and skills made later included. Each such skill
+            is granted once to each such Bot that nobody else can use (not
+            shared and not published); on a Bot other people use it is on
+            for them only once somebody switches it on (replaceBotGrant), and
+            a Bot that starts being shared loses the skills it was given this
+            way. A skill switched off for a Bot (deleteBotGrant) stays off,
+            in the owner's own conversations with that Bot too, and is never
+            given back by itself. What each skill was on each Bot before the
+            server took this on is kept. Organization skills and a Bot's own
+            skills are given as before. Absent from a server older than it,
+            where a person's skill is on only for the Bots they switch it on
+            for.
         partialAppChanges:
           type: boolean
           description: >-
@@ -2015,6 +2075,14 @@ components:
             so an app sends just what the person changed. Absent from a server
             older than it, which needs title and url on every replaceApp: an
             app there sends them as it last read them.
+        replaceAppVisibility:
+          type: boolean
+          description: >-
+            Whether replaceApp takes visibility, so a server added at a new id
+            is for whoever it names from the one write that adds it. Absent
+            from a server older than it, which refuses visibility on
+            replaceApp: an app there adds the server, then says who it is for
+            with updateApp.
         partialNetworkPolicyChanges:
           type: boolean
           description: >-
@@ -2325,6 +2393,16 @@ components:
             SHARED_CONVERSATIONS_OFF, and the events socket sends this person
             none of their frames. Read it again after signing in as someone
             else.
+        sharedConversationsStart:
+          type: boolean
+          description: >-
+            Whether the caller can start a shared conversation or add somebody
+            to one: sharedConversations is true and somebody else is a member
+            of the organization. Read without signing in, it is absent.
+            Absent or false, an app offers no way to start one and no way to
+            add people, and keeps showing the shared conversations the caller
+            is already in. It turns true once a second person joins the
+            organization.
         botAdmin:
           type: boolean
           description: >-
@@ -2351,6 +2429,16 @@ components:
             today. An app shows the new design only when this is exactly true.
             Read it again after signing in as someone else or switching
             organization.
+        redesignBeforeSignIn:
+          type: boolean
+          description: >-
+            Whether the pages an app shows before anybody is signed in to an
+            organization draw the new design: sign-in, an invitation's link,
+            and the pages a sign-in or a connection comes back to. It is true
+            only where the server offers the new design in every
+            organization, and it is answered the same whether or not the
+            caller is signed in. Absent or false, an app draws those pages in
+            the design it has today.
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
         attachmentUploadsInParts:
@@ -2378,6 +2466,16 @@ components:
             older OpenBot, sendConversationMessage sends the text alone and
             the files stay where they are, so an app that sends messages with
             it doesn't offer attaching files.
+        sharedConversationAttachments:
+          type: boolean
+          description: >-
+            Whether a person's message in a shared conversation carries files
+            (sendConversationMessage's attachmentIds, or the files held for
+            the next message): kept on the message for everyone in it, listed
+            in its files, and sent to the Bots it names as the sender's files.
+            Absent or false, as from an older OpenBot, such a message is sent
+            as its text alone, attachmentIds is refused, and an app offers no
+            attaching in a shared conversation.
         conversationFiles:
           type: boolean
           description: >-
@@ -2490,6 +2588,7 @@ components:
               - grants
               - deliveries
               - memory
+              - requests
         openbotUpdates:
           type: boolean
           description: >-
@@ -4117,6 +4216,7 @@ components:
         attachmentUploadsInParts: true
         attachmentsReadWhole: true
         attachmentsSentWithMessage: true
+        sharedConversationAttachments: true
         api: [v2]
         minimumClients:
           desktop: 1.2.0

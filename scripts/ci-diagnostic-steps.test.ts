@@ -213,7 +213,9 @@ const REQUIRED: Record<string, string> = {
     "the CI budget's gate: a pull request that costs more than its budget fails here",
   ".github/workflows/date-bomb.yml | tests | actions/upload-artifact date-bomb-${{ matrix.when.id }}-tests-${{ matrix.shard }}":
     "the leg's result, which the date-bomb issue is written from: a leg without one keeps the night red",
-  ".github/workflows/date-bomb.yml | browser | actions/upload-artifact date-bomb-${{ matrix.days }}-browser":
+  ".github/workflows/date-bomb.yml | others | actions/upload-artifact date-bomb-${{ matrix.days }}-others":
+    "the legs' results, which the date-bomb issue is written from: a leg without one keeps the night red",
+  ".github/workflows/date-bomb.yml | browser | actions/upload-artifact date-bomb-${{ matrix.days }}-browser-${{ matrix.shard }}":
     "the leg's result, which the date-bomb issue is written from: a leg without one keeps the night red",
   ".github/workflows/date-bomb.yml | issue | actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333":
     "the legs' results the date-bomb issue is written from",

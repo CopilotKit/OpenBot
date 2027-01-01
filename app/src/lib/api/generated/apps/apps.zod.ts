@@ -942,7 +942,7 @@ export const GetAppResponse = zod
   );
 
 /**
- * Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope), or one reached as the signed-in person through the host app that signs them in (hostToken). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope or hostToken keeps the one the server has, and null takes it away. On a server already at the id, an absent title or url keeps the one it has too, so a change sends only what changes (where the deployment says partialAppChanges); adding one needs both. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
+ * Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope), or one reached as the signed-in person through the host app that signs them in (hostToken). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope or hostToken keeps the one the server has, and null takes it away. On a server already at the id, an absent title or url keeps the one it has too, so a change sends only what changes (where the deployment says partialAppChanges); adding one needs both. A server added at a new id is for whoever `visibility` names from the same write that adds it, so it is never for anybody wider in between (where the deployment says replaceAppVisibility). Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
  * @summary Add or replace a server at a chosen id
  */
 export const replaceAppPathOrganizationIdMin = 1;
@@ -1095,9 +1095,18 @@ export const ReplaceAppBody = zod
       .describe(
         "The header the key is sent in, for a server that reads its key from a header of its own, such as x-api-key, rather than Authorization. The key is sent in it as given, with no Bearer in front. A header HTTP itself uses (Host, Content-Length, Cookie, Connection, Transfer-Encoding and the like) is refused. Null sends the key as Authorization: Bearer again; absent keeps what the server has.",
       ),
+    visibility: zod
+      .enum(["private", "public"])
+      .describe(
+        "Who a server added by its address is for: just the person who added it and their Bots (private), or everyone in the organization (public). Only an administrator may make a server public. Left out when adding, public for an administrator and private for anybody else.",
+      )
+      .optional()
+      .describe(
+        "Who the server is for: just the administrator sending it and their Bots (private), or everyone in the organization (public). Adding a server at a new id, it is written in the same write that adds it, so the server is never for anybody wider in between; absent there, public, as before. On a server already at the id it changes who the server is for as updateApp's visibility does, and absent keeps who it is for. In the personal edition, whose one person is everyone, the server is everyone's whatever it says, as createApp's is. Taken where the deployment says replaceAppVisibility; a server older than that refuses it.",
+      ),
   })
   .describe(
-    "Every field is optional on a server that is already at the id: an absent one keeps what the server has, so a change sends only what changes. Adding a server at a new id needs title and url. Where the deployment doesn't say partialAppChanges, the server needs title and url every time.",
+    "Every field is optional on a server that is already at the id: an absent one keeps what the server has, so a change sends only what changes. Adding a server at a new id needs title and url, and takes who it is for (visibility) in the same write. Where the deployment doesn't say partialAppChanges, the server needs title and url every time.",
   );
 
 export const ReplaceAppResponse = zod
@@ -2323,7 +2332,7 @@ export const SetAppOAuthClientBody = zod.object({
 export const SetAppOAuthClientResponse = zod.void();
 
 /**
- * Return one page of what can be added with createApp: the apps in OpenBot's own catalogue (source catalogue) in the catalogue's own order, then apps from the wider directory (source directory), the ones a person signs in to before the ones that take a key, each by title, ignoring case, and then by id. So a screen can show the pages as they arrive, in the order it shows them. appId names the app an entry was added as, or is null. An app that connects with a key but signs in through its vendor is listed once, as the sign-in, with keyVersion naming the same app connected with its key. search narrows the list to entries whose name or description holds it, ignoring case. source narrows it to one kind. Anybody signed in may read it, the wider directory included. While the organization's apps are open (getAppsSetting), anybody may add what they find (createApp); where they're locked down an administrator adds it, and anybody else asks for it (createAppAccessRequest). Where no directory is set up, the list holds the catalogue only and source=directory is unavailable. In the personal edition the catalogue leaves out entries meant for a team, unless they're already added. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search and source that made it, so changing either starts again without one.
+ * Return one page of what can be added with createApp: the apps in OpenBot's own catalogue (source catalogue) in the catalogue's own order, then apps from the wider directory (source directory), the ones a person signs in to before the ones that take a key, each by title, ignoring case, and then by id. So a screen can show the pages as they arrive, in the order it shows them. appId names the app an entry was added as, or is null. An app that connects with a key but signs in through its vendor is listed once, as the sign-in, with keyVersion naming the same app connected with its key. search narrows the list to entries whose name or description holds it, ignoring case. source narrows it to one kind. Anybody signed in may read it, the wider directory included. While the organization's apps are open (getAppsSetting), anybody may add what they find (createApp); where they're locked down an administrator adds it, and anybody else asks for it (createAppAccessRequest). Where no directory is set up, the list holds the catalogue only and source=directory is unavailable. In the personal edition the catalogue leaves out entries meant for a team, unless they're already added. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search and source that made it, so changing either starts again without one. With matchActions, search also matches each entry's categories and the names of its actions, compared in lowercase letters and digits only, and each entry names the first action that matched (matchedAction). category narrows the list to entries in that category; catalogue entries have none, so it lists directory entries only. A cursor belongs to category and matchActions too. categories names every category the source holds, whatever the search and category.
  * @summary List the apps that can be added
  */
 export const listAppDirectoryPathOrganizationIdMin = 1;
@@ -2341,6 +2350,11 @@ export const listAppDirectoryQuerySearchMax = 200;
 
 export const listAppDirectoryQuerySearchRegExp = new RegExp("^[^\\x00]*$");
 export const listAppDirectoryQueryUnavailableDefault = false;
+export const listAppDirectoryQueryMatchActionsDefault = false;
+export const listAppDirectoryQueryCategoryMin = 1;
+export const listAppDirectoryQueryCategoryMax = 200;
+
+export const listAppDirectoryQueryCategoryRegExp = new RegExp("^[^\\x00]*$");
 export const listAppDirectoryQueryLimitDefault = 50;
 export const listAppDirectoryQueryLimitMin = 1;
 export const listAppDirectoryQueryLimitMax = 100;
@@ -2368,6 +2382,21 @@ export const ListAppDirectoryQueryParams = zod.object({
     .default(listAppDirectoryQueryUnavailableDefault)
     .describe(
       "Also list the directory's apps this OpenBot can't connect, after every other entry, each with cannotConnect saying why, so a screen can show them as not available here with no way to add them. Left out, they aren't listed, as before.",
+    ),
+  matchActions: zod
+    .boolean()
+    .default(listAppDirectoryQueryMatchActionsDefault)
+    .describe(
+      "Also match search against each entry's categories and the names of its actions, in lowercase letters and digits only, and name the action that matched (matchedAction). Left out, search matches name or description, as before.",
+    ),
+  category: zod
+    .string()
+    .min(listAppDirectoryQueryCategoryMin)
+    .max(listAppDirectoryQueryCategoryMax)
+    .regex(listAppDirectoryQueryCategoryRegExp)
+    .optional()
+    .describe(
+      "Only the entries in this category, as categories names it, matched without regard to case.",
     ),
   limit: zod
     .int()
@@ -2434,6 +2463,12 @@ export const ListAppDirectoryResponse = zod.object({
                 .boolean()
                 .describe(
                   "Whether connecting needs nothing typed first: no account at all, or a vendor OpenBot registers itself with.",
+                ),
+              matchedAction: zod
+                .string()
+                .nullish()
+                .describe(
+                  "Set only when the list was asked for with matchActions: the name of the first of the app's actions whose name holds the search, compared in lowercase letters and digits only, for a screen to show beside the app. Null when the search matched the app's name, description or a category instead, when there was no search, or when the app's actions aren't known before it is added. Absent means null.",
                 ),
             })
             .describe("An app in OpenBot's own catalogue."),
@@ -2512,6 +2547,12 @@ export const ListAppDirectoryResponse = zod.object({
                 .describe(
                   "The same app connected with a key, for an app the directory offers as a sign-in in place of its key. Add it with createApp and connectsWith key. Absent for any other app.",
                 ),
+              matchedAction: zod
+                .string()
+                .nullish()
+                .describe(
+                  "Set only when the list was asked for with matchActions: the name of the first of the app's actions whose name holds the search, compared in lowercase letters and digits only, for a screen to show beside the app. Null when the search matched the app's name, description or a category instead, when there was no search, or when the app's actions aren't known before it is added. Absent means null.",
+                ),
             })
             .describe("An app from the wider app directory."),
         ])
@@ -2534,6 +2575,12 @@ export const ListAppDirectoryResponse = zod.object({
     .optional()
     .describe(
       "How many entries the whole list holds for this search and source, across every page, so a screen can say how many there are while it reads only the first page.",
+    ),
+  categories: zod
+    .array(zod.string())
+    .optional()
+    .describe(
+      "Every category the list holds for the source asked, whatever the search and category, each once, by name ignoring case: what a screen offers to narrow the list by (the category parameter). Absent from a server that doesn't say.",
     ),
 });
 

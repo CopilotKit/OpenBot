@@ -59,6 +59,7 @@ import {
   chiefOfStaffQueryOptions,
 } from "@/lib/chief-of-staff/queries";
 import { useEventWakeUps } from "@/lib/deployment/queries";
+import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import {
@@ -176,6 +177,7 @@ function StatusSection({
   read: { isPending: boolean; error: Error | null };
 }) {
   const off = useProactivityOff();
+  const words = useCoordinatorWords();
   const toggle = useMutation(setProactiveMutationOptions(queryClient));
   const on = isProactive(checks);
   const turn = (next: boolean) => {
@@ -199,7 +201,7 @@ function StatusSection({
                   className="line-clamp-none"
                   data-looking={looking?.state}
                 >
-                  {looking ? lookingLine(looking) : ""}
+                  {looking ? lookingLine(looking, words) : ""}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
@@ -256,6 +258,7 @@ function ReportsToSection({ agent }: { agent: AgentProfile }) {
     ...chiefOfStaffCoverageQueryOptions(),
     enabled: Boolean(chiefOfStaff),
   });
+  const words = useCoordinatorWords();
   if (state.isPending || state.error) return null;
   if (chiefOfStaff?.botId === agent.id) return null;
   const covered = coverage.data?.find((bot) => bot.botId === agent.id);
@@ -278,14 +281,14 @@ function ReportsToSection({ agent }: { agent: AgentProfile }) {
         >
           <ItemContent>
             <ItemTitle>
-              {reports ? "Your Chief of Staff" : "Reaches you directly"}
+              {reports ? words.reportsTitle : "Reaches you directly"}
             </ItemTitle>
             <ItemDescription>
               {reports
-                ? "Your Chief of Staff decides what to bring you."
+                ? words.reportsLine
                 : chiefOfStaff
                   ? "It tells you itself."
-                  : "It tells you itself. You have no Chief of Staff yet."}
+                  : words.directNoneLine}
             </ItemDescription>
           </ItemContent>
           <ItemActions>
@@ -443,6 +446,7 @@ function WhenItLooksSection({
   checks: ProactiveSetting[];
 }) {
   const events = useEventWakeUps();
+  const words = useCoordinatorWords();
   return (
     <PageSection
       action={
@@ -477,7 +481,7 @@ function WhenItLooksSection({
         >
           <ItemContent>
             <ItemTitle>Schedule</ItemTitle>
-            <ItemDescription>{scheduleLine(checks)}</ItemDescription>
+            <ItemDescription>{scheduleLine(checks, words)}</ItemDescription>
           </ItemContent>
           <ItemActions>
             <IconChevronRight className="size-4 text-muted-foreground" />
@@ -512,6 +516,7 @@ function RaisedSection({
     (suggestion) => suggestion.botId === agent.id,
   );
   const weighed = closed.data ?? [];
+  const words = useCoordinatorWords();
   return (
     <PageSection
       count={open.length + weighed.length || undefined}
@@ -552,8 +557,7 @@ function RaisedSection({
                   <ItemContent>
                     <ItemTitle>{one.item.title}</ItemTitle>
                     <ItemDescription>
-                      Raised to you by your Chief of Staff ·{" "}
-                      {relativeTime(one.closedAt)}
+                      {words.raisedBy} · {relativeTime(one.closedAt)}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
@@ -567,8 +571,7 @@ function RaisedSection({
                       {one.item.title}
                     </ItemTitle>
                     <ItemDescription>
-                      Held back by your Chief of Staff ·{" "}
-                      {relativeTime(one.closedAt)}
+                      {words.heldBy} · {relativeTime(one.closedAt)}
                     </ItemDescription>
                     <HeldWhy why={one.why} />
                   </ItemContent>

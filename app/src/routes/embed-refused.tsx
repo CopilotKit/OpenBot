@@ -1,8 +1,14 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { OpenBotOrb } from "@/components/agents/openbot-orb";
+import {
+  FirstVisitActions,
+  GateCard,
+  GateHeading,
+} from "@/components/onboarding/first-visit";
 import { Button } from "@/components/ui/button";
-import { authKeys } from "@/lib/auth/queries";
+import { authKeys, authProvidersQueryOptions } from "@/lib/auth/queries";
+import { useGateRedesign } from "@/lib/deployment/gate-redesign";
 import {
   EMBED_SIGNED_OUT,
   embedRefusalSaid,
@@ -64,6 +70,12 @@ export const Route = createFileRoute("/embed-refused")({
     ...searchTextEntry("code", search.code),
     ...searchTextEntry("next", search.next),
   }),
+  // Which design the page draws in, loaded before it paints (`useGateRedesign`). A failure is today's.
+  beforeLoad: async ({ context }) => {
+    await context.queryClient
+      .ensureQueryData(authProvidersQueryOptions())
+      .catch(() => undefined);
+  },
   component: function EmbedRefusedRoute() {
     const { code, next } = Route.useSearch();
     const navigate = useNavigate();
@@ -77,6 +89,7 @@ export const Route = createFileRoute("/embed-refused")({
       code?: string;
     } | null>(null);
     const [trying, setTrying] = useState(false);
+    const redesign = useGateRedesign();
     const address = code ?? "";
     const answered = answer && answer.for === address ? answer : null;
     const shownCode = answered?.code ?? code;
@@ -105,12 +118,35 @@ export const Route = createFileRoute("/embed-refused")({
       }
     };
 
+    const title = signedOut ? "You're signed out" : "Couldn't sign you in";
+    const tryAgainButton = signedOut ? null : (
+      <Button
+        className="h-10 w-full tracking-tight"
+        data-first-next=""
+        disabled={trying}
+        onClick={() => void tryAgain()}
+        size="lg"
+      >
+        {trying ? "Trying again…" : "Try again"}
+      </Button>
+    );
+
+    if (redesign)
+      return (
+        <GateCard name="embed-refused">
+          <GateHeading lead={failureSaid(shown)} title={title} />
+          {tryAgainButton ? (
+            <FirstVisitActions>{tryAgainButton}</FirstVisitActions>
+          ) : null}
+        </GateCard>
+      );
+
     return (
       <div className="flex min-h-dvh w-full flex-col items-center">
         <div className="my-auto flex w-full max-w-82 flex-col items-center p-4">
           <OpenBotOrb size="56px" />
           <h1 className="mt-8 text-balance text-center font-medium text-2xl tracking-tight">
-            {signedOut ? "You're signed out" : "Couldn't sign you in"}
+            {title}
           </h1>
           <p
             className="mt-3 text-pretty text-center text-muted-foreground text-sm"
@@ -118,18 +154,11 @@ export const Route = createFileRoute("/embed-refused")({
           >
             {failureSaid(shown)}
           </p>
-          {signedOut ? null : (
+          {tryAgainButton ? (
             <div className="mt-8 flex w-full flex-col gap-2">
-              <Button
-                className="h-10 w-full tracking-tight"
-                disabled={trying}
-                onClick={() => void tryAgain()}
-                size="lg"
-              >
-                {trying ? "Trying again…" : "Try again"}
-              </Button>
+              {tryAgainButton}
             </div>
-          )}
+          ) : null}
         </div>
       </div>
     );

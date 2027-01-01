@@ -27,18 +27,32 @@ export interface Deployment {
   bugReports?: boolean;
   /** Whether a person can stop a Bot's run from an app with stopConversationRun. Absent from a server older than it. */
   runStop?: boolean;
+  /** Whether this server serves requests: what a person's Bots wait on them for as one record each, with an id and a version (listRequests, getRequest, answerRequest, deferRequest, bringBackRequest), and tells a socket opened with data-changed when they change (dataChanged with requests). Absent from a server older than it. */
+  requests?: boolean;
   /** Whether the person who started a conversation with one Bot can change which Bot carries it on (botId on updateConversation), the whole conversation so far going to the new Bot. Absent from a server older than it, which refuses botId. */
   conversationBotChange?: boolean;
+  /** Whether the server keeps a main chat per person and Bot (openMainConversation), with its subthreads (createSubthread, subthreadsOf on listConversations), who drives each (takeOverConversation, handBackConversation), work tags on messages, and unread decided by the server. Absent from a server older than it. */
+  mainConversations?: boolean;
   /** Whether a person can arrange their own sidebar on the server, the same on every app they use: their Bot order and Bot groups (getBotOrder), the order of their pinned conversations (placePinnedConversation), archiving a conversation (archived on updateConversation), listConversations' archived and driver filters, and bringing back an entry they took off their Tasks list (restoreTaskListEntry). Absent from a server older than it, which serves none of them. */
   personalOrder?: boolean;
+  /** Whether the server serves Inbox, the person's work list across their Bots: dismissing an entry from review (dismissTaskListEntry), what they finished or dismissed a page at a time however long ago (listTaskListHistory), and on the Tasks list the person's business day (`day`), what they saved for Later (`later`, counts.later) and each closed entry's day. Reading any of it never starts a run. Absent from a server older than it, which serves none of them. */
+  inbox?: boolean;
+  /** Whether search and lists can be narrowed on the server: listConversations takes q and botId together, the unread, needsInput, pinned and shared filters and order title-first, and listArtifacts takes botId, a Bot's own artifacts, with each artifact's source naming the message that made it. Absent from a server older than it, which refuses q with botId and lists every artifact for botId. */
+  listFilters?: boolean;
+  /** Whether searchConversationFiles answers: the files and artifacts of every conversation the caller is in, found by their names. Absent from a server older than it, which doesn't serve it. */
+  fileSearch?: boolean;
   /** Whether a list can be changed an entry at a time, every entry not named kept as it is stored: updateTeamModels, updateAppTeamGrants, updateSkillTeamGrants, updateModelAllowlist, updateMcpAllowlist, and routingChanges on updateNotificationSettings. Absent from a server older than it, where an app sends the whole list as it last read it. */
   listEntryChanges?: boolean;
   /** Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them. */
   partialBotChanges?: boolean;
   /** Whether updateSkill is served, which changes only the fields it is sent and a skill's tools one at a time, so an app sends just what the person changed. Absent from a server older than it, which answers 405 to it: an app there saves the whole skill with replaceSkill, as before. */
   partialSkillChanges?: boolean;
+  /** Whether a person's own skills reach the Bots they own by themselves, Bots and skills made later included. Each such skill is granted once to each such Bot that nobody else can use (not shared and not published); on a Bot other people use it is on for them only once somebody switches it on (replaceBotGrant), and a Bot that starts being shared loses the skills it was given this way. A skill switched off for a Bot (deleteBotGrant) stays off, in the owner's own conversations with that Bot too, and is never given back by itself. What each skill was on each Bot before the server took this on is kept. Organization skills and a Bot's own skills are given as before. Absent from a server older than it, where a person's skill is on only for the Bots they switch it on for. */
+  skillsReachEveryBot?: boolean;
   /** Whether replaceApp takes only the fields that change on a server already at the id, keeping its title and url when they are absent, so an app sends just what the person changed. Absent from a server older than it, which needs title and url on every replaceApp: an app there sends them as it last read them. */
   partialAppChanges?: boolean;
+  /** Whether replaceApp takes visibility, so a server added at a new id is for whoever it names from the one write that adds it. Absent from a server older than it, which refuses visibility on replaceApp: an app there adds the server, then says who it is for with updateApp. */
+  replaceAppVisibility?: boolean;
   /** Whether updateNetworkPolicy is served, changing only the parts of a network policy that are sent, so an app sends just what the person changed. Absent from a server older than it, where an app sets the whole policy with replaceNetworkPolicy, as it last read it. */
   partialNetworkPolicyChanges?: boolean;
   /** Whether updateWindowsAllowlist takes only what changes: enabled alone, apps alone, or addApps and removeApps for single programs. Absent from a server older than it, which needs enabled and apps on every change: an app there sends both as it last read them. */
@@ -107,10 +121,14 @@ export interface Deployment {
   windowsComputerSelfService?: boolean;
   /** Whether shared conversations are offered to the caller: several people and one or more Bots that work for the conversation. It is answered for the signed-in caller, so two people in one organization may read different values: the server offers it to the people its configuration names, in an organization whose administrators haven't switched it off (getSharedConversationsSetting). Read without signing in, it is absent. Absent or false, an app shows nothing of shared conversations, the operations that serve only them answer 403 with the code SHARED_CONVERSATIONS_OFF, and the events socket sends this person none of their frames. Read it again after signing in as someone else. */
   sharedConversations?: boolean;
+  /** Whether the caller can start a shared conversation or add somebody to one: sharedConversations is true and somebody else is a member of the organization. Read without signing in, it is absent. Absent or false, an app offers no way to start one and no way to add people, and keeps showing the shared conversations the caller is already in. It turns true once a second person joins the organization. */
+  sharedConversationsStart?: boolean;
   /** Whether Bot Admin is offered to the caller: the place to create, share, configure and govern Bots, with roles on each Bot (owner, Bot admin, User). It is answered for the signed-in caller, in the organization the request names: the server offers it to the organizations its configuration names, and to nobody else. Read without signing in, it is absent. Absent or false, an app shows nothing of Bot Admin and keeps every Bot screen as it was, and the operations that serve only Bot Admin answer 403 with the code BOT_ADMIN_OFF. An app shows it only when this is exactly true. Read it again after signing in as someone else or switching organization. */
   botAdmin?: boolean;
   /** Whether the new design of the apps is offered to the caller: Bot finishes, the glass message box and the screens built on them. It is answered for the signed-in caller, in the organization the request names: the server offers it to the organizations its configuration names, and to nobody else. Read without signing in, it is absent. Absent or false, an app keeps the design it has today. An app shows the new design only when this is exactly true. Read it again after signing in as someone else or switching organization. */
   redesign?: boolean;
+  /** Whether the pages an app shows before anybody is signed in to an organization draw the new design: sign-in, an invitation's link, and the pages a sign-in or a connection comes back to. It is true only where the server offers the new design in every organization, and it is answered the same whether or not the caller is signed in. Absent or false, an app draws those pages in the design it has today. */
+  redesignBeforeSignIn?: boolean;
   attachmentLimits?: AttachmentLimits;
   /** Whether a file can be uploaded in parts (createAttachmentUpload, uploadAttachmentPart and completeAttachmentUpload), so that no one request has to carry the whole file over a slow connection. Absent or false, as from an older OpenBot, send each file in one request with uploadConversationAttachment. */
   attachmentUploadsInParts?: boolean;
@@ -118,6 +136,8 @@ export interface Deployment {
   attachmentsReadWhole?: boolean;
   /** Whether the files a person holds for their next message in a conversation (uploaded with uploadConversationAttachment, or in parts, with no uploadGroup) go to the Bots with the message sendConversationMessage sends there. Absent or false, as from an older OpenBot, sendConversationMessage sends the text alone and the files stay where they are, so an app that sends messages with it doesn't offer attaching files. */
   attachmentsSentWithMessage?: boolean;
+  /** Whether a person's message in a shared conversation carries files (sendConversationMessage's attachmentIds, or the files held for the next message): kept on the message for everyone in it, listed in its files, and sent to the Bots it names as the sender's files. Absent or false, as from an older OpenBot, such a message is sent as its text alone, attachmentIds is refused, and an app offers no attaching in a shared conversation. */
+  sharedConversationAttachments?: boolean;
   /** Whether listConversationFiles answers: one list of a conversation's files (what people attached and what Bots sent), the artifacts made in it, the links said in it and the websites its Bots read. Absent or false, as from an older OpenBot, an app doesn't offer the conversation's Files and links panel. */
   conversationFiles?: boolean;
   /** Whether the organization has instructions every Bot in it gets (getOrganizationInstructions, updateOrganizationInstructions): an administrator writes them, and every member can read them. Absent or false, as from an older OpenBot, those operations answer 404 and an app shows no such screen. */

@@ -38,7 +38,7 @@ function day(iso: string | null | undefined): string | null {
 }
 
 /** "edited by Maya Chen Dec 7", or "edited by you Dec 7" to Maya, from what the server knows. */
-function editedLine(
+export function editedLine(
   word: string,
   by: { id: string; name: string | null } | null,
   at: string | null,
@@ -47,12 +47,12 @@ function editedLine(
   return byLine(word, by, day(at), viewerId);
 }
 
-function isMarkdown(path: string) {
+export function isMarkdown(path: string) {
   return /\.(md|markdown|mdx|txt)$/i.test(path);
 }
 
 /** Text drawn as the file is: markdown rendered, anything else as code. */
-function TextBody({ path, text }: { path: string; text: string }) {
+export function TextBody({ path, text }: { path: string; text: string }) {
   if (text.trim() === "")
     return <p className="text-muted-foreground text-sm">This file is empty.</p>;
   return isMarkdown(path) ? (
@@ -73,7 +73,7 @@ function TextBody({ path, text }: { path: string; text: string }) {
 }
 
 /** The editor both kinds of text file use: the text, how much of the limit it takes, and a note. */
-function TextEditor({
+export function TextEditor({
   label,
   value,
   onChange,
@@ -245,7 +245,9 @@ export function InstructionsFileView({
 }
 
 /** What kind of file it is, as the viewer draws it. */
-function shapeOf(file: BotSkillFile): "text" | "pdf" | "image" | "other" {
+export function shapeOf(
+  file: BotSkillFile,
+): "text" | "pdf" | "image" | "other" {
   if (file.text) return "text";
   if (file.mediaType === "application/pdf") return "pdf";
   if (file.mediaType.startsWith("image/")) return "image";
@@ -253,12 +255,12 @@ function shapeOf(file: BotSkillFile): "text" | "pdf" | "image" | "other" {
 }
 
 /** Whether saving makes this Bot its own copy first: the skill isn't this Bot's alone. */
-function sharedSkill(skill: BotDeterminedSkillFolder) {
+export function sharedSkill(skill: BotDeterminedSkillFolder) {
   return !skill.ownBot || skill.otherBots > 0;
 }
 
 /** The line under a file's title: who changed the skill last, and who else has it. */
-function skillMeta(
+export function skillMeta(
   skill: BotDeterminedSkillFolder,
   file: BotSkillFile,
   pages: number | null,
@@ -496,7 +498,7 @@ export function SkillFileView({
 }
 
 /** A picture, from its bytes. */
-function ImageBody({
+export function ImageBody({
   bytes,
   mediaType,
   name,

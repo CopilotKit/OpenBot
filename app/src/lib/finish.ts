@@ -11,6 +11,10 @@ import { orbLook } from "./orb-look";
  *
  * A SAVED NAME WE DON'T KNOW IS KEPT. A Bot saved by a newer app may name a finish this app doesn't
  * have. It is drawn as its seed's finish here and never written back, so the newer app still finds it.
+ *
+ * THE SAVED FINISH IS ALWAYS PASSED, never left out: a place that had only the seed drew a Bot
+ * somebody made gold in its seed's colour. `null` says the place truly has no Bot record (a Bot not
+ * yet saved). tests/finish-from-saved.test.ts fails on a seed-only call, here or in the drawing.
  */
 
 export type BotFinish = {
@@ -25,7 +29,7 @@ export type BotFinish = {
 /** The finish a Bot is drawn in, from its saved finish (if any) and its seed (`avatarSeed`). */
 export function botFinish(
   seed: string,
-  saved?: string | null | undefined,
+  saved: string | null | undefined,
 ): BotFinish {
   const chosen = finishNamed(saved);
   if (chosen) return { finish: chosen, tilt: chosen.tilt, chosen: true };
@@ -42,7 +46,7 @@ export function botFinish(
  */
 export function finishAttributes(
   seed: string,
-  saved?: string | null | undefined,
+  saved: string | null | undefined,
 ): { "data-finish": string } {
   return { "data-finish": botFinish(seed, saved).finish.name };
 }

@@ -1,0 +1,465 @@
+/*
+ * The phone's Bots list (phone-bot-list.tsx), at the design's phone sizes. A row's own sizes are
+ * written beside it; here are the group headings, the line after a group, and what a drag draws, as
+ * the rail draws its own (rail.css), on the panel's paper. Colours, corners and shadows come only
+ * from the new design's tokens (redesign.css) and shadcn's; a Bot's colours come from its finish.
+ */
+/* biome-ignore-all lint/style/noDescendingSpecificity: states (dragging) are written after the base they change, as in rail.css */
+
+.phone-bots {
+  position: relative;
+}
+
+/* A Bot in a folded group is out of sight. */
+.phone-bots > [data-folded] {
+  display: none;
+}
+
+/* Loose Bots after a group keep a little room, under a hairline. */
+.phone-bots > [data-after-group] {
+  margin-block-start: 13px;
+}
+
+.phone-bots > [data-after-group]::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  inset-inline: 9px;
+  height: 1px;
+  background: var(--border);
+  pointer-events: none;
+}
+
+.phone-bots[data-reordering] > [data-bot-row]::before {
+  opacity: 0;
+}
+
+/* A Bot's orb takes a finger to drag; a mouse drags the row. */
+.phone-bots .rail-orb {
+  pointer-events: none;
+  @variant touch {
+    pointer-events: auto;
+    touch-action: none;
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+
+.phone-bots .rail-orb > * {
+  @variant touch {
+    pointer-events: none;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Group headings: 44px controls, the grip first where groups move. */
+
+.phone-bots .rail-group {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-width: 0;
+  margin: 6px 0 0;
+  gap: 2px;
+  color: var(--soft);
+}
+
+.phone-bots .rail-group:first-child {
+  margin-top: 0;
+}
+
+.phone-bots .rail-group[data-sortable] {
+  gap: 0;
+}
+
+.phone-bots .rail-group button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: auto;
+  min-width: 0;
+  height: 44px;
+  padding: 0 7px;
+  gap: 9px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font-size: var(--text-14);
+  font-weight: 510;
+  line-height: 18px;
+  letter-spacing: -0.006em;
+  cursor: pointer;
+}
+
+.phone-bots .rail-group button:focus-visible {
+  outline: 1.5px solid
+    color-mix(in srgb, var(--muted-foreground) 75%, transparent);
+  outline-offset: -1px;
+}
+
+.phone-bots .rail-group-toggle {
+  flex: 1;
+  padding-inline-start: 14px;
+}
+
+.phone-bots .rail-group[data-sortable] .rail-group-toggle {
+  padding-inline-start: 5px;
+  gap: 5px;
+}
+
+.phone-bots .rail-group[data-sortable] .rail-group-toggle:focus-visible {
+  outline-offset: 1px;
+}
+
+.phone-bots .rail-group-toggle bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone-bots .rail-group-toggle small {
+  margin-inline-start: 1px;
+  color: var(--soft);
+  font-size: var(--text-13);
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+}
+
+.phone-bots .rail-group-toggle[aria-expanded="true"] small {
+  display: none;
+}
+
+.phone-bots .rail-group-toggle svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.phone-bots .rail-group[data-sortable] .rail-group-toggle svg {
+  order: 2;
+}
+
+.phone-bots .rail-group-toggle[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+
+.phone-bots .rail-group .rail-group-options {
+  flex: none;
+  justify-content: center;
+  width: 44px;
+}
+
+.phone-bots .rail-group-options svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* The orbs-only rail's caption never shows here, nor a grip on a group that can't move: this
+   must outrank `.rail-group button` above. */
+.phone-bots .rail-group :is(.rail-group-caption, .rail-group-grip) {
+  display: none;
+}
+
+.phone-bots .rail-group[data-sortable] .rail-group-grip {
+  order: -1;
+  display: grid;
+  flex: none;
+  place-items: center;
+  justify-content: center;
+  width: 44px;
+  padding: 0;
+  touch-action: none;
+}
+
+.phone-bots .rail-group-grip svg {
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+}
+
+.phone-bots [data-sortable] :is(.rail-group-toggle, .rail-group-grip) {
+  cursor: grab;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .phone-bots .rail-group button:hover {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Dragging. The lifted Bot stays on the orb axis; the list never reflows during a drag. */
+
+.phone-bots[data-reordering],
+.phone-bots[data-reordering] * {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.phone-bots[data-reordering] {
+  overflow-anchor: none;
+}
+
+.phone-bots[data-reordering] > [data-bot-row] {
+  position: relative;
+}
+
+.phone-bots[data-reordering] > [data-bot-row]:hover,
+.phone-bots[data-reordering] [data-bot-press]:hover {
+  background: transparent;
+}
+
+.phone-bots[data-reordering] > [data-lifting] {
+  position: relative;
+  z-index: 15;
+  isolation: isolate;
+  overflow: visible;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  transition: none;
+  will-change: translate;
+}
+
+.phone-bots [data-lifting] [data-bot-press] {
+  background: transparent;
+}
+
+.phone-bots
+  [data-lifting]
+  :is([data-grip], .phone-bot-subthreads, [data-bot-press] > :not(.rail-orb)),
+.phone-bots
+  :is([data-lifting], [data-pair-target])
+  :is(.rail-notice, .rail-unread) {
+  opacity: 0;
+  transition: none;
+}
+
+.phone-bots [data-lifting] .rail-orb {
+  scale: 1.04;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px var(--background),
+    var(--elevation-draft);
+}
+
+.phone-bots [data-pair-target] .rail-orb::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  z-index: -1;
+  border-radius: var(--radius);
+  background: linear-gradient(
+    130deg,
+    color-mix(in srgb, var(--bot, var(--foreground)) 14%, transparent),
+    color-mix(in srgb, var(--carryColor) 13%, transparent)
+  );
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--carryColor) 25%, var(--border));
+  pointer-events: none;
+}
+
+.phone-bots [data-pair-target] .rail-orb .bot-orb {
+  transform: translate(-6px, -3px) scale(0.77);
+}
+
+.phone-bots [data-lifting][data-paired] .rail-orb {
+  scale: 1;
+  transform: translate(6px, calc(3px + var(--seatY, 0px))) scale(0.77);
+  box-shadow: 0 0 0 1.5px var(--background);
+}
+
+.phone-bots [data-pair-target] .phone-bot-detail {
+  visibility: hidden;
+}
+
+.phone-bots [data-pair-target]::after {
+  content: "New group";
+  position: absolute;
+  top: calc(50% + 2px);
+  left: 96px;
+  color: var(--soft);
+  font-size: var(--text-13);
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.phone-bots[data-reordering] .rail-insertion {
+  position: absolute;
+  top: 0;
+  inset-inline: 9px;
+  z-index: 1;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(
+    90deg,
+    var(--carryColor) 0 20%,
+    color-mix(in srgb, var(--carryColor) 35%, transparent)
+  );
+  opacity: 0;
+  pointer-events: none;
+}
+
+.phone-bots[data-reordering] .rail-insertion[data-show] {
+  opacity: 0.94;
+}
+
+.phone-bots[data-reordering] button {
+  outline: none;
+}
+
+.phone-bots [data-lifting][data-placing] .rail-orb {
+  transform: translateY(var(--seatY, 0px));
+}
+
+.phone-bots [data-nudge] :is(.rail-notice, .rail-unread) {
+  opacity: 0.18;
+}
+
+.phone-bots[data-reordering] .rail-group[data-drop-group] {
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--carryColor) 16%, transparent);
+  color: var(--foreground);
+}
+
+.phone-bots[data-reordering]:has([data-drop-group]) [data-lifting],
+.phone-bots[data-reordering] [data-leaving] {
+  opacity: 0;
+}
+
+.phone-bots[data-reordering] .rail-vacancy {
+  position: absolute;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--carryColor) 5%, transparent);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--carryColor) 20%, transparent);
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+.phone-bots[data-reordering] .rail-vacancy[data-covered] {
+  opacity: 0;
+}
+
+.phone-bots .rail-vacancy > span {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 14px);
+  max-width: calc(100vw - 140px);
+  overflow: hidden;
+  color: var(--soft);
+  font-size: var(--text-15);
+  font-weight: 470;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.62;
+  translate: 0 -50%;
+}
+
+.phone-bots > [data-settling] {
+  position: relative;
+  z-index: 5;
+}
+
+/* A group lifts as one piece, on the panel's paper. */
+.phone-bots[data-sorting-groups] > [data-carrying] {
+  position: relative;
+  z-index: 5;
+  transition: none;
+}
+
+.phone-bots[data-sorting-groups] > .rail-group[data-carrying]::before,
+.phone-bots > .rail-group[data-settling="group"]::before {
+  content: "";
+  position: absolute;
+  top: -2px;
+  inset-inline: 0;
+  z-index: -1;
+  height: calc(var(--blockSize) + 4px);
+  border-radius: var(--radius);
+  background: var(--background);
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    var(--elevation-draft);
+  pointer-events: none;
+}
+
+.phone-bots[data-sorting-groups] > .rail-group[data-carrying] {
+  color: var(--foreground);
+}
+
+.phone-bots > .rail-group[data-settling="group"] {
+  position: relative;
+}
+
+.phone-bots > .rail-group[data-settling="group"]::before {
+  animation: rail-block-rest 284ms ease-out forwards;
+}
+
+.phone-bots[data-sorting-groups]
+  > :is([data-carrying], .rail-group)
+  button:hover {
+  background-color: transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .phone-bots .rail-group-toggle svg {
+    transition:
+      transform 0.18s cubic-bezier(0.19, 1, 0.22, 1),
+      opacity 0.12s ease-out;
+  }
+  .phone-bots[data-sorting-groups] > :not([data-carrying]) {
+    transition: translate 0.19s cubic-bezier(0.2, 0.76, 0.26, 1);
+  }
+  .phone-bots [data-bot-row] .rail-orb .bot-orb,
+  .phone-bots [data-bot-row] .rail-orb {
+    transition:
+      transform 130ms cubic-bezier(0.2, 0.8, 0.24, 1),
+      scale 120ms ease-out,
+      box-shadow 120ms ease-out;
+  }
+  .phone-bots .rail-insertion[data-show] {
+    transition: opacity 78ms ease-out;
+  }
+  .phone-bots [data-pair-target] .rail-orb::before,
+  .phone-bots [data-pair-target]::after {
+    animation: rail-pair-in 115ms ease-out both;
+  }
+  .phone-bots[data-reordering] > [data-lifting] {
+    transition: opacity 100ms ease-out;
+  }
+  .phone-bots[data-reordering]:not([data-sorting-groups])
+    > :is([data-bot-row], .rail-group):not([data-lifting]) {
+    transition: translate 184ms cubic-bezier(0.21, 0.79, 0.26, 1);
+  }
+  .phone-bots[data-reordering][data-naming] > [data-lifting] {
+    transition: translate 130ms cubic-bezier(0.2, 0.8, 0.24, 1);
+  }
+  .phone-bots [data-bot-row] :is(.rail-notice, .rail-unread) {
+    transition: opacity 90ms ease-out;
+  }
+  .phone-bots[data-reordering] .rail-vacancy {
+    animation: rail-pair-in 115ms ease-out backwards;
+    transition: opacity 113ms ease-out;
+  }
+  .phone-bots
+    [data-settling=""]
+    :is(
+      [data-grip],
+      .phone-bot-subthreads,
+      [data-bot-press] > :not(.rail-orb),
+      .rail-notice,
+      .rail-unread
+    ) {
+    animation: rail-details-back 190ms ease-out backwards;
+  }
+}

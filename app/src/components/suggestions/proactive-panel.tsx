@@ -51,6 +51,7 @@ import {
 } from "@/lib/bot-proactivity/looking";
 import { conversationLabel } from "@/lib/channels/label";
 import { channelListQueryOptions } from "@/lib/channels/queries";
+import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid } from "@/lib/load-failure";
@@ -64,12 +65,8 @@ import {
   watchedSubject,
 } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
+import { CHECK_IN_INTERVALS, intervalLabel } from "@/lib/routines/merged";
 import { checkStopped, STOPPED_STATUS } from "@/lib/run-stop";
-import {
-  CHECK_IN_INTERVALS,
-  intervalLabel,
-  ON_CHIEF_OF_STAFF_SCHEDULE,
-} from "@/lib/routines/merged";
 import { useUserPreferences } from "@/lib/settings/message-list";
 import { lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
 import { queryClient } from "@/query-client";
@@ -587,8 +584,9 @@ export function SettingRow({
   // When it starts, what it does, and where it stands: the Routines list's sentence for a check-in.
   // While its Bot reports to the Chief of Staff it looks on that schedule; the row is a link, so the
   // way to change it is on the page it opens.
+  const words = useCoordinatorWords();
   const often = setting.followsChiefOfStaff
-    ? ON_CHIEF_OF_STAFF_SCHEDULE
+    ? words.onSchedule
     : intervalLabel(setting.intervalMinutes);
   const summary = `${often} · Tells you · ${checkInStatus(setting, blocked)}`;
   const last = lastCheckInLine(setting.lastRun);

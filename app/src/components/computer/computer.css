@@ -1,0 +1,693 @@
+/*
+ * The computer in the new design: its side panel, the block under its screen, the request card in the conversation,
+ * the full-size view's confirm and the heading's button. Drawn only under <html data-redesign>.
+ *
+ * Sizes are the design's measured ones (the computer panel, `.pc*` and `.decisionBox.pcRequest`); colours, corners and
+ * shadows are the new design's tokens (redesign.css): the page's paper (--background), the inset face (--card), the
+ * hover wash (--accent), hairlines (--border), quiet ink (--muted-foreground), and the Bot's own action colour for the
+ * one main button (--bot-action, in the finish of the Bot that asks).
+ *
+ * Every icon rule is held to one specificity, (0,3,1), with :where() around the rest, so the file reads in order and
+ * a later, plainer icon rule never loses to an earlier one.
+ */
+
+/* ---------- The panel ---------- */
+
+/* `#work[data-panel=computer]`: wider than the other panels, 34% of the window between 375 and 645. */
+:root[data-redesign] .side-panel[data-panel="computer"]:not([data-compact]) {
+  width: clamp(375px, 34vw, 645px);
+}
+
+/* `.wHead`: 56 tall, 19 in and 20 from the right. */
+:root[data-redesign]
+  .side-panel[data-panel="computer"]:not([data-compact])
+  .side-panel-head {
+  gap: 5px 6px;
+  padding: 0 20px 0 19px;
+}
+
+/* `.pcBody`: 18 either side, 22 at the foot. */
+:root[data-redesign] .side-panel[data-panel="computer"] .side-panel-body {
+  padding: 0 18px 22px;
+}
+
+:root[data-redesign] .computer-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+:root[data-redesign] .computer-head-actions svg {
+  width: 17px;
+  height: 17px;
+}
+
+/* `.pcTabs`: 4 apart, 13 under; each 33 tall, 7/11, 13px at 490, the chosen one at 565 on the hover wash. */
+:root[data-redesign] .computer-panel .computer-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-bottom: 13px;
+}
+
+:root[data-redesign] .computer-panel [data-slot="tabs-list"],
+:root[data-redesign] .computer-window-head [data-slot="tabs-list"] {
+  gap: 4px;
+  height: auto;
+  padding: 0;
+  background: none;
+}
+
+:root[data-redesign] .computer-panel [data-slot="tabs-trigger"],
+:root[data-redesign] .computer-window-head [data-slot="tabs-trigger"] {
+  flex: none;
+  gap: 7px;
+  min-height: 33px;
+  padding: 7px 11px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  box-shadow: none;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 490;
+  line-height: 1.3;
+}
+
+:root[data-redesign] .computer-panel [data-slot="tabs-trigger"]:hover,
+:root[data-redesign] .computer-window-head [data-slot="tabs-trigger"]:hover {
+  color: var(--foreground);
+}
+
+:root[data-redesign] .computer-panel [data-slot="tabs-trigger"][data-active],
+:root[data-redesign]
+  .computer-panel
+  [data-slot="tabs-trigger"][aria-selected="true"],
+:root[data-redesign]
+  .computer-window-head
+  [data-slot="tabs-trigger"][data-active],
+:root[data-redesign]
+  .computer-window-head
+  [data-slot="tabs-trigger"][aria-selected="true"] {
+  background: var(--accent);
+  color: var(--foreground);
+  font-weight: 565;
+}
+
+:root[data-redesign] .computer-panel :where([data-slot="tabs-trigger"]) svg,
+:root[data-redesign]
+  .computer-window-head
+  :where([data-slot="tabs-trigger"])
+  svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Follow Bot, at the row's far end: 12px, 5 either side, a 13px icon. */
+:root[data-redesign] .computer-panel .computer-follow {
+  margin-left: auto;
+  height: auto;
+  min-height: 34px;
+  padding-inline: 5px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 525;
+}
+
+:root[data-redesign] .computer-follow svg {
+  width: 13px;
+  height: 13px;
+}
+
+/*
+ * `.pcBrowser` and `.pcTerminal`: the inset face, 3px corners, a hairline ring, and a height of 67% of the panel's
+ * width between 224px and 43% of the window.
+ */
+:root[data-redesign] .computer-panel .computer-tile {
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+/* `.pcAddress`: 34 tall, 13 in, 12px at 525, the rest of the address quieter at 415. */
+:root[data-redesign] .computer-tile .computer-address {
+  height: 34px;
+  gap: 0;
+  padding: 0 13px;
+  border: 0;
+  background: var(--card);
+  font-size: 12px;
+  font-weight: 525;
+  letter-spacing: -0.005em;
+}
+
+:root[data-redesign] .computer-address svg {
+  width: 13px;
+  height: 13px;
+  margin-right: 7px;
+}
+
+/* ---------- The block under the screen ---------- */
+
+/* `.pcHelp`: 18 under the screen, its copy then its buttons 14 apart. */
+:root[data-redesign] .computer-help {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  min-height: 56px;
+  margin-top: 18px;
+  line-height: 1.4;
+}
+
+:root[data-redesign] .computer-help b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 590;
+  letter-spacing: -0.02em;
+}
+
+:root[data-redesign] .computer-help :where(b) svg {
+  width: 16px;
+  height: 16px;
+  color: var(--bot);
+}
+
+:root[data-redesign] .computer-help p {
+  margin: 5px 0 0;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+:root[data-redesign] .computer-help > div:last-child,
+:root[data-redesign] .computer-request-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* `.pcControl`: who has the wheel on one line, Take control at its end. */
+:root[data-redesign] .computer-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 56px;
+  padding-top: 5px;
+  line-height: 1.4;
+}
+
+:root[data-redesign] .computer-status > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-right: auto;
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+}
+
+:root[data-redesign] .computer-status svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* `.pcBtn`: 34 tall, 8/12, 13px at 525 on the hover wash; quiet ones bare; the main one the Bot's action colour. */
+:root[data-redesign] .computer-button {
+  gap: 7px;
+  height: auto;
+  min-height: 34px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--accent);
+  box-shadow: none;
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 525;
+  line-height: 1.38;
+}
+
+:root[data-redesign] .computer-button:hover {
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
+  color: var(--foreground);
+}
+
+:root[data-redesign] .computer-button[data-quiet] {
+  background: none;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .computer-button[data-quiet]:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+:root[data-redesign] .computer-button[data-primary] {
+  background: var(--bot-action);
+  box-shadow: inset 0 0 0 1px var(--bot-stroke);
+  color: var(--bot-action-ink);
+  font-weight: 580;
+}
+
+:root[data-redesign] .computer-button[data-primary]:hover {
+  background: color-mix(in srgb, var(--bot-action) 91%, var(--foreground));
+}
+
+:root[data-redesign] .computer-button svg {
+  width: 16px;
+  height: 16px;
+}
+
+:root[data-redesign] .computer-control-problem {
+  margin: 6px 0 0;
+  color: var(--destructive);
+  font-size: 12.5px;
+}
+
+/* `.pcActivity`: 20 under the block (28 under a request), its heading 36 tall at 13px/565. */
+:root[data-redesign] .computer-activity {
+  margin-top: 20px;
+}
+
+:root[data-redesign] .computer-help + .computer-activity {
+  margin-top: 28px;
+}
+
+:root[data-redesign] .computer-activity > h3 {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  margin: 0;
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 565;
+  letter-spacing: -0.01em;
+}
+
+/* ---------- The request card in the conversation ---------- */
+
+/*
+ * `.decisionBox.pcRequest`: up to 604 wide, 16 above and 18 below, 21/22/22 inside, on the inset face washed 3% with
+ * the Bot's colour; its copy 60% wide and its picture on the right, 34% wide up to 202, at 1.46.
+ */
+:root[data-redesign] .computer-request {
+  container: computer-request / inline-size;
+  position: relative;
+  display: grid;
+  gap: 8px;
+  width: min(100%, 604px);
+  margin-block: 16px 18px;
+  padding: 21px 22px 22px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--bot) 3%, var(--card));
+  text-align: start;
+}
+
+:root[data-redesign] .computer-request-copy {
+  display: grid;
+  gap: 7px;
+  width: 60%;
+}
+
+:root[data-redesign] .computer-request-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 5px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 470;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+:root[data-redesign] .computer-request-meta svg {
+  width: 16px;
+  height: 16px;
+  color: var(--bot);
+}
+
+:root[data-redesign] .computer-request h3 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: 1rem;
+  font-weight: 605;
+  line-height: 1.4;
+  letter-spacing: -0.019em;
+  overflow-wrap: anywhere;
+}
+
+:root[data-redesign] .computer-request p {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+:root[data-redesign] .computer-request .computer-request-choices {
+  max-width: 62%;
+  margin-top: 18px;
+  gap: 4px;
+}
+
+:root[data-redesign] .computer-request .computer-button {
+  min-height: 36px;
+  padding: 8px 13px;
+  font-size: 13px;
+}
+
+:root[data-redesign] .computer-request .computer-button[data-quiet] {
+  font-weight: 480;
+}
+
+/* `.decisionBox .choices button`: the main one at 570. */
+:root[data-redesign] .computer-request .computer-button[data-primary] {
+  font-weight: 570;
+}
+
+:root[data-redesign] .computer-thumbnail {
+  position: absolute;
+  top: 50%;
+  right: 22px;
+  width: 34%;
+  max-width: 202px;
+  aspect-ratio: 1.46;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--card);
+  box-shadow:
+    var(--elevation-draft),
+    0 0 0 1px var(--border);
+  transform: translateY(-50%);
+}
+
+:root[data-redesign] .computer-thumbnail > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  pointer-events: none;
+}
+
+:root[data-redesign] .computer-thumbnail > button {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: start;
+  justify-content: flex-end;
+  width: 100%;
+  height: 100%;
+  color: var(--foreground);
+  cursor: zoom-in;
+}
+
+:root[data-redesign] .computer-thumbnail :where(button) > svg {
+  width: 23px;
+  height: 23px;
+  margin: 6px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--glass-base);
+  opacity: 0;
+}
+
+:root[data-redesign]
+  .computer-thumbnail
+  :where(button:is(:hover, :focus-visible))
+  > svg {
+  opacity: 1;
+}
+
+:root[data-redesign] .computer-thumbnail > button:focus-visible {
+  outline-offset: -2px;
+}
+
+/* A narrow card stacks: the picture under the copy, full width, 120 to 183 tall. */
+@container computer-request (max-width: 460px) {
+  :root[data-redesign] .computer-request-row {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+  }
+
+  :root[data-redesign] .computer-request-copy {
+    width: 100%;
+  }
+
+  :root[data-redesign] .computer-thumbnail {
+    position: relative;
+    top: auto;
+    right: auto;
+    width: 100%;
+    max-width: 100%;
+    height: clamp(120px, 51cqi, 183px);
+    transform: none;
+  }
+
+  :root[data-redesign] .computer-request .computer-request-choices {
+    max-width: 100%;
+    margin-top: 16px;
+  }
+}
+
+/* On a phone the card is 16 inside, its buttons 38 tall. */
+@media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
+  :root[data-redesign] .computer-request {
+    padding: 16px;
+  }
+
+  :root[data-redesign] .computer-request .computer-button {
+    min-height: 38px;
+    padding-inline: 10px;
+  }
+}
+
+/* `.pcAsideLink`: with the panel open, the card is one quiet line pointing at it. */
+:root[data-redesign] .computer-aside-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin-top: 18px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+}
+
+:root[data-redesign] .computer-aside-link svg {
+  width: 16px;
+  height: 16px;
+}
+
+:root[data-redesign] .computer-aside-link :where(svg:first-child) {
+  color: var(--bot);
+}
+
+:root[data-redesign] .computer-aside-link :where(svg:last-child) {
+  width: 14px;
+  height: 14px;
+}
+
+:root[data-redesign] .computer-aside-link:is(:hover, :focus-visible) span {
+  color: var(--foreground);
+}
+
+/* ---------- The full-size view ---------- */
+
+/*
+ * `#computerWindow`: the live screen 36px in from every edge of a wide window, at 3px corners; on a phone it takes the
+ * whole screen. The window keeps its page's own shape inside that room (`useFittedWidth`), so a tall sign-in window
+ * is never squeezed to a sliver.
+ */
+:root[data-redesign] .computer-window[data-live] {
+  padding: 36px;
+}
+
+:root[data-redesign] .computer-window[data-live] > div {
+  height: calc(100svh - 72px);
+  min-height: calc(100svh - 72px);
+}
+
+:root[data-redesign] .computer-window-frame {
+  border-radius: var(--radius-md);
+}
+
+/*
+ * `#computerWindow .wHead`: 56 tall, 20px in, 9px between; who on the left, Screen and Terminal in the middle, Record
+ * and Close on the right. 54 tall and 7px in on a phone, the tabs icon-only so the row fits.
+ */
+:root[data-redesign] .computer-window-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 9px;
+  min-height: 56px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
+}
+
+:root[data-redesign] .computer-window-who {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 610;
+  line-height: 1.42;
+}
+
+:root[data-redesign] .computer-window-end {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+:root[data-redesign] .computer-window-record {
+  display: flex;
+  align-items: center;
+}
+
+:root[data-redesign] .computer-window-record:empty {
+  display: none;
+}
+
+/* The Terminal tab over the browser, the shell filling it. */
+:root[data-redesign] .computer-window-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+}
+
+:root[data-redesign] .computer-window-cover > figure {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+:root[data-redesign] .computer-window-cover > figure > div:first-child {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+@media (max-width: 820px) {
+  :root[data-redesign] .computer-window-head {
+    min-height: 54px;
+    padding: 0 7px;
+  }
+
+  /* Icons only, and the Bot's orb without its name, so the row fits; both still named for a screen reader. */
+  :root[data-redesign] .computer-window-head [data-slot="tabs-trigger"] {
+    padding: 7px 9px;
+    font-size: 0;
+  }
+
+  :root[data-redesign] .computer-window-who > .truncate {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* The whole screen on a phone (`#computerWindow` 390x844), the page at the top and the terminal filling it. */
+  :root[data-redesign] .computer-window[data-live] .computer-window-space {
+    max-height: none;
+    height: 100svh;
+  }
+
+  /* Past the fitted width the frame is given inline (`useFittedWidth`), as a floor: on a phone the window is the screen. */
+  :root[data-redesign] .computer-window[data-live] .computer-window-frame {
+    min-width: 100%;
+    height: 100%;
+  }
+}
+
+@media (max-width: 820px) {
+  :root[data-redesign] .computer-window[data-live] {
+    padding: 0;
+  }
+
+  :root[data-redesign] .computer-window[data-live] > div {
+    height: 100svh;
+    min-height: 100svh;
+  }
+}
+
+/* `.pcConfirm`: 424 wide at most, 24 inside, on the glass, 17px title, 14px copy, buttons at the end. */
+:root[data-redesign] .computer-confirm {
+  width: min(100% - 32px, 424px);
+  padding: 24px;
+  border-radius: var(--radius-md);
+  background: var(--glass-base);
+  box-shadow: var(--shadow-glaze);
+}
+
+:root[data-redesign] .computer-confirm [data-slot="dialog-title"] {
+  font-size: 17px;
+}
+
+:root[data-redesign] .computer-confirm [data-slot="dialog-description"] {
+  margin: 8px 0 0;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+/* ---------- The heading's button ---------- */
+
+:root[data-redesign] .computer-heading-button {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .computer-heading-button[aria-expanded="true"] {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+:root[data-redesign] .computer-heading-button > svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* The needs-you dot, in the Bot's colour; the in-use one quieter. */
+:root[data-redesign] .computer-heading-button > [data-dot] {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bot);
+  box-shadow: 0 0 0 2px var(--background);
+}
+
+:root[data-redesign] .computer-heading-button > [data-dot="in-use"] {
+  background: var(--muted-foreground);
+}

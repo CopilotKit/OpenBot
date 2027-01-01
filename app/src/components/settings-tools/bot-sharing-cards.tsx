@@ -4,12 +4,11 @@ import {
   IconLock,
   IconMessages,
   IconSchool,
+  IconUser,
   IconUsers,
   IconUsersGroup,
-  IconUser,
 } from "@/components/icons";
 import { Badge as UiBadge } from "@/components/ui/badge";
-import { Switch } from "@/components/ui/switch";
 import {
   Item,
   ItemContent,
@@ -19,6 +18,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { statusFill } from "@/components/ui/status-tint";
+import { Switch } from "@/components/ui/switch";
 import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
 import {
   memberRowWords,
@@ -220,9 +220,7 @@ export function ManageBotSharingCard({
   const result = manageBotSharingResultOf(output);
   const action = result?.action ?? actionOf(args.action) ?? "read";
   const asked = useAskedBot(args);
-  const bot = result
-    ? { id: result.bot.id, name: result.bot.name, avatarSeed: result.bot.id }
-    : asked;
+  const bot = result ? result.bot : asked;
   const words: StateWords = { ...SHARING_WORDS[action] };
   if (action === "read" && result)
     words.done =
@@ -459,10 +457,7 @@ export function BotSharedConversationsCard({
     words.done = `${result.conversations.length} shared`;
   if (result?.action === "set_private")
     words.done = result.audience.private ? "Private" : "Shared";
-  const bot =
-    result?.action === "list"
-      ? { id: result.bot.id, name: result.bot.name, avatarSeed: result.bot.id }
-      : asked;
+  const bot = result?.action === "list" ? result.bot : asked;
   const link = !done
     ? undefined
     : result.action === "list"

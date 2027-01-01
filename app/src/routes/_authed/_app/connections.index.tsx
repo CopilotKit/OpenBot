@@ -15,9 +15,14 @@ import {
   IconChevronRight,
   IconLock,
   IconPlug,
+  IconPlus,
   IconSearch,
 } from "@/components/icons";
-import { PageEmpty, PageSection } from "@/components/layout/page-shell";
+import {
+  PageEmpty,
+  PageRows,
+  PageSection,
+} from "@/components/layout/page-shell";
 import { MovedAppsNotice } from "@/components/moves/moved-apps-notice";
 import {
   AppInitial,
@@ -35,6 +40,10 @@ import {
   linkedNotice,
   visibleLinkedNotice,
 } from "@/components/settings/linked-notice";
+import {
+  counted,
+  SettingsLinkRow,
+} from "@/components/settings/settings-link-row";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -45,6 +54,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   appSetupQueryOptions,
@@ -85,8 +95,10 @@ import {
 import { directoryProvider } from "@/lib/plugins/provider-vocabulary";
 import {
   connectionsQueryOptions,
+  type PluginConnection,
   personalConnections,
 } from "@/lib/plugins/queries";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { loadFirstScreen } from "@/lib/route-data";
 import { searchTextEntry } from "@/lib/search-text";
 
@@ -99,7 +111,7 @@ import { searchTextEntry } from "@/lib/search-text";
  * these runs on your own grant, so it sees exactly what you can see and nothing else.
  */
 export const Route = createFileRoute("/_authed/_app/connections/")({
-  staticData: { arrival: "plugins" },
+  staticData: { arrival: "plugins", settings: "connectors" },
   loader: async ({ context }) => {
     // A router built without the app's context, as some tests build, has nothing to warm.
     if (!context.queryClient) return;
@@ -319,6 +331,7 @@ function RouteComponent() {
     linked,
     view,
   } = Route.useSearch();
+  const drawn = useRedesignDrawn();
   /*
    * ALL THREE READ ONCE HERE, AND ALL THREE DROPPED FROM THE URL BELOW — not just `?linked=`.
    *
@@ -594,7 +607,22 @@ function RouteComponent() {
       onSearch={setSearch}
       search={search}
     >
-      {canBrowse && (
+      {/*
+       * The new design opens the directory from an Add connector row over the accounts, not from
+       * tabs; the tabs stay while browsing, the way back to the accounts.
+       */}
+      {drawn && canBrowse && !browsing ? (
+        <PageSection>
+          <PageRows>
+            <SettingsLinkRow
+              icon={IconPlus}
+              link={browseAppsLink(directoryAvailable ? provider : null)}
+              title="Add connector"
+            />
+          </PageRows>
+        </PageSection>
+      ) : null}
+      {canBrowse && (!drawn || browsing) && (
         <AppsNavigation
           provider={directoryAvailable ? provider : null}
           browsing={browsing}
@@ -650,9 +678,15 @@ function RouteComponent() {
       {/* What a move to OpenBot Cloud left to connect again, and the way to the list of it. */}
       <MovedAppsNotice />
       <PageSection
-        className={canBrowse ? "mt-4" : undefined}
-        count={canBrowse ? undefined : count}
-        title={canBrowse ? undefined : "Your connectors"}
+        className={canBrowse && !drawn ? "mt-4" : undefined}
+        count={canBrowse || drawn ? undefined : count}
+        title={
+          drawn && !browsing
+            ? "Connected accounts"
+            : canBrowse
+              ? undefined
+              : "Your connectors"
+        }
       >
         {/*
          * BOTH APP READS DECIDE THIS. Apps that loaded (listApps, the catalogue, getAppSetup) beside a
@@ -703,7 +737,15 @@ function RouteComponent() {
             </div>
           </div>
         ) : matching.length > 0 ? (
-          <ConnectionGrid rows={matching} connectApp={connectApp} />
+          drawn ? (
+            <ConnectionRows
+              connectApp={connectApp}
+              mine={personalConnections(connections.data?.connections ?? [])}
+              rows={matching}
+            />
+          ) : (
+            <ConnectionGrid rows={matching} connectApp={connectApp} />
+          )
         ) : query ? (
           <PageEmpty icon={IconSearch} title="No matches">
             Nothing matches “{search.trim()}”. Clear the search to see them all.
@@ -850,6 +892,114 @@ function ConnectionGrid({
       })}
     </div>
   );
+}
+
+/**
+ * THE NEW DESIGN'S CONNECTED ACCOUNTS (scene connectors): one row per connector, its mark in a
+ * 37px tile, its name, and where it stands, opening its page or making the same one press the tiles
+ * make. The design also names the account and how many Bots use it; the server sends neither yet,
+ * so neither is drawn.
+ */
+function ConnectionRows({
+  rows,
+  connectApp,
+  mine,
+}: {
+  rows: ConnectionRow[];
+  connectApp: ReturnType<typeof useConnectApp>;
+  /** The person's own connections: who each account is, and the Bots that can use it. */
+  mine: PluginConnection[];
+}) {
+  const appPage = useOpenAppPage();
+  const own = new Map(
+    mine.map((connection) => [connection.serverId, connection]),
+  );
+  return (
+    <PageRows>
+      {rows.map((row, index) => {
+        const reconnects =
+          (row.state === "needs_reconnect" && row.mark.kind !== "provider") ||
+          (row.added === true &&
+            row.notConnected === true &&
+            row.action === undefined);
+        const onPress = reconnects
+          ? () => void appPage.open(row.key, true)
+          : row.state === "available" &&
+              (row.action === "connect" || row.action === "add")
+            ? () =>
+                void connectApp.run(row.key, row.action as "connect" | "add")
+            : undefined;
+        const pending =
+          connectApp.pending === row.key || appPage.opening === row.key;
+        // Who the account is and how many Bots use it, only where the server says (design: email, "3 Bots").
+        const connection =
+          row.state === "connected" ? own.get(row.key) : undefined;
+        const account = connection?.accountName ?? null;
+        const bots = connection?.botIds?.length;
+        return (
+          <React.Fragment key={row.key}>
+            {index > 0 ? <Separator /> : null}
+            <Item
+              data-testid={
+                row.directoryEntryId
+                  ? `directory-${row.key}`
+                  : `account-${row.key}`
+              }
+              render={
+                onPress ? (
+                  <button disabled={pending} onClick={onPress} type="button" />
+                ) : row.requested ? undefined : (
+                  <Link params={{ key: row.key }} to="/connections/$key" />
+                )
+              }
+              size="sm"
+            >
+              <ItemMedia>
+                <span
+                  aria-hidden="true"
+                  className="flex size-9.25 items-center justify-center rounded-lg bg-page-pale [&>img]:size-5.25 [&>svg]:size-5.25"
+                >
+                  <ConnectionMark mark={row.mark} name={row.title} />
+                </span>
+              </ItemMedia>
+              <ItemContent className="min-w-0">
+                <ItemTitle className="block w-auto truncate">
+                  {row.title}
+                </ItemTitle>
+                <ItemDescription>
+                  {pending
+                    ? PENDING_LABEL[row.action ?? "connect"]
+                    : (account ?? connectionWords(row))}
+                </ItemDescription>
+              </ItemContent>
+              {!onPress && !row.requested ? (
+                <ItemActions>
+                  {bots === undefined ? null : (
+                    <span data-slot="item-value">
+                      {counted(bots, "Bot", "Bots")}
+                    </span>
+                  )}
+                  <IconChevronRight className="icon-chevron-right size-4 text-muted-foreground" />
+                </ItemActions>
+              ) : null}
+            </Item>
+          </React.Fragment>
+        );
+      })}
+    </PageRows>
+  );
+}
+
+/** Where a connector stands, in the words its row says under its name. */
+function connectionWords(row: ConnectionRow): string {
+  if (row.state === "connected") return row.noAccount ? "On" : "Connected";
+  if (row.state === "team") return "Shared account";
+  if (row.requested) return "Requested";
+  if (row.state === "needs_reconnect")
+    return row.failing ? "Needs attention · Try again" : "Needs attention";
+  if (row.action === "request") return "Request access";
+  if (row.action === "setup") return "Set up";
+  return row.notConnected ? "Not connected" : "Connect account";
 }
 
 /**

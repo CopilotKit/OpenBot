@@ -1,5 +1,10 @@
 import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import {
+  type PersonInConversation,
+  type RowOffers,
+  rowOffers,
+} from "@openbot/shared/people-actions";
+import {
   mutationOptions,
   type QueryClient,
   queryOptions,
@@ -18,6 +23,7 @@ import {
   removeConversationMember,
   respondToConversationQuestion,
   sendConversationMessage,
+  setConversationOwner,
   sharePrivateAnswer,
   stopConversationTurn,
 } from "@/lib/api/generated/conversations/conversations";
@@ -25,6 +31,7 @@ import type {
   Approval,
   ConversationMember,
   ConversationMessage,
+  FormerConversationMember,
   Question,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
@@ -185,7 +192,10 @@ export type GroupMessage = {
   answeredBy?: string;
   /** A Team Bot asking the person whose turn it was to use their own account. */
   consent?: { botId: string; serverId: string };
-  /** The files a Bot sent from its computer with this reply, each drawn as its card. */
+  /**
+   * The files a Bot sent from its computer with this reply, each drawn as its card; on a person's
+   * message in a shared conversation, the files they attached.
+   */
   files?: SentFile[];
   /** Written here as it was sent, and not read back from the server yet. */
   sending?: true;
@@ -222,11 +232,40 @@ export type GroupPerson = {
    * `read` (read only) or `read_reply`. Absent for everyone else, who may post as always.
    */
   access?: string;
+  /**
+   * `pending`: added to a shared conversation before they signed in to the organization. They see
+   * nothing of it yet, count toward its people, and are taken out by their id like anyone else.
+   * Absent for a member, and from a server before pending people. A value this app doesn't know
+   * reads as a member, as the API says.
+   */
+  status?: "pending";
 };
-export type GroupBot = { id: string; name: string };
+export type GroupBot = {
+  id: string;
+  name: string;
+  /**
+   * What its orb is drawn from, as the members list says it for everyone in it, so a Bot the reader
+   * can't use elsewhere is drawn in its own colours. Absent from a server before it.
+   */
+  avatarSeed?: string;
+  finish?: string | null;
+};
+/** Somebody the lines name who is no longer in the conversation. */
+export type FormerPerson = {
+  userId: string;
+  name: string | null;
+  email: string;
+};
+/**
+ * Who the lines held name and who is no longer in it (the pages' `formerMembers`), so the transcript
+ * names them as it names everyone still in it: never "Someone who left".
+ */
+export type FormerMembers = { people: FormerPerson[]; bots: GroupBot[] };
 export type GroupConversation = {
   bots: GroupBot[];
   people: GroupPerson[];
+  /** Who the lines held name that is no longer in it. Absent when nobody, and from an older server. */
+  former?: FormerMembers;
   /** The lines held, oldest first: the newest page, and the older pages the person scrolled back to. */
   messages: GroupMessage[];
   /** Where the next older page starts (the list's `nextCursor`), or null when the first line is held. */
@@ -289,7 +328,12 @@ function membersOf(members: ConversationMember[]) {
   return {
     bots: members
       .filter((member) => member.kind === "bot")
-      .map((member) => ({ id: member.id, name: member.name ?? "" })),
+      .map((member) => ({
+        id: member.id,
+        name: member.name ?? "",
+        ...(member.avatarSeed ? { avatarSeed: member.avatarSeed } : {}),
+        ...(member.finish ? { finish: member.finish } : {}),
+      })),
     people: members
       .filter((member) => member.kind === "person")
       .map((member) => ({
@@ -298,9 +342,29 @@ function membersOf(members: ConversationMember[]) {
         name: member.name,
         creator: member.creator ?? false,
         ...(member.access ? { access: member.access } : {}),
+        ...(member.status === "pending" ? { status: "pending" as const } : {}),
       })),
     membersReadAt: Date.now(),
   };
+}
+
+/**
+ * Whether a conversation holds the message with this id: the check made before a failed start is
+ * discarded, when the first send's answer was lost and the server may have stored it anyway
+ * (`startGroupWith`). A first message is among the newest few lines, so one short page is read. A
+ * verdict about this moment, so no cache: it throws when the read fails, and the caller decides.
+ */
+export async function holdsMessage(
+  channelId: string,
+  messageId: string,
+): Promise<boolean> {
+  const page = await listConversationMessages(
+    organizationId(),
+    channelId,
+    { limit: 20 },
+    { fallback: "Couldn't read this conversation." },
+  );
+  return page.messages.some((message) => message.id === messageId);
 }
 
 /** One page of lines as the API answers it, newest first, made oldest first. */
@@ -324,7 +388,77 @@ async function readLines(
       .map((message) => groupMessageOf(channelId, message))
       .reverse(),
     nextCursor: page.nextCursor ?? null,
+    former: formerOf(page.formerMembers),
   };
+}
+
+/** A page's `formerMembers`, as the transcript names them. */
+function formerOf(
+  members: readonly FormerConversationMember[] | undefined,
+): FormerMembers {
+  const people: FormerPerson[] = [];
+  const bots: GroupBot[] = [];
+  for (const member of members ?? []) {
+    if (member.kind === "person")
+      people.push({
+        userId: member.id,
+        name: member.name,
+        email: member.email ?? "",
+      });
+    else
+      bots.push({
+        id: member.id,
+        name: member.name ?? "",
+        ...(member.avatarSeed ? { avatarSeed: member.avatarSeed } : {}),
+        ...(member.finish ? { finish: member.finish } : {}),
+      });
+  }
+  return { people, bots };
+}
+
+/**
+ * Who the lines held name that left, from every page read: what is held, then what a page just read
+ * says, which is newer. Undefined when nobody, so a conversation nobody left holds nothing extra.
+ */
+export function withFormer(
+  ...reads: (FormerMembers | undefined)[]
+): FormerMembers | undefined {
+  const people = new Map<string, FormerPerson>();
+  const bots = new Map<string, GroupBot>();
+  for (const read of reads) {
+    for (const person of read?.people ?? []) people.set(person.userId, person);
+    for (const bot of read?.bots ?? []) bots.set(bot.id, bot);
+  }
+  if (people.size === 0 && bots.size === 0) return undefined;
+  return { people: [...people.values()], bots: [...bots.values()] };
+}
+
+/**
+ * Every person a transcript can name, by id: who left it first, then who is in it now, who win (one
+ * who left and came back is a member again). The names the transcript and its membership lines read.
+ */
+export function namedPeople(
+  group: Pick<GroupConversation, "people" | "former"> | undefined,
+): Map<string, string> {
+  return new Map([
+    ...(group?.former?.people ?? []).map(
+      (person) => [person.userId, person.name || person.email] as const,
+    ),
+    ...(group?.people ?? []).map(
+      (person) => [person.userId, person.name || person.email] as const,
+    ),
+  ]);
+}
+
+/** Every Bot a transcript can name, by id: those taken out first, then those in it now. */
+export function namedBots(
+  group: Pick<GroupConversation, "bots" | "former"> | undefined,
+  bots: readonly GroupBot[] = group?.bots ?? [],
+): Map<string, string> {
+  return new Map([
+    ...(group?.former?.bots ?? []).map((bot) => [bot.id, bot.name] as const),
+    ...bots.map((bot) => [bot.id, bot.name] as const),
+  ]);
 }
 
 /**
@@ -428,23 +562,32 @@ export function groupQueryOptions(
             line.ownerUserId !== "" &&
             !named.has(line.ownerUserId),
         );
+        const former = withFormer(now.former, newer.former);
         if (!members && stranger) {
           const everyone = await everyMember(channelId);
           return {
             ...membersOf(everyone),
             messages,
             olderCursor: now.olderCursor,
+            ...(former ? { former } : {}),
           };
         }
-        return { ...people, messages, olderCursor: now.olderCursor };
+        return {
+          ...people,
+          messages,
+          olderCursor: now.olderCursor,
+          ...(former ? { former } : {}),
+        };
       }
     }
     // The newest page, from the start: the first read, or one whose new lines don't meet what is held.
     const newest = await readLines(channelId, { limit: GROUP_PAGE }, signal);
+    const former = withFormer(newest.former);
     return {
       ...people,
       messages: newest.messages,
       olderCursor: newest.nextCursor,
+      ...(former ? { former } : {}),
     };
   }
 }
@@ -468,6 +611,7 @@ export function loadOlderGroupLinesMutationOptions(
         // The window was read again from its newest page meanwhile: this page no longer meets it.
         if (!now || now.olderCursor !== cursor) return now;
         const ids = new Set(now.messages.map((message) => message.id));
+        const former = withFormer(older.former, now.former);
         return {
           ...now,
           messages: [
@@ -475,6 +619,7 @@ export function loadOlderGroupLinesMutationOptions(
             ...now.messages,
           ],
           olderCursor: older.nextCursor,
+          ...(former ? { former } : {}),
         };
       });
     },
@@ -550,7 +695,15 @@ export function sendGroupMessageMutationOptions(
       agentIds?: string[];
       /** In a shared conversation, the people the message @-mentions, whom the server notifies. */
       personIds?: string[];
+      /**
+       * In a shared conversation where the server takes them (`sharedConversationAttachments`), the
+       * files the message carries: each uploaded to the conversation by the box and not yet sent.
+       * Drawn on the message as it goes, under the ids the server keeps them under.
+       */
+      files?: SentFile[];
     }) => {
+      const attachmentIds = input.files?.map((file) => file.attachmentId);
+      const carried = attachmentIds?.length ? { attachmentIds } : {};
       await sendConversationMessage(
         organizationId(),
         channelId,
@@ -560,12 +713,14 @@ export function sendGroupMessageMutationOptions(
               text: input.text,
               botIds: input.agentIds,
               ...mentionsBody(input.personIds),
+              ...carried,
             }
           : {
               id: input.id,
               text: input.text,
               botId: input.agentId,
               ...mentionsBody(input.personIds),
+              ...carried,
             },
         once(),
         {
@@ -603,6 +758,7 @@ export function sendGroupMessageMutationOptions(
               status: "completed",
               createdAt: new Date().toISOString(),
               sending: true,
+              ...(input.files?.length ? { files: input.files } : {}),
             },
           ],
         });
@@ -697,13 +853,39 @@ export function addGroupMemberMutationOptions(
   const key = groupKeys.detail(channelId);
   return mutationOptions({
     mutationKey: groupMemberWriteKeys.add(channelId),
-    mutationFn: async (person: GroupPersonToAdd) => {
-      await addConversationMember(
+    mutationFn: async (person: GroupPersonToAdd): Promise<AddedPerson> => {
+      const added = await addConversationMember(
         organizationId(),
         channelId,
         { email: person.email },
         once(),
         { fallback: "That person could not be added." },
+      );
+      return {
+        personId: added.personId,
+        pending: added.status === "pending",
+      };
+    },
+    /*
+     * Their row takes the id the server gave them, and says they haven't signed in yet when they were
+     * added as pending: somebody added by address alone was drawn under that address until now.
+     */
+    onSuccess: (added, person) => {
+      queryClient.setQueryData<GroupConversation>(
+        key,
+        (now) =>
+          now && {
+            ...now,
+            people: now.people.map((one) =>
+              one.userId === person.userId
+                ? {
+                    ...one,
+                    userId: added.personId,
+                    ...(added.pending ? { status: "pending" as const } : {}),
+                  }
+                : one,
+            ),
+          },
       );
     },
     onMutate: async (person) => {
@@ -740,8 +922,66 @@ export function addGroupMemberMutationOptions(
       ) {
         // The members are read again with it, not only what is new.
         membersChanged(queryClient, channelId);
-        inBackground(queryClient.invalidateQueries({ queryKey: key }));
+        inBackground(
+          queryClient.invalidateQueries({ queryKey: key }),
+          queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+        );
       }
+    },
+  });
+}
+
+/** What the server answered for a person added: their id, and whether they join at first sign-in. */
+export type AddedPerson = { personId: string; pending: boolean };
+
+/** At most this many people are in one shared conversation, pending people included. */
+export const SHARED_PEOPLE_MAX = 50;
+
+/**
+ * Make somebody else in a shared conversation its owner: they take others out and stay while others
+ * are in it, and the person who owned it may leave. Only the owner may; everyone in it then reads a
+ * line saying who made whom the owner.
+ *
+ * THE OWNER MOVES ON THE SERVER'S ANSWER, never before: until then the person pressing still owns
+ * it. The answer names the owner, so the list marks them at once, and the members, the transcript
+ * (which carries the new line) and the conversation lists are read again behind the screen.
+ */
+export function setConversationOwnerMutationOptions(
+  queryClient: QueryClient,
+  channelId: string,
+) {
+  const key = groupKeys.detail(channelId);
+  return mutationOptions({
+    mutationFn: async (personId: string): Promise<string> =>
+      (
+        await setConversationOwner(
+          organizationId(),
+          channelId,
+          { personId },
+          once(),
+          { fallback: "The owner could not be changed." },
+        )
+      ).personId,
+    onSuccess: (owner) => {
+      queryClient.setQueryData<GroupConversation>(
+        key,
+        (now) =>
+          now && {
+            ...now,
+            people: now.people.map((one) => ({
+              ...one,
+              creator: one.userId === owner,
+            })),
+          },
+      );
+    },
+    onError: (error) => noteSharedRefusal(queryClient, error),
+    onSettled: () => {
+      membersChanged(queryClient, channelId);
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: key }),
+        queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+      );
     },
   });
 }
@@ -836,12 +1076,56 @@ export const CONVERSATION_ONLY_ASKER = "CONVERSATION_ONLY_ASKER";
  * asked to post, reply, add someone or answer a Bot in it.
  */
 export const CONVERSATION_READ_ONLY = "CONVERSATION_READ_ONLY";
+/** A shared conversation already holds {@link SHARED_PEOPLE_MAX} people, pending ones included. */
+export const CONVERSATION_PEOPLE_LIMIT = "CONVERSATION_PEOPLE_LIMIT";
 
 /** Whether a member's access lets them only read: anything but `read_reply` that is set. */
 export function readOnlyMember(
   person: Pick<GroupPerson, "access"> | undefined,
 ): boolean {
   return person?.access !== undefined && person.access !== "read_reply";
+}
+
+/**
+ * What a shared conversation's row offers the reader (`me`): Leave, Remove and Make owner, only where the server
+ * would do it. The rule is shared/people-actions.ts, the phone's too; this reads the web's people into it (the owner
+ * is `creator`, pending is `status`).
+ */
+export function sharedRowOffers(
+  person: GroupPerson,
+  people: readonly GroupPerson[],
+  me: string | undefined,
+): RowOffers {
+  return rowOffers(inConversation(person), people.map(inConversation), me);
+}
+
+/**
+ * What a row offers in any conversation with people in it: a shared conversation's rule
+ * ({@link sharedRowOffers}), or a plain group's as every release has drawn it, where whoever started
+ * it takes others out, everyone else may leave, and nobody is made the owner.
+ */
+export function groupRowOffers(
+  person: GroupPerson,
+  people: readonly GroupPerson[],
+  me: string | undefined,
+  shared: boolean,
+): RowOffers {
+  if (shared) return sharedRowOffers(person, people, me);
+  const reader = people.find((one) => one.userId === me);
+  if (me === undefined || !reader)
+    return { leave: false, remove: false, makeOwner: false };
+  return person.userId === me
+    ? { leave: !reader.creator, remove: false, makeOwner: false }
+    : { leave: false, remove: reader.creator, makeOwner: false };
+}
+
+function inConversation(person: GroupPerson): PersonInConversation {
+  return {
+    id: person.userId,
+    owner: person.creator === true,
+    pending: person.status === "pending",
+    ...(person.access ? { access: person.access } : {}),
+  };
 }
 
 /**
@@ -860,6 +1144,8 @@ export function sharedFailureSaid(
       return "Only the person who asked that Bot can do this.";
     if (error.code === CONVERSATION_READ_ONLY)
       return "You can read this conversation, but not post in it.";
+    if (error.code === CONVERSATION_PEOPLE_LIMIT)
+      return `A conversation holds at most ${SHARED_PEOPLE_MAX} people. Nobody was added.`;
   }
   return failureSaid(error);
 }

@@ -1,4 +1,5 @@
 import { IconX } from "@/components/icons";
+import { TopBanner } from "@/components/layout/top-banner";
 import { Button } from "@/components/ui/button";
 import {
   dismissLeftOrganization,
@@ -16,7 +17,7 @@ export function LeftOrganizationBanner() {
   const left = useLeftOrganization();
   if (!left) return null;
   return (
-    <aside
+    <TopBanner
       aria-label="Organization"
       className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
     >
@@ -31,6 +32,6 @@ export function LeftOrganizationBanner() {
       >
         <IconX />
       </Button>
-    </aside>
+    </TopBanner>
   );
 }

@@ -20,12 +20,14 @@ import type {
 import type {
   AdminOnlyResponse,
   CancelComputerControlHeaders,
+  ClearComputerBrowserHeaders,
   ClickComputerHeaders,
   ComputerActionConflictResponse,
   ComputerActionRefusedResponse,
   ComputerActionResult,
   ComputerAnswerNotKeptResponse,
   ComputerBotNotFoundResponse,
+  ComputerBrowserCleared,
   ComputerClick,
   ComputerCommand,
   ComputerCommandResult,
@@ -41,6 +43,7 @@ import type {
   ComputerFilesList,
   ComputerHumanInput,
   ComputerHumanInputResult,
+  ComputerInUseConflictResponse,
   ComputerKey,
   ComputerNavigate,
   ComputerNavigation,
@@ -48,6 +51,7 @@ import type {
   ComputerPage,
   ComputerPageFrameAnswer,
   ComputerPageText,
+  ComputerPauseConflictResponse,
   ComputerReset,
   ComputerRestore,
   ComputerRestoreConflictResponse,
@@ -80,6 +84,7 @@ import type {
   NavigateComputerHeaders,
   OrganizationComputerNotFoundResponse,
   OrganizationNotFoundResponse,
+  PauseComputerHeaders,
   PressComputerKeyHeaders,
   ReadComputerFileHeaders,
   ReadComputerPageParams,
@@ -88,6 +93,7 @@ import type {
   RequestComputerSecretHeaders,
   ResetComputerHeaders,
   RestoreComputerHeaders,
+  ResumeComputerHeaders,
   RunComputerCommandHeaders,
   ScrollComputerHeaders,
   SendComputerHumanInputHeaders,
@@ -708,6 +714,143 @@ export const useResetComputer = <
 > => {
   return useMutation(getResetComputerMutationOptions(options), queryClient);
 };
+export const getClearComputerBrowserUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/clear-browser`;
+};
+
+/**
+ * Clear one Bot's browser on one of the organization's computers: its cookies, site storage and history, which signs that Bot out of every site. Its files, the person's saved logins and conversations stay, and no other Bot's browser is touched. Recorded on the audit trail. The computer is named by whose it is, person:<id> or bot:<id>; botId names the Bot on a person's computer. A computer in use (its activity working, waiting or held) is refused, so a session is never cut off part way. A computer that is not one of the organization's is not found. Only an administrator of the organization may do this.
+ * @summary Clear a Bot's browser on a computer
+ */
+export const clearComputerBrowser = async (
+  organizationId: string,
+  computerTarget: ComputerTarget,
+  headers: ClearComputerBrowserHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ComputerBrowserCleared> => {
+  return apiRequest<ComputerBrowserCleared>(
+    getClearComputerBrowserUrl(organizationId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(computerTarget),
+    },
+  );
+};
+
+export const getClearComputerBrowserMutationKey = () =>
+  ["clearComputerBrowser"] as const;
+
+export const getClearComputerBrowserMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationComputerNotFoundResponse
+    | ComputerInUseConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ComputerUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof clearComputerBrowser>>,
+    TError,
+    ClearComputerBrowserMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof clearComputerBrowser>>,
+  TError,
+  ClearComputerBrowserMutationVariables,
+  TContext
+> => {
+  const mutationKey = getClearComputerBrowserMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof clearComputerBrowser>>,
+    ClearComputerBrowserMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return clearComputerBrowser(organizationId, data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ClearComputerBrowserMutationResult = NonNullable<
+  Awaited<ReturnType<typeof clearComputerBrowser>>
+>;
+export type ClearComputerBrowserMutationBody = ComputerTarget;
+export type ClearComputerBrowserMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationComputerNotFoundResponse
+  | ComputerInUseConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | ComputerUnavailableResponse
+  | UnexpectedErrorResponse;
+export type ClearComputerBrowserMutationVariables = {
+  organizationId: string;
+  data: ComputerTarget;
+  headers: ClearComputerBrowserHeaders;
+};
+
+/**
+ * Clear one Bot's browser on one of the organization's computers: its cookies, site storage and history, which signs that Bot out of every site. Its files, the person's saved logins and conversations stay, and no other Bot's browser is touched. Recorded on the audit trail. The computer is named by whose it is, person:<id> or bot:<id>; botId names the Bot on a person's computer. A computer in use (its activity working, waiting or held) is refused, so a session is never cut off part way. A computer that is not one of the organization's is not found. Only an administrator of the organization may do this.
+ * @summary Clear a Bot's browser on a computer
+ */
+export const useClearComputerBrowser = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationComputerNotFoundResponse
+    | ComputerInUseConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ComputerUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof clearComputerBrowser>>,
+      TError,
+      ClearComputerBrowserMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof clearComputerBrowser>>,
+  TError,
+  ClearComputerBrowserMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getClearComputerBrowserMutationOptions(options),
+    queryClient,
+  );
+};
 export const getUpdateComputerUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/update`;
 };
@@ -1215,6 +1358,262 @@ export const useWakeComputer = <
   TContext
 > => {
   return useMutation(getWakeComputerMutationOptions(options), queryClient);
+};
+export const getPauseComputerUrl = (organizationId: string, botId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/pause`;
+};
+
+/**
+ * Pause the Bot's use of the caller's own computer: the Bot's browser there closes, its files and sign-ins stay, and nothing starts, wakes or acts on it for this Bot and this person until resumeComputer. The caller's other Bots, and other people, carry on. Only the caller's own computer can be paused: an isolated Bot's computer, which everyone who uses the Bot shares, is refused, and so is a computer in use now (its activity working, waiting or held). The stop is recorded on the audit trail. Pausing one already paused answers its state as it is.
+ * @summary Pause a Bot's computer for the caller
+ */
+export const pauseComputer = async (
+  organizationId: string,
+  botId: string,
+  headers: PauseComputerHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ComputerStatus> => {
+  return apiRequest<ComputerStatus>(
+    getPauseComputerUrl(organizationId, botId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(headers, options?.headers),
+    },
+  );
+};
+
+export const getPauseComputerMutationKey = () => ["pauseComputer"] as const;
+
+export const getPauseComputerMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ComputerBotNotFoundResponse
+    | ComputerPauseConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ComputerUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pauseComputer>>,
+    TError,
+    PauseComputerMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof pauseComputer>>,
+  TError,
+  PauseComputerMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPauseComputerMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof pauseComputer>>,
+    PauseComputerMutationVariables
+  > = (props) => {
+    const { organizationId, botId, headers } = props ?? {};
+
+    return pauseComputer(organizationId, botId, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PauseComputerMutationResult = NonNullable<
+  Awaited<ReturnType<typeof pauseComputer>>
+>;
+
+export type PauseComputerMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ComputerBotNotFoundResponse
+  | ComputerPauseConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | ComputerUnavailableResponse
+  | UnexpectedErrorResponse;
+export type PauseComputerMutationVariables = {
+  organizationId: string;
+  botId: string;
+  headers: PauseComputerHeaders;
+};
+
+/**
+ * Pause the Bot's use of the caller's own computer: the Bot's browser there closes, its files and sign-ins stay, and nothing starts, wakes or acts on it for this Bot and this person until resumeComputer. The caller's other Bots, and other people, carry on. Only the caller's own computer can be paused: an isolated Bot's computer, which everyone who uses the Bot shares, is refused, and so is a computer in use now (its activity working, waiting or held). The stop is recorded on the audit trail. Pausing one already paused answers its state as it is.
+ * @summary Pause a Bot's computer for the caller
+ */
+export const usePauseComputer = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ComputerBotNotFoundResponse
+    | ComputerPauseConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ComputerUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof pauseComputer>>,
+      TError,
+      PauseComputerMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof pauseComputer>>,
+  TError,
+  PauseComputerMutationVariables,
+  TContext
+> => {
+  return useMutation(getPauseComputerMutationOptions(options), queryClient);
+};
+export const getResumeComputerUrl = (organizationId: string, botId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/resume`;
+};
+
+/**
+ * End the caller's pause of the Bot's use of their computer, so the Bot may use it again. It starts on the Bot's next action, or when the screen is opened; resuming never starts it. Resuming one that is not paused answers its state as it is.
+ * @summary Resume a Bot's paused computer for the caller
+ */
+export const resumeComputer = async (
+  organizationId: string,
+  botId: string,
+  headers: ResumeComputerHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ComputerStatus> => {
+  return apiRequest<ComputerStatus>(
+    getResumeComputerUrl(organizationId, botId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(headers, options?.headers),
+    },
+  );
+};
+
+export const getResumeComputerMutationKey = () => ["resumeComputer"] as const;
+
+export const getResumeComputerMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ComputerBotNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ComputerUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resumeComputer>>,
+    TError,
+    ResumeComputerMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof resumeComputer>>,
+  TError,
+  ResumeComputerMutationVariables,
+  TContext
+> => {
+  const mutationKey = getResumeComputerMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof resumeComputer>>,
+    ResumeComputerMutationVariables
+  > = (props) => {
+    const { organizationId, botId, headers } = props ?? {};
+
+    return resumeComputer(organizationId, botId, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ResumeComputerMutationResult = NonNullable<
+  Awaited<ReturnType<typeof resumeComputer>>
+>;
+
+export type ResumeComputerMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ComputerBotNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | ComputerUnavailableResponse
+  | UnexpectedErrorResponse;
+export type ResumeComputerMutationVariables = {
+  organizationId: string;
+  botId: string;
+  headers: ResumeComputerHeaders;
+};
+
+/**
+ * End the caller's pause of the Bot's use of their computer, so the Bot may use it again. It starts on the Bot's next action, or when the screen is opened; resuming never starts it. Resuming one that is not paused answers its state as it is.
+ * @summary Resume a Bot's paused computer for the caller
+ */
+export const useResumeComputer = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ComputerBotNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ComputerUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof resumeComputer>>,
+      TError,
+      ResumeComputerMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof resumeComputer>>,
+  TError,
+  ResumeComputerMutationVariables,
+  TContext
+> => {
+  return useMutation(getResumeComputerMutationOptions(options), queryClient);
 };
 export const getGetWorkspaceSnapshotsUrl = (
   organizationId: string,

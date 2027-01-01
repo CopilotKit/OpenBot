@@ -54,8 +54,8 @@ function Settings() {
   const panel = useSidePanel();
   return (
     <div>
-      {Array.from({ length: 30 }, (_, index) => (
-        <p key={index}>Line {index}</p>
+      {Array.from({ length: 30 }, (_, index) => `Line ${index}`).map((line) => (
+        <p key={line}>{line}</p>
       ))}
       <button
         id="open-skills"
@@ -77,7 +77,13 @@ function Opener() {
   return (
     <button
       onClick={() =>
-        panel.open(place("settings"), "Bot settings", <Settings />)
+        panel.open(place("settings"), "Bot settings", <Settings />, {
+          actions: (
+            <button aria-pressed="false" type="button">
+              Pin
+            </button>
+          ),
+        })
       }
       type="button"
     >
@@ -119,6 +125,11 @@ test("Back reopens the panel it came from where it was left; closing returns foc
   });
   // The first panel has nowhere to go back to.
   expect(within(panel).queryByRole("button", { name: "Back" })).toBeNull();
+  // Its own action sits in the head, just before Close.
+  const pin = within(panel).getByRole("button", { name: "Pin" });
+  expect(pin.nextElementSibling?.getAttribute("aria-label")).toBe(
+    "Close panel",
+  );
   const body = panel.querySelector<HTMLElement>("#side-panel-body");
   if (!body) throw new Error("no body");
   body.scrollTop = 240;
@@ -127,6 +138,8 @@ test("Back reopens the panel it came from where it was left; closing returns foc
   fireEvent.click(skills);
 
   const next = await view.findByRole("complementary", { name: "Skills" });
+  // A panel without actions has none of the last one's.
+  expect(within(next).queryByRole("button", { name: "Pin" })).toBeNull();
   const back = within(next).getByRole("button", { name: "Back" });
   expect(back.hasAttribute("data-panel-back")).toBe(true);
   fireEvent.click(back);
@@ -138,6 +151,8 @@ test("Back reopens the panel it came from where it was left; closing returns foc
     240,
   );
   expect(document.activeElement?.id).toBe("open-skills");
+  // Its action comes back with it.
+  expect(within(again).getByRole("button", { name: "Pin" })).toBeTruthy();
   // Back to the first panel: nowhere further to go.
   expect(within(again).queryByRole("button", { name: "Back" })).toBeNull();
 

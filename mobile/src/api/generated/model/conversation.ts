@@ -3,8 +3,14 @@
  */
 import type { ConversationAudience } from "./conversationAudience";
 import type { ConversationDriver } from "./conversationDriver";
+import type { ConversationDriverPerson } from "./conversationDriverPerson";
 import type { ConversationImportedFrom } from "./conversationImportedFrom";
+import type { ConversationMain } from "./conversationMain";
 import type { ConversationMemberAccess } from "./conversationMemberAccess";
+import type { ConversationOrigin } from "./conversationOrigin";
+import type { ConversationRunNumber } from "./conversationRunNumber";
+import type { ConversationTookOver } from "./conversationTookOver";
+import type { ConversationUnread } from "./conversationUnread";
 import type { ConversationWork } from "./conversationWork";
 import type { LostBot } from "./lostBot";
 
@@ -36,10 +42,16 @@ export interface Conversation {
   unavailableBot?: LostBot;
   audience?: ConversationAudience;
   access?: ConversationMemberAccess;
+  main?: ConversationMain;
+  originConversationId?: ConversationOrigin;
+  driver?: ConversationDriver;
+  driverPersonId?: ConversationDriverPerson;
+  tookOver?: ConversationTookOver;
+  run?: ConversationRunNumber;
+  unread?: ConversationUnread;
   /**
    * When the caller archived it, or null when they haven't. Absent from a server that predates it. An app reads null and absence alike: as not archived.
    * @nullable
    */
   archivedAt?: string | null;
-  driver?: ConversationDriver;
 }

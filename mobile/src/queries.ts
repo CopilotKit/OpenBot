@@ -16,6 +16,7 @@ import {
   organizationChoices,
   readDeployment,
 } from "./api";
+import { getApprovalMode } from "./api/generated/approvals/approvals";
 import {
   getBot,
   getBotActivity,
@@ -40,12 +41,20 @@ import {
   getConversation,
   listConversations,
 } from "./api/generated/conversations/conversations";
-import { getApprovalMode } from "./api/generated/approvals/approvals";
 import { listEventWakeUps } from "./api/generated/event-wake-ups/event-wake-ups";
-import type { ConversationSummary } from "./api/generated/model";
+import type {
+  ConversationSummary,
+  OrganizationPlan,
+} from "./api/generated/model";
 import { getModelCatalogue } from "./api/generated/models/models";
+import {
+  getOrganizationPlan,
+  listInvitations,
+} from "./api/generated/organizations/organizations";
 import { getPerson } from "./api/generated/people/people";
+import { getBotOrder } from "./api/generated/personal-order/personal-order";
 import { listProactivityActivity } from "./api/generated/proactivity-activity/proactivity-activity";
+import { getRequest, listRequests } from "./api/generated/requests/requests";
 import { getRoutine, listRoutines } from "./api/generated/routines/routines";
 import {
   getMorningBriefSettings,
@@ -57,6 +66,8 @@ import { loadDestinations, loadPublished } from "./bot-context";
 import { SEARCH_PAGE, searchText } from "./conversation-search";
 import { type LoadPages, PAGE_SIZE } from "./load-pages";
 import type { NewestLoad } from "./newest-pages";
+import { readOrder } from "./personal-order/rail-order";
+import type { PlanStanding } from "./shared-copy/account-places";
 import { ASKED_WAITING, STOPPED, waitingTasks } from "./tasks";
 
 /** The kinds of data the socket names, and the first part of every key that holds one. */
@@ -68,6 +79,8 @@ export const KINDS = {
   routines: ["routines"],
   computers: ["computers"],
   conversations: ["conversations"],
+  // What the person's Bots wait on them for (getDeployment `requests`): one record each, for the dock and Inbox.
+  requests: ["requests"],
 } as const;
 
 /** getRoutine's answer for a routine that isn't there, or isn't the person's. */
@@ -113,6 +126,49 @@ export const queries = {
     queryKey: ["deployment"],
     queryFn: () => readDeployment(true),
   }),
+  /**
+   * The organization's plan, for Billing's row on Account. As the web app reads it (app/src/lib/plan/queries.ts): an
+   * OpenBot that needs no plan, or is from before plans, has no such address (404 with no code of its own, or
+   * NOT_FOUND), and that is read as a plan not required, so Billing is left off.
+   */
+  organizationPlan: () => ({
+    queryKey: ["organizationPlan"],
+    queryFn: async (): Promise<OrganizationPlan | PlanStanding> => {
+      try {
+        return await getOrganizationPlan(ORGANIZATION_ID);
+      } catch (error) {
+        if (
+          error instanceof ApiError &&
+          error.status === 404 &&
+          (!error.code || error.code === "NOT_FOUND")
+        )
+          return { required: false, status: "not_required" };
+        throw error;
+      }
+    },
+  }),
+  /**
+   * How many invitations wait for the person's answer, for the count beside Organization on Account: those still
+   * pending, as the web app counts them (app/src/lib/organizations/queries.ts). None where this OpenBot keeps one
+   * organization and has no list of them (no such address).
+   */
+  invitationsWaiting: () => ({
+    queryKey: ["invitationsWaiting"],
+    queryFn: async (): Promise<number> => {
+      try {
+        const invitations = await everyPage(
+          (page) => listInvitations(page),
+          (page) => page.invitations,
+        );
+        return invitations.filter(
+          (invitation) => invitation.status === "pending",
+        ).length;
+      } catch (error) {
+        if (notOffered(error)) return 0;
+        throw error;
+      }
+    },
+  }),
   /** The person asking, as their organization knows them: their role, their onboarding. */
   me: () => ({
     queryKey: ["me"],
@@ -125,6 +181,19 @@ export const queries = {
   bots: () => ({
     queryKey: [...KINDS.bots, "all"],
     queryFn: everyBot,
+    staleTime: BOTS_FRESH_MS,
+  }),
+  /**
+   * The person's own order of their Bots (getBotOrder), the one the web app and OpenBot Desktop show.
+   * Asked only where `deployment.personalOrder` is true. Under the Bots kind, so a change the socket
+   * announces for the Bots reads it again.
+   *
+   * Read tolerantly (./personal-order/rail-order.ts `readOrder`), the one reader for this key: the Bots tab, Home
+   * and New chat share the cache, so each gets the order in the same shape whichever asked first.
+   */
+  botOrder: () => ({
+    queryKey: [...KINDS.bots, "order"],
+    queryFn: async () => readOrder(await getBotOrder(ORGANIZATION_ID)),
     staleTime: BOTS_FRESH_MS,
   }),
   bot: (botId: string) => ({
@@ -207,7 +276,48 @@ export const queries = {
     queryKey: [...KINDS.conversations, channelId],
     queryFn: () => getConversation(ORGANIZATION_ID, channelId),
   }),
+  /**
+   * A main chat's subthreads, newest first, as many as the web app reads for the same job (its `SUBTHREAD_PAGE`, 50):
+   * who drives each, for the dock's Take over (src/main-chat/driver.ts `offersTakeOver`). A new subthread and a take
+   * over read it again (src/main-chat/api.ts, src/dock/request-dock.tsx), and so does a request from a subthread it
+   * doesn't hold yet.
+   */
+  mainChatSubthreads: (mainId: string) => ({
+    queryKey: [...KINDS.conversations, "subthreads", mainId],
+    queryFn: async () =>
+      (
+        await listConversations(ORGANIZATION_ID, {
+          subthreadsOf: mainId,
+          limit: 50,
+        })
+      ).conversations,
+  }),
   /** What waits on the person: the actions their Bots asked about, and the questions they asked. */
+  /**
+   * Every request a Bot waits on the person for, still open: its own and those of Bots it handed work to, every page.
+   * With a conversation, only that conversation's; without, the Bot's whole work (its main chat's dock). Read again
+   * when the socket says `requests` changed (./live-updates.ts).
+   */
+  openRequests: (botId: string, conversationId: string | null) => ({
+    queryKey: [...KINDS.requests, "open", botId, conversationId],
+    queryFn: () =>
+      everyPage(
+        (page) =>
+          listRequests(ORGANIZATION_ID, ME, {
+            ...page,
+            state: "open",
+            botId,
+            ...(conversationId ? { conversationId } : {}),
+          }),
+        (page) => page.requests,
+      ),
+  }),
+  /** One request as the server has it now: after an answer may have been lost on the way, or refused as changed. */
+  request: (requestId: string) => ({
+    queryKey: [...KINDS.requests, "one", requestId],
+    queryFn: () => getRequest(ORGANIZATION_ID, ME, requestId),
+    staleTime: 0,
+  }),
   approvalInbox: () => ({
     queryKey: [...KINDS.approvals, "inbox"],
     queryFn: loadApprovalInbox,

@@ -11,10 +11,13 @@ import { ranResult } from "./settings-tool-cards-admin.calls";
 
 export type ConversationScene =
   | "conversations-list"
+  | "conversations-filtered"
   | "conversations-rename"
   | "conversations-delete"
+  | "conversations-delete-for-everyone"
   | "conversations-group"
-  | "conversations-archive";
+  | "conversations-archive"
+  | "conversations-driver";
 
 export type ConversationChange = {
   before: Record<string, unknown>;
@@ -212,6 +215,30 @@ const MOVE_PIN: ConversationChange = {
   changes: [{ label: `"${BUDGET.title}"`, before: "Pin 2", after: "Pin 1" }],
 };
 
+/** A subthread Ledger started for work from its main chat, which it drives until taken over. */
+export const PRICING = {
+  id: "conv-pricing",
+  title: "Pricing page draft",
+  pinned: false,
+  group: false,
+  current: false,
+  ...ledger,
+};
+
+const TAKE_OVER: ConversationChange = {
+  before: { conversation: PRICING.id, driver: "bot" },
+  after: { conversation: PRICING.id, driver: "person" },
+  summary: `Took over "${PRICING.title}" from Ledger`,
+  changes: [{ label: "Driver", before: "Bot", after: "You" }],
+};
+
+const HAND_BACK: ConversationChange = {
+  before: { conversation: PRICING.id, driver: "person" },
+  after: { conversation: PRICING.id, driver: "bot" },
+  summary: `Handed "${PRICING.title}" back to Ledger`,
+  changes: [{ label: "Driver", before: "You", after: "Bot" }],
+};
+
 /** The server's sentences for what it refuses (conversation-words.ts, conversations-manage.ts). */
 export const NOT_PINNED =
   "That conversation isn't pinned. Pin it first, then move it among your pins.";
@@ -219,6 +246,8 @@ export const NOT_STARTER =
   "Only the person who started this conversation can rename it.";
 export const DELETE_UNATTENDED =
   "Deleting a conversation can't be undone, so it only happens when you ask for it in a conversation. Nobody asked here, so it wasn't done.";
+export const DELETE_NOT_OWNER =
+  "Only the owner of this conversation can delete it for everyone. You can leave it instead.";
 export const CREATOR_STAYS =
   "The person who started this group cannot leave while others are in it.";
 
@@ -246,7 +275,28 @@ const refused = (
   result: `Refused. ${reason}`,
 });
 
+/** A list narrowed by Bot and by three yes-or-no filters, as the server says it narrowed it. */
+export const FILTERS = {
+  bot: "Ledger",
+  unread: true,
+  shared: false,
+  needsInput: true,
+};
+
 export const CONVERSATION_CALLS: ConversationCall[] = [
+  // A list narrowed to Ledger's one-to-one conversations that are unread and wait on the person.
+  ran({
+    id: "call-conversations-filtered",
+    scene: "conversations-filtered",
+    ask: "Which of my Ledger chats need me and haven't been read?",
+    tool: "manage_conversation",
+    args: { action: "list", ...FILTERS },
+    output: {
+      action: "list",
+      filters: FILTERS,
+      conversations: LISTED.filter((one) => one.id === "conv-budget"),
+    },
+  }),
   // The list, then a pin made from it.
   ran({
     id: "call-conversations-list",
@@ -336,6 +386,40 @@ export const CONVERSATION_CALLS: ConversationCall[] = [
       args: { action: "delete", conversation: "Offsite venues" },
     },
     DELETE_UNATTENDED,
+  ),
+
+  // Its owner deleting a shared conversation for everyone in it (forEveryone), waiting with who
+  // loses it; and somebody who doesn't own one asking the same, refused.
+  waiting({
+    id: "call-conversations-delete-for-everyone-waiting",
+    scene: "conversations-delete-for-everyone",
+    ask: "Delete the launch plan conversation for everyone.",
+    tool: "manage_conversation",
+    args: { action: "delete", conversation: "launch plan", forEveryone: true },
+    change: {
+      ...DELETE,
+      summary: `Delete "${LAUNCH.title}" for everyone in it. You can't undo this.`,
+      affected: {
+        summary: "Everyone in it loses it, with all its messages and files",
+        count: 1,
+        people: [{ name: RAJ.name, email: RAJ.email, effect: "loses" }],
+      },
+    },
+    asks: DELETE_ASKS,
+  }),
+  refused(
+    {
+      id: "call-conversations-delete-for-everyone-refused",
+      scene: "conversations-delete-for-everyone",
+      ask: "Delete Offsite venues for everyone.",
+      tool: "manage_conversation",
+      args: {
+        action: "delete",
+        conversation: "Offsite venues",
+        forEveryone: true,
+      },
+    },
+    DELETE_NOT_OWNER,
   ),
 
   // A group: who is in it, adding someone (waiting, then made), taking someone out, and a refusal.
@@ -469,6 +553,47 @@ export const CONVERSATION_CALLS: ConversationCall[] = [
     },
     NOT_PINNED,
   ),
+  // A subthread its Bot drives, taken over, then handed back with what to do next.
+  ran({
+    id: "call-conversations-take-over",
+    scene: "conversations-driver",
+    ask: "Take over the pricing subthread.",
+    tool: "manage_conversation",
+    args: { action: "take_over", conversation: "pricing" },
+    change: TAKE_OVER,
+    output: {
+      action: "take_over",
+      conversation: PRICING,
+      driver: {
+        conversationId: PRICING.id,
+        driver: "person",
+        tookOver: true,
+        run: 4,
+      },
+    },
+  }),
+  ran({
+    id: "call-conversations-hand-back",
+    scene: "conversations-driver",
+    ask: "Hand it back to Ledger and tell it to send the draft.",
+    tool: "manage_conversation",
+    args: {
+      action: "hand_back",
+      conversation: "pricing",
+      note: "Send the draft.",
+    },
+    change: HAND_BACK,
+    output: {
+      action: "hand_back",
+      conversation: PRICING,
+      driver: {
+        conversationId: PRICING.id,
+        driver: "bot",
+        tookOver: false,
+        run: 5,
+      },
+    },
+  }),
 ];
 
 /** The approval requests the waiting calls opened, as the approvals API lists them. */

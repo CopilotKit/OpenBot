@@ -6,6 +6,7 @@ import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 
 import type {
   ComputerActionResult,
+  ComputerBrowserCleared,
   ComputerClick,
   ComputerCommand,
   ComputerCommandResult,
@@ -80,6 +81,9 @@ export const getResetComputerResponseMock = (): ComputerReset => ({
   cleared: true,
 });
 
+export const getClearComputerBrowserResponseMock =
+  (): ComputerBrowserCleared => ({ cleared: true });
+
 export const getUpdateComputerResponseMock = (): ComputerUpdated => ({
   updated: true,
   wasRunning: true,
@@ -91,6 +95,18 @@ export const getGetComputerResponseMock = (): ComputerStatus => ({
 });
 
 export const getWakeComputerResponseMock = (): ComputerStatus => ({
+  botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+  state: "ready",
+});
+
+export const getPauseComputerResponseMock = (): ComputerStatus => ({
+  botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+  state: "absent",
+  pausable: true,
+  paused: true,
+});
+
+export const getResumeComputerResponseMock = (): ComputerStatus => ({
   botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
   state: "ready",
 });
@@ -397,6 +413,36 @@ export const getResetComputerMockHandler = (
   );
 };
 
+export const getClearComputerBrowserMockHandler = (
+  overrideResponse?:
+    | ComputerBrowserCleared
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, ComputerTarget>
+        >[0],
+      ) => Promise<ComputerBrowserCleared> | ComputerBrowserCleared),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string }, ComputerTarget>(
+    "*/api/v2/organizations/:organizationId/computers/clear-browser",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, ComputerTarget>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getClearComputerBrowserResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getUpdateComputerMockHandler = (
   overrideResponse?:
     | ComputerUpdated
@@ -480,6 +526,66 @@ export const getWakeComputerMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getWakeComputerResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPauseComputerMockHandler = (
+  overrideResponse?:
+    | ComputerStatus
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<ComputerStatus> | ComputerStatus),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/computers/:botId/pause",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPauseComputerResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getResumeComputerMockHandler = (
+  overrideResponse?:
+    | ComputerStatus
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<ComputerStatus> | ComputerStatus),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/computers/:botId/resume",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getResumeComputerResponseMock(),
         { status: 200 },
       );
     },
@@ -1395,9 +1501,12 @@ export const getComputersMock = () => [
   getListComputersMockHandler(),
   getStopComputerMockHandler(),
   getResetComputerMockHandler(),
+  getClearComputerBrowserMockHandler(),
   getUpdateComputerMockHandler(),
   getGetComputerMockHandler(),
   getWakeComputerMockHandler(),
+  getPauseComputerMockHandler(),
+  getResumeComputerMockHandler(),
   getGetWorkspaceSnapshotsMockHandler(),
   getGetComputerRetentionMockHandler(),
   getRestoreComputerMockHandler(),

@@ -227,10 +227,25 @@ export type PageFacts = {
  */
 export function readPageFacts(root: ParentNode): PageFacts {
   const header = root.querySelector('[data-slot="page-header"]');
+  const heading = root.querySelector('[data-slot="page-title"]');
+  /*
+   * The new design's page may give its title twice, the wide one and a phone's, one of them hidden
+   * (`RedesignPage`'s `phoneTitle`): the title is the one shown, or the wide one while the page's
+   * styles have not said which, never the two run together.
+   */
+  const parts = heading ? [...heading.children] : [];
+  const shown = parts.filter((child) => child.checkVisibility?.() ?? true);
   const title =
-    root.querySelector('[data-slot="page-title"]')?.textContent?.trim() || null;
+    (parts.length > 1
+      ? (shown.length === 1 ? shown[0] : parts[0])?.textContent
+      : heading?.textContent
+    )?.trim() || null;
   const bar = header?.parentElement?.parentElement?.previousElementSibling;
-  const link = bar?.querySelector<HTMLAnchorElement>("a[href]");
+  // The new design's page draws its back link in its own bar (`RedesignPage`'s `settings-bar`).
+  const link =
+    root.querySelector<HTMLAnchorElement>(
+      '[data-slot="settings-bar"] a[href]',
+    ) ?? bar?.querySelector<HTMLAnchorElement>("a[href]");
   const href = link?.getAttribute("href");
   return {
     title,
@@ -258,7 +273,12 @@ function usePageFacts(root: HTMLElement | null): PageFacts {
       subtree: true,
       characterData: true,
     });
-    return () => observer.disconnect();
+    // A window crossing the phone's width swaps which title the page shows.
+    window.addEventListener("resize", read);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", read);
+    };
   }, [root]);
   return facts;
 }

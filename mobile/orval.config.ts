@@ -18,6 +18,7 @@ export default defineConfig({
       target: "../api/openapi.yaml",
       filters: {
         tags: [
+          "API keys",
           "App access requests",
           "Approval rules",
           "Approvals",
@@ -34,6 +35,7 @@ export default defineConfig({
           "Devices",
           "Event wake-ups",
           "Follow-ups",
+          "Imports",
           "Memory",
           "Models",
           "Notification settings",
@@ -43,8 +45,10 @@ export default defineConfig({
           "Personal order",
           "Proactivity activity",
           "Reactions",
+          "Requests",
           "Routines",
           "Saved logins",
+          "Sessions",
           "Shared use",
           "Skills",
           "Tasks",

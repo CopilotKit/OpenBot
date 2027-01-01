@@ -18,7 +18,6 @@ import {
   IconArrowUpRight,
   IconCheck,
   IconEyeOff,
-  IconPlayerPlay,
   IconRadar,
   IconThumbDown,
   IconThumbUp,
@@ -125,9 +124,12 @@ function useItemActions(item: CheckInItem, here?: string) {
 export function OriginBots({
   item,
   seedOf,
+  finishOf,
 }: {
   item: Pick<CheckInItem, "originBots">;
-  seedOf?: (botId: string) => string | undefined;
+  seedOf?: (botId: string) => string | null | undefined;
+  /** The finish each Bot saved, by id, drawn with its seed. */
+  finishOf?: (botId: string) => string | null | undefined;
 }) {
   const bots = item.originBots;
   if (!bots?.length) return null;
@@ -143,7 +145,8 @@ export function OriginBots({
             )}
           >
             <BotOrb
-              seed={seedOf?.(bot.id) || bot.id}
+              seed={seedOf?.(bot.id) ?? null}
+              finish={finishOf?.(bot.id)}
               name={bot.name}
               size={16}
             />
@@ -165,12 +168,15 @@ function ItemBody({
   item,
   caption,
   seedOf,
+  finishOf,
   now,
 }: {
   item: CheckInItem;
   /** Which Bot raised it, on a list of every Bot's. */
   caption?: string;
-  seedOf?: (botId: string) => string | undefined;
+  seedOf?: (botId: string) => string | null | undefined;
+  /** The finish each Bot saved, by id, drawn with its seed. */
+  finishOf?: (botId: string) => string | null | undefined;
   /** It can't wait for the morning brief: marked Now, as the Tasks list puts it first. */
   now?: boolean;
 }) {
@@ -202,7 +208,7 @@ function ItemBody({
           {rest.trim()}
         </Text>
       ) : null}
-      <OriginBots item={item} seedOf={seedOf} />
+      <OriginBots item={item} seedOf={seedOf} finishOf={finishOf} />
       {link ? (
         <Pressable
           accessibilityRole="link"
@@ -346,7 +352,9 @@ export function ItemRow({
   item,
   botName,
   seed,
+  finish,
   seedOf,
+  finishOf,
   className,
   now,
   onHide,
@@ -354,8 +362,12 @@ export function ItemRow({
   item: CheckInItem;
   botName: string;
   /** The Bot's orb seed: drawn where the list mixes Bots, left out on the Bot's own page. */
-  seed?: string;
-  seedOf?: (botId: string) => string | undefined;
+  seed?: string | null;
+  /** The finish the Bot saved, drawn with `seed`. */
+  finish?: string | null;
+  seedOf?: (botId: string) => string | null | undefined;
+  /** The finish each Bot saved, by id, drawn with its seed. */
+  finishOf?: (botId: string) => string | null | undefined;
   className?: string;
   /** Marked Now: it can't wait for the morning brief. */
   now?: boolean;
@@ -364,12 +376,15 @@ export function ItemRow({
 }) {
   return (
     <View className={cn("flex-row gap-3 px-4 py-3", className)}>
-      {seed ? <BotOrb seed={seed} name={botName} size={40} /> : null}
+      {seed ? (
+        <BotOrb seed={seed} finish={finish} name={botName} size={40} />
+      ) : null}
       <View className="flex-1 gap-3">
         <ItemBody
           item={item}
           caption={seed ? botName : undefined}
           seedOf={seedOf}
+          finishOf={finishOf}
           now={now}
         />
         <ItemActions item={item} onHide={onHide} />
@@ -379,8 +394,9 @@ export function ItemRow({
 }
 
 /**
- * An item on a list, swiped to decide it as Claude Duet's cards are: right to Work on it, left to hide it (with Undo,
- * `onHide`). Its buttons do the same, and Useful and Not useful stay on it. A swipe's failure is said under the item.
+ * An item on a list: swiped left, it hides (with Undo, `onHide`). No swipe starts work, in either design: a swipe can
+ * fire by accident, and Work on it hands the item to its Bot, which spends. Work on it is its button, pressed, and a
+ * screen reader offers it on the item too. Useful and Not useful stay on it. A failure is said under the item.
  */
 export function SwipeItemRow(props: Parameters<typeof ItemRow>[0]) {
   const { item, onHide } = props;
@@ -390,15 +406,21 @@ export function SwipeItemRow(props: Parameters<typeof ItemRow>[0]) {
     <View>
       <SwipeCard
         disabled={!open || Boolean(action.busy)}
-        accept={{
-          label: "Work on it",
-          icon: IconPlayerPlay,
-          onSwipe: () =>
-            void action.run("start", async () => {
-              await startItem(item);
-              readItemsAgain();
-            }),
-        }}
+        actions={
+          open && !action.busy
+            ? [
+                {
+                  name: "work",
+                  label: "Work on it",
+                  onPress: () =>
+                    void action.run("start", async () => {
+                      await startItem(item);
+                      readItemsAgain();
+                    }),
+                },
+              ]
+            : []
+        }
         dismiss={
           onHide
             ? { label: "Hide", icon: IconEyeOff, onSwipe: onHide }
@@ -417,6 +439,30 @@ export function SwipeItemRow(props: Parameters<typeof ItemRow>[0]) {
 }
 
 /**
+ * An item's review in an Inbox row (./inbox/review.tsx): what it says and where it came from, and what the person can
+ * do with it. Work on it is a button pressed here, never a swipe.
+ */
+export function ItemReview({
+  item,
+  seedOf,
+  finishOf,
+  onHide,
+}: {
+  item: CheckInItem;
+  seedOf?: (botId: string) => string | null | undefined;
+  /** The finish each Bot saved, by id, drawn with its seed. */
+  finishOf?: (botId: string) => string | null | undefined;
+  onHide?: () => void;
+}) {
+  return (
+    <View className="gap-3">
+      <ItemBody item={item} seedOf={seedOf} finishOf={finishOf} />
+      <ItemActions item={item} onHide={onHide} />
+    </View>
+  );
+}
+
+/**
  * One item as a card of its own: in a conversation, where a Bot raised it (`suggest_next_step`), and on the screen a
  * notification about it opens. What it shows is the item as it stands now, so a conversation opened again shows what
  * became of each one. The radar is Proactivity's mark, as on the web app's card.
@@ -427,6 +473,7 @@ export function ItemCard({
   here,
   highlighted,
   seedOf,
+  finishOf,
 }: {
   item: CheckInItem;
   /** The Bot that raised it, said over the item where the card stands alone. */
@@ -434,7 +481,9 @@ export function ItemCard({
   /** The conversation the card is in, so Work on it there sends in place. */
   here?: string;
   highlighted?: boolean;
-  seedOf?: (botId: string) => string | undefined;
+  seedOf?: (botId: string) => string | null | undefined;
+  /** The finish each Bot saved, by id, drawn with its seed. */
+  finishOf?: (botId: string) => string | null | undefined;
 }) {
   return (
     <Card highlighted={highlighted} className="gap-3">
@@ -451,7 +500,7 @@ export function ItemCard({
           {botName ? `${botName} · Proactivity` : "Proactivity"}
         </Text>
       </View>
-      <ItemBody item={item} seedOf={seedOf} />
+      <ItemBody item={item} seedOf={seedOf} finishOf={finishOf} />
       <View className="h-px bg-border" />
       <ItemActions item={item} here={here} />
     </Card>
@@ -473,6 +522,8 @@ export function NextStepCard({
   const bots = useLoad(queries.bots());
   const seedOf = (botId: string) =>
     bots.data?.find((bot) => bot.id === botId)?.avatarSeed || undefined;
+  const finishOf = (botId: string) =>
+    bots.data?.find((bot) => bot.id === botId)?.finish;
   if (item.data)
     return (
       <ItemCard
@@ -480,6 +531,7 @@ export function NextStepCard({
         botName={bots.data?.find((bot) => bot.id === item.data?.botId)?.name}
         here={here}
         seedOf={seedOf}
+        finishOf={finishOf}
       />
     );
   return (
@@ -513,10 +565,13 @@ export function TaskRow({
   task,
   botName,
   seed,
+  finish,
 }: {
   task: Task;
   botName: string;
-  seed: string;
+  seed: string | null;
+  /** The finish the Bot saved, drawn with `seed`. */
+  finish: string | null | undefined;
 }) {
   const next =
     task.status === "failed"
@@ -539,7 +594,7 @@ export function TaskRow({
       }
       className="flex-row gap-3 px-4 py-3 active:bg-fill"
     >
-      <BotOrb seed={seed} name={botName} size={40} />
+      <BotOrb seed={seed} finish={finish} name={botName} size={40} />
       <View className="flex-1 gap-0.5">
         <Text
           variant="caption"

@@ -151,7 +151,7 @@ export function partsAnswer(parts: readonly QuestionPart[], form: FormData) {
  * One decision is a questionnaire of one, and reads as a single question: no "Question 1 of 1",
  * and one answer to send rather than answers.
  */
-function QuestionParts({
+export function QuestionParts({
   parts,
   onAnswered,
   disabled,
@@ -251,12 +251,16 @@ export function QuestionNotice({
   question,
   botName,
   avatarSeed,
+  finish,
   onAnswered,
   disabled = false,
 }: {
   question: WaitingQuestion;
   botName: string;
-  avatarSeed: string;
+  /** The asking Bot's own seed; null with no record of it, drawn as the neutral orb. */
+  avatarSeed: string | null;
+  /** The finish somebody chose for the Bot, drawn with its seed. */
+  finish: string | null | undefined;
   onAnswered: (answer: string) => Promise<void>;
   /** Drawn, but not yet answerable or dismissable here: the conversation is still being joined. */
   disabled?: boolean;
@@ -278,7 +282,7 @@ export function QuestionNotice({
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <BotOrb name={botName} seed={avatarSeed} size={18} />
+          <BotOrb finish={finish} name={botName} seed={avatarSeed} size={18} />
           <p className="truncate text-muted-foreground text-xs">
             <span className="font-medium text-foreground">{botName}</span> is
             waiting on your answer

@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * A comment's author: the person's picture or initials, or for a Bot's reply the Bot's orb, the same
- * sphere the sidebar draws it with. A Bot the viewer can't list is seeded by its id.
+ * sphere the sidebar draws it with. A Bot the viewer can't list is the neutral orb, never its id's.
  */
 export function CommentAuthorAvatar({
   author,
@@ -34,8 +34,9 @@ export function CommentAuthorAvatar({
   if (author.kind === "bot" && author.botId)
     return (
       <BotOrb
+        finish={bot?.finish}
         name={author.botName ?? bot?.name ?? "Bot"}
-        seed={bot?.avatarSeed ?? author.botId}
+        seed={bot?.avatarSeed ?? null}
         size={pixels}
       />
     );

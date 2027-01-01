@@ -5,11 +5,12 @@ import {
   RELEASE,
 } from "@openbot/shared/client-version";
 import {
-  type QueryClient,
+  QueryClient,
+  QueryClientContext,
   queryOptions,
   useQuery,
 } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 import type { Deployment } from "@/lib/api/generated/model";
 import { getDeployment } from "@/lib/api/generated/organization-settings/organization-settings";
 import { listOrganizations } from "@/lib/api/generated/organizations/organizations";
@@ -115,6 +116,17 @@ export type DeploymentCapabilities = {
    * where Work on it makes tasks: an item then opens where it did before.
    */
   itemConversations?: boolean;
+  /**
+   * Whether each person has one main chat per Bot, with subthreads started from it and who drives
+   * each (openMainConversation, createSubthread, take over and hand back). Absent from a server older
+   * than it, where a Bot opens on a new conversation as before.
+   */
+  mainConversations?: boolean;
+  /**
+   * Whether listConversations and listArtifacts read their narrowing filters, `botId` on artifacts
+   * among them. Absent from a server older than it, which lists every artifact whatever is asked.
+   */
+  listFilters?: boolean;
   /**
    * Whether the audit trail's list and export take `search`, so the Activity page's search box asks
    * the server over the whole trail and Export CSV holds what the table shows. Absent from a server
@@ -278,6 +290,12 @@ export type DeploymentCapabilities = {
    * there saves the whole skill with `replaceSkill`, as before.
    */
   partialSkillChanges?: boolean;
+  /**
+   * Whether a person's own skills reach the Bots they own by themselves, and a switch off on one Bot
+   * holds in their own conversations with it too (`skillsReachEveryBot`). False from a server that
+   * doesn't say, where a skill is on only for the Bots it is switched on for.
+   */
+  skillsReachEveryBot?: boolean;
   /**
    * Whether replaceApp on a server already here may leave out its title and url, each kept as the
    * server has it (`partialAppChanges`). False from a server that doesn't say, which needs both on
@@ -464,6 +482,8 @@ export const deploymentKeys = {
     ["deployment", "bot-admin", organizationId ?? null] as const,
   redesign: (organizationId: string | undefined) =>
     ["deployment", "redesign", organizationId ?? null] as const,
+  sharedConversationAttachments: () =>
+    ["deployment", "shared-conversation-attachments"] as const,
   personalOrder: (organizationId: string | undefined) =>
     ["deployment", "personal-order", organizationId ?? null] as const,
   desktopSignIns: () => ["deployment", "desktop-sign-ins"] as const,
@@ -554,22 +574,58 @@ export function sharedConversationsQueryOptions() {
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
-    queryFn: async ({ signal }): Promise<boolean> =>
-      (
-        await readDeployment({
-          signal,
-          fallback: "Couldn't load what OpenBot offers you.",
-        })
-      ).sharedConversations === true,
+    queryFn: async ({ signal }): Promise<SharedConversationsOffer> => {
+      const deployment = await readDeployment({
+        signal,
+        fallback: "Couldn't load what OpenBot offers you.",
+      });
+      const offered = deployment.sharedConversations === true;
+      return {
+        offered,
+        // An older server doesn't say, and offered them wherever it offered any: as it did then.
+        start:
+          offered && (deployment.sharedConversationsStart ?? true) === true,
+      };
+    },
   });
 }
+
+/** What the server offers this person of shared conversations (getDeployment). */
+export type SharedConversationsOffer = {
+  /** `sharedConversations`: draw the shared conversations they're in. */
+  offered: boolean;
+  /**
+   * `sharedConversationsStart`: they can start one or add somebody. False in an organization of one,
+   * which has nobody to add, until a second person joins.
+   */
+  start: boolean;
+};
 
 /**
  * Whether to draw anything of shared conversations: true only once the server has said it offers
  * them to this person. False while the answer is on its way, and wherever it says no.
  */
 export function useSharedConversations(): boolean {
-  return useQuery(sharedConversationsQueryOptions()).data === true;
+  return (
+    useQuery({
+      ...sharedConversationsQueryOptions(),
+      select: (offer) => offer.offered,
+    }).data === true
+  );
+}
+
+/**
+ * Whether to offer a way to start a shared conversation or add somebody to one (Add people, Add
+ * someone, Start a group): the one gate every such entry asks. False in an organization with nobody
+ * else in it, while the answer is on its way, and wherever shared conversations aren't offered.
+ */
+export function useSharedConversationsStart(): boolean {
+  return (
+    useQuery({
+      ...sharedConversationsQueryOptions(),
+      select: (offer) => offer.start,
+    }).data === true
+  );
 }
 
 /**
@@ -597,9 +653,10 @@ export function botAdminQueryOptions() {
 
 /**
  * Whether the server offers the new design to the person signed in (`redesign` on getDeployment):
- * true only in the organizations the deployment names for trying it. Its own read for the reason Bot
- * Admin has one: it is the organization's and can change while the tab stays open. Absent is no, and
- * today's design stays exactly as it is.
+ * Bot finishes, the glass message box and the screens built on them. Its own read for the reason Bot
+ * Admin has one: it is the organization's, offered to named organizations first, and can be turned
+ * off while the tab stays open. Absent is no: an older server, or a person not offered it, keeps
+ * today's design.
  */
 export function redesignQueryOptions() {
   const organization = currentOrganizationId();
@@ -618,9 +675,53 @@ export function redesignQueryOptions() {
   });
 }
 
-/** Whether to draw the new design: true only once the server has said so, false while it is asked. */
+/**
+ * Whether to draw the new design: true only once the server has said it offers it to this person.
+ * False while the answer is on its way, and wherever it says no, so today's design never flickers
+ * away for somebody not offered the new one.
+ *
+ * Drawn with no query client around it (a component's test, an embed's part), it asks nothing and
+ * says no, as a server that never answered would: the switch is off by default, so every component
+ * that branches on it can be drawn on its own, as `usePublicAppAddress` can.
+ */
 export function useRedesign(): boolean {
-  return useQuery(redesignQueryOptions()).data === true;
+  const client = useContext(QueryClientContext);
+  const options = redesignQueryOptions();
+  return (
+    useQuery(
+      { ...options, enabled: client !== undefined && options.enabled },
+      client ?? NO_CLIENT,
+    ).data === true
+  );
+}
+
+/** For a component drawn with no query client around it: it asks nothing. */
+const NO_CLIENT = new QueryClient();
+
+/**
+ * Whether a person's message in a shared conversation carries files (`sharedConversationAttachments`
+ * on getDeployment): sendConversationMessage takes `attachmentIds` there. The server's, not the
+ * person's, and it changes when the server is upgraded, so it is read again as the attachment limits
+ * are. Absent is no: an older server sends such a message as its text alone and refuses the ids.
+ */
+export function sharedConversationAttachmentsQueryOptions() {
+  return queryOptions({
+    queryKey: deploymentKeys.sharedConversationAttachments(),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    queryFn: async ({ signal }): Promise<boolean> =>
+      (
+        await readDeployment({
+          signal,
+          fallback: "Couldn't load what OpenBot offers you.",
+        })
+      ).sharedConversationAttachments === true,
+  });
+}
+
+/** Whether a shared conversation takes a person's files: true only once the server has said so. */
+export function useSharedConversationAttachments(): boolean {
+  return useQuery(sharedConversationAttachmentsQueryOptions()).data === true;
 }
 
 /**
@@ -866,6 +967,8 @@ export function deploymentCapabilitiesQueryOptions() {
         midTurnMessages: body.midTurnMessages === true,
         eventWakeUps: body.eventWakeUps === true,
         itemConversations: body.itemConversations === true,
+        mainConversations: body.mainConversations === true,
+        listFilters: body.listFilters === true,
         auditSearch: body.auditSearch === true,
         auditFacets: body.auditFacets === true,
         tokenUsage: body.tokenUsage === true,
@@ -876,6 +979,7 @@ export function deploymentCapabilitiesQueryOptions() {
         listEntryChanges: body.listEntryChanges === true,
         partialBotChanges: body.partialBotChanges === true,
         partialSkillChanges: body.partialSkillChanges === true,
+        skillsReachEveryBot: body.skillsReachEveryBot === true,
         partialAppChanges: body.partialAppChanges === true,
         partialNetworkPolicyChanges: body.partialNetworkPolicyChanges === true,
         partialWindowsAllowlistChanges:
@@ -1082,6 +1186,16 @@ export function useEventWakeUps(): boolean {
 export function useItemConversations(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.itemConversations === true;
+}
+
+/**
+ * Whether a Bot opens on the person's main chat with it, with subthreads, in the redesigned app:
+ * both the redesign switch and a server that keeps main chats. False while either answer is on its
+ * way, so nothing changes until both have said yes.
+ */
+export function useMainChats(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return useRedesign() && capabilities.data?.mainConversations === true;
 }
 
 /** {@link offersMemory} for a route guard, which has the query client and no component. */

@@ -124,8 +124,10 @@ paths:
         that AG-UI address, which the server checks before saving. A key, when
         given, is stored encrypted and never returned. Asking for isolated
         needs the caller's Isolated Bots switch and a deployment that can give
-        a Bot a computer of its own. A repeated request with the same
-        Idempotency-Key and body returns the first result.
+        a Bot a computer of its own. With connectedApps none, it starts with
+        none of the caller's connected apps (see BotConnectedApps). A repeated
+        request with the same Idempotency-Key and body returns the first
+        result.
       security:
         - webSession: []
         - appOAuth: [bots:write]
@@ -490,14 +492,31 @@ paths:
       summary: Duplicate a Bot
       description: >-
         Make a private copy of a Bot the caller can see, owned by the caller,
-        with its address and its key. The copy keeps a computer of its own
+        with its address. The copy never carries the original's key or its
+        credential for calling OpenBot back: on the copy, hasAuth and
+        hasCallbackToken are false. Its runs send no key until the caller
+        sets one with updateBot's auth. The copy keeps a computer of its own
         only when the caller may give it one. Needs the caller's Bots switch.
+        With connectedApps none, the copy starts with none of the caller's
+        connected apps (see BotConnectedApps). Sent with no body, it is
+        copied as before.
       security:
         - webSession: []
         - appOAuth: [bots:write]
         - apiKey: []
       parameters:
         - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DuplicateBotRequest'
+            examples:
+              noConnectedApps:
+                summary: A copy that starts with none of the caller's connected apps.
+                value:
+                  connectedApps: none
       responses:
         '201':
           description: The copy.
@@ -1979,6 +1998,8 @@ components:
         avatarSeed:
           type: string
           description: The seed its avatar is drawn from.
+        finish:
+          $ref: '#/components/schemas/BotFinish'
         visibility:
           $ref: '#/components/schemas/BotVisibility'
         hidden:
@@ -2295,6 +2316,42 @@ components:
           type: string
           writeOnly: true
           description: The header's value.
+    BotFinish:
+      type: string
+      description: >-
+        The finish the Bot is drawn in, by its name, as somebody who may change
+        the Bot chose it: one of BotFinishName's names, or a name a newer
+        release added. Absent when nobody chose one, and from a server older
+        than this field: the Bot is then drawn from its avatarSeed, as before.
+        A client draws a name it doesn't know as if none were chosen, and
+        never sends it back or writes another over it unless a person picks
+        one. Never part of avatarSeed, which stays the same.
+      example: cobalt
+    BotFinishName:
+      type: string
+      enum:
+        - ruby
+        - red
+        - orange
+        - yellow
+        - citron
+        - mint
+        - teal
+        - sky
+        - cobalt
+        - lilac
+        - pink
+        - white
+        - silver
+        - gold
+        - bronze
+        - black
+      description: >-
+        A finish to draw the Bot in, by its name. The names a person reads are,
+        in this order: Ruby, Coral, Tangerine, Sun, Citron, Jade, Lagoon,
+        Azure, Cobalt, Violet, Orchid, Marble, Silver, Gold, Bronze and Onyx.
+        Choosing one changes this Bot only. Absent leaves the finish as it
+        is. A later release may add names.
     BotName:
       type: string
       minLength: 1
@@ -2403,6 +2460,10 @@ components:
           description: >-
             The Bot's default model and thinking level, checked as updateBot
             checks it. Omit, or send null, for the deployment default.
+        finish:
+          $ref: '#/components/schemas/BotFinishName'
+          description: >-
+            The finish it is drawn in. Omit to draw it from its avatarSeed.
         harness:
           type: string
           description: >-
@@ -2436,6 +2497,30 @@ components:
             - ag2
             - langroid
             - mastra
+        connectedApps:
+          $ref: '#/components/schemas/BotConnectedApps'
+    DuplicateBotRequest:
+      description: How the copy starts. Every field may be left out.
+      type: object
+      additionalProperties: false
+      properties:
+        connectedApps:
+          $ref: '#/components/schemas/BotConnectedApps'
+    BotConnectedApps:
+      type: string
+      enum: [given, none]
+      default: given
+      description: >-
+        Whether the new Bot starts with the caller's connected apps. none: it
+        starts with none of them. Each app the caller could give it is taken
+        back on it as takeBackBotApp does, on the trail and kept as their
+        decision, so it holds an app only once they give it one (giveBotApp).
+        given, or left out as apps before this sent it: where the
+        organization's apps are open, it is given each app the caller
+        connected the first time its apps are read. Either way it changes
+        nothing in OpenBot Personal, where every Bot can use every app turned
+        on, and an app connected later reaches it as it reaches any of the
+        caller's Bots.
     UpdateBotRequest:
       description: >-
         What changes about a Bot: only the fields to change. A field left out
@@ -2471,6 +2556,12 @@ components:
           description: >-
             A model from the connected provider and its thinking level. Null resets
             to the deployment default. Omit to keep the current setting.
+        finish:
+          $ref: '#/components/schemas/BotFinishName'
+          description: >-
+            The finish it is drawn in from now on, for everybody who sees it.
+            Only somebody who may change the Bot may set it, as with its name.
+            Omit to keep the current finish.
     BotConnectionTestRequest:
       type: object
       additionalProperties: false

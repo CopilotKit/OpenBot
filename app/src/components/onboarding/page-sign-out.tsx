@@ -1,6 +1,7 @@
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
 import { Button } from "@/components/ui/button";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
+import { useRedesign } from "@/lib/deployment/queries";
 import { cn } from "@/lib/utils";
 
 /**
@@ -21,13 +22,23 @@ import { cn } from "@/lib/utils";
 export function PageSignOut() {
   const offered = useSignOutOffered();
   const signOut = useSignOut();
+  const redesign = useRedesign();
   if (!offered) return null;
   return (
     <Button
       className={cn(
-        "absolute top-3 right-3 z-20",
-        // Lined up with the OpenBot name above it (`Stage`'s column padding, less the button's own).
-        "lg:group-has-data-onboarding-panel/onboarding:top-auto lg:group-has-data-onboarding-panel/onboarding:right-auto lg:group-has-data-onboarding-panel/onboarding:bottom-6 lg:group-has-data-onboarding-panel/onboarding:left-[2.625rem] xl:group-has-data-onboarding-panel/onboarding:left-[3.625rem]",
+        redesign
+          ? /*
+             * The new design's first visit is a card (`FirstVisitFrame`): Sign out takes the place of
+             * its close, at the right of its header, 12px in from the card's top and 14px from its
+             * side (10px on a phone, where the card is the screen), as quiet as the header's arrow.
+             */
+            "fv-sign-out"
+          : [
+              "absolute top-3 right-3 z-20",
+              // Lined up with the OpenBot name above it (`Stage`'s column padding, less the button's own).
+              "lg:group-has-data-onboarding-panel/onboarding:top-auto lg:group-has-data-onboarding-panel/onboarding:right-auto lg:group-has-data-onboarding-panel/onboarding:bottom-6 lg:group-has-data-onboarding-panel/onboarding:left-[2.625rem] xl:group-has-data-onboarding-panel/onboarding:left-[3.625rem]",
+            ],
       )}
       data-onboarding-sign-out=""
       disabled={signOut.pending}

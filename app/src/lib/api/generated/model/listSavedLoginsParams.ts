@@ -6,6 +6,13 @@ import type { LimitParameter } from "./limitParameter";
 
 export type ListSavedLoginsParams = {
   /**
+   * Only the saved logins for a site this Bot signed in to for the person (a sign-in request of the Bot's that ended signed in). A Bot with none answers an empty page.
+   * @minLength 1
+   * @maxLength 200
+   * @pattern ^[^\x00]*$
+   */
+  botId?: string;
+  /**
    * Most items in one page.
    * @minimum 1
    * @maximum 100

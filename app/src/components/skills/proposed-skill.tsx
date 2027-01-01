@@ -4,6 +4,7 @@ import { Badge, GalleryFrame } from "@/components/gallery/frame";
 import { Button } from "@/components/ui/button";
 import { NOT_ANSWERED, unansweredLine } from "@/lib/copilot/unanswered";
 import { useSettledAnswer } from "@/lib/copilot/use-send-answer";
+import { useListWords } from "@/lib/inbox/design-words";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import type { SkillFormValues } from "@/lib/skills/form";
 import {
@@ -71,6 +72,7 @@ export function ProposedSkillCard({
     result,
     isSkillCardAnswer,
   );
+  const listWords = useListWords();
 
   if (answered !== null) {
     return (
@@ -133,7 +135,7 @@ export function ProposedSkillCard({
 
   return (
     <GalleryFrame
-      action={<Badge tone="caution">Waiting on you</Badge>}
+      action={<Badge tone="caution">{listWords.waiting}</Badge>}
       caption={
         replaces
           ? `This replaces ${replaces.title}, which is ${replaces.ownership}.`

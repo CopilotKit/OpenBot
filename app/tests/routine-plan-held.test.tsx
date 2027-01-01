@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import type { QueryClient } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
+import { OLD_COORDINATOR_WORDS } from "@/lib/inbox/old-design-words";
 import { failureSaid, unavailableSaid } from "../src/lib/load-failure";
 import { NEW_CONVERSATION } from "../src/lib/routines/form";
 import {
@@ -88,7 +89,10 @@ async function run(plan: RoutinePlan): Promise<Error | undefined> {
   const queryClient = {
     invalidateQueries: async () => {},
   } as unknown as QueryClient;
-  const options = createFromPlanMutationOptions(queryClient);
+  const options = createFromPlanMutationOptions(
+    queryClient,
+    OLD_COORDINATOR_WORDS,
+  );
   return options
     .mutationFn?.(plan, { client: queryClient, meta: undefined })
     .then(

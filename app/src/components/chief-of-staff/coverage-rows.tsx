@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import type { CoordinatorWords } from "@/lib/inbox/design-words";
 
 /** Where what a covered Bot raises goes: to the Chief of Staff, or straight to the person. */
 export type Route = "reports" | "direct";
@@ -16,6 +17,14 @@ export function useBotSeeds() {
   return useQuery({
     ...agentListQueryOptions(),
     select: (list) => new Map(list.map((bot) => [bot.id, bot.avatarSeed])),
+  }).data;
+}
+
+/** The finish somebody chose for each Bot, by id, from the same list: drawn with its seed. */
+export function useBotFinishes() {
+  return useQuery({
+    ...agentListQueryOptions(),
+    select: (list) => new Map(list.map((bot) => [bot.id, bot.finish])),
   }).data;
 }
 
@@ -41,9 +50,11 @@ export const NEW_BOTS_JOIN = "Bots you start using join switched on.";
  * looks on its own is on its own Proactivity tab, which the row opens. "Not covered", the old line
  * for off, said nothing a person could act on.
  */
-export function coverageLine(covered: boolean, route: Route): string {
-  if (!covered) return "Your Chief of Staff doesn't hear from it";
-  return route === "direct"
-    ? "Reaches you directly"
-    : "Reports to your Chief of Staff";
+export function coverageLine(
+  covered: boolean,
+  route: Route,
+  words: Pick<CoordinatorWords, "reportsTo" | "notIn">,
+): string {
+  if (!covered) return words.notIn;
+  return route === "direct" ? "Reaches you directly" : words.reportsTo;
 }

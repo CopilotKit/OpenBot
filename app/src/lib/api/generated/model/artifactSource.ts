@@ -13,4 +13,10 @@ export interface ArtifactSource {
    * @nullable
    */
   turnId: string | null;
+  /**
+   * The message in that conversation that made it, as the conversation's messages name it: the Bot's message that called the tool, or the reply a person made an artifact of. An app opens the conversation at it for Show in conversation. Null when it isn't known (an artifact made before servers kept it, or not from a message). Absent from a server older than it, which an app reads as null.
+   * @maxLength 500
+   * @nullable
+   */
+  messageId?: string | null;
 }

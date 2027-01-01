@@ -14,8 +14,15 @@ import {
   useFittedWidth,
   useFullWidthHeight,
 } from "@/components/browser/fitted-window";
-import { IconLock, IconWorld, IconX } from "@/components/icons";
+import {
+  IconDeviceDesktop,
+  IconLock,
+  IconTerminal2,
+  IconWorld,
+  IconX,
+} from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Dialog,
   DialogBody,
@@ -54,7 +61,10 @@ import {
   startComputer,
 } from "@/lib/computers/screen";
 import { useComputerControl } from "@/lib/computers/use-control";
-import { useOffersSignInBackToForm } from "@/lib/deployment/queries";
+import {
+  useOffersSignInBackToForm,
+  useRedesign,
+} from "@/lib/deployment/queries";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { useSignInAtWheel } from "@/lib/passwords/at-wheel";
 import { askForPrivateSignIn } from "@/lib/passwords/form-asked";
@@ -65,7 +75,12 @@ import { ChannelAvatar } from "../channels/avatar";
 import { BotBrowserBar } from "./bot-browser";
 import { ComputerBlocked } from "./computer-blocked";
 import { ComputerControlButton } from "./computer-controls";
-import { ComputerStarting, ComputerTrouble } from "./computer-starting";
+import {
+  ComputerOff,
+  ComputerStarting,
+  ComputerTrouble,
+} from "./computer-starting";
+import { ComputerTerminal } from "./computer-terminal";
 import {
   LiveScreen,
   type LiveScreenHandle,
@@ -164,10 +179,6 @@ async function preloadFrame(base64: string): Promise<void> {
   }
 }
 
-function capitalise(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
 /**
  * A problem worth showing: what is wrong, as a heading, and the sentence that says why. `recoverable` false is a
  * computer that would fail the same way if started again, drawn with no Try again.
@@ -216,6 +227,9 @@ function NothingToSee({
   owner = "the Bot's",
   onRetry,
   retrying = false,
+  onTurnOn,
+  turningOn = false,
+  turnOnFailed = false,
 }: {
   /** What is wrong, as a heading and the sentence that says why. Drawn with Try again (`ComputerTrouble`). */
   problem: ShownProblem | null;
@@ -223,6 +237,12 @@ function NothingToSee({
   onRetry: () => void;
   /** A Try again is on its way. */
   retrying?: boolean;
+  /** Turn on, for a computer that is off (`ComputerOff`): the press that starts it. */
+  onTurnOn: () => void;
+  /** A Turn on is on its way. */
+  turningOn?: boolean;
+  /** The last Turn on could not reach the server. */
+  turnOnFailed?: boolean;
   /**
    * Starting the computer was refused for good (the organization is at its computer limit, say). It stays off, and
    * the screen says why in the server's sentence, rather than that it starts when the Bot next uses it.
@@ -277,6 +297,17 @@ function NothingToSee({
     return inButton ? null : (
       <ComputerStarting className="absolute inset-0" owner={owner} />
     );
+  // Off, with Turn on: a button of its own, so the tile draws it beside its button rather than in it.
+  if (!settled && waiting === "asleep")
+    return inButton ? null : (
+      <ComputerOff
+        className="absolute inset-0"
+        failed={turnOnFailed}
+        onTurnOn={onTurnOn}
+        owner={owner}
+        turningOn={turningOn}
+      />
+    );
   return (
     <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 p-4 text-center text-muted-foreground text-sm">
       {settled ? (
@@ -305,11 +336,6 @@ function NothingToSee({
             </>
           ) : null}
         </>
-      ) : waiting === "asleep" ? (
-        <span role="status">
-          {capitalise(owner)} computer is off. It starts when the Bot next uses
-          it.
-        </span>
       ) : blankBrowser ? (
         <span>Nothing is open in the Bot's browser right now.</span>
       ) : (
@@ -339,9 +365,18 @@ function BrowserWindow({
   actions,
   notice,
   offer,
+  head,
+  cover,
+  recordHost,
   children,
 }: {
   live: boolean;
+  /** The new design's head over the whole window (`#computerWindow .wHead`): whose computer, Screen and Terminal, Close. */
+  head?: ReactNode;
+  /** Drawn over the browser under the head, the screen kept live beneath it: the Terminal tab. */
+  cover?: ReactNode;
+  /** Where Record is drawn instead of the toolbar: the head's slot for it. */
+  recordHost?: HTMLElement | null;
   botId: string;
   /** The Bot's browser as this person sees it; undefined until it first answers, when the page is drawn barless. */
   bar: BotBrowserApiState | undefined;
@@ -403,7 +438,7 @@ function BrowserWindow({
     <div
       ref={space}
       // Click-through around the window, so a click beside it reaches the dimmed app behind, which closes.
-      className="pointer-events-none flex min-w-0 flex-1 basis-0 items-start justify-center max-lg:max-h-(--page-room) max-lg:min-h-[min(var(--page-room,100svh),calc(var(--spacing)*80))] lg:min-h-80"
+      className="computer-window-space pointer-events-none flex min-w-0 flex-1 basis-0 items-start justify-center max-lg:max-h-(--page-room) max-lg:min-h-[min(var(--page-room,100svh),calc(var(--spacing)*80))] lg:min-h-80"
       style={
         tallest === undefined
           ? undefined
@@ -414,7 +449,7 @@ function BrowserWindow({
       {/* The window over the app: the browser's frame, lifted off the dimmed page under it. */}
       <div
         ref={frame}
-        className="pointer-events-auto relative flex w-full min-w-0 flex-col overflow-clip rounded-xl border border-border bg-background shadow-2xl"
+        className="computer-window-frame pointer-events-auto relative flex w-full min-w-0 flex-col overflow-clip rounded-xl border border-border bg-background shadow-2xl"
         style={width === undefined ? undefined : { width }}
       >
         {offer ? (
@@ -429,18 +464,45 @@ function BrowserWindow({
             onWheel={offer}
           />
         ) : null}
-        <BotBrowserBar
-          actions={actions}
-          botId={botId}
-          end={end}
-          notice={notice}
-          onNavigated={onNavigated}
-          start={start}
-          state={bar}
-        >
-          {/* The page flush under the bar, as in the person's own browser (browser-screen.tsx). */}
-          <div className="bg-background">{children}</div>
-        </BotBrowserBar>
+        {head}
+        {/*
+          Under a head, the browser and what covers it share one box, so the Terminal tab covers the browser and never
+          the head. The screen stays mounted under it, its stream open, so Screen is back at once.
+        */}
+        {head ? (
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <BotBrowserBar
+              actions={actions}
+              botId={botId}
+              end={end}
+              notice={notice}
+              onNavigated={onNavigated}
+              recordHost={recordHost}
+              start={start}
+              state={bar}
+            >
+              <div className="bg-background">{children}</div>
+            </BotBrowserBar>
+            {cover ? (
+              <div className="computer-window-cover" role="tabpanel">
+                {cover}
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <BotBrowserBar
+            actions={actions}
+            botId={botId}
+            end={end}
+            notice={notice}
+            onNavigated={onNavigated}
+            start={start}
+            state={bar}
+          >
+            {/* The page flush under the bar, as in the person's own browser (browser-screen.tsx). */}
+            <div className="bg-background">{children}</div>
+          </BotBrowserBar>
+        )}
       </div>
     </div>
   );
@@ -498,6 +560,11 @@ type Props = {
    * with Take control on it.
    */
   inCard?: boolean;
+  /**
+   * The new design's computer panel, which says who has the wheel in one block under the screen
+   * (`ComputerPanelControl`): the tile draws the screen alone, without its own strip, request lines or foot.
+   */
+  bare?: boolean;
 };
 
 export function ComputerView({
@@ -514,7 +581,13 @@ export function ComputerView({
   startupGraceMs = STARTUP_GRACE_MS,
   opensToDrive = false,
   inCard = false,
+  bare = false,
 }: Props) {
+  const redesign = useRedesign();
+  /** The full-size window's tab in the new design: the Bot's screen, or its terminal. */
+  const [windowView, setWindowView] = useState<"screen" | "terminal">("screen");
+  /** The head's slot Record is drawn in, in the new design (`BotBrowserBar`'s `recordHost`). */
+  const [recordHost, setRecordHost] = useState<HTMLElement | null>(null);
   const [shot, setShot] = useState<Screenshot | null>(null);
   /**
    * The last screenshot that was attempted and failed. Held, not shown: see `shownProblem` below.
@@ -808,47 +881,40 @@ export function ComputerView({
             recoverable: status.data?.recoverable === true,
           };
   /*
-   * OPENING THE SCREEN STARTS A COMPUTER THAT IS OFF. Once, for the state the screen was opened on.
+   * OPENING THE SCREEN NEVER STARTS A COMPUTER; TURN ON DOES.
    *
-   * Nothing this view reads starts a computer, so one that was off stayed off however long a person
-   * looked at it, and the only way to see the Bot's browser was to ask the Bot to do something. A
-   * person opening the screen is asking to see the computer, so the server is told, and starts it.
-   *
-   * Only the screen beside a conversation, which a person opens: a card in a turn is drawn by
-   * scrolling past it, and its computer is started by the Bot's action. And only for what the screen
-   * found when it opened. A computer that goes off later, in front of a person who left the screen
-   * open, stays off: nobody opened anything, and starting it again would keep every computer with a
-   * screen left open running for ever.
+   * Nothing this view reads starts a computer. It used to start one that was off as the screen came into view, so a
+   * conversation scrolled past, or a Computer left open in a tab, started computers nobody had asked for (a GET or a
+   * mount is never a request to change anything: RFC 9110's safe methods; React's "a request caused by a particular
+   * interaction goes in its event handler"). A computer that is off says so, with Turn on (`ComputerOff`), the press
+   * that starts it, as Try again is for one that can't be reached. The Bot's own action starts it as it always did.
    */
-  const openedOn = useRef<string | null>(null);
   const [startAsked, setStartAsked] = useState(false);
   /** Starting it was refused for good: what the screen says while the computer stays off (`NothingToSee`). */
   const [startBlocked, setStartBlocked] = useState<ClientError | null>(null);
+  /** Turn on was pressed and the server has not answered yet. */
+  const [turningOn, setTurningOn] = useState(false);
+  /** The last Turn on reached no answer: said beside the button, so the press is never met with nothing. */
+  const [turnOnFailed, setTurnOnFailed] = useState(false);
   // A picture is a computer that is up, whatever the state reads have or have not said yet.
   const hasFrame = shot !== null;
-  useEffect(() => {
-    if (toolCallId || settled || !visualVisible || refused) return;
-    if (!computerState && !hasFrame) return;
-    if (openedOn.current === computerId) return;
-    openedOn.current = computerId;
-    if (computerState !== "absent") return;
-    /*
-     * "Starting" only once the server says it is. Until then, and for a server that has no such
-     * call or refuses it, the screen says what it always said: the computer is off.
-     */
+  /*
+   * "Starting" only once the server says it is. Until then, and for a server that has no such call, the screen says
+   * what it always said: the computer is off, and Turn on is still there to press.
+   */
+  const turnOn = () => {
+    setTurningOn(true);
+    setTurnOnFailed(false);
     void startComputer(computerId).then(({ state, refused }) => {
-      if (state === "starting" || state === "ready") setStartAsked(true);
+      setTurningOn(false);
+      if (state === "starting" || state === "ready") {
+        setStartAsked(true);
+        setPolledState(state);
+      }
       if (refused) setStartBlocked(refused);
+      if (!state && !refused) setTurnOnFailed(true);
     });
-  }, [
-    computerId,
-    computerState,
-    hasFrame,
-    refused,
-    settled,
-    toolCallId,
-    visualVisible,
-  ]);
+  };
   useEffect(() => {
     // Up, or on its way: what the server says is the news again, and a later "off" is one.
     if (computerState && computerState !== "absent") {
@@ -1070,6 +1136,7 @@ export function ComputerView({
    * has the full-size view's own.
    */
   const stripShown =
+    !bare &&
     !settled &&
     !startBlocked &&
     !troubleShown &&
@@ -1146,11 +1213,19 @@ export function ComputerView({
    */
   const leavePrompt = (
     <Dialog open={leaving} onOpenChange={setLeaving}>
-      <DialogContent overlayClassName="bg-black/20 supports-backdrop-filter:backdrop-blur-sm">
+      <DialogContent
+        className="computer-confirm"
+        overlayClassName="bg-black/20 supports-backdrop-filter:backdrop-blur-sm"
+      >
         <DialogHeader>
-          <DialogTitle>You still have control</DialogTitle>
+          {/* The new design asks the question itself, and says what keeping it means. */}
+          <DialogTitle>
+            {redesign ? "Hand the computer back?" : "You still have control"}
+          </DialogTitle>
           <DialogDescription>
-            {`Hand control back to ${name ?? "the Bot"} so it can carry on, or keep it and come back later.`}
+            {redesign
+              ? `${name ?? "The Bot"} will wait if you keep control.`
+              : `Hand control back to ${name ?? "the Bot"} so it can carry on, or keep it and come back later.`}
           </DialogDescription>
         </DialogHeader>
         {controlProblem ? (
@@ -1214,7 +1289,10 @@ export function ComputerView({
   /** Asked when the browser is touched while the Bot drives it: take the wheel, or leave it with the Bot. */
   const offerPrompt = (
     <Dialog open={offering && canOffer} onOpenChange={setOffering}>
-      <DialogContent overlayClassName="bg-black/20 supports-backdrop-filter:backdrop-blur-sm">
+      <DialogContent
+        className="computer-confirm"
+        overlayClassName="bg-black/20 supports-backdrop-filter:backdrop-blur-sm"
+      >
         <DialogHeader>
           <DialogTitle>Take control?</DialogTitle>
           <DialogDescription>
@@ -1268,6 +1346,50 @@ export function ComputerView({
       Close
     </Button>
   );
+
+  /*
+   * THE NEW DESIGN'S HEAD over the full-size computer (`#computerWindow .wHead`): whose computer it is, Screen and
+   * Terminal between, then Record (where Learning offers it, drawn here by the toolbar that keeps its state) and Close.
+   * Above the layer that offers the wheel, as the window's own controls are.
+   */
+  const windowHead = redesign ? (
+    <div className={`computer-window-head ${ABOVE_THE_OFFER}`}>
+      <span className="computer-window-who">
+        <ChannelAvatar participantIds={[computerId]} size={24} />
+        <span className="truncate">{name ?? "The Bot"}</span>
+      </span>
+      <Tabs
+        onValueChange={(next) =>
+          setWindowView(next === "terminal" ? "terminal" : "screen")
+        }
+        value={windowView}
+      >
+        <TabsList aria-label="Computer view" className="computer-window-tabs">
+          <TabsTrigger value="screen">
+            <IconDeviceDesktop data-icon="inline-start" />
+            Screen
+          </TabsTrigger>
+          <TabsTrigger value="terminal">
+            <IconTerminal2 data-icon="inline-start" />
+            Terminal
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+      <span className="computer-window-end">
+        <span className="computer-window-record" ref={setRecordHost} />
+        <Button
+          ref={closeButton}
+          onClick={close}
+          aria-label="Close the Bot's screen"
+          title="Close (Esc)"
+          size="icon-sm"
+          variant="ghost"
+        >
+          <IconX aria-hidden />
+        </Button>
+      </span>
+    </div>
+  ) : null;
 
   /**
    * A line under the browser's toolbar, only when it says what the toolbar can't: what the Bot asked the person to do
@@ -1347,7 +1469,7 @@ export function ComputerView({
           where the card is wide in the conversation. */}
       <figure
         ref={previewRef}
-        className="@container overflow-hidden rounded-2xl border bg-background"
+        className="computer-tile @container overflow-hidden rounded-2xl border bg-background"
       >
         {/*
           The card read as a browser window: where it is, as an address bar says it (the site in ink, the rest of the
@@ -1355,7 +1477,7 @@ export function ComputerView({
           it is now rather than of a turn that is over. With no page open, whose browser it is.
         */}
         {address || name ? (
-          <figcaption className="flex h-8 items-center gap-2 border-b bg-sidebar px-3 text-xs">
+          <figcaption className="computer-address flex h-8 items-center gap-2 border-b bg-sidebar px-3 text-xs">
             {address ? (
               <span className="flex min-w-0 flex-1 items-center gap-1.5">
                 {address.secure ? (
@@ -1427,7 +1549,7 @@ export function ComputerView({
               {polledScreen}
 
               {/* Whose hands are on it, said on the picture itself. Whose computer it is, the frame above says. */}
-              {wheelHere ? (
+              {wheelHere && !bare ? (
                 <span className="absolute right-2 bottom-2 rounded-full border bg-popover px-2.5 py-1 font-medium text-popover-foreground text-xs shadow-sm">
                   You have control
                 </span>
@@ -1439,6 +1561,7 @@ export function ComputerView({
                   blocked={startBlocked}
                   inButton
                   onRetry={retry}
+                  onTurnOn={turnOn}
                   owner={owner}
                   page={knownPage}
                   problem={shownProblem}
@@ -1460,6 +1583,23 @@ export function ComputerView({
               <ComputerStarting
                 className={`pointer-events-none absolute inset-0 ${stripShown ? "pb-14" : ""}`}
                 owner={owner}
+              />
+            ) : null}
+            {/*
+            A computer that is off: said over the tile with Turn on, a button of its own, so beside the tile's button
+            rather than in it. A press anywhere else on the tile still opens the full-size view under it.
+          */}
+            {!showScreen &&
+            !settled &&
+            !startBlocked &&
+            !shownProblem &&
+            waiting === "asleep" ? (
+              <ComputerOff
+                className={`pointer-events-none absolute inset-0 ${stripShown ? "pb-14" : ""}`}
+                failed={turnOnFailed}
+                onTurnOn={turnOn}
+                owner={owner}
+                turningOn={turningOn}
               />
             ) : null}
             {/*
@@ -1523,7 +1663,7 @@ export function ComputerView({
         )}
 
         {/* The request reason appears above the always-available ownership controls. */}
-        {!inCard && !driving && !settled && control?.requested ? (
+        {!inCard && !bare && !driving && !settled && control?.requested ? (
           <div
             className={`flex items-start justify-between gap-3 border-t px-3 py-2 text-sm ${statusFill.warning}`}
           >
@@ -1534,7 +1674,7 @@ export function ComputerView({
           </div>
         ) : null}
 
-        {!inCard && !settled && control?.requested ? (
+        {!inCard && !bare && !settled && control?.requested ? (
           <div className="px-3 pb-2 text-sm">
             <button
               type="button"
@@ -1642,7 +1782,7 @@ export function ComputerView({
           needs you" does: someone who closes the big view and moves on is not left with a Bot
           quietly waiting on them.
         */}
-        {!settled && driving && !control?.transitioning ? (
+        {!bare && !settled && driving && !control?.transitioning ? (
           <div
             className={`flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 ${statusFill.warning}`}
           >
@@ -1684,7 +1824,8 @@ export function ComputerView({
             aria-label="The Bot's screen"
             initialFocus={closeButton}
             finalFocus={focusAfterClose}
-            className={`fixed inset-0 z-50 flex flex-col overflow-y-auto outline-none ${settled ? "p-2 sm:p-8" : "p-2 sm:p-4"}`}
+            data-live={settled ? undefined : ""}
+            className={`computer-window fixed inset-0 z-50 flex flex-col overflow-y-auto outline-none ${settled ? "p-2 sm:p-8" : "p-2 sm:p-4"}`}
           >
             {/*
                 The dimmed app around the window: a click on it closes, as Close and Escape do, and
@@ -1728,8 +1869,15 @@ export function ComputerView({
                 aspectRatio={pageRatio}
                 minWidth={minWidth}
                 onNavigated={() => screen.current?.focus()}
+                head={settled ? undefined : (windowHead ?? undefined)}
+                cover={
+                  windowHead && !settled && windowView === "terminal" ? (
+                    <ComputerTerminal computerId={computerId} />
+                  ) : undefined
+                }
+                recordHost={windowHead ? recordHost : undefined}
                 start={
-                  name ? (
+                  windowHead ? null : name ? (
                     // `px-1` on the strip's 8px: the avatar starts 12px in, where the line under the toolbar does.
                     <span className="flex max-w-48 shrink-0 items-center gap-1.5 px-1 font-medium text-sm">
                       <ChannelAvatar participantIds={[computerId]} size={18} />
@@ -1739,9 +1887,11 @@ export function ComputerView({
                 }
                 // `mr-1` on the strip's 8px: Close ends 12px in, where Take control and Hand back do under it.
                 end={
-                  <span className={`${ABOVE_THE_OFFER} mr-1`}>
-                    {closeControl}
-                  </span>
+                  windowHead ? null : (
+                    <span className={`${ABOVE_THE_OFFER} mr-1`}>
+                      {closeControl}
+                    </span>
+                  )
                 }
                 // A computer refused a start has no screen to take, and so nothing to record either.
                 actions={
@@ -1842,8 +1992,11 @@ export function ComputerView({
                         blankBrowser={blankBrowser}
                         blocked={startBlocked}
                         onRetry={retry}
+                        onTurnOn={turnOn}
                         owner={owner}
                         retrying={retrying}
+                        turningOn={turningOn}
+                        turnOnFailed={turnOnFailed}
                         page={knownPage}
                         problem={shownProblem}
                         settled={settled}

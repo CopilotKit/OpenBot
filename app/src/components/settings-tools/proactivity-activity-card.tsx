@@ -6,7 +6,6 @@ import {
   wakeUsageTitle,
 } from "@openbot/shared/proactivity-look-words";
 import type { ReactNode } from "react";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { HeldWhy } from "@/components/chief-of-staff/held-why";
 import { IconArrowUp, IconRadar } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
@@ -28,9 +27,11 @@ import type {
   ProactivityUsage,
   ProactivityUsageWindow,
 } from "@/lib/api/generated/model";
+import { useCoordinatorWords, useListWords } from "@/lib/inbox/design-words";
 import { relativeTime } from "@/lib/relative-time";
 import { activityLookRun, lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
 import { CardLabel } from "./admin-card-parts";
+import { CardBotOrb, cardBotOf } from "./card-bot";
 import { OwnSection } from "./own-rows";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
 import {
@@ -74,19 +75,25 @@ const ENDED: Record<
 /** A look paused at its limit, waiting on the person: its state reads running, but nothing is looking. */
 const WAITING = { label: "Waiting for you", variant: "warning" } as const;
 
-/** The Chief of Staff badge, where the Bot's own name doesn't already say it. */
-const chiefBadge = (chiefOfStaff: boolean, bot: ProactivityBotRef) =>
-  chiefOfStaff && bot.name !== "Chief of Staff" ? (
-    <Badge variant="secondary">Chief of Staff</Badge>
+/** The badge on the Bot that runs the checks across Bots, where its own name doesn't already say it. */
+function ChiefBadge({
+  chiefOfStaff,
+  bot,
+}: {
+  chiefOfStaff: boolean;
+  bot: ProactivityBotRef;
+}) {
+  const words = useCoordinatorWords();
+  return chiefOfStaff && bot.name !== "Chief of Staff" ? (
+    <Badge variant="secondary">{words.badge}</Badge>
   ) : null;
+}
 
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
 
 function BotAvatar({ bot }: { bot: ProactivityBotRef }) {
-  return (
-    <AbstractAvatar name={bot.name} seed={bot.avatarSeed || bot.id} size={28} />
-  );
+  return <CardBotOrb bot={cardBotOf(bot) ?? bot} size={28} />;
 }
 
 /** One row: a Bot's avatar, a title with a badge, and a line or two under it. */
@@ -150,7 +157,7 @@ function LookRow({ look }: { look: ProactivityLook }) {
   ];
   return (
     <Row
-      badge={chiefBadge(look.chiefOfStaff, look.bot)}
+      badge={<ChiefBadge bot={look.bot} chiefOfStaff={look.chiefOfStaff} />}
       bot={look.bot}
       id={look.id}
       lines={lines}
@@ -257,6 +264,7 @@ const tileDetail = (window: ProactivityUsageWindow) =>
 
 function UsageReport({ usage }: { usage: ProactivityUsage }) {
   const { today, week, looksPerDay } = usage;
+  const words = useCoordinatorWords();
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-2 gap-2">
@@ -272,7 +280,9 @@ function UsageReport({ usage }: { usage: ProactivityUsage }) {
 
           return (
             <Row
-              badge={chiefBadge(row.chiefOfStaff, row.bot)}
+              badge={
+                <ChiefBadge bot={row.bot} chiefOfStaff={row.chiefOfStaff} />
+              }
               bot={row.bot}
               id={row.bot.id}
               key={row.bot.id}
@@ -310,7 +320,7 @@ function UsageReport({ usage }: { usage: ProactivityUsage }) {
         </section>
       ) : null}
       <p className="text-muted-foreground text-xs">
-        {`Each Bot that looks has ${looksPerDay} a day, and ${looksPerDay} more for Run now. A Chief of Staff's round counts once, with every Bot that looks in it.`}
+        {`Each Bot that looks has ${looksPerDay} a day, and ${looksPerDay} more for Run now. ${words.roundCounts}`}
       </p>
     </div>
   );
@@ -329,6 +339,7 @@ export function ProactivityActivityCard({
   reason,
 }: SettingsToolCardProps) {
   const read = output as ActivityOutput | null;
+  const words = useCoordinatorWords();
   const usage = args.show === "usage" || Boolean(read?.usage);
   const looks = read?.looks ?? [];
   const caption = usage
@@ -345,10 +356,7 @@ export function ProactivityActivityCard({
       title={usage ? "Your looks today" : "What your Bots looked at"}
       {...(state === "done"
         ? {
-            link: {
-              to: "/settings/chief-of-staff",
-              label: "Open Chief of Staff",
-            },
+            link: { to: words.openPath, label: words.openLabel },
           }
         : {})}
     >
@@ -379,7 +387,7 @@ const CHANGE_STATE: Record<
   stopped: "stopped",
 };
 
-/** The item itself, as the Needs you list will show it. */
+/** The item itself, as the list will show it. */
 function HeldItem({
   title,
   fromBot,
@@ -387,12 +395,13 @@ function HeldItem({
   title: string;
   fromBot: ProactivityBotRef;
 }) {
+  const words = useCoordinatorWords();
   return (
     <div className="overflow-hidden rounded-lg border border-border">
       <Row
         bot={fromBot}
         id={fromBot.id}
-        lines={[`From ${fromBot.name}, held back by your Chief of Staff`]}
+        lines={[`From ${fromBot.name}, ${words.heldFrom}`]}
         title={title}
       />
     </div>
@@ -407,6 +416,8 @@ export function RaiseHeldBackCard({
   const raised = output as RaisedOutput | null;
   // The item drawn above says what changed; an "Off, On" row under it would only say it again.
   const change = settingsChangeOf(raised);
+  const words = useCoordinatorWords();
+  const list = useListWords();
   return (
     <SettingsChangeCard
       change={change ? { summary: change.summary } : null}
@@ -422,22 +433,26 @@ export function RaiseHeldBackCard({
         done: raised?.alreadyRaised ? "Already raised" : "Raised",
         refused: "Not raised",
       }}
-      title="Raise what your Chief of Staff held back"
+      title={words.raiseTitle}
       {...(reason ? { reason } : {})}
       {...(state === "done"
-        ? { link: { to: "/bots", label: "Open Needs you" } }
+        ? { link: { to: list.openPath, label: list.openLabel } }
         : {})}
     />
   );
 }
 
-/** While it waits: the item, and that the Chief of Staff learns from it. */
+/** While it waits: the item, and that the checks across Bots learn from it. */
 export const RaiseHeldBackApproval: SettingsApprovalBody = ({ change }) => (
-  <div className="flex flex-col gap-2">
-    <p className="text-sm">{change.summary}</p>
-    <p className="text-muted-foreground text-xs">
-      It goes on your Needs you list, and your Chief of Staff learns you wanted
-      it.
-    </p>
-  </div>
+  <RaiseHeldBackWaiting summary={change.summary} />
 );
+
+function RaiseHeldBackWaiting({ summary }: { summary: string }) {
+  const words = useCoordinatorWords();
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-sm">{summary}</p>
+      <p className="text-muted-foreground text-xs">{words.raiseGoes}</p>
+    </div>
+  );
+}

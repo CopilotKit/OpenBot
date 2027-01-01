@@ -74,6 +74,8 @@ export type NewestMessage = {
   lastMessageAt?: string | null;
   /** The Bot that said it, or null for a person: whether the conversation is unread turns on it. */
   lastMessageBotId?: string | null;
+  /** The other person who said it, or null for a Bot, the signed-in person or a notice: unread turns on it too. */
+  lastMessagePersonId?: string | null;
 };
 
 /**
@@ -91,6 +93,7 @@ export function writeNewestMessage(
     lastMessage?: unknown;
     lastMessageAt?: unknown;
     lastMessageBotId?: unknown;
+    lastMessagePersonId?: unknown;
   };
   type Pages = { pages: { items: Item[] }[]; pageParams: unknown[] };
   const said =
@@ -124,6 +127,14 @@ export function writeNewestMessage(
                       : {}),
                     ...(message.lastMessageBotId !== undefined
                       ? { lastMessageBotId: message.lastMessageBotId }
+                      : {}),
+                    // Who said it goes with the message it is about: a server older than the field says
+                    // nothing of a person, and the last one's would mark the person's own message unread.
+                    ...(message.lastMessageAt !== undefined
+                      ? {
+                          lastMessagePersonId:
+                            message.lastMessagePersonId ?? null,
+                        }
                       : {}),
                   }
                 : item,
@@ -183,6 +194,8 @@ export function writeRead(prefix: QueryKey, channelId: string, now: string) {
                   { lastMessageAt: item.lastMessageAt ?? null },
                   now,
                 ),
+                // Read, it has no unread mentions left: otherwise the count it was listed with comes back.
+                unreadMentions: 0,
               }
             : item,
         )

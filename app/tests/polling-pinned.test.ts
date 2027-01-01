@@ -38,6 +38,9 @@ const POLLS: Record<string, number> = {
   "components/browser/learning-next.tsx": 1,
   "components/channels/connect-app-card.tsx": 1,
   "components/computer/computer-view.tsx": 1,
+  // The Terminal tab's read of where the Bot's computer is: every couple of seconds only while it starts, so the
+  // terminal opens once it is up. Off, up or unable to start, it is read again on the `computers` hint instead.
+  "components/computer/computer-terminal.tsx": 1,
   // Onboarding's apps: an app's connections while its sign-in is open in another tab, stopped when
   // the tab is done with (connect-in-new-tab.ts). The sign-in happens at the provider, which sends no hint.
   "components/onboarding/apps-step.tsx": 1,

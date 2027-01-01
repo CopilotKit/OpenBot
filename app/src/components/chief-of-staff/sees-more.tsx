@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Fragment, useEffect, useId } from "react";
+import { Fragment, useId } from "react";
 import { IconPlug } from "@/components/icons";
 import {
   PageEmpty,
@@ -36,7 +36,6 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   type AppChange,
   chooseChiefOfStaffBotMutationOptions,
-  firstLookMutationOptions,
   pauseChiefOfStaffMutationOptions,
   updateChiefOfStaffAppsMutationOptions,
 } from "@/lib/chief-of-staff/mutations";
@@ -57,43 +56,6 @@ import { queryClient } from "@/query-client";
  */
 
 type Configured = NonNullable<ChiefOfStaffAnswer["chiefOfStaff"]>;
-
-/** Chief of Staff ids whose first look this page load has already started. */
-const firstLooksStarted = new Set<string>();
-
-/**
- * A Chief of Staff that has never looked (a read made it, and nobody has opened it yet) runs its
- * first look as the page opens, live in its conversation, as Set up did. Once per Chief of Staff per
- * page load: leaving and coming back while that look runs starts no second one. Not while
- * proactivity is off for the person or they paused it, and not while OpenBot is read-only for want of a
- * payment: it runs once somebody has paid.
- */
-export function useFirstLook(
-  chiefOfStaff: Configured | null,
-  off: string | null,
-) {
-  const firstLook = useMutation(firstLookMutationOptions(queryClient));
-  const readOnly = useReadOnly();
-  const due =
-    !readOnly &&
-    chiefOfStaff !== null &&
-    chiefOfStaff.hasLooked === false &&
-    off === null &&
-    !chiefOfStaff.paused;
-  const botId = chiefOfStaff?.botId ?? "";
-  const { mutate } = firstLook;
-  useEffect(() => {
-    if (!due || firstLooksStarted.has(botId)) return;
-    firstLooksStarted.add(botId);
-    mutate();
-  }, [due, botId, mutate]);
-  return firstLook;
-}
-
-/** Forget which first looks were started, for a test that opens the page afresh. */
-export function forgetFirstLooks() {
-  firstLooksStarted.clear();
-}
 
 /** The Pause row's label: on, it doesn't look until it is switched off again. */
 export const PAUSE_LABEL = "Pause";

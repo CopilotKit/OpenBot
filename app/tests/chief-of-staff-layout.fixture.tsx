@@ -27,6 +27,7 @@ import { authKeys } from "@/lib/auth/queries";
 import { NextStepCard } from "@/lib/copilot/next-step-tool";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { Route as ChatRoute } from "@/routes/_authed/_app/chief-of-staff.index";
 import { Route as MadeRoute } from "@/routes/_authed/_app/chief-of-staff.made";
 import { Route as ActivityRoute } from "@/routes/_authed/_app/chief-of-staff.settings.activity";
 import { Route as AppsRoute } from "@/routes/_authed/_app/chief-of-staff.settings.apps";
@@ -52,6 +53,8 @@ import { answerScheduleLists, pathOf } from "./schedules-api";
  *   card `suggest_next_step` draws in each state, so the card is seen beside the row it matches.
  * - `tasks`, `tasks-empty`: the page's Tasks tab, with a question, a found item and tasks in each
  *   state, and with nothing.
+ * - `tasks-never-looked-empty`: All tasks, opened by a notification's link, for a Chief of Staff
+ *   that has never looked: opening it starts no look, so it says it hasn't looked yet.
  * - `made`, `made-empty`: the Made tab, with what was made and with nothing.
  * - `settings`, `settings-off`: its Settings screen, and the same while an admin has Proactivity off.
  * - `schedule`, `activity`, `instructions`, `apps`: the Settings screen's own screens.
@@ -913,20 +916,24 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const state = {
     // Its newest look paused at its limit, waiting on the person: it reads running with the run's id.
     chiefOfStaff:
-      view === "tasks-paused"
-        ? {
-            ...SET_UP,
-            lastRun: {
-              ...SET_UP.lastRun,
-              outcome: "running",
-              itemsRaised: 0,
-              finishedAt: null,
-              pausedRunId: "d4".padEnd(32, "0"),
-            },
-          }
-        : queuedLookEnded
-          ? { ...SET_UP, lastRun: queuedLookEnded }
-          : SET_UP,
+      view === "set-up"
+        ? null
+        : view === "tasks-paused"
+          ? {
+              ...SET_UP,
+              lastRun: {
+                ...SET_UP.lastRun,
+                outcome: "running",
+                itemsRaised: 0,
+                finishedAt: null,
+                pausedRunId: "d4".padEnd(32, "0"),
+              },
+            }
+          : view === "tasks-never-looked-empty"
+            ? { ...SET_UP, hasLooked: false, lastRun: null }
+            : queuedLookEnded
+              ? { ...SET_UP, lastRun: queuedLookEnded }
+              : SET_UP,
     off: view === "settings-off" ? "admin" : null,
   };
   const bots = answerBotsList(input, init, { visible: BOTS });
@@ -1071,7 +1078,12 @@ function Group({ children }: { children: ReactNode[] }) {
   return (
     <Card className="overflow-hidden" data-slot="needs-you-group">
       <div className="flex items-center gap-2.5 border-border border-b bg-muted px-3.5 py-2.5">
-        <AbstractAvatar name="Chief of Staff" seed="cos-seed" size={22} />
+        <AbstractAvatar
+          finish={null}
+          name="Chief of Staff"
+          seed="cos-seed"
+          size={22}
+        />
         <span className="font-semibold text-sm">Chief of Staff</span>
       </div>
       <div className="flex flex-col">
@@ -1183,8 +1195,13 @@ const rootRoute = createRootRoute({ component: Outlet });
 const routes = [
   screen("/channel/$channelId", Column),
   screen("/chief-of-staff/tasks", TasksRoute.options.component),
-  // Chat, where a look already running is opened.
-  screen("/chief-of-staff", () => <p data-slot="cos-chat">Chat</p>),
+  // Chat, where a look already running is opened; for one with none, its own page offering Set up.
+  screen(
+    "/chief-of-staff",
+    view === "set-up"
+      ? ChatRoute.options.component
+      : () => <p data-slot="cos-chat">Chat</p>,
+  ),
   screen("/chief-of-staff/made", MadeRoute.options.component),
   screen("/chief-of-staff/settings", SettingsRoute.options.component),
   screen("/chief-of-staff/settings/schedule", ScheduleRoute.options.component),
@@ -1220,8 +1237,10 @@ const routes = [
 /** Each view's address. */
 const START: Record<string, string> = {
   column: "/channel/ch_1",
+  "set-up": "/chief-of-staff",
   tasks: "/chief-of-staff/tasks",
   "tasks-empty": "/chief-of-staff/tasks",
+  "tasks-never-looked-empty": "/chief-of-staff/tasks?entry=item_1",
   "tasks-paused": "/chief-of-staff/tasks",
   "tasks-lost-bot": "/chief-of-staff/tasks",
   "look-recent": "/chief-of-staff/tasks",

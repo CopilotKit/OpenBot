@@ -1,0 +1,86 @@
+import { useMemo } from "react";
+import {
+  coordinatorBotIds,
+  coordinatorConversationId,
+  fromName,
+  listedBots,
+  showsConversation,
+} from "./coordinator";
+import { queries } from "./queries";
+import { useLoad } from "./use-load";
+
+/**
+ * What getChiefOfStaff answered, read only in the new design: undefined until it has (or failed), so no list draws the
+ * coordinator for a moment and then takes it away. If it fails, nothing more is hidden.
+ */
+function useCoordinator(redesign: boolean, signedIn: boolean) {
+  const chief = useLoad(queries.chiefOfStaff(), signedIn && redesign);
+  const settled = !redesign || chief.data !== undefined || Boolean(chief.error);
+  return { settled, state: chief.data?.chiefOfStaff ?? null };
+}
+
+/**
+ * The Bots a list of the person's Bots draws ({@link listedBots}), with the coordinator's Bot left out in the new design
+ * (`redesign`). Undefined until the Bots are read and, in the new design, until getChiefOfStaff answers, so the
+ * coordinator never shows for a moment and then goes. If getChiefOfStaff fails, nothing more is hidden: the list still
+ * draws.
+ */
+export function useListedBots<
+  T extends { id: string; hidden?: boolean | null },
+>(
+  bots: readonly T[] | undefined,
+  redesign: boolean,
+  signedIn: boolean,
+): T[] | undefined {
+  const { settled, state } = useCoordinator(redesign, signedIn);
+  return useMemo(
+    () =>
+      bots && settled
+        ? listedBots(bots, redesign, coordinatorBotIds(state))
+        : undefined,
+    [bots, settled, redesign, state],
+  );
+}
+
+/** A conversation as the phone's lists hold it: the API's summary, with its Bots and whether people share it. */
+export type ListedConversation = {
+  id: string;
+  botIds?: readonly string[] | null;
+  shared?: boolean | null;
+};
+
+/**
+ * The one rule for the phone's lists of conversations (subthreads, search, archived, Move to…): whether a list shows a
+ * conversation, never the coordinator's in the new design (shared/coordinator.ts), and who a row is from ("Checks across
+ * Bots" for what the coordinator's Bot found). `shows` is undefined until the coordinator's state is in.
+ */
+export function useListedConversation(
+  redesign: boolean,
+  signedIn: boolean,
+): {
+  shows: ((conversation: ListedConversation) => boolean) | undefined;
+  from: (botId: string, name: string) => string;
+} {
+  const { settled, state } = useCoordinator(redesign, signedIn);
+  return useMemo(() => {
+    const bots = coordinatorBotIds(state);
+    const id = coordinatorConversationId(state);
+    return {
+      shows: settled
+        ? (conversation: ListedConversation) =>
+            showsConversation(
+              {
+                id: conversation.id,
+                botIds: conversation.botIds,
+                people: conversation.shared === true,
+              },
+              redesign,
+              bots,
+              id,
+            )
+        : undefined,
+      from: (botId: string, name: string) =>
+        fromName(botId, name, redesign, bots),
+    };
+  }, [settled, state, redesign]);
+}

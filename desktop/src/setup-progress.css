@@ -43,8 +43,8 @@
   padding: 24px;
   margin-bottom: 16px;
   border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--card);
+  border-radius: var(--radius);
+  background: var(--background);
   row-gap: 7px;
 }
 
@@ -85,7 +85,7 @@ main
   margin: 0;
   padding: 24px;
   gap: 22px;
-  border-radius: 10px;
+  border-radius: var(--radius);
 }
 
 .setup-layout.finishing-layout .journey-head {

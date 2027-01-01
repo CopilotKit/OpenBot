@@ -4,7 +4,11 @@ import { isTurnWork } from "@/lib/copilot/carried-turn";
 import { ProgressRow } from "./progress-row";
 
 /** A Bot as this person knows it: its name and the seed its avatar is drawn from. */
-export type KnownBot = { name: string; avatarSeed: string };
+export type KnownBot = {
+  name: string;
+  avatarSeed: string;
+  finish?: string | null;
+};
 
 /**
  * What a conversation is waiting on, one row each, at the end of the transcript.
@@ -37,12 +41,12 @@ export function ChannelWorkRows({
           <ProgressRow
             key={entry.key}
             label={labelFor(entry, name)}
-            // Seeded by the id when the person does not know the Bot, so the same Bot still draws
-            // the same face every time.
+            // A Bot the person does not know is the neutral orb: its id seeds a colour it doesn't have.
             media={
               <AbstractAvatar
+                finish={known?.finish}
                 name={name ?? "Bot"}
-                seed={known?.avatarSeed ?? entry.botId}
+                seed={known?.avatarSeed ?? null}
                 size={20}
               />
             }

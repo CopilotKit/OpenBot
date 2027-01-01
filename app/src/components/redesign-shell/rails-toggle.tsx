@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useLayoutEffect } from "react";
 import { IconLayoutSidebar } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,6 +12,7 @@ import {
   hotkeyHint,
   matchesHotkey,
 } from "@/lib/hotkeys/hotkeys";
+import { useActiveSkin } from "@/skins/registry";
 import { LIST_ID, RAILS_ID, RAILS_TOGGLE_ID, useShell } from "./shell-state";
 import { useSidePanel } from "./side-panel/side-panel";
 
@@ -57,9 +58,26 @@ function toggleLabel(shell: ReturnType<typeof useShell>): string {
   return shell.railsOpen ? "Hide subthreads" : "Show subthreads";
 }
 
-export function RailsToggle() {
+/**
+ * The toggle. The design draws it as its chat head's first button, in the head's row, so the title
+ * starts after it (`inHead`: a page's head puts it there through `SidebarToggle`, and while one does
+ * the frame draws no other). A page with no head of its own gets the frame's, at the page's corner.
+ */
+export function RailsToggle({ inHead = false }: { inHead?: boolean }) {
   const shell = useShell();
   const navigate = useNavigation();
+  const { claimToggle } = shell;
+  /*
+   * A skin that draws its own bar over the page (`SkinVariant.Top`) keeps the toggle there, as the
+   * frame's, and a page's head draws none of its own.
+   */
+  const skinBar = Boolean(useActiveSkin().variant?.Top);
+  const drawn = !(inHead && skinBar);
+  useLayoutEffect(
+    () => (inHead && drawn ? claimToggle() : undefined),
+    [inHead, drawn, claimToggle],
+  );
+  if (!drawn) return null;
   const expanded = shell.railsOpen && !shell.focusMode;
   const label = toggleLabel(shell);
   const hotkey = getHotkey(shell.focusMode ? "focus-mode" : "toggle-sidebar");
@@ -74,6 +92,7 @@ export function RailsToggle() {
             aria-keyshortcuts={hotkeyAriaShortcuts(hotkey)}
             aria-label={label}
             className="shell-rails-toggle"
+            data-in-head={inHead ? "" : undefined}
             id={RAILS_TOGGLE_ID}
             onClick={() => navigate(!expanded)}
             size="icon"

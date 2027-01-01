@@ -5,7 +5,10 @@ import {
   FINISH_ROLES,
   PHONE,
   RADII,
+  TAP,
+  TOUCH,
   SHADOWS,
+  SIZES,
   SURFACES,
   TYPE,
 } from "./redesign";
@@ -14,19 +17,20 @@ import type { Mode } from "./scheme";
 /*
  * app/src/redesign.css, written whole from redesign.ts and finishes.ts.
  *
- * WHERE IT APPLIES. Only under `data-redesign` on <html> (the server's `redesign` switch) and only in
- * the default skin: another skin keeps its identity. The selectors are `:root:where(...)` and
- * `.dark:where(...)`, the same weight as theme.css's `:root` and `.dark`, so this file wins over
- * theme.css by coming after it, and a customer's theme and the skins, which come after this file,
- * still win over it.
+ * WHERE IT APPLIES. Only under `data-redesign` on <html> (the server's `redesign` switch), in every
+ * skin: a skin is a variant of the new design's frame, drawn from these tokens, and keeps its
+ * identity through its layout, type and shapes, never its own colors. The selectors are
+ * `:root:where(...)` and `.dark:where(...)`, the same weight as theme.css's `:root` and `.dark`, so
+ * this file wins over theme.css by coming after it, and a customer's theme and the skins, which come
+ * after this file, still win over it.
  *
  * FINISH ROLES. `--bot` and the rest are set on any element marked `data-finish="<name>"`, light and
- * dark. Outside a finish (Home, Inbox, another skin) they fall back to the scheme's own tokens, so a
- * component that reads them draws something sensible anywhere.
+ * dark. Outside a finish (Home, Inbox) they fall back to the scheme's own tokens, so a component that
+ * reads them draws something sensible anywhere.
  */
 
-const ON = ":root:where([data-redesign]:not([data-skin]))";
-const ON_DARK = ".dark:where([data-redesign]:not([data-skin]))";
+const ON = ":root:where([data-redesign])";
+const ON_DARK = ".dark:where([data-redesign])";
 
 /** A finish's value for a role: a dotted path into its paint, with the design's own fallbacks. */
 function roleValue(paint: FinishPaint, field: string): string {
@@ -119,13 +123,26 @@ export function redesignStylesheet() {
   --soft: var(--muted-foreground);
   --rail: var(--sidebar);
   --enabled: var(--primary);
+  --alert: var(--destructive);
+  --page-danger: var(--destructive);
   --composer-face: var(--card);
+  --dock-fill: var(--card);
+  --dock-edge: var(--border);
   --glass-base: var(--popover);
   --glass-light: transparent;
   --glass-edge: var(--border);
   --draft-edge: var(--border);
   --float-tint: var(--card);
   --float-rim: transparent;
+  --page-active: var(--accent);
+  --page-pale: var(--muted);
+  --page-line: var(--border);
+  --page-field: var(--input);
+  --switch-thumb: var(--background);
+  --sweep: var(--muted);
+  --chosen: var(--sidebar-accent);
+  --chosen-named: var(--sidebar-accent);
+  --backdrop: color-mix(in srgb, black 50%, transparent);
   --saturation: 100%;
 ${pairs(SHADOWS, "light")
   .map((line) => line.replace("  --", "  --elevation-"))
@@ -133,7 +150,7 @@ ${pairs(SHADOWS, "light")
 }
 
 /*
- * The new design's surfaces, glass and shadows, under \`data-redesign\` in the default skin only
+ * The new design's surfaces, glass and shadows, under \`data-redesign\`, in every skin
  * (tokens/src/redesign-css.ts says why the selectors are written this way).
  */
 ${ON} {
@@ -175,6 +192,18 @@ ${ON} body {
   }
 }
 
+/* A touch screen at any width: \`touch:\`. A finger or a phone's window, where targets are 44px: \`tap:\`. */
+@custom-variant touch {
+  @media ${TOUCH} {
+    @slot;
+  }
+}
+@custom-variant tap {
+  @media ${TAP} {
+    @slot;
+  }
+}
+
 /* Selected text is the Bot's colour at 25% over the canvas, in its finish (the focus indigo outside one). */
 ${ON} ::selection {
   background: color-mix(in srgb, var(--bot) 25%, var(--background));
@@ -205,6 +234,7 @@ ${Object.entries(RADII)
 ${Object.entries(TYPE)
   .map(([name, value]) => `  --text-${name}: ${value};`)
   .join("\n")}
+${SIZES.map((size) => `  --text-${String(size).replace(".", "\\.")}: ${size}px;`).join("\n")}
 }
 `;
 }

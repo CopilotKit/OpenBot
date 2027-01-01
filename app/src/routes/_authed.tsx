@@ -15,6 +15,7 @@ import { OpenFromApp } from "../components/desktop/open-from-app";
 import { TeamFeaturesDialog } from "../components/edition/team-features-dialog";
 import { AppFrameSkeleton } from "../components/layout/app-frame-skeleton";
 import { ConnectionBanner } from "../components/layout/connection-banner";
+import { LiveUpdates } from "../components/layout/live-updates";
 import { SupportSessionLayer } from "../components/layout/support-session-banner";
 import { BillingLayer } from "../components/licence/billing-bar";
 import { CommandMenu } from "../components/navigation/command-menu";
@@ -87,6 +88,7 @@ import {
   noteSupportEntry,
   supportSessionMemory,
 } from "../lib/support-access/session-memory";
+import { RedesignRoot } from "@/lib/deployment/redesign-root";
 import { SkinAccountSync } from "../skins/account-sync";
 import { useActiveSkin } from "../skins/registry";
 
@@ -485,6 +487,11 @@ function AuthedApp() {
           <AppHotkeys />
           {/* Nobody signed in any more, found out by a socket or a read refused: the gate again, so the tab signs in. */}
           <SignedOutWatch />
+          {/*
+           * Every screen kept live (the conversation events socket) and the browser's notices, once,
+           * above every frame: no frame has to remember them, and changing frames never drops them.
+           */}
+          <LiveUpdates />
           {/* That the person opened the signed-in app, once per load, session new or kept. */}
           <AppOpenedReport />
           {/* The same load, counted with the usage pixel: OpenBot Cloud and OpenBot Desktop only, as the server says. */}
@@ -495,6 +502,8 @@ function AuthedApp() {
           <AccessRequestWatch />
           {/* The skin saved on the account, drawn over the browser's cached one once it loads. */}
           <SkinAccountSync />
+          {/* The new design, marked on the page only where the server offers it to this person. */}
+          <RedesignRoot />
           {/* How the model picker offers models, kept on the account and drawn over this browser's copy. */}
           <PickerModeAccountSync />
           {/* Opened by the "OpenBot for Business" entry (personal edition and OpenBot Cloud), from whichever skin draws it. */}

@@ -150,6 +150,9 @@
       "includes": [
         "app/index.html",
         "app/src/bot-markdown.css",
+        "app/src/components/bots/bot-maker.css",
+        "app/src/components/channels/requests/request-dock.css",
+        "app/src/components/message-box/message-box.css",
         "app/src/styles.css",
         "desktop/src/setup-layout.css",
         "desktop/src/setup-page-first.css",
@@ -269,6 +272,7 @@
         "app/src/lib/voice/websocket.ts",
         "mobile/src/api/request.ts",
         "mobile/src/auth.ts",
+        "mobile/src/server-address.ts",
         "mobile/app/computer.tsx",
         "mobile/src/watch-conversation.ts",
         "mobile/src/live-updates.ts",

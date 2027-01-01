@@ -27,15 +27,24 @@ import {
   useState,
 } from "react";
 import { attachmentModality } from "@/components/channels/chat-messages";
+import type { ComposerCall } from "@/components/channels/voice-call-slot";
 import {
   IconArrowUp,
+  IconAt,
   IconLoader2,
   IconPlayerStopFilled,
-  IconPlus,
 } from "@/components/icons";
 import { IconWaveform } from "@/components/icons/waveform";
 import { ReadOnlyNotice } from "@/components/licence/read-only";
+import {
+  MessageBoxPlus,
+  MessageBoxStack,
+  useFittingPlaceholder,
+  useFullDraft,
+} from "@/components/message-box/message-box";
+import { useFilesOnBox } from "@/components/organizations/switch-guard";
 import { TrialNote } from "@/components/plan/trial-note";
+import { useSkipTarget } from "@/components/redesign-shell/skip-links";
 import { useTouchTyping } from "@/hooks/use-touch-typing";
 import {
   attachmentAddress,
@@ -52,12 +61,13 @@ import {
 import { cancelUpload, wasCancelled } from "@/lib/channels/upload-progress";
 import { attachmentLimitsNow } from "@/lib/deployment/attachment-limits-now";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
+import { useRedesign } from "@/lib/deployment/queries";
 import { useTypeToFocus, writeAtCaret } from "@/lib/hotkeys/type-to-focus";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { newId } from "@/lib/new-id";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
-import { onAppleMobile } from "@/lib/web-push/browser";
 import { cn } from "@/lib/utils";
+import { onAppleMobile } from "@/lib/web-push/browser";
 import { Button } from "../../ui/button";
 import { AttachmentStrip } from "./attachment-strip";
 import {
@@ -65,11 +75,11 @@ import {
   discardStagedAttachment,
   filePickerAccept,
   heldAttachmentsConfig,
-  refusedHeldAttachments,
   heldFileOf,
   heldReadsAsText,
   previewUrlOf,
   putBackStoredFiles,
+  refusedHeldAttachments,
   stagedRowId,
 } from "./attachments";
 import {
@@ -93,6 +103,8 @@ import {
 } from "./draft";
 import { CONTROLS_ROW, MESSAGE_BOX_FRAME } from "./frame";
 import { keepLinesAsTyped } from "./line-breaks";
+import { type ComposerMenuRow, MessageOptions } from "./message-options";
+import { setOutgoingIn } from "./outgoing";
 import {
   attachesPaste,
   isPastedText,
@@ -118,6 +130,7 @@ import {
   wasHandedOn,
   writeSavedDraft,
 } from "./saved-draft";
+import { takeSendOnOpen } from "./send-on-open";
 import { type AgentOption, buildTriggers } from "./triggers";
 import { useUnansweredPress } from "./unanswered-press";
 import { useDictation } from "./use-dictation";
@@ -147,6 +160,7 @@ function takeHandedCaret(): boolean {
 
 /** One shared empty list for a box with no commands. */
 const NO_COMMANDS: readonly CommandOption[] = [];
+const NO_MENU_ROWS: readonly ComposerMenuRow[] = [];
 
 /** Send was pressed while live dictation listened, it heard nothing, and the box had nothing else. */
 const NOTHING_HEARD = "No words were heard, so nothing was sent. Try again.";
@@ -294,7 +308,7 @@ export type ComposerProps = {
   /** Every @ chip is kept and sent (a shared conversation), rather than only the newest one. */
   severalAgents?: boolean;
   compact?: boolean;
-  voiceCall?: { active: boolean; supported: boolean; onStart(): void };
+  voiceCall?: ComposerCall;
   /** A single question answered in this editor. Rendered inside the composer frame. */
   answerPrompt?: {
     content: ReactNode;
@@ -303,10 +317,34 @@ export type ComposerProps = {
   /** Content attached to the top of the composer, such as the notifications offer. */
   header?: ReactNode;
   /**
+   * Who the message goes to, drawn first in the controls' row: Home's pill in the new design
+   * (`HomeRecipient`). Only on the glass; absent draws nothing.
+   */
+  recipient?: ReactNode;
+  /**
    * The model picker, drawn beside the microphone. Built by the screen, which knows the Bot and the
    * conversation; the composer only gives it a place. Absent draws nothing.
    */
   modelPicker?: ReactNode;
+  /**
+   * Rows under "Attach a file" in the + menu, such as Hand back in a subthread the person took over.
+   * With any, the + is "Message options" and opens a menu; without, it opens the file picker.
+   */
+  menuRows?: readonly ComposerMenuRow[];
+  /**
+   * "Mention someone": an @ button beside the +, and the same row in its menu, each writing `@` at
+   * the caret so the mention menu opens on the people and Bots `agents` lists (a shared
+   * conversation, as the design's message box draws it). Compact box only.
+   */
+  mentionButton?: boolean;
+  /**
+   * Why this box takes no files, where the screen would otherwise offer them: said in the + menu in
+   * place of Attach a file, and for each file dropped or pasted on it. Absent, a box with no files
+   * says nothing in the menu and refuses a dropped file in its usual words.
+   */
+  noFilesReason?: string;
+  /** Told every Bot tagged with `@` in the box, in the order tagged, as that changes. */
+  onTaggedChange?: (agentIds: readonly string[]) => void;
   /** Agents that `@` can address. Empty means the mention menu reports an empty channel. */
   agents?: readonly AgentOption[];
   /**
@@ -506,6 +544,12 @@ export type ComposerProps = {
    */
   oneLine?: boolean;
   /**
+   * Where this box sits in the new design: a conversation's box, or Home's. Under the `redesign`
+   * switch it is drawn on its glass (components/message-box); otherwise, and anywhere unnamed, the
+   * box is today's.
+   */
+  glass?: "conversation" | "home";
+  /**
    * True makes this the box a key typed anywhere on the page writes in, when the caret is in nothing
    * else (`type-to-focus.ts`), as ChatGPT's does: a conversation's box, and Home's.
    */
@@ -669,6 +713,7 @@ function MessageBox({
   dictates = true,
   spinsWhileSending = false,
   oneLine = false,
+  glass,
   onTyping,
   className,
   editorClassName,
@@ -677,7 +722,12 @@ function MessageBox({
   voiceCall,
   answerPrompt,
   header,
+  recipient,
   modelPicker,
+  menuRows = NO_MENU_ROWS,
+  mentionButton = false,
+  noFilesReason,
+  onTaggedChange,
   agents = [],
   lockedAgent: givenLockedAgent,
   commands = NO_COMMANDS,
@@ -1128,6 +1178,8 @@ function MessageBox({
     () => attachments.filter((attachment) => !sending.includes(attachment.id)),
     [attachments, sending],
   );
+  // Files on the box, uploading or uploaded, hold an organization switch (switch-guard.ts).
+  useFilesOnBox(staged.length > 0);
 
   /**
    * Take a chip off the strip. That is all this does, and the row it stood for is deliberately
@@ -1411,14 +1463,17 @@ function MessageBox({
        * `setRejected` directly, not `recordRejection`, which would mean fabricating an upload
        * failure for a file no upload was tried for. One line per file, as every other refusal here.
        */
-      const reason =
-        UNACCEPTED_FILE_REASON[disabled ? "cannot-send" : "no-conversation"];
+      const reason = disabled
+        ? UNACCEPTED_FILE_REASON["cannot-send"]
+        : noFilesReason
+          ? `not attached. ${noFilesReason}`
+          : UNACCEPTED_FILE_REASON["no-conversation"];
       setRejected((current) => [
         ...current,
         ...files.map((file) => ({ id: newId(), name: file.name, reason })),
       ]);
     },
-    [canAttach, disabled, stageFiles],
+    [canAttach, disabled, noFilesReason, stageFiles],
   );
 
   /** `initialFiles` has been put back once, and is not owed again for the life of this composer. */
@@ -2101,6 +2156,24 @@ function MessageBox({
 
   const isBusy = pending || isSubmitting;
   /*
+   * What this conversation's box is still sending, for the rest of the screen (`outgoing.ts`): a Send
+   * not yet a message, and files still uploading. Hand back waits on both.
+   */
+  const uploadingCount = staged.filter(
+    (attachment) => attachment.status === "uploading",
+  ).length;
+  useEffect(() => {
+    if (channelId === undefined) return;
+    setOutgoingIn(channelId, {
+      sending: isSubmitting,
+      uploading: uploadingCount,
+    });
+  }, [channelId, isSubmitting, uploadingCount]);
+  useEffect(() => {
+    if (channelId === undefined) return;
+    return () => setOutgoingIn(channelId, { sending: false, uploading: 0 });
+  }, [channelId]);
+  /*
    * THE TRIGGERS ARE BUILT ONCE, AND READ THE ROSTER AND THE SKILLS AS THEY ARE WHEN SOMEBODY
    * SEARCHES.
    *
@@ -2141,6 +2214,13 @@ function MessageBox({
   useEffect(() => {
     onAddressedChangeRef.current?.(addressed);
   }, [addressed]);
+  // Every Bot tagged with `@`, in the order tagged: what a main chat's line above the box reads.
+  const tagged = (draft.agentIds ?? []).join(" ");
+  const onTaggedChangeRef = useRef(onTaggedChange);
+  onTaggedChangeRef.current = onTaggedChange;
+  useEffect(() => {
+    onTaggedChangeRef.current?.(tagged === "" ? [] : tagged.split(" "));
+  }, [tagged]);
   /** What the editor shows: the words, started by the locked Bot's chip wherever it went. */
   const shownValue = useMemo(
     () => withLocked(value, lockedAgent),
@@ -2435,6 +2515,30 @@ function MessageBox({
     void submitDraft(value);
   }, [value, submitDraft]);
 
+  /*
+   * WORDS A PRESS ASKED TO SEND AS THIS CONVERSATION OPENS ("Start task", `send-on-open.ts`). Taken
+   * once the box knows what it holds (its saved draft's files back), and taken as read, so a remount
+   * finds nothing. The words go in the box first, so a Send that doesn't go (a card needed, a send
+   * refused) leaves them there to send again. A box holding a draft keeps it: the words go ahead of
+   * it, unsent.
+   */
+  const boxReady = draftRestored || !savedKey || !canAttach;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: taken once the box is ready; what it holds is read then, not watched.
+  useEffect(() => {
+    if (channelId === undefined || !boxReady || disabled) return;
+    const words = takeSendOnOpen(channelId);
+    if (words === undefined) return;
+    const asked = [text(words)];
+    if (!isSegmentsEmpty(value) || staged.length > 0) {
+      setValue((current) =>
+        mergeAdjacentTextSegments([...asked, text(" "), ...current]),
+      );
+      return;
+    }
+    setValue(asked);
+    void submitDraft(asked);
+  }, [channelId, boxReady, disabled]);
+
   /**
    * SEND WHILE LIVE DICTATION LISTENS STOPS IT AND SENDS, IN ONE PRESS.
    *
@@ -2481,6 +2585,12 @@ function MessageBox({
    * disabled/busy transition, so every completed turn stole the caret back from wherever the person
    * had moved it, and a composer that had never been sent from would grab focus mid-conversation.
    */
+  // The head's Call waits while dictation is on ("Finish dictation to call"), and is free once it ends.
+  const reportDictating = voiceCall?.onDictating;
+  useEffect(() => {
+    reportDictating?.(dictation.busy);
+  }, [reportDictating, dictation.busy]);
+  useEffect(() => () => reportDictating?.(false), [reportDictating]);
   useEffect(() => {
     if (wasDictating.current && !dictation.busy) wantsFocus.current = true;
     wasDictating.current = dictation.busy;
@@ -2662,6 +2772,15 @@ function MessageBox({
     takeCaret();
   };
   /*
+   * The box of a conversation or of Home is where the new design's "Skip to composer" goes
+   * (redesign-shell/skip-links.tsx), while it takes words, as the design offers it (`#message:enabled`).
+   */
+  useSkipTarget(
+    "composer",
+    takesPageTyping === true && !disabled && !dictation.busy,
+    () => takeCaret(),
+  );
+  /*
    * A KEY TYPED ANYWHERE ON THE PAGE, WITH THE CARET IN NOTHING, IS WRITTEN HERE (`type-to-focus.ts`).
    * The caret goes where the person left it in the box, or after the words when it was never there,
    * as `wantsFocus` puts it back; then the character is written at it. Not while the box can't be
@@ -2675,7 +2794,43 @@ function MessageBox({
       if (!writeAtCaret(character)) editor.appendText(character);
       return true;
     },
+    /*
+     * QUOTE REPLY puts the quote at the end of the draft, on a line of its own when there is already
+     * something written, and leaves the caret after it for the answer: what the design's `putDraft`
+     * does, and where Slack and Teams put a quoted message.
+     */
+    (quote) => {
+      const editor = promptAreaRef.current;
+      if (!editor) return false;
+      editor.focus();
+      const written = editor.getPlainText();
+      editor.appendText(
+        written === "" || written.endsWith("\n") ? quote : `\n${quote}`,
+      );
+      editor.setCursorToEnd();
+      return true;
+    },
   );
+  /*
+   * MENTION SOMEONE writes `@` at the caret, as typing it does, so the mention menu opens on the
+   * people and Bots in the conversation: one mention list, however it is reached.
+   */
+  const writeMention = () => {
+    const editor = takeCaret();
+    if (!editor) return;
+    if (!writeAtCaret("@")) editor.appendText("@");
+  };
+  const optionRows = mentionButton
+    ? [
+        ...menuRows,
+        {
+          id: "mention",
+          label: "Mention someone",
+          icon: <IconAt />,
+          onSelect: writeMention,
+        },
+      ]
+    : menuRows;
   // Not while a recording is drawn in the box's place.
   useUnansweredPress(containerRef, !dictation.busy);
   const placeholder =
@@ -2704,6 +2859,22 @@ function MessageBox({
    * composer that has room for one.
    */
   const canStop = Boolean(onStop) && (stoppable ?? pending) && !parking;
+  /** Drawn as the new design's box, on its glass: see the branch that draws it, below. */
+  const redesign = useRedesign();
+  const onGlass = redesign && glass !== undefined;
+  const glassFormRef = useRef<HTMLFormElement>(null);
+  const fullDraft = useFullDraft(
+    glassFormRef,
+    onGlass,
+    glass === "home",
+    draft.isEmpty && draft.attachments.length === 0,
+  );
+  // One line, never cut: the short "Message…" where the box's own words would wrap.
+  const glassPlaceholder = useFittingPlaceholder(
+    glassFormRef,
+    onGlass,
+    placeholder,
+  );
   /**
    * The same arrow either way, because it is the same gesture, but a screen reader is told which of
    * the two it is about to do. "Send" on a button that will not send for another minute is a small
@@ -2715,11 +2886,17 @@ function MessageBox({
     : sendingAnswer
       ? "Send answer"
       : "Send message";
+  // Where the conversation's head carries Call, Send stays Send ("Call never replaces Send").
   const callAction =
+    !voiceCall?.inHeader &&
     (!answerPrompt || voiceCall?.active) &&
     draft.isEmpty &&
     draft.attachments.length === 0
       ? voiceCall
+      : undefined;
+  const dictationOffBecause =
+    voiceCall?.active === true
+      ? "End the call to dictate a message"
       : undefined;
   const actionClassName = cn(
     "rounded-full p-0",
@@ -2759,14 +2936,14 @@ function MessageBox({
     <Button
       aria-label={sendLabel}
       className={
-        sendingAnswer
+        sendingAnswer && !onGlass
           ? // In a phone's row the words don't fit beside the rest: the arrow, still named so.
             "h-8 shrink-0 px-2.5 text-xs @max-sm/composer-row:w-8 @max-sm/composer-row:rounded-full @max-sm/composer-row:p-0"
           : actionClassName
       }
       data-slot="composer-send"
       disabled={!canSend}
-      size={sendingAnswer ? "sm" : "icon"}
+      size={sendingAnswer && !onGlass ? "sm" : "icon"}
       type="submit"
     >
       {spinsWhileSending && isSubmitting ? (
@@ -2774,7 +2951,7 @@ function MessageBox({
           className="size-3.5 animate-spin motion-reduce:animate-none"
           data-testid="composer-sending"
         />
-      ) : sendingAnswer ? (
+      ) : sendingAnswer && !onGlass ? (
         <>
           <span className="@max-sm/composer-row:hidden">Send answer</span>
           <IconArrowUp className="size-3.5 @sm/composer-row:hidden" />
@@ -2892,6 +3069,128 @@ function MessageBox({
     header
   );
 
+  /*
+   * THE NEW DESIGN'S BOX, on its glass (components/message-box): under the `redesign` switch, where a
+   * screen names its place. One row (+, the words, then the model, the microphone and Send) until
+   * the words wrap; the words across a row of their own at Home and on a phone. A question sits on
+   * the same glass, above the box. Today's box, below, is untouched.
+   */
+  if (onGlass && glass) {
+    return (
+      // The same `containerRef` and drop zone as today's box: see the compact branch below.
+      <div
+        className={cn("flex flex-col", !compact && "w-xl", className)}
+        hidden={outOfSight}
+        ref={containerRef}
+        {...dropZone}
+      >
+        <RejectedFiles onDismiss={dismissRejections} rejected={rejected} />
+        {tooManyStagedNotice}
+        <LiveDictationNotice dictation={dictation} />
+        <MessageBoxStack
+          place={glass}
+          question={
+            answerPrompt ? (
+              <div data-slot="message-box-question">{answerPrompt.content}</div>
+            ) : undefined
+          }
+        >
+          <form
+            aria-busy={isBusy}
+            data-full={fullDraft ? "" : undefined}
+            data-glass=""
+            data-recipient={recipient ? "" : undefined}
+            data-slot="composer"
+            data-typing={draft.isEmpty ? undefined : ""}
+            onSubmit={handleFormSubmit}
+            ref={glassFormRef}
+          >
+            {header}
+            <DictationSurface
+              dictation={dictation}
+              canSend={canSendRecording}
+              onMouseDown={handleSurfaceMouseDown}
+            >
+              {filePicker}
+              {pasteStatus}
+              <AttachmentStrip
+                files={files}
+                images={images}
+                onEdit={editPastedText}
+                onRemove={discardAttachment}
+              />
+              <div data-slot="composer-bar">
+                <div data-slot="composer-bar-start">
+                  <MessageBoxPlus
+                    attachments={attachmentsEnabled}
+                    disabled={disabled}
+                    menuRows={menuRows}
+                    {...(noFilesReason ? { noFilesReason } : {})}
+                    onAttach={() => fileInputRef.current?.click()}
+                  />
+                  {/*
+                   * @ BESIDE +, as the design's box draws it (`#tagBot`): in a group, "Mention
+                   * someone", which writes `@` at the caret so the one mention list opens.
+                   */}
+                  {mentionButton ? (
+                    <Button
+                      aria-label="Mention someone"
+                      data-slot="composer-mention"
+                      disabled={disabled}
+                      onClick={writeMention}
+                      size="icon"
+                      title="Mention someone"
+                      type="button"
+                      variant="ghost"
+                    >
+                      <IconAt />
+                    </Button>
+                  ) : null}
+                </div>
+                <div data-slot="composer-input">
+                  <PromptArea
+                    aria-label={label}
+                    className={inputClassName}
+                    disabled={disabled}
+                    maxHeight={COMPACT_MAX_HEIGHT_PX}
+                    minHeight={ONE_LINE_HEIGHT_PX}
+                    onChange={handleChange}
+                    onImagePaste={stagePastedImage}
+                    onKeyDown={handleEditorKeyDown}
+                    onSubmit={submitDraft}
+                    placeholder={glassPlaceholder}
+                    ref={promptAreaRef}
+                    submitOnEnter={!touchTyping}
+                    triggers={triggers}
+                    value={shownValue}
+                  />
+                </div>
+                {/* After the words, as the design reads them: the message, then who it goes to. */}
+                {recipient ? (
+                  <div data-slot="composer-recipient">{recipient}</div>
+                ) : null}
+                <div data-slot="composer-bar-end">
+                  {modelPicker}
+                  {dictates ? (
+                    <DictationButton
+                      dictation={dictation}
+                      disabled={disabled || voiceCall?.active === true}
+                      offBecause={dictationOffBecause}
+                      onPress={markDictationPoint}
+                      onStarted={focusForDictation}
+                    />
+                  ) : null}
+                  {primaryAction}
+                </div>
+              </div>
+            </DictationSurface>
+          </form>
+        </MessageBoxStack>
+        <TrialNote />
+      </div>
+    );
+  }
+
   if (compact) {
     return (
       /*
@@ -2975,23 +3274,31 @@ function MessageBox({
             </div>
             <div className={cn("mt-2", CONTROLS_ROW)}>
               <div className="flex min-w-0 items-center gap-1">
-                {attachmentsEnabled ? (
+                <MessageOptions
+                  attachments={attachmentsEnabled}
+                  disabled={disabled}
+                  iconClassName="size-5"
+                  noFilesReason={noFilesReason}
+                  onAttach={() => fileInputRef.current?.click()}
+                  rows={optionRows}
+                  size="icon"
+                />
+                {/* No attachments and nothing else behind a plus, so no plus: a disabled one that
+                    explained nothing read as broken. */}
+                {mentionButton ? (
                   <Button
-                    aria-label="Attach a file"
-                    data-slot="composer-attach"
-                    // The button stays, and stays labelled: a conversation that cannot take another
-                    // message has not lost the ability to attach, it has lost the message.
+                    aria-label="Mention someone"
+                    data-slot="composer-mention"
                     disabled={disabled}
-                    onClick={() => fileInputRef.current?.click()}
+                    onClick={writeMention}
                     size="icon"
+                    title="Mention someone"
                     type="button"
                     variant="ghost"
                   >
-                    <IconPlus className="size-5" />
+                    <IconAt className="size-5" />
                   </Button>
                 ) : null}
-                {/* No attachments and nothing else behind a plus, so no plus: a disabled one that
-                    explained nothing read as broken. */}
                 {modelPicker}
               </div>
               <div className="flex shrink-0 items-center gap-1">
@@ -2999,6 +3306,7 @@ function MessageBox({
                   <DictationButton
                     dictation={dictation}
                     disabled={disabled || voiceCall?.active === true}
+                    offBecause={dictationOffBecause}
                     onPress={markDictationPoint}
                     onStarted={focusForDictation}
                   />
@@ -3088,18 +3396,15 @@ function MessageBox({
                 oneLine ? "flex items-center justify-between" : CONTROLS_ROW
               }
             >
-              {attachmentsEnabled ? (
-                <Button
-                  aria-label="Attach a file"
+              {attachmentsEnabled || menuRows.length > 0 ? (
+                <MessageOptions
+                  attachments={attachmentsEnabled}
                   className="size-7 rounded-full p-0"
-                  data-slot="composer-attach"
                   disabled={disabled}
-                  onClick={() => fileInputRef.current?.click()}
-                  type="button"
-                  variant="ghost"
-                >
-                  <IconPlus className="size-4" />
-                </Button>
+                  iconClassName="size-4"
+                  onAttach={() => fileInputRef.current?.click()}
+                  rows={menuRows}
+                />
               ) : (
                 <div />
               )}
@@ -3110,6 +3415,7 @@ function MessageBox({
                   <DictationButton
                     dictation={dictation}
                     disabled={disabled || voiceCall?.active === true}
+                    offBecause={dictationOffBecause}
                     onPress={markDictationPoint}
                     onStarted={focusForDictation}
                   />
@@ -3155,7 +3461,13 @@ function isLockedChip(segment: Segment | undefined, agent: AgentOption) {
 
 /** What a Bot shows in the box: its chip and its line in the `@` menu. */
 function agentKey(agent: AgentOption) {
-  return [agent.id, agent.name, agent.description ?? null, agent.avatarSeed];
+  return [
+    agent.id,
+    agent.name,
+    agent.description ?? null,
+    agent.avatarSeed,
+    agent.finish ?? null,
+  ];
 }
 
 /** `value`, or the one kept before it while `key` is the same: a new object only once it says something new. */

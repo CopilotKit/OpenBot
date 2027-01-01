@@ -1,0 +1,649 @@
+import { ORGANIZATION_PATH } from "./conversations-api";
+import "./home-fallback-routing.fixture";
+
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { homeRecipient, recipientRows } from "@openbot/shared/home-recipient";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+  useParams,
+} from "@tanstack/react-router";
+import { cleanup, render, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { FirstGreeting } from "@/components/bots/first-greeting";
+import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
+import { useStartSubthread } from "@/components/main-chat/use-start-subthread";
+import { RailFooter } from "@/components/redesign-shell/bot-rail/rail-footer";
+import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
+import { takeFailedStart } from "@/lib/channels/pending-start";
+import {
+  type AgentChannel,
+  channelKeys,
+  FIRST_ROSTER_PAGE,
+} from "@/lib/channels/queries";
+import {
+  type DeploymentCapabilities,
+  deploymentKeys,
+} from "@/lib/deployment/queries";
+import { currentOrganizationId } from "@/lib/organizations/current";
+import { Route as HomeRoute } from "@/routes/_authed/_app/index";
+
+/**
+ * HOME SENDS INTO THE BOT'S MAIN CHAT, AND NEW SUBTHREAD MAKES A REAL SUBTHREAD OF IT, in the new
+ * design where OpenBot keeps main chats (HANDOFF "Home"; OpenBot Mobile's Home does the same).
+ *
+ * Found in the chat-area sweep of the 1.5 redesign: with the switch on, Home still started a new
+ * conversation for every message, and New Subthread opened New chat, so the main chat the design is
+ * built around was only half there. These hold the real paths: the page's own send through the
+ * server's API, the pill that picks the Bot, the links Home keeps (`?bot=`, `?ask=`), and New
+ * Subthread's subthread, whose heading leads back to its Bot.
+ */
+beforeAll(() => {
+  GlobalRegistrator.register({
+    url: "http://localhost/",
+    width: 1280,
+    height: 900,
+  });
+  Range.prototype.getBoundingClientRect = () => new DOMRect(8, 8, 1, 16);
+  document.documentElement.dataset.redesign = "";
+});
+
+const originalFetch = global.fetch;
+
+afterEach(() => {
+  global.fetch = originalFetch;
+  cleanup();
+  takeFailedStart();
+  localStorage.clear();
+});
+
+afterAll(() => {
+  delete document.documentElement.dataset.redesign;
+  GlobalRegistrator.unregister();
+});
+
+function agent(
+  overrides: Partial<AgentProfile> & { id: string },
+): AgentProfile {
+  return {
+    assignedToMe: false,
+    runsOnOpenBotModel: false,
+    keyFromOpenBot: false,
+    avatarSeed: overrides.id,
+    builtIn: false,
+    canManage: true,
+    endpoint: null,
+    hasAuth: false,
+    hasCallbackToken: false,
+    isolated: false,
+    isolationActive: false,
+    isolationOffReason: null,
+    hidden: false,
+    pinned: false,
+    mine: true,
+    name: "Agent",
+    roleDescription: "",
+    systemOwned: false,
+    title: "Title",
+    visibility: "private",
+    ...overrides,
+  };
+}
+
+const GENERAL = agent({
+  id: "general",
+  name: "General Assistant",
+  packageBotId: "general-assistant",
+});
+const WRITER = agent({
+  id: "writer",
+  name: "Writer",
+  roleDescription: "Drafts launch emails",
+});
+const CHIEF = agent({ id: "chief", name: "Chief of Staff" });
+
+/** Main chats on: the redesign switch and a server that keeps main chats, as the app reads them. */
+function clientWith(bots: AgentProfile[], mainChats = true) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+    },
+  });
+  queryClient.setQueryData(agentKeys.list(false), bots);
+  queryClient.setQueryData(
+    deploymentKeys.redesign(currentOrganizationId()),
+    mainChats,
+  );
+  queryClient.setQueryData(deploymentKeys.capabilities(), {
+    generativeUi: true,
+    selfHostBanner: false,
+    localEvaluation: true,
+    edition: "team",
+    mainConversations: mainChats,
+  } satisfies DeploymentCapabilities);
+  return queryClient;
+}
+
+type Write = { path: string; body: Record<string, unknown> };
+
+/** The server's main chats and subthreads, as S1 serves them; every other read answers nothing. */
+function installServer(writes: Write[]) {
+  const mains = new Set<string>();
+  let subthreads = 0;
+  const conversation = (id: string, botIds: string[], more = {}) => ({
+    id,
+    name: "Conversation",
+    botIds,
+    threadId: `thread-${id}`,
+    active: true,
+    lastMessageAt: null,
+    ...more,
+  });
+  global.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input), "http://localhost").pathname;
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (init?.method === "POST") writes.push({ path, body });
+      const main = path.match(/\/bots\/([^/]+)\/main-conversation$/);
+      if (main && init?.method === "POST") {
+        const botId = main[1] ?? "";
+        const created = !mains.has(botId);
+        mains.add(botId);
+        return Response.json({
+          conversation: conversation(`main-${botId}`, [botId], { main: true }),
+          created,
+        });
+      }
+      const sub = path.match(/\/conversations\/(main-([^/]+))\/subthreads$/);
+      if (sub && init?.method === "POST") {
+        subthreads += 1;
+        return Response.json(
+          {
+            conversation: conversation(`sub-${subthreads}`, [sub[2] ?? ""], {
+              name: "New subthread",
+              originConversationId: sub[1],
+              driver: "person",
+            }),
+          },
+          { status: 201 },
+        );
+      }
+      // Today's start: a new conversation for the message.
+      if (
+        path === `${ORGANIZATION_PATH}/conversations` &&
+        init?.method === "POST"
+      )
+        return Response.json(
+          { conversation: conversation("new-1", body.botIds ?? []) },
+          { status: 201 },
+        );
+      if (path.endsWith("/messages") && init?.method === "POST")
+        return Response.json({ id: body.id, queued: true }, { status: 202 });
+      if (path === `${ORGANIZATION_PATH}/people/me/chief-of-staff`)
+        return Response.json({
+          chiefOfStaff: {
+            botId: "chief",
+            name: "Chief of Staff",
+            conversationId: "chief-conversation",
+            checkInId: "chief-check-in",
+            createdAt: "2026-12-16T09:00:00.000Z",
+            lastRun: null,
+            nextSweepAt: null,
+            covered: 1,
+          },
+          off: null,
+        });
+      return Response.json({ error: "Not found" }, { status: 404 });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+}
+
+function Opened() {
+  const channelId = useParams({
+    strict: false,
+    select: (params) => (params as { channelId?: string }).channelId,
+  });
+  return <p data-opened={channelId}>Opened {channelId}</p>;
+}
+
+function renderHome(queryClient: QueryClient, entry = "/") {
+  const rootRoute = createRootRoute({ component: Outlet });
+  const routeTree = rootRoute.addChildren([
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/",
+      validateSearch: HomeRoute.options.validateSearch,
+      component: HomeRoute.options.component,
+    }),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/channel/$channelId",
+      component: Opened,
+    }),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/start/$startId",
+      component: () => <p>Starting</p>,
+    }),
+  ]);
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: [entry] }),
+  });
+  return Object.assign(
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    ),
+    { router },
+  );
+}
+
+async function send(view: ReturnType<typeof renderHome>, text: string) {
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.type(await view.findByRole("textbox", { name: "Message" }), text);
+  await user.click(await view.findByRole("button", { name: "Send message" }));
+}
+
+const messages = (writes: Write[]) =>
+  writes.filter((write) => write.path.endsWith("/messages"));
+
+test("Home sends into the Bot's main chat, the same one every time, and opens it there", async () => {
+  const writes: Write[] = [];
+  installServer(writes);
+  const client = clientWith([GENERAL, WRITER]);
+  const view = renderHome(client);
+  // The pill names who it goes to: the default Bot.
+  expect(
+    await view.findByRole("combobox", {
+      name: "Send to General Assistant, choose a Bot",
+    }),
+  ).toBeTruthy();
+
+  await send(view, "plan my week");
+  await waitFor(() =>
+    expect(view.router.state.location.pathname).toBe("/channel/main-general"),
+  );
+  await view.router.navigate({ to: "/" });
+  await send(view, "and next week");
+  await waitFor(() =>
+    expect(view.router.state.location.pathname).toBe("/channel/main-general"),
+  );
+
+  const sent = messages(writes);
+  expect(sent.map((write) => write.path)).toEqual([
+    `${ORGANIZATION_PATH}/conversations/main-general/messages`,
+    `${ORGANIZATION_PATH}/conversations/main-general/messages`,
+  ]);
+  expect(sent.map((write) => write.body.text)).toEqual([
+    "plan my week",
+    "and next week",
+  ]);
+  expect(sent.every((write) => write.body.botId === "general")).toBe(true);
+  // Two messages, two ids: each the message's own.
+  expect(new Set(sent.map((write) => write.body.id)).size).toBe(2);
+  // No new conversation was made for either.
+  expect(writes.some((write) => write.path.endsWith("/conversations"))).toBe(
+    false,
+  );
+});
+
+test("the pill picks the Bot, keeps the words, and Home remembers it", async () => {
+  const writes: Write[] = [];
+  installServer(writes);
+  const view = renderHome(clientWith([GENERAL, WRITER]));
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.type(
+    await view.findByRole("textbox", { name: "Message" }),
+    "draft the launch",
+  );
+  await user.click(
+    await view.findByRole("combobox", {
+      name: "Send to General Assistant, choose a Bot",
+    }),
+  );
+  // Searched by what it does, as the design's search finds a Bot.
+  await user.type(
+    await view.findByRole("combobox", { name: "Search Bots" }),
+    "launch",
+  );
+  await user.click(await view.findByRole("option", { name: "Writer" }));
+  expect(
+    await view.findByRole("combobox", { name: "Send to Writer, choose a Bot" }),
+  ).toBeTruthy();
+  expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe(
+    "draft the launch",
+  );
+  await user.click(await view.findByRole("button", { name: "Send message" }));
+  await waitFor(() =>
+    expect(view.router.state.location.pathname).toBe("/channel/main-writer"),
+  );
+
+  // The next Home opens on the Bot last sent to.
+  cleanup();
+  const again = renderHome(clientWith([GENERAL, WRITER]));
+  expect(
+    await again.findByRole("combobox", {
+      name: "Send to Writer, choose a Bot",
+    }),
+  ).toBeTruthy();
+});
+
+test("?bot=chief-of-staff picks the person's own Chief of Staff, with ?ask='s words in the box, sent only when they send", async () => {
+  const writes: Write[] = [];
+  installServer(writes);
+  const view = renderHome(
+    clientWith([GENERAL, CHIEF]),
+    `/?bot=chief-of-staff&ask=${encodeURIComponent("plan my week with me")}`,
+  );
+  const box = await view.findByRole("textbox", { name: "Message" });
+  await waitFor(() => expect(box.textContent).toBe("plan my week with me"));
+  expect(
+    await view.findByRole("combobox", {
+      name: "Send to Chief of Staff, choose a Bot",
+    }),
+  ).toBeTruthy();
+  expect(messages(writes)).toEqual([]);
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.click(await view.findByRole("button", { name: "Send message" }));
+  await waitFor(() =>
+    expect(messages(writes).map((write) => write.path)).toEqual([
+      `${ORGANIZATION_PATH}/conversations/main-chief/messages`,
+    ]),
+  );
+});
+
+test("?ask= words that speak to a Bot by name pick it, as Email 1's link relies on", async () => {
+  const writes: Write[] = [];
+  installServer(writes);
+  const words =
+    "Chief of Staff, plan my week with me. Look at my calendar and tell me what needs me.";
+  const view = renderHome(
+    clientWith([GENERAL, CHIEF]),
+    `/?ask=${encodeURIComponent(words)}`,
+  );
+  expect(
+    await view.findByRole("combobox", {
+      name: "Send to Chief of Staff, choose a Bot",
+    }),
+  ).toBeTruthy();
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.click(await view.findByRole("button", { name: "Send message" }));
+  await waitFor(() =>
+    expect(view.router.state.location.pathname).toBe("/channel/main-chief"),
+  );
+});
+
+test("a send the server refuses puts the words back in the box and says why", async () => {
+  const writes: Write[] = [];
+  installServer(writes);
+  const served = global.fetch;
+  global.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/messages"))
+        return Response.json(
+          { title: "Paused", detail: "Messages are paused for a moment." },
+          { status: 503 },
+        );
+      return served(input, init);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const view = renderHome(clientWith([GENERAL]));
+  await send(view, "hello");
+  await waitFor(() => {
+    expect(view.getByRole("alert")).toBeTruthy();
+    expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe(
+      "hello",
+    );
+  });
+  expect(view.router.state.location.pathname).toBe("/");
+});
+
+test("with the switch off, Home is today's: a new conversation, no pill", async () => {
+  const writes: Write[] = [];
+  installServer(writes);
+  const view = renderHome(clientWith([GENERAL], false));
+  await view.findByRole("textbox", { name: "Message" });
+  expect(view.queryByRole("combobox", { name: /Send to/ })).toBeNull();
+  await send(view, "hello");
+  await waitFor(() =>
+    expect(
+      writes.some(
+        (write) => write.path === `${ORGANIZATION_PATH}/conversations`,
+      ),
+    ).toBe(true),
+  );
+  expect(
+    writes.some((write) => write.path.endsWith("/main-conversation")),
+  ).toBe(false);
+});
+
+test("Home is the lockup and the box; with no Bots, its one next step is Explore Bots", async () => {
+  installServer([]);
+  const view = renderHome(clientWith([GENERAL]));
+  expect(await view.findByRole("heading", { name: "OpenBot" })).toBeTruthy();
+  expect(view.queryByRole("heading", { name: "Explore Bots" })).toBeNull();
+  expect(view.queryByRole("link", { name: "Explore Bots" })).toBeNull();
+  cleanup();
+  const empty = renderHome(clientWith([]));
+  const explore = await empty.findByRole("link", { name: "Explore Bots" });
+  expect(explore.getAttribute("href")).toBe("/bots");
+});
+
+test("the empty main chat greets a person's first chat by name and offers the starter tasks Home did", async () => {
+  const client = clientWith([GENERAL]);
+  client.setQueryData(authKeys.currentUser(), {
+    id: "person",
+    email: "ann@example.com",
+    name: "Ann",
+  } as AuthenticatedUser);
+  client.setQueryData(channelKeys.list(), {
+    pages: [{ channels: [], nextCursor: null }],
+    pageParams: [FIRST_ROSTER_PAGE],
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <FirstGreeting
+        bot={{
+          id: "general",
+          name: "General Assistant",
+          avatarSeed: "general",
+          finish: null,
+          roleDescription: "",
+        }}
+        onStart={() => {}}
+        onWorkWithAnother={() => {}}
+        starters={<button type="button">Plan my week</button>}
+      />
+    </QueryClientProvider>,
+  );
+  expect(
+    await view.findByText("Hi Ann, what would you like to work on?"),
+  ).toBeTruthy();
+  expect(view.getByRole("button", { name: "Plan my week" })).toBeTruthy();
+  cleanup();
+  // Once they have written anywhere, the greeting is gone.
+  client.setQueryData(channelKeys.list(), {
+    pages: [
+      {
+        channels: [{ id: "c1", name: "Earlier", agentIds: ["general"] }],
+        nextCursor: null,
+      },
+    ],
+    pageParams: [FIRST_ROSTER_PAGE],
+  });
+  const later = render(
+    <QueryClientProvider client={client}>
+      <FirstGreeting
+        bot={{
+          id: "general",
+          name: "General Assistant",
+          avatarSeed: "general",
+          finish: null,
+          roleDescription: "",
+        }}
+        onStart={() => {}}
+        onWorkWithAnother={() => {}}
+      />
+    </QueryClientProvider>,
+  );
+  await later.findByRole("heading", { name: "General Assistant" });
+  expect(later.queryByText(/what would you like to work on/)).toBeNull();
+});
+
+test("OpenBot for Business is in the account menu where today's menu offers it, not in a company's own OpenBot", async () => {
+  installServer([]);
+  const shown = async (edition: "personal" | "team") => {
+    const client = clientWith([GENERAL]);
+    client.setQueryData(deploymentKeys.capabilities(), {
+      generativeUi: true,
+      selfHostBanner: false,
+      localEvaluation: true,
+      edition,
+      mainConversations: true,
+    } satisfies DeploymentCapabilities);
+    client.setQueryData(authKeys.currentUser(), {
+      id: "person",
+      email: "ann@example.com",
+      name: "Ann",
+      role: "member",
+    } as AuthenticatedUser);
+    const rootRoute = createRootRoute({ component: RailFooter });
+    const router = createRouter({
+      routeTree: rootRoute,
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    const view = render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup({ document: view.container.ownerDocument });
+    await user.click(await view.findByRole("button", { name: "Ann" }));
+    await view.findByRole("menuitem", { name: "Account access" });
+    const found =
+      view.queryByRole("menuitem", { name: /OpenBot for Business/ }) !== null;
+    cleanup();
+    return found;
+  };
+  expect(await shown("personal")).toBe(true);
+  expect(await shown("team")).toBe(false);
+});
+
+/** New Subthread, as the Bot's list presses it (subthread-list.tsx). */
+function NewSubthread({ botId }: { botId: string }) {
+  const start = useStartSubthread();
+  return (
+    <button onClick={() => void start.start(botId)} type="button">
+      New Subthread
+    </button>
+  );
+}
+
+function SubthreadScreen({ client }: { client: QueryClient }) {
+  const channelId = useParams({
+    strict: false,
+    select: (params) => (params as { channelId?: string }).channelId,
+  });
+  const chat = client.getQueryData<AgentChannel>(
+    channelKeys.detail(channelId ?? ""),
+  );
+  return chat ? (
+    <MainChatHeading
+      bot={{ id: "writer", name: "Writer", seed: "writer", finish: null }}
+      channel={chat}
+    />
+  ) : null;
+}
+
+test("New Subthread makes a subthread of the Bot's main chat, driven by the person, headed Back to the Bot", async () => {
+  const writes: Write[] = [];
+  installServer(writes);
+  const client = clientWith([GENERAL, WRITER]);
+  const rootRoute = createRootRoute({ component: Outlet });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/",
+        component: () => <NewSubthread botId="writer" />,
+      }),
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/channel/$channelId",
+        component: () => <SubthreadScreen client={client} />,
+      }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.click(await view.findByRole("button", { name: "New Subthread" }));
+
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/channel/sub-1"),
+  );
+  expect(writes.map((write) => write.path)).toEqual([
+    `${ORGANIZATION_PATH}/bots/writer/main-conversation`,
+    `${ORGANIZATION_PATH}/conversations/main-writer/subthreads`,
+  ]);
+  const subthread = client.getQueryData<AgentChannel>(
+    channelKeys.detail("sub-1"),
+  );
+  expect(subthread?.originConversationId).toBe("main-writer");
+  expect(subthread?.driver).toBe("person");
+  const back = await view.findByRole("link", { name: "Back to Writer" });
+  expect(back.getAttribute("href")).toBe("/channel/main-writer");
+});
+
+test("the recipient rule and the picker's ranking, on the Bots people really have", () => {
+  const hidden = agent({ id: "old", name: "Old Helper", hidden: true });
+  const bots = [WRITER, GENERAL, CHIEF, hidden];
+  // A link wins; a stale one falls through to the pick, then the memory, then the default.
+  expect(homeRecipient(bots, { linked: "chief", chosen: "writer" })?.id).toBe(
+    "chief",
+  );
+  expect(homeRecipient(bots, { linked: "gone", chosen: "writer" })?.id).toBe(
+    "writer",
+  );
+  expect(
+    homeRecipient(bots, { remembered: "chief", fallback: "general" })?.id,
+  ).toBe("chief");
+  expect(
+    homeRecipient(bots, { remembered: "gone", fallback: "general" })?.id,
+  ).toBe("general");
+  // A hidden Bot is never picked for the person, only by them.
+  expect(homeRecipient(bots, { remembered: "old", fallback: "old" })?.id).toBe(
+    "writer",
+  );
+  expect(homeRecipient(bots, { chosen: "old" })?.id).toBe("old");
+  expect(homeRecipient([], {})).toBeNull();
+
+  const names = (typed: string, current = "general") =>
+    recipientRows(bots, typed, current, (bot) => bot.roleDescription).map(
+      (bot) => bot.name,
+    );
+  // Nothing typed: every Bot shown, the current first, hidden ones left out.
+  expect(names("")).toEqual(["General Assistant", "Writer", "Chief of Staff"]);
+  // Starts with, then holds, then what it does; a leading @ is the Bot's handle.
+  expect(names("@wri")).toEqual(["Writer"]);
+  expect(names("of")).toEqual(["Chief of Staff"]);
+  expect(names("launch")).toEqual(["Writer"]);
+  // Searching finds a hidden Bot too.
+  expect(names("old")).toEqual(["Old Helper"]);
+  expect(names("zzz")).toEqual([]);
+});

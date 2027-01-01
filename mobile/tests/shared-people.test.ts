@@ -28,7 +28,6 @@ import {
   peopleOf,
   personAction,
   personAddedLine,
-  SHARED_NOTE,
   startedFromLine,
   startedFromOf,
   startPlan,
@@ -57,23 +56,25 @@ const MEMBERS: ConversationMember[] = [
   { kind: "bot", id: "writer", name: "Writer" },
 ];
 
-const bot = (id: string): ToBot => ({ id, name: id, seed: id });
+const bot = (id: string): ToBot => ({ id, name: id, seed: id, finish: null });
 
-test("the starter can take anyone out but not leave; anyone else can only leave; nobody acts on a row being added", () => {
-  const [ada, grace] = peopleOf(MEMBERS);
+test("the owner can take anyone out but not leave while others are in it; anyone else can only leave; nobody acts on a row being added", () => {
+  const people = peopleOf(MEMBERS);
+  const [ada, grace] = people;
   if (!ada || !grace) throw new Error("no people");
-  const asAda = { me: "ada", iCreated: iStarted(peopleOf(MEMBERS), "ada") };
-  const asGrace = {
-    me: "grace",
-    iCreated: iStarted(peopleOf(MEMBERS), "grace"),
-  };
-  expect(asAda.iCreated).toBe(true);
-  expect(asGrace.iCreated).toBe(false);
-  expect(personAction(ada, { ...asAda, joining: false })).toBeNull();
-  expect(personAction(grace, { ...asAda, joining: false })).toBe("Remove");
-  expect(personAction(grace, { ...asAda, joining: true })).toBeNull();
-  expect(personAction(grace, { ...asGrace, joining: false })).toBe("Leave");
-  expect(personAction(ada, { ...asGrace, joining: false })).toBeNull();
+  expect(iStarted(people, "ada")).toBe(true);
+  expect(iStarted(people, "grace")).toBe(false);
+  const asAda = { me: "ada", joining: false };
+  const asGrace = { me: "grace", joining: false };
+  expect(personAction(ada, people, asAda)).toBeNull();
+  expect(personAction(grace, people, asAda)).toBe("Remove");
+  expect(personAction(grace, people, { ...asAda, joining: true })).toBeNull();
+  expect(personAction(grace, people, asGrace)).toBe("Leave");
+  expect(personAction(ada, people, asGrace)).toBeNull();
+  // The owner alone in it may leave, as the server lets them (shared/people-actions.ts).
+  expect(personAction(ada, [ada], asAda)).toBe("Leave");
+  // A reader who isn't in the list is offered nothing.
+  expect(personAction(grace, people, { me: "lin", joining: false })).toBeNull();
 });
 
 test("a Bot comes out by the starter or its owner, and the last Bot always stays", () => {
@@ -280,12 +281,15 @@ test("the words are the web app's", () => {
   expect(personAddedLine({ name: null, email: "grace@example.com" })).toBe(
     "grace@example.com was added.",
   );
+  // New chat's note and started-from line are one file in shared/, which the web app draws and the phone copies
+  // (mobile/tests/ai-providers-copy.test.ts holds the copy to it), so neither keeps words of its own.
   const start = webSaid("routes", "_authed", "_app", "channel", "new.tsx");
-  expect(start).toContain(SHARED_NOTE);
   expect(start).toContain(
-    "A new shared conversation with the people and Bots from",
+    'import { SHARED_NOTE, startedFromLine, } from "@openbot/shared/new-conversation-words";',
   );
-  expect(start).toContain("stays as it is, and nothing said there is copied.");
+  expect(start).toContain("{SHARED_NOTE}");
+  expect(start).toContain("{startedFromLine({");
+  expect(start).not.toContain("nothing said there is copied");
   expect(webSaid("lib", "organizations", "words.ts")).toContain(
     `DEACTIVATED = "${DEACTIVATED}"`,
   );

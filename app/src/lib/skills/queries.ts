@@ -35,6 +35,13 @@ export type Skill = {
    */
   usableOnYourBots: boolean;
   /**
+   * For the caller's own skill, the Bots of theirs it was switched off for: not offered there, in
+   * their own conversations either. Every other Bot of theirs offers it to them, in `grantedTo` or
+   * not, where the server says `skillsReachEveryBot`. Empty for any other skill and from an older
+   * server.
+   */
+  switchedOffOn?: string[];
+  /**
    * The files that came with an uploaded or imported skill, SKILL.md first. A Bot that offers the
    * skill finds them on its computer under `skills/<slug>/`. Empty for a skill written here.
    */
@@ -88,6 +95,7 @@ export function skillRecord(skill: ApiSkill): Skill {
     grantedTo: skill.botIds,
     tools: skill.tools,
     usableOnYourBots: skill.usableOnYourBots,
+    switchedOffOn: skill.switchedOffOn ?? [],
     files: skill.files ?? [],
     importedFrom: skill.importedFrom ?? null,
   };

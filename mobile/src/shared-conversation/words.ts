@@ -3,8 +3,8 @@
  * app/src/lib/groups.ts, app/src/lib/shared-conversations/wire.ts), kept here apart from the screen so a test holds
  * them without a phone:
  *
- * - the membership lines the server writes into the transcript (a `system` line with an `event`), merged and said as
- *   Slack and Teams say who joined and left, with the server's own sentence where the app can't name everyone;
+ * - the membership lines the server writes into the transcript (a `system` line with an `event`), read into the event
+ *   the web app and the phone both say in one set of words (shared-copy/membership-words.ts, from shared/);
  * - what a message sends: the Bots it names with @ (`botIds`) and the people it mentions (`mentions`);
  * - whether what is typed answers the person's own open question;
  * - the line over the box while others type, a Bot's line in each state, and the refusals in the person's words.
@@ -15,21 +15,15 @@ import type {
   ConversationMessage,
   SendConversationMessageRequest,
 } from "../api/generated/model";
+import { personSaid } from "../shared-copy/conversation-names";
+import {
+  type MembershipEvent,
+  type MembershipNames,
+  membershipRuns as runsOf,
+} from "../shared-copy/membership-words";
 
-/** What happened to the conversation, as a membership line says it. */
-export type MembershipEvent = {
-  /**
-   * `added`, `removed`, `left`, `bot_added`, `bot_removed` or `started_from`; the list can grow, and a line with an
-   * action the app doesn't know is said in the server's own sentence (`text`).
-   */
-  action: string;
-  actorId?: string;
-  personId?: string;
-  botId?: string;
-  startedFrom?: string;
-  /** The server's sentence for the line. */
-  text: string;
-};
+/** Who the phone can name: the reader, and the people and Bots in the conversation now, by id. */
+export type Names = MembershipNames;
 
 /** A transcript line's membership event, when it is a system line of a shared conversation. */
 export function membershipEventOf(
@@ -50,106 +44,19 @@ export function membershipEventOf(
 /** The most people one message may mention, and the most Bots it may name, as the API takes them. */
 export const MAX_MENTIONS = 20;
 
-/** The actions whose back-to-back lines are said as one. */
-const MERGED_ACTIONS = new Set([
-  "added",
-  "removed",
-  "left",
-  "bot_added",
-  "bot_removed",
-]);
-
 /**
- * Back-to-back membership lines with the same action by the same person, as one: the first line of each run, with
- * every event in it, by the first line's id. Slack merges "Ada and Grace joined" the same way. A line whose action the
- * app doesn't know stands alone, in the server's own words. Lines given oldest first.
+ * The phone's transcript lines grouped into membership runs (shared-copy/membership-words.ts), by the first line's
+ * id. Lines given oldest first.
  */
 export function membershipRuns(
   messages: readonly ConversationMessage[],
 ): Map<string, MembershipEvent[]> {
-  const heads = new Map<string, MembershipEvent[]>();
-  let run: { id: string; action: string; actorId?: string } | null = null;
-  for (const message of messages) {
-    const event = membershipEventOf(message);
-    if (!event) {
-      run = null;
-      continue;
-    }
-    if (
-      run &&
-      MERGED_ACTIONS.has(event.action) &&
-      run.action === event.action &&
-      run.actorId === event.actorId
-    ) {
-      heads.get(run.id)?.push(event);
-      continue;
-    }
-    run = { id: message.id, action: event.action, actorId: event.actorId };
-    heads.set(message.id, [event]);
-  }
-  return heads;
-}
-
-/** A list of names as a sentence says it: "Ada", "Ada and Grace", "Ada, Grace and Lin". */
-export function listSaid(names: readonly string[]): string {
-  if (names.length <= 1) return names[0] ?? "";
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-}
-
-/** Who the app can name: the reader, and the people and Bots in the conversation now, by id. */
-export type Names = {
-  me: string | undefined;
-  people: ReadonlyMap<string, string>;
-  bots: ReadonlyMap<string, string>;
-};
-
-/**
- * One run of membership events in words, naming the reader "you": "Ada added Grace and Lin", "You removed Planner",
- * "Grace left". An action the app doesn't know, or a run naming someone no longer here, is the server's sentence,
- * which names them.
- */
-export function membershipSaid(
-  run: readonly MembershipEvent[],
-  who: Names,
-): string {
-  const first = run[0];
-  if (!first) return "";
-  const knows = (event: MembershipEvent) =>
-    [event.actorId, event.personId].every(
-      (id) => id === undefined || id === who.me || who.people.has(id),
-    ) &&
-    (event.botId === undefined || who.bots.has(event.botId));
-  if (MERGED_ACTIONS.has(first.action) && !run.every(knows))
-    return run.map((event) => event.text).join(" ");
-  const person = (id: string | undefined, capital: boolean) =>
-    id !== undefined && id === who.me
-      ? capital
-        ? "You"
-        : "you"
-      : (id && who.people.get(id)) || (capital ? "Someone" : "someone");
-  const bot = (id: string | undefined) =>
-    (id && who.bots.get(id)) || "a Bot no longer here";
-  const actor = person(first.actorId, true);
-  const people = listSaid(run.map((event) => person(event.personId, false)));
-  const bots = listSaid(run.map((event) => bot(event.botId)));
-  switch (first.action) {
-    case "added":
-      return `${actor} added ${people}`;
-    case "removed":
-      return `${actor} removed ${people}`;
-    case "left":
-      return `${listSaid(run.map((event) => person(event.actorId ?? event.personId, true)))} left`;
-    case "bot_added":
-      return `${actor} added ${bots}`;
-    case "bot_removed":
-      return `${actor} removed ${bots}`;
-    case "started_from":
-      return first.actorId
-        ? `${actor} started this conversation from another one. Nothing said there is copied here.`
-        : first.text;
-    default:
-      return first.text;
-  }
+  return runsOf(
+    messages.map((message) => ({
+      id: message.id,
+      event: membershipEventOf(message),
+    })),
+  );
 }
 
 /** What the line above the box says while others type, or null when nobody else is. */
@@ -171,16 +78,26 @@ export function sharedSendBody(
   id: string,
   text: string,
   named: Named,
+  /**
+   * The files it carries, in the order attached: sent only where the server takes them
+   * (getDeployment's sharedConversationAttachments), at most {@link MAX_FILES}.
+   */
+  attachmentIds: readonly string[] = [],
 ): SendConversationMessageRequest {
   const botIds = [...new Set(named.botIds)].slice(0, MAX_MENTIONS);
   const mentions = [...new Set(named.personIds)].slice(0, MAX_MENTIONS);
+  const files = [...new Set(attachmentIds)].slice(0, MAX_FILES);
   return {
     id,
     text,
     ...(botIds.length ? { botIds } : { botId: null }),
     ...(mentions.length ? { mentions } : {}),
+    ...(files.length ? { attachmentIds: files } : {}),
   };
 }
+
+/** The most files one message carries, as the API takes them. */
+export const MAX_FILES = 8;
 
 /**
  * A shared conversation alone with one Bot: the person and that Bot, nobody else. There the server answers whatever
@@ -319,9 +236,8 @@ export function askedBySaid(
   askedBy: string | undefined,
   who: Pick<Names, "me" | "people">,
 ): string {
-  if (!askedBy) return "someone who left";
-  if (askedBy === who.me) return "you";
-  return who.people.get(askedBy) ?? "someone who left";
+  // The web app's words for it, from shared/conversation-names.ts.
+  return personSaid(askedBy, who);
 }
 
 /** What everyone but its asker reads about a Bot's open question or approval. */

@@ -70,6 +70,7 @@ copy, and the copies are written, never edited:
 | `app/src/lib/artifacts/tokens.css` (the page a Bot builds as an artifact, which has none of the app's stylesheets) | CSS custom properties, light in `:root` and dark in `.dark`, with the app's `--radius` |
 | `app/src/redesign.css` (the new design, from `tokens/src/redesign.ts` and `tokens/src/finishes.ts`) | CSS custom properties under `[data-redesign]`, and each finish's roles under `[data-finish]`, light and dark |
 | `mobile/src/finishes.ts` (OpenBot Mobile's copy of the 16 finishes) | The same table, word for word |
+| `mobile/src/redesign-palette.ts` (OpenBot Mobile's new-design surfaces) | `tokens/src/redesign.ts`'s surfaces and added colors, each worked out to a hex; a browser test holds each to the color the web draws |
 
 To change a color: change it in `tokens/src/scheme.ts`, run `bun run tokens:generate`, and commit
 the scheme with every copy it rewrites. A copy inside a hand-written file sits between two marker
@@ -128,7 +129,7 @@ What `mobile/` has today, which stays:
 | Screens | Expo Router: a file under `mobile/app/` is a screen. |
 | The API | A client generated from `api/openapi.yaml` by Orval, in `src/api/generated`. Never edited by hand: see [mobile/AGENTS.md](../mobile/AGENTS.md). |
 | Data | TanStack Query (`mobile/src/query-client.ts`): one copy of each answer, shared by every screen that shows it, under keys that start with the kind of data (`mobile/src/queries.ts`). Nothing is read on a timer. What changed is read again when the conversation events socket says so (`mobile/src/live-updates.ts`), when the app comes back to the front, on a pull, and after the person's own change. |
-| Sign-in | OAuth 2.1 with PKCE, as the server's `openbot-mobile` client (`mobile/src/oauth.ts`), in the system browser's sign-in session. The refresh token is kept in `expo-secure-store`. It works on every OpenBot, OpenBot Cloud included, where the server has `EXPO_PROJECT_ID`. |
+| Sign-in | OAuth 2.1 with PKCE, as the server's `openbot-mobile` client (`mobile/src/oauth.ts`), in the system browser's sign-in session. The refresh token is kept in `expo-secure-store`. It works on every OpenBot, OpenBot Cloud included, where the server has `EXPO_PROJECT_ID`. The app opens on the OpenBot it was built for; a person can choose their company's own by its address (`mobile/app/own-openbot.tsx`), and the app starts over on it, so nothing is carried from one to the other (`mobile/src/chosen-server.ts`). |
 | Notifications | `expo-notifications`. |
 | Builds | EAS. In development it runs as a development client (`expo-dev-client`), not in Expo Go. |
 | Updates | EAS Update (`expo-updates`): new JavaScript for installed apps, without a store release. The runtime version is a fingerprint of the native side. See [mobile/README.md](../mobile/README.md). |
@@ -261,13 +262,13 @@ Native's, and builds its own only when neither fits. The development build shows
   the store's build), which a person can copy into a bug report. What only a computer has
   (the computer, the setup checklist, troubleshooting logs) and an admin's consoles stay on the web
   app.
-- **Tasks is one place**, a tab, the web app's Tasks tab at a phone's size: Needs you (approvals
+- **Inbox is one place**, a tab, the web app's Inbox at a phone's size: For review (approvals
   and questions from the person's Bots, what their proactivity raised, and the tasks that wait on
-  the person, Now first), Being handled, and today's Done, folded. While this phone isn't told, its
+  the person, Now first), In progress, and Done today, folded. While this phone isn't told, its
   switch is the first row; once it is, the switch goes. Which kinds go where is Account,
-  Notifications. Its header button opens the Chief of Staff's conversation. The addresses
-  `needs-you` and `tasks` go there; `chief-of-staff` opens the Chief of Staff's conversation, which
-  is what the morning brief's notification opens. It was Notifications; its route keeps that name.
+  Notifications. The addresses `needs-you` and `tasks` go there; `chief-of-staff` opens the
+  conversation of the Bot that runs the person's checks across Bots, which is what the morning
+  brief's notification opens. It was Notifications; its route keeps that name.
 - **A tab's own list runs to the screen's edges, with no card** (`ListRow`): Chats, Bots,
   Tasks, and Organizations, where an organization is a row with its letter and the one
   worked in has the tick. A
@@ -277,11 +278,11 @@ Native's, and builds its own only when neither fits. The development build shows
 - **A row's own action is a swipe** (`SwipeRow`): the row slides left and one button, its glyph
   alone, is in the room it leaves, as in the phone's own lists. A swipe alone never does it, and what deletes still asks
   first. An organization swipes for Delete (its owner) or Leave (anybody else).
-- **What a Bot raised is a card that swipes both ways** (`SwipeCard`), as Claude Duet's cards do:
-  right, all the way, is Work on it; left, all the way, hides it, with Undo at the foot of the
-  screen for a few seconds before the hide is sent. Its buttons (Work on it, Hide, Useful, Not
-  useful) stay on the card, and a screen reader has both as actions, so the swipe is never the
-  only way.
+- **What a Bot raised is a card that swipes left to hide** (`SwipeCard`): all the way, it hides,
+  with Undo at the foot of the screen for a few seconds before the hide is sent. It has no swipe to
+  the right: a swipe can fire by accident, and Work on it spends, so Work on it is only ever its
+  button, pressed. Its buttons (Work on it, Hide, Useful, Not useful) stay on the card, and a screen
+  reader has Work on it and Hide as actions on it, so the swipe is never the only way.
 - **An empty list says so in the middle of the screen** (`EmptyState`): a glyph, its name, a line or
   two, and one button when the way on is right there. No box around it. A page (`ScrollScreen`) and a
   tab's list (`ScreenList`) are as tall as what the bars leave, so it centers in what the person
@@ -315,7 +316,7 @@ Native's, and builds its own only when neither fits. The development build shows
   `mobile/src/carry-on.ts`); `mobile/tests/app-access-words.test.ts` holds its words to the web
   app's. A Team Bot's ask is its consent card. An approval is the web app's decision card, each
   answer with what it does. A Bot's computer waiting on the person (a check the page raised, the
-  Bot asking for help or for a value) is the web app's "needs you" card, read from the computer's
+  Bot asking for help or for a value) is the web app's "Needs your input" card, read from the computer's
   control state until it is answered, with Take control opening the Bot's Computer and Cancel
   request; once over, one line under its step says what came of it (`mobile/src/browser-wait.ts`).
   A refused or broken step says so ("Blocked: …", "…, didn't work"), a
@@ -331,6 +332,47 @@ Native's, and builds its own only when neither fits. The development build shows
   (iOS 26's search button, Android's toolbar search icon). Android's sheets draw their handle and title in the sheet (`SheetTitle`), where iOS's sheet
   has its own. What is inside a screen, drawn from the scheme, is the same on both. Check a change
   on both before it lands.
+
+### The new design on the phone
+
+The phone draws the new design (Subthreads, Bots, Inbox and Account, Home in each tab's header, a Bot's main chat with
+its subthreads and the decision dock, the personal Bot order, shared conversations) only where the server offers it:
+`useRedesign()` (`mobile/src/use-redesign.ts`, its rule in `mobile/src/redesign.ts`) reads `redesign` on
+getDeployment, and each part that needs the server shows only where its own capability is true (`mainConversations`,
+`personalOrder`, `requests`, `inbox`). Off, or on an older server, the phone is today's app, unchanged.
+
+- **The same rules as the web app.** Where a phone part follows a rule the web app also follows (the work shown in a
+  main chat, the dock's order, the Bot order and its moves, the Subthreads sections), the phone keeps its own copy and
+  a parity test in `mobile/tests` holds it to the web app's answers.
+- **The Inbox's words.** What waits on the person is For review, what a Bot is on is In progress, what finished today is
+  Done today, and a row that waits on the person says "Needs your input"; the values (`needs_you`, `being_handled`,
+  `done`) keep their names. The Chief of Staff is no longer a place: what it did across Bots is Checks across Bots,
+  under Account, Notifications. A screen shown in both designs takes those words from `checksWords(on)`
+  (`mobile/src/checks-words.ts`); the old design's own names are only in `mobile/src/old-design-words.ts`, which goes
+  with the switch. The words both apps say (the Inbox's, whose schedule a Bot looks on, where it reports) come from
+  `shared/inbox-words.ts` and `shared/old-design-words.ts`, through `mobile/src/shared-copy`, never typed again on the
+  phone. `mobile/tests/inbox-words.test.ts` fails on the old design's names anywhere else in the phone's code.
+- **A Bot's colour is its finish.** A Bot is drawn by `BotOrb` with its saved finish; anything else coloured by the Bot
+  (Send, a sent message, an unread dot) takes `finishPaint` from `mobile/src/bot-finish.ts`. These are the only colours
+  a screen sets by style, with one exception:
+- **The new design's neutrals come from `useRedesignColors()`.** Its six colours (`mobile/src/redesign-colors.ts`,
+  picked from the generated `mobile/src/redesign-palette.ts`) may be set by style, only through that hook, which gives
+  nothing with the new design off.
+- **Swipes only show or dismiss**, in both designs. A swipe reveals an action that needs a tap, opens something to
+  look at, or dismisses with Undo. It never starts work, answers, approves, sends, deletes or takes over.
+- **Nothing is dragged with a library.** Reordering is a grip (gesture handler and Reanimated), and every move is also
+  a menu item (Move up, Move down, Move to group) for a screen reader and for anyone who doesn't drag.
+- **Appearance is the device's.** Account's Appearance (Light, Dark, System, the platform's segmented control) is kept
+  in the phone's secure store and drawn through `Uniwind.setTheme`, which also sets React Native's colour scheme, so
+  the native chrome follows (`mobile/src/use-appearance.ts`, its rule in `mobile/src/appearance.ts`, held to the web
+  app's `app/src/lib/theme.ts` by `mobile/tests/appearance.test.ts`). It is drawn only where this OpenBot offers the
+  new design; elsewhere the phone follows the system, as today. Help (`mobile/app/help.tsx`) holds Ask a Bot,
+  Get the desktop app (OpenBot Cloud only, as the web app's Help) and About.
+- **A new Bot starts with no apps.** New Bot and Duplicate send `connectedApps: "none"` in the one create
+  (`mobile/src/new-bot-apps.ts`), only to a server that answers `redesign`, since createBot's body is closed. The
+  person gives apps afterwards on the Bot's page; the phone never takes one back.
+- Each new part is in the development gallery (`/gallery`): Home, Account rows, Bots tab (new design), Subthreads in
+  the new design, Main chat (new design), Decision dock, Inbox, and Shared, new design.
 
 ### iPhone Duo
 

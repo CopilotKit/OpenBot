@@ -30,11 +30,14 @@ import {
   isChannelSearchable,
   newestRosterRows,
 } from "@/lib/channels/queries";
+import { useRedesign } from "@/lib/deployment/queries";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import {
   formatHotkey,
   getHotkey,
   type HotkeyId,
   hotkeyCombos,
+  hotkeyWords,
 } from "@/lib/hotkeys/hotkeys";
 import { useHotkey } from "@/lib/hotkeys/use-hotkey";
 import { loadFailure, loadFailureText } from "@/lib/load-failure";
@@ -185,6 +188,7 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
   const settledText = useDebounced(trimmed, SEARCH_DEBOUNCE_MS);
 
   const navigation = useNavigationItems().filter(isNavigationLink);
+  const redesign = useRedesign();
   const bots = useBotPicks({
     query: trimmed ? settledText : "",
     shownFor: trimmed,
@@ -204,6 +208,7 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
   });
   // The debounce hasn't caught up with the box yet: the last answer is for different words.
   const searchSettling = searching && settledText !== trimmed;
+  const listed = useListedBot();
 
   const go = (run: () => void) => () => {
     navigated.current = true;
@@ -216,7 +221,8 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
     {
       id: "new-conversation",
       group: "Pages" as const,
-      label: "New conversation",
+      // New Subthread in the new design, as ⌘N is named in Settings (`hotkeyWords`).
+      label: hotkeyWords(getHotkey("new-chat"), redesign).label,
       searchAliases: [],
       icon: IconPlus,
       go: go(() => void navigate({ to: "/channel/new" })),
@@ -245,7 +251,12 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
     detail: bot.title || undefined,
     icon: ({ className }: { className?: string }) => (
       <span className={cn("contents", className)}>
-        <AbstractAvatar name={bot.name} seed={bot.avatarSeed} size={18} />
+        <AbstractAvatar
+          finish={bot.finish}
+          name={bot.name}
+          seed={bot.avatarSeed}
+          size={18}
+        />
       </span>
     ),
     go: go(
@@ -257,13 +268,18 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
     ),
   }));
 
-  const channels: ChannelSummary[] = searching
-    ? searchSettling
-      ? []
-      : (search.data ?? [])
-    : trimmed
-      ? []
-      : (recent.data ?? []).slice(0, RECENT);
+  const channels: ChannelSummary[] = (
+    searching
+      ? searchSettling
+        ? []
+        : (search.data ?? [])
+      : trimmed
+        ? []
+        : (recent.data ?? [])
+  )
+    // Never the coordinator's own conversation, in the new design (the one rule every list reads).
+    .filter((channel) => listed.ready && listed.showsConversation(channel))
+    .slice(0, searching ? undefined : RECENT);
   const conversationResults: Result[] = channels.map((channel) => ({
     id: `conversation-${channel.id}`,
     group: "Conversations" as const,

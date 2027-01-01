@@ -11,6 +11,7 @@ import type {
   CheckInItem,
   ChiefOfStaffCoveredBot,
 } from "../src/api/generated/model";
+import { checksWords } from "../src/checks-words";
 import { notificationDestination } from "../src/links";
 import { asMessages, type LiveRuns, reduce } from "../src/live-run";
 import type { LiveEvent } from "../src/live-thread";
@@ -27,7 +28,6 @@ import {
   lastRunLine,
   nextLookLine,
   notUsefulRequest,
-  ON_CHIEF_OF_STAFF_SCHEDULE,
   offersFeedback,
   offLine,
   originWords,
@@ -35,10 +35,9 @@ import {
   SUGGEST_NEXT_STEP_TOOL,
   scheduleToSend,
   suggestedItemOf,
-  WHAT_IT_DOES,
-  WHAT_IT_IS,
   workOnMessage,
 } from "../src/proactivity";
+import { checksWords as sharedChecksWords } from "../src/shared-copy/inbox-words";
 import {
   CHIEF_OF_STAFF_WHAT_IT_IS,
   readLiveCheckIn,
@@ -117,7 +116,7 @@ describe("an item reads as on the web app", () => {
       )?.text,
     ).toBe("Marked not useful.");
     expect(itemOutcome(item({ status: "superseded" }))?.text).toBe(
-      "Cleared. This no longer needs you.",
+      "Cleared. This is no longer for review.",
     );
   });
 });
@@ -229,15 +228,29 @@ describe("the Chief of Staff's schedule", () => {
         `{ minutes: ${schedule.minutes}, label: "${schedule.label}" }`,
       );
     // What it is, with its default timing, is the shared module's, and the web app's Schedule screen
-    // says the same default from it. How it works is the web page's own sentence.
-    expect(WHAT_IT_IS).toBe(CHIEF_OF_STAFF_WHAT_IT_IS);
+    // says the same default from it. How it works is the web page's own sentence. These are today's
+    // design's words (the switch off); the new design's are Checks across Bots' (src/checks-words.ts).
+    const today = checksWords(false);
+    expect(today.whatItIs).toBe(CHIEF_OF_STAFF_WHAT_IT_IS);
     expect(
       web("src", "components", "chief-of-staff", "schedule-screen.tsx"),
     ).toContain("CHIEF_OF_STAFF_DEFAULT_WORDS");
     const page = web("src", "components", "chief-of-staff", "page-frame.tsx");
-    expect(page).toContain(`"${WHAT_IT_DOES}"`);
-    expect(web("src", "lib", "routines", "merged.ts")).toContain(
-      ON_CHIEF_OF_STAFF_SCHEDULE,
+    expect(page).toContain(`"${today.whatItDoes}"`);
+    // Whose schedule a Bot looks on, and where it reports, is the one source both apps read
+    // (shared/inbox-words.ts and shared/old-design-words.ts), in either design.
+    for (const on of [true, false]) {
+      const shared = sharedChecksWords(on);
+      expect(checksWords(on).onSchedule).toBe(shared.onSchedule);
+      expect(checksWords(on).onScheduleInLine).toBe(shared.onScheduleInLine);
+      expect(checksWords(on).looksOnSchedule).toBe(shared.looksOnSchedule);
+      expect(checksWords(on).reportsTo).toBe(shared.reportsTo);
+    }
+    expect(web("src", "lib", "inbox", "design-words.ts")).toContain(
+      "@openbot/shared/inbox-words",
+    );
+    expect(web("src", "lib", "inbox", "old-design-words.ts")).toContain(
+      "@openbot/shared/old-design-words",
     );
   });
 
@@ -308,7 +321,7 @@ describe("the Chief of Staff's schedule", () => {
     expect(screen).not.toMatch(/setUpChiefOfStaff\([^)]*intervalMinutes/);
     // A covered Bot's Proactivity says whose schedule it looks on, with the way to change it.
     const proactivity = source("app", "bot-proactivity.tsx");
-    expect(proactivity).toContain("ON_CHIEF_OF_STAFF_SCHEDULE");
+    expect(proactivity).toContain("title={words.onSchedule}");
     expect(proactivity).toContain('router.push("/chief-of-staff")');
   });
 });
@@ -361,7 +374,11 @@ describe("a notification opens the one thing it is about", () => {
     const layout = source("app", "_layout.tsx");
     expect(layout).toContain("getLastNotificationResponse");
     expect(layout).toContain("addNotificationResponseReceivedListener");
-    expect(layout).toContain("notificationDestination(");
+    // Both handed to the one reading (../src/notification-taps.ts).
+    expect(layout).toContain("listenForTaps(");
+    expect(source("src", "notification-taps.ts")).toContain(
+      "notificationDestination(tap.data)",
+    );
   });
 });
 
@@ -427,7 +444,7 @@ describe("the first look, live", () => {
     const conversation = source("app", "conversation.tsx");
     expect(conversation).toContain("readLiveCheckIn(message.text) !== null");
     expect(conversation).toContain(
-      "Looking across your connectors and Bots for what needs you.",
+      "Looking across your connectors and Bots for what needs your input.",
     );
     // A step's answer that raised an item is drawn as its card, here and in a shared conversation alike.
     expect(conversation).toContain("<StepCard text={message.text}");
@@ -531,10 +548,18 @@ describe("every way in", () => {
  */
 describe("while proactivity is off for the person", () => {
   test("the notice and the sweep line say proactivity in lower case mid-sentence, as the web app does", () => {
-    expect(offLine("admin").title).toBe(
-      "Your admin turned off proactivity for you.",
+    for (const on of [false, true]) {
+      expect(offLine("admin", checksWords(on)).title).toBe(
+        "Your admin turned off proactivity for you.",
+      );
+      expect(offLine("person", checksWords(on)).title).toBe(
+        "You turned off proactivity.",
+      );
+    }
+    // What can't run is named in the design's own words: Checks across Bots in the new one.
+    expect(offLine("admin", checksWords(true)).detail).toBe(
+      "Checks across Bots can't run until they turn it back on.",
     );
-    expect(offLine("person").title).toBe("You turned off proactivity.");
     expect(nextLookLine(null)).toBe("None while proactivity is off.");
   });
 

@@ -1,4 +1,8 @@
 import type { Message } from "@ag-ui/core";
+import {
+  SHARED_NOTE,
+  startedFromLine,
+} from "@openbot/shared/new-conversation-words";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -41,9 +45,10 @@ import {
 } from "@/lib/bot-agents/queries";
 import { fallbackBot, useStartChannel } from "@/lib/channels/start";
 import { useStartedFrom } from "@/lib/channels/started-from";
+import { useListedBots } from "@/lib/chief-of-staff/coordinator";
 import {
   useAttachmentLimits,
-  useSharedConversations,
+  useSharedConversationsStart,
 } from "@/lib/deployment/queries";
 import {
   type Failure,
@@ -206,8 +211,13 @@ function NewConversation({ composition }: { composition: string }) {
     isError: rosterError,
     error: rosterFailure,
   } = useQuery(agentListQueryOptions());
+  /**
+   * The Bots this page offers, in To:, with `@` and as the fallback: never the coordinator's in the
+   * new design (the one rule every list reads). A link that names it still opens it.
+   */
+  const offered = useListedBots(profiles);
   /** Who OpenBot can send to when nobody is in To:. Undefined only when the person has no Bot. */
-  const fallback = fallbackBot(profiles);
+  const fallback = fallbackBot(offered);
   const [error, setError] = useState<Failure | null>(null);
   /** Enter or Send was pressed with no Bot to send to at all. Said until a Bot is chosen. */
   const [askedForBot, setAskedForBot] = useState(false);
@@ -303,8 +313,9 @@ function NewConversation({ composition }: { composition: string }) {
         to: { botIds: picked.map((bot) => bot.id), people },
       });
   }, [draftKey, picked, people]);
-  // Offered to named people only: everyone else gets today's To:, Bots alone.
-  const offersShared = useSharedConversations();
+  // Offered to named people only, with somebody else in the organization: everyone else gets
+  // today's To:, Bots alone.
+  const offersShared = useSharedConversationsStart();
   const shared = offersShared && startsShared(recipients, people);
   /** The person themselves, whom To: never offers. */
   const meId = useQuery(currentUserQueryOptions()).data?.id;
@@ -597,7 +608,7 @@ function NewConversation({ composition }: { composition: string }) {
           open={pickerOpen}
           people={offersShared ? people : []}
           peopleOffered={offersShared}
-          roster={profiles ?? []}
+          roster={offered ?? []}
         />
       </div>
       {startedFrom ? (
@@ -605,20 +616,16 @@ function NewConversation({ composition }: { composition: string }) {
           className="border-b border-border px-4 py-2 text-muted-foreground text-xs"
           data-slot="started-from"
         >
-          A new shared conversation with the people and Bots from{" "}
-          {startedFrom.name}.{" "}
-          {startedFrom.group ? "That group" : "That conversation"} stays as it
-          is, and nothing said there is copied.
-          {leftOut > 0
-            ? ` ${leftOut === 1 ? "One of its Bots isn't" : `${leftOut} of its Bots aren't`} yours to share, so ${leftOut === 1 ? "it's" : "they're"} left out.`
-            : ""}
+          {startedFromLine({
+            name: startedFrom.name,
+            group: startedFrom.group,
+            leftOut,
+          })}
         </p>
       ) : null}
       {shared ? (
         <p className="border-b border-border px-4 py-2 text-muted-foreground text-xs">
-          Bots here work for the conversation, so they can't use anyone's
-          personal accounts or memory. To ask one, start a message with @ and
-          its name.
+          {SHARED_NOTE}
         </p>
       ) : null}
       <NewBotSheet
@@ -656,7 +663,7 @@ function NewConversation({ composition }: { composition: string }) {
          * sent, so the people it is with are the ones picked here, and a first message can address
          * one of them as every later one can.
          */
-        agents={toAgentOptions(selected.length ? selected : profiles)}
+        agents={toAgentOptions(selected.length ? selected : offered)}
         // The message is what the page is for, so the caret starts in it, with or without a Bot
         // in To:. A Bot the URL names is waited for first (the caret comes once it is read).
         autoFocus

@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { AnimatePresence } from "motion/react";
 import { useRef, useState } from "react";
+import { NewBotButton } from "@/components/bots/new-bot-button";
 import {
   Composer,
   type ComposerDraft,
@@ -10,9 +10,9 @@ import {
 import { WorkButton } from "@/components/licence/work-button";
 import { BoxLineView } from "@/components/routines/box-line";
 import { Unfold } from "@/components/routines/unfold";
-import { Button } from "@/components/ui/button";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { fallbackBot, pickBotFor } from "@/lib/channels/start";
+import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import {
   proactiveAllowedQueryOptions,
   proactiveSettingsQueryOptions,
@@ -83,8 +83,9 @@ export function RoutineBox({
   examples?: readonly string[];
 }) {
   const read = useMutation(readRoutineSentenceMutationOptions());
+  const words = useCoordinatorWords();
   const createFromPlan = useMutation(
-    createFromPlanMutationOptions(queryClient),
+    createFromPlanMutationOptions(queryClient, words),
   );
   const undo = useMutation(undoMadeMutationOptions(queryClient));
   // The same two reads as the New routine page: both come from the one check-ins request.
@@ -200,7 +201,7 @@ export function RoutineBox({
   const lineBot = line
     ? (shownBot(line.botId) ??
       (line.botId
-        ? { name: UNNAMED_BOT, avatarSeed: line.botId }
+        ? { name: UNNAMED_BOT, avatarSeed: null }
         : fallbackBot(bots)))
     : null;
 
@@ -273,15 +274,9 @@ function NoBotsYet() {
       <p className="text-muted-foreground text-sm">
         Make a Bot first to give it routines.
       </p>
-      <Button
-        render={(props) => (
-          <Link {...props} search={{ new: true }} to="/bots" />
-        )}
-        size="sm"
-        variant="outline"
-      >
+      <NewBotButton size="sm" variant="outline">
         New Bot
-      </Button>
+      </NewBotButton>
     </div>
   );
 }
