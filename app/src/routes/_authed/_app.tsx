@@ -8,6 +8,7 @@ import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
 import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ItemDialog } from "@/components/items/item-page";
+import { AppFrameSkeleton } from "@/components/layout/app-frame-skeleton";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { LicenceBanner } from "@/components/layout/licence-banner";
 import { PageArrival } from "@/components/layout/page-arrival";
@@ -29,7 +30,7 @@ import { SettingsFrame } from "@/components/settings-frame/settings-frame";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
-import { useRedesign } from "@/lib/deployment/queries";
+import { useRedesignAnswer } from "@/lib/deployment/queries";
 import {
   CONVERSATIONS,
   isBotAdminPath,
@@ -62,7 +63,14 @@ function RouteComponent() {
     select: (state) => inSettings(state.location.pathname),
   });
   const role = useQuery(currentUserQueryOptions()).data?.role;
-  const redesign = useRedesign();
+  const answer = useRedesignAnswer();
+  const redesign = answer === true;
+  /*
+   * Neither design until the server has said which (`useRedesignAnswer`): a page drawn in today's
+   * frame and then the new one is built twice, and loses what the person typed in it. The signed-in
+   * gate waits for the answer, so this holds only while another organization's is asked.
+   */
+  if (answer === undefined) return <AppFrameSkeleton />;
   /*
    * Bot admin draws its own frame: Admin's settings frame for an organization admin, and in the new
    * design its folder tree in the second column for anyone else (bot-admin/layout.tsx).
