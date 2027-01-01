@@ -2043,6 +2043,12 @@ components:
             Absent from a server older than it, which needs name, title,
             roleDescription and visibility on every change: an app there sends
             those four as it last read them.
+        triggerSamples:
+          type: boolean
+          description: >-
+            Whether runGoalTriggerSample is served: a goal started now as if
+            one of its triggers had received an event it listens for. Absent
+            from a server older than it, which doesn't serve it.
         partialSkillChanges:
           type: boolean
           description: >-

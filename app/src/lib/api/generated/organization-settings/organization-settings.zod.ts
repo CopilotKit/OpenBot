@@ -146,6 +146,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them.",
       ),
+    triggerSamples: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether runGoalTriggerSample is served: a goal started now as if one of its triggers had received an event it listens for. Absent from a server older than it, which doesn't serve it.",
+      ),
     partialSkillChanges: zod
       .boolean()
       .optional()
