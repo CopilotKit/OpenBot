@@ -4180,14 +4180,18 @@ pub async fn cancel_move<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
 
 /// OpenBot Cloud in the window once the move is done: its home, or `path` (`/reconnect`, the
 /// list of apps to reconnect, or `/reconnect/<app>`). A path the relay can't carry opens home.
+/// `pressed` when the person pressed Reconnect for one app: that page goes on with the press
+/// (`show_connected_at`). A page of the move's screen from before sends none, and its page opens
+/// with Reconnect focused.
 #[tauri::command]
 pub async fn open_moved_cloud<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     path: Option<String>,
+    pressed: Option<bool>,
 ) -> Result<(), Problem> {
     blocking(move || {
         let to = path.unwrap_or_else(|| "/".into());
-        crate::desktop_connected::show_connected_at(&app, &to)
+        crate::desktop_connected::show_connected_at(&app, &to, pressed == Some(true))
     })
     .await
 }
