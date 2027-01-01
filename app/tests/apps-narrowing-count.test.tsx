@@ -295,9 +295,7 @@ test("keeping a connector to admins says first how many Bots lose it, waits for 
 test("when the count can't be loaded, keeping a connector to admins says so and still lets the admin go on", async () => {
   preview = 500;
   const { view, person } = open(true);
-  await person.click(
-    await view.findByRole("switch", { name: OWNERS_SWITCH }),
-  );
+  await person.click(await view.findByRole("switch", { name: OWNERS_SWITCH }));
   const dialog = await view.findByRole("dialog", { name: KEEP_TO_ADMINS });
   const alert = await within(dialog).findByRole(
     "alert",
@@ -316,9 +314,7 @@ test("when the count can't be loaded, keeping a connector to admins says so and 
 
 test("a server that doesn't say appsNarrowingPreview keeps a connector to admins at once, never asked for a count", async () => {
   const { view, person } = open(false);
-  await person.click(
-    await view.findByRole("switch", { name: OWNERS_SWITCH }),
-  );
+  await person.click(await view.findByRole("switch", { name: OWNERS_SWITCH }));
   await waitFor(() => expect(changes()).toHaveLength(1));
   expect(changes()[0]?.body).toEqual({ ownerGrants: "admin" });
   expect(view.queryByRole("dialog")).toBeNull();
@@ -346,9 +342,7 @@ test("a save that takes teams off a connector says first how many Bots lose it, 
   await person.click(
     within(teamsDialog).getByRole("checkbox", { name: "Support" }),
   );
-  await person.click(
-    within(teamsDialog).getByRole("button", { name: "Save" }),
-  );
+  await person.click(within(teamsDialog).getByRole("button", { name: "Save" }));
 
   const dialog = await view.findByRole("dialog", {
     name: "Take Notion off a team?",

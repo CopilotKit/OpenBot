@@ -253,9 +253,7 @@ function TeamGrantsDialog({
 }) {
   const offers = useOffersAppsNarrowingPreview();
   // A save that takes teams off, waiting on the admin to see who loses it (`ConfirmTeamsOff`).
-  const [confirming, setConfirming] = useState<ListChange<string> | null>(
-    null,
-  );
+  const [confirming, setConfirming] = useState<ListChange<string> | null>(null);
   /*
    * The teams as the dialog opened on them, kept as they were: a save sends only what was ticked and
    * unticked against these, never the list as read again since, which another admin may have

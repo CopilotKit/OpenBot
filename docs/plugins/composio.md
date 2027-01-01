@@ -35,6 +35,15 @@ connector again. If the count can't be loaded, the dialog says so and still lets
 no Bot loses a connector, the dialog shows no count. Everything else a Bot has stays, unless you
 also tick **Also take back access OpenBot gave automatically**.
 
+Every other change that narrows who may give a connector asks the same way first, with the same
+count, where the server offers it: turning off **Bot owners can give it to their Bots** on a
+connector's page (**Keep Notion to admins?**), a Save in its **Teams** dialog that takes teams off it
+(**Take Notion off a team?**), and **Delete team** on a team's page. Each takes the connector off
+the Bots whose owners can no longer give it once the change is made, and the confirm button waits
+for the count. Undoing the change gives nothing back. A save that only gives a connector to more
+teams takes nothing, so it asks nothing. On an older server that doesn't offer the count, these
+changes take nothing off Bots and go through as before.
+
 The key is the row that is easiest to misread, so it is stated twice: it is an environment variable
 and nothing else. No administrator, however permissioned, can turn Composio on from a page, and
 `/admin/plugins/composio` is where a key that is already set gets used rather than where one is set.

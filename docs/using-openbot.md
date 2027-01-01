@@ -1620,6 +1620,28 @@ You can also ask your Bot, for example "Tell every Bot to sign off with 'Regards
 the change on an approval card before it saves it. Only an admin's Bot can change them; anybody's
 Bot can say what they are. [How the layers fit together](coworkers.md#instructions-for-every-bot).
 
+## See which Bots lose a connector before you take it away
+
+In the team edition, a change that narrows who may give a connector takes it off the Bots whose
+owners can no longer give it. Undoing the change doesn't give it back. So an admin is asked first,
+and the dialog says how many Bots lose which connectors, such as "3 Bots lose access to connectors
+their owners can no longer give: Notion (2), GitHub (1)." The confirm button waits until the count is
+there. If it can't be loaded, the dialog says so, says Bots still lose access, and lets you go on.
+
+It asks before each of these:
+
+- **Require approval for connector access?**, when you turn off **Give Bots access automatically**
+  on Admin → Connectors.
+- **Keep Notion to admins?**, when you turn off **Bot owners can give it to their Bots** on a
+  connector's page.
+- **Take Notion off a team?**, when you press **Save** in a connector's **Teams** dialog after
+  unticking a team. **Back** returns to the teams as you ticked them. A save that only adds teams
+  takes nothing and asks nothing.
+- **Delete team**, on a team's page.
+
+A Bot an admin owns keeps its connectors. On an older OpenBot that doesn't say the count, only
+locking connectors down asks, and the other changes take nothing off Bots.
+
 ## Look after your organization's Bots (Bot admin)
 
 Where your organization has Bot admin (it is being tried out with a few organizations first), **Bot
