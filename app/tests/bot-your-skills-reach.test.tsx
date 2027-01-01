@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -10,6 +10,7 @@ import {
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { SkillsSections } from "@/components/bot-profile/access";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { queryClient } from "@/query-client";
 import { meResponse } from "./accounts-api";
 import {
   botAppsPath,
@@ -156,10 +157,15 @@ function serving(options: {
   }) as unknown as typeof fetch;
 }
 
+/*
+ * The app's own client, as the app runs: the switch's write draws and refreshes through it
+ * (`setPluginGrantMutationOptions(queryClient)`), so a client of the test's own would never see the
+ * server's answer read again. Emptied after each test.
+ */
+afterEach(() => queryClient.clear());
+
 function draw() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = queryClient;
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ["/"] }),
     routeTree: createRootRoute({
