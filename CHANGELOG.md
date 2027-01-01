@@ -10,8 +10,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 **OpenBot Desktop.**
 
-- **Added: Use the earlier version.** In the OpenBot Desktop that runs with no container engine, when moving your earlier OpenBot fails or this computer can't run the new version, this button installs the earlier app again. Your earlier OpenBot is as you left it, and you can update later.
-- The OpenBot Desktop that runs with no container engine now opens on a macOS older than 15 too. It says that running OpenBot on that Mac needs macOS 15; OpenBot Cloud and a company's OpenBot keep working.
+- **Fixed: an interrupted update on Windows leaves an OpenBot that opens.** If the computer or the installer stops during an update, OpenBot still opens, as the old version or the new one. Nothing to do.
 
 ## 1.4.5
 
