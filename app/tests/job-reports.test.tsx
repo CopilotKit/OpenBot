@@ -101,11 +101,7 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 }, BROWSER_TEARDOWN_MS);
 
-function Conversation({ messages }: { messages: Message[] }) {
-  return <ChatTranscript messages={messages} restoring={false} threadId="t" />;
-}
-
-function draw(messages: Message[], redesign = true) {
+function draw(messages: Message[], { redesign = true, mainChat = true } = {}) {
   const organization = currentOrganizationId();
   queryClient.setQueryData(deploymentKeys.redesign(organization), redesign);
   queryClient.setQueryData(deploymentKeys.capabilities(), {
@@ -119,7 +115,14 @@ function draw(messages: Message[], redesign = true) {
   function Live() {
     const [shown, set] = useState(messages);
     setMessages = set;
-    return <Conversation messages={shown} />;
+    return (
+      <ChatTranscript
+        mainChat={mainChat}
+        messages={shown}
+        restoring={false}
+        threadId="t"
+      />
+    );
   }
   const root = createRootRoute({ component: Outlet });
   const router = createRouter({
@@ -269,6 +272,22 @@ describe("a job's report in the new design", () => {
   );
 
   test(
+    "reports in a subthread retain their receipts and tools without bubbles",
+    async () => {
+      draw(history(), { mainChat: false });
+      await settled();
+      expect(drawn()).toEqual({
+        ...EXPECTED,
+        reports: EXPECTED.reports.map((report) => ({
+          ...report,
+          inBubble: false,
+        })),
+      });
+    },
+    TEST_MS,
+  );
+
+  test(
     "Inspect work is shown as the reply's other tools are: under the pointer, after a tap, and reached by the keyboard",
     async () => {
       const { view } = draw(history());
@@ -350,7 +369,7 @@ describe("a job's report in the new design", () => {
   test(
     "with the new design off, today's reports are drawn as before: no Inspect work, no Stop receipt",
     async () => {
-      const { view } = draw(history(), false);
+      const { view } = draw(history(), { redesign: false });
       await view.findByText(OUTCOME_WORDS);
       await settleReactWork();
       expect(document.querySelector("[data-slot=quiet-thread]")).toBeNull();

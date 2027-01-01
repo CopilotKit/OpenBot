@@ -1,19 +1,15 @@
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  setDefaultTimeout,
-} from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { apiTask, DONE, JOBS, PARTIAL, STOPPED } from "./job-reports.data";
 import { still } from "./page-still";
-import { style } from "./page-style";
-import { test } from "./renderer-crash";
+import { measure, style } from "./page-style";
+import { setDefaultTimeout, test } from "./renderer-crash";
 
 setDefaultTimeout(30_000);
 
@@ -89,7 +85,10 @@ beforeAll(async () => {
   script = await bundle();
   const playwright = await import("playwright-core");
   // The CI job installs full Chromium without the headless shell.
-  browser = await playwright.chromium.launch({ channel: "chromium" });
+  browser =
+    process.env.OPENBOT_APP_ENGINES === "webkit"
+      ? await playwright.webkit.launch()
+      : await playwright.chromium.launch({ channel: "chromium" });
 }, 120_000);
 
 afterAll(async () => {
@@ -159,7 +158,7 @@ async function opacityIs(tray: Locator, value: "0" | "1") {
 async function shootAround(page: Page, target: Locator, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
-  const box = await target.boundingBox();
+  const box = await steadyBox(target);
   if (!box) throw new Error(`no box for ${name}`);
   const viewport = page.viewportSize() ?? { width: 0, height: 0 };
   const top = Math.max(0, box.y - 70);
@@ -189,6 +188,10 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
               fullPage: true,
             });
           }
+          // A full-size composer stretched the phone page to 592px and scaled the tools down.
+          await expectSettled(() =>
+            page.evaluate(() => document.documentElement.scrollWidth),
+          ).toBe(window.width);
           // The succeeded jobs' links are gone; the failed and the stopped one's stay.
           expect(
             await page
@@ -209,7 +212,7 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
           else await result.hover();
           await opacityIs(tray, "1");
           const inspect = tray.locator("a[data-slot=quiet-thread]");
-          const drawn = await inspect.evaluate((link) => {
+          const drawn = await measure(inspect, (link) => {
             const box = link.getBoundingClientRect();
             const label = link.querySelector("[data-slot=quiet-thread-label]");
             const glyph = link.querySelector("svg")?.getBoundingClientRect();
