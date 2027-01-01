@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useEffect } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { MessageToolIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,7 @@ import {
   quoteInMessageBox,
   useMessageBoxTakesQuotes,
 } from "@/lib/hotkeys/type-to-focus";
-import { dayStarts } from "@/lib/message-time";
+import { type Arrivals, dayStarts, withArrivalTimes } from "@/lib/message-time";
 import { recordResultAction } from "@/lib/product-telemetry";
 import { cn } from "@/lib/utils";
 import { ChatReportAction } from "./chat-report-action";
@@ -299,12 +299,25 @@ export function answered(line: {
  * The day labels of a transcript's rows (`dayStarts`): the label each row that starts a day draws
  * above itself (`DayLabel`), "Today", "Yesterday" or the date, as the design's `.dayLabel` and Slack
  * draw them. None while `on` is false, so the old design draws none.
+ *
+ * A row the store gave no time that arrived at the end while the transcript was open is timed when
+ * it arrived (`withArrivalTimes`), so a new conversation's first message starts "Today". `open` is
+ * false while the transcript is still reading its history: what it holds when it turns true is
+ * history, never an arrival.
  */
-export function dayLabelsFor(
+export function useDayLabels(
   rows: readonly { id: string; createdAt?: string }[],
   on: boolean,
+  open = true,
 ): ReadonlyMap<string, string> {
-  return on ? dayStarts(rows) : NO_DAYS;
+  const arrivals = useRef<Arrivals | null>(null);
+  if (!open) {
+    arrivals.current = null;
+    return NO_DAYS;
+  }
+  const timed = withArrivalTimes(rows, arrivals.current);
+  arrivals.current = timed.arrivals;
+  return on ? dayStarts(timed.rows) : NO_DAYS;
 }
 const NO_DAYS: ReadonlyMap<string, string> = new Map();
 

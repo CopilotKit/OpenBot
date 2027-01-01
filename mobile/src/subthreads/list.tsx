@@ -159,6 +159,7 @@ export function SubthreadList({
       filter: shownFilter,
       archived: false,
       personalOrder: personal,
+      withSubthreads: offer.mainConversations,
     }),
     working,
   );

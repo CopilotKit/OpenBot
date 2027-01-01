@@ -265,15 +265,20 @@ export function isOutsideApp(pathname: string): boolean {
  * Back to the last page of the app before Settings and Admin, through the history: the steps
  * between were all in Settings or Admin. False, and nothing done, when there is no such page in
  * this window's history (Settings opened from a link, in a new window), for the caller to go to its
- * usual place instead.
+ * usual place instead. The new design passes its own `outside` (Settings' frame, connector pages
+ * included: `inSettings`).
  */
-export function goBackToApp(router: AnyRouter, expected?: string): boolean {
+export function goBackToApp(
+  router: AnyRouter,
+  expected?: string,
+  outside: (pathname: string) => boolean = isOutsideApp,
+): boolean {
   const here = stepOf(router.history.location)[0];
   // Down to a step before the router's first, where a whole page load left one (`load`).
   for (let index = here - 1; trail.has(index); index--) {
     const step = trail.get(index);
     if (!step) return false;
-    if (!isOutsideApp(step.pathname)) {
+    if (!outside(step.pathname)) {
       if (expected && step.pathname !== expected) return false;
       router.history.go(index - here);
       return true;
@@ -287,13 +292,16 @@ export function goBackToApp(router: AnyRouter, expected?: string): boolean {
  * finds it, without going there: where the new design's Settings says its Back leads ("‹ Home").
  * Null when there is none (Settings opened from a link, in a new window).
  */
-export function appPageBeforeSettings(router: AnyRouter): string | null {
+export function appPageBeforeSettings(
+  router: AnyRouter,
+  outside: (pathname: string) => boolean = isOutsideApp,
+): string | null {
   if (!router.history) return null;
   const here = stepOf(router.history.location)[0];
   for (let index = here - 1; trail.has(index); index--) {
     const step = trail.get(index);
     if (!step) return null;
-    if (!isOutsideApp(step.pathname)) return step.pathname;
+    if (!outside(step.pathname)) return step.pathname;
   }
   return null;
 }
