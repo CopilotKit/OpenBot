@@ -2923,7 +2923,7 @@ export const SharePrivateAnswerResponse = zod
       .max(sharePrivateAnswerResponseFilesMax)
       .optional()
       .describe(
-        "In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. Each is an attachment of the conversation, read at its attachment address by anyone in it.",
+        "In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. In a conversation with one Bot, on a person's message, the files it carries, in the order it carries them, a file given in answer to a Bot's question included. Each is an attachment of the conversation, read at its attachment address by anyone in it.",
       ),
     origin: zod
       .object({
@@ -3343,7 +3343,7 @@ export const ListConversationMessagesResponse = zod.object({
           .max(listConversationMessagesResponseMessagesItemFilesMax)
           .optional()
           .describe(
-            "In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. Each is an attachment of the conversation, read at its attachment address by anyone in it.",
+            "In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. In a conversation with one Bot, on a person's message, the files it carries, in the order it carries them, a file given in answer to a Bot's question included. Each is an attachment of the conversation, read at its attachment address by anyone in it.",
           ),
         origin: zod
           .object({
