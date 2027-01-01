@@ -60,13 +60,13 @@ import {
 } from "@/lib/licence/billing-words";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { KEY_GUIDE_URL, KEY_PAGE_URL, LICENSE_PATH } from "@/lib/licence/words";
+import { managementQueryOptions } from "@/lib/management/queries";
 import {
   SHARED_FOR_THE_BILL,
   SHARED_ON_A_TRIAL,
   type Shared,
 } from "@/lib/management/sharing";
 import { setCurrentOrganization } from "@/lib/organizations/current";
-import { managementQueryOptions } from "@/lib/management/queries";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
@@ -74,8 +74,9 @@ import { LicensePage } from "@/routes/_authed/admin/license";
 import { ManagementPage } from "@/routes/_authed/admin/management";
 import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { settleReactWork } from "./settle-react-work";
+import { ServerSocket, serveConversationSocket } from "./conversation-socket";
 import { queryClock } from "./query-clock";
+import { settleReactWork } from "./settle-react-work";
 
 const NOW = new Date(2027, 0, 9, 12).getTime();
 const DAY = 24 * 60 * 60 * 1000;
@@ -152,6 +153,7 @@ const problem = (status: number, code: string, detail: string) =>
     { status, headers: { "content-type": "application/problem+json" } },
   );
 
+let restoreSocket: () => void;
 const server = setupServer(
   http.get(`${API}/people/me`, () =>
     HttpResponse.json({
@@ -246,6 +248,9 @@ const server = setupServer(
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://openbot.invalid/" });
   server.listen({ onUnhandledRequest: "error" });
+  // The signed-in app subscribes to conversation events even while locked.
+  // Use the channel fixture instead of sending a Bun event into a DOM socket.
+  restoreSocket = serveConversationSocket();
   // The billing page opens in a tab of its own, which there is none of here: the press alone counts.
   document.addEventListener("click", (event) => {
     if ((event.target as Element).closest?.("a[target=_blank]"))
@@ -290,6 +295,7 @@ afterEach(() => {
 });
 afterAll(async () => {
   await settleReactWork();
+  restoreSocket();
   server.close();
   await GlobalRegistrator.unregister();
 }, BROWSER_TEARDOWN_MS);
@@ -1079,6 +1085,11 @@ describe("on load", () => {
     letGo();
     await view.findByTestId("app");
     expect(isReadOnly(view)).toBeTrue();
+    await waitFor(() =>
+      expect(
+        ServerSocket.opened.map((socket) => new URL(socket.url).pathname),
+      ).toEqual(["/api/v2/organizations/default/conversation-events"]),
+    );
     expect(reads).toBe(1);
   });
 
