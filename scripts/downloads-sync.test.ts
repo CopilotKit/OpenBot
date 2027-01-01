@@ -298,6 +298,98 @@ test("the mirrored feed names this address for each download it mirrors, and not
   expect(Object.keys(missing.bucket())).not.toContain("latest/latest.json");
 });
 
+// A release that carries the native app also carries the regular one, for an installed native app to
+// go back to (scripts/release-update-feed.sh). Its feed is served beside latest.json, the same way.
+test("regular.json is mirrored as latest.json is, with the regular builds it names", () => {
+  const github =
+    "https://github.com/CopilotKit/OpenBot/releases/download/v0.3.0";
+  const mirror = "https://downloads.copilotkit.ai/releases/v0.3.0";
+  const feed = (base: string, arm: string, windows: string) =>
+    `${JSON.stringify(
+      {
+        version: "0.3.0",
+        platforms: {
+          "darwin-aarch64": { signature: "YXJt", url: `${base}/${arm}` },
+          "darwin-x86_64": {
+            signature: "aW50ZWw=",
+            url: `${base}/OpenBot-darwin-x86_64.app.tar.gz`,
+          },
+          "windows-x86_64": {
+            signature: "d2luZG93cw==",
+            url: `${base}/${windows}`,
+          },
+        },
+      },
+      null,
+      2,
+    )}\n`;
+  const latest = [
+    "OpenBot-darwin-aarch64.app.tar.gz",
+    "OpenBot_0.3.0_x64-setup.exe",
+  ] as const;
+  const regular = [
+    "OpenBot-regular-darwin-aarch64.app.tar.gz",
+    "OpenBot-regular_0.3.0_x64-setup.exe",
+  ] as const;
+  const assets = {
+    ...signed("0.3.0"),
+    "OpenBot-darwin-x86_64.app.tar.gz": "intel archive",
+    [regular[0]]: "regular archive",
+    [regular[1]]: "regular windows",
+    "latest.json": feed(github, ...latest),
+    "regular.json": feed(github, ...regular),
+  };
+  for (const [env, served] of [
+    [{}, "latest"],
+    [{ DOWNLOADS_TAG: "v0.3.0", DOWNLOADS_ROLLOUT: "true" }, "rollout/v0.3.0"],
+  ] as const) {
+    const fake = downloads();
+    fake.release("v0.3.0", assets);
+    fake.setLatest("v0.3.0");
+    const result = run(fake, { ...env, DOWNLOADS_VERIFY_DELAY: "0" });
+    expect(result.out).not.toContain("::error::");
+    expect(result.code).toBe(0);
+    const bucket = fake.bucket();
+    expect(bucket[`${served}/regular.json`]).toEqual({
+      content: feed(mirror, ...regular),
+      cacheControl: LATEST,
+      contentType: "application/json",
+      sha256: true,
+    });
+    expect(bucket[`${served}/latest.json`]?.content).toBe(
+      feed(mirror, ...latest),
+    );
+    expect(bucket[`releases/v0.3.0/${regular[0]}`]?.content).toBe(
+      "regular archive",
+    );
+    expect(bucket[`releases/v0.3.0/${regular[1]}`]).toMatchObject({
+      content: "regular windows",
+      cacheControl: IMMUTABLE,
+    });
+    // The download links stay the release's own.
+    expect(bucket[`${served}/OpenBot-windows-x64-setup.exe`]?.content).toBe(
+      "signed windows 0.3.0",
+    );
+    expect(puts(fake).slice(-2)).toEqual([
+      `${served}/regular.json`,
+      `${served}/latest.json`,
+    ]);
+  }
+
+  // A regular build the address does not serve keeps both feeds back.
+  const missing = downloads();
+  missing.release("v0.3.0", assets);
+  missing.setLatest("v0.3.0");
+  missing.refuse(`releases/v0.3.0/${regular[0]}`);
+  const refused = run(missing, { DOWNLOADS_VERIFY_DELAY: "0" });
+  expect(refused.code).toBe(1);
+  expect(refused.out).toContain(
+    `${mirror}/${regular[0]} answers 403, so regular.json, which names it, was not uploaded.`,
+  );
+  expect(Object.keys(missing.bucket())).not.toContain("latest/regular.json");
+  expect(Object.keys(missing.bucket())).not.toContain("latest/latest.json");
+});
+
 test("drift in S3 is repaired, and only what drifted is uploaded", () => {
   const fake = downloads();
   fake.release("v0.3.0", signed("0.3.0"));

@@ -89,7 +89,7 @@ function addresses(count: number) {
   return out;
 }
 
-test("the four files under latest/ go to rollout/<tag>/ for the viewers in the share, and stay otherwise", async () => {
+test("the files under latest/ go to rollout/<tag>/ for the viewers in the share, and stay otherwise", async () => {
   for (const file of FILES()) {
     const all = await at("v1.1.0", "100").handler(request(`/latest/${file}`));
     expect(all.uri).toBe(`/rollout/v1.1.0/${file}`);
@@ -110,7 +110,7 @@ function FILES() {
   return at("v1.1.0", "0").FILES;
 }
 
-test("the files it moves are exactly the fixed download names and the update feed", () => {
+test("the files it moves are exactly the fixed download names and the update feeds", () => {
   const names = Bun.spawnSync([
     "bash",
     join(root, "scripts/release-download-names.sh"),
@@ -119,7 +119,9 @@ test("the files it moves are exactly the fixed download names and the update fee
     .stdout.toString()
     .split("\n")
     .filter(Boolean);
-  expect([...FILES()].sort()).toEqual([...names, "latest.json"].sort());
+  expect([...FILES()].sort()).toEqual(
+    [...names, "latest.json", "regular.json"].sort(),
+  );
 });
 
 test("everything else passes through untouched: the registry, releases, tools and other paths", async () => {
