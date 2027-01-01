@@ -384,8 +384,7 @@
   border-radius: var(--radius-md);
   background: var(--card);
   box-shadow:
-    0 1px 2px #00000008,
-    0 5px 18px -8px #0004,
+    var(--elevation-draft),
     0 0 0 1px var(--border);
   transform: translateY(-50%);
 }

@@ -41,6 +41,19 @@ const FACE = {
 };
 const SCENES = ["new-bot", "templates", "orb"] as const;
 
+/**
+ * A computed colour's red, green, blue (0 to 255) and alpha, whichever way the browser spells it:
+ * `rgba(255, 255, 255, 0.965)` for a colour written out, `color(srgb 1 1 1 / 0.965)` for one made
+ * from a token (`rgb(from var(--popover) r g b / 0.965)`).
+ */
+function rgba(css: string): number[] {
+  const numbers = (css.match(/[\d.]+/g) ?? []).map(Number);
+  const [r = 0, g = 0, b = 0, a = 1] = numbers;
+  return css.startsWith("color(srgb")
+    ? [r * 255, g * 255, b * 255, a].map((n) => Math.round(n * 1000) / 1000)
+    : [r, g, b, a];
+}
+
 async function bundle(): Promise<string> {
   const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "bot-maker-layout.fixture.tsx")],
@@ -233,7 +246,7 @@ describe.skipIf(!asked)("New Bot in the new design", () => {
             expect(drawn?.centred).toBe(true);
             expect(drawn?.inside).toBe(true);
             expect(drawn?.radius).toBe("3px");
-            expect(drawn?.fill).toBe(FACE[theme].fill);
+            expect(rgba(drawn?.fill ?? "")).toEqual(rgba(FACE[theme].fill));
             expect(drawn?.ink).toBe(FACE[theme].ink);
             expect(drawn?.blur).toBe("blur(26px) saturate(1.12)");
             expect(drawn?.size).toBe("14px");
