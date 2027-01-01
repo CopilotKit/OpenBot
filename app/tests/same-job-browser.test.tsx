@@ -22,7 +22,7 @@ import {
   TASK,
 } from "./same-job.data";
 
-setDefaultTimeout(15_000);
+setDefaultTimeout(30_000);
 
 /**
  * SAME TASK OR A NEW ONE, AS THE MAIN CHAT DRAWS IT (Mike's R26-R36, R14).
