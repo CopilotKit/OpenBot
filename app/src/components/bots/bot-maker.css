@@ -909,7 +909,7 @@
 /* A new subthread's first view (subthread-first-view.tsx), the design's `welcome`, in its empty draft. */
 .subthread-first-view {
   width: min(390px, 100%);
-  margin: clamp(10px, 13vh, 140px) auto 26px;
+  margin: clamp(10px, 17vh, 180px) auto 26px;
   text-align: center;
 }
 .subthread-first-view > .subthread-first-view-orb {

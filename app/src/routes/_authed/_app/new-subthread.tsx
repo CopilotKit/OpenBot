@@ -30,6 +30,7 @@ import {
 } from "@/lib/bot-agents/queries";
 import {
   deploymentCapabilitiesQueryOptions,
+  redesignQueryOptions,
   useAttachmentLimits,
   useMainChats,
 } from "@/lib/deployment/queries";
@@ -85,6 +86,7 @@ function NewSubthread() {
   const queryClient = useQueryClient();
   const mainChats = useMainChats();
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  const redesign = useQuery(redesignQueryOptions());
   const roster = useQuery(agentListQueryOptions());
   const bots = useBotsInOwnOrder(roster.data);
   const bot = roster.data?.find((one) => one.id === agent);
@@ -114,11 +116,15 @@ function NewSubthread() {
   const startKey = useRef(newId());
   const messageId = useRef(newId());
 
-  if (capabilities.data !== undefined && !mainChats)
+  // Both answers first: main chats read as off while either is on its way, as on a fresh load here.
+  const known =
+    (capabilities.data !== undefined || capabilities.isError) &&
+    (redesign.data !== undefined || redesign.isError);
+  if (known && !mainChats)
     return (
       <Navigate replace search={agent ? { agent } : {}} to="/channel/new" />
     );
-  if (roster.data === undefined && !roster.isError) return null;
+  if (!mainChats || (roster.data === undefined && !roster.isError)) return null;
 
   const submit = async (draft: ComposerDraft) => {
     if (!bot || (!draft.text.trim() && draft.attachments.length === 0)) return;

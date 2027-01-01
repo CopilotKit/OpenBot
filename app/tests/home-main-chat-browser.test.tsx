@@ -360,26 +360,37 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
         ).toBe(false);
         await shoot(page, shots, `home-narrow-phone-${theme}-${engine}`);
 
+        // On a phone the options open as a sheet from the bottom.
+        const options = page.getByRole("dialog", { name: "Message options" });
         await page.getByRole("button", { name: "Message options" }).click();
-        await page.getByRole("menuitem", { name: "Model" }).waitFor();
-        await page.getByRole("menuitem", { name: "Approvals" }).waitFor();
+        await options.getByRole("button", { name: "Model" }).waitFor();
+        await options.getByRole("button", { name: "Approvals" }).waitFor();
         await shoot(
           page,
           shots,
           `home-narrow-options-phone-${theme}-${engine}`,
         );
 
-        await page.getByRole("menuitem", { name: "Model" }).click();
-        await page.getByRole("listbox").waitFor();
+        // Model opens the model picker, where the box's own button would have.
+        await options.getByRole("button", { name: "Model" }).click();
+        await options.waitFor({ state: "detached" });
+        const modelOpen = page.locator(
+          '[data-slot="composer-model"][aria-expanded="true"]',
+        );
+        await modelOpen.waitFor({ state: "attached" });
+        await page.waitForTimeout(400);
         await shoot(page, shots, `home-narrow-model-phone-${theme}-${engine}`);
         await page.keyboard.press("Escape");
-        await page.getByRole("listbox").waitFor({ state: "detached" });
+        await modelOpen.waitFor({ state: "detached" });
 
+        // Approvals opens the approvals choice.
         await page.getByRole("button", { name: "Message options" }).click();
-        await page.getByRole("menuitem", { name: "Approvals" }).click();
+        await options.getByRole("button", { name: "Approvals" }).click();
+        await options.waitFor({ state: "detached" });
         await page
-          .getByRole("menuitemradio", { name: /Skip approvals/ })
-          .waitFor();
+          .locator('[data-slot="composer-approvals"][aria-expanded="true"]')
+          .waitFor({ state: "attached" });
+        await page.waitForTimeout(400);
         await shoot(
           page,
           shots,
@@ -474,6 +485,7 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
             await page.goto(
               `${server.origin}/new-subthread?agent=${BOT_ID}&theme=${theme}`,
             );
+            // A fresh load of the draft's address stays on it, once OpenBot's answers are in.
             await page.getByRole("button", { name: "Explore Bots" }).waitFor();
             await styleConversation(page);
             expect(
