@@ -475,8 +475,8 @@ test("in the new design Add connector filters by the server's categories and sea
     const menu = await view.findByRole("combobox", {
       name: "Browse connectors",
     });
-    await within(menu).findByRole("option", { name: "Email" });
-    await user.selectOptions(menu, "Email");
+    await user.click(menu);
+    await user.click(await view.findByRole("option", { name: "Email" }));
     await waitFor(() =>
       expect(
         asked.some((url) => url.searchParams.get("category") === "Email"),
@@ -512,8 +512,11 @@ test("in the new design Add connector lists the directory as rows, chosen from i
     const custom = view.getByRole("link", { name: /Add custom MCP connector/ });
     expect(custom.getAttribute("href")).toBe("/connections/new");
     const menu = view.getByRole("combobox", { name: "Browse connectors" });
-    expect((menu as HTMLSelectElement).value).toBe("suggested");
-    await user.selectOptions(menu, "all");
+    expect(menu.textContent).toBe("Suggested");
+    await user.click(menu);
+    await user.click(
+      await view.findByRole("option", { name: "All connectors" }),
+    );
     const gmail = await view.findByTestId("directory-gmail");
     expect(gmail.getAttribute("data-slot")).toBe("item");
     expect(

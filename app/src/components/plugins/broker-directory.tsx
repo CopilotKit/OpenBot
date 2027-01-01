@@ -10,12 +10,7 @@ import {
   AppsNavigation,
   useAppsSearch,
 } from "@/components/connections/apps-toolbar";
-import {
-  IconChevronDown,
-  IconKey,
-  IconPlug,
-  IconSearch,
-} from "@/components/icons";
+import { IconKey, IconPlug, IconSearch } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -46,6 +41,13 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { SearchInput } from "@/components/ui/search-input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { myAppRequestsQueryOptions } from "@/lib/app-access/queries";
@@ -139,27 +141,30 @@ function DirectoryShows({
   value: DirectoryShowing;
   onChange: (next: DirectoryShowing) => void;
 }) {
+  const choices = [
+    { value: "suggested", label: "Suggested" },
+    { value: "all", label: "All connectors" },
+    ...categories.map((name) => ({ value: name, label: name })),
+  ];
   return (
-    <label className="relative flex items-center gap-1 text-sm">
-      <select
-        aria-label="Browse connectors"
-        className="appearance-none bg-transparent pr-5 text-foreground outline-none focus-visible:underline"
-        onChange={(event) => onChange(event.target.value as DirectoryShowing)}
-        value={value}
-      >
-        <option value="suggested">Suggested</option>
-        <option value="all">All connectors</option>
-        {categories.map((name) => (
-          <option key={name} value={name}>
-            {name}
-          </option>
+    <Select
+      items={choices}
+      onValueChange={(next) => {
+        if (next !== null) onChange(next);
+      }}
+      value={value}
+    >
+      <SelectTrigger aria-label="Browse connectors" size="sm">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent align="end" alignItemWithTrigger={false}>
+        {choices.map((choice) => (
+          <SelectItem key={choice.value} value={choice.value}>
+            {choice.label}
+          </SelectItem>
         ))}
-      </select>
-      <IconChevronDown
-        aria-hidden="true"
-        className="pointer-events-none absolute right-0 size-3.5 text-muted-foreground"
-      />
-    </label>
+      </SelectContent>
+    </Select>
   );
 }
 

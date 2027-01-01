@@ -1,5 +1,3 @@
-import "./home-fallback-routing.fixture";
-
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -31,7 +29,10 @@ import { queryClient as appQueryClient } from "@/query-client";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { Route as StartRoute } from "@/routes/_authed/_app/start.$startId";
 import { CONVERSATIONS_PATH } from "./conversations-api";
+import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
 import { settleReactWork } from "./settle-react-work";
+
+await drawHomeWithoutSidebarToggle();
 
 /**
  * THE PLACEHOLDER A MESSAGE FROM HOME OPENS, BEFORE ITS CONVERSATION EXISTS.

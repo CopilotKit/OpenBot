@@ -496,23 +496,24 @@ test("Sharing keeps Share conversations: the switch, then Read or Read & reply f
       body: { shareConversations: true },
     }),
   );
-  const level = (await within(page).findByRole("combobox", {
+  const level = await within(page).findByRole("combobox", {
     name: "Level for everyone with access",
-  })) as HTMLSelectElement;
-  expect(level.value).toBe("read");
-  expect([...level.options].map((option) => option.value)).toEqual([
-    "read",
-    "read_reply",
-  ]);
-  await waitFor(() => expect(level.disabled).toBe(false));
-  fireEvent.change(level, { target: { value: "read_reply" } });
+  });
+  expect(level.textContent).toBe("Read");
+  await waitFor(() => expect(level.hasAttribute("data-disabled")).toBe(false));
+  const user = userEvent.setup({ document });
+  await user.click(level);
+  expect(
+    (await view.findAllByRole("option")).map((option) => option.textContent),
+  ).toEqual(["Read", "Read & reply"]);
+  await user.click(view.getByRole("option", { name: "Read & reply" }));
   await waitFor(() =>
     expect(writes[1]).toMatchObject({
       method: "PATCH",
       body: { defaultConversationLevel: "read_reply" },
     }),
   );
-  await waitFor(() => expect(level.value).toBe("read_reply"));
+  await waitFor(() => expect(level.textContent).toBe("Read & reply"));
   expect(share.getAttribute("aria-checked")).toBe("true");
 });
 
@@ -585,6 +586,8 @@ test("People and teams: with nobody left chosen, Save takes back the publication
 test("People and teams publishes to the whole organization, as today's Audience does, and Copy link copies the link that gives", async () => {
   const writes: SentRequest[] = [];
   const copied: string[] = [];
+  // Set up before the clipboard below: user-event puts a clipboard of its own on the page.
+  const user = userEvent.setup({ document });
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
     value: {
@@ -614,14 +617,17 @@ test("People and teams publishes to the whole organization, as today's Audience 
   const grants = await view.findByRole("complementary", {
     name: "People and teams",
   });
-  const to = (await within(grants).findByRole("combobox", {
+  const to = await within(grants).findByRole("combobox", {
     name: "Published to",
-  })) as HTMLSelectElement;
-  expect([...to.options].map((option) => option.value)).toEqual([
-    "people",
-    "team",
+  });
+  await user.click(to);
+  expect(
+    (await view.findAllByRole("option")).map((option) => option.textContent),
+  ).toEqual([
+    "Specific people or teams",
+    expect.stringMatching(/^Everyone in /),
   ]);
-  fireEvent.change(to, { target: { value: "team" } });
+  await user.click(view.getByRole("option", { name: /^Everyone in / }));
   fireEvent.click(within(grants).getByRole("button", { name: "Save" }));
   await waitFor(() =>
     expect(writes.map((write) => [write.method, write.path])).toEqual([
