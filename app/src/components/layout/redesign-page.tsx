@@ -118,7 +118,7 @@ export function RedesignPage({
         )}
         <div data-slot="page-heading">
           {media}
-          <h1 data-slot="page-title" tabIndex={-1}>
+          <h1 data-slot="page-title" data-page-title={title} tabIndex={-1}>
             {phoneTitle ? (
               <>
                 <span className="phone:hidden">{title}</span>

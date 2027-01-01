@@ -489,6 +489,12 @@
   .redesign-page [data-slot="input-group-control"] {
     font-size: 16px;
   }
+
+  /* At 16px WebKit reserves 20px for the text even with an 18px line.
+   * Let the field's 40px minimum center that line in both engines. */
+  .redesign-page input[data-slot="input"] {
+    padding-block: 9px;
+  }
 }
 
 @media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
@@ -717,7 +723,12 @@
   background: var(--enabled);
 }
 
-:root[data-redesign] [data-slot="switch"][data-checked]::after {
+/* The primitive uses ::after for its hit area. Checking the switch must not replace that area. */
+:root[data-redesign] [data-slot="switch"]::after {
+  inset: -12px -5px;
+}
+
+:root[data-redesign] [data-slot="switch"][data-checked]::before {
   content: "";
   position: absolute;
   left: 5px;

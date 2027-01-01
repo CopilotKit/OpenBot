@@ -21,6 +21,10 @@ import { inSettings, settingsParent } from "./places";
 export function SettingsBehaviour() {
   const router = useRouter();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  // A lazy route changes the address while the outgoing page still owns the heading.
+  const arrived = useRouterState({
+    select: (s) => s.resolvedLocation?.pathname === s.location.pathname,
+  });
 
   // The window's title, put back as it was on leaving Settings.
   useEffect(() => {
@@ -32,9 +36,11 @@ export function SettingsBehaviour() {
 
   // Each page: its title in the window, focus on its title, and where it was left, if it was.
   useLayoutEffect(() => {
+    if (!arrived) return;
     const frame = requestAnimationFrame(() => {
       const title = pageTitle();
-      const words = title?.textContent?.trim();
+      // Reading the combined text also picks up the hidden phone label.
+      const words = (title?.dataset.pageTitle ?? title?.textContent)?.trim();
       const general = pathname === "/settings" || pathname === "/settings/";
       document.title =
         general || !words
@@ -61,7 +67,7 @@ export function SettingsBehaviour() {
           inPage?.dataset.pref ?? inPage?.getAttribute("href") ?? undefined,
       });
     };
-  }, [pathname]);
+  }, [pathname, arrived]);
 
   // Escape: a search's words, then up a level, then out of Settings.
   const latest = useRef({ pathname, router });

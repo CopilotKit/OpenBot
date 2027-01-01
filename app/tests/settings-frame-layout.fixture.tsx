@@ -46,6 +46,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { UsagePage } from "@/components/usage/usage-report";
+import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { type AppAccessInbox, appAccessKeys } from "@/lib/app-access/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { type BotAdminSummary, botAdminKeys } from "@/lib/bot-admin/queries";
@@ -211,6 +212,16 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     location.origin,
   );
   if (!url.pathname.startsWith("/api/")) return original(input, init);
+  // The new organization asks for its own design before it can show Settings.
+  if (
+    /^\/api\/v2\/organizations\/(own|default)\/deployment$/.test(url.pathname)
+  )
+    return Response.json({
+      ...getGetDeploymentResponseMock(),
+      edition: "team",
+      redesign: true,
+      localEvaluation: false,
+    });
   // Switching organization: the server works in the one asked for, and its list says so.
   if (url.pathname === "/api/auth/organization/set-active") {
     const body =
@@ -454,7 +465,16 @@ const router = createRouter({
       page("/settings/every-bot", SectionFirst),
       page("/settings/notifications", NotificationsPage),
       page("/settings/import", NoticeFirst),
-      page("/settings/profile", Titled("Your profile")),
+      createRoute({
+        getParentRoute: () => frame,
+        path: "/settings/profile",
+        // A lazy page can resolve after the address has changed and the old page has painted.
+        loader: async () => {
+          if (sessionStorage.getItem("delay-profile"))
+            await fetch("/profile-ready");
+        },
+        component: Titled("Your profile"),
+      }),
       page("/settings/help", HelpPage),
       page("/settings/vault"),
       page("/settings/organization"),
