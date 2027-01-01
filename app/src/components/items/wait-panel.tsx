@@ -114,7 +114,7 @@ export function WaitPanelContent({ entry }: { entry: TaskListEntry }) {
               {entry.detail ? (
                 <p className="text-sm text-muted-foreground">{entry.detail}</p>
               ) : null}
-              <ApprovalDetails action={request.action} />
+              <ApprovalDetails request={request} />
               <div className="flex flex-wrap items-center gap-1.5">
                 <RequestAnswers onAnswered={done} request={request} />
               </div>

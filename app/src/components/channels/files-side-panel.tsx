@@ -8,7 +8,11 @@ import {
 import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
 import { useHasCanvas } from "./canvas";
 import { openCanvasPanel } from "./canvas-side-panel";
-import { FILES_AND_LINKS, FilesAndLinksList } from "./conversation-files";
+import {
+  DraftFilesAndLinks,
+  FILES_AND_LINKS,
+  FilesAndLinksList,
+} from "./conversation-files";
 import { FilePreviewPage, type ViewedFile } from "./file-viewer";
 
 /*
@@ -58,7 +62,7 @@ function FilesInPanel({
 }
 
 /** Open one file's page in `panel`, with Back to where it was opened from (the list). */
-function openFilePage(
+export function openFilePage(
   panel: Pick<SidePanel, "open">,
   {
     file,
@@ -95,6 +99,21 @@ export function openFilesPanel(
     { name: FILES_PANEL, view: null, chat, bot },
     FILES_AND_LINKS,
     <FilesInPanel bot={bot} conversationId={chat} threadId={threadId} />,
+  );
+}
+
+/**
+ * Open a new subthread's draft's Files and links in `panel`: empty until the first send makes the
+ * subthread, with the rows after the list. `draft` names the draft, for a second press to close it.
+ */
+export function openDraftFilesPanel(
+  panel: Pick<SidePanel, "open">,
+  { draft, bot }: { draft: string; bot: string },
+) {
+  panel.open(
+    { name: FILES_PANEL, view: null, chat: draft, bot },
+    FILES_AND_LINKS,
+    <DraftFilesAndLinks />,
   );
 }
 

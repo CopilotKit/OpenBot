@@ -26,6 +26,7 @@ import {
 } from "@/components/agents/template-skill-words";
 import { BotMaker } from "@/components/bots/bot-maker";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
+import { ConnectorsPageLink } from "@/components/connections/connectors-page-link";
 import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
 import {
   IconCheck,
@@ -1298,8 +1299,8 @@ function EveryAppList({
     <FieldSet>
       <FieldLegend variant="label">Connectors it can use</FieldLegend>
       <FieldDescription>
-        Enabled connectors are available to every Bot. Manage them in Connectors
-        in the sidebar.
+        Enabled connectors are available to every Bot. Manage them on{" "}
+        <ConnectorsPageLink />.
       </FieldDescription>
       {turnedOn.error ? (
         <p className="text-destructive text-sm" role="alert">

@@ -723,6 +723,7 @@ export interface PublishedDatabases {
    */
   releaseMayBeUnpublished?: boolean;
 }
+// ci-reads: none (ls-tree asks a revision for one file it names)
 /** The last migration in the journal at a revision, or undefined when that tree has no journal. */
 function lastMigration(
   repositoryRoot: string,

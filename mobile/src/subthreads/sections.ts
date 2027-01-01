@@ -108,7 +108,7 @@ export function sortPins<T extends SubthreadRow>(rows: readonly T[]): T[] {
   });
 }
 
-/** Whether a row is one the filter shows. */
+/** Whether a row is one the filter's driver takes. */
 export function matchesDriver(
   filter: DriverFilter,
   row: SubthreadRow,
@@ -116,6 +116,19 @@ export function matchesDriver(
   if (filter === "all") return true;
   const bot = row.driver === "bot";
   return filter === "bot" ? bot : !bot;
+}
+
+/**
+ * Whether the filter shows a row: its driver's, or one waiting on the person whoever drives it. A filter never hides
+ * what a Bot asks the person, so work a Bot drives that asks is in For review under You're driving too; dismissed or
+ * put off for Later, the driver decides again. The server's list keeps the same rows. FOUND ON STAGING (1.5, 258): a
+ * task a Bot handed out asked a question, and You're driving showed it nowhere.
+ */
+export function shownByFilter(
+  filter: DriverFilter,
+  row: SubthreadRow,
+): boolean {
+  return matchesDriver(filter, row) || inReview(row);
 }
 
 /**
@@ -127,7 +140,7 @@ export function subthreadSections<T extends SubthreadRow>(
   filter: DriverFilter,
 ): SubthreadSections<T> {
   const shown = rows.filter(
-    (row) => !row.archived && matchesDriver(filter, row),
+    (row) => !row.archived && shownByFilter(filter, row),
   );
   const pinned = sortPins(shown.filter((row) => row.pinned));
   const review = shown
@@ -261,11 +274,14 @@ export function listRow(
     driver: conversation.driver,
     ...(said ? { attention: said.attention, later: said.later } : {}),
     conversation,
-    // The web app's title (conversationTitle): its summary, else the person's first words, else its last message.
+    /*
+     * The web app's row title (subthreadTitle): its name (the server fills `summary` with the name
+     * given, the sweep's, else its task's or finding's title), else the person's first words, else
+     * "New subthread". Never its last message: a row the Bot waited in was titled with its question.
+     */
     title:
       conversation.summary?.trim() ||
       conversation.opening?.trim() ||
-      conversation.lastMessage?.trim() ||
       "New subthread",
     botId: conversation.botIds[0],
   };

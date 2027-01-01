@@ -301,8 +301,9 @@ function Frame({
   // back as it was left (its tab, its place); to Inbox otherwise.
   const backTo = useBackTo({ to: "/inbox" });
   const listed = useListedBot();
+  // A region of the frame's one main landmark (redesign-shell/frame.tsx), never a main of its own.
   return (
-    <main
+    <section
       aria-labelledby="inbox-title"
       className="inbox-page"
       data-finding=""
@@ -344,6 +345,6 @@ function Frame({
         ) : null}
       </header>
       <div className="inbox-body">{children}</div>
-    </main>
+    </section>
   );
 }

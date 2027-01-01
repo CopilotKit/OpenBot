@@ -41,8 +41,8 @@ import {
   spendStateOf,
   spendSummary,
 } from "@/lib/bot-spend/words";
+import { useRedesignAnswer } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
 
 /** The page's title, as the design names it (prototype 14181, `setBudget`). */
 export const SPEND_LIMIT_TITLE = "Spend this month";
@@ -70,13 +70,15 @@ const MONTHLY_SPEND = "/admin/spend";
  * address goes.
  */
 export function BotSpendLimitPage({ botId }: { botId: string }) {
-  const drawn = useRedesignDrawn();
+  const redesign = useRedesignAnswer();
   const offered = useBotAdmin();
   const back = {
     label: "Monthly spend",
     linkProps: { to: MONTHLY_SPEND },
   } as const;
-  if (!drawn)
+  // Decided on the server's answer, never before it is in (`useRedesignAnswer`).
+  if (redesign === undefined) return null;
+  if (!redesign)
     return <Navigate params={{ botId }} replace to="/bot-admin/$botId" />;
   if (!offered)
     return (

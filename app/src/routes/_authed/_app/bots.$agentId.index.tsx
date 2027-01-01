@@ -8,11 +8,13 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { BotProfileRoutePage } from "@/components/bot-profile/page";
+import { botSettingsAddress } from "@/components/bot-settings/from-address";
 import { openInBotAdmin } from "@/lib/bot-admin/redirect";
 import { useRedesign } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { openMainChatMutationOptions } from "@/lib/main-chat/mutations";
 import { searchTextEntry } from "@/lib/search-text";
+import { searchWith } from "@/lib/sidebar-layout/panel-address";
 import { toBotSettings } from "./-bot-settings-address";
 import { redesignOffered } from "./-redesign-old-address";
 
@@ -21,10 +23,11 @@ import { redesignOffered } from "./-redesign-old-address";
  *
  * `?settings=<page>` (shared/bot-settings-addresses.ts) names a page of Bot settings. Where the new
  * design is offered it opens the person's main chat with the Bot, with Bot settings on that page
- * beside it (the chat's `?botSettings=`, which it takes off the address once the panel is open).
- * Anywhere else it opens today's page for it (`/bots/<id>/memory`), so one link works in both.
- * With `settings=instructionsFile`, `?file=` names a skill's file (`botFilePath`): the chat's
- * `?botFile=`, or Bot admin's Instructions & skills tab on that file today.
+ * beside it, named in the side panel's own address (`?panel=bot-settings&panelView=<page>`), which
+ * stays, so a reload or a copied link opens the same page. Anywhere else it opens today's page for
+ * it (`/bots/<id>/memory`), so one link works in both. With `settings=instructionsFile`, `?file=`
+ * names a skill's file (`botFilePath`): the panel's skill file, or Bot admin's Instructions &
+ * skills tab on that file today.
  *
  * Without it, this is today's Bot page, and where the new design is offered an old address: Bot
  * settings, after Bot Admin's Overview for whoever Bot Admin serves (`openInBotAdmin`).
@@ -123,11 +126,12 @@ function OpenBotSettings({
         void navigate({
           to: "/channel/$channelId",
           params: { channelId: channel.id },
-          search: {
-            botSettings: page,
-            ...(file ? { botFile: file } : {}),
-            ...(item ? { botSettingsItem: item } : {}),
-          },
+          // The side panel's own address (lib/sidebar-layout/panel-address.ts): it opens the page,
+          // and keeps it through a reload, Back and Forward, and a copied link.
+          search: searchWith(
+            {},
+            botSettingsAddress(agentId, { page, file, item }),
+          ) as never,
           replace: true,
         }),
     });

@@ -21,7 +21,6 @@ import type { FirstTaskRun } from "@/lib/onboarding/first-task";
 import { useDevicePreference } from "@/lib/sidebar-layout/device";
 import { arranged } from "@/lib/sidebar-layout/rail-order";
 import { SendScopeLine } from "./send-scope-line";
-import { useMainChatSend } from "./use-main-chat-send";
 
 /** Where this device remembers the Bot the person last sent to from Home (per organization). */
 const REMEMBERED = "home-recipient";
@@ -65,8 +64,9 @@ export function useBotsInOwnOrder(
  *   one picked in the pill, else the one the words speak to by name ("Chief of Staff, plan my
  *   week"), else the one last sent to from Home on this device, else the default Bot
  *   (shared/home-recipient.ts, the same rule OpenBot Mobile's Home picks by).
- * - TAGS. A Bot tagged with `@` starts a subthread of the main chat with it, as a tag in the main chat
- *   itself does (`useMainChatSend`), and the line above the box says so.
+ * - TAGS. A Bot tagged with `@` is one the main chat's Bot works with, as a tag in the main chat itself
+ *   is (`sendScope`'s hand-off): the message goes into the main chat all the same, and the line above
+ *   the box says so.
  * - SEND. The main chat is opened (or started), and opens with the message, the same conversation
  *   every time; the main chat's own screen sends it, as the browser's run, so the Bot is offered every
  *   tool this browser offers (the canvas, drawn answers, approval cards, choices and forms). Started
@@ -99,7 +99,6 @@ export function useHomeMainChat({
   const on = useMainChats();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const sendTagged = useMainChatSend();
   const [chosen, setChosen] = useState<string | null>(null);
   const [remembered, remember] = useDevicePreference<string | null>(
     REMEMBERED,
@@ -184,20 +183,8 @@ export function useHomeMainChat({
         queryClient,
         botId,
       );
-      const tags = sendScope(
-        { kind: "main", lead: botId },
-        draft.agentIds ?? [],
-      );
-      if (tags) {
-        // Tagged Bots: a subthread of the main chat with them, opened there.
-        await carryHomePicks(main, { pick, skipApprovals });
-        await sendTagged({
-          scope: tags,
-          conversationId: main.id,
-          members: main.agentIds,
-          text: draft.text,
-        });
-      } else if (firstTaskRun && created) {
+      // Tagged Bots change nothing here: the main chat's Bot works with them (`sendScope`'s hand-off).
+      if (firstTaskRun && created) {
         // Onboarding's first task, in a main chat started now: its screen sends it, joined as before.
         await carryHomePicks(main, { pick, skipApprovals });
         stashFirstMessage(main.id, draft.text, [], undefined, firstTaskRun);

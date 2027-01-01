@@ -7,6 +7,8 @@
 @import "./theme.css";
 /* The new design, under data-redesign only; before a customer's theme and the skins, which win over it. */
 @import "./redesign.css";
+/* The glass face every glass surface draws with, and the dim behind a dialog or a sheet. */
+@import "./components/ui/glass.css";
 /* The new design's message box and its glass, under data-redesign only (components/message-box). */
 @import "./components/message-box/message-box.css";
 @import "./lib/generated/tenant-theme.css";
@@ -24,6 +26,8 @@
 @import "./components/redesign-shell/shell.css";
 /* The new design's decision dock above the message box, drawn only where it is offered. */
 @import "./components/channels/requests/request-dock.css";
+/* The new design's reply tools on the bubble's line: beside it with a mouse, over it to a finger. */
+@import "./components/channels/reply-line.css";
 /* A work item's Manage button, beside its title in the chat (its menu is conversation-head.css). */
 @import "./components/tasks/work-item-menu.css";
 @import "./components/tasks/hand-row.css";
@@ -485,21 +489,41 @@
  * `max-width` still narrows the menu on a small screen.
  *
  * Each row centres the Bot's avatar on its name and title; the package aligns an icon to the first
- * line, sized for a glyph, not a face.
+ * line, sized for a glyph, not a face. A row sits straight in the list, or in the group its heading
+ * names, so these reach it either way.
  */
 [role="listbox"][aria-label="@ suggestions"] {
   width: 20rem;
 
-  & > [role="option"] {
+  & [role="option"] {
     align-items: center;
     gap: --spacing(3);
   }
 
   /* A flex box, not an inline one, so no line-height space sits under the face. */
-  & > [role="option"] > span:first-child {
+  & [role="option"] > span:first-child {
     display: flex;
     margin-top: 0;
   }
+}
+
+/*
+ * The new design's heading over the @ list ("Work with another Bot" in a main chat: the @'s own
+ * words, `agentTrigger` in composer/triggers.tsx). prompt-area draws it, already in the muted small
+ * type of a menu's section label; the design sets it a touch lighter and roomier, and keeps it in
+ * view while the list scrolls, over the rows on the menu's own background.
+ */
+:root:where([data-redesign])
+  [role="listbox"][aria-label="@ suggestions"]
+  [role="group"]
+  > [aria-hidden="true"]:first-child {
+  position: sticky;
+  top: calc(--spacing(1) * -1);
+  z-index: 1;
+  margin-bottom: 3px;
+  padding: 9px 10px;
+  background: var(--popover);
+  font-weight: 540;
 }
 
 /*
@@ -1195,6 +1219,24 @@ html[data-from-setup] body {
   from {
     opacity: 0;
   }
+}
+
+/*
+ * THE COPILOTKIT BADGE'S ROOM. Where OpenBot runs without a CopilotKit license, CopilotKit's provider
+ * draws its badge ("Powered by CopilotKit · Get a license") fixed at the foot of the window, and
+ * while it shows it sets `--copilotkit-license-banner-offset` on <html>: the room a page keeps for
+ * it (@copilotkit/react-core, license-warning-banner). `--badge-room` is that room, 0 without the
+ * badge. Every frame one screen tall stops above it, today's (`screen-frame`) and the new design's
+ * (`redesign-shell`), so the message box, the last message and everything else in the frame sit
+ * above the badge, on every screen. What stands on the foot of the window by itself (a phone's tab
+ * bar, its sheets and notices) stands on the room instead (redesign-phone/*.css).
+ */
+:root {
+  --badge-room: var(--copilotkit-license-banner-offset, 0px);
+}
+:root :is(.screen-frame, .redesign-shell) {
+  height: calc(100svh - var(--badge-room));
+  min-height: 0;
 }
 
 /*

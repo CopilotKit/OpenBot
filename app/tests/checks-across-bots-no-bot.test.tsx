@@ -20,6 +20,7 @@ import { cleanup, render, waitFor } from "@testing-library/react";
 import { BotRoster } from "@/components/bots/bot-roster";
 import { ChecksAcrossBotsPage } from "@/components/checks-across-bots/checks-page";
 import { useRailModel } from "@/components/redesign-shell/bot-rail/rail-model";
+import { ByBotSection } from "@/components/settings/by-bot-section";
 import { authKeys } from "@/lib/auth/queries";
 import { chiefOfStaffKeys } from "@/lib/chief-of-staff/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -36,7 +37,8 @@ import { settleReactWork } from "./settle-react-work";
  * check set in Settings → Notifications, whose results land in the Inbox. So:
  *
  * - no list of Bots shows its Bot (the rail, the phone's list and Explore Bots in Bot settings read
- *   `useRailModel`; the Bots page reads `BotRoster`), while today's design lists it as before;
+ *   `useRailModel`; the Bots page reads `BotRoster`; Memory's and Skills' By Bot read
+ *   `ByBotSection`), while today's design lists it as before;
  * - the setting has the design's parts and no Bot in it: no "which Bot runs these checks", nothing
  *   that opens the Bot;
  * - it is offered for set-up only inside that setting, never on Home or in the Inbox.
@@ -262,6 +264,28 @@ test("the new design's rail, Explore Bots and Bots page never list the Chief of 
     ),
   );
   expect(await view.findByText("Sales")).toBeTruthy();
+  expect(view.queryByText("Chief of Staff")).toBeNull();
+});
+
+test("the new design's By Bot, on Memory and Skills, never lists the Chief of Staff's Bot", async () => {
+  serving({ redesign: true });
+  const view = draw(() => (
+    <ByBotSection
+      count={() => 0}
+      link={(bot) => ({
+        to: "/bots/$agentId/memory",
+        params: { agentId: bot.id },
+      })}
+      noun="fact"
+    />
+  ));
+  const rows = () =>
+    [...view.container.querySelectorAll("[data-row^=by-bot-]")].map((row) =>
+      row.getAttribute("data-row"),
+    );
+  await waitFor(() =>
+    expect(rows()).toEqual(["by-bot-sales", "by-bot-support"]),
+  );
   expect(view.queryByText("Chief of Staff")).toBeNull();
 });
 

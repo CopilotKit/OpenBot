@@ -8,8 +8,10 @@ import {
 } from "@tanstack/react-router";
 import { RunUsagePage } from "@/components/org-pages/run-usage-page";
 import { UsagePage } from "@/components/usage/usage-report";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useRedesignAnswer,
+} from "@/lib/deployment/queries";
 import { type UsageSearch, usageSearch } from "@/lib/token-usage/view";
 import { redesignOffered } from "@/routes/_authed/_app/-redesign-old-address";
 
@@ -38,12 +40,14 @@ export const Route = createFileRoute("/_authed/settings/usage")({
 
 /** Search is read without `strict`, as on Admin's Usage, so a test can mount the page elsewhere. */
 function MyUsagePage() {
-  const drawn = useRedesignDrawn();
+  const redesign = useRedesignAnswer();
   const search = usageSearch(useSearch({ strict: false }));
   const navigate = useNavigate();
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
+  // Decided on the server's answer, never before it is in (`useRedesignAnswer`).
+  if (redesign === undefined) return null;
   // The new design's Usage counts runs, and opens the tokens from a row (usage_.tokens.tsx).
-  if (drawn) return <RunUsagePage />;
+  if (redesign) return <RunUsagePage />;
   // Today's is the tokens alone: without them, Settings, as before.
   if (capabilities && capabilities.tokenUsage !== true)
     return <Navigate replace to="/settings" />;

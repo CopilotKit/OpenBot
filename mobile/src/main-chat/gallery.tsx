@@ -129,7 +129,7 @@ export function MainChatGallery() {
         What Send will do
       </Text>
       <ScopeLine
-        scope={{ action: "new-subthread", botIds: [SALES.id, FINANCE.id] }}
+        scope={{ action: "hand-off", botIds: [SALES.id, FINANCE.id] }}
         bots={BOTS}
       />
       <ScopeLine scope={{ action: "add", botIds: [FINANCE.id] }} bots={BOTS} />
@@ -195,7 +195,7 @@ export function MainChatGallery() {
         scope={
           tagged.length ? (
             <ScopeLine
-              scope={{ action: "new-subthread", botIds: tagged }}
+              scope={{ action: "hand-off", botIds: tagged }}
               bots={BOTS}
             />
           ) : undefined

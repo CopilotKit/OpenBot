@@ -382,7 +382,7 @@ function SharedWithRows({
         return (
           <Fragment key={`${grant.principal.type}:${grant.principal.id}`}>
             <Separator />
-            <Item size="sm">
+            <Item data-row="grant" size="sm">
               <ItemMedia variant={team ? "icon" : "default"}>
                 {team ? (
                   <IconUsersGroup />
@@ -480,7 +480,7 @@ function OwnerRow({
   );
   const name = personLabel(owner);
   return (
-    <Item size="sm">
+    <Item data-row="owner" size="sm">
       <ItemMedia>
         <PersonAvatar person={owner} />
       </ItemMedia>

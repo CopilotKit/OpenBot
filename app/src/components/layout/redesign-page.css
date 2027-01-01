@@ -241,6 +241,35 @@
     background-color 145ms ease-out;
 }
 
+/*
+ * A row with a fill of its own at rest (outline or muted: a card of one row, like Connectors' Vault)
+ * is a block in the column, not a list row: its fill stays inside the column and its words sit in
+ * from it. Only the pointer's fill runs past the words, as the design's rows do (.setItem).
+ */
+.redesign-page
+  [data-slot="item"]:is([data-variant="outline"], [data-variant="muted"]) {
+  width: 100%;
+  margin-inline: 0;
+}
+
+/*
+ * A PAGE'S STICKY HEAD (`data-sticky-head`: the search over Skills' and Connectors' lists, and any
+ * other): the one rule for what stays at the top as the page scrolls under it. Its face is the
+ * design's glass (`--glass-face`, solid where there is no blur, ui/glass.css), blurred, so a row
+ * passing under it never reads through. It sticks at the very top of the page's scroll, over the
+ * scroll's own 8px top padding, where a row would otherwise show above it, and it reaches as far to
+ * each side as the rows do (their 10px bleed), so no row shows beside it either.
+ */
+.redesign-page [data-sticky-head] {
+  top: -8px;
+  width: calc(100% + 20px);
+  margin-inline: -10px;
+  padding-inline: 10px;
+  background: var(--glass-face);
+  -webkit-backdrop-filter: blur(27px) saturate(var(--saturation));
+  backdrop-filter: blur(27px) saturate(var(--saturation));
+}
+
 .redesign-page [data-slot="item"]:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
