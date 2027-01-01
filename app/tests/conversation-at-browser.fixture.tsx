@@ -55,9 +55,11 @@ const stored = readableTurns(
           id: `m${index}`,
           role: "assistant",
           content:
-            index % 7 === 1
-              ? `Answer ${index}. Here is what I found.\n\n- Revenue is up 4% on last week.\n- Two invoices are still open.\n- The forecast holds.`
-              : `Answer ${index}. The numbers held steady this week.`,
+            search.has("reports") && index % 8 === 1
+              ? `Answer ${index}. This month's entries:\n\n${"- One invoice is still open.\n".repeat(22)}`
+              : index % 7 === 1
+                ? `Answer ${index}. Here is what I found.\n\n- Revenue is up 4% on last week.\n- Two invoices are still open.\n- The forecast holds.`
+                : `Answer ${index}. The numbers held steady this week.`,
         },
   ),
 ).messages;

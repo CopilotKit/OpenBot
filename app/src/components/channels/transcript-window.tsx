@@ -140,8 +140,59 @@ function useReading(
         return;
       read();
     };
-    const resume = () => setFind(false);
+    // A Tab can cross the window before a tall neighbour is measured. Native
+    // focus scrolling runs first, then the measurement can hide the control.
+    // Keep just that keyboard destination visible until the reader moves on.
+    let tab = false;
+    let reveal: IntersectionObserver | undefined;
+    const release = () => {
+      tab = false;
+      reveal?.disconnect();
+      reveal = undefined;
+    };
+    const focused = (event: FocusEvent) => {
+      read();
+      const target = event.target;
+      if (
+        !tab ||
+        !(target instanceof HTMLElement) ||
+        !target.closest("[data-message-id][data-index]") ||
+        typeof IntersectionObserver === "undefined"
+      )
+        return;
+      tab = false;
+      reveal = new IntersectionObserver(
+        ([entry], observer) => {
+          if (entry?.isIntersecting) return;
+          // Apply this after the virtualizer's size correction for this frame.
+          requestAnimationFrame(() => {
+            if (observer !== reveal || target !== document.activeElement)
+              return;
+            const outer = view.getBoundingClientRect();
+            const box = target.getBoundingClientRect();
+            if (box.bottom <= outer.top || box.top >= outer.bottom)
+              target.scrollIntoView({
+                block: "center",
+                inline: "nearest",
+                behavior: "instant",
+              });
+          });
+        },
+        { root: view },
+      );
+      reveal.observe(target);
+    };
+    const blurred = () => {
+      if (reveal) release();
+      read();
+    };
+    const resume = () => {
+      release();
+      setFind(false);
+    };
     const key = (event: KeyboardEvent) => {
+      release();
+      tab = event.key === "Tab";
       if (event.key === "Escape") resume();
       const key = keyOf(event);
       if (!(event.ctrlKey || event.metaKey) || !(key === "f" || key === "a"))
@@ -161,14 +212,17 @@ function useReading(
       });
     };
     read();
-    view.addEventListener("focusin", read);
-    view.addEventListener("focusout", read);
+    view.addEventListener("wheel", release, { passive: true });
+    view.addEventListener("focusin", focused);
+    view.addEventListener("focusout", blurred);
     document.addEventListener("selectionchange", selectionChanged);
     document.addEventListener("keydown", key, true);
     document.addEventListener("pointerdown", resume, true);
     return () => {
-      view.removeEventListener("focusin", read);
-      view.removeEventListener("focusout", read);
+      release();
+      view.removeEventListener("wheel", release);
+      view.removeEventListener("focusin", focused);
+      view.removeEventListener("focusout", blurred);
       document.removeEventListener("selectionchange", selectionChanged);
       document.removeEventListener("keydown", key, true);
       document.removeEventListener("pointerdown", resume, true);
@@ -422,7 +476,19 @@ export function TranscriptWindow<T extends { id: string }>({
     bottom = slot?.end ?? 0;
   }
   return (
-    <MessageScrollerContent {...content} {...focusProps} ref={toList}>
+    <MessageScrollerContent
+      {...content}
+      {...focusProps}
+      ref={toList}
+      // A browser anchor on the focused control can add and remove the
+      // same tall row every frame as the window changes. Let the virtualizer
+      // keep this place while the keyboard has a row.
+      style={
+        on && pins.focus
+          ? { ...content.style, overflowAnchor: "none" }
+          : content.style
+      }
+    >
       {intro}
       {history ? history(older) : older}
       {children}

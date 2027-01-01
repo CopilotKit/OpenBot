@@ -245,6 +245,57 @@ describe.skipIf(!asked)("a conversation opened at a message", () => {
     }
   }, 60_000);
 
+  test("moving back through replies keeps the focused control visible as tall rows are measured", async () => {
+    const page = await open("light", 390, "m451", "&main&reports");
+    try {
+      await expectSettled(() => markedId(page)).toBe("m451");
+      await page.keyboard.press("Shift");
+      await expectSettled(() => markedId(page)).toBe(null);
+      await page
+        .locator('[data-message-id="m451"] [data-reply-actions] button')
+        .first()
+        .focus();
+      await still(page);
+      await expectSettled(() => placeOf(page, "m427")).toBeNull();
+      const view = page.locator(VIEWPORT);
+      const current = () =>
+        view.evaluate((el) => {
+          const active = document.activeElement;
+          const id =
+            active?.closest<HTMLElement>("[data-message-id]")?.dataset
+              .messageId;
+          const box = active?.getBoundingClientRect();
+          const outer = el.getBoundingClientRect();
+          return {
+            id,
+            visible: !!box && box.top < outer.bottom && box.bottom > outer.top,
+          };
+        });
+      // Holding Shift+Tab can reach the next row before the scroll event
+      // for the last one. Pause where the browser needs to recover focus.
+      for (let i = 0; i < 80; i++) {
+        await page.keyboard.press("Shift+Tab");
+        const focus = await current();
+        if (!focus.visible) {
+          await still(page);
+          await expectSettled(current).toEqual({ id: focus.id, visible: true });
+        }
+        if (focus.id === "m427") break;
+      }
+      await still(page);
+      await expectSettled(current).toEqual({ id: "m427", visible: true });
+      await shoot(page, "keyboard-tall-replies");
+      // Leaving focus on a control must not prevent deliberate scrolling.
+      await view.hover();
+      await page.mouse.wheel(0, 6000);
+      await expectSettled(current).toEqual({ id: "m427", visible: false });
+      await still(page);
+      await expectSettled(current).toEqual({ id: "m427", visible: false });
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   test("the long rail keeps keyboard focus, previews turns and jumps to an unmounted message", async () => {
     const page = await open("light", 1440, "m121", "&main");
     try {
