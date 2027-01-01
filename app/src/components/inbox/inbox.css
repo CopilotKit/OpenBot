@@ -25,7 +25,7 @@
     --title-track-phone: -0.008em;
   }
 
-  /* The bar above the title: 56px, where the shell's controls sit over it. */
+  /* The bar above the title: 56px, where the shell's controls sit over it, or the page's own Back. */
   & .inbox-bar {
     display: flex;
     align-items: center;

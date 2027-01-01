@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { InboxOrigin } from "@/components/planning/inbox-origin";
 import { useProactivityOff } from "@/components/suggestions/proactive-panel";
 import { agentListQueryOptions } from "@/lib/agents/queries";
@@ -294,6 +295,9 @@ export function InboxPage({
     >
       <div className="inbox-bar">
         <InboxOrigin />
+        {/* Search at the bar's end, as the design's Inbox has it (`HeadSearchButton`). */}
+        <span className="inbox-heading-space" />
+        <HeadSearchButton />
       </div>
       <header className="inbox-heading">
         <h1 id="inbox-title" tabIndex={-1}>

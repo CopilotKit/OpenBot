@@ -10,6 +10,7 @@ import {
   useMarkOpened,
 } from "@/components/inbox/finding-source";
 import { ReplyPiece } from "@/components/inbox/reply-piece";
+import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import {
   ItemFeedback,
   useItemFeedback,
@@ -47,6 +48,7 @@ import {
   TASK_STOPPED,
   TASK_STOPPED_LABEL,
   TASK_STOPPED_SHORT,
+  taskListQueryOptions,
   taskQueryOptions,
   taskStateLabel,
 } from "@/lib/tasks/queries";
@@ -68,6 +70,29 @@ export function FindingPage({ itemId }: { itemId: string }) {
   // The person's day, from the list Inbox already read: what "today" means beside the time.
   const day = useQuery(inboxCountQueryOptions()).data?.day;
   const item = read.data;
+  /*
+   * The task Work on it made of it, where the item doesn't name one (`task`: a server from before
+   * names none): the person's own task list, by the task's link to its finding, as its subthread
+   * finds it (`useFindingTask`). Staging, E2E 309-310: the finding said "This is done." while the
+   * Bot worked on it in a subthread the page never led to.
+   */
+  const unnamed = item?.status === "started" && !item.task;
+  const fromList = useQuery({
+    ...taskListQueryOptions(),
+    enabled: unnamed,
+    select: (tasks) =>
+      tasks.find(
+        (task) =>
+          task.suggestionId === itemId &&
+          task.origin === "check_in" &&
+          task.channelId !== null,
+      ) ?? null,
+  });
+  const link: NonNullable<CheckInItem["task"]> | null =
+    item?.task ??
+    (fromList.data?.channelId
+      ? { id: fromList.data.id, conversationId: fromList.data.channelId }
+      : null);
   const title = useRef<HTMLHeadingElement>(null);
   // Opened, for the Bot's Findings list: the first time this page shows it.
   useMarkOpened(item);
@@ -112,7 +137,7 @@ export function FindingPage({ itemId }: { itemId: string }) {
     );
   if (!item) return <Frame />;
   // Started where it became no task: its conversation is the work itself, so it opens there.
-  if (item.status === "started" && !item.task && item.conversationId)
+  if (item.status === "started" && !link && item.conversationId)
     return (
       <Navigate
         params={{ channelId: item.conversationId }}
@@ -249,9 +274,9 @@ export function FindingPage({ itemId }: { itemId: string }) {
               />
             </div>
           </>
-        ) : item.status === "started" && item.task ? (
-          <FindingWork botName={botName} task={item.task} />
-        ) : (
+        ) : item.status === "started" && link ? (
+          <FindingWork botName={botName} task={link} />
+        ) : unnamed && fromList.isPending ? null : (
           <Ended
             dismissed={dismissed}
             item={item}
@@ -397,16 +422,22 @@ function Frame({
         <Link
           aria-label="Back to Inbox"
           className="inbox-glyph"
+          data-page-back=""
           onClick={backTo}
           to="/inbox"
         >
           <IconArrowLeft aria-hidden="true" />
         </Link>
+        {/* Search at the bar's end, as the design's finding page has it (`HeadSearchButton`). */}
+        <span className="inbox-heading-space" />
+        <HeadSearchButton />
       </div>
       <header className="inbox-heading">
         <h1 id="inbox-title" tabIndex={-1}>
           Finding
         </h1>
+        {/* The gear at the heading's end, as the design's finding page has it. */}
+        <span className="inbox-heading-space" />
         {botId && !listed.shows(botId) ? (
           // The coordinator's Bot is no Bot a person opens in the new design: its checks are set in
           // Settings > Notifications > Checks across Bots.

@@ -984,10 +984,11 @@ describe.skipIf(!asked)("the Inbox", () => {
       for (const theme of ["light", "dark"] as const) {
         const name = `${view}-${theme}${suffix}`;
         test(`Work on it from the Inbox opens the task's subthread, and the finding leads there, ${name}`, async () => {
+          // As staging's server answers (E2E 310): the started item names no task; the task list does.
           const { page, asked: requests } = await open(engine, "/inbox", {
             view,
             theme,
-            world: { ...WORLD, work: "working" },
+            world: { ...WORLD, work: "working", unnamed: true },
           });
           await rowsDrawn(page);
           await page
@@ -1032,6 +1033,42 @@ describe.skipIf(!asked)("the Inbox", () => {
           );
           expect(await page.getByText("This is done.").count()).toBe(0);
           await still(page);
+          /*
+           * FOUND ON STAGING (1.5, E2E 309): the shell's rails toggle sat over the finding's Back, so
+           * the page had no way back, and its bar had no Search. Back and Search are what a press at
+           * their middle reaches, Search ends the bar and the gear the heading, as the design's
+           * finding page draws them.
+           */
+          const head = await page.evaluate(() => {
+            const reached = (selector: string) => {
+              const one = document.querySelector(selector);
+              const box = one?.getBoundingClientRect();
+              const hit = box
+                ? document.elementFromPoint(
+                    box.x + box.width / 2,
+                    box.y + box.height / 2,
+                  )
+                : null;
+              return !!one && !!hit && one.contains(hit);
+            };
+            const edge = (selector: string) =>
+              document.querySelector(selector)?.getBoundingClientRect().right ??
+              Number.NaN;
+            return {
+              back: reached('[aria-label="Back to Inbox"]'),
+              search: reached('.inbox-bar [aria-label="Search OpenBot"]'),
+              gearGap:
+                edge(".inbox-heading") -
+                edge('.inbox-heading [aria-label="Proactive checks"]'),
+              searchGap:
+                document.documentElement.clientWidth -
+                edge('.inbox-bar [aria-label="Search OpenBot"]'),
+            };
+          });
+          expect(head.back).toBe(true);
+          expect(head.search).toBe(true);
+          expect(head.gearGap).toBeLessThan(12);
+          expect(head.searchGap).toBeLessThan(40);
           await shoot(page, `work-on-finding-working-${name}`);
           await link.click();
           await page.waitForURL(

@@ -808,6 +808,11 @@ export type World = {
   worked?: boolean;
   /** Try again was pressed on the task: it is working again. */
   retried?: boolean;
+  /**
+   * The started item names no task (`CheckInItem.task` absent, as a server from before answers it):
+   * the task is found on the person's task list (listTasks), by its link to the finding.
+   */
+  unnamed?: boolean;
 };
 
 /** The question Growth Analyst asks in the design's scene, served as its request with two answers. */
@@ -896,6 +901,12 @@ export function answerInbox(
     /^\/api\/v2\/organizations\/default\/tasks\/([^/]+)(?:\/(reopen|retry|stop))?$/.exec(
       path,
     );
+  // The person's tasks (listTasks): Work on it's, once made.
+  if (path === `${ORGANIZATION}/tasks` && method === "GET")
+    return Response.json({
+      tasks: world.worked ? [workTask(world).task] : [],
+      nextCursor: null,
+    });
   if (taskPath && taskPath[1] === WORK_TASK.id && world.worked) {
     if (!taskPath[2] && method === "GET") return Response.json(workTask(world));
     if (taskPath[2] === "retry" && method === "POST") {
@@ -937,7 +948,9 @@ export function answerInbox(
   )
     return Response.json({
       checkInItem: world.worked
-        ? STARTED
+        ? world.unnamed
+          ? { ...FINDING, status: "started", conversationId: null }
+          : STARTED
         : world.served
           ? { ...FINDING, excerpt: FINDING_EXCERPT, openedAt: null }
           : FINDING,
