@@ -1,16 +1,19 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { TEACH_A_BOT } from "@/components/browser/browser-nav-item";
 import {
   IconChalkboardTeacher,
   IconChevronRight,
   IconDots,
+  IconPlayerRecord,
 } from "@/components/icons";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { StaggerItem } from "@/components/layout/stagger";
 import { PluginsPage } from "@/components/plugins/plugins-page";
 import { ByBotSection } from "@/components/settings/by-bot-section";
+import { SettingsLinkRow } from "@/components/settings/settings-link-row";
 import { LearningReview } from "@/components/settings/learning-review";
 import {
   LearningSharing,
@@ -267,6 +270,26 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
       </PageSection>
     ) : null;
 
+  /*
+   * Teach a Bot, today's flow (`/browser`): there only where it is today, where the organization has
+   * Learning and OpenBot can run a browser for the person. Nothing new is offered here.
+   */
+  const teachable = learning && browser.data?.available === true;
+  const teach =
+    drawn && teachable && !query ? (
+      <PageSection>
+        <PageRows>
+          <SettingsLinkRow
+            description="Show a Bot a task once in your browser."
+            icon={IconPlayerRecord}
+            link={{ to: "/browser" }}
+            row="teach"
+            title={TEACH_A_BOT}
+          />
+        </PageRows>
+      </PageSection>
+    ) : null;
+
   return (
     <DetailPanel
       detail={creating ? <NewSkill /> : null}
@@ -298,6 +321,7 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
       >
         {upload.input}
         {upload.notice}
+        {teach}
         {error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {failureSaid(error)}
@@ -317,7 +341,8 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
             <>
               {learning && !query ? (
                 <PageSection title="Learning">
-                  {browser.data?.available && (
+                  {/* The new design draws it as Teach a Bot, at the top (`teach`). */}
+                  {!drawn && teachable && (
                     <PageRows>
                       <Item render={<Link to="/browser" />} size="sm">
                         <ItemMedia variant="icon">
@@ -342,13 +367,16 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
               ) : null}
               {workspace}
               {/* The new design: each Bot with skills of its own, opening its Skills page. */}
+              {/*
+               * The new design: every Bot with the skills it has, its own and the organization's
+               * (the design counts both), as its Skills page's "Skills it has" lists them: from the
+               * one skill list, never a read per Bot (a Bot's grants are large).
+               */}
               {drawn && !query ? (
                 <ByBotSection
                   count={(bot) =>
-                    (skillList.data ?? []).filter(
-                      (skill) =>
-                        skill.ownerUserId !== null &&
-                        skill.grantedTo.includes(bot.id),
+                    skillList.data?.filter((skill) =>
+                      skill.grantedTo.includes(bot.id),
                     ).length
                   }
                   link={(bot) => ({

@@ -783,6 +783,8 @@ const answers: Record<string, unknown> = {
   [`${ORG}/goals`]: { goals: [], nextCursor: null },
   [`${ORG}/check-ins`]: { checkIns: [], allowed: true, nextCursor: null },
   [`${ORG}/check-in-items`]: { checkInItems: [], nextCursor: null },
+  // What the Bot found, on its Overview.
+  [`${ORG}/bots/${BOT}/check-in-items`]: { checkInItems: [], nextCursor: null },
   [`${ORG}/people/me/preferences`]: { proactive: "on", skin: "openbot" },
 };
 

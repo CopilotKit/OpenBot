@@ -311,6 +311,17 @@
   font-size: 13px;
   line-height: 1.5;
 }
+/*
+ * An empty state anywhere in the panel sits inside the column, 10px in as the rows' words are, on
+ * every page (Skills, Memory, Plugins, Notifications and the rest). shadcn's Empty is `w-full`: with
+ * 10px beside it, it ran 20px past the panel's edge (found on the staging walk, 31 Dec 2026).
+ */
+:root[data-redesign] .bot-settings [data-slot="empty"] {
+  box-sizing: border-box;
+  width: auto;
+  max-width: 100%;
+  margin-inline: 10px;
+}
 :root[data-redesign] .bot-settings-section [data-slot="page-section-title"] {
   margin: 0 10px 7px;
   font-size: 13px;
@@ -808,4 +819,102 @@
   > .bot-settings-row {
   width: calc(100% + 20px);
   margin-inline: -10px;
+}
+
+/*
+ * The settings tabs' pressed pill, lifted off its track (`.setTabs .setBtn[aria-pressed=true]`,
+ * prototype line 1767). Settings' own frame draws it flat (line 5176), so only the panel's tabs take it.
+ */
+:root[data-redesign] .bot-settings [data-slot="segmented"]::before {
+  box-shadow: var(--elevation-set-tabs);
+}
+
+/*
+ * ---------- One edge for every control: a section under a rule ----------
+ * The design's rows keep their words 10px in from the panel's body, and so does everything beside
+ * them: a group's own rows reach back over the group's 10px to keep that edge. A section of today's
+ * page under a rule does the same, so its label, its fields and its rows' words keep the edge rather
+ * than adding the group's 10px to their own (Sharing's Shared with and Check someone's access sat
+ * 10px in from the choices above them). Whatever it has besides its label, its line and its rows (a
+ * field, a picker, a notice) starts at the edge; rows inside one of those reach back out to the
+ * section's edge, so their words keep it too.
+ */
+:root[data-redesign] .bot-settings-group > .bot-settings-section {
+  margin-inline: -10px;
+}
+:root[data-redesign]
+  .bot-settings-group
+  > .bot-settings-section
+  > :not([data-slot="page-section"]),
+:root[data-redesign]
+  .bot-settings-group
+  > .bot-settings-section
+  [data-slot="page-section"]
+  > :not(
+    :has(> [data-slot="page-section-title"]),
+    [data-slot="page-intro"],
+    [data-slot="page-rows"]
+  ) {
+  margin-inline: 10px;
+}
+:root[data-redesign]
+  .bot-settings-group
+  > .bot-settings-section
+  [data-slot="page-section"]
+  > *
+  [data-slot="page-rows"] {
+  margin-inline: -10px;
+}
+
+/*
+ * Sharing's rows in the panel's width. A row that ends in a control (a role picker, Change owner,
+ * Remove access) puts its controls on a line of their own under its words, starting where the words
+ * start, so a name keeps the row's width instead of wrapping beside them. A row that ends in a word
+ * ("User", a role) keeps it at its end, as the design's value does.
+ */
+:root[data-redesign]
+  .bot-settings[data-page="sharing"]
+  [data-slot="item"]:has(> [data-slot="item-actions"] button) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: 0;
+  row-gap: 8px;
+}
+:root[data-redesign]
+  .bot-settings[data-page="sharing"]
+  [data-slot="item"]:has(> [data-slot="item-actions"] button)
+  > [data-slot="item-media"] {
+  grid-column: 1;
+  grid-row: 1;
+  margin-right: 12px;
+}
+:root[data-redesign]
+  .bot-settings[data-page="sharing"]
+  [data-slot="item"]:has(> [data-slot="item-actions"] button)
+  > :not([data-slot="item-media"]) {
+  grid-column: 2;
+}
+:root[data-redesign]
+  .bot-settings[data-page="sharing"]
+  [data-slot="item"]:has(> [data-slot="item-actions"] button)
+  > [data-slot="item-actions"] {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+/*
+ * A way this OpenBot doesn't offer (Notifications' Slack, Teams, SMS): still its row, said on it, at
+ * the design's .7 for a row that can't be pressed, and no fill on hover. Last: it is the most
+ * particular of the rows' rules.
+ */
+:root[data-redesign]
+  .bot-settings-group[data-destinations]
+  > .bot-settings-row:disabled {
+  opacity: 0.7;
+}
+:root[data-redesign]
+  .bot-settings-group[data-destinations]
+  > .bot-settings-row:disabled:hover {
+  background: none;
 }

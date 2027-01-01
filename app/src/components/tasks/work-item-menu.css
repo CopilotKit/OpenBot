@@ -1,0 +1,43 @@
+/*
+ * A work item's Manage button (the design's `.liveTask .manageTask`, prototype CSS 6540-6563): a
+ * square beside the work's link, in the muted ink, lit on hover and focus. 44px where a finger taps.
+ * Its menu is the design's `.popDesk`, drawn by `.conversation-options` (conversation-head.css).
+ */
+.work-item-manage {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--muted-foreground);
+  border-radius: var(--radius);
+  transition:
+    background-color 0.13s ease,
+    color 0.13s ease;
+}
+
+.work-item-manage > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.work-item-manage:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .work-item-manage:hover,
+  .work-item-manage:focus-visible,
+  .work-item-manage[data-popup-open] {
+    color: var(--foreground);
+    background: var(--accent);
+  }
+}
+
+@media (pointer: coarse), (max-width: 820px) {
+  .work-item-manage {
+    width: 44px;
+    height: 44px;
+  }
+}

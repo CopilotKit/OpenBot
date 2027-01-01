@@ -608,15 +608,21 @@ function RouteComponent() {
       search={search}
     >
       {/*
-       * The new design opens the directory from an Add connector row over the accounts, not from
-       * tabs; the tabs stay while browsing, the way back to the accounts.
+       * The new design's one Add connector: a row over the accounts, not tabs or a toolbar button.
+       * It opens the directory (where a custom MCP connector is added too), or, with nothing to
+       * browse, adding one by its address for whoever may add. The tabs stay while browsing, the
+       * way back to the accounts.
        */}
-      {drawn && canBrowse && !browsing ? (
+      {drawn && !browsing && (canBrowse || mayAdd) ? (
         <PageSection>
           <PageRows>
             <SettingsLinkRow
               icon={IconPlus}
-              link={browseAppsLink(directoryAvailable ? provider : null)}
+              link={
+                canBrowse
+                  ? browseAppsLink(directoryAvailable ? provider : null)
+                  : { to: "/connections/new" }
+              }
               title="Add connector"
             />
           </PageRows>

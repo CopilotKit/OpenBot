@@ -15,14 +15,15 @@ import {
 import { useEffect } from "react";
 import { z } from "zod";
 import { ToolLine } from "@/components/channels/tool-line";
+import { HandOff, HandOffLinks } from "@/components/tasks/hand-row";
 import { TaskSteer } from "@/components/tasks/task-steer";
-import { TaskCard, ThreadLinks } from "@/components/tasks/task-thread";
 import { asText, refusalOf } from "@/lib/plugins/tool-result";
 import { taskKeys } from "@/lib/tasks/queries";
 import { queryClient } from "@/query-client";
 
 /*
- * How a Bot's orchestration calls read in the conversation: `delegate` is the task's card, updated in
+ * How a Bot's orchestration calls read in the conversation (the card in today's design, the new
+ * design's hand-off row in its: `hand-row.tsx`): `delegate` is the task's card, updated in
  * place, with the latest thing the person told the task in its thread on a line under it; `react`
  * draws nothing of its own, since the reaction is drawn under the person's message;
  * `link_to_thread` is the list of threads it found, each a way in; `follow_up` and `stop` are the
@@ -71,7 +72,7 @@ function TaskActionCard({
   const reached = readTaskActionResult(answer);
   if (reached)
     return (
-      <TaskCard
+      <HandOff
         channelId={reached.channelId}
         taskId={reached.taskId}
         title={reached.title}
@@ -113,7 +114,7 @@ export function OrchestrationTools() {
         answer !== undefined && !started ? refusalOf(answer) : undefined;
       return (
         <>
-          <TaskCard
+          <HandOff
             brief={given?.brief}
             channelId={started?.channelId}
             refusal={refusal}
@@ -139,7 +140,8 @@ export function OrchestrationTools() {
     render: ({ parameters: given, result, status }) => {
       const answer = typeof result === "string" ? asText(result) : undefined;
       const found = readLinkResult(answer);
-      if (found?.threads.length) return <ThreadLinks threads={found.threads} />;
+      if (found?.threads.length)
+        return <HandOffLinks threads={found.threads} />;
       return (
         <ToolLine
           detail={given?.about}

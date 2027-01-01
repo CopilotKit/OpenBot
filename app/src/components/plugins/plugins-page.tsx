@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
+import { cn } from "@/lib/utils";
 import { PluginsNavigation } from "./plugins-navigation";
 
 export function PluginsPage({
@@ -32,15 +34,31 @@ export function PluginsPage({
   const searchLabel =
     active === "skills" ? "Search skills" : "Search connectors";
   const addLabel = active === "skills" ? "Add skill" : "Add connector";
+  /*
+   * The new design has no Plugins: Connectors is Settings' own section and Skills is opened from
+   * Every Bot, each under its own name, with Settings' navigation in place of the tabs. Connectors
+   * draws its one Add connector as a row over the accounts, so the toolbar's is left out there.
+   */
+  const drawn = useRedesignDrawn();
+  const title = drawn
+    ? active === "skills"
+      ? "Skills"
+      : "Connectors"
+    : "Plugins";
+  const addHere = add && !(drawn && active === "apps");
   return (
     <PageShell
-      action={<PluginsNavigation active={active} />}
+      action={drawn ? undefined : <PluginsNavigation active={active} />}
       className="@container"
       stableGutter
-      title="Plugins"
+      title={title}
     >
       <div
-        className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_8rem] items-center gap-2 bg-background py-2"
+        className={cn(
+          "sticky top-0 z-10 grid items-center gap-2 bg-background py-2",
+          // The search takes the row where there is no Add button beside it.
+          addHere ? "grid-cols-[minmax(0,1fr)_8rem]" : "grid-cols-1",
+        )}
         ref={toolbarRef}
       >
         <SearchInput
@@ -54,7 +72,7 @@ export function PluginsPage({
             <IconSearch aria-hidden="true" />
           </InputGroupAddon>
         </SearchInput>
-        {add && (
+        {addHere && (
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button size="sm" />}>
               {addLabel} <IconChevronDown />

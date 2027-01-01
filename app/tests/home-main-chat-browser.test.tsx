@@ -94,6 +94,45 @@ function mainOf(botId: string): Wire {
   };
 }
 
+/**
+ * A subthread the lead Bot started from its main chat for work it was asked for, as the server lists it to the
+ * person: driven by the Bot, under the main chat, opening on the Bot's own first message.
+ */
+const BOT_SUBTHREAD: Wire = {
+  id: "sub-by-bot",
+  name: "Reconcile the March accounts",
+  botIds: [BOT_ID],
+  threadId: "thread-sub-by-bot",
+  active: true,
+  lastMessageAt: "2026-12-31T16:05:00.000Z",
+  main: false,
+  originConversationId: CONVERSATION,
+  driver: "bot",
+  run: 1,
+  work: [],
+  // Its subject, as the server titles it.
+  summary: "Reconcile the March accounts",
+  opening: null,
+  lastMessage: "I'm matching the March statements against the ledger.",
+  lastMessageBotId: BOT_ID,
+  createdAt: "2026-12-31T16:00:00.000Z",
+  pinned: false,
+  pinRank: null,
+  archivedAt: null,
+  lastReadAt: "2026-12-31T16:05:00.000Z",
+  canRename: true,
+  task: true,
+};
+/** What the Bot said in it, as its thread has it stored. */
+const BOT_SUBTHREAD_SAID = [
+  {
+    id: "by-bot-1",
+    role: "assistant",
+    content:
+      "I'm matching the March statements against the ledger. Two card payments don't match yet; I'll list them here when I'm done.",
+  },
+];
+
 /** The models on offer, so Home's box has its model picker, as the app has it. */
 const CATALOGUE: ModelCatalogue = {
   provider: "openai",
@@ -218,6 +257,9 @@ async function mainChatServer(request: Request): Promise<Response | undefined> {
       ? json({ conversation: { ...chat, members: [] } })
       : json({ detail: "No such conversation." }, 404);
   }
+  // The Bot's subthread's history, as the runtime's store keeps it.
+  if (path === `/api/copilotkit/threads/${BOT_SUBTHREAD.threadId}/messages`)
+    return json({ messages: BOT_SUBTHREAD_SAID });
   if (path === `${ORGANIZATION}/people/me/requests`)
     return json({
       requests: [],
@@ -257,6 +299,8 @@ async function open(
   window: { width: number; height: number },
   theme: "light" | "dark",
   path: string,
+  /** The page's clock, pinned here, for a scene whose messages carry their day. */
+  at?: Date,
 ): Promise<Page> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
   if (!browser) throw new Error(`no ${engine}`);
@@ -269,6 +313,7 @@ async function open(
   });
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
+  if (at) await page.clock.setFixedTime(at);
   const joiner = path.includes("?") ? "&" : "?";
   await page.goto(`${server.origin}${path}${joiner}theme=${theme}`);
   return page;
@@ -595,6 +640,63 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
               `subthread-draft-${size}-${theme}-${engine}`,
             );
           }
+          await page.close();
+        }
+      });
+
+  /*
+   * FOUND ON STAGING (1.5, candidate 252): a subthread a Bot started opened with the Bot's big
+   * introduction above its first message. The design heads it with its subject, Back to its Bot, and
+   * its messages (the handoff's takeover scene), never the main chat's introduction.
+   */
+  for (const engine of engines)
+    for (const [size, window] of [
+      ["laptop", LAPTOP],
+      ["phone", PHONE],
+    ] as const)
+      test(`a subthread a Bot started opens on its subject and its messages, with no introduction of the Bot, on a ${size} in ${engine}`, async () => {
+        for (const theme of ["light", "dark"] as const) {
+          conversations.clear();
+          conversations.set(CONVERSATION, mainOf(BOT_ID));
+          conversations.set(BOT_SUBTHREAD.id, BOT_SUBTHREAD);
+          sent.length = 0;
+          const page = await open(
+            engine,
+            window,
+            theme,
+            `/channel/${BOT_SUBTHREAD.id}`,
+            new Date("2026-12-31T17:00:00.000Z"),
+          );
+          // Its messages, in the transcript named for the subthread, under Back to its Bot.
+          const transcript = page.getByLabel(
+            `Subthread, ${BOT_SUBTHREAD.name}`,
+          );
+          await transcript
+            .getByText(
+              "I'm matching the March statements against the ledger.",
+              {
+                exact: false,
+              },
+            )
+            .waitFor({ timeout: 30_000 });
+          await page
+            .getByRole("link", { name: "Back to General Assistant" })
+            .waitFor();
+          await styleConversation(page);
+          // Nothing in it introduces the Bot: no heading named for it, and not what it does.
+          await expectSettled(() =>
+            transcript
+              .getByRole("heading", { name: "General Assistant" })
+              .count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            transcript.getByText(LEAD.roleDescription).count(),
+          ).toBe(0);
+          await shoot(
+            page,
+            shots,
+            `subthread-by-bot-${size}-${theme}-${engine}`,
+          );
           await page.close();
         }
       });

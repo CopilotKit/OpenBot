@@ -19,6 +19,7 @@ import {
 import { useAnythingCut } from "@/hooks/use-anything-cut";
 import { useRedesign } from "@/lib/deployment/queries";
 import { embedConfig } from "@/lib/embed/config";
+import { organizationLabel } from "@/lib/organizations/label";
 import type {
   OrganizationSummary,
   OwnOrganizations,
@@ -27,28 +28,8 @@ import { cn } from "@/lib/utils";
 import { OrganizationAvatar } from "./organization-avatar";
 import { useSwitchRefusal } from "./switch-guard";
 
-/**
- * The names a person's own organization is given before anybody names it: OpenBot's ("Ada’s
- * organization", "Ada Lovelace's organization", "My organization", server organizations/own.ts),
- * and the sign-up's and Clerk's person-named defaults, which read the same.
- */
-const GIVEN_OWN_NAME = /^(?:my organization|.+['’]s organization)$/i;
-
-/**
- * What OpenBot calls an organization wherever it lists one. The person's own one is "Personal": it
- * is their own space, and a given name ("Ada's organization") read like a second company next to
- * the one they work for. One that carries another name keeps it beside the word, "Personal ·
- * CopilotKit", so it reads the same here as on the CopilotKit dashboard and in its sign-in. The sign-up
- * can name somebody's own organization after their address's domain, which is their company's
- * name, and hiding it made one organization look like two.
- */
-export function organizationLabel(
-  organization: Pick<OrganizationSummary, "personal" | "name">,
-): string {
-  if (!organization.personal) return organization.name;
-  const name = organization.name.trim();
-  return !name || GIVEN_OWN_NAME.test(name) ? "Personal" : `Personal · ${name}`;
-}
+// The one name every screen shows an organization by (lib/organizations/label.ts).
+export { organizationLabel };
 
 /**
  * The organization row in the account menu, under the label "Current organization" and set apart

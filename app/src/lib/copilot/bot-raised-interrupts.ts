@@ -41,6 +41,9 @@ export function botRaisedInterrupts<T extends HeldInterrupt>(
  * Whether an interrupt asks yes or no: its answer is an object whose one required field is the
  * boolean `approved`. That is what an approval asked by a Bot's own harness looks like on AG-UI;
  * anything else has an answer this app cannot draw a form for, and can only be let go.
+ *
+ * The server reads the same rule to list the interrupt as an approval in the dock and the Inbox
+ * (its approvals/bot-interrupts.ts `interruptAsksApproval`): change both together.
  */
 export function asksForApproval(interrupt: HeldInterrupt): boolean {
   const schema = interrupt.responseSchema;

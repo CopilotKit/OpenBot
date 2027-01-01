@@ -1034,6 +1034,7 @@ function AppConnectionPage({
         ) : null}
         <ConnectorAccountRow
           accountName={connection.accountName}
+          appId={key}
           logo={server?.logo}
           name={app.title}
         />

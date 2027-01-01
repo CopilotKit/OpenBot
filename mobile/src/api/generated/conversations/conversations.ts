@@ -27,6 +27,7 @@ import type {
   ConversationPresencePage,
   ConversationResponse,
   ConversationRunResponse,
+  ConversationRunStatus,
   ConversationThread,
   ConversationThreadStatus,
   ConversationWaitPage,
@@ -37,6 +38,7 @@ import type {
   DecideConversationApprovalRequest,
   DeleteConversationParams,
   FoundConversationFilePage,
+  GetConversationRunStatusParams,
   HandBackConversationRequest,
   ListConversationFilesParams,
   ListConversationMembersParams,
@@ -142,6 +144,45 @@ export const createConversationJoinToken = async (
         createConversationJoinTokenRequest,
         options?.headers,
       ),
+    },
+  );
+};
+
+export const getGetConversationRunStatusUrl = (
+  organizationId: string,
+  conversationId: string,
+  params?: GetConversationRunStatusParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/run-status?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/run-status`;
+};
+
+/**
+ * Say whether a Bot's run is going in the conversation now, and how its last run ended, as createConversationJoinToken says them, without making a join token. A conversation no Bot has run in yet answers runId null and lastRun null. In a shared conversation, botId names the Bot whose thread to look at; without it a shared conversation answers CONVERSATION_NOT_JOINABLE, as a group does. Only a person in the conversation may ask, about the thread they see there.
+ * @summary See whether a Bot is working in a conversation
+ */
+export const getConversationRunStatus = async (
+  organizationId: string,
+  conversationId: string,
+  params?: GetConversationRunStatusParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationRunStatus> => {
+  return apiRequest<ConversationRunStatus>(
+    getGetConversationRunStatusUrl(organizationId, conversationId, params),
+    {
+      ...options,
+      method: "GET",
     },
   );
 };
