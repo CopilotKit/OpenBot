@@ -942,7 +942,7 @@ export const GetAppResponse = zod
   );
 
 /**
- * Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope), or one reached as the signed-in person through the host app that signs them in (hostToken). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope or hostToken keeps the one the server has, and null takes it away. On a server already at the id, an absent title or url keeps the one it has too, so a change sends only what changes (where the deployment says partialAppChanges); adding one needs both. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
+ * Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope), or one reached as the signed-in person through the host app that signs them in (hostToken). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope or hostToken keeps the one the server has, and null takes it away. On a server already at the id, an absent title or url keeps the one it has too, so a change sends only what changes (where the deployment says partialAppChanges); adding one needs both. A server added at a new id is for whoever `visibility` names from the same write that adds it, so it is never for anybody wider in between (where the deployment says replaceAppVisibility). Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
  * @summary Add or replace a server at a chosen id
  */
 export const replaceAppPathOrganizationIdMin = 1;
@@ -1095,9 +1095,18 @@ export const ReplaceAppBody = zod
       .describe(
         "The header the key is sent in, for a server that reads its key from a header of its own, such as x-api-key, rather than Authorization. The key is sent in it as given, with no Bearer in front. A header HTTP itself uses (Host, Content-Length, Cookie, Connection, Transfer-Encoding and the like) is refused. Null sends the key as Authorization: Bearer again; absent keeps what the server has.",
       ),
+    visibility: zod
+      .enum(["private", "public"])
+      .describe(
+        "Who a server added by its address is for: just the person who added it and their Bots (private), or everyone in the organization (public). Only an administrator may make a server public. Left out when adding, public for an administrator and private for anybody else.",
+      )
+      .optional()
+      .describe(
+        "Who the server is for: just the administrator sending it and their Bots (private), or everyone in the organization (public). Adding a server at a new id, it is written in the same write that adds it, so the server is never for anybody wider in between; absent there, public, as before. On a server already at the id it changes who the server is for as updateApp's visibility does, and absent keeps who it is for. In the personal edition, whose one person is everyone, the server is everyone's whatever it says, as createApp's is. Taken where the deployment says replaceAppVisibility; a server older than that refuses it.",
+      ),
   })
   .describe(
-    "Every field is optional on a server that is already at the id: an absent one keeps what the server has, so a change sends only what changes. Adding a server at a new id needs title and url. Where the deployment doesn't say partialAppChanges, the server needs title and url every time.",
+    "Every field is optional on a server that is already at the id: an absent one keeps what the server has, so a change sends only what changes. Adding a server at a new id needs title and url, and takes who it is for (visibility) in the same write. Where the deployment doesn't say partialAppChanges, the server needs title and url every time.",
   );
 
 export const ReplaceAppResponse = zod
