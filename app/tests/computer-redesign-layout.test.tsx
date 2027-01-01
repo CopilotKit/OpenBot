@@ -43,15 +43,53 @@ type Window = { width: number; height: number };
 /** Each scene: the wheel the fixture's server reports, and what a person presses to get there. */
 const SCENES = {
   // The Bot asks for the person: its card in the conversation, the panel closed.
-  computer: { wheel: "waiting", panel: false, tab: null, full: false },
+  computer: {
+    wheel: "waiting",
+    panel: false,
+    tab: null,
+    full: false,
+    windowTab: null,
+  },
   // The same request, signing in to a site: the card names the site.
-  vendor: { wheel: "waiting", panel: false, tab: null, full: false },
+  vendor: {
+    wheel: "waiting",
+    panel: false,
+    tab: null,
+    full: false,
+    windowTab: null,
+  },
   // The panel open beside the conversation, the Bot at the wheel.
-  computerView: { wheel: "bot", panel: true, tab: null, full: false },
+  computerView: {
+    wheel: "bot",
+    panel: true,
+    tab: null,
+    full: false,
+    windowTab: null,
+  },
   // The panel on its terminal.
-  term: { wheel: "bot", panel: true, tab: "Terminal", full: false },
+  term: {
+    wheel: "bot",
+    panel: true,
+    tab: "Terminal",
+    full: false,
+    windowTab: null,
+  },
   // The person holds the wheel, the screen open full size.
-  held: { wheel: "held", panel: true, tab: null, full: true },
+  held: {
+    wheel: "held",
+    panel: true,
+    tab: null,
+    full: true,
+    windowTab: null,
+  },
+  // The same, on the full-size window's Terminal tab.
+  heldTerm: {
+    wheel: "held",
+    panel: true,
+    tab: null,
+    full: true,
+    windowTab: "Terminal",
+  },
 } as const;
 type Scene = keyof typeof SCENES;
 
@@ -59,7 +97,8 @@ type Scene = keyof typeof SCENES;
  * The design's geometry (geometry.js), desktop-light at 1440 by 900:
  *   computerView `#work` 950.4,0 489.6x900; `.wHead` 488.6x56, padding 0 20px 0 19px; `#workTitle` at x 970.4,
  *   15px/610.
- *   held `#computerWindow` 36,36 1368x828, radius 3px; phone 0,0 390x844.
+ *   held `#computerWindow` 36,36 1368x828, radius 3px; phone 0,0 390x844. Its `.wHead` 56 tall, padding 0 20px;
+ *   54 tall, 0 7px on a phone; the Bot's name 15px at 610; Screen and Terminal; Record and Close at the end.
  *   vendor `.decisionBox .choices button` 36px tall, 13px, padding 8px 13px, radius 3px, the main one at 570.
  * And its stylesheet: `.pcTabs button` 33px tall, 13px at 490, the chosen one at 565.
  */
@@ -182,7 +221,7 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
     });
   });
-  const { wheel, panel, tab, full } = SCENES[scene];
+  const { wheel, panel, tab, full, windowTab } = SCENES[scene];
   await page.goto(`${ORIGIN}/?wheel=${wheel}`);
   const computer = page.getByRole("button", { name: "Open computer" }).first();
   await computer.waitFor();
@@ -199,9 +238,21 @@ async function open(
       .click();
     await page.getByRole("dialog", { name: "The Bot's screen" }).waitFor();
   }
+  if (windowTab) {
+    // The full-size window's classes, built before pressing in it: unbuilt, its head is laid out off screen.
+    await style(page);
+    await page
+      .locator(".computer-window-head")
+      .getByRole("tab", { name: windowTab })
+      .click();
+    await page.locator(".computer-window-cover").waitFor();
+  }
   // What opened since the first build draws classes of its own.
   await style(page);
   await page.evaluate(() => document.fonts.ready);
+  await still(page);
+  // What arrived once settled (the Bot's browser bar) draws classes of its own too.
+  await style(page);
   await still(page);
   return page;
 }
@@ -317,7 +368,65 @@ describe.skipIf(!asked)("the computer in the new design", () => {
                 ).resolves.toBe(scene === "term" ? "Terminal" : "Screen");
               }
 
-              if (scene === "held") {
+              if (scene === "computerView") {
+                // `#openComputer`: expanded while the panel shows the computer, and a second press closes it.
+                const opener = page.locator(".computer-heading-button");
+                await expect(
+                  opener.getAttribute("aria-expanded"),
+                ).resolves.toBe("true");
+                await expect(
+                  opener.getAttribute("aria-controls"),
+                ).resolves.toBe("side-panel");
+                // On a phone the panel is a sheet over the head, closed by its own Close.
+                if (phone) return;
+                await opener.click();
+                await page
+                  .locator(".computer-panel")
+                  .waitFor({ state: "detached" });
+                await expect(
+                  opener.getAttribute("aria-expanded"),
+                ).resolves.toBe("false");
+              }
+
+              if (scene === "held" || scene === "heldTerm") {
+                // `#computerWindow .wHead`: 56 tall and 20px in (54 and 7px on a phone), the name 15px at 610.
+                const head = await look(page, ".computer-window-head");
+                expect(head.height).toBe(phone ? 54 : 56);
+                expect(head.padding).toBe(
+                  phone ? "0px 7px 0px 7px" : "0px 20px 0px 20px",
+                );
+                const who = await look(page, ".computer-window-who");
+                expect([who.size, who.weight]).toEqual(["15px", "610"]);
+                // Screen and Terminal, the one shown chosen; Record and Close at the end.
+                const windowHead = page.locator(".computer-window-head");
+                await expect(
+                  windowHead
+                    .locator("[role=tab][aria-selected=true]")
+                    .textContent(),
+                ).resolves.toBe(scene === "heldTerm" ? "Terminal" : "Screen");
+                await expect(
+                  windowHead.getByRole("button", { name: /^Record/ }).count(),
+                ).resolves.toBe(1);
+                await expect(
+                  windowHead
+                    .getByRole("button", { name: "Close the Bot's screen" })
+                    .count(),
+                ).resolves.toBe(1);
+                // Record is in the head, not twice.
+                await expect(
+                  page.getByRole("button", { name: /^Record/ }).count(),
+                ).resolves.toBe(1);
+                if (scene === "heldTerm") {
+                  // The terminal covers the browser under the head, never the head.
+                  const cover = await look(page, ".computer-window-cover");
+                  expect(cover.y).toBeGreaterThanOrEqual(
+                    head.y + head.height - 0.5,
+                  );
+                  expect(cover.height).toBeGreaterThan(200);
+                }
+              }
+
+              if (scene === "held" || scene === "heldTerm") {
                 // `#computerWindow`: 36 in from every edge at 1440; the whole screen on a phone. The window keeps
                 // its page's shape inside that room, so it is held to the room, not to one size.
                 const room = await look(page, ".computer-window[data-live]");
@@ -326,6 +435,9 @@ describe.skipIf(!asked)("the computer in the new design", () => {
                 );
                 const frame = await look(page, ".computer-window-frame");
                 expect(frame.radius).toBe(3);
+                // On a phone the window is the whole screen.
+                if (phone)
+                  expect([frame.width, frame.height]).toEqual([390, 844]);
                 const inset = phone ? 0 : WINDOW_INSET;
                 expect(frame.x).toBeGreaterThanOrEqual(inset - 0.5);
                 expect(frame.y).toBeGreaterThanOrEqual(inset - 0.5);

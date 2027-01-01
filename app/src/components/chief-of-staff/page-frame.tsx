@@ -2,6 +2,7 @@ import { WorkButton } from "@/components/licence/work-button";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
+import { useWorkOnOpen } from "@/lib/plan/work-on-open";
 import {
   type ScheduleClock,
   sayClock,
@@ -9,7 +10,7 @@ import {
 } from "@openbot/shared/scheduled-time";
 import { QueryObserver, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useCallback } from "react";
 import { IconEye, IconSettings } from "@/components/icons";
 import { WHOLE_ROWS } from "@/components/layout/page-parts";
 import { PageShell } from "@/components/layout/page-shell";
@@ -108,43 +109,59 @@ export function statusLine(
 }
 
 /**
- * The person's Chief of Staff, which is simply there (decision 1, David 2026-12-09). The server
- * makes it, with the defaults (every Bot they use covered and reporting to it, a morning brief at
- * 8:00 on weekdays, then every 4 hours: `CHIEF_OF_STAFF_DEFAULT`), for everyone who uses a Bot,
- * whether or not they ever open this page, and on any read of it, from any client. So someone who
- * never opens it still gets their brief and their pushes. There is no setup step.
+ * The person's Chief of Staff as its lists read it (All tasks, Made), a notification's link into
+ * them included: read only. Opening a list starts nothing, neither its making nor its first look,
+ * which run from its own page (`useChiefOfStaff`), on its schedule, or on Look now.
+ */
+export function useChiefOfStaffRead() {
+  const state = useQuery(chiefOfStaffQueryOptions());
+  return {
+    state,
+    chiefOfStaff: state.data?.chiefOfStaff ?? null,
+    off: state.data?.off ?? null,
+    settingUp: false,
+    setUpError: null as Error | null,
+  };
+}
+
+/**
+ * The person's Chief of Staff on its own page, which is simply there (decision 1, David 2026-12-09).
+ * The server makes it, with the defaults (every Bot they use covered and reporting to it, a morning
+ * brief at 8:00 on weekdays, then every 4 hours: `CHIEF_OF_STAFF_DEFAULT`), for everyone who uses a
+ * Bot, whether or not they ever open this page, and on any read of it, from any client. So someone
+ * who never opens it still gets their brief and their pushes. There is no setup step.
  *
- * One that has never looked runs its first look as the page opens, live in its conversation
- * (`useFirstLook`), on whichever tab the page opens.
+ * One that has never looked runs its first look as its own page opens, live in its conversation
+ * (`useFirstLook`). Only there: its lists only read (`useChiefOfStaffRead`).
  *
  * Making it here as well, when a read finds none (a server from before it made them itself), is a
  * fallback that changes nothing otherwise: the server's set-up finds one already made and answers
  * it, so a second press from another tab changes nothing.
  *
+ * Both start a run of the person's plan as the page opens, so both go through the same no-card
+ * check as Look now (`useWorkOnOpen`): stopped, the dialog says why and nothing is sent.
+ *
  * While proactivity is off for the person, it is not made: the server refuses, and the page says who
  * turned it off (`off`).
  */
 export function useChiefOfStaff() {
-  const state = useQuery(chiefOfStaffQueryOptions());
+  const read = useChiefOfStaffRead();
+  const { state } = read;
   const setUp = useMutation(setUpChiefOfStaffMutationOptions(queryClient));
-  const asked = useRef(false);
   const missing =
     state.data !== undefined &&
     state.data.chiefOfStaff === null &&
     state.data.off === null;
-  useEffect(() => {
-    if (!missing || asked.current) return;
-    asked.current = true;
-    setUp.mutate({ coverage: [], intervalMinutes: DEFAULT_SCHEDULE_MINUTES });
-  }, [missing, setUp]);
-  const chiefOfStaff = state.data?.chiefOfStaff ?? null;
-  const off = state.data?.off ?? null;
-  const firstLook = useFirstLook(chiefOfStaff, off);
+  const { mutate } = setUp;
+  const makeIt = useCallback(
+    () => mutate({ coverage: [], intervalMinutes: DEFAULT_SCHEDULE_MINUTES }),
+    [mutate],
+  );
+  useWorkOnOpen(missing ? "chief-of-staff:set-up" : null, makeIt);
+  const firstLook = useFirstLook(read.chiefOfStaff, read.off);
   return {
-    state,
-    chiefOfStaff,
-    off,
-    settingUp: setUp.isPending || (missing && !setUp.isError),
+    ...read,
+    settingUp: setUp.isPending,
     setUpError: setUp.error ?? firstLook.error,
   };
 }
@@ -302,7 +319,8 @@ const BACK_TO_CHIEF_OF_STAFF = {
 
 /**
  * All tasks and Made: a page each, back to the Chief of Staff's conversation, with its rows
- * in the page's prose column. All tasks keeps Look now.
+ * in the page's prose column. All tasks keeps Look now. Opening either only reads: no first look,
+ * no making one (`useChiefOfStaffRead`), whatever link opened it.
  */
 export function ChiefOfStaffFrame({
   title,
@@ -313,9 +331,9 @@ export function ChiefOfStaffFrame({
   title: string;
   description: ReactNode;
   lookNow?: boolean;
-  children: (page: ReturnType<typeof useChiefOfStaff>) => ReactNode;
+  children: (page: ReturnType<typeof useChiefOfStaffRead>) => ReactNode;
 }) {
-  const page = useChiefOfStaff();
+  const page = useChiefOfStaffRead();
   return (
     <PageShell
       action={lookNow ? <HeaderActions chief={page.chiefOfStaff} /> : undefined}

@@ -3005,6 +3005,7 @@ fn move_into_native(
         left_here: Vec::new(),
         rows_left,
         learning_spaces: None,
+        skills_missing: Vec::new(),
         learned,
         person,
         computer: None,
@@ -3037,10 +3038,12 @@ fn move_into_native(
         let mut problem = match &failure {
             moving::Failure::Stopped { said } => Problem::plain(said.clone()),
             // The window's detail may name items the log line above never does.
-            moving::Failure::Mismatch { detail, .. } => match not_here_said(detail) {
-                Some(said) => Problem::with(said, failure.shown().to_owned()),
-                None => Problem::with(here_said(&failure), failure.shown().to_owned()),
-            },
+            moving::Failure::Mismatch { detail, .. } => {
+                let said = scv1_learning::not_here_said(&here.skills_missing)
+                    .or_else(|| not_here_said(detail))
+                    .unwrap_or_else(|| here_said(&failure).to_owned());
+                Problem::with(said, failure.shown().to_owned())
+            }
             // What its Platform holds keeps it: a plain sentence says all of it.
             moving::Failure::Failed {
                 stage: moving::Stage::Export,
@@ -3222,6 +3225,8 @@ struct Scv1Here {
     learning_spaces: Option<Vec<(String, String)>>,
     /// The learned skills the move read (`regular_rows`). None until then.
     learned: Arc<Mutex<Option<scv1_learning::SkillsRead>>>,
+    /// The learned skills that left and that the check doesn't show here (`check_short`).
+    skills_missing: Vec<move_waiting::SkillNotTaken>,
     /// The person the export named, once it was read (`WithRegularRows`).
     person: Arc<Mutex<Option<String>>>,
     /// Its shared computer, stopped, once the move reads it (`computer`), and at the latest just
@@ -3810,6 +3815,16 @@ fn regular_rows(
         shipped.len()
     );
     records.extend(shipped);
+    // Which of the apps this OpenBot switches on by itself the person switched off there.
+    let apps_off = move_skills_left::apps_off(person, &mut |query| {
+        stack::database_answer(engine, root, query, DATABASE_WITHIN)
+    })
+    .map_err(|detail| format!("{} {detail}", move_skills_left::APPS_NOT_READ))?;
+    log::info!(
+        "[scv1 move] default apps switched off, read for the move: {}",
+        apps_off.len()
+    );
+    records.extend(apps_off);
     let (resealed, unreadable) = keys.counts();
     log::info!(
         "[scv1 move] read from the earlier OpenBot's database for the move: {} rows, {resealed} \
@@ -4647,10 +4662,28 @@ impl moving::Here for Scv1Here {
                 .as_ref()?
                 .skills_not_read(&read, self.learning_spaces.as_deref(), &person),
             rows.get(scv1_tables::LEARNED_SKILLS).copied().unwrap_or(0),
-            verification.learned_skills.as_ref(),
+            verification,
         );
-        log::info!("[scv1 move] learned skills left out: {left:?}");
         left
+    }
+
+    fn check_short(&mut self, verification: &moving::Verification) {
+        let read = self.learned.lock().ok().and_then(|read| read.clone());
+        let read = read.unwrap_or_default();
+        self.skills_missing = scv1_learning::not_here(
+            &read,
+            self.learning_spaces.as_deref(),
+            &self.person().unwrap_or_default(),
+            verification,
+        );
+        if !self.skills_missing.is_empty() {
+            log::warn!(
+                "[scv1 move] {} of {} learned skills didn't arrive ({})",
+                self.skills_missing.len(),
+                read.len(),
+                scv1_learning::reasons_counted(&self.skills_missing)
+            );
+        }
     }
 
     fn tried_before(&self) -> bool {

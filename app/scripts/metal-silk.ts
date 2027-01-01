@@ -1,7 +1,7 @@
 /**
  * Writes the grey silk a material's orb (Marble and the metals) is drawn with, into
  * `shared/orb-silk/metal-<contrast×100>/<size>.webp`, from the silk every orb is drawn with
- * (`shared/orb-silk/<size>.webp`).
+ * (`shared/orb-silk/<size>.webp`), then copies the whole folder into OpenBot Mobile's assets.
  *
  * The design takes a material orb's silk to grey with an SVG filter on every orb: `feColorMatrix`
  * saturate 0, then `feComponentTransfer` with each channel linear at the material's contrast as
@@ -18,7 +18,7 @@
  *   bun app/scripts/metal-silk.ts
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import {
@@ -28,6 +28,7 @@ import {
 import { ORB_SILK_SIZES } from "../../shared/orb";
 
 const SILK = join(import.meta.dir, "../../shared/orb-silk");
+const PHONE_SILK = join(import.meta.dir, "../../mobile/assets/orb-silk");
 
 /** The folder a contrast's grey silk is kept in, beside the silk: `metal-96`, `metal-118`. */
 export const metalSilkFolder = (contrast: number) =>
@@ -102,4 +103,8 @@ if (import.meta.main) {
   } finally {
     await browser.close();
   }
+  // OpenBot Mobile can't read shared/: it bundles its own copy of every silk picture, held to these
+  // byte for byte by mobile/tests/orb-layers.test.ts.
+  cpSync(SILK, PHONE_SILK, { recursive: true });
+  console.log("copied shared/orb-silk to mobile/assets/orb-silk");
 }

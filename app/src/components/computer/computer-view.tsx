@@ -14,8 +14,15 @@ import {
   useFittedWidth,
   useFullWidthHeight,
 } from "@/components/browser/fitted-window";
-import { IconLock, IconWorld, IconX } from "@/components/icons";
+import {
+  IconDeviceDesktop,
+  IconLock,
+  IconTerminal2,
+  IconWorld,
+  IconX,
+} from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Dialog,
   DialogBody,
@@ -69,6 +76,7 @@ import { BotBrowserBar } from "./bot-browser";
 import { ComputerBlocked } from "./computer-blocked";
 import { ComputerControlButton } from "./computer-controls";
 import { ComputerStarting, ComputerTrouble } from "./computer-starting";
+import { ComputerTerminal } from "./computer-terminal";
 import {
   LiveScreen,
   type LiveScreenHandle,
@@ -342,9 +350,18 @@ function BrowserWindow({
   actions,
   notice,
   offer,
+  head,
+  cover,
+  recordHost,
   children,
 }: {
   live: boolean;
+  /** The new design's head over the whole window (`#computerWindow .wHead`): whose computer, Screen and Terminal, Close. */
+  head?: ReactNode;
+  /** Drawn over the browser under the head, the screen kept live beneath it: the Terminal tab. */
+  cover?: ReactNode;
+  /** Where Record is drawn instead of the toolbar: the head's slot for it. */
+  recordHost?: HTMLElement | null;
   botId: string;
   /** The Bot's browser as this person sees it; undefined until it first answers, when the page is drawn barless. */
   bar: BotBrowserApiState | undefined;
@@ -406,7 +423,7 @@ function BrowserWindow({
     <div
       ref={space}
       // Click-through around the window, so a click beside it reaches the dimmed app behind, which closes.
-      className="pointer-events-none flex min-w-0 flex-1 basis-0 items-start justify-center max-lg:max-h-(--page-room) max-lg:min-h-[min(var(--page-room,100svh),calc(var(--spacing)*80))] lg:min-h-80"
+      className="computer-window-space pointer-events-none flex min-w-0 flex-1 basis-0 items-start justify-center max-lg:max-h-(--page-room) max-lg:min-h-[min(var(--page-room,100svh),calc(var(--spacing)*80))] lg:min-h-80"
       style={
         tallest === undefined
           ? undefined
@@ -432,18 +449,45 @@ function BrowserWindow({
             onWheel={offer}
           />
         ) : null}
-        <BotBrowserBar
-          actions={actions}
-          botId={botId}
-          end={end}
-          notice={notice}
-          onNavigated={onNavigated}
-          start={start}
-          state={bar}
-        >
-          {/* The page flush under the bar, as in the person's own browser (browser-screen.tsx). */}
-          <div className="bg-background">{children}</div>
-        </BotBrowserBar>
+        {head}
+        {/*
+          Under a head, the browser and what covers it share one box, so the Terminal tab covers the browser and never
+          the head. The screen stays mounted under it, its stream open, so Screen is back at once.
+        */}
+        {head ? (
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <BotBrowserBar
+              actions={actions}
+              botId={botId}
+              end={end}
+              notice={notice}
+              onNavigated={onNavigated}
+              recordHost={recordHost}
+              start={start}
+              state={bar}
+            >
+              <div className="bg-background">{children}</div>
+            </BotBrowserBar>
+            {cover ? (
+              <div className="computer-window-cover" role="tabpanel">
+                {cover}
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <BotBrowserBar
+            actions={actions}
+            botId={botId}
+            end={end}
+            notice={notice}
+            onNavigated={onNavigated}
+            start={start}
+            state={bar}
+          >
+            {/* The page flush under the bar, as in the person's own browser (browser-screen.tsx). */}
+            <div className="bg-background">{children}</div>
+          </BotBrowserBar>
+        )}
       </div>
     </div>
   );
@@ -525,6 +569,10 @@ export function ComputerView({
   bare = false,
 }: Props) {
   const redesign = useRedesign();
+  /** The full-size window's tab in the new design: the Bot's screen, or its terminal. */
+  const [windowView, setWindowView] = useState<"screen" | "terminal">("screen");
+  /** The head's slot Record is drawn in, in the new design (`BotBrowserBar`'s `recordHost`). */
+  const [recordHost, setRecordHost] = useState<HTMLElement | null>(null);
   const [shot, setShot] = useState<Screenshot | null>(null);
   /**
    * The last screenshot that was attempted and failed. Held, not shown: see `shownProblem` below.
@@ -1291,6 +1339,50 @@ export function ComputerView({
     </Button>
   );
 
+  /*
+   * THE NEW DESIGN'S HEAD over the full-size computer (`#computerWindow .wHead`): whose computer it is, Screen and
+   * Terminal between, then Record (where Learning offers it, drawn here by the toolbar that keeps its state) and Close.
+   * Above the layer that offers the wheel, as the window's own controls are.
+   */
+  const windowHead = redesign ? (
+    <div className={`computer-window-head ${ABOVE_THE_OFFER}`}>
+      <span className="computer-window-who">
+        <ChannelAvatar participantIds={[computerId]} size={24} />
+        <span className="truncate">{name ?? "The Bot"}</span>
+      </span>
+      <Tabs
+        onValueChange={(next) =>
+          setWindowView(next === "terminal" ? "terminal" : "screen")
+        }
+        value={windowView}
+      >
+        <TabsList aria-label="Computer view" className="computer-window-tabs">
+          <TabsTrigger value="screen">
+            <IconDeviceDesktop data-icon="inline-start" />
+            Screen
+          </TabsTrigger>
+          <TabsTrigger value="terminal">
+            <IconTerminal2 data-icon="inline-start" />
+            Terminal
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+      <span className="computer-window-end">
+        <span className="computer-window-record" ref={setRecordHost} />
+        <Button
+          ref={closeButton}
+          onClick={close}
+          aria-label="Close the Bot's screen"
+          title="Close (Esc)"
+          size="icon-sm"
+          variant="ghost"
+        >
+          <IconX aria-hidden />
+        </Button>
+      </span>
+    </div>
+  ) : null;
+
   /**
    * A line under the browser's toolbar, only when it says what the toolbar can't: what the Bot asked the person to do
    * (while it asks, and once they hold the wheel for it), that someone else holds the wheel, or why the Bot's browser
@@ -1751,8 +1843,15 @@ export function ComputerView({
                 aspectRatio={pageRatio}
                 minWidth={minWidth}
                 onNavigated={() => screen.current?.focus()}
+                head={settled ? undefined : (windowHead ?? undefined)}
+                cover={
+                  windowHead && !settled && windowView === "terminal" ? (
+                    <ComputerTerminal computerId={computerId} />
+                  ) : undefined
+                }
+                recordHost={windowHead ? recordHost : undefined}
                 start={
-                  name ? (
+                  windowHead ? null : name ? (
                     // `px-1` on the strip's 8px: the avatar starts 12px in, where the line under the toolbar does.
                     <span className="flex max-w-48 shrink-0 items-center gap-1.5 px-1 font-medium text-sm">
                       <ChannelAvatar participantIds={[computerId]} size={18} />
@@ -1762,9 +1861,11 @@ export function ComputerView({
                 }
                 // `mr-1` on the strip's 8px: Close ends 12px in, where Take control and Hand back do under it.
                 end={
-                  <span className={`${ABOVE_THE_OFFER} mr-1`}>
-                    {closeControl}
-                  </span>
+                  windowHead ? null : (
+                    <span className={`${ABOVE_THE_OFFER} mr-1`}>
+                      {closeControl}
+                    </span>
+                  )
                 }
                 // A computer refused a start has no screen to take, and so nothing to record either.
                 actions={
