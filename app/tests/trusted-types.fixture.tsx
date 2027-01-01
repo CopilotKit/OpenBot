@@ -9,6 +9,7 @@ import {
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
+  createMemoryHistory,
   createRootRouteWithContext,
   createRouter,
   Outlet,
@@ -32,7 +33,7 @@ import { SANDBOXED_FRAME_RENDERERS } from "@/lib/copilot/sandboxed-frame";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { parseSearchText } from "@/lib/search-text";
 import type { RouterContext } from "@/router-context";
-import { Route as PlaygroundRoute } from "@/routes/_authed/admin/playground";
+import { Route as NewComponentRoute } from "@/routes/_authed/admin/components/new";
 import { Route as SignRoute } from "@/routes/sign";
 import "@copilotkit/react-core/v2/styles.css";
 import { WatchedQueryClient } from "./watched-query-client";
@@ -395,8 +396,28 @@ function signInRouter() {
   });
 }
 
-/** The screen itself, as the app's route draws it. */
-const Playground = PlaygroundRoute.options.component as () => ReactNode;
+/**
+ * Admin's New UI component, as the app's route draws it, at its address: its way back to UI
+ * components is a link, which only draws inside a router.
+ */
+function newComponentRouter() {
+  const root = createRootRouteWithContext<RouterContext>()({
+    component: () => <Outlet />,
+  });
+  const path = "/admin/components/new";
+  const page = (
+    NewComponentRoute as unknown as {
+      update: (options: unknown) => typeof NewComponentRoute;
+    }
+  ).update({ id: path, path, getParentRoute: () => root });
+  return createRouter({
+    history: createMemoryHistory({ initialEntries: [path] }),
+    context: { queryClient },
+    routeTree: root.addChildren([page as never]),
+  });
+}
+const newComponent =
+  surface === "playground" ? newComponentRouter() : undefined;
 
 function Column({ children }: { children: ReactNode }) {
   return (
@@ -468,7 +489,9 @@ function Surface() {
         </CopilotChatConfigurationProvider>
       );
     case "playground":
-      return <Playground />;
+      return newComponent ? (
+        <RouterProvider router={newComponent as never} />
+      ) : null;
     case "mcp":
       return <McpApp />;
     case "terminal":

@@ -423,6 +423,11 @@ class FakeServer {
   apps: AppsFixture = { ...APPS, servers: [...(APPS.servers ?? [])] };
   /** Every app added, by the entry it was asked for. */
   added: string[] = [];
+  /**
+   * Who each server added by its address is for, as createApp decides it: the visibility sent, or,
+   * left out, everyone for an admin and just them for anybody else.
+   */
+  addedFor: ("private" | "public")[] = [];
   /** The ids of every credential an admin saved. */
   credentials: string[] = [];
   role: "member" | "admin";
@@ -639,6 +644,13 @@ class FakeServer {
       if (sent.from === "address") {
         const title = String(sent.title);
         this.added.push(`address:${title}`);
+        this.addedFor.push(
+          sent.visibility === "private" || sent.visibility === "public"
+            ? sent.visibility
+            : this.role === "admin"
+              ? "public"
+              : "private",
+        );
         // Nothing answers there: refused in the words and shape OpenBot's add by address gives.
         if (this.unreachable.has(String(sent.url)))
           return {
@@ -1208,6 +1220,22 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
       try {
         await heading(page, YOUR_AI);
         await connectAi(page);
+        /*
+         * A link, so it connects nothing by being opened: the list, with Gmail's Reconnect ready
+         * (focused), and nothing added or started until it is pressed.
+         */
+        await page.waitForURL(`${ORIGIN}/reconnect/gmail`);
+        const ready = row(page, "gmail").getByRole("button", {
+          name: "Reconnect",
+        });
+        await ready.waitFor();
+        await expectSettled(() =>
+          ready.evaluate((button) => document.activeElement === button),
+        ).toBe(true);
+        await page.waitForTimeout(300);
+        expect(server.connects).toEqual([]);
+        expect(server.added).toEqual([]);
+        await ready.click();
         await page.waitForURL(`${ORIGIN}/connections/composio-gmail`);
         await page
           .getByRole("heading", {
@@ -1216,7 +1244,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
             includeHidden: true,
           })
           .waitFor();
-        // Desktop's one press of Reconnect starts Gmail's sign-in too, once the AI is connected.
+        // That one press starts Gmail's sign-in too.
         await page.getByRole("dialog", { name: "Connecting Gmail" }).waitFor();
         expect(server.connects).toEqual([
           { appId: "composio-gmail", key: false },
@@ -1232,6 +1260,91 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         await page.close();
       }
     }, 120_000);
+
+  /*
+   * A press kept across what came between it and its page: OpenBot Desktop's Reconnect after a move
+   * (its relay's entry leaves the mark), and Connect then Allow in a browser signed in to nobody (the
+   * server's sign-in redirect leaves it). The page the mark names goes on with the press once, for
+   * the person it names; the same address opened on its own only readies its button.
+   */
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const window of [WIDE, PHONE])
+        test(`a kept press goes on once, and the bare link only readies its button, in ${engine}, ${theme}, ${window.width}`, async () => {
+          const server = new FakeServer([finishedMove([GMAIL, CALENDAR])]);
+          const page = await open("/reconnect", server, engine, theme, window);
+          const leaveMark = (markPage: string) =>
+            page.context().addCookies([
+              {
+                name: "openbot_connect_pressed",
+                value: encodeURIComponent(
+                  JSON.stringify({ page: markPage, user: "sam" }),
+                ),
+                url: ORIGIN,
+                sameSite: "Lax",
+              },
+            ]);
+          const marks = async () =>
+            (await page.context().cookies(ORIGIN)).filter(
+              (cookie) => cookie.name === "openbot_connect_pressed",
+            );
+          try {
+            await row(page, "gmail")
+              .getByRole("button", { name: "Reconnect" })
+              .waitFor();
+
+            // OpenBot Desktop's Reconnect on Gmail: its page, and Gmail's sign-in started, once.
+            await leaveMark("/reconnect/gmail");
+            await page.goto(`${ORIGIN}/reconnect/gmail`);
+            await page.waitForURL(`${ORIGIN}/connections/composio-gmail`);
+            await page
+              .getByRole("dialog", { name: "Connecting Gmail" })
+              .waitFor();
+            await shoot(page, "desktop-press", engine, theme, window);
+            expect(server.connects).toEqual([
+              { appId: "composio-gmail", key: false },
+            ]);
+            await expectSettled(marks).toEqual([]);
+
+            // The same address on its own: Reconnect ready (focused), nothing started.
+            await page.goto(`${ORIGIN}/reconnect/gmail`);
+            const ready = row(page, "gmail").getByRole("button", {
+              name: "Reconnect",
+            });
+            await ready.waitFor();
+            await expectSettled(() =>
+              ready.evaluate((button) => document.activeElement === button),
+            ).toBe(true);
+            await shoot(page, "desktop-bare-link", engine, theme, window);
+
+            // Back from a sign-in with the press kept: the app's page goes on to its consent, once.
+            await leaveMark("/connections/composio-googlecalendar");
+            await page.goto(
+              `${ORIGIN}/connections/composio-googlecalendar?connect=true`,
+            );
+            await page
+              .getByRole("dialog", { name: "Connecting Google Calendar" })
+              .waitFor();
+            await shoot(page, "after-sign-in", engine, theme, window);
+            await expectSettled(marks).toEqual([]);
+
+            // That page's address on its own, pasted or reloaded: Connect ready, nothing started.
+            await page.goto(
+              `${ORIGIN}/connections/composio-googlecalendar?connect=true`,
+            );
+            await page
+              .getByRole("heading", { level: 1, name: "Google Calendar" })
+              .waitFor();
+            await page.waitForTimeout(500);
+            await shoot(page, "after-sign-in-bare-link", engine, theme, window);
+            expect(server.connects).toEqual([
+              { appId: "composio-gmail", key: false },
+              { appId: "composio-googlecalendar", key: false },
+            ]);
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
 
   for (const engine of engines)
     test(`an app not added here waits for an admin, a dismissed app stays gone, and a failed sign-in stays on Connections, in ${engine}`, async () => {
@@ -1250,10 +1363,13 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         await expectSettled(() =>
           row(page, "slack").getByRole("button", { name: "Reconnect" }).count(),
         ).toBe(0);
-        // Opened straight from OpenBot Desktop: back to the list, never a page that isn't there.
+        /*
+         * Opened straight from OpenBot Desktop: the list, never a page that isn't there, and nothing
+         * added by opening it.
+         */
         await page.goto(`${ORIGIN}/reconnect/slack`);
-        await page.waitForURL((url) => url.pathname === "/reconnect");
         await row(page, "slack").getByText(SLACK_WAITS).waitFor();
+        await page.waitForTimeout(300);
         expect(server.added).toEqual([]);
         await row(page, "googlecalendar")
           .getByRole("button", { name: "Dismiss Google Calendar" })
@@ -1275,6 +1391,9 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         );
         // A sign-in that failed: nothing connected, so the person stays where the failure is said.
         await page.goto(`${ORIGIN}/reconnect/gmail`);
+        await row(page, "gmail")
+          .getByRole("button", { name: "Reconnect" })
+          .click();
         await page.waitForURL(`${ORIGIN}/connections/composio-gmail`);
         await page.goto(`${ORIGIN}/connections?connected=failed`);
         await page.getByText("Couldn't connect that account.").waitFor();
@@ -1384,6 +1503,8 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         await page.waitForURL(`${ORIGIN}/reconnect`);
         await row(page, "s4-orders").getByText("Reconnected").waitFor();
         expect(server.added).toEqual(["address:S4 Orders"]);
+        // Added just for the admin, as the form offers by default: never everyone unasked.
+        expect(server.addedFor).toEqual(["private"]);
         await row(page, "gmail")
           .getByRole("button", { name: "Reconnect" })
           .waitFor();
@@ -2020,6 +2141,11 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
           "address:Example Books",
           "address:Example Books",
         ]);
+        /*
+         * Just for the admin who pressed Reconnect, as the import adds what it can: an app they used
+         * in another assistant on their own is never added for everyone unasked.
+         */
+        expect(server.addedFor).toEqual(["private", "private"]);
         expect(
           server.apps.servers?.find((app) => app.id === "example-books"),
         ).toMatchObject({ url: BOOKS_ADDRESS, title: "Example Books" });
@@ -2042,6 +2168,20 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
             await page.waitForTimeout(300);
             expect(await measured(page)).toEqual(FINE);
             await shoot(page, "list", engine, theme, window);
+            // A link to one app (OpenBot Desktop's): the same list, that app's Reconnect focused.
+            await page.goto(`${ORIGIN}/reconnect/googlecalendar`);
+            const ready = row(page, "googlecalendar").getByRole("button", {
+              name: "Reconnect",
+            });
+            await expectSettled(() =>
+              ready.evaluate((button) => document.activeElement === button),
+            ).toBe(true);
+            expect(await measured(page)).toEqual(FINE);
+            await shoot(page, "link-ready", engine, theme, window);
+            expect(server.added).toEqual([]);
+            expect(server.connects).toEqual([]);
+            await page.goto(`${ORIGIN}/reconnect`);
+            await row(page, "slack").waitFor();
             server.connected.add("composio-gmail");
             await page.reload();
             await row(page, "gmail").getByText("Reconnected").waitFor();
@@ -2054,6 +2194,24 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
               .waitFor();
             expect(await measured(page)).toEqual(FINE);
             await shoot(page, "connections", engine, theme, window);
+            // A link asking to connect an app: its page, Connect focused, nothing started.
+            await page.goto(
+              `${ORIGIN}/connections/composio-googlecalendar?connect=true`,
+            );
+            const connect = page.getByRole("button", {
+              name: "Connect",
+              exact: true,
+            });
+            await expectSettled(() =>
+              connect.evaluate((button) => document.activeElement === button),
+            ).toBe(true);
+            expect(await measured(page)).toEqual(FINE);
+            await shoot(page, "app-link-ready", engine, theme, window);
+            expect(server.connects).toEqual([]);
+            await page.goto(`${ORIGIN}/connections`);
+            await page
+              .locator('[data-testid="account-composio-gmail"]')
+              .waitFor();
             // Beside it, Connections as it was: nothing moved here.
             server.imports = null;
             await page.reload();

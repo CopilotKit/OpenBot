@@ -1,3 +1,4 @@
+import { WorkButton } from "@/components/licence/work-button";
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
@@ -99,7 +100,7 @@ export function SuggestionRow({
         <>
           {/* Where its words open its dialog, they are the way in: no second one (tasks-tab.tsx). */}
           {itemPages && suggestion.status === "open" ? null : (
-            <Button
+            <WorkButton
               disabled={act.isPending}
               onClick={() => {
                 // Bots can't run until a card is added: the dialog says why, in place of a run.
@@ -110,7 +111,7 @@ export function SuggestionRow({
               variant="outline"
             >
               {pressed === "start" ? "Starting…" : "Work on it"}
-            </Button>
+            </WorkButton>
           )}
           <ItemFeedback
             disabled={act.isPending}

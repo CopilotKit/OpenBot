@@ -16,12 +16,14 @@ import { BotListScopeProvider } from "@/lib/agents/list-scope";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as ConnectedAccountRoute } from "@/routes/_authed/_app/connections.$key";
+import { Route as AddServerRoute } from "@/routes/_authed/_app/connections.new";
 import { Route as AdminPluginToolRoute } from "@/routes/_authed/admin/plugins/$key_.tools.$tool";
 
 /**
  * The screens where an app is given to Bots and an account at it is kept, as pages of their own for
  * the app-presses browser tests to bundle and load: Admin → an app's action, with a switch per Bot,
- * and an app's own page under Connections, with the person's accounts at it. Each is the app's own
+ * an app's own page under Connections, with the person's accounts at it, and Connections' Add
+ * custom MCP, which asks who the server is for. Each is the app's own
  * route, at its own address, in its real frame. What the server answers comes from the test.
  */
 setCurrentOrganization("default");
@@ -97,6 +99,12 @@ const router = createRouter({
         elsewhere(() => adminRoute, "/audit"),
       ]),
       appRoute.addChildren([
+        placed(
+          AddServerRoute,
+          () => appRoute,
+          "/connections/new",
+          "/connections/new",
+        ),
         placed(
           ConnectedAccountRoute,
           () => appRoute,

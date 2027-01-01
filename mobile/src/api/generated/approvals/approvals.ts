@@ -149,6 +149,35 @@ export const decideApproval = async (
   );
 };
 
+export const getGetApprovalPictureUrl = (
+  organizationId: string,
+  personId: string,
+  approvalId: string,
+  pictureId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/approvals/${encodeURIComponent(String(approvalId))}/pictures/${encodeURIComponent(String(pictureId))}`;
+};
+
+/**
+ * Return one picture the action would send, as the picture's own bytes: exactly what goes out if the person allows it. An approval lists its pictures in action.pictures. A picture is kept only until the approval is over (sent, denied or closed), and is not found after that. Only the person the approval waits on may see it: an administrator can't, nor can another member of a shared conversation.
+ * @summary See a picture an approval would send
+ */
+export const getApprovalPicture = async (
+  organizationId: string,
+  personId: string,
+  approvalId: string,
+  pictureId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<Blob> => {
+  return apiRequest<Blob>(
+    getGetApprovalPictureUrl(organizationId, personId, approvalId, pictureId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
 export const getListQuestionsUrl = (
   organizationId: string,
   personId: string,

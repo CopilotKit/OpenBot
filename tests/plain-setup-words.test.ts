@@ -41,6 +41,8 @@ const TECHNICAL: RegExp[] = [
   /\bcontainers?\b/i,
   /\brootful\b/,
   /\bcluster\b/i,
+  // The CopilotKit service OpenBot runs on is the Platform on screen, never Intelligence.
+  /\bIntelligence\b/,
 ];
 
 /**
@@ -57,11 +59,6 @@ const ALLOWED: { file: string; word: RegExp; why: string }[] = [
     file: "desktop/src-tauri/src/windows.rs",
     word: /\bWSL\b|Windows Subsystem for Linux/,
     why: "the Windows blocker's own failures, about the feature the person turns on",
-  },
-  {
-    file: "desktop/src-tauri/src/main.rs",
-    word: /\bWSL\b|Windows Subsystem for Linux/,
-    why: "the Windows blocker's fix failing, with the commands the person can run instead",
   },
   {
     file: "desktop/src/CopilotKitAccount.tsx",
@@ -267,6 +264,16 @@ function nativeSentences(path: string): Said[] {
           text: unquote(match[0]),
         });
   }
+  // Native Start's steps, named once in the shell and listed by the window as they are sent
+  // (`native_part_progress::START_STEPS`).
+  for (const match of text.matchAll(
+    new RegExp(String.raw`listed\(\s*Step::\w+,\s*(${LITERAL})`, "g"),
+  ))
+    found.push({
+      file: relative(REPO, path),
+      line: at(match.index),
+      text: unquote(match[1]),
+    });
   // What a cause says, kept as constants beside it: the sentences the choosers above return.
   if (CAUSES.test(path))
     for (const match of text.matchAll(
@@ -346,6 +353,39 @@ test("every word kept for the person to act in is still needed", () => {
         (said) => said.file === allowed.file && allowed.word.test(said.text),
       ),
     }).toEqual({ file: allowed.file, used: true });
+});
+
+test("native Start's step names, which the shell sends the window, are among those read", () => {
+  const read = sentences()
+    .filter(
+      (said) => said.file === "desktop/src-tauri/src/native_part_progress.rs",
+    )
+    .map((said) => said.text);
+  expect(read).toContain("Starting the Agent Computer");
+  expect(read.length).toBe(8);
+});
+
+/**
+ * The OpenBot Desktop docs a person reads call the CopilotKit service the Platform, as the window
+ * does. A file name, a command or a setting in backticks keeps its own spelling.
+ */
+const DESKTOP_DOCS = [
+  "docs/desktop-install.md",
+  "docs/desktop-updates.md",
+  "docs/using-openbot.md",
+  "docs/personal-edition.md",
+];
+
+test("the OpenBot Desktop docs say the Platform, never Intelligence", () => {
+  const found: string[] = [];
+  for (const doc of DESKTOP_DOCS)
+    readFileSync(join(REPO, doc), "utf8")
+      .split("\n")
+      .forEach((line, index) => {
+        if (/\bIntelligence\b/.test(line.replace(/`[^`]*`/g, "")))
+          found.push(`${doc}:${index + 1}  ${line.trim()}`);
+      });
+  expect(found).toEqual([]);
 });
 
 /**

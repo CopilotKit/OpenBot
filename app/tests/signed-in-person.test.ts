@@ -1,5 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import { savedDraftKey } from "../src/components/channels/composer/saved-draft";
+import {
+  keepDraftPicks,
+  readDraftPicks,
+  savedDraftKey,
+} from "../src/components/channels/composer/saved-draft";
 import { authKeys } from "../src/lib/auth/queries";
 import { setCurrentOrganization } from "../src/lib/organizations/current";
 import { queryClient } from "../src/query-client";
@@ -49,4 +53,22 @@ test("another person signing in is who drafts are kept for from then on", () => 
   expect(savedDraftKey("home")).toBe(
     "openbot:composer-draft:northwind:priya:home",
   );
+});
+
+test("a model picked for an unsent message is only that person's, in that organization", () => {
+  const model = { model: "claude-sonnet-5-5", effort: "high" };
+  setCurrentOrganization("own");
+  queryClient.setQueryData(authKeys.currentUser(), { id: "dana" });
+  keepDraftPicks("home", { model });
+  expect(readDraftPicks("home")).toEqual({ model });
+
+  setCurrentOrganization("northwind");
+  expect(readDraftPicks("home")).toEqual({});
+
+  setCurrentOrganization("own");
+  queryClient.setQueryData(authKeys.currentUser(), { id: "priya" });
+  expect(readDraftPicks("home")).toEqual({});
+
+  queryClient.setQueryData(authKeys.currentUser(), null);
+  expect(readDraftPicks("home")).toEqual({});
 });

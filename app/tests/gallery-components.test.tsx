@@ -16,7 +16,9 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
 import { NoticeCard } from "@/components/gallery/cards";
+import { GALLERY as DECISIONS } from "@/components/gallery/decisions";
 import {
   GALLERY as FORMS,
   FormCard,
@@ -27,6 +29,8 @@ import {
   DataTableProps,
   GALLERY as TABLES,
 } from "@/components/gallery/table";
+import { NothingWaiting } from "@/lib/copilot/person-waits";
+import { NOTHING_WAITING_LINE } from "@/lib/copilot/unanswered";
 import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
@@ -224,10 +228,12 @@ test("completed SDK results show saved values and never offer another submission
   expect(view.getByText("7")).toBeTruthy();
   expect(view.queryByRole("textbox")).toBeNull();
   expect(view.queryByRole("button")).toBeNull();
+  // Over with a result that isn't the person's answers: never said to be submitted.
   view.rerender(
     <FormCard status="complete" args={FORM} result="unreadable result" />,
   );
-  expect(view.getByText(/saved answers are unavailable/)).toBeTruthy();
+  expect(view.getByText("Not answered")).toBeTruthy();
+  expect(view.queryByText("Submitted")).toBeNull();
   expect(view.queryByRole("button")).toBeNull();
 });
 test("streaming or malformed form specifications expose no active fields", () => {
@@ -323,4 +329,32 @@ test("a notice's badge says what its tone means, never the tone's own name", () 
     />,
   );
   expect(arriving.queryByText("posi")).toBeNull();
+});
+
+test("a question whose answer didn't go says so and can be pressed again, and one not answerable yet isn't sending", async () => {
+  const Approval = DECISIONS.find((one) => one.name === "askApproval")
+    ?.Component as ComponentType<Record<string, unknown>>;
+  const args = { title: "Refund this order?", summary: "Charged twice." };
+  const view = render(<Approval args={args} status="executing" />);
+  // Whether the Bot may ask isn't known yet: nothing is on its way, so nothing says it is.
+  expect(
+    view.getByRole("button", { name: "Approve" }).hasAttribute("disabled"),
+  ).toBe(true);
+
+  view.rerender(
+    <Approval
+      args={args}
+      respond={async () => {
+        throw new NothingWaiting();
+      }}
+      status="executing"
+    />,
+  );
+  await user.click(view.getByRole("button", { name: "Approve" }));
+  expect((await view.findByRole("alert")).textContent).toBe(
+    NOTHING_WAITING_LINE,
+  );
+  expect(
+    view.getByRole("button", { name: "Approve" }).hasAttribute("disabled"),
+  ).toBe(false);
 });

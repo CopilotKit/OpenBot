@@ -135,6 +135,7 @@ cat ${JSON.stringify(pages)}
     requests: existsSync(calls)
       ? readFileSync(calls, "utf8").split("\n").filter(Boolean)
       : [],
+    // ci-reads: none (what the script it ran wrote)
     files: existsSync(out) ? readdirSync(out).sort() : [],
     read: (version: string) =>
       JSON.parse(readFileSync(join(out, `${version}.json`), "utf8")),

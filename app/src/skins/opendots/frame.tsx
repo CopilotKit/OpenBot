@@ -6,7 +6,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
-import AgentOrb from "@/components/agents/orb/agent-orb";
+import { OpenBotOrb } from "@/components/agents/openbot-orb";
 import { DesktopAppMenuItem } from "@/components/app-sidebar/desktop-app-item";
 import { TroubleshootingLogsMenuItem } from "@/components/app-sidebar/troubleshooting-logs-item";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
@@ -29,6 +29,7 @@ import { LicenceBanner } from "@/components/layout/licence-banner";
 import { OpenBotVersion } from "@/components/layout/openbot-version";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { SupportSessionBanner } from "@/components/layout/support-session-banner";
+import { BillingBanner } from "@/components/licence/billing-bar";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
 import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
@@ -72,6 +73,7 @@ import {
   useNavigationItems,
 } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
+import { useFollowTheKeyboard } from "@/lib/visible-screen";
 import { queryClient } from "@/query-client";
 import { ComputerPane } from "./computer-pane";
 import { CoworkerPersona } from "./persona";
@@ -243,7 +245,7 @@ function Rail({
         className="mb-3 grid size-9 shrink-0 place-items-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
         to="/"
       >
-        <AgentOrb size="26px" />
+        <OpenBotOrb size="26px" />
       </Link>
       <RailTip label={navCollapsed ? "Expand sidebar" : "Collapse sidebar"}>
         <button
@@ -446,6 +448,8 @@ function Topbar({
 export function OpenDotsFrame({ children }: { children: ReactNode }) {
   // One socket for the app, opened where the roster is kept live, as OpenBot's own sidebar does.
   useChannelEvents();
+  // One screen tall: while the keyboard is up, it is the part of the screen above it.
+  useFollowTheKeyboard();
   const place = usePlace();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -493,7 +497,7 @@ export function OpenDotsFrame({ children }: { children: ReactNode }) {
 
   return (
     <div
-      className="flex h-svh overflow-hidden bg-background text-foreground"
+      className="flex screen-frame h-svh overflow-hidden bg-background text-foreground"
       data-opendots-frame
     >
       <Rail
@@ -564,6 +568,7 @@ export function OpenDotsFrame({ children }: { children: ReactNode }) {
           place={place}
         />
         <SupportSessionBanner />
+        <BillingBanner />
         <ConnectionBanner />
         <MovedAppsBanner />
         <MovedBotKeysBanner />

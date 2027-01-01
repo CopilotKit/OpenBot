@@ -24,7 +24,7 @@ const root = join(import.meta.dir, "..");
 type Job = {
   services?: Record<string, unknown>;
   env?: Record<string, string>;
-  steps: { run?: string; "working-directory"?: string }[];
+  steps: { name?: string; run?: string; "working-directory"?: string }[];
   permissions?: Record<string, string>;
 };
 function workflow(name: string) {
@@ -86,7 +86,10 @@ describe("CI checks", () => {
       readFileSync(join(root, ".github/workflows/ci.yml"), "utf8"),
     );
     const expected = (["static", "test"] as const).flatMap((id) =>
-      jobs[id]!.steps.filter((step) => step.run).map((step) => ({
+      // The checkout's own clearing step is no check (scripts/ci-downloads.test.ts).
+      jobs[id]!.steps.filter(
+        (step) => step.run && step.name !== "Clear the first try's checkout",
+      ).map((step) => ({
         script: step.run!,
         cwd: step["working-directory"],
       })),

@@ -710,7 +710,7 @@ mod tests {
             log_folder: None,
             home: None,
             engine: crate::troubleshooting::given(None),
-            server_log: crate::troubleshooting::given(None),
+            local: crate::troubleshooting::given(None),
             limit: crate::troubleshooting::LIMIT,
         });
         let section = text

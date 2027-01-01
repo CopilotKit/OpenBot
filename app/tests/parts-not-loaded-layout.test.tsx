@@ -23,7 +23,7 @@ import { browserBuild } from "./browser-bundle";
  * Chromium by default, as CI has it. OPENBOT_APP_ENGINES=chromium,webkit adds WebKit. With
  * OPENBOT_APP_SHOTS=<dir> each is saved as parts-not-loaded-<case>-<engine>-<theme>-<width>.png,
  * before it is checked, so a failing look is there to see. The cases: three parts, two with a screen
- * to open, and one part that took too long.
+ * to open, one part that took too long, one named in the plural, and a connector named.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
@@ -42,13 +42,23 @@ const ANSWER = /^Here is what I can tell/;
 const CASES = {
   several: {
     words:
-      "The Bot answered without its connectors, its skills and some of its tools, because they didn't load. It tries again with your next message.",
+      "The Bot went on without its connectors, its skills and some of its tools, because they didn't load. It tries again with your next message. If this keeps happening, check the connection in Connectors.",
     buttons: ["Open Connectors", "Open Skills"],
   },
   one: {
     words:
-      "The Bot answered without your memory, because it took too long to load. It tries again with your next message.",
+      "The Bot went on without your memory, because it took too long to load. It tries again with your next message, so there's nothing you need to do.",
     buttons: ["Open Memory"],
+  },
+  skills: {
+    words:
+      "The Bot went on without its skills, because they didn't load. It tries again with your next message, so there's nothing you need to do.",
+    buttons: ["Open Skills"],
+  },
+  named: {
+    words:
+      "The Bot couldn't reach Notion, so it went on without it. It tries again with your next message. If this keeps happening, check the connection in Connectors.",
+    buttons: ["Open Connectors"],
   },
 } as const;
 

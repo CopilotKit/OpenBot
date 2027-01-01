@@ -227,7 +227,7 @@ function LiveComputerPanel({
           />
         </TabsContent>
         <TabsContent value="terminal">
-          <ComputerTerminal computerId={agentId} />
+          <ComputerTerminal computerId={agentId} name={name} />
         </TabsContent>
       </Tabs>
       <div className="mt-8">

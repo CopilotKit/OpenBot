@@ -66,14 +66,28 @@ const NativeSocket = WebSocket as unknown as new (
  * socket) or the app comes back to the front. Nothing here reads on a timer. A computer that counts
  * confirmations (`confirmFrames` in its hello) is told each frame was drawn (`shown`, when the
  * picture has loaded), and sends the next one only then.
+ *
+ * OPENING THE SCREEN NEVER STARTS THE COMPUTER. The socket finds the computer it opens on, and finding
+ * one that is off starts it, so the socket is opened only on a computer whose screenshot came back (it
+ * is up), or once the person pressed Take control (`pressed`), which starts it. One that is off says so
+ * (`off`) and stays off. The screenshot read starts nothing.
  */
-function useLiveFrame(botId: string, enabled: boolean, wake: unknown) {
+function useLiveFrame(
+  botId: string,
+  enabled: boolean,
+  wake: unknown,
+  pressed: boolean,
+) {
   const [frame, setFrame] = useState<Frame>();
   const [problem, setProblem] = useState("");
+  /** The computer is off, as its screenshot says, and nobody pressed to start it. */
+  const [off, setOff] = useState(false);
   // Says the last frame was drawn, when the computer counts confirmations.
   const confirm = useRef<(() => void) | null>(null);
   // Opens the screen again now, unless it is open.
   const reopen = useRef<() => void>(() => {});
+  const started = useRef(pressed);
+  started.current = pressed;
   useEffect(() => {
     if (!enabled) return;
     let closed = false;
@@ -84,7 +98,8 @@ function useLiveFrame(botId: string, enabled: boolean, wake: unknown) {
     // The screen said it can't be shown: it waits for word that the computer changed.
     let resting = false;
 
-    const screenshot = async () => {
+    /** The latest picture, and whether the computer is up: a frame came back. */
+    const screenshot = async (): Promise<boolean> => {
       try {
         // A frame, or `ready: false` for a computer that is asleep or starting, which this does not wake.
         const value = await getComputerScreenshot(
@@ -92,7 +107,13 @@ function useLiveFrame(botId: string, enabled: boolean, wake: unknown) {
           botId,
           screenshotAsk(Dimensions.get("window").width, PixelRatio.get()),
         );
-        if (closed || streaming || !("base64" in value)) return;
+        if (closed) return false;
+        if (!("base64" in value)) {
+          if (!streaming) setOff(value.state === "absent" && !started.current);
+          return false;
+        }
+        setOff(false);
+        if (streaming) return true;
         // The size is the screen's own, which taps are scaled back to, even when the picture is narrower.
         setFrame({
           uri: frameUri(value),
@@ -100,13 +121,15 @@ function useLiveFrame(botId: string, enabled: boolean, wake: unknown) {
           height: value.height,
         });
         setProblem("");
+        return true;
       } catch (failure) {
-        if (closed || streaming) return;
+        if (closed || streaming) return false;
         setProblem(
           failure instanceof Error
             ? failure.message
             : "The screen is not available right now.",
         );
+        return false;
       }
     };
 
@@ -203,21 +226,26 @@ function useLiveFrame(botId: string, enabled: boolean, wake: unknown) {
         tries += 1;
         retry = setTimeout(() => {
           retry = undefined;
-          void connect();
+          void open();
         }, ms);
       };
       opened.onerror = dropped;
       opened.onclose = dropped;
     };
 
+    // Opened on a computer that is up, or that the person pressed to start: never one that is off.
+    const open = async () => {
+      const up = await screenshot();
+      if (up || started.current) await connect();
+    };
+
     reopen.current = () => {
       if (socket || closed) return;
       resting = false;
       tries = 0;
-      void connect();
+      void open();
     };
-    void screenshot();
-    void connect();
+    void open();
     // Only the background closes it: iOS is briefly "inactive" for an alert or the app switcher.
     const appState = AppState.addEventListener("change", (state) => {
       if (state === "active") reopen.current();
@@ -235,8 +263,12 @@ function useLiveFrame(botId: string, enabled: boolean, wake: unknown) {
   useEffect(() => {
     reopen.current();
   }, [wake]);
+  // Take control was pressed: that starts the computer, so its screen is opened now.
+  useEffect(() => {
+    if (pressed) reopen.current();
+  }, [pressed]);
   const shown = useCallback(() => confirm.current?.(), []);
-  return { frame, problem, shown };
+  return { frame, problem, off: off && !pressed, shown };
 }
 
 /**
@@ -247,9 +279,10 @@ function useLiveFrame(botId: string, enabled: boolean, wake: unknown) {
 const HANDOVER_ASK_MS = [1_000, 2_000, 4_000, 8_000];
 
 /**
- * A Bot's computer on the phone. It opens in your control: the Bot pauses at its next step while
- * you tap and type, and Return control hands it back. Who has control is read again when the
- * conversation events socket says the computer changed (`computers`), so nothing reads on a timer.
+ * A Bot's computer on the phone. It opens to watch: Take control puts it in your control, and the Bot
+ * pauses at its next step while you tap and type; Return control hands it back. Who has control is read
+ * again when the conversation events socket says the computer changed (`computers`), so nothing reads
+ * on a timer.
  */
 export default function ComputerScreen() {
   const { botId = "" } = useLocalSearchParams<{ botId: string }>();
@@ -259,7 +292,6 @@ export default function ComputerScreen() {
   const [text, setText] = useState("");
   const [secret, setSecret] = useState("");
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const opened = useRef(false);
   const controlKey = useCallback(
     (id: string) => [...KINDS.computers, botId, "control", id || null],
     [botId],
@@ -286,12 +318,14 @@ export default function ComputerScreen() {
       queryClient.setQueryData(controlKey(id), state),
     [controlKey],
   );
+  const driving = control?.holder === "human" && !control.transitioning;
+  // A person has the wheel (Take control, which starts the computer): its screen may open even while it comes up.
   const live = useLiveFrame(
     botId,
     Boolean(session && botId),
     controlRead.updatedAt,
+    control?.holder === "human",
   );
-  const driving = control?.holder === "human" && !control.transitioning;
 
   const take = useCallback(
     () =>
@@ -307,7 +341,7 @@ export default function ComputerScreen() {
           waiting ||
           (
             await requestComputerControl(ORGANIZATION_ID, botId, {
-              reason: "Opened on mobile.",
+              reason: "Taken on mobile.",
             })
           ).request?.id;
         if (!id) throw new Error("Control could not be requested.");
@@ -320,12 +354,12 @@ export default function ComputerScreen() {
     [action, botId, controlKey, keepControl, readControlOf, requestId],
   );
 
-  // Opening the computer puts it in your control, once per visit.
-  useEffect(() => {
-    if (!session || !botId || opened.current) return;
-    opened.current = true;
-    void take();
-  }, [session, botId, take]);
+  /*
+   * OPENING THE SCREEN TAKES NOTHING; TAKE CONTROL DOES. It used to take control the moment it opened, which paused the
+   * Bot mid-task and started a computer that was off, for a person who may only have wanted to look. A page load is never
+   * a request to change anything (RFC 9110's safe methods); a request caused by a press goes in its handler (React's "You
+   * Might Not Need an Effect"). Leaving still hands back control taken here.
+   */
 
   // A hand-over under way, on an OpenBot that may not say when it is done: asked again a few times, then left.
   const transitioning = Boolean(control?.transitioning);
@@ -449,6 +483,11 @@ export default function ComputerScreen() {
             // Drawn: a computer that counts confirmations sends the next frame now.
             onLoadEnd={live.shown}
           />
+        ) : live.off ? (
+          <Text tone="muted" className="px-4 text-center">
+            The Bot's computer is off. It starts when the Bot next uses it, or
+            when you take control.
+          </Text>
         ) : (
           <Text tone="muted">Connecting to the screen…</Text>
         )}

@@ -231,19 +231,12 @@ async function answer(request: Request): Promise<Response | undefined> {
     return json({ sessions: [], nextCursor: null });
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
     return json({ refusedTurns: [], nextCursor: null });
-  // As Cloud answered Travis's: nothing to join in a conversation no Bot has run in yet.
-  if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
-    return json(
-      {
-        type: "https://open.bot/errors/conflict",
-        title: "Conflict.",
-        status: 409,
-        detail: "No Bot has run in this conversation yet.",
-        code: "CONFLICT",
-      },
-      409,
-      "application/problem+json",
-    );
+  // A conversation no Bot has run in yet, as Travis's was: no run going, and no last run.
+  if (
+    request.method === "GET" &&
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
+  )
+    return json({ runId: null, lastRun: null });
   if (/\/threads\/[^/]+\/messages$/.test(path)) return json({ messages: [] });
   return undefined;
 }

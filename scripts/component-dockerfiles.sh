@@ -14,7 +14,9 @@
 # their steps, of which the builds themselves were seconds). Docker's
 # own way to build many images at once is one builder doing them concurrently (Bake); its fail-fast
 # default would stop at the first broken image, so each build is its own `docker buildx build`
-# against the one builder instead, and every result is read.
+# against the one builder instead, and every result is read. Each runs through the images' own push
+# script (.github/actions/push-image/push.sh), so one that stops moving is stopped and tried again,
+# the last time without the cache: a cache never fails a Dockerfile that builds.
 #
 # Needs the gha cache's ACTIONS_* values in the environment, which a `run:` step does not get on
 # its own (ci.yml exposes them first, as Docker's gha cache documentation says to).
@@ -32,18 +34,16 @@ fi
 
 declare -A pids
 for image in "${images[@]}"; do
-  args=(
-    --file "$image/Dockerfile"
-    --platform linux/amd64
-    --output type=cacheonly
-    --provenance=false
-    --progress plain
-    --cache-from "type=gha,scope=$image-amd64"
-  )
+  cache_to=""
   if [ "${WRITE_CACHE:-}" = true ]; then
-    args+=(--cache-to "type=gha,mode=max,ignore-error=true,scope=$image-amd64")
+    cache_to="type=gha,mode=max,ignore-error=true,scope=$image-amd64"
   fi
-  docker buildx build "${args[@]}" . > "$logs/$image.log" 2>&1 &
+  PUSH_FILE="$image/Dockerfile" \
+    PUSH_PLATFORMS=linux/amd64 \
+    PUSH_OUTPUTS=type=cacheonly \
+    PUSH_CACHE_FROM="type=gha,scope=$image-amd64" \
+    PUSH_CACHE_TO="$cache_to" \
+    bash .github/actions/push-image/push.sh > "$logs/$image.log" 2>&1 &
   pids[$image]=$!
 done
 

@@ -179,14 +179,22 @@ function BotConversation({ agentId, name }: { agentId: string; name: string }) {
   // Tool calls here act on this Bot's own computer.
   useActiveBot(agentId);
   /*
-   * Minted by this deployment rather than by the chat. `history` reports whether Intelligence
-   * still recognised the thread this browser remembered from a previous visit; when it did not,
-   * `useBotThread` has already swapped in a fresh id on its own; this flag exists only so the
-   * page can say so instead of letting the Bot answer as if nothing were missing. `startNew`
-   * mints another fresh thread on demand for the New chat control below.
+   * Minted by this deployment rather than by the chat, and only as the first message of a
+   * conversation goes (`ensureThread`): opening this page makes nothing. `history` reports whether
+   * Intelligence still recognised the thread this browser remembered from a previous visit, so the
+   * page can say so instead of letting the Bot answer as if nothing were missing. `startNew` opens
+   * a new, empty conversation for the New conversation control below.
    */
-  const { threadId, liveThreadId, history, historyError, startNew } =
-    useBotThread(agentId);
+  const {
+    resolved,
+    threadId,
+    conversation,
+    liveThreadId,
+    history,
+    historyError,
+    startNew,
+    ensureThread,
+  } = useBotThread(agentId);
   const historyHeld = isHeld(historyError);
   /*
    * A turn that ends without an answer has to be said out loud here, because the packaged chat says
@@ -326,13 +334,14 @@ function BotConversation({ agentId, name }: { agentId: string; name: string }) {
         )}
         <div className="min-h-0 flex-1">
           {/*
-           * Keyed on the thread as well as the agent. Switching agents was already handled by
-           * `agentId`, but `startNew` changes only the thread while the agent stays put, and the
-           * packaged chat's own `startNewThread`/`setActiveThreadId` are proven no-ops once
+           * Keyed on the conversation as well as the agent. Switching agents was already handled by
+           * `agentId`, but `startNew` changes only the conversation while the agent stays put, and
+           * the packaged chat's own `startNewThread`/`setActiveThreadId` are proven no-ops once
            * `threadId` is a controlled prop (node_modules/@copilotkit/react-core/dist/copilotkit-
            * C4RqjAba.mjs:226-254): asking it to start over does nothing while it still holds the
-           * old id. A key that omits the thread would leave the previous conversation on screen
-           * under a composer that silently posts to the new one.
+           * old id. A key that omits the conversation would leave the previous one on screen under
+           * a composer that silently posts to the new one. Not on the thread: a new conversation's
+           * thread is named as its first message goes, and that message is in this chat.
            */}
           {/*
            * A run started elsewhere on this thread is picked up live. Live updates name the thread
@@ -346,10 +355,11 @@ function BotConversation({ agentId, name }: { agentId: string; name: string }) {
               threadId={threadId}
             />
           ) : null}
-          {threadId ? (
+          {resolved ? (
             <BotChatTranscript
               agentId={agentId}
-              key={`${agentId}:${threadId}`}
+              key={`${agentId}:${conversation}`}
+              onFirstSend={ensureThread}
               threadId={threadId}
             />
           ) : null}

@@ -841,8 +841,8 @@ async function corner(page: Page) {
       return { x: Math.round(box.left), y: Math.round(box.top) };
     };
     return {
-      // OpenBot's own orb, the strip's home link (`HomeOrb`, section-strip.tsx): an `AgentOrb`.
-      orb: at('[data-slot="strip"] .agent-orb'),
+      // OpenBot's own orb, the strip's home link (`HomeOrb`, section-strip.tsx): an `OpenBotOrb`.
+      orb: at('[data-slot="strip"] [data-orb=openbot]'),
       firstSection: at('[data-slot="strip"] nav > *'),
       heading: at('[data-slot="section-panel"]:not([hidden]) h2'),
     };
@@ -1016,7 +1016,9 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
 
   test("the web and Windows frames line up without the macOS titlebar inset", async () => {
     const appCorner = {
-      orb: { x: 15, y: 15 },
+      // The 28px orb centred in the strip's 36px home link. (The orb it replaced drew its disc at
+      // 94% at rest, which read as 15.)
+      orb: { x: 14, y: 14 },
       firstSection: { x: 0, y: 56 },
       heading: { x: 72, y: 13 },
     };

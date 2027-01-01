@@ -51,6 +51,9 @@ permissions:
 # The identity stamped into every image, the same expressions publish-release.yml and desktop.yml
 # use. A called workflow does not inherit its caller's `env`, so it is stated here as well.
 env:
+  # git gives up on a connection silent for 20 s, and tries again (scripts/ci-downloads.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
   OPENBOT_DISTRIBUTION_ID: ${{ vars.OPENBOT_DISTRIBUTION_ID || github.repository }}
   OPENBOT_RELEASE_CHANNEL: ${{ vars.OPENBOT_RELEASE_CHANNEL || 'stable' }}
 
@@ -66,7 +69,7 @@ jobs:
   components:
     name: components
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 10 # a list, in seconds
+    timeout-minutes: 14 # a list, in seconds
     outputs:
       components: ${{ steps.components.outputs.components }}
       tags: ${{ steps.tags.outputs.tags }}
@@ -121,9 +124,57 @@ jobs:
             echo "$delimiter"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &components-checkout
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: &clear-first-try |
+          # A step stopped at its limit leaves its git running: GitHub's runner signals the action, not the
+          # git it started, and that git would check out over the second try. So the first try's git, known
+          # by the folder it works in, is stopped before its .git goes.
+          [ -d "${FIRST_TRY:?}" ] || exit 0
+          folder="$(cd "$FIRST_TRY" && pwd -P)"
+          working_folders() {
+            if [ -d /proc/self ]; then
+              find /proc/[0-9]*/cwd -maxdepth 0 -printf '%h %l\n' 2>/dev/null | sed 's|^/proc/||'
+            else
+              lsof -a -u "$(id -u)" -d cwd -Fpn 2>/dev/null | sed -n 's/^p//p; s/^n//p' | paste -d ' ' - -
+            fi || true
+          }
+          first_git() {
+            working_folders | while read -r pid at; do
+              case "$at/" in "$folder"/*) ;; *) continue ;; esac
+              if ps -o args= -p "$pid" | grep -E '^([^ ]*/)?git(-[^ ]*)?( |$)|^[^ ]*sh [^ ]*/git-[^ ]*( |$)' >/dev/null; then
+                echo "$pid"
+              fi
+            done
+          }
+          for _ in $(seq 200); do
+            left="$(first_git)"
+            if [ -z "$left" ]; then break; fi
+            echo "Stopping the first try's git: $(tr '\n' ' ' <<<"$left")"
+            xargs kill -9 <<<"$left" 2>/dev/null || true
+          done
+          if [ -n "$left" ]; then echo "::error::The first try's git is still running: $left"; exit 1; fi
+          rm -rf "$FIRST_TRY/.git"
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *components-checkout
       # The services published alongside the image below. Read from the tree rather than written
       # here, because CI checks the same file when it proves those Dockerfiles still build, so the
       # set that is tested and the set that is published cannot drift apart.
@@ -172,7 +223,7 @@ jobs:
     name: OpenBot images
     needs: components
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 15 # reads digests, in about a minute
+    timeout-minutes: 19 # reads digests, in about a minute
     permissions:
       contents: read
     steps:
@@ -181,6 +232,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         continue-on-error: true
+        timeout-minutes: 2
         with: &backend-images-checkout
           persist-credentials: false
           sparse-checkout: |
@@ -197,12 +249,13 @@ jobs:
         shell: bash
         env:
           FIRST_TRY: ${{ github.workspace }}
-        run: rm -rf "${FIRST_TRY:?}/.git"
+        run: *clear-first-try
       # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
       # out: once more here (scripts/ci-downloads.test.ts).
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with: *backend-images-checkout
       - uses: $/.github/actions/setup-bun
         with:
@@ -226,7 +279,7 @@ jobs:
     name: reuse
     needs: components
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 15 # verifies and tags, in about a minute
+    timeout-minutes: 19 # verifies and tags, in about a minute
     permissions:
       contents: read
       packages: write
@@ -241,6 +294,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout-2
         continue-on-error: true
+        timeout-minutes: 2
         with: &reuse-checkout-2
           ref: ${{ inputs.ref }}
           fetch-depth: 0
@@ -255,12 +309,13 @@ jobs:
         shell: bash
         env:
           FIRST_TRY: ${{ github.workspace }}
-        run: rm -rf "${FIRST_TRY:?}/.git"
+        run: *clear-first-try
       # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
       # out: once more here (scripts/ci-downloads.test.ts).
       - name: Check out again, the first try having failed
         if: steps.checkout-2.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with: *reuse-checkout-2
       - uses: $/.github/actions/setup-bun
         with:
@@ -284,6 +339,7 @@ jobs:
       - if: steps.plan.outputs.reuse != '[]'
         id: checkout
         continue-on-error: true
+        timeout-minutes: 2
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: &reuse-checkout
           path: ci
@@ -300,12 +356,13 @@ jobs:
         shell: bash
         env:
           FIRST_TRY: ${{ github.workspace }}/ci
-        run: rm -rf "${FIRST_TRY:?}/.git"
+        run: *clear-first-try
       # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
       # out: once more here (scripts/ci-downloads.test.ts).
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with: *reuse-checkout
       # One source makes `imagetools create` a carbon copy: the same index, byte for byte, under new
       # tags. Each tag is read back and must name the digest that was verified. Both go through
@@ -413,9 +470,29 @@ jobs:
             runner: depot-ubuntu-24.04-arm-16
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &component-images-checkout
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *component-images-checkout
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -432,8 +509,10 @@ jobs:
       # change and the saving rounds to nothing. The cost is that these images no longer share layers
       # with a gzip pull of the same base, and that a client which cannot read zstd cannot read them,
       # which is acceptable because these are pulled by an installer that ships Podman.
+      #
+      # Through push-image, which stops a push ghcr.io stops answering and makes it again.
       - id: push
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        uses: $/.github/actions/push-image
         with:
           context: .
           file: ${{ matrix.image }}/Dockerfile
@@ -453,7 +532,8 @@ jobs:
           # overwriting each other's cache and none of them reading their own.
           cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.platform.arch }}
           cache-to: type=gha,mode=max,ignore-error=true,scope=${{ matrix.image }}-${{ matrix.platform.arch }}
-          provenance: true
+          # Naming the run that built it, as docker/build-push-action does.
+          provenance: builder-id=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
           sbom: true
       # A matrix job's outputs are not addressable by the jobs that consume them, so the digest
       # travels as a file. One artifact per image and architecture, because same-named artifacts
@@ -498,6 +578,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         continue-on-error: true
+        timeout-minutes: 2
         with: &component-manifests-checkout
           persist-credentials: false
           sparse-checkout: |
@@ -515,12 +596,13 @@ jobs:
         shell: bash
         env:
           FIRST_TRY: ${{ github.workspace }}
-        run: rm -rf "${FIRST_TRY:?}/.git"
+        run: *clear-first-try
       # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
       # out: once more here (scripts/ci-downloads.test.ts).
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with: *component-manifests-checkout
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0

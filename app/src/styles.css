@@ -711,6 +711,50 @@
 }
 
 /*
+ * OpenBot's own orb (`OpenBotOrb` in components/agents/openbot-orb.tsx), the designers' orb in
+ * OpenBot's colors. What it shows of a state moves the whole orb, as a Bot's orb breathes: never its
+ * drawing, so nothing is drawn again frame by frame. Listening holds it a little larger and
+ * brighter; thinking breathes as a working Bot does; done swells once; an error shakes once. Nothing
+ * moves with less motion asked for, nor while it is held still.
+ */
+@keyframes openbot-orb-done {
+  50% {
+    transform: scale(1.08);
+  }
+}
+@keyframes openbot-orb-error {
+  25% {
+    transform: translateX(-3px);
+  }
+  75% {
+    transform: translateX(3px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .openbot-orb:not([data-still]) {
+    transition:
+      transform 250ms cubic-bezier(0.645, 0.045, 0.355, 1),
+      filter 250ms cubic-bezier(0.645, 0.045, 0.355, 1);
+  }
+  .openbot-orb:not([data-still])[data-state="listening"] {
+    transform: scale(1.04);
+    filter: brightness(1.06) saturate(1.1);
+  }
+  .openbot-orb:not([data-still]):is(
+    [data-state="thinking"],
+    [data-state="streaming"]
+  ) {
+    animation: bot-orb-breathe 5.5s ease-in-out infinite;
+  }
+  .openbot-orb:not([data-still])[data-state="done"] {
+    animation: openbot-orb-done 400ms cubic-bezier(0.645, 0.045, 0.355, 1);
+  }
+  .openbot-orb:not([data-still])[data-state="error"] {
+    animation: openbot-orb-error 180ms ease-in-out;
+  }
+}
+
+/*
  * A Bot with something new for the person (`BotOrb`'s state `waiting`: a reply, a question, an
  * approval): its orb looks bolded, the way bold type is the same letter drawn heavier. The orb's own
  * edge is inked in a deeper shade of its color, a closed ring inside the orb's circle that thickens
@@ -1034,4 +1078,27 @@ html[data-from-setup] body {
   from {
     opacity: 0;
   }
+}
+
+/*
+ * While the on-screen keyboard is up (lib/visible-screen.ts), the frame one screen tall is the part of
+ * the screen above it, wherever Safari has panned to, so the message box at its foot sits on the
+ * keyboard. A dialog is centred in that part and no taller than it, and a sheet from the bottom stands
+ * on the keyboard. At rest none of this applies, and the page is laid out as ever.
+ */
+:root[data-keyboard-open] .screen-frame {
+  position: fixed;
+  inset-inline: 0;
+  top: var(--visible-top);
+  height: var(--visible-height);
+  min-height: 0;
+}
+:root[data-keyboard-open] [data-slot="dialog-content"] {
+  top: calc(var(--visible-top) + var(--visible-height) / 2);
+  max-height: calc(var(--visible-height) - 2rem);
+}
+:root[data-keyboard-open] [data-slot="sheet-content"][data-side="bottom"] {
+  top: auto;
+  bottom: calc(100% - var(--visible-top) - var(--visible-height));
+  max-height: var(--visible-height);
 }

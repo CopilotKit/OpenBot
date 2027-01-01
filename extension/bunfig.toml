@@ -11,6 +11,7 @@
 # tests/bunfig-preload.test.ts at the repository root fails if this list stops agreeing with the
 # root one.
 preload = [
+  "../tests/support/test-temp-folder.ts",
   "../tests/support/network-guard.ts",
   "../tests/support/one-react.ts",
   "../tests/support/webkit-guard-preload.ts",

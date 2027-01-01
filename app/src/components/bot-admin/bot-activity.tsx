@@ -22,13 +22,14 @@ import {
   type UsageDays,
   usageDaysOf,
 } from "@/lib/bot-usage/queries";
-import { botTiles, footnote, periodLabel } from "@/lib/bot-usage/words";
+import { botTiles, periodLabel } from "@/lib/bot-usage/words";
 import { BotAuditLog } from "./audit-log";
 import { BotRunTraceView } from "./run-trace";
 import {
   MostActiveRows,
   PerDayChart,
   UsageFailure,
+  UsageFootnote,
   UsageTiles,
   useModelName,
 } from "./usage-parts";
@@ -165,9 +166,7 @@ function ActivityBody({ botId, days }: { botId: string; days: UsageDays }) {
   return (
     <>
       <UsageTiles tiles={botTiles(data, data.days, modelName)} />
-      <p className="text-muted-foreground text-xs">
-        {footnote(data.spend.unpricedRequests)}
-      </p>
+      <UsageFootnote unpricedRequests={data.spend.unpricedRequests} />
       <PageSection title="Conversations per day">
         <PerDayChart className="mt-2" days={data.days} perDay={data.perDay} />
       </PageSection>

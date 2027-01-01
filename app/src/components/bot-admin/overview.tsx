@@ -36,15 +36,16 @@ import {
   routinesNote,
   routinesValue,
   sharingNote,
-  sharingValue,
   skillsValue,
 } from "@/lib/bot-admin/overview-words";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { botAccessQueryOptions } from "@/lib/bot-access/queries";
+import { whoCanUseIt } from "@/lib/bot-access/who-can-use";
 import { botAuditLogQueryOptions } from "@/lib/bot-audit/queries";
 import { botConnectorsQueryOptions } from "@/lib/bot-connectors/queries";
 import { botDeterminedQueryOptions } from "@/lib/bot-determined/queries";
 import { botRoutinesQueryOptions } from "@/lib/bot-routines/queries";
+import { teamBotsQueryOptions } from "@/lib/team-bots";
 import { BotSpendLimitForm, BotSpendRow } from "./bot-spend";
 import { INSTRUCTIONS } from "./instructions-skills/tab";
 import { ModelRow } from "./model-popover";
@@ -187,6 +188,8 @@ function Groups({
     ...botAccessQueryOptions(botId),
     enabled: offered,
   });
+  // Who it is published to, which its access doesn't name: the Sharing row waits for both.
+  const teamBots = useQuery({ ...teamBotsQueryOptions(), enabled: offered });
   // The audit log's first page, the one its own section reads first: its retention is the row's.
   const audit = useInfiniteQuery({
     ...botAuditLogQueryOptions(botId, "all"),
@@ -263,7 +266,15 @@ function Groups({
       key: "sharing",
       title: "Sharing",
       description: access.data ? sharingNote(access.data) : "Who can use it.",
-      value: answer(access, sharingValue),
+      value: teamBots.error
+        ? UNREAD
+        : teamBots.data &&
+          answer(access, (who) =>
+            whoCanUseIt(
+              who,
+              teamBots.data.find((bot) => bot.botId === botId),
+            ),
+          ),
       link: tab("/bot-admin/$botId/sharing"),
     },
   ];

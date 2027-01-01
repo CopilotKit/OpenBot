@@ -45,7 +45,20 @@ const OUTSIDE_AN_ORGANIZATION = [
   // Which visit to the website brought a new OpenBot Desktop installation, sent by the website's
   // welcome page before anyone signed in: there is no organization to name.
   "/api/v2/attribution/first-touch",
+  // A choice about tracking made on the website, about a person and not an organization.
+  "/api/v2/attribution/tracking-choice",
+  // A connected Bot's harness moving files in and out of its run, beside POST /api/agent-tools/call:
+  // it signs in with its callback token and the run's signed openbotRun, which says the organization.
+  "/api/agent-tools/files",
+  "/api/agent-tools/files/{attachmentId}",
 ];
+/**
+ * Writes that take no Idempotency-Key, and why. A connected Bot's upload: sent twice it is two held
+ * files. The copy never sent counts toward the Bot's 32 unsent uploads for that person until the
+ * install's staged-file window deletes it (a day by default): a bounded cost, which a harness avoids
+ * by not resending an upload that was answered, and which no key is needed to undo.
+ */
+const WITHOUT_IDEMPOTENCY_KEY = ["/api/agent-tools/files"];
 const WRITE_METHODS = ["post", "put", "patch", "delete"];
 const METHODS = ["get", "head", "options", "trace", ...WRITE_METHODS];
 const PROBLEM_JSON = "application/problem+json";
@@ -181,29 +194,36 @@ function ProblemDetailsErrors() {
 /** Every write takes a required Idempotency-Key header. */
 function IdempotencyKeyOnWrites() {
   return {
-    PathItem: {
-      enter(pathItem, ctx) {
-        const shared = pathItem.parameters ?? [];
-        for (const [method, operation] of operationsOf(pathItem)) {
-          if (!WRITE_METHODS.includes(method)) continue;
-          const parameters = [...shared, ...(operation.parameters ?? [])].map(
-            (parameter) => resolved(ctx, parameter),
-          );
-          const key = parameters.find(
-            (parameter) =>
-              parameter?.in === "header" &&
-              String(parameter.name).toLowerCase() === "idempotency-key",
-          );
-          if (key?.required !== true) {
-            ctx.report({
-              message: `${method.toUpperCase()} is a write, so it takes a required Idempotency-Key header ($ref: '#/components/parameters/IdempotencyKey').`,
-              location: ctx.location.child([method]),
-            });
-          }
+    Paths: {
+      enter(paths, ctx) {
+        for (const [path, rawItem] of Object.entries(paths)) {
+          if (WITHOUT_IDEMPOTENCY_KEY.includes(path)) continue;
+          checkIdempotencyKey(resolved(ctx, rawItem) ?? {}, ctx, path);
         }
       },
     },
   };
+}
+
+function checkIdempotencyKey(pathItem, ctx, path) {
+  const shared = pathItem.parameters ?? [];
+  for (const [method, operation] of operationsOf(pathItem)) {
+    if (!WRITE_METHODS.includes(method)) continue;
+    const parameters = [...shared, ...(operation.parameters ?? [])].map(
+      (parameter) => resolved(ctx, parameter),
+    );
+    const key = parameters.find(
+      (parameter) =>
+        parameter?.in === "header" &&
+        String(parameter.name).toLowerCase() === "idempotency-key",
+    );
+    if (key?.required !== true) {
+      ctx.report({
+        message: `${method.toUpperCase()} is a write, so it takes a required Idempotency-Key header ($ref: '#/components/parameters/IdempotencyKey').`,
+        location: ctx.location.child([path, method]),
+      });
+    }
+  }
 }
 
 /**

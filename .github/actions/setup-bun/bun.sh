@@ -8,7 +8,9 @@
 #                           when it is set), for .github/actions/setup-bun to hand cached-tool
 #   bun.sh where|install    runs cached-tool's tool.sh with this runner's pin, for an action another
 #                           repository runs, which can't use this repository's actions by path
-#   bun.sh link <dir>       puts bunx beside bun in <dir>, as Bun's installer and setup-bun do
+#   bun.sh link <dir>       puts bunx beside bun in <dir>, as Bun's installer and setup-bun do, and
+#                           first on the PATH, except on Windows, a `bun` that installs again when a
+#                           package arrives broken (bun-with-retry.sh)
 #
 # The runner is read from RUNNER_OS and RUNNER_ARCH (X64, ARM64), as Actions sets them.
 set -euo pipefail
@@ -85,6 +87,16 @@ case "${1:-}" in
       cp "$dir/bun.exe" "$dir/bunx.exe"
     else
       ln -sf bun "$dir/bunx"
+    fi
+    # In a folder of its own, so the real bun stays where it is. GITHUB_PATH's last line comes first.
+    # A container is handed the real one: `bun -p process.execPath`, not `command -v bun`.
+    # Not on Windows, whose installs so run once: every step shares one PATH, and PowerShell would
+    # take the script before bun.exe, fail to run it, and pass the step with nothing run.
+    if [ "${RUNNER_OS:-}" != Windows ]; then
+      mkdir -p "$dir/retry"
+      cp "$(dirname "${BASH_SOURCE[0]}")/bun-with-retry.sh" "$dir/retry/bun"
+      chmod +x "$dir/retry/bun"
+      if [ -n "${GITHUB_PATH:-}" ]; then echo "$dir/retry" >>"$GITHUB_PATH"; fi
     fi
     echo "Bun $("$dir/$exe" --version) in $dir, with bunx."
     ;;

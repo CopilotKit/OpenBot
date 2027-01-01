@@ -14,6 +14,6 @@ export interface PlaygroundDraftSource {
   jsFunctions: string;
   /** The arguments the model fills in, as JSON Schema. */
   argumentSchema: PlaygroundDraftSourceArgumentSchema;
-  /** The arguments Playground previews it with. */
+  /** The arguments its preview is drawn with. */
   sampleArguments: PlaygroundDraftSourceSampleArguments;
 }

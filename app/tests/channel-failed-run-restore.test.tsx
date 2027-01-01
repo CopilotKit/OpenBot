@@ -648,20 +648,12 @@ beforeAll(() => {
         return NativeResponse.json({ sessions: [], nextCursor: null });
       // Whether the conversation has a run going, as a quiet run asks: none, here.
       if (
-        /^\/api\/v2\/organizations\/default\/conversations\/[^/]+\/join-tokens$/.test(
+        request().method === "GET" &&
+        /^\/api\/v2\/organizations\/default\/conversations\/[^/]+\/run-status$/.test(
           url.pathname,
         )
       )
-        return NativeResponse.json(
-          {
-            joinToken: "jt",
-            expiresAt: "2026-11-20T00:00:30.000Z",
-            threadId: channel.threadId,
-            runId: null,
-            realtime: { clientUrl: "ws://localhost/client", topic: "thread" },
-          },
-          { status: 201 },
-        );
+        return NativeResponse.json({ runId: null });
       /*
        * How a run in this conversation ended (getConversationRun, api/openapi/conversations.yaml):
        * the run with its outcome and when it ended, or the API's 404 for a run it keeps no ending of.
@@ -1180,6 +1172,12 @@ test.each(["intelligence", "sse"] as const)(
     expect(live.queryByText("1223")).not.toBeNull();
     expect(live.queryByText(/quit and reopen/)).toBeNull();
     expect(live.queryByText(/Try again/)).toBeNull();
+    /*
+     * Never lose typed words: Try again can only fail the same way, so the notice offers Dismiss
+     * alone, and the words are back in the box to take elsewhere.
+     */
+    await waitFor(() => expect(typed(live)).toBe("What is 110 plus 707?"));
+    live.getByRole("button", { name: "Dismiss" });
   },
 );
 
@@ -1189,41 +1187,63 @@ test.each(["intelligence", "sse"] as const)(
  * found" while the Bot was still listed and read back, and the conversation said OpenBot couldn't
  * reach its backend and to quit and reopen it. Only a backend that didn't answer is out of reach.
  */
-test.each([
-  [
-    "the back end cannot be reached at all",
-    "unreachable",
-    "found",
-    UNREACHABLE,
-  ],
-  [
-    "the back end answers with a server error",
-    "breaks",
-    "breaks",
-    RUN_NOT_STARTED,
-  ],
-  [
-    "the run is refused but the Bot is still theirs",
-    "refused",
-    "found",
-    BOT_CANNOT_RUN_MESSAGE_NOT_SENT,
-  ],
-  [
-    "the run is refused and the Bot cannot be read",
-    "refused",
-    "breaks",
-    RUN_NOT_STARTED,
-  ],
-] as const)(
-  "a message that is not sent because %s says what happened",
-  async (_why, kind, read, sentence) => {
-    transport = "intelligence";
+/*
+ * AND THE SAME WHICHEVER WAY THE RUN TRAVELS. On one computer the runtime streams each run on its own
+ * request (`sse`), through AG-UI's HTTP agent, which words a refused run `HTTP <status>: <the body>`
+ * and lets the browser's own fetch failure through as it came. Only Cloud's client was read, so the
+ * same refusal said "HTTP 502: …" there, with no Try again.
+ */
+test.each(
+  (["intelligence", "sse"] as const).flatMap((how) =>
+    (
+      [
+        [
+          "the back end cannot be reached at all",
+          "unreachable",
+          "found",
+          UNREACHABLE,
+          true,
+        ],
+        [
+          "the back end answers with a server error",
+          "breaks",
+          "breaks",
+          RUN_NOT_STARTED,
+          true,
+        ],
+        // Sending it again meets the same refusal until its setup is finished: no Try again.
+        [
+          "the run is refused but the Bot is still theirs",
+          "refused",
+          "found",
+          BOT_CANNOT_RUN_MESSAGE_NOT_SENT,
+          false,
+        ],
+        [
+          "the run is refused and the Bot cannot be read",
+          "refused",
+          "breaks",
+          RUN_NOT_STARTED,
+          true,
+        ],
+      ] as const
+    ).map((row) => [how, ...row] as const),
+  ),
+)(
+  "runs over %s: a message that is not sent because %s says what happened",
+  async (how, _why, kind, read, sentence, tryAgain) => {
+    transport = how;
     plans = [{ kind }];
     botRead = read;
     const live = open();
     await send(live, "Summarise my inbox");
     const shown = await live.findByTestId("transcript-stopped");
-    expect(shown.textContent).toBe(sentence);
+    expect(within(shown).getByRole("alert").textContent).toBe(sentence);
+    // A message that never reached the Bot is sent again with one press, where that can fix it.
+    expect(
+      within(shown).queryByRole("button", { name: "Try again" }) !== null,
+    ).toBe(tryAgain);
+    expect(live.queryByText(/HTTP \d{3}/)).toBeNull();
     if (kind !== "unreachable")
       expect(live.queryByText(/couldn't reach|quit and reopen/)).toBeNull();
   },

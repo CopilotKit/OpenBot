@@ -1118,8 +1118,11 @@ const certificates = z
  * anything. Where that acceptance isn't on record, it waits like any other.
  * A `licence` request waits longer for that (`expiresIn`), and a newer one from the same `instanceId`
  * replaces its own older one that nobody approved.
+ * `billing`: the server asks only where its organization's billing stands. It is a read: it never opens
+ * a request or changes a connection, and the answer is always a refusal, which carries the state where
+ * there is one to give.
  */
-export const ENROLLMENT_MODES = ["approval", "licence"] as const;
+export const ENROLLMENT_MODES = ["approval", "licence", "billing"] as const;
 export type EnrollmentMode = (typeof ENROLLMENT_MODES)[number];
 
 /**

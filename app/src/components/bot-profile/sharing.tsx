@@ -55,6 +55,7 @@ import { Separator } from "@/components/ui/separator";
 import { countLabel } from "@/lib/agents/bot-summaries";
 import { publicSharingWords } from "@/lib/agents/public-words";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { useBotSharing } from "@/lib/agents/sharing";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { failureSaid } from "@/lib/load-failure";
@@ -90,6 +91,7 @@ const EVERYONE_WORDS = "Everyone in the organization";
  */
 export function SharingSections({ agent }: { agent: AgentProfile }) {
   const data = useQuery(teamBotsQueryOptions());
+  const sharing = useBotSharing(agent);
   const me = useQuery(currentUserQueryOptions()).data;
   const unpublish = useMutation(unpublishTeamBotMutationOptions(queryClient));
   const audience = useOrganizationAudience();
@@ -138,7 +140,13 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
        */}
       {agent.viewerAccess ? (
         <>
-          <SharedWithSection botId={agent.id} viewer={agent.viewerAccess} />
+          <SharedWithSection
+            botId={agent.id}
+            isPublic={agent.visibility === "public"}
+            published={published}
+            teams={teams}
+            viewer={agent.viewerAccess}
+          />
           {agent.viewerAccess.canManageAccess ? (
             <CheckAccessSection botId={agent.id} />
           ) : null}
@@ -213,7 +221,9 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
           </PageEmpty>
         ) : (
           <PageEmpty icon={IconShare} title="Not published">
-            {agent.mine ? "Only you can use it." : null}
+            {agent.mine && sharing === "private"
+              ? "Only you can use it."
+              : null}
           </PageEmpty>
         )}
       </PageSection>
@@ -223,7 +233,7 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
             // A public Bot is everyone's in the organization already: publishing it doesn't narrow that.
             agent.visibility === "public"
               ? "It's public already. Publish it to get a link to share."
-              : "Only the people and teams you publish it to can use it. You can unpublish at any time."
+              : "The people and teams you publish it to can use it. You can unpublish at any time."
           }
           title={published ? "Who it is published to" : "Publish"}
         >
@@ -269,7 +279,7 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
 }
 
 /** The teams a page has named, by id: the team, null for one deleted since, nothing if not read. */
-type NamedTeams = ReadonlyMap<string, TeamSummary | null>;
+export type NamedTeams = ReadonlyMap<string, TeamSummary | null>;
 
 /** A team's name, by its id. One deleted since, or not read, has none. */
 function teamName(teams: NamedTeams, teamId: string): string | undefined {
@@ -368,8 +378,8 @@ function PublishDialog({
             {current ? "Who it is published to" : "Publish"}
           </DialogTitle>
           <DialogDescription>
-            Only the people and teams you publish it to can use it. You can
-            unpublish at any time.
+            The people and teams you publish it to can use it. You can unpublish
+            at any time.
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 overflow-y-auto">

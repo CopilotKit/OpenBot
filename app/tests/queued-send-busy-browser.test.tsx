@@ -32,8 +32,8 @@ import { browserBuild } from "./browser-bundle";
  *
  * The real conversation in the app's frame (carried-turn.fixture.tsx) against a real HTTP server on
  * this machine, which answers as the runtime does: while a run holds the thread, a run asked for is
- * refused with the runtime's own RUN_ERROR (`THREAD_ALREADY_RUNNING`), and a join token names the
- * run still going. A stopped run lets go of the thread a moment after the browser stops it.
+ * refused with the runtime's own RUN_ERROR (`THREAD_ALREADY_RUNNING`), and the conversation's run
+ * status names the run still going. A stopped run lets go of the thread a moment after the browser stops it.
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/queued-send-busy-browser.test.tsx
  *
@@ -53,7 +53,6 @@ const APP = join(import.meta.dir, "..");
 const ORGANIZATION = "/api/v2/organizations/default";
 const BOT_ID = "general-assistant";
 const CONVERSATION = "launch-conversation";
-const THREAD = "launch-thread";
 const BOT_PATH = `${ORGANIZATION}/bots/${BOT_ID}`;
 
 const ASKED = "Draft the launch plan for the spring release.";
@@ -76,7 +75,7 @@ type Scene = {
   runs: { messages: { role: string; content?: unknown }[] }[];
   /** The person's words of every run refused because the thread was held. */
   refused: unknown[];
-  /** The run a join token names: still going on the server. */
+  /** The run the conversation's run status names: still going on the server. */
   going: string | null;
   /** The thread is held by a run: a run asked for now is refused. */
   locked: boolean;
@@ -309,17 +308,11 @@ async function answer(request: Request): Promise<Response | undefined> {
     return json({ sessions: [], nextCursor: null });
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
     return json({ refusedTurns: [], nextCursor: null });
-  if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
-    return json(
-      {
-        joinToken: "jt",
-        expiresAt: "2026-12-05T21:20:30.000Z",
-        threadId: THREAD,
-        runId: scene.going,
-        realtime: { clientUrl: "ws://127.0.0.1/client", topic: "thread" },
-      },
-      201,
-    );
+  if (
+    request.method === "GET" &&
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
+  )
+    return json({ runId: scene.going });
   const ran = path.match(
     new RegExp(`^${ORGANIZATION}/conversations/[^/]+/runs/([^/]+)$`),
   );

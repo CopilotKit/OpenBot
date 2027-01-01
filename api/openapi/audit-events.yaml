@@ -18,8 +18,9 @@ paths:
         organization.created, organization.renamed,
         organization.member_invited, organization.invitation_canceled,
         organization.member_joined, organization.member_removed,
-        organization.member_role_changed and organization.deleted, and its
-        teams: team.created, team.updated, team.deleted, team.member_added,
+        organization.member_role_changed, organization.plan_canceled,
+        organization.plan_kept and organization.deleted, and its teams:
+        team.created, team.updated, team.deleted, team.member_added,
         team.member_role_changed, team.member_removed and
         team.models_changed (the models before and after, each null when the
         team set none). A run refused on its model is model.refused: its

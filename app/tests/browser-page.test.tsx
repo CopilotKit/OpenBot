@@ -1578,7 +1578,8 @@ test("on hosted OpenBot the page is the browser: its tabs, its address and its l
     expect(url).toEndWith(
       `/api/v2/organizations/default/computers/${PERSON_BROWSER}/screen`,
     );
-  expect(opens()).toBe(1);
+  // Already open, so it is shown as it is: arriving asks for nothing.
+  expect(opens()).toBe(0);
 
   const tabs = within(view.getByRole("tablist", { name: "Tabs" }));
   const [first, second] = tabs.getAllByRole("tab");
@@ -2614,21 +2615,22 @@ test("a browser that stops answering is said to, where it would be shown, and co
   expect(await view.findByText(NOT_ANSWERING)).toBeTruthy();
   // Not "closed", and nothing to open: opening it again would wait on the same browser.
   expect(view.queryByText("Your browser is closed.")).toBeNull();
-  expect(view.queryByRole("button", { name: "Open it again" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Open browser" })).toBeNull();
   state = screenState();
   await act(() => queryClient.invalidateQueries());
   expect(await view.findByLabelText(SCREEN)).toBeTruthy();
   await waitFor(() => expect(view.queryByText(NOT_ANSWERING)).toBeNull());
 });
 
-test("arriving while the browser is not answering, the page says so rather than staying empty", async () => {
+test("arriving while the browser is not answering, the page says so rather than staying empty, and asks nothing of it", async () => {
   state = { ...screenState(), open: false, tabs: [], problem: NOT_ANSWERING };
-  // The open is refused with the same sentence, as the server answers it.
-  refusals = { [browserApiPaths.open]: NOT_ANSWERING };
   const view = draw(<BrowserPage />);
   expect(await view.findByText(NOT_ANSWERING)).toBeTruthy();
   expect(view.getAllByText(NOT_ANSWERING)).toHaveLength(1);
-  expect(view.getByRole("button", { name: "Try again" })).toBeTruthy();
+  // Nothing to press: opening it would wait on the same browser, which comes back by itself once it answers.
+  expect(view.queryByRole("button", { name: "Open browser" })).toBeNull();
+  await settleReactWork();
+  expect(opens()).toBe(0);
 });
 
 /** The organization's computer limit, as the server says it: a refusal asking again can't change. */
@@ -2662,6 +2664,9 @@ test("at the organization's computer limit, the browser that can't open says so 
   state = { ...screenState(), open: false, tabs: [] };
   openRefusal = () => refused(429, "COMPUTER_LIMIT_REACHED", AT_LIMIT, false);
   const view = draw(<BrowserPage />);
+  await userEvent.click(
+    await view.findByRole("button", { name: "Open browser" }),
+  );
   const blocked = await view.findByText(AT_LIMIT);
   const box = blocked.closest("[data-slot=computer-blocked]") as HTMLElement;
   expect(box).toBeTruthy();
@@ -2669,6 +2674,7 @@ test("at the organization's computer limit, the browser that can't open says so 
   // Not an error: no alert, nothing red, nothing to press that would be refused again.
   expect(view.queryByRole("alert")).toBeNull();
   expect(view.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Open browser" })).toBeNull();
   // A person who isn't an admin is told to ask one, in the server's sentence, and offered no way into Admin.
   expect(view.queryByRole("link", { name: "Open Computers" })).toBeNull();
   await settleReactWork();
@@ -2680,21 +2686,28 @@ test("at the organization's computer limit, an admin gets the way to Computers, 
   state = { ...screenState(), open: false, tabs: [] };
   openRefusal = () => refused(429, "COMPUTER_LIMIT_REACHED", AT_LIMIT, false);
   const view = draw(<BrowserPage />);
+  await userEvent.click(
+    await view.findByRole("button", { name: "Open browser" }),
+  );
   const link = await view.findByRole("link", { name: "Open Computers" });
   expect(link.getAttribute("href")).toBe("/admin/computers");
   expect(view.queryByRole("button", { name: "Try again" })).toBeNull();
 });
 
-test("a browser that couldn't open for now still offers Try again, which asks again", async () => {
+test("a browser that couldn't open for now says why and still offers Open browser, which asks again", async () => {
   state = { ...screenState(), open: false, tabs: [] };
   const busy = "Couldn't start your browser. Try again in a moment.";
   openRefusal = () => refused(503, "SERVICE_UNAVAILABLE", busy, true);
   const view = draw(<BrowserPage />);
+  await userEvent.click(
+    await view.findByRole("button", { name: "Open browser" }),
+  );
   expect((await view.findByRole("alert")).textContent).toBe(busy);
   openRefusal = null;
   openAnswer = answerFor("screen");
-  await userEvent.click(view.getByRole("button", { name: "Try again" }));
+  await userEvent.click(view.getByRole("button", { name: "Open browser" }));
   await waitFor(() => expect(opens()).toBe(2));
+  expect(await view.findByLabelText(SCREEN)).toBeTruthy();
 });
 
 test("on OpenBot Desktop, Open browser and record refused at the computer limit says so calmly in place of the error", async () => {
@@ -2724,10 +2737,10 @@ test("on OpenBot Desktop a window that is not answering says so", async () => {
   expect((await view.findByRole("alert")).textContent).toBe(NOT_ANSWERING);
 });
 
-test("while a browser in the page opens on arrival, the page is laid out as it will be and says the browser is opening, then shows it", async () => {
-  // An exception to the data-access rule (no loading placeholder), asked for: a browser takes seconds to open, and the
-  // page left blank or half drawn meanwhile read as broken. The frame has nothing to press.
-  state = screenState();
+test("arriving at a browser in the page that is closed opens nothing: Open browser does, says it is opening, then shows it", async () => {
+  // The page used to open the person's browser the moment it was reached. A page load is never a request to change
+  // anything: the browser, and the computer under it, start on the press.
+  state = { ...screenState(), open: false };
   openAnswer = answerFor("screen");
   let launched = () => {};
   opening = new Promise<void>((resolve) => {
@@ -2737,16 +2750,23 @@ test("while a browser in the page opens on arrival, the page is laid out as it w
   expect(
     await view.findByRole("heading", { name: "Teach a Bot" }),
   ).toBeTruthy();
-  // Strict mode runs the opening effect twice; the browser is still opened once.
-  await waitFor(() => expect(opens()).toBe(1));
+  const press = await view.findByRole("button", { name: "Open browser" });
+  // Strict mode runs every effect twice: still nothing asked.
   await settleReactWork();
-  expect(await view.findByText("Opening your browser…")).toBeTruthy();
+  expect(opens()).toBe(0);
+  expect(view.getByText("Your browser is closed.")).toBeTruthy();
   expect(view.queryByLabelText(SCREEN)).toBeNull();
-  expect(view.queryByRole("button", { name: "Record" })).toBeNull();
-  expect(view.queryByRole("textbox", { name: "Address" })).toBeNull();
+
+  // A browser takes seconds to open: the window says so, with nothing in it to press, until it is there.
+  await userEvent.click(press);
+  expect(await view.findByText("Opening your browser…")).toBeTruthy();
+  expect(opens()).toBe(1);
+  expect(view.queryByLabelText(SCREEN)).toBeNull();
+  expect(view.queryByRole("button", { name: "Open browser" })).toBeNull();
   launched();
   expect(await view.findByLabelText(SCREEN)).toBeTruthy();
   expect(view.queryByText("Opening your browser…")).toBeNull();
+  expect(opens()).toBe(1);
 });
 
 test("while the browser's state is first read, the page draws nothing, so a browser that is a window on the desktop never flashes one opening in the page", async () => {

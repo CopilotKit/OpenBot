@@ -3,17 +3,11 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import {
-  type ReactNode,
-  type RefObject,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { SidebarGroupLabel } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useFocusBand } from "@/hooks/use-focus-band";
+import { useOffsetIn, useScrollParent } from "@/hooks/use-scroll-parent";
 import {
   type ChannelSummary,
   channelKeys,
@@ -201,7 +195,7 @@ export function meetsNextPage(data: {
 }
 
 /**
- * The roster's lines, virtualized in the sidebar's own scroller (`scrollRoot`).
+ * The roster's lines, virtualized in the sidebar's own scroller (the one it sits in).
  *
  * `renderRow` draws a conversation's row; `renderMore` the line that loads older ones. Keyboard focus
  * stays: the row that has it, and the rows either side, are drawn as soon as it has focus and while
@@ -211,53 +205,33 @@ export function meetsNextPage(data: {
 export function VirtualRoster({
   items,
   view,
-  scrollRoot,
   paging,
   renderRow,
   renderMore,
 }: {
   items: RosterItem[];
   view: ConversationView;
-  scrollRoot: RefObject<HTMLDivElement | null>;
   paging: Paging;
   renderRow: (channel: ChannelSummary) => ReactNode;
   renderMore: () => ReactNode;
 }) {
   const queryClient = useQueryClient();
   const list = useRef<HTMLDivElement>(null);
-  const [scrollMargin, setScrollMargin] = useState(0);
+  /*
+   * The sidebar's scroller, found from the roster itself: the sidebar's own ref to it is set only
+   * after the roster's first layout, and a roster drawn with its rows already read bound to nothing
+   * (use-scroll-parent.ts).
+   */
+  const scroller = useScrollParent(list);
+  // Where the list starts in the scroller: under the search box.
+  const scrollMargin = useOffsetIn(list, scroller);
   // The row with focus, and the rows either side, stay drawn wherever the scroll is.
   const { rangeExtractor, focusProps } = useFocusBand(OVERSCAN);
 
-  // Where the list starts in the scroller: under the search box.
-  useLayoutEffect(() => {
-    const root = scrollRoot.current;
-    const element = list.current;
-    if (!root || !element) return;
-    const measure = () =>
-      setScrollMargin(
-        element.getBoundingClientRect().top -
-          root.getBoundingClientRect().top +
-          root.scrollTop,
-      );
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    // On the next frame, for the same reason as the rows' own measuring (below).
-    let frame = 0;
-    const observer = new ResizeObserver(() => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(measure);
-    });
-    observer.observe(root);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-    };
-  }, [scrollRoot]);
-
   const virtualizer = useVirtualizer({
     count: items.length,
-    getScrollElement: () => scrollRoot.current,
+    getScrollElement: () => scroller,
+    initialOffset: () => scroller?.scrollTop ?? 0,
     estimateSize: (index) => estimateFor(items[index], view),
     getItemKey: (index) => items[index]?.key ?? index,
     overscan: OVERSCAN,

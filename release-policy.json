@@ -1,12 +1,16 @@
 {
   "$schema": "./shared/release-policy.schema.json",
-  "version": "v1.3.4",
+  "version": "v1.4.8",
   "compatibility": {
     "launcherApi": 1,
     "configSchema": 1,
     "extensionApi": 1,
     "database": {
       "from": [
+        "0356_attachments_private_session_backfill_again",
+        "0353_attachments_private_session_backfill",
+        "0338_plan_holds",
+        "0334_leases",
         "0333_licence_renewals",
         "0323_approval_requests_owner_created_index",
         "0322_item_work_conversation_index",
@@ -44,13 +48,20 @@
         "0082_routine_goal",
         "0077_channel_opening"
       ],
-      "to": "0334_leases",
+      "to": "0356_attachments_private_session_backfill_again",
       "rollbackCompatible": false
     },
     "intelligenceCapabilities": []
   },
   "upgrade": {
     "fromVersions": [
+      "v1.4.7",
+      "v1.4.6",
+      "v1.4.5",
+      "v1.4.3",
+      "v1.4.2",
+      "v1.4.1",
+      "v1.3.4",
       "v1.3.3",
       "v1.3.2",
       "v1.3.1",

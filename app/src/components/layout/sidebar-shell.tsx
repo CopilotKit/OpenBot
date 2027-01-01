@@ -22,6 +22,7 @@ import {
   storedSidebarWidth,
 } from "@/lib/sidebar";
 import { cn } from "@/lib/utils";
+import { useFollowTheKeyboard } from "@/lib/visible-screen";
 
 /**
  * The sidebar's gutters: the header, content and footer already sit 8px in from the edge; every
@@ -103,9 +104,12 @@ export function SidebarShell({
     });
   }, [open]);
 
+  // Every shell is one screen tall: while the keyboard is up, it is the part of the screen above it.
+  useFollowTheKeyboard();
+
   return (
     <SidebarProvider
-      className={cn(SIDEBAR_GUTTER, className)}
+      className={cn(SIDEBAR_GUTTER, "screen-frame", className)}
       data-resizing={resizing ? "" : undefined}
       onOpenChange={changeOpen}
       open={open && available}

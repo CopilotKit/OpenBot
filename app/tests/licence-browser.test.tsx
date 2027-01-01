@@ -3,7 +3,9 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { SHARED_FOR_THE_BILL } from "@/lib/management/sharing";
 import { expectSettled } from "../../tests/support/settled-read";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { AUDIT_PATH, auditPageBody } from "./audit-api";
@@ -12,7 +14,11 @@ import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { licenceApprovals, MESSAGE, TODAY } from "./licence.calls";
 import { still } from "./page-still";
-import { test } from "./renderer-crash";
+import { addStyle } from "./page-style";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+// Starts a browser; a test that gives no time of its own gets this, not bun's 5 seconds.
+setDefaultTimeout(30_000);
 
 /**
  * The license of an OpenBot a company runs itself, as its admin sees it in a real browser and in the
@@ -96,7 +102,60 @@ const TRAIL = [
   createdAt: new Date(Date.parse(TODAY) - (index + 1) * 60_000).toISOString(),
 }));
 
-function answer(path: string, licence: Licence | null): unknown {
+/** The billing state, as the API answers it to an admin of the organization `default`. */
+const BILLING = {
+  status: "trial",
+  since: "2026-12-10T17:00:00.000Z",
+  asOf: "2026-12-22T11:59:00.000Z",
+  trialEndsAt: "2027-01-04T17:00:00.000Z" as string | null,
+  trialDaysLeft: 13 as number | null,
+  locksAt: "2027-01-04T17:00:00.000Z" as string | null,
+  daysUntilLock: null as number | null,
+  lockReason: null as string | null,
+  canPay: true,
+  billingUrl: "https://billing.example.com/openbot" as string | null,
+  connected: true,
+  noticeDue: false,
+  // Left out by a server from before it: every screen reads that as nothing to say.
+  cardExpiresOn: undefined as string | undefined,
+};
+type Billing = typeof BILLING;
+const PAID: Billing = {
+  ...BILLING,
+  status: "paid",
+  trialEndsAt: null,
+  trialDaysLeft: null,
+  locksAt: null,
+};
+const FAILED: Billing = {
+  ...PAID,
+  status: "payment_failed",
+  since: "2026-12-20T17:00:00.000Z",
+  locksAt: "2026-12-30T17:00:00.000Z",
+  daysUntilLock: 8,
+  noticeDue: true,
+};
+/** The last seven days there are to pay. */
+const LAST_DAYS: Billing = {
+  ...FAILED,
+  since: "2026-12-12T17:00:00.000Z",
+  locksAt: "2026-12-26T17:00:00.000Z",
+  daysUntilLock: 4,
+  noticeDue: false,
+};
+const LOCKED: Billing = { ...PAID, status: "locked" };
+const asMember = (billing: Billing): Billing => ({
+  ...billing,
+  canPay: false,
+  billingUrl: null,
+});
+
+function answer(
+  path: string,
+  licence: Licence | null,
+  billing?: Billing,
+): unknown {
+  const role = billing && !billing.canPay ? "member" : "admin";
   switch (path) {
     case AUDIT_PATH:
       return auditPageBody(TRAIL);
@@ -106,7 +165,7 @@ function answer(path: string, licence: Licence | null): unknown {
           id: "priya",
           name: "Priya Nair",
           email: "priya.nair@northwind.example",
-          role: "admin",
+          role,
         }),
         openbotVersion: "v1.3.3",
       };
@@ -122,6 +181,8 @@ function answer(path: string, licence: Licence | null): unknown {
         hostedSignIn: false,
         ...(licence ? { licenceStatus: true } : {}),
       };
+    case `${ORGANIZATION}/people/me/terms`:
+      return { current: null, accepted: null, acceptanceNeeded: false };
     case "/api/v2/people/me/organizations":
       return {
         organizations: [
@@ -129,7 +190,7 @@ function answer(path: string, licence: Licence | null): unknown {
             id: "default",
             slug: "default",
             name: "Northwind",
-            role: "admin",
+            role,
             personal: false,
             active: true,
           },
@@ -141,8 +202,21 @@ function answer(path: string, licence: Licence | null): unknown {
       return licence ?? undefined;
     case `${ORGANIZATION}/licence/extension-requests`:
       return { status: "sent" };
+    case `${ORGANIZATION}/billing`:
+    case `${ORGANIZATION}/billing/refresh`:
+      return billing;
     case `${ORGANIZATION}/management`:
-      return { state: "not-connected" };
+      return billing?.connected
+        ? {
+            state: "connected",
+            agentInstalledByChart: true,
+            installId: "ins_4f2a9c",
+            agentVersion: "1.3.3",
+            lastHeartbeatAt: TODAY,
+            lastError: null,
+            lastErrorCode: null,
+          }
+        : { state: "not-connected", agentInstalledByChart: true };
     default:
       return undefined;
   }
@@ -153,6 +227,8 @@ async function bundle(): Promise<string> {
     entrypoints: [join(import.meta.dir, "licence.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    // The chat loads a map library only when a Bot draws a map. Nothing here does.
+    external: ["maplibre-gl"],
   });
   if (!built.success) throw new AggregateError(built.logs, "bundle failed");
   const entry = built.outputs.find((output) => output.kind === "entry-point");
@@ -220,13 +296,35 @@ afterAll(async () => {
   for (const [, browser] of engines) await browser.close();
 }, BROWSER_TEARDOWN_MS);
 
-type Look = { scheme?: "light" | "dark"; width?: number; height?: number };
+type Look = {
+  scheme?: "light" | "dark";
+  width?: number;
+  height?: number;
+  billing?: Billing | (() => Billing);
+  /** Where connecting stands, where it isn't as the billing answer has it. */
+  management?: Record<string, unknown>;
+  /** Called as the server is asked to check for a payment. */
+  refreshing?: () => void;
+  /** What the first billing answer waits for. */
+  held?: Promise<unknown>;
+  /** Somebody who used the app in this browser before, so its frame is drawn while it loads. */
+  usedBefore?: boolean;
+};
 
 async function open(
   browser: Browser,
   path: string,
   licence: Licence | null,
-  { scheme = "light", width = 1280, height = 800 }: Look = {},
+  {
+    scheme = "light",
+    width = 1280,
+    height = 800,
+    billing,
+    management,
+    refreshing,
+    held,
+    usedBefore,
+  }: Look = {},
 ): Promise<Page> {
   const context = await browser.newContext({
     viewport: { width, height },
@@ -238,17 +336,37 @@ async function open(
   const page = await context.newPage();
   page.on("pageerror", (error) => console.error(error));
   await page.clock.setFixedTime(new Date(TODAY));
+  if (usedBefore)
+    await page.addInitScript(() => {
+      localStorage.setItem("openbot-was-signed-in", "1");
+      new MutationObserver(() => {
+        if (document.querySelector("[data-settings-card]"))
+          document.documentElement.dataset.appDrawn ??= document.querySelector(
+            '[data-billing-bar="locked"]',
+          )
+            ? "read-only"
+            : "open";
+      }).observe(document, { childList: true, subtree: true });
+    });
   await page.route(`${ORIGIN}/**`, async (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname === "/shell.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
     if (pathname.startsWith("/api/")) {
+      if (pathname === `${ORGANIZATION}/billing`) await held;
+      if (pathname === `${ORGANIZATION}/billing/refresh`) refreshing?.();
       const approvals = approvalInboxResponse(pathname, {
         requests: licenceApprovals(),
       });
       const json = approvals
         ? await approvals.json()
-        : answer(pathname, licence);
+        : management && pathname === `${ORGANIZATION}/management`
+          ? management
+          : answer(
+              pathname,
+              licence,
+              typeof billing === "function" ? billing() : billing,
+            );
       return route.fulfill({
         status: json === undefined ? 404 : 200,
         contentType: "application/json",
@@ -265,29 +383,37 @@ async function open(
 }
 
 /** Style what is on the page now, as the app's build styles it. */
-async function dress(page: Page): Promise<void> {
+async function style(page: Page): Promise<void> {
   const classes = await page.evaluate(() =>
     [...document.querySelectorAll("[class]")].flatMap((element) => [
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({
-    content: await stylesheet([...new Set(classes)]),
-  });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
+}
+
+/** The same, once the page has stopped moving and its reads are back. */
+async function dress(page: Page): Promise<void> {
+  await style(page);
   await still(page);
 }
 
-const bar = (page: Page) =>
-  page.getByRole("complementary", { name: "OpenBot license" });
+const named = (name: string) => (page: Page) =>
+  page.getByRole("complementary", { name });
+const bar = named("OpenBot license");
+/** A failed payment, and OpenBot read-only for want of one. */
+const payment = named("Payment");
+const card = named("Card");
 
 /** Everything pressable in the bar, as many as there should be, whole inside the window. */
 async function pressesInside(
   page: Page,
   width: number,
   count: number,
+  which = bar,
 ): Promise<void> {
-  const presses = await bar(page).getByRole("button").all();
-  const links = await bar(page).getByRole("link").all();
+  const presses = await which(page).getByRole("button").all();
+  const links = await which(page).getByRole("link").all();
   expect(presses.length + links.length).toBe(count);
   for (const press of [...presses, ...links]) {
     const box = await press.boundingBox();
@@ -312,7 +438,11 @@ async function nothingSideways(page: Page): Promise<void> {
   expect(wide).toEqual([]);
 }
 
-describe.skipIf(!asked)("The license, for an admin", () => {
+// Side by side: each test has its own page in its own context, and the billing states it went on to
+// hold (30 December) took it to 5.1 minutes one after another in Chromium on main's run 53161895038,
+// twice what one file may take (scripts/browser-timings.ts, MAX_FILE_MINUTES).
+describe.concurrent.skipIf(!asked)("The license, for an admin", () => {
+  endWaitsAfterAll();
   for (const name of selectedEngines(process.env.OPENBOT_APP_ENGINES)) {
     const browser = () => {
       const found = engines.find(([engine]) => engine === name)?.[1];
@@ -421,6 +551,380 @@ describe.skipIf(!asked)("The license, for an admin", () => {
         await page.context().close();
       }
     }, 60_000);
+
+    test(`a locked OpenBot is read-only from the first thing drawn, in ${name}`, async () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const page = await open(browser(), "/", TRIAL, {
+        billing: asMember(LOCKED),
+        held: promise,
+        usedBefore: true,
+      });
+      // The conversation's cards, and whether it was read-only, noted by the page itself the moment one is drawn.
+      const appDrawn = () =>
+        page.evaluate(() => document.documentElement.dataset.appDrawn);
+      try {
+        // While the answer is on its way: the app's own loading frame, and nothing of the app in it.
+        await page.locator("[aria-busy=true]").waitFor({ state: "attached" });
+        await page.waitForTimeout(500);
+        // Not `dress`, which waits for every read: one is held back here.
+        await style(page);
+        if (shots) {
+          mkdirSync(shots, { recursive: true });
+          await page.screenshot({
+            path: join(shots, `billing-loading-light-1280-${name}.png`),
+          });
+        }
+        expect(await appDrawn()).toBeUndefined();
+        resolve();
+        await payment(page).waitFor();
+        await page.locator("[data-settings-card]").first().waitFor();
+        expect(await appDrawn()).toBe("read-only");
+      } finally {
+        resolve();
+        await page.context().close();
+      }
+    }, 60_000);
+
+    test(`paid on an OpenBot that isn't connected, the person lands on Connect, in ${name}`, async () => {
+      let billing: Billing = {
+        ...LOCKED,
+        connected: false,
+        lockReason: "trial_ended",
+      };
+      let paid = false;
+      const page = await open(browser(), "/", ENDED, {
+        billing: () => billing,
+        refreshing: () => {
+          if (paid) billing = { ...PAID, connected: false };
+        },
+      });
+      await page
+        .context()
+        .route("https://billing.example.com/**", (route) =>
+          route.fulfill({ contentType: "text/html", body: "Billing" }),
+        );
+      try {
+        const [tab] = await Promise.all([
+          page.context().waitForEvent("page"),
+          page.getByRole("link", { name: "Add a card" }).click(),
+        ]);
+        paid = true;
+        await tab.close();
+        await page.bringToFront();
+        // A tab that closes gives the page its focus back, which an engine with no window doesn't say.
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await page.waitForURL(`${ORIGIN}/admin/management`);
+        await page
+          .getByRole("button", { name: "Connect", exact: true })
+          .waitFor();
+        // Leaving without connecting, the bar goes on asking.
+        await page.goto(ORIGIN);
+        await bar(page).getByRole("link", { name: "Connect" }).click();
+        await page.waitForURL(`${ORIGIN}/admin/management`);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+
+    // Each look draws about forty pages. One test per part of it, so the parts run side by side
+    // with the rest of the file instead of one after another in a single test.
+    for (const scheme of ["light", "dark"] as const)
+      for (const width of [1280, 390]) {
+        const look = { scheme, width };
+        const states = (part: string, draw: () => Promise<void>) =>
+          test(
+            `every billing state fits, ${part}, ${scheme}, ${width}px, in ${name}`,
+            draw,
+            120_000,
+          );
+        const drawn = async (
+          label: string,
+          path: string,
+          billing: Billing,
+          ready: (page: Page) => Promise<unknown>,
+          height = 800,
+          licence: Licence = TRIAL,
+          management?: Record<string, unknown>,
+        ) => {
+          const page = await open(browser(), path, licence, {
+            ...look,
+            height,
+            billing,
+            management,
+          });
+          try {
+            await ready(page);
+            await dress(page);
+            await nothingSideways(page);
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(
+                  shots,
+                  `billing-${label}-${scheme}-${width}-${name}.png`,
+                ),
+              });
+            }
+          } finally {
+            await page.context().close();
+          }
+        };
+        const barWith =
+          (count: number, which = bar) =>
+          async (page: Page) => {
+            await which(page).waitFor();
+            await expectSettled(async () => {
+              const presses = await which(page).getByRole("button").count();
+              return presses + (await which(page).getByRole("link").count());
+            }).toBe(count);
+            await pressesInside(page, width, count, which);
+          };
+        // Once on the page, and once more in the bar over it where there is one.
+        const action = (press: string) => (page: Page) =>
+          page.getByRole("link", { name: press, exact: true }).last().waitFor();
+        // Over the page, which is there to read, with one way to pay for whoever can.
+        const readOnly = (press?: string) => async (page: Page) => {
+          await payment(page)
+            .and(page.locator('[data-billing-bar="locked"]'))
+            .waitFor();
+          if (press) await action(press)(page);
+          await expectSettled(() =>
+            payment(page).getByRole("link").count(),
+          ).toBe(press ? 1 : 0);
+          await page.locator("[data-settings-card]").first().waitFor();
+        };
+        const connect = (page: Page) =>
+          page.getByRole("button", { name: "Connect", exact: true }).waitFor();
+
+        states("the bar", async () => {
+          await drawn("bar-trial", "/", BILLING, barWith(3));
+          await drawn("bar-failed-admin", "/", FAILED, barWith(2, payment));
+          await drawn(
+            "bar-failed-member",
+            "/",
+            asMember(FAILED),
+            barWith(1, payment),
+          );
+          // No way to close it in the last seven days.
+          await drawn(
+            "bar-last-days-admin",
+            "/",
+            LAST_DAYS,
+            barWith(1, payment),
+          );
+          await drawn(
+            "bar-last-days-member",
+            "/",
+            asMember(LAST_DAYS),
+            barWith(0, payment),
+          );
+          await drawn(
+            "bar-failed-no-day",
+            "/",
+            { ...FAILED, since: "", locksAt: null, daysUntilLock: null },
+            barWith(2, payment),
+          );
+          await drawn(
+            "bar-card-expires",
+            "/",
+            { ...PAID, cardExpiresOn: "2026-12-31" },
+            barWith(2, card),
+            800,
+            PAID_20_DAYS,
+          );
+          await drawn(
+            "bar-trial-over-not-connected",
+            "/",
+            {
+              ...BILLING,
+              trialEndsAt: "2026-12-21T17:00:00.000Z",
+              locksAt: "2026-12-21T17:00:00.000Z",
+              connected: false,
+            },
+            barWith(3),
+          );
+          for (const [label, locksAt] of [
+            ["bar-paid-not-connected", null],
+            ["bar-paid-ends-not-connected", "2027-01-10T17:00:00.000Z"],
+          ] as const)
+            await drawn(
+              label,
+              "/",
+              { ...PAID, connected: false, locksAt },
+              barWith(2),
+            );
+        });
+
+        states("the License page", async () => {
+          for (const [label, billing, press] of [
+            ["trial", BILLING, "Add a card"],
+            ["trial-on-file", { ...BILLING, locksAt: null }, "Update card"],
+            [
+              "trial-not-connected",
+              { ...BILLING, connected: false },
+              "Open managed updates",
+            ],
+            [
+              "trial-over-not-connected",
+              {
+                ...BILLING,
+                trialEndsAt: "2026-12-21T17:00:00.000Z",
+                locksAt: "2026-12-21T17:00:00.000Z",
+                connected: false,
+              },
+              "Add a card",
+            ],
+            [
+              "offer-running",
+              {
+                ...BILLING,
+                status: "none",
+                trialEndsAt: null,
+                trialDaysLeft: null,
+                locksAt: null,
+              },
+              "Add a card",
+            ],
+            [
+              "offer",
+              {
+                ...BILLING,
+                status: "none",
+                trialEndsAt: null,
+                trialDaysLeft: null,
+                locksAt: null,
+              },
+              "Add a card",
+            ],
+            ["paid-not-connected", { ...PAID, connected: false }, "Connect"],
+            ["paid", PAID, "Open billing"],
+            [
+              "paid-ends",
+              { ...PAID, locksAt: "2027-01-10T17:00:00.000Z" },
+              "Keep your plan",
+            ],
+            ["failed", FAILED, "Update card"],
+          ] as const)
+            await drawn(
+              `page-${label}`,
+              "/admin/license",
+              billing,
+              action(press),
+              1100,
+              label === "offer" ? ENDED : TRIAL,
+            );
+        });
+
+        states("locked", async () => {
+          for (const [reason, press] of [
+            ["trial_ended", "Add a card"],
+            ["payment_failed", "Update your card"],
+            ["cancelled", "Start the plan again"],
+          ] as const) {
+            await drawn(
+              `locked-${reason}`,
+              "/",
+              { ...LOCKED, lockReason: reason },
+              readOnly(press),
+            );
+            await drawn(
+              `locked-not-connected-${reason}`,
+              "/",
+              { ...LOCKED, lockReason: reason, connected: false },
+              readOnly(press),
+            );
+          }
+          await drawn("locked-member", "/", asMember(LOCKED), readOnly());
+        });
+
+        states("managed updates", async () => {
+          for (const [label, billing] of [
+            ["management-pay-first", { ...LOCKED, connected: false }],
+            ["management-paid-not-connected", { ...PAID, connected: false }],
+          ] as const)
+            await drawn(
+              label,
+              "/admin/management",
+              billing,
+              connect,
+              1100,
+              ENDED,
+            );
+          // A connection the service had ended: just paid for, it is why there is a Connect to press.
+          for (const [label, since] of [
+            ["management-newly-paid-ended", "2026-12-22T11:58:00.000Z"],
+            ["management-long-paid-ended", "2026-11-10T17:00:00.000Z"],
+          ] as const)
+            await drawn(
+              label,
+              "/admin/management",
+              { ...PAID, since, connected: false },
+              connect,
+              1100,
+              PAID_20_DAYS,
+              {
+                state: "not-connected",
+                agentInstalledByChart: true,
+                lastError:
+                  "The managed updates service no longer knows this OpenBot. Connect again to set it up.",
+              },
+            );
+          // An agent that never finished connecting, while the connection before it goes on.
+          await drawn(
+            "management-agent-late",
+            "/admin/management",
+            PAID,
+            connect,
+            1100,
+            PAID_20_DAYS,
+            {
+              state: "not-connected",
+              agentInstalledByChart: true,
+              lastError:
+                "The agent didn't finish connecting within an hour, so its one-time token has expired. Connect again to get a new one.",
+            },
+          );
+          await drawn(
+            "management",
+            "/admin/management",
+            PAID,
+            (page) =>
+              page.getByRole("heading", { name: "Disconnect" }).waitFor(),
+            1700,
+            { ...PAID_20_DAYS, renewsItself: true },
+          );
+          await drawn(
+            "management-trial",
+            "/admin/management",
+            BILLING,
+            (page) =>
+              page
+                .getByText(SHARED_FOR_THE_BILL.description, { exact: true })
+                .waitFor(),
+            1700,
+          );
+        });
+
+        states("the billing page", async () => {
+          await drawn(
+            "cards",
+            "/billing",
+            PAID,
+            async (page) => {
+              const cards = page.locator(
+                "[data-settings-card][data-state=done]",
+              );
+              await expectSettled(() => cards.count()).toBe(8);
+              // Paid and not connected isn't said to need nothing, beside a bar that asks to connect.
+              const nothingToDo = cards.filter({
+                hasText: "There's nothing you need to do.",
+              });
+              await expectSettled(() => nothingToDo.count()).toBe(1);
+            },
+            2500,
+          );
+        });
+      }
 
     for (const scheme of ["light", "dark"] as const)
       for (const width of [1280, 390])

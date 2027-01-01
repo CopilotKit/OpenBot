@@ -65,7 +65,11 @@ import { ChannelAvatar } from "../channels/avatar";
 import { BotBrowserBar } from "./bot-browser";
 import { ComputerBlocked } from "./computer-blocked";
 import { ComputerControlButton } from "./computer-controls";
-import { ComputerStarting, ComputerTrouble } from "./computer-starting";
+import {
+  ComputerOff,
+  ComputerStarting,
+  ComputerTrouble,
+} from "./computer-starting";
 import {
   LiveScreen,
   type LiveScreenHandle,
@@ -164,10 +168,6 @@ async function preloadFrame(base64: string): Promise<void> {
   }
 }
 
-function capitalise(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
 /**
  * A problem worth showing: what is wrong, as a heading, and the sentence that says why. `recoverable` false is a
  * computer that would fail the same way if started again, drawn with no Try again.
@@ -216,6 +216,9 @@ function NothingToSee({
   owner = "the Bot's",
   onRetry,
   retrying = false,
+  onTurnOn,
+  turningOn = false,
+  turnOnFailed = false,
 }: {
   /** What is wrong, as a heading and the sentence that says why. Drawn with Try again (`ComputerTrouble`). */
   problem: ShownProblem | null;
@@ -223,6 +226,12 @@ function NothingToSee({
   onRetry: () => void;
   /** A Try again is on its way. */
   retrying?: boolean;
+  /** Turn on, for a computer that is off (`ComputerOff`): the press that starts it. */
+  onTurnOn: () => void;
+  /** A Turn on is on its way. */
+  turningOn?: boolean;
+  /** The last Turn on could not reach the server. */
+  turnOnFailed?: boolean;
   /**
    * Starting the computer was refused for good (the organization is at its computer limit, say). It stays off, and
    * the screen says why in the server's sentence, rather than that it starts when the Bot next uses it.
@@ -277,6 +286,17 @@ function NothingToSee({
     return inButton ? null : (
       <ComputerStarting className="absolute inset-0" owner={owner} />
     );
+  // Off, with Turn on: a button of its own, so the tile draws it beside its button rather than in it.
+  if (!settled && waiting === "asleep")
+    return inButton ? null : (
+      <ComputerOff
+        className="absolute inset-0"
+        failed={turnOnFailed}
+        onTurnOn={onTurnOn}
+        owner={owner}
+        turningOn={turningOn}
+      />
+    );
   return (
     <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 p-4 text-center text-muted-foreground text-sm">
       {settled ? (
@@ -305,11 +325,6 @@ function NothingToSee({
             </>
           ) : null}
         </>
-      ) : waiting === "asleep" ? (
-        <span role="status">
-          {capitalise(owner)} computer is off. It starts when the Bot next uses
-          it.
-        </span>
       ) : blankBrowser ? (
         <span>Nothing is open in the Bot's browser right now.</span>
       ) : (
@@ -808,47 +823,40 @@ export function ComputerView({
             recoverable: status.data?.recoverable === true,
           };
   /*
-   * OPENING THE SCREEN STARTS A COMPUTER THAT IS OFF. Once, for the state the screen was opened on.
+   * OPENING THE SCREEN NEVER STARTS A COMPUTER; TURN ON DOES.
    *
-   * Nothing this view reads starts a computer, so one that was off stayed off however long a person
-   * looked at it, and the only way to see the Bot's browser was to ask the Bot to do something. A
-   * person opening the screen is asking to see the computer, so the server is told, and starts it.
-   *
-   * Only the screen beside a conversation, which a person opens: a card in a turn is drawn by
-   * scrolling past it, and its computer is started by the Bot's action. And only for what the screen
-   * found when it opened. A computer that goes off later, in front of a person who left the screen
-   * open, stays off: nobody opened anything, and starting it again would keep every computer with a
-   * screen left open running for ever.
+   * Nothing this view reads starts a computer. It used to start one that was off as the screen came into view, so a
+   * conversation scrolled past, or a Computer left open in a tab, started computers nobody had asked for (a GET or a
+   * mount is never a request to change anything: RFC 9110's safe methods; React's "a request caused by a particular
+   * interaction goes in its event handler"). A computer that is off says so, with Turn on (`ComputerOff`), the press
+   * that starts it, as Try again is for one that can't be reached. The Bot's own action starts it as it always did.
    */
-  const openedOn = useRef<string | null>(null);
   const [startAsked, setStartAsked] = useState(false);
   /** Starting it was refused for good: what the screen says while the computer stays off (`NothingToSee`). */
   const [startBlocked, setStartBlocked] = useState<ClientError | null>(null);
+  /** Turn on was pressed and the server has not answered yet. */
+  const [turningOn, setTurningOn] = useState(false);
+  /** The last Turn on reached no answer: said beside the button, so the press is never met with nothing. */
+  const [turnOnFailed, setTurnOnFailed] = useState(false);
   // A picture is a computer that is up, whatever the state reads have or have not said yet.
   const hasFrame = shot !== null;
-  useEffect(() => {
-    if (toolCallId || settled || !visualVisible || refused) return;
-    if (!computerState && !hasFrame) return;
-    if (openedOn.current === computerId) return;
-    openedOn.current = computerId;
-    if (computerState !== "absent") return;
-    /*
-     * "Starting" only once the server says it is. Until then, and for a server that has no such
-     * call or refuses it, the screen says what it always said: the computer is off.
-     */
+  /*
+   * "Starting" only once the server says it is. Until then, and for a server that has no such call, the screen says
+   * what it always said: the computer is off, and Turn on is still there to press.
+   */
+  const turnOn = () => {
+    setTurningOn(true);
+    setTurnOnFailed(false);
     void startComputer(computerId).then(({ state, refused }) => {
-      if (state === "starting" || state === "ready") setStartAsked(true);
+      setTurningOn(false);
+      if (state === "starting" || state === "ready") {
+        setStartAsked(true);
+        setPolledState(state);
+      }
       if (refused) setStartBlocked(refused);
+      if (!state && !refused) setTurnOnFailed(true);
     });
-  }, [
-    computerId,
-    computerState,
-    hasFrame,
-    refused,
-    settled,
-    toolCallId,
-    visualVisible,
-  ]);
+  };
   useEffect(() => {
     // Up, or on its way: what the server says is the news again, and a later "off" is one.
     if (computerState && computerState !== "absent") {
@@ -1439,6 +1447,7 @@ export function ComputerView({
                   blocked={startBlocked}
                   inButton
                   onRetry={retry}
+                  onTurnOn={turnOn}
                   owner={owner}
                   page={knownPage}
                   problem={shownProblem}
@@ -1460,6 +1469,23 @@ export function ComputerView({
               <ComputerStarting
                 className={`pointer-events-none absolute inset-0 ${stripShown ? "pb-14" : ""}`}
                 owner={owner}
+              />
+            ) : null}
+            {/*
+            A computer that is off: said over the tile with Turn on, a button of its own, so beside the tile's button
+            rather than in it. A press anywhere else on the tile still opens the full-size view under it.
+          */}
+            {!showScreen &&
+            !settled &&
+            !startBlocked &&
+            !shownProblem &&
+            waiting === "asleep" ? (
+              <ComputerOff
+                className={`pointer-events-none absolute inset-0 ${stripShown ? "pb-14" : ""}`}
+                failed={turnOnFailed}
+                onTurnOn={turnOn}
+                owner={owner}
+                turningOn={turningOn}
               />
             ) : null}
             {/*
@@ -1842,8 +1868,11 @@ export function ComputerView({
                         blankBrowser={blankBrowser}
                         blocked={startBlocked}
                         onRetry={retry}
+                        onTurnOn={turnOn}
                         owner={owner}
                         retrying={retrying}
+                        turningOn={turningOn}
+                        turnOnFailed={turnOnFailed}
                         page={knownPage}
                         problem={shownProblem}
                         settled={settled}

@@ -24,6 +24,8 @@ import {
   reportName,
   statusWords,
 } from "@/lib/bug-reports/words";
+import { useReadOnly } from "@/lib/licence/read-only";
+import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import {
@@ -226,6 +228,7 @@ function workRow(
   index: number,
   icon: ComponentType<{ className?: string }>,
   live: boolean,
+  readOnly: boolean,
 ): KeyedRow {
   const Icon = icon;
   const when = row.when ? relativeTime(row.when) : "";
@@ -252,9 +255,11 @@ function workRow(
           <ItemDescription>
             {/* In the Activity page's words: a one-off lined up says when it is due in one phrase. */}
             {row.status === "due" && when && !row.needsYou
-              ? Date.parse(row.when) > Date.now()
-                ? `due ${when}`
-                : `was due ${when}`
+              ? readOnly
+                ? OFF_WHILE_READ_ONLY
+                : Date.parse(row.when) > Date.now()
+                  ? `due ${when}`
+                  : `was due ${when}`
               : [row.needsYou ? "needs you" : row.status, when]
                   .filter(Boolean)
                   .join(" · ")}
@@ -266,6 +271,7 @@ function workRow(
 }
 
 function BotWork({ work }: { work: NonNullable<ActivityResult["work"]> }) {
+  const readOnly = useReadOnly();
   const shown = sectionsOf(work).filter((section) => section.rows.length > 0);
   if (shown.length === 0)
     return (
@@ -281,7 +287,7 @@ function BotWork({ work }: { work: NonNullable<ActivityResult["work"]> }) {
           key={section.title}
           label={section.title}
           rows={section.rows.map((row, index) =>
-            workRow(row, index, section.icon, section.live),
+            workRow(row, index, section.icon, section.live, readOnly),
           )}
         />
       ))}

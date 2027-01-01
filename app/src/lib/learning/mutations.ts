@@ -29,6 +29,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { sameValue } from "@/lib/changed-fields";
+import { NoAnswerError } from "@/lib/client";
 import { inBackground } from "@/lib/in-background";
 import { optimistically } from "@/lib/optimistic";
 import {
@@ -47,6 +48,9 @@ type LearningRuns = { containerId: string | null; runs: LearningRun[] };
 const FALLBACK = "Couldn't save your Learning settings. Try again.";
 const DECISION_FALLBACK = "Couldn't save your decision. Try again.";
 const LEARN_NOW_FALLBACK = "Couldn't start Learning. Try again.";
+
+/** How long the server is given to answer a change to automatic approval before it counts as no answer. */
+const AUTO_APPROVE_ANSWER_MS = 15_000;
 
 /** The person signed in, as the API addresses them. */
 const ME = "me";
@@ -573,33 +577,46 @@ export function savePersonalReviewMutationOptions(queryClient: QueryClient) {
 }
 
 /**
- * Switch automatic approval of the skills learned from your own recordings on or off. The switch
- * moves in the frame it is pressed in (`optimistically`), dimmed until the server answers, and goes
- * back with the server's reason when refused. The server's answer is the choice as saved, which
- * replaces the guess; every Learning read follows behind the screen.
+ * Switch automatic approval of the skills learned from your own recordings on or off. Not ahead of
+ * the server: on native Self-Contained a change counts only once Learning took it, so the switch
+ * stays where it was, dimmed, until the server answers, moves to the choice as saved, and stays put
+ * with the server's reason when refused. A server that doesn't answer within
+ * {@link AUTO_APPROVE_ANSWER_MS} is no answer: the switch stays put and says so, as when the network
+ * failed. Every Learning read follows behind the screen, so a change the server made after all shows.
  */
 export function saveAutoApproveMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: (autoApprove: boolean): Promise<PersonLearningChoices> =>
-      updatePersonLearningSettings(
-        organizationId(),
-        ME,
-        { autoApprove },
-        once(),
-        {
-          fallback: "Couldn't save automatic approval. Try again.",
-        },
-      ),
-    ...optimistically<boolean, PersonalReview>(queryClient, {
-      mutationKey: [...learningKeys.review, "auto-approve"],
-      queryKey: learningKeys.review,
-      apply: (review, autoApprove) => ({ ...review, autoApprove }),
-      refresh: [learningKeys.all],
-    }),
+    mutationKey: [...learningKeys.review, "auto-approve"],
+    mutationFn: async (
+      autoApprove: boolean,
+    ): Promise<PersonLearningChoices> => {
+      const signal = AbortSignal.timeout(AUTO_APPROVE_ANSWER_MS);
+      try {
+        return await updatePersonLearningSettings(
+          organizationId(),
+          ME,
+          { autoApprove },
+          once(),
+          {
+            fallback: "Couldn't save automatic approval. Try again.",
+            signal,
+          },
+        );
+      } catch (error) {
+        if (signal.aborted) throw new NoAnswerError(error);
+        throw error;
+      }
+    },
     onSuccess: ({ autoApprove }) =>
       queryClient.setQueryData<PersonalReview>(
         learningKeys.review,
         (review) => review && { ...review, autoApprove },
       ),
+    // Not waited for: the switch is free again on the server's answer, with the reads still out.
+    onSettled: () => {
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: learningKeys.all }),
+      );
+    },
   });
 }

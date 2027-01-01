@@ -17,6 +17,7 @@ export * from "./bot-admin-audit/bot-admin-audit";
 export * from "./bot-admin-spend-limit/bot-admin-spend-limit";
 export * from "./bot-admin-usage/bot-admin-usage";
 export * from "./bot-app-requests/bot-app-requests";
+export * from "./bot-callbacks/bot-callbacks";
 export * from "./bot-connectors/bot-connectors";
 export * from "./bot-folders/bot-folders";
 export * from "./bot-grants/bot-grants";

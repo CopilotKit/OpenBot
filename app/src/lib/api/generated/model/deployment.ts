@@ -37,6 +37,8 @@ export interface Deployment {
   partialSkillChanges?: boolean;
   /** Whether replaceApp takes only the fields that change on a server already at the id, keeping its title and url when they are absent, so an app sends just what the person changed. Absent from a server older than it, which needs title and url on every replaceApp: an app there sends them as it last read them. */
   partialAppChanges?: boolean;
+  /** Whether replaceApp takes visibility, so a server added at a new id is for whoever it names from the one write that adds it. Absent from a server older than it, which refuses visibility on replaceApp: an app there adds the server, then says who it is for with updateApp. */
+  replaceAppVisibility?: boolean;
   /** Whether updateNetworkPolicy is served, changing only the parts of a network policy that are sent, so an app sends just what the person changed. Absent from a server older than it, where an app sets the whole policy with replaceNetworkPolicy, as it last read it. */
   partialNetworkPolicyChanges?: boolean;
   /** Whether updateWindowsAllowlist takes only what changes: enabled alone, apps alone, or addApps and removeApps for single programs. Absent from a server older than it, which needs enabled and apps on every change: an app there sends both as it last read them. */
@@ -118,6 +120,16 @@ export interface Deployment {
   conversationFiles?: boolean;
   /** Whether the organization has instructions every Bot in it gets (getOrganizationInstructions, updateOrganizationInstructions): an administrator writes them, and every member can read them. Absent or false, as from an older OpenBot, those operations answer 404 and an app shows no such screen. */
   organizationInstructions?: boolean;
+  /** Whether previewAppsLockDown answers, and locking apps down takes each app off the Bots whose owners may no longer give it. Absent or false, as from an older OpenBot, it answers 404, locking down takes back only what takeBackWhatOpenGave names, and an app says no count before an administrator locks apps down. */
+  appsLockDownPreview?: boolean;
+  /** Whether previewAppsNarrowing answers: what each other narrowing of who may give an app would take back, one app kept to administrators, teams taken off an app, and a team deleted. Absent or false, as from an older OpenBot, it isn't served, and an app says no count before those changes. */
+  appsNarrowingPreview?: boolean;
+  /** Whether previewAppsNarrowing also takes the other narrowings updateApp makes: an app put back to the default for who may give it (ownerGrants null), an app no longer given to every Bot (everyBot false), and a server added by its address made just the caller's (visibility private). Absent or false, as from an older OpenBot, it refuses those, and an app says no count before them. */
+  appsNarrowingPreviewAllChanges?: boolean;
+  /** Whether previewAppsNarrowing also says which Bots lose a skill: for teams taken off a skill (skill with removeTeams), and, for a team deleted, for each skill granted to it, in its answer's skills. Taking teams off a skill, or deleting a team it is granted to, then takes it off those Bots at once, and granting it again gives none of it back. Absent or false, as from an older OpenBot, it refuses skill, its answer has no skills, and an app says no count before taking teams off a skill. */
+  skillsNarrowingPreview?: boolean;
+  /** Whether previewAppsNarrowing also takes an app given its first teams (app with addTeams alone), and giving an app no team had its first teams takes it at once off each Bot whose owner is in none of them, apart from a Bot an administrator owns, so taking those teams off again gives none of it back. Absent or false, as from an older OpenBot, it refuses addTeams without removeTeams, and an app says no count before giving an app its first teams. */
+  appsNarrowingPreviewFirstTeams?: boolean;
   /**
    * The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can't use it: when they are all newer than the app's, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.
    * @minItems 1

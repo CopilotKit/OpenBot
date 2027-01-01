@@ -29,6 +29,7 @@ import {
   BrokeredAccountRow,
   useBrokeredAccount,
 } from "@/components/plugins/brokered-account-row";
+import { CONNECT_PRESSED } from "@/lib/connections/connect-press";
 import { askWhetherOpenBotAnswers } from "@/lib/deployment/queries";
 import type { BrokerField } from "@/lib/plugins/mutations";
 import { Route as ConnectedAccountRoute } from "@/routes/_authed/_app/connections.$key";
@@ -739,6 +740,7 @@ afterEach(() => {
 function renderAccountScreen(
   client: QueryClient,
   at = `/connections/${APP_KEY}`,
+  pressed = false,
 ) {
   const rootRoute = createRootRoute({ component: Outlet });
   const authedRoute = createRoute({
@@ -775,12 +777,10 @@ function renderAccountScreen(
       appRoute.addChildren([connectionsRoute.addChildren([indexRoute, wired])]),
     ]),
   ]);
-  const router = createRouter({
-    routeTree: tree,
-    history: createMemoryHistory({
-      initialEntries: [at],
-    }),
-  });
+  const history = createMemoryHistory({ initialEntries: [at] });
+  // A press on the screen before goes on in router state, which only the app can set.
+  if (pressed) history.replace(at, CONNECT_PRESSED);
+  const router = createRouter({ routeTree: tree, history });
   return render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router as never} />
@@ -3012,10 +3012,32 @@ test("an added app nobody signed in to says Not connected beside Connect, on bot
 });
 
 /**
- * BROWSE APPS SENDS A KEY APP HERE STRAIGHT AFTER ADDING IT (`?connect=true`), and the key form is
- * what opens: there is no sign-in page to send anybody to.
+ * BROWSE APPS SENDS A KEY APP HERE STRAIGHT AFTER ADDING IT (its press carried in router state), and
+ * the key form is what opens: there is no sign-in page to send anybody to.
  */
 test("arriving to connect a key app opens its key form without a second press", async () => {
+  installDeployment({
+    authScheme: "API_KEY",
+    composioConfigured: true,
+    confirms: false,
+    fields: [PERPLEXITY_KEY],
+    recorded: false,
+  });
+
+  const view = renderAccountScreen(
+    queryClient(),
+    `/connections/${APP_KEY}`,
+    true,
+  );
+
+  expect(await view.findByLabelText("API Key")).toBeTruthy();
+});
+
+/**
+ * A LINK ASKING FOR IT (`?connect=true`, from anywhere outside the app) opens no form and asks the
+ * app nothing: Connect is focused, and its press opens the form.
+ */
+test("a link asking to connect a key app opens nothing until Connect is pressed", async () => {
   installDeployment({
     authScheme: "API_KEY",
     composioConfigured: true,
@@ -3029,6 +3051,11 @@ test("arriving to connect a key app opens its key form without a second press", 
     `/connections/${APP_KEY}?connect=true`,
   );
 
+  const connect = await view.findByRole("button", { name: "Connect" });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(view.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(connect);
+  await userEvent.click(connect);
   expect(await view.findByLabelText("API Key")).toBeTruthy();
 });
 
@@ -3051,9 +3078,11 @@ test("arriving to reconnect a key that didn't pass its check opens the key form 
     probe: PROBE,
   });
 
+  // A Bot's Reconnect, its press carried in router state.
   const view = renderAccountScreen(
     queryClient(),
-    `/connections/${APP_KEY}?connect=true`,
+    `/connections/${APP_KEY}`,
+    true,
   );
 
   const dialog = await view.findByRole("dialog");
@@ -3109,7 +3138,8 @@ test("a key that passed its check offers no Reconnect and opens no form on arriv
 
   const view = renderAccountScreen(
     queryClient(),
-    `/connections/${APP_KEY}?connect=true`,
+    `/connections/${APP_KEY}`,
+    true,
   );
 
   expect(await view.findByText(/Connected with your key/)).toBeTruthy();

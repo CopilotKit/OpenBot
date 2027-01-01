@@ -67,6 +67,11 @@ import type { Failure } from "@/lib/load-failure";
 import { useNotificationPermission } from "@/lib/notifications/permission";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { newId } from "../../lib/new-id";
+import {
+  type Resend,
+  type SendAsPerson,
+  SendAsPersonContext,
+} from "./send-as-person";
 
 /** How soon a drain the Bot was still too busy for goes again. Nothing is sent while it waits. */
 export const STILL_WORKING_RETRY_MS = 500;
@@ -99,6 +104,7 @@ export function ConversationView({
   agents = [],
   commands,
   channelId,
+  sendAgainKey,
   holdsFilesUntilSent = false,
   severalAgents = false,
   attachmentLimits,
@@ -111,6 +117,7 @@ export function ConversationView({
   refusals,
   stoppedNotice,
   carryOn,
+  onSendUnsent,
   onStopResume,
   continueStopped,
   stoppedDismissed,
@@ -127,6 +134,7 @@ export function ConversationView({
   restoring = false,
   readOnly = false,
   kept = false,
+  carriedCalls,
   older,
   newer,
   intro,
@@ -167,6 +175,11 @@ export function ConversationView({
    */
   channelId?: string;
   /**
+   * For a screen with no channel yet: the key its Try again presses this box's Send by
+   * (`useUnsentNotice`). Forwarded to the composer.
+   */
+  sendAgainKey?: string;
+  /**
    * No channel yet, and files are still welcome: the composer holds them until the first message
    * creates the conversation. See `Composer`.
    */
@@ -204,6 +217,8 @@ export function ConversationView({
    * parked, drawn as queued, and sent once that turn is over.
    */
   carryOn?: string;
+  /** Try again beside `stopped`, for a message that never reached the server (the transcript's). */
+  onSendUnsent?: () => void;
   /**
    * Stops a turn that goes on by itself at a usage limit's reset, before it does (the transcript's
    * `onStopResume`), given when it would have.
@@ -277,6 +292,8 @@ export function ConversationView({
    * is read again (`lib/copilot/kept-transcripts.ts`). They do not slide in; see `ChatTranscript`.
    */
   kept?: boolean;
+  /** Earlier steps the server is still doing; see `ChatTranscript`. */
+  carriedCalls?: readonly string[];
   /** Older messages of a long conversation still to read as the person scrolls back; see `ChatTranscript`. */
   older?: OlderMessages;
   /** What's new couldn't be read after every try: said over the view with Try again; see `ChatTranscript`. */
@@ -770,26 +787,36 @@ export function ConversationView({
    * Pressed then, it waits as queued like anything sent while a turn is in flight.
    */
   const [carryOnSending, setCarryOnSending] = useState(false);
-  const sendCarryOn = (text: string) => {
+  /** The same, known before the next draw: a second press can land before the button is gone. */
+  const carryOnGoing = useRef(false);
+  const sendCarryOn = (text: string, resend?: Resend) => {
+    if (
+      carryOnGoing.current ||
+      queuedIn(key).some((message) => message.text === text)
+    )
+      return;
     if (stopIfNeedsCard()) return;
-    const started = submit(
-      {
-        agentId: null,
-        attachments: [],
-        commandIds: [],
-        isEmpty: false,
-        text,
-      },
-      inFlight,
-    );
+    const started = resend
+      ? resend.send()
+      : submit(
+          {
+            agentId: null,
+            attachments: [],
+            commandIds: [],
+            isEmpty: false,
+            text,
+          },
+          inFlight,
+        );
     if (!started) return;
+    carryOnGoing.current = true;
     setCarryOnSending(true);
     void started
       .catch((error: unknown) => {
         restoreFailedRun(
           [
             {
-              attachments: [],
+              attachments: resend?.attachments ?? [],
               commandIds: [],
               id: newId(),
               text,
@@ -798,7 +825,10 @@ export function ConversationView({
           error,
         );
       })
-      .finally(() => setCarryOnSending(false));
+      .finally(() => {
+        carryOnGoing.current = false;
+        setCarryOnSending(false);
+      });
   };
   /** Whether these words are already waiting to be sent, or a press is sending: offered once. */
   const carryOnHeld = (text: string | undefined) =>
@@ -817,6 +847,13 @@ export function ConversationView({
     continueStopped === undefined || carryOnHeld(continueStopped)
       ? undefined
       : () => sendCarryOn(continueStopped);
+
+  /** The same press for a card in the transcript that sends for the person (`SendAsPerson`). */
+  const sendAsPerson: SendAsPerson | null =
+    disabled || readOnly
+      ? null
+      : (text, resend) =>
+          carryOnHeld(text) ? undefined : () => sendCarryOn(text, resend);
 
   /**
    * "MAKE THIS AN ARTIFACT" IS THE PERSON ASKING, SENT AS A MESSAGE TYPED HERE IS.
@@ -1025,42 +1062,50 @@ export function ConversationView({
          * array would give every message a new prop identity on each refetch and re-render the whole
          * conversation to change nothing.
          */}
-        <ChatTranscript
-          threadId={threadId}
-          {...(channelId ? { conversationId: channelId } : {})}
-          busy={busy}
-          commandLabels={skillLabels(commands ?? [])}
-          {...(orbs && intro ? { intro } : {})}
-          messages={messages}
-          onRemoveQueued={removeQueued}
-          onSendQueuedNow={disabled ? undefined : sendQueuedNow}
-          queued={queued}
-          restoring={restoring}
-          unreadOnOpen={unreadOnOpen}
-          readThroughOnOpen={readThroughOnOpen}
-          onReadThrough={onReadThrough}
-          readOnly={readOnly}
-          kept={kept}
-          older={older}
-          {...(newer ? { newer } : {})}
-          {...(stopped ? { stopped } : {})}
-          {...(refusals ? { refusals } : {})}
-          {...((stopped || refusals) && stoppedNotice ? { stoppedNotice } : {})}
-          {...(stopped && pressCarryOn && !disabled
-            ? { onCarryOn: pressCarryOn }
-            : {})}
-          {...(pressContinueStopped && !disabled && !readOnly
-            ? { onContinueStopped: pressContinueStopped }
-            : {})}
-          {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
-          {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
-          {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
-          {...(stopped && onStopResume && !readOnly ? { onStopResume } : {})}
-          working={working}
-          reconnecting={reconnecting}
-          {...(modelFallbacks ? { modelFallbacks } : {})}
-          {...(partsNotLoaded ? { partsNotLoaded } : {})}
-        />
+        <SendAsPersonContext.Provider value={sendAsPerson}>
+          <ChatTranscript
+            threadId={threadId}
+            {...(channelId ? { conversationId: channelId } : {})}
+            busy={busy}
+            commandLabels={skillLabels(commands ?? [])}
+            {...(orbs && intro ? { intro } : {})}
+            messages={messages}
+            onRemoveQueued={removeQueued}
+            onSendQueuedNow={disabled ? undefined : sendQueuedNow}
+            queued={queued}
+            restoring={restoring}
+            unreadOnOpen={unreadOnOpen}
+            readThroughOnOpen={readThroughOnOpen}
+            onReadThrough={onReadThrough}
+            readOnly={readOnly}
+            kept={kept}
+            {...(carriedCalls ? { carriedCalls } : {})}
+            older={older}
+            {...(newer ? { newer } : {})}
+            {...(stopped ? { stopped } : {})}
+            {...(refusals ? { refusals } : {})}
+            {...((stopped || refusals) && stoppedNotice
+              ? { stoppedNotice }
+              : {})}
+            {...(stopped && pressCarryOn && !disabled
+              ? { onCarryOn: pressCarryOn }
+              : {})}
+            {...(stopped && onSendUnsent && !disabled && !readOnly
+              ? { onSendUnsent }
+              : {})}
+            {...(pressContinueStopped && !disabled && !readOnly
+              ? { onContinueStopped: pressContinueStopped }
+              : {})}
+            {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
+            {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
+            {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
+            {...(stopped && onStopResume && !readOnly ? { onStopResume } : {})}
+            working={working}
+            reconnecting={reconnecting}
+            {...(modelFallbacks ? { modelFallbacks } : {})}
+            {...(partsNotLoaded ? { partsNotLoaded } : {})}
+          />
+        </SendAsPersonContext.Provider>
       </div>
       {/* The composer's column, shared with a group conversation; see `ComposerColumn`. */}
       <ComposerColumn>
@@ -1117,6 +1162,7 @@ export function ConversationView({
           // Typing anywhere in the conversation writes here, as ChatGPT's does.
           takesPageTyping
           {...(channelId ? { channelId } : {})}
+          {...(sendAgainKey ? { sendAgainKey } : {})}
           holdsFilesUntilSent={holdsFilesUntilSent}
           // No channel yet: this box's Send makes the conversation (`/channel/new`).
           startsConversation={channelId === undefined}
@@ -1181,6 +1227,35 @@ export function ConversationView({
         />
       </ComposerColumn>
     </div>
+  );
+}
+
+/**
+ * WORDS SENT WHILE THE BOT IS STILL WORKING, BY SOMETHING WITH NO BOX OF ITS OWN (a button a Bot
+ * drew), WAIT AS QUEUED, as a message typed then does: parked in the conversation's own queue
+ * (`queueKey`), drawn as queued with Remove, and sent by the view showing the conversation once the
+ * turn is over. Claude Code queues a message sent while Claude works and sends it when the turn ends
+ * (code.claude.com/docs/en/interactive-mode, "Queue messages while Claude works"). Said as not sent,
+ * with the words in the box, it read as a failure while nothing had failed. Pressed again while the
+ * same words wait, nothing changes, as Continue's press (`sendCarryOn`).
+ */
+export function queueBehindTurn(key: string, text: string): void {
+  if (queuedIn(key).some((message) => message.text === text)) return;
+  applyToQueue(
+    key,
+    {
+      busy: true,
+      draft: {
+        agentId: null,
+        attachments: [],
+        commandIds: [],
+        isEmpty: false,
+        text,
+      },
+      id: newId(),
+      type: "submit",
+    },
+    true,
   );
 }
 

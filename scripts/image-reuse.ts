@@ -15,7 +15,7 @@
  *   run from main or a release branch, never a pull request's or a feature branch's workflow;
  * - the commit the provenance names is an ancestor of <commit>, and nothing the image's Dockerfile
  *   reads has changed between the two (the Dockerfile itself, every COPY and ADD source, the context's
- *   .dockerignore and images.yml, which holds the build's settings);
+ *   .dockerignore, and images.yml and push-image, which hold the build's settings);
  * - the build is at most REUSE_MAX_AGE_DAYS old (default 7), so base images and unpinned packages are
  *   picked up again at least that often;
  * - it carries both architectures.
@@ -33,7 +33,11 @@ import { fetchWithRetry } from "./fetch-retry";
 import { GH } from "./gh";
 
 /** Files every image's build reads besides its Dockerfile's sources. */
-export const ALWAYS_INPUTS = [".dockerignore", ".github/workflows/images.yml"];
+export const ALWAYS_INPUTS = [
+  ".dockerignore",
+  ".github/workflows/images.yml",
+  ".github/actions/push-image",
+];
 export const PROVENANCE = "https://slsa.dev/provenance/v1";
 const ARCHITECTURES = ["amd64", "arm64"];
 /** How far back the first-parent line is searched for a build. */

@@ -1,9 +1,10 @@
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { approvalQueueOptions } from "@/lib/approvals";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -19,6 +20,15 @@ setCurrentOrganization("default");
  * across a reload, as the server does. Other approval suites use the same message-array endpoint.
  * The state review has its own page and endpoint for labeled scenarios.
  */
+
+/**
+ * A conversation's screen reads the approvals itself (channel-chat.tsx), so a turn that is over from
+ * the start keeps its answered approval out of its fold.
+ */
+function ReadsInbox() {
+  useQuery(approvalQueueOptions());
+  return null;
+}
 
 type Scenario = { label: string; messages: Message[] };
 
@@ -41,6 +51,7 @@ function Page() {
     <main className="bg-background text-foreground">
       <QueryClientProvider client={queryClient}>
         <CopilotKitProvider runtimeUrl="/api/copilotkit">
+          <ReadsInbox />
           <ComputerTools />
           {scenarios.map(({ label, messages }) => (
             <section

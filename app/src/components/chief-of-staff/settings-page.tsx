@@ -48,6 +48,8 @@ import {
   seesApps,
   type Usage,
 } from "@/lib/chief-of-staff/queries";
+import { useReadOnly } from "@/lib/licence/read-only";
+import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { usePersonClock } from "@/lib/schedule-clock";
 import { queryClient } from "@/query-client";
@@ -364,6 +366,8 @@ export function WhenItLooksSection({
     ...chiefOfStaffWakeUpsQueryOptions(chief?.checkInId ?? ""),
     enabled: chief !== null,
   });
+  // Nothing starts by itself while OpenBot is read-only, whatever else would have stopped it says so.
+  const held = useReadOnly() && off === null && !chief?.paused;
   // On the morning brief's clock, the person's own, just above it: one clock on the screen.
   const clock = usePersonClock();
   return (
@@ -387,14 +391,16 @@ export function WhenItLooksSection({
           description={
             chief
               ? [
-                  chief.intervalMinutes === undefined
+                  chief.intervalMinutes === undefined || held
                     ? null
                     : looksLine(chief.intervalMinutes),
                   chief.paused
                     ? "Paused."
-                    : chief.nextSweepAt
-                      ? `Next: ${lookWhen(chief.nextSweepAt, clock)}.`
-                      : null,
+                    : held
+                      ? `${OFF_WHILE_READ_ONLY}.`
+                      : chief.nextSweepAt
+                        ? `Next: ${lookWhen(chief.nextSweepAt, clock)}.`
+                        : null,
                 ]
                   .filter(Boolean)
                   .join(" ") || "How often it looks."

@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
 import { useGoalEventSources } from "@/lib/deployment/queries";
+import { stopIfReadOnly, useReadOnly } from "@/lib/licence/read-only";
 import { loadFailure } from "@/lib/load-failure";
 import { changeProactiveSettingMutationOptions } from "@/lib/proactive";
 import { responsibilityActionMutationOptions } from "@/lib/responsibilities";
@@ -86,6 +87,8 @@ export function useRoutineSwitch(row: MergedRoutine) {
   const [wanted, setWanted] = useState(true);
   const error = routine.error ?? goal.error ?? checkIn.error;
   const toggle = (on: boolean) => {
+    // Turning one off is always open; on, it would start work that can't run.
+    if (on && stopIfReadOnly()) return;
     routine.reset();
     goal.reset();
     checkIn.reset();
@@ -156,14 +159,21 @@ export function RoutineSwitch({
   );
 }
 
-/** Whether this row is a proactive check that proactivity being off for the person stops. */
-const stoppedBy = (row: MergedRoutine, off: ProactivityOff) =>
-  row.kind === "check-in" && off !== null;
+/**
+ * Why a row that is on doesn't start by itself, or null when it does: a proactive check while
+ * proactivity is off for the person, and any of them while OpenBot is read-only for want of a payment.
+ */
+const heldBy = (
+  row: MergedRoutine,
+  off: ProactivityOff,
+  readOnly: boolean,
+): string | null =>
+  blockedLabel(row.kind === "check-in" ? off : null, readOnly);
 
-function RowIcon({ row, off }: { row: MergedRoutine; off: ProactivityOff }) {
+function RowIcon({ row, held }: { row: MergedRoutine; held: string | null }) {
   if (isRunning(row))
     return <IconLoader2 className="animate-spin motion-reduce:animate-none" />;
-  if (isOff(row) || stoppedBy(row, off)) return <IconPlayerPause />;
+  if (isOff(row) || held) return <IconPlayerPause />;
   switch (row.kind) {
     case "routine":
       return <IconClock />;
@@ -232,14 +242,14 @@ function pausedWhen(row: MergedRoutine): string | null {
 
 /**
  * The line under a row's name, the first of these that applies: running, a warning, paused (with
- * when it would run), turned off for all the person's Bots (a proactive check, while their admin or
- * they turned proactivity off: with how often it would look, and never a next run that won't come),
+ * when it would run), held (`heldBy`: with when it would run, and never a next run that won't come),
  * and otherwise when it starts and when it runs next.
  */
 export function routineLine(
   row: MergedRoutine,
   starts: string | null,
   off: ProactivityOff = null,
+  readOnly = false,
 ): { text: string; tone: RowTone } {
   const fact = rowFact(row, starts);
   if (fact.tone === "muted" && fact.text === "Paused") {
@@ -247,11 +257,12 @@ export function routineLine(
     return { text: when ? `Paused · ${when}` : "Paused", tone: "muted" };
   }
   if (fact.tone !== "normal") return fact;
-  const stopped = stoppedBy(row, off) ? blockedLabel(off) : null;
-  if (stopped) {
-    const when = pausedWhen(row);
-    return { text: when ? `${stopped} · ${when}` : stopped, tone: "muted" };
-  }
+  const held = heldBy(row, off, readOnly);
+  if (held)
+    return {
+      text: [held, fact.text].filter(Boolean).join(" · "),
+      tone: "muted",
+    };
   const next = nextRunWords(row);
   return {
     text: [fact.text, next].filter(Boolean).join(" · "),
@@ -277,14 +288,17 @@ function RowBody({
   const off = useProactivityOff();
   const locked = row.kind === "check-in" && off === "admin";
   const name = rowName(row);
-  const line = routineLine(row, starts, off);
+  const readOnly = useReadOnly();
+  const line = routineLine(row, starts, off, readOnly);
+  const held = heldBy(row, off, readOnly);
   return (
     <Item
+      data-held={control.on && held ? "" : undefined}
       data-routine-state={control.on && !locked ? "on" : "paused"}
       size="sm"
     >
       <ItemMedia variant="icon">
-        <RowIcon off={off} row={row} />
+        <RowIcon held={held} row={row} />
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle className="block w-auto truncate" title={name}>

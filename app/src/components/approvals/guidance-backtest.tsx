@@ -1,10 +1,10 @@
+import { WorkButton } from "@/components/licence/work-button";
 import type { UseMutationResult } from "@tanstack/react-query";
 import type { AuditEvent } from "@/components/audit/audit-cells";
 import {
   type ReplayRow,
   ReplayRows,
 } from "@/components/boundaries/dry-run-changes";
-import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { failureSaid } from "@/lib/load-failure";
 import type {
@@ -139,7 +139,7 @@ export function GuidanceBacktestField({
               {plural(preview.calls, "model call")}, one for each.
             </FieldDescription>
             <div>
-              <Button
+              <WorkButton
                 disabled={run.isPending}
                 onClick={() => run.mutate(text)}
                 size="sm"
@@ -149,7 +149,7 @@ export function GuidanceBacktestField({
                 {run.isPending
                   ? "Testing…"
                   : `Test on ${plural(preview.calls, "request")}`}
-              </Button>
+              </WorkButton>
             </div>
           </>
         )}

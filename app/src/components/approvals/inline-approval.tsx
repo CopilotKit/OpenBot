@@ -1,3 +1,4 @@
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { answeredWords, choiceWords } from "@openbot/shared/approval-choices";
 import { offeredChoices } from "@openbot/shared/standing-rule";
@@ -22,6 +23,7 @@ import {
   commandOf,
   ShareItem,
 } from "@/components/approvals/action-details";
+import { ApprovalPictures } from "@/components/approvals/approval-pictures";
 import { ShareText, shareOf } from "@/components/approvals/share-details";
 import { commentApprovalBodyFor } from "@/components/artifacts/comments/comment-approval-body";
 import { ToolLine } from "@/components/channels/tool-line";
@@ -215,6 +217,47 @@ export function InlineApproval({
     request && !pending && request.decision
       ? doneWords(request.decision)
       : undefined;
+  // What the person needs to decide, under the heading.
+  const words = !request ? null : change && ownBody ? (
+    // Waiting on the person: every part of the body words the change as one to come.
+    <ProposedChange>
+      <ownBody.Body
+        args={(request.action.args as Record<string, unknown> | null) ?? {}}
+        change={change}
+        tool={ownBody.tool}
+      />
+    </ProposedChange>
+  ) : change ? (
+    <div className="flex flex-col gap-2">
+      <p className="text-sm">{change.summary}</p>
+      <SettingsChangeRows change={change} state="waiting" />
+    </div>
+  ) : share?.text || share?.files.length ? (
+    <div className="space-y-2">
+      <ShareItem target={request.action.target} />
+      <ShareText files={share.files} forBot={share.forBot} text={share.text} />
+    </div>
+  ) : commandOf(request.action) ? (
+    <CommandPreview command={commandOf(request.action) ?? ""} />
+  ) : isAppToolAction(request.action) ? (
+    <ActionDetails
+      args={request.action.args}
+      item={approvalItemOf(request.action.target)}
+      pictures={request.action.pictures}
+    />
+  ) : null;
+  // The screenshots it sends, above the words: what is under them may be folded, and they never are.
+  const pictures = request?.action.pictures?.length ? (
+    <ApprovalPictures request={request} />
+  ) : null;
+  const details = pictures ? (
+    <div className="space-y-2">
+      {pictures}
+      {words}
+    </div>
+  ) : (
+    words
+  );
   return (
     <>
       {/* The card leaves by folding away; what is left behind is the answer's line and the tool's own. */}
@@ -236,7 +279,11 @@ export function InlineApproval({
               answer={answered ? doneWords(answered) : undefined}
               caption={caption}
               error={decision.error}
-              onSubmit={(value) => decision.mutate(value as ApprovalDecision)}
+              onSubmit={(value) => {
+                // Any answer but no sends the Bot on with its work.
+                if (value !== "deny" && stopIfReadOnly()) return;
+                decision.mutate(value as ApprovalDecision);
+              }}
               options={choices.map((choice) => ({
                 value: choice,
                 label:
@@ -249,40 +296,7 @@ export function InlineApproval({
               submitting={decision.isPending}
               title={heading}
             >
-              {change && ownBody ? (
-                // Waiting on the person: every part of the body words the change as one to come.
-                <ProposedChange>
-                  <ownBody.Body
-                    args={
-                      (request.action.args as Record<string, unknown> | null) ??
-                      {}
-                    }
-                    change={change}
-                    tool={ownBody.tool}
-                  />
-                </ProposedChange>
-              ) : change ? (
-                <div className="flex flex-col gap-2">
-                  <p className="text-sm">{change.summary}</p>
-                  <SettingsChangeRows change={change} state="waiting" />
-                </div>
-              ) : share?.text || share?.files.length ? (
-                <div className="space-y-2">
-                  <ShareItem target={request.action.target} />
-                  <ShareText
-                    files={share.files}
-                    forBot={share.forBot}
-                    text={share.text}
-                  />
-                </div>
-              ) : commandOf(request.action) ? (
-                <CommandPreview command={commandOf(request.action) ?? ""} />
-              ) : isAppToolAction(request.action) ? (
-                <ActionDetails
-                  args={request.action.args}
-                  item={approvalItemOf(request.action.target)}
-                />
-              ) : null}
+              {details}
             </DecisionCard>
           </motion.section>
         ) : null}
@@ -302,6 +316,7 @@ export function InlineApproval({
             options={[]}
             title={heading}
           />
+          {pictures}
         </ToolLine>
       ) : null}
       {pending ? null : fallback}

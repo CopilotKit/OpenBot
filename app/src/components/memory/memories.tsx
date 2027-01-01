@@ -9,7 +9,6 @@ import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -46,6 +45,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useFocusBand } from "@/hooks/use-focus-band";
+import { useOffsetIn, useScrollParent } from "@/hooks/use-scroll-parent";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
@@ -407,55 +407,6 @@ function NearScreenRows({
       })}
     </div>
   );
-}
-
-/** The nearest element above `ref` that scrolls up and down, or null when nothing does. */
-function useScrollParent(
-  ref: RefObject<HTMLElement | null>,
-): HTMLElement | null {
-  const [scroller, setScroller] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    let node = ref.current?.parentElement ?? null;
-    while (node) {
-      const { overflowY } = getComputedStyle(node);
-      if (overflowY === "auto" || overflowY === "scroll") break;
-      node = node.parentElement;
-    }
-    setScroller(node);
-  }, [ref]);
-  return scroller;
-}
-
-/**
- * How far below the top of what `scroller` scrolls `ref` starts, kept as the content above it
- * changes height (Learn more opened, a notice, the window narrowed).
- */
-function useOffsetIn(
-  ref: RefObject<HTMLElement | null>,
-  scroller: HTMLElement,
-): number {
-  const [offset, setOffset] = useState(0);
-  useLayoutEffect(() => {
-    const measure = () => {
-      const element = ref.current;
-      if (!element) return;
-      setOffset(
-        Math.round(
-          element.getBoundingClientRect().top -
-            scroller.getBoundingClientRect().top +
-            scroller.scrollTop,
-        ),
-      );
-    };
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    const content = scroller.firstElementChild;
-    if (content) observer.observe(content);
-    observer.observe(scroller);
-    return () => observer.disconnect();
-  }, [ref, scroller]);
-  return offset;
 }
 
 /**

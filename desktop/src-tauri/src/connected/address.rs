@@ -20,9 +20,28 @@ const OFFLINE_ACCESS: &str = "offline_access";
 /// Every scope OpenBot's own apps can have, in one, for OpenBot's own apps only.
 const OPENBOT: &str = "openbot";
 
+/// The name an OpenBot gives itself in its metadata (`issuer`), which the answer to a sign-in there
+/// carries (`iss`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Issuer {
+    /// As the OpenBot writes it: compared as text, never as an address.
+    pub name: String,
+    /// Whether the OpenBot says it names itself in every answer.
+    pub always_named: bool,
+}
+
+impl Issuer {
+    /// Whether an answer that names `iss` is this OpenBot's.
+    pub fn answered(&self, iss: Option<&str>) -> bool {
+        iss.map_or(!self.always_named, |iss| iss == self.name)
+    }
+}
+
 /// How this app signs in to an OpenBot, as that OpenBot publishes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Metadata {
+    /// Who has to have answered a sign-in there.
+    pub issuer: Issuer,
     pub authorization_endpoint: String,
     pub token_endpoint: String,
     pub revocation_endpoint: Option<String>,
@@ -239,6 +258,10 @@ fn json_object(
 /// behind an edge that challenges bots (OpenBot Cloud's `api.open.bot` and `my.open.bot`). Its
 /// metadata, asked on the first, sends the browser to the second, where the person may already be
 /// signed in, and keeps the app's own calls on the first.
+///
+/// The name the OpenBot gives itself (`issuer`), which its sign-in answers are checked against, is
+/// where people's browsers sign in, so it is held to the same addresses. Every OpenBot an app can
+/// sign in to has published one.
 fn metadata_from(
     address: &str,
     document: &serde_json::Map<String, serde_json::Value>,
@@ -288,7 +311,20 @@ fn metadata_from(
     if !supports_s256 {
         return Err("the metadata lists no S256 code challenge".into());
     }
+    endpoint("issuer", true)?;
+    let issuer = Issuer {
+        name: document
+            .get("issuer")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("the metadata names no issuer")?
+            .to_owned(),
+        always_named: document
+            .get("authorization_response_iss_parameter_supported")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false),
+    };
     Ok(Metadata {
+        issuer,
         authorization_endpoint: endpoint("authorization_endpoint", true)?
             .ok_or("the metadata names no authorization_endpoint")?,
         token_endpoint: endpoint("token_endpoint", false)?
@@ -620,6 +656,8 @@ mod tests {
 
     fn document(authorization: &str, token: &str) -> serde_json::Map<String, serde_json::Value> {
         let serde_json::Value::Object(document) = serde_json::json!({
+            "issuer": authorization.replace("/oauth2/authorize", ""),
+            "authorization_response_iss_parameter_supported": true,
             "authorization_endpoint": authorization,
             "token_endpoint": token,
             "revocation_endpoint": token.replace("/token", "/revoke"),
@@ -680,6 +718,13 @@ mod tests {
                 format!("https://{web}/api/auth/hosted/sign-out").into(),
             );
             let metadata = metadata_from(&address, &published).unwrap();
+            assert_eq!(
+                metadata.issuer,
+                Issuer {
+                    name: format!("https://{web}/api/auth"),
+                    always_named: true,
+                }
+            );
             assert_eq!(
                 metadata.authorization_endpoint,
                 format!("https://{web}/api/auth/oauth2/authorize")
@@ -746,6 +791,50 @@ mod tests {
             ),
         )
         .is_err());
+    }
+
+    /// The name an OpenBot gives itself is on the address, or a sibling name of it, as its sign-in
+    /// page is. One that names itself as another, or not at all, is not one to sign in to.
+    #[test]
+    fn an_openbot_named_as_another_address_or_not_at_all_is_not_signed_in_to() {
+        let address = "https://api.openbot.example";
+        let named = |issuer: serde_json::Value| {
+            let mut document = document(
+                "https://my.openbot.example/api/auth/oauth2/authorize",
+                "https://api.openbot.example/api/auth/oauth2/token",
+            );
+            document.insert("issuer".into(), issuer);
+            metadata_from(address, &document).map(|metadata| metadata.issuer.name)
+        };
+        // Kept exactly as it is written.
+        for own in [
+            "https://api.openbot.example/api/auth",
+            "https://my.openbot.example/api/auth",
+            "https://MY.openbot.example:443/api/auth",
+        ] {
+            assert_eq!(named(own.into()).as_deref(), Ok(own));
+        }
+        for refused in [
+            serde_json::json!("https://my.open.bot/api/auth"),
+            serde_json::json!("https://openbot.example/api/auth"),
+            serde_json::json!("http://my.openbot.example/api/auth"),
+            serde_json::json!("https://my.openbot.example:8443/api/auth"),
+            serde_json::json!("openbot"),
+            serde_json::json!(""),
+            serde_json::Value::Null,
+        ] {
+            assert!(named(refused.clone()).is_err(), "{refused}");
+        }
+
+        // Through the check itself, as Connect and every launch ask it.
+        let openbot = FakeOpenBot::start(Shape::Current);
+        for issuer in [
+            serde_json::json!("https://my.open.bot/api/auth"),
+            serde_json::Value::Null,
+        ] {
+            openbot.describes("issuer", issuer);
+            assert_eq!(kind(&openbot.address()), Some(Kind::TooOld));
+        }
     }
 
     /// The end of the browser's session is a page for the browser, so it may be where the

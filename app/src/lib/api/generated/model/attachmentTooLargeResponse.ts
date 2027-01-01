@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The file is larger than this OpenBot takes for a file of its kind (the deployment's attachmentLimits). Nothing was kept.
+ * The file is larger than this OpenBot takes. Starting an upload (createAttachmentUpload), it is larger than the largest file of any kind the deployment's attachmentLimits take, and no part was sent. Completing one (completeAttachmentUpload), it is larger than they take for a file of its kind, or it is a Word, Excel or PowerPoint file too large once it's unpacked; nothing was kept.
  */
 export type AttachmentTooLargeResponse = Problem;

@@ -7,6 +7,7 @@ import { CodingAgentsSection } from "@/components/settings/coding-agents";
 import {
   ConnectInsteadSection,
   ConnectionSections,
+  EarlierOpenBotSection,
 } from "@/components/settings/connection-sections";
 import { ThisComputerSections } from "@/components/settings/this-computer-sections";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -80,6 +81,7 @@ function ComputerPage() {
       ) : (
         <>
           <ThisComputerSections />
+          <EarlierOpenBotSection here />
           <CodingAgentsSection />
           {connection.canConnect ? (
             <ConnectInsteadSection moveToCloud={connection.moveToCloud} />

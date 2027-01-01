@@ -8,13 +8,13 @@ import {
   chatGate,
   connectLocalEval,
   heldForRoom,
-  licenceDue,
   type LocalConnection,
   LocalEvalError,
   type LocalFailure,
   type LocalReason,
   type LocalReport,
   type LocalTerms,
+  licenceDue,
   localEvalDownload,
   localEvalRoom,
   localEvalSteps,
@@ -363,6 +363,22 @@ export const RELEASE_SAID =
   "Updating OpenBot. Your Bots, sign-ins and data stay as they are.";
 
 /**
+ * What the shell proved about the person's data once an interrupted update was put back
+ * (`upgrade::DataKept`). Never said before it says so.
+ */
+export type DataKept = "nothing-lost" | "as-before";
+
+export const INTERRUPTED_SAID =
+  "Your last update was interrupted. OpenBot is finishing it now and opens by itself when it's ready.";
+
+const DATA_KEPT_SAID: Record<DataKept, string> = {
+  "nothing-lost":
+    "Nothing was lost. Your Bots, sign-ins and data stay as they are.",
+  "as-before":
+    "Your Bots, sign-ins and data are as they were before the update.",
+};
+
+/**
  * An update that failed, and where it stopped once the CLI's record says (`failedStep`), in plain
  * words. The step's own name and the releases are in the log (`log_update_due`). Its data is kept
  * either way: `local update` never deletes it, and the next Start repairs what a stopped update left
@@ -388,7 +404,7 @@ function updateFailedSaid(step: string | null, runsWhatItHad = true): string {
 }
 
 /** What renewing an ended licence asks of the person, with a card of its own (`LocalNeeds`). */
-type RenewalAsks =
+export type RenewalAsks =
   | "eula-acceptance-required"
   | "authentication-required"
   | "other-organization"
@@ -1458,6 +1474,7 @@ export function LocalIntelligence({
   handOff = null,
   open = [],
   releaseDue = false,
+  interrupted = null,
   waitingOn = null,
   room = null,
   presentation = "default",
@@ -1478,6 +1495,8 @@ export function LocalIntelligence({
   waitingOn?: string | null;
   /** Start updates OpenBot itself (`upgrade_due`): the journey counts it from the start. */
   releaseDue?: boolean;
+  /** This Start finishes an update that was interrupted, and what is known of the data so far. */
+  interrupted?: { dataKept: DataKept | null } | null;
   /** What Docker Desktop's window may want while the engine wakes: see `handOffNow`. */
   handOff?: string | null;
   /** What OpenBot's own start reports (`setup:progress`): the journey's last stretch. */
@@ -1574,7 +1593,9 @@ export function LocalIntelligence({
             presentation !== "rail"
               ? undefined
               : releaseDue || releasing
-                ? "OpenBot opens by itself when it's ready."
+                ? interrupted
+                  ? INTERRUPTED_SAID
+                  : "OpenBot opens by itself when it's ready."
                 : // A start, with the Starting screen's words: the wait has a reason, said plainly.
                   "Everything OpenBot needs runs on your computer. OpenBot opens by itself when it's ready."
           }
@@ -1605,7 +1626,10 @@ export function LocalIntelligence({
       )}
       {journeying && presentation === "rail" && (releaseDue || releasing) && (
         <p className="update-data-reassurance">
-          Your Bots, sign-ins and data stay as they are.
+          {/* Over an interrupted update, only once the shell has checked. Its line is kept. */}
+          {interrupted
+            ? interrupted.dataKept && DATA_KEPT_SAID[interrupted.dataKept]
+            : "Your Bots, sign-ins and data stay as they are."}
         </p>
       )}
       {handOff && !journeying && <StatusLine>{handOff}</StatusLine>}
@@ -1898,7 +1922,7 @@ function needsPerson(sequence: LocalSequence): boolean {
  *
  * The names come from the licence and the sign-in, never ids or emails, and are shown as text.
  */
-function LicenceElsewhere({
+export function LicenceElsewhere({
   licenceOrganization,
   signedInOrganization,
   said,
@@ -2001,7 +2025,7 @@ function StartFresh({
   );
 }
 
-function SignInToCopilotKit({
+export function SignInToCopilotKit({
   onSignedIn,
   renewal = false,
   now = false,
@@ -2159,7 +2183,7 @@ function SignInToCopilotKit({
 const SIGN_OUT_DID_NOT_TAKE =
   "OpenBot couldn't sign out of the organization you're signed in to. Try again.";
 
-function AcceptTerms({
+export function AcceptTerms({
   refused,
   onAccept,
   onRetry,

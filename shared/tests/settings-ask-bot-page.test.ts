@@ -15,13 +15,20 @@ const asks = (args: unknown, bot?: string) =>
     ...(bot ? { target: { change: { bot: { id: "b1", name: bot } } } } : {}),
   });
 
-test("stopping a delegated task and restoring a computer say what they do, by the Bot's name", () => {
+test("stopping a delegated task, restoring a computer and turning one on say what they do, by the Bot's name", () => {
   expect(asks({ action: "stop_handed_work" }, "Scout")).toBe(
     "stop Scout's delegated task",
   );
   expect(asks({ action: "restore_computer" }, "Scout")).toBe(
     "restore Scout's computer from a saved copy",
   );
-  for (const action of ["stop_handed_work", "restore_computer"])
+  expect(asks({ action: "turn_on_computer" }, "Scout")).toBe(
+    "turn on Scout's computer",
+  );
+  for (const action of [
+    "stop_handed_work",
+    "restore_computer",
+    "turn_on_computer",
+  ])
     expect(asks({ action })).not.toMatch(/OpenBot settings|_/);
 });

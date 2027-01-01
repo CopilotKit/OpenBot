@@ -499,7 +499,7 @@ export type OrganizationNotFoundResponse = Problem;
 export type RecorderSecretConflictResponse = Problem;
 
 /**
- * The body is larger than this address takes. Only an address that limits its body answers this; the detail says how much it takes where the limit is a person's to meet.
+ * The body is larger than this address takes. Where an operation's description says so, the file the body carries is refused this way too when it is larger than the limit for its kind or too large once it's unpacked; the detail says how much it takes where the limit is a person's to meet. Every address answers this, whether or not it lists it, for a body it reads past 128 MB, the most OpenBot reads of one request: "The request is larger than 128MB, the most OpenBot reads." An address that answers without reading such a body gives its own answer. A body that ran past 128 MB, or that was declared larger than 128 MB or sent without a declared length and refused before it was read, is answered with its connection closed, so a client still writing may see the connection drop instead of the answer. A body declared within 128 MB and refused for its size is read to its end first, so the answer arrives. A body declared larger than 1 GB is refused before OpenBot reads it, with a bare 413 and no problem body; read that as the same refusal.
  */
 export type PayloadTooLargeResponse = Problem;
 
@@ -519,7 +519,7 @@ export type TooManyRecorderConnectCodesResponse = Problem;
 export type ServerErrorResponse = Problem;
 
 /**
- * Any other status, in the same problem details shape. The statuses listed for an operation are the ones its own rules produce; this covers the rest, such as a proxy in front of the server refusing a request too large to read (413, 414, 431) or a gateway that cannot reach it (502, 503, 504). A client reads detail and retryable from it like any other problem.
+ * Any other status, in the same problem details shape. The statuses listed for an operation are the ones its own rules produce; this covers the rest, such as a proxy in front of the server refusing a request too large to read (413, 414, 431), the server itself refusing a body past 128 MB (413, as PayloadTooLarge says), or a gateway that cannot reach it (502, 503, 504). A client reads detail and retryable from it like any other problem.
  */
 export type UnexpectedErrorResponse = Problem;
 

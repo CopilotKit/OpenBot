@@ -47,9 +47,13 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "a person queues or sends a message (sessionStorage)",
   },
+  "app/src/components/channels/composer/kept-first-message.ts": {
+    calls: 1,
+    when: "a person's send fails and its words go back in the box: what went back, under the message's id, until the next page decides on it (localStorage, or the tab's sessionStorage in a browser without Web Locks)",
+  },
   "app/src/components/channels/composer/saved-draft.ts": {
-    calls: 2,
-    when: "as the person types or sends, their own draft",
+    calls: 4,
+    when: "as the person types, picks a model or a Bot, or sends: their own draft, and a sent message kept until the server has it (localStorage, or the tab's sessionStorage in a browser without Web Locks)",
   },
   "app/src/components/chief-of-staff/time-zone-notice.tsx": {
     calls: 1,
@@ -125,6 +129,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "a person opens or closes a Bot in the sidebar",
   },
+  "app/src/lib/channels/start-try.ts": {
+    calls: 1,
+    when: "a person sends a new conversation's first message, and once more as its request's body is built: the try, under the person and the organization, until the conversation opens or the server refuses it (sessionStorage)",
+  },
   "app/src/lib/chunk-recovery.ts": {
     calls: 1,
     when: "once, when a new release's code fails to load",
@@ -137,9 +145,13 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "a person hands over a computer (sessionStorage)",
   },
+  "app/src/lib/connections/connect-press.ts": {
+    calls: 1,
+    when: "a person presses Connect for the shared account, which opens a new tab: a one-time note for that tab",
+  },
   "app/src/lib/copilot/bot-thread.ts": {
     calls: 1,
-    when: "once per Bot, its thread's id",
+    when: "a person sends the first message of a Bot's conversation: its thread's id",
   },
   "app/src/lib/copilot/carry-on-group.ts": {
     calls: 1,

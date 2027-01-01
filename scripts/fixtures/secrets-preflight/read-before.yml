@@ -1,0 +1,15 @@
+name: Read before
+on:
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "uses it too soon"
+        env:
+          SOME_KEY: ${{ secrets.SOME_KEY }}
+      - uses: $/.github/actions/secrets-preflight
+        with:
+          required: SOME_KEY
+        env:
+          SOME_KEY: ${{ secrets.SOME_KEY != '' }}

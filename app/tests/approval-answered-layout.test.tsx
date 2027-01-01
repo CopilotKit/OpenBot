@@ -6,6 +6,7 @@ import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import {
+  APPROVALS_PATH,
   approvalDecisionPath,
   approvalInboxResponse,
   approvalWriteResponse,
@@ -109,6 +110,8 @@ const CLICK_ID = "click-1";
 type Server = {
   messages: unknown[];
   requests: Record<string, unknown>[];
+  /** The screenshot a request holds while it waits, and how often it was read. */
+  picture?: { bytes: Buffer; reads: number };
 };
 
 const ASKED_INVITE = {
@@ -354,6 +357,19 @@ async function open(
         },
       });
     }
+    const picture = /\/([^/]+)\/pictures\/([^/]+)$/.exec(path);
+    if (path.startsWith(`${APPROVALS_PATH}/`) && picture) {
+      // As the server has it: there while its request waits, and gone once it is answered.
+      const waits = server.requests.some(
+        (one) => one.id === picture[1] && one.status === "pending",
+      );
+      if (!waits || !server.picture) return route.fulfill({ status: 404 });
+      server.picture.reads += 1;
+      return route.fulfill({
+        contentType: "image/png",
+        body: server.picture.bytes,
+      });
+    }
     if (path.startsWith("/api/")) {
       const body = request.postData() ?? undefined;
       const wrote = approvalWriteResponse(
@@ -574,6 +590,200 @@ describe.skipIf(!asked)("an answered approval in a conversation", () => {
           }
         }, 120_000);
       }
+});
+
+const UPLOAD_ID = "upload-1";
+const SHOT_ID = "screenshot-3fa94c1e07b2";
+const UPLOAD_ARGS = {
+  channels: "#ops",
+  file: SHOT_ID,
+  initial_comment: "Checkout is slow again. Here is the status page.",
+};
+const ASKED_UPLOAD = [
+  {
+    id: "u3",
+    role: "user",
+    content: "Post a screenshot of our status page in #ops.",
+  },
+  {
+    id: "a6",
+    role: "assistant",
+    content: "",
+    toolCalls: [
+      {
+        id: UPLOAD_ID,
+        type: "function",
+        function: {
+          name: "mcp__composio-slack__SLACK_UPLOAD_OR_CREATE_A_FILE_IN_SLACK",
+          arguments: JSON.stringify(UPLOAD_ARGS),
+        },
+      },
+    ],
+  },
+];
+
+/** A page as a Bot's browser shows it, taken for real, so the card is judged on something to read. */
+async function statusPage(engine: string): Promise<Buffer> {
+  const browser = browsers.get(engine);
+  if (!browser) throw new Error(`no ${engine}`);
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 800 },
+  });
+  try {
+    await page.setContent(`<body style="margin:0;font:20px sans-serif;color:#1c2430;background:#f6f7f9">
+      <header style="background:#fff;border-bottom:1px solid #dde1e7;padding:28px 64px;font-size:28px;font-weight:700">Acme status</header>
+      <main style="padding:48px 64px">
+        <p style="background:#fdf0d5;border-radius:12px;padding:28px;font-size:28px;font-weight:600">Checkout is slower than usual</p>
+        ${["API", "Checkout", "Search", "Webhooks"].map((name) => `<p style="background:#fff;border:1px solid #dde1e7;border-radius:12px;padding:24px 28px;display:flex;justify-content:space-between"><b>${name}</b><span>${name === "Checkout" ? "Degraded" : "Operational"}</span></p>`).join("")}
+      </main></body>`);
+    return await page.screenshot();
+  } finally {
+    await page.close();
+  }
+}
+
+function uploadRequest(bytes: Buffer) {
+  return {
+    id: "approval-upload",
+    status: "pending",
+    createdAt: "2026-12-31T10:00:00.000Z",
+    action: {
+      botId: "general-assistant",
+      toolRef: "composio-slack/SLACK_UPLOAD_OR_CREATE_A_FILE_IN_SLACK",
+      effect: "write",
+      scope: "composio-slack",
+      threadId: "thread-1",
+      toolCallId: UPLOAD_ID,
+      args: UPLOAD_ARGS,
+      target: {},
+      pictures: [
+        {
+          id: SHOT_ID,
+          name: "screenshot.png",
+          mimeType: "image/png",
+          sizeBytes: bytes.byteLength,
+          width: 1280,
+          height: 800,
+        },
+      ],
+      policy: {
+        behaviour: "ask",
+        source: "safety",
+        reason: "Sending something to other people asks you first.",
+        kind: "sending",
+      },
+    },
+  };
+}
+
+/*
+ * A person says yes to a screenshot they can see. While the request waits its card draws the picture,
+ * large enough to read, and never the Bot's handle for it. OpenBot holds the picture only until then,
+ * so an answered card, live and after a reload, says it wasn't kept, and nothing asks for it again.
+ */
+describe.skipIf(!asked)("an approval that sends a screenshot", () => {
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const window of WINDOWS)
+        for (const choice of ["Allow once", "Deny"] as const) {
+          const said = choice === "Deny" ? "Denied" : "Allowed once";
+          const name = `${choice === "Deny" ? "denied" : "allowed"}-${engine}-${theme}-${window.width}`;
+          test(`shows it, then says it wasn't kept (${choice}), in ${engine}, ${theme}, ${window.width}px`, async () => {
+            const bytes = await statusPage(engine);
+            const server: Server = {
+              messages: ASKED_UPLOAD,
+              requests: [uploadRequest(bytes)],
+              picture: { bytes, reads: 0 },
+            };
+            let page = await open(engine, theme, window, server);
+            try {
+              const card = page.getByRole("region", {
+                name: "Waiting for your approval",
+              });
+              const picture = card.getByRole("img", { name: "screenshot.png" });
+              await picture.waitFor({ timeout: 15_000 });
+              await styled(page);
+              await shoot(page, `screenshot-1-asked-${name}`);
+              await expectSettled(() =>
+                picture.evaluate(
+                  (image) => (image as HTMLImageElement).naturalWidth,
+                ),
+              ).toBe(1280);
+              const drawn = await picture.boundingBox();
+              expect(drawn?.height ?? 0).toBeGreaterThan(150);
+              expect((drawn?.x ?? 0) + (drawn?.width ?? 0)).toBeLessThanOrEqual(
+                window.width,
+              );
+              await expectSettled(() => card.textContent()).toContain("#ops");
+              await expectSettled(() => card.textContent()).not.toContain(
+                SHOT_ID,
+              );
+              expect(await scrollsSideways(page)).toBe(false);
+
+              // Pressed, it opens over the page at full size, and Escape puts it away.
+              await picture.click();
+              const full = page.getByRole("dialog");
+              await full.waitFor({ timeout: 15_000 });
+              await styled(page);
+              await shoot(page, `screenshot-2-full-${name}`);
+              await page.keyboard.press("Escape");
+              await full.waitFor({ state: "detached", timeout: 15_000 });
+
+              await answer(page, choice);
+              await answerLine(page, said).waitFor({ timeout: 15_000 });
+              await card.waitFor({ state: "detached", timeout: 15_000 });
+
+              carriedOn(server);
+              server.messages = [
+                ...ASKED_UPLOAD,
+                {
+                  id: "t6",
+                  role: "tool",
+                  toolCallId: UPLOAD_ID,
+                  content:
+                    choice === "Deny"
+                      ? JSON.stringify({ ok: false, error: DECLINED_BY_PERSON })
+                      : "Posted.",
+                },
+                { id: "a7", role: "assistant", content: "That's done." },
+              ];
+              const reads = server.picture?.reads;
+              for (const when of ["live", "reloaded"]) {
+                if (when === "reloaded") {
+                  await page.close();
+                  page = await open(engine, theme, window, server);
+                  await answerLine(page, said).waitFor({ timeout: 15_000 });
+                }
+                const line = answerLine(page, said);
+                await line.locator("summary").click();
+                const kept = line.getByRole("list", { name: "Screenshots" });
+                await expectSettled(() => kept.textContent()).toContain(
+                  "OpenBot didn't keep this screenshot.",
+                );
+                await styled(page);
+                await shoot(page, `screenshot-3-${when}-${name}`);
+                // It lines up with the answered card it stands under.
+                const row = await kept.boundingBox();
+                const above = await line
+                  .locator(".bg-card")
+                  .first()
+                  .boundingBox();
+                expect(row?.width).toBe(above?.width as number);
+                expect(row?.x).toBe(above?.x as number);
+                await expectSettled(() => line.getByRole("img").count()).toBe(
+                  0,
+                );
+                await expectSettled(() => line.textContent()).not.toContain(
+                  SHOT_ID,
+                );
+                expect(await scrollsSideways(page)).toBe(false);
+              }
+              expect(server.picture?.reads).toBe(reads);
+            } finally {
+              await page.close();
+            }
+          }, 120_000);
+        }
 });
 
 describe.skipIf(!asked)("approval state and viewport review", () => {

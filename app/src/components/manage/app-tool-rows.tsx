@@ -3,11 +3,26 @@ import { Link } from "@tanstack/react-router";
 import * as React from "react";
 import { useEffect, useState } from "react";
 import { LabelSelect } from "@/components/approvals/rules";
-import { IconChevronRight, IconSearch } from "@/components/icons";
+import {
+  IconChevronRight,
+  IconInfoCircle,
+  IconSearch,
+} from "@/components/icons";
 import { LoadingRows } from "@/components/layout/loading-rows";
 import { PageEmpty, PageRows } from "@/components/layout/page-shell";
 import { reachWords } from "@/components/manage/paged-bots";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import {
   Item,
   ItemActions,
@@ -31,10 +46,17 @@ import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { SEARCH_MAX } from "@/lib/people/queries";
 import {
+  TOOL_KIND_INK,
+  TOOL_KIND_LABEL,
+  toolKind,
+  toolKindSaid,
+} from "@/lib/plugins/tool-kind";
+import {
   byToolMatch,
   toolInWords,
   toolMatches,
 } from "@/lib/plugins/tool-words";
+import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
 /** What a row of the Tools list shows of one tool. */
@@ -43,6 +65,8 @@ type ToolRow = {
   ref: string;
   description: string;
   effect: string;
+  /** The connector warns that it deletes or destroys something. */
+  destructive: boolean;
   grantedTo: readonly string[];
 };
 
@@ -57,9 +81,13 @@ type ToolRow = {
  *
  * In the personal edition the rows are ordered by their words (`listed`), which only the page can
  * work out: they are drawn fifty at a time and searched here.
+ *
+ * Every row has an info button after its name (`ToolAbout`): the connector's whole description,
+ * what kind of tool it is and what its setting means, in a popover over the list.
  */
 export function AppToolRows({
   appId,
+  appName,
   personal,
   listed,
   botCount,
@@ -67,6 +95,8 @@ export function AppToolRows({
   levelsFor = personal ? "me" : "everybody",
 }: {
   appId: string;
+  /** The connector's name as its page shows it, for the info popover's sentences. */
+  appName: string;
   personal: boolean;
   /** Every tool in the personal edition's order. Unused in the team edition. */
   listed: readonly ToolRow[];
@@ -104,6 +134,7 @@ export function AppToolRows({
         // Keyed by the search, so a new one starts again at the first fifty.
         <PersonalTools
           appId={appId}
+          appName={appName}
           key={query}
           listed={listed}
           query={query}
@@ -111,6 +142,7 @@ export function AppToolRows({
       ) : (
         <TeamTools
           appId={appId}
+          appName={appName}
           botCount={botCount}
           countPending={countPending}
           query={query}
@@ -122,11 +154,13 @@ export function AppToolRows({
 
 function TeamTools({
   appId,
+  appName,
   botCount,
   countPending,
   query,
 }: {
   appId: string;
+  appName: string;
   /** Undefined on a member's own list: no Bot counts, and no tool page to open. */
   botCount: number | null | undefined;
   countPending: boolean;
@@ -170,13 +204,16 @@ function TeamTools({
             return (
               <Item size="sm">
                 <ItemContent>
-                  <ItemTitle>{label}</ItemTitle>
+                  <ItemTitle>
+                    {label}
+                    <ToolAbout appName={appName} label={label} tool={tool} />
+                  </ItemTitle>
                   {summary ? (
                     <ItemDescription>{summary}</ItemDescription>
                   ) : null}
                 </ItemContent>
                 <ItemActions>
-                  <Effect effect={tool.effect} />
+                  <ToolKindLabel tool={tool} />
                   <ToolLevelSelect appId={appId} label={label} tool={tool} />
                 </ItemActions>
               </Item>
@@ -196,6 +233,7 @@ function TeamTools({
                   >
                     {label}
                   </Link>
+                  <ToolAbout appName={appName} label={label} tool={tool} />
                 </ItemTitle>
                 {summary ? <ItemDescription>{summary}</ItemDescription> : null}
               </ItemContent>
@@ -205,7 +243,7 @@ function TeamTools({
                     {reachWords(tool.grantedTo.length, botCount ?? null)}
                   </span>
                 )}
-                <Effect effect={tool.effect} />
+                <ToolKindLabel tool={tool} />
                 <ToolLevelSelect appId={appId} label={label} tool={tool} />
                 <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
               </ItemActions>
@@ -226,10 +264,12 @@ function TeamTools({
 
 function PersonalTools({
   appId,
+  appName,
   listed,
   query,
 }: {
   appId: string;
+  appName: string;
   listed: readonly ToolRow[];
   query: string;
 }) {
@@ -251,11 +291,14 @@ function PersonalTools({
           return (
             <Item size="sm">
               <ItemContent>
-                <ItemTitle>{label}</ItemTitle>
+                <ItemTitle>
+                  {label}
+                  <ToolAbout appName={appName} label={label} tool={tool} />
+                </ItemTitle>
                 {summary ? <ItemDescription>{summary}</ItemDescription> : null}
               </ItemContent>
               <ItemActions>
-                <Effect effect={tool.effect} />
+                <ToolKindLabel tool={tool} />
                 <ToolLevelSelect appId={appId} label={label} tool={tool} />
               </ItemActions>
             </Item>
@@ -337,6 +380,52 @@ type ToolLevelsState = ReturnType<typeof useToolLevels>;
 
 const ToolLevelsContext = React.createContext<ToolLevelsState | null>(null);
 
+/** What each of a person's own levels means, in a line under the info popover's kind. */
+const TOOL_LEVEL_MEANS: Record<ToolLevel, string> = {
+  always_allow:
+    "Your Bots use it without asking. Deleting, sharing and paying still ask.",
+  needs_approval: "Follows your approval mode.",
+  always_ask: "Your Bots ask you every time.",
+  blocked: "Your Bots never use it.",
+};
+
+/** What each of an admin's levels for everybody means, in the same place. */
+const TEAM_TOOL_LEVEL_MEANS: Record<TeamToolLevel, string> = {
+  members_choose: "Each person's own setting applies.",
+  always_ask: "Everybody's Bots ask every time.",
+  blocked: "No Bot in the organization uses it.",
+};
+
+/**
+ * The level a row shows for one action, and whose it is: the organization's on the admin's list; on
+ * a person's own, theirs, unless an admin set it for everybody, which holds unless the person's own is
+ * stricter (Blocked under an admin's Always ask). One answer for the select and the info popover, so
+ * the two never disagree.
+ */
+function shownLevel(levels: ToolLevelsState, ref: string) {
+  if (levels.levelsFor === "everybody") {
+    const level = levels.teamLevels[ref] ?? "members_choose";
+    return {
+      label: TEAM_TOOL_LEVEL_LABELS[level],
+      means: TEAM_TOOL_LEVEL_MEANS[level],
+      adminHolds: false,
+    };
+  }
+  const byAdmin = levels.teamLevels[ref];
+  const own = levels.levels[ref] ?? "needs_approval";
+  const adminHolds =
+    byAdmin !== undefined &&
+    byAdmin !== "members_choose" &&
+    !(own === "blocked" && byAdmin === "always_ask");
+  const level = adminHolds ? (byAdmin as ToolLevel) : own;
+  return {
+    level,
+    label: TOOL_LEVEL_LABELS[level],
+    means: TOOL_LEVEL_MEANS[level],
+    adminHolds,
+  };
+}
+
 /**
  * One action's level: a select in its row. On a person's own list, an action an admin set for
  * everybody shows the admin's level, locked, and says so, as Claude Desktop marks a tool "Permission
@@ -367,13 +456,7 @@ function ToolLevelSelect({
         value={levels.teamLevels[tool.ref] ?? "members_choose"}
       />
     );
-  const byAdmin = levels.teamLevels[tool.ref];
-  const own = levels.levels[tool.ref] ?? "needs_approval";
-  // The admin's holds unless the person's own is stricter (Blocked under an admin's Always ask).
-  const adminHolds =
-    byAdmin !== undefined &&
-    byAdmin !== "members_choose" &&
-    !(own === "blocked" && byAdmin === "always_ask");
+  const { level, adminHolds } = shownLevel(levels, tool.ref);
   return (
     <span className="relative z-10 flex items-center gap-2">
       {adminHolds ? (
@@ -386,7 +469,7 @@ function ToolLevelSelect({
         onChange={(level) =>
           levels.write.mutate({ appId, toolName: tool.name, level })
         }
-        value={adminHolds ? (byAdmin as ToolLevel) : own}
+        value={level as ToolLevel}
       />
     </span>
   );
@@ -438,20 +521,122 @@ function Rows<T extends { ref: string }>({
 }
 
 /**
- * The effect, not a description. It is what a boundary written about writes evaluates, and an
- * operator writing that rule has no other way to know.
+ * What kind of tool it is, not a description: it reads, changes things or deletes things
+ * (`toolKind`). It is what a boundary written about writes evaluates, and an operator writing that
+ * rule has no other way to know. The tool's own page shows the same.
  */
-function Effect({ effect }: { effect: string }) {
+export function ToolKindLabel({
+  tool,
+}: {
+  tool: { effect: string; destructive?: boolean };
+}) {
+  const kind = toolKind(tool);
   return (
-    <span
-      className={
-        effect === "write"
-          ? "text-warning text-xs"
-          : "text-muted-foreground text-xs"
-      }
-    >
-      {effect === "write" ? "changes things" : "reads"}
+    <span className={cn("text-xs", TOOL_KIND_INK[kind])}>
+      {TOOL_KIND_LABEL[kind]}
     </span>
+  );
+}
+
+/**
+ * The info button after a tool's name, and its dialog: the connector's whole description (the row
+ * shows its first sentence), what kind of tool it is and, where the list has settings, what the one
+ * it shows means. It explains and changes nothing: the setting stays the row's select.
+ *
+ * FOUND IN DOGFOODING (20 Dec 2026, OB-DESIGN-8): with one line per tool, a person couldn't tell
+ * what they were turning on or off, or how it would affect them. A click, not a hover, so it opens by
+ * touch and by keyboard too. Above the row's stretched link on the admin's list, as the select is,
+ * so it opens the dialog and not the tool's page. A dialog, not a popover, because Guido asked for
+ * one (29 Dec 2026): the popover was too big for something floating over the list.
+ */
+function ToolAbout({
+  appName,
+  label,
+  tool,
+}: {
+  appName: string;
+  label: string;
+  tool: {
+    ref: string;
+    description: string;
+    effect: string;
+    destructive?: boolean;
+  };
+}) {
+  const levels = React.useContext(ToolLevelsContext);
+  const kind = toolKind(tool);
+  const shown = levels?.offered ? shownLevel(levels, tool.ref) : null;
+  // A vendor often wraps its description at a fixed width: its paragraphs, each read as one line.
+  const paragraphs = tool.description
+    .trim()
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.replace(/\s*\n\s*/g, " ").trim())
+    .filter(Boolean);
+  return (
+    <Dialog>
+      <DialogTrigger
+        aria-label={`About ${label}`}
+        render={
+          <Button
+            className="relative z-10 -my-1 text-muted-foreground"
+            size="icon-xs"
+            type="button"
+            variant="ghost"
+          />
+        }
+      >
+        <IconInfoCircle />
+      </DialogTrigger>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>{label}</DialogTitle>
+          <DialogDescription>
+            <span className={cn("font-medium", TOOL_KIND_INK[kind])}>
+              {TOOL_KIND_LABEL[kind]}
+            </span>
+            {` · ${appName}`}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody className="gap-3 [overflow-wrap:anywhere]">
+          <div className="flex flex-col gap-2">
+            {paragraphs.length > 0 ? (
+              paragraphs.map((paragraph, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the paragraphs of one fixed text, in order.
+                <p key={index}>{paragraph}</p>
+              ))
+            ) : (
+              <p className="text-muted-foreground">{`${appName} gives no description for this action.`}</p>
+            )}
+          </div>
+          <div className="flex flex-col gap-0.5 border-border border-t pt-3">
+            <p>{toolKindSaid(kind, appName)}</p>
+            <p className="text-muted-foreground text-xs">
+              {kind === "read"
+                ? `As ${appName} describes it.`
+                : `As ${appName} describes it. OpenBot counts anything it can't tell as a change.`}
+            </p>
+          </div>
+          {shown ? (
+            <p className="border-border border-t pt-3">
+              <span className="font-medium">{shown.label}:</span> {shown.means}
+              {shown.adminHolds ? (
+                <span className="text-muted-foreground">
+                  {" "}
+                  Set by your admin.
+                </span>
+              ) : null}
+            </p>
+          ) : null}
+        </DialogBody>
+        <DialogFooter>
+          <DialogClose
+            render={<Button size="sm" type="button" variant="outline" />}
+          >
+            Close
+          </DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

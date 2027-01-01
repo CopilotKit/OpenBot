@@ -90,7 +90,7 @@ export const getListComponentsUrl = (
 };
 
 /**
- * Return one page of the components the organization's Bots draw in conversations: charts, cards and the ones an admin wrote in Playground. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components written in Playground, each published one with the source a conversation draws it from. view says how much of each to send: a screen that lists components without drawing or editing them asks for summary, and a conversation that only draws them asks for published. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged, so a client reading it again costs little.
+ * Return one page of the components the organization's Bots draw in conversations: charts, cards and the ones an admin wrote. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components an admin wrote, each published one with the source a conversation draws it from. view says how much of each to send: a screen that lists components without drawing or editing them asks for summary, and a conversation that only draws them asks for published. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged, so a client reading it again costs little.
  * @summary List components
  */
 export const listComponents = async (
@@ -162,7 +162,7 @@ export const getDeleteComponentUrl = (
 };
 
 /**
- * Delete a component an admin wrote in Playground: its source, its draft, and every Bot's permission to draw it. Conversations stop drawing it. A component that comes with OpenBot can't be deleted; unpublish it instead. Recorded on the audit trail. Only an admin may delete one.
+ * Delete a component an admin wrote: its source, its draft, and every Bot's permission to draw it. Conversations stop drawing it. A component that comes with OpenBot can't be deleted; unpublish it instead. Recorded on the audit trail. Only an admin may delete one.
  * @summary Delete a Playground component
  */
 export const deleteComponent = async (

@@ -32,7 +32,7 @@ import { ClientError } from "@/lib/client";
 import { desktopShell } from "@/lib/desktop/shell";
 import { enterpriseKeys } from "@/lib/enterprise/queries";
 import { inBackground } from "@/lib/in-background";
-import { optimistically } from "@/lib/optimistic";
+import { type Drawn, optimistically, pressTaken } from "@/lib/optimistic";
 import { type Skill, skillKeys } from "@/lib/skills/queries";
 import { teamGrantKeys } from "@/lib/team-grants/queries";
 import { confirmOnReturn } from "./confirm-on-return";
@@ -187,13 +187,13 @@ export function pressedInPlace<Variables, Data>(
     mutationKey,
     onMutate,
     onSettled: (
-      _data: unknown,
+      data: unknown,
       error: Error | null,
       variables: Variables,
-      kept: { before: Data | undefined } | undefined,
+      kept: { before: Data | undefined; drawn?: Drawn } | undefined,
     ) => {
       if (error) onError(error, variables, kept);
-      onSettled();
+      onSettled(data, error, variables, kept);
     },
   };
 }
@@ -313,6 +313,7 @@ export function setPluginGrantMutationOptions(queryClient: QueryClient) {
         drawings.forEach((drawing, index) => {
           drawing.onError(error, variables, kept?.[index] as never);
         });
+      else for (const one of kept ?? []) if (one.drawn) pressTaken(one.drawn);
       drawings[0]?.onSettled();
     },
   });
@@ -851,7 +852,7 @@ function defaultAccountDrawing(queryClient: QueryClient) {
       data: unknown,
       error: Error | null,
       press: Press,
-      kept: { before: BrokeredAccounts | undefined } | undefined,
+      kept: { before: BrokeredAccounts | undefined; drawn?: Drawn } | undefined,
     ) => drawing(press).onSettled(data, error, press, kept),
   };
 }

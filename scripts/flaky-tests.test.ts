@@ -607,6 +607,7 @@ describe("the token stays out of the test steps", () => {
               read.with?.artifact === artifact,
           ),
         );
+    // ci-reads: .github/workflows/**
     const workflows = join(ROOT, ".github/workflows");
     const missing: string[] = [];
     for (const file of readdirSync(workflows).filter((name) =>

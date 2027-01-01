@@ -272,6 +272,7 @@ async function expectDown(stack: Stack) {
   const still = SERVICES.filter((_, i) => statuses[i]);
   let records = "";
   if (still.length)
+    // ci-reads: none (the fake Docker's own records)
     for (const project of await readdir(dockerState).catch(() => []))
       for (const file of await readdir(join(dockerState, project)).catch(
         () => [],

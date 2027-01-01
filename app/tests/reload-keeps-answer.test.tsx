@@ -240,20 +240,11 @@ beforeAll(() => {
           intelligence: { wsUrl: `ws://127.0.0.1:${gateway.port}/client` },
           telemetryDisabled: true,
         });
-      if (/\/conversations\/[^/]+\/join-tokens$/.test(url.pathname))
-        return NativeResponse.json(
-          {
-            joinToken: "join-token",
-            expiresAt: new Date(Date.now() + 30_000).toISOString(),
-            threadId: THREAD,
-            runId: null,
-            realtime: {
-              clientUrl: `ws://127.0.0.1:${gateway.port}/client`,
-              topic: TOPIC,
-            },
-          },
-          { status: 201 },
-        );
+      if (
+        init?.method === "GET" &&
+        /\/conversations\/[^/]+\/run-status$/.test(url.pathname)
+      )
+        return NativeResponse.json({ runId: null });
       if (url.pathname.endsWith(`/agent/${BOT}/connect`))
         return NativeResponse.json({
           threadId: THREAD,

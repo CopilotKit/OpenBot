@@ -318,6 +318,10 @@ test.each([
   "reason=not-set-up",
   // The sign-in came back from a different sign-in service; an admin checks the app.
   "reason=wrong-issuer",
+  // This browser is another account's: Connect again here would connect theirs.
+  "reason=other-person",
+  // Started in an organization the person can't connect it in now; its admin decides that.
+  "reason=other-organization",
   // The app won't give the access OpenBot asked for; its owner decides that.
   "reason=refused&code=invalid_scope",
 ])(

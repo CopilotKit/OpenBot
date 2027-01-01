@@ -621,14 +621,39 @@ of `osascript` itself as well.
 */
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn podman_install_script(package: &Path, sha256: &str) -> String {
+    checked_copy_script(
+        "folder=$(/usr/bin/mktemp -d /private/var/tmp/openbot-podman.XXXXXXXXXX)",
+        package,
+        "podman.pkg",
+        sha256,
+        "The Podman package is not the one that was downloaded.",
+        "/usr/sbin/installer -pkg \"$folder/podman.pkg\" -target /",
+        PODMAN_PASSWORD_PROMPT,
+    )
+}
+
+/// The AppleScript `podman_install_script` describes, for any download: as an administrator, make
+/// the folder (`folder` sets `$folder` to a new one only root can write to), copy `download` into it
+/// as `name`, check the copy against `sha256`, saying `changed` when it differs, and run `install`
+/// on it. The folder is removed however that ends, unless `install` clears the trap.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn checked_copy_script(
+    folder: &str,
+    download: &Path,
+    name: &str,
+    sha256: &str,
+    changed: &str,
+    install: &str,
+    prompt: &str,
+) -> String {
     let command = format!(
-        "folder=$(/usr/bin/mktemp -d /private/var/tmp/openbot-podman.XXXXXXXXXX) || exit 1; \
+        "{folder} || exit 1; \
          trap '/bin/rm -rf \"$folder\"' EXIT; \
-         /bin/cat {} > \"$folder/podman.pkg\" || exit 1; \
-         if [ \"$(/usr/bin/shasum -a 256 < \"$folder/podman.pkg\")\" != '{sha256}  -' ]; \
-         then echo 'The Podman package is not the one that was downloaded.' >&2; exit 1; fi; \
-         /usr/sbin/installer -pkg \"$folder/podman.pkg\" -target /",
-        shell_arg(package)
+         /bin/cat {} > \"$folder/{name}\" || exit 1; \
+         if [ \"$(/usr/bin/shasum -a 256 < \"$folder/{name}\")\" != '{sha256}  -' ]; \
+         then echo '{changed}' >&2; exit 1; fi; \
+         {install}",
+        shell_arg(download)
     );
     let command = format!(
         "exec /usr/bin/env -i PATH={SYSTEM_PATH} HOME=\"$HOME\" USER=\"$USER\" \
@@ -638,7 +663,7 @@ fn podman_install_script(package: &Path, sha256: &str) -> String {
     format!(
         "do shell script {} with administrator privileges with prompt {}",
         applescript_string(&command),
-        applescript_string(PODMAN_PASSWORD_PROMPT)
+        applescript_string(prompt)
     )
 }
 
@@ -1264,24 +1289,15 @@ pub(crate) fn run_administrator_script(script: &str) -> Prompted {
     ))
 }
 
-/// A path that has to survive being a shell word inside an AppleScript string.
-///
-/// Two layers, applied in this order: single-quote it for the shell, then escape what AppleScript
-/// treats as special in the double-quoted string that carries it.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(crate) fn applescript_shell_arg(path: &Path) -> String {
-    shell_arg(path).replace('\\', "\\\\").replace('"', "\\\"")
-}
-
 /// A path as one single-quoted shell word.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn shell_arg(path: &Path) -> String {
+pub(crate) fn shell_arg(path: &Path) -> String {
     shell_word(&path.to_string_lossy())
 }
 
 /// Text as one single-quoted shell word.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn shell_word(text: &str) -> String {
+pub(crate) fn shell_word(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
@@ -1311,10 +1327,7 @@ fn install_podman_with_pkexec() -> Result<(), Problem> {
 
     // `pkexec` rather than `sudo`: sudo on a desktop with no terminal has nowhere to ask for a
     // password, and pkexec raises the desktop's own authorization dialog.
-    let output = crate::quiet::command("pkexec")
-        .arg(manager)
-        .args(args)
-        .arg("podman")
+    let output = podman_install_command(manager, args)
         .output()
         .map_err(|error| {
             Problem::with(
@@ -1340,20 +1353,26 @@ fn install_podman_with_pkexec() -> Result<(), Problem> {
     ))
 }
 
-/// The package manager this distribution uses, and the words for "install without asking".
+/// `manager` installing Podman behind the desktop's authorization prompt, each by its full path.
+#[cfg(target_os = "linux")]
+fn podman_install_command(manager: &str, args: &[&str]) -> std::process::Command {
+    let mut command = crate::quiet::command("/usr/bin/pkexec");
+    command.arg(manager).args(args).arg("podman");
+    command
+}
+
+/// The package manager this distribution uses, by its full path, and the words for "install
+/// without asking".
 #[cfg(target_os = "linux")]
 fn linux_package_manager() -> Option<(&'static str, &'static [&'static str])> {
-    for (binary, args) in [
-        ("apt-get", &["install", "-y"] as &[&str]),
-        ("dnf", &["install", "-y"]),
-        ("zypper", &["--non-interactive", "install"]),
-        ("pacman", &["-S", "--noconfirm"]),
-    ] {
-        if Path::new("/usr/bin").join(binary).exists() {
-            return Some((binary, args));
-        }
-    }
-    None
+    [
+        ("/usr/bin/apt-get", &["install", "-y"] as &[&str]),
+        ("/usr/bin/dnf", &["install", "-y"]),
+        ("/usr/bin/zypper", &["--non-interactive", "install"]),
+        ("/usr/bin/pacman", &["-S", "--noconfirm"]),
+    ]
+    .into_iter()
+    .find(|(manager, _)| Path::new(manager).exists())
 }
 
 #[cfg(test)]
@@ -1991,15 +2010,20 @@ esac
         );
     }
 
-    /// A path with a space in it is where naive quoting breaks, and the app's own cache directory
-    /// on Windows and macOS both have one.
+    /// Podman's install on Linux runs the system's own `pkexec` and package manager, each named by
+    /// its full path.
     #[test]
-    #[cfg(target_os = "macos")]
-    fn a_path_with_a_space_survives_both_layers_of_quoting() {
-        let quoted = applescript_shell_arg(Path::new("/Users/a b/Application Support/x.pkg"));
-        assert!(quoted.starts_with('\''), "{quoted}");
-        assert!(quoted.contains("Application Support"), "{quoted}");
-        assert!(!quoted.contains("\\\""), "{quoted}");
+    #[cfg(target_os = "linux")]
+    fn podman_is_installed_with_the_systems_own_programs_by_full_path() {
+        let (manager, args) = linux_package_manager().expect("a package manager in /usr/bin");
+        let command = podman_install_command(manager, args);
+        assert_eq!(command.get_program(), "/usr/bin/pkexec");
+        let given: Vec<_> = command.get_args().collect();
+        assert!(
+            Path::new(given[0]).parent() == Some(Path::new("/usr/bin")),
+            "{given:?}"
+        );
+        assert_eq!(given.last().unwrap(), &"podman");
     }
 
     /// The prompt is named where there is one, and none is promised where there is not.

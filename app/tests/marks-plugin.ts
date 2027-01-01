@@ -17,6 +17,7 @@ export const marksPlugin: BunPlugin = {
       namespace: "marks",
     }));
     build.onLoad({ filter: /.*/, namespace: "marks" }, () => {
+      // ci-reads: shared/marks/**
       const dir = join(import.meta.dir, "..", "..", "shared", "marks");
       const marks = Object.fromEntries(
         readdirSync(dir)

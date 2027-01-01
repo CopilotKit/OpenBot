@@ -1,3 +1,4 @@
+import { WorkButton } from "@/components/licence/work-button";
 import {
   IconAlertTriangle,
   IconLoader2,
@@ -312,13 +313,13 @@ export function LearningNextRow({
 }) {
   const { next, canReview, learnError } = learning;
   const learnNow = canReview ? (
-    <Button
+    <WorkButton
       onClick={() => void learning.learnNow()}
       size="sm"
       variant="outline"
     >
       Learn now
-    </Button>
+    </WorkButton>
   ) : null;
   let icon = <IconSparkles />;
   let tone: "ok" | "warn" | "busy" | "plain" = "plain";

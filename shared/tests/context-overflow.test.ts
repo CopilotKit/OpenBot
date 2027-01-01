@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
+  fitWithoutLimit,
   readOverflow,
   roomAfter,
   smallerOutputBudget,
@@ -160,16 +161,191 @@ describe("a provider saying the request is too big", () => {
       "context_length_exceeded",
       "Input is too long for requested model.",
       "Your input exceeds the context window of this model. Please adjust your input and try again.",
-      "Request Entity Too Large",
     ])
       expect(readOverflow(words)).toEqual({ part: "input" });
-    expect(readOverflow("", 413)).toEqual({ part: "input" });
+    expect(readOverflow("Request Entity Too Large")).toEqual({
+      part: "input",
+      bytes: true,
+    });
+    expect(readOverflow("", 413)).toEqual({ part: "input", bytes: true });
     for (const words of [
       "Rate limit reached for gpt-4o in organization org-x on requests per min (RPM): Limit 500, Used 500, Requested 1.",
       "Your credit balance is too low to access the Anthropic API.",
       "Overloaded",
     ])
       expect(readOverflow(words)).toBeUndefined();
+  });
+});
+
+/*
+ * FOUND ON OPENBOT CLOUD, 25 TO 31 DEC 2026: 33 runs in 17 conversations ended on the first five
+ * sentences, read as nothing, and no conversation was shortened. The rest are the wordings pi,
+ * opencode, LiteLLM, hermes-agent and Qwen Code match (their sources, read 31 Dec 2026) that no list
+ * here did.
+ */
+describe("too long, in any provider's words", () => {
+  const READ: [words: string, reading: object][] = [
+    // Ollama (llm/llama_server.go, promptTooLongMessage).
+    [
+      "the prompt is longer than the context length currently available to the model; shorten the prompt, adjust the context length in settings, or use a model with a longer context length",
+      { part: "input" },
+    ],
+    // A limit in characters is no count of tokens: too long, and no number to go by.
+    [
+      "Messages, tools and response format exceed the 100,000 character limit.",
+      { part: "input" },
+    ],
+    // Z.ai, code 1261.
+    [
+      '{"code":"1261","message":"Prompt exceeds max length"}',
+      { part: "input" },
+    ],
+    ['{"code":"1261","message":"Prompt too long"}', { part: "input" }],
+    // Ollama: how far over, never the limit.
+    [
+      "prompt too long; exceeded max context length by 453393 tokens (ref: 00000000-0000-0000-0000-000000000000)",
+      { part: "input", over: 453_393 },
+    ],
+    // BytePlus ModelArk, through LiteLLM.
+    [
+      "Input exceeds the context limit (1048568 tokens). Please shorten the input. Request id: 0000",
+      { part: "input", limit: 1_048_568 },
+    ],
+    [
+      "The input (516368 tokens) is longer than the model's context length (262144 tokens).",
+      { part: "input", limit: 262_144, requested: 516_368, input: 516_368 },
+    ],
+    [
+      "OpenAIException - Requested token count exceeds the model's maximum context length of 131072 tokens.",
+      { part: "input", limit: 131_072 },
+    ],
+    [
+      "litellm.ContextWindowExceededError: litellm._pre_call_checks: Context Window exceeded for given call. No models have context window large enough for this call.\nModel=Qwen3.8-Flash-Next, Max Input Tokens=262144, Got=265262",
+      { part: "input", limit: 262_144, requested: 265_262, input: 265_262 },
+    ],
+    [
+      "Your request exceeded model token limit: 262144 (requested: 270000)",
+      { part: "input", limit: 262_144, requested: 270_000, input: 270_000 },
+    ],
+    [
+      "prompt token count of 140000 exceeds the limit of 128000",
+      { part: "input", limit: 128_000, requested: 140_000, input: 140_000 },
+    ],
+    [
+      "Input length 131393 exceeds the maximum allowed input length of 131040 tokens.",
+      { part: "input", limit: 131_040, requested: 131_393, input: 131_393 },
+    ],
+    [
+      "requested input length 135000 exceeds maximum input length 131072",
+      { part: "input", limit: 131_072, requested: 135_000, input: 135_000 },
+    ],
+    [
+      "Prompt has 5,958,968 tokens, but the configured context size is 256,000 tokens",
+      { part: "input", limit: 256_000, requested: 5_958_968, input: 5_958_968 },
+    ],
+    [
+      "prompt tokens (300000) exceed model maximum (262144)",
+      { part: "input", limit: 262_144, requested: 300_000, input: 300_000 },
+    ],
+    [
+      "Range of input length should be [1, 129024]",
+      { part: "input", limit: 129_024 },
+    ],
+    [
+      "Please reduce the length of the messages or completion. Current length is 140012 while limit is 131072",
+      { part: "input", limit: 131_072, requested: 140_012, input: 140_012 },
+    ],
+    [
+      "length of prompt_tokens (51353) must be less than max_seq_len (32768).",
+      { part: "input", limit: 32_768, requested: 51_353, input: 51_353 },
+    ],
+    [
+      "Input too long: model context limit 1048576 tokens exceeded",
+      { part: "input", limit: 1_048_576 },
+    ],
+    [
+      "Input validation error: `inputs` tokens + `max_new_tokens` must be <= 4096. Given: 5000 `inputs` tokens and 1000 `max_new_tokens`",
+      {
+        part: "total",
+        limit: 4096,
+        requested: 6000,
+        input: 5000,
+        output: 1000,
+      },
+    ],
+    ["invalid params, context window exceeds limit", { part: "input" }],
+    ["model_context_window_exceeded", { part: "input" }],
+    [
+      "Please reduce the length of the messages or completion.",
+      { part: "input" },
+    ],
+    [
+      "The number of tokens to keep from the initial prompt is greater than the context length",
+      { part: "input" },
+    ],
+    [
+      "This text request is too large for the model's configured input limit.",
+      { part: "input" },
+    ],
+    ["Input tokens exceed the configured limit", { part: "input" }],
+    ["tokens in request more than max tokens allowed", { part: "input" }],
+    ["The number of input tokens exceeds maximum length", { part: "input" }],
+    [
+      "[invalid_request_error] decoded body exceeds 50331648 bytes",
+      { part: "input", bytes: true },
+    ],
+  ];
+  for (const [words, reading] of READ)
+    test(words.slice(0, 90), () => {
+      expect(readOverflow(words, 400)).toEqual(reading as never);
+    });
+
+  test("a rate limit, a per-minute cap, an answer's budget and a count of pictures or tools are not", () => {
+    for (const words of [
+      "Too many tokens, please wait before trying again.",
+      "Throttling error: Too many tokens per day, please wait before trying again.",
+      "Rate limit reached for gpt-6 on tokens per min (TPM): Limit 30000, Used 29000, Requested 2000. Please try again in 2s.",
+      "This request would exceed your organization's rate limit of 30,000 input tokens per minute.",
+      "rate_limit_exceeded: too many tokens processed",
+      "too many tokens: max tokens must be less than or equal to 4096, the maximum output for this model",
+      "max_tokens (200000) exceeds the model's context window",
+      "The request has 22 image inputs, and this model accepts at most 20 image inputs per request.",
+      "Image exceeds 5 MB maximum: 6291456 bytes > 5242880 bytes",
+      "Invalid 'tools': array too long. Expected an array with maximum length 128, but got an array with length 140 instead.",
+      "Invalid 'user': string too long. Expected a string with maximum length 64, but got a string with length 80 instead.",
+      "Invalid 'messages[2].tool_calls[0].id': string too long. Expected a string with maximum length 40.",
+      "The tool description exceeds the 1,024 character limit.",
+      "Model loading was stopped due to insufficient system resources. This model requires approximately 9.72 GB of memory.",
+    ])
+      expect({ words, read: readOverflow(words, 400) }).toEqual({
+        words,
+        read: undefined,
+      });
+    // What the answer's budget is over keeps its own reading.
+    expect(
+      readOverflow(
+        "max_tokens is too large: 100000. This model supports at most 16384 completion tokens, whereas you provided 100000.",
+        400,
+      )?.part,
+    ).toBe("output");
+  });
+
+  test("how far over it is teaches no window, and gives no room by itself", () => {
+    forgetLearned();
+    const overflow = readOverflow(
+      "prompt too long; exceeded max context length by 453393 tokens",
+    );
+    if (!overflow) throw new Error("not read");
+    const at = { where: "https://ollama.example/v1", model: "some-model" };
+    learnFrom(at, overflow);
+    expect(startingFor(at, undefined).window).toBeUndefined();
+    expect(roomAfter(overflow, 100_000)).toBeUndefined();
+    expect(smallerOutputBudget(overflow, 32_000)).toBeUndefined();
+    // Only against the caller's own count of the request; a count smaller than that is an estimate
+    // the two don't agree on, so it isn't used.
+    expect(fitWithoutLimit(1_500_000, overflow.over)).toBe(889_615);
+    expect(fitWithoutLimit(400_000, overflow.over)).toBe(340_000);
+    expect(fitWithoutLimit(100_000)).toBe(85_000);
   });
 });
 
