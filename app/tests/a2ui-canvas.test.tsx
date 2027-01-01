@@ -190,6 +190,8 @@ async function open(
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => console.error(error));
+  // A stated moment, so nothing on the page depends on when the test runs; its timers still run.
+  await page.clock.setFixedTime(new Date("2026-12-10T12:00:00Z"));
   if (seed)
     await page.addInitScript((messages) => {
       (window as unknown as { __seed: unknown }).__seed = messages;
@@ -459,6 +461,72 @@ function stockAnswer(): Event[] {
     ...said("reply-1", "EMEA led the rise."),
   ];
 }
+
+/** The same drawn answer in one piece: its root and heading, then the table under them. */
+const DRAWN = [
+  components(SURFACE, [ROOT, heading("Bookings by region, Q3 2026"), CAPTION]),
+  components(SURFACE, [table([["EMEA", "$4,100,000"]])]),
+];
+const REPLY = said("reply-1", "EMEA led the rise.");
+
+/** A surface whole and finished in its first event: a stored turn read back, or a stock agent's. */
+function whole(): Event {
+  const event = created(SURFACE, "canvas", {
+    components: [
+      ROOT,
+      heading("Bookings by region, Q3 2026"),
+      CAPTION,
+      table([["EMEA", "$4,100,000"]]),
+    ],
+  });
+  return {
+    ...event,
+    content: { ...(event.content as object), status: "ready" },
+  };
+}
+
+/**
+ * ONE DRAWN ANSWER, IN EVERY ORDER AND PACE ITS PARTS CAN REACH THE PAGE IN. A real stream hands the
+ * page what one read of the network holds, so the surface's parts, its end and the run's end can all
+ * arrive together; a turn read back from the server brings the surface whole and finished.
+ */
+const ARRIVALS: Record<string, () => (Event | { together: Event[] })[]> = {
+  "part by part": () => [
+    ...renderUiCall("call-1", "answer-1", "canvas", []),
+    created(SURFACE, "canvas"),
+    appended(SURFACE, DRAWN[0]),
+    appended(SURFACE, DRAWN[1]),
+    ready(SURFACE),
+    rendered("call-1", 3),
+    ...REPLY,
+  ],
+  "all in one read": () => [
+    ...renderUiCall("call-1", "answer-1", "canvas", []),
+    {
+      together: [
+        created(SURFACE, "canvas"),
+        appended(SURFACE, DRAWN[0]),
+        appended(SURFACE, DRAWN[1]),
+        ready(SURFACE),
+        rendered("call-1", 3),
+        ...REPLY,
+      ],
+    },
+  ],
+  "whole and finished at once": () => [whole(), ...REPLY],
+  "the reply first, the drawing late, with the run's end": () => [
+    ...REPLY,
+    { together: [whole()] },
+  ],
+  "finished before its root": () => [
+    created(SURFACE, "canvas"),
+    ready(SURFACE),
+    { together: [appended(SURFACE, DRAWN[0]), appended(SURFACE, DRAWN[1])] },
+    ...REPLY,
+  ],
+};
+/** Each way is played this many times: the fault was a race, seen in some runs and not others. */
+const ROUNDS = 3;
 
 // ---- Reading the page -------------------------------------------------------------------------
 
@@ -810,6 +878,42 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         await page.close();
       }
     }, 120_000);
+
+    /*
+     * STAGING, BUILD 258: after a Bot drew, the canvas opened by itself in one run in three; its card's
+     * Open still worked. A real stream hands the page several events in one read, and a stored turn
+     * comes back whole and finished, so the moment "drawing, with something to show" that opening
+     * waited for was often never seen. Opening follows what the turn drew, not the order or pace its
+     * parts arrive in: each way below is played several times, and the canvas opens every time, once.
+     */
+    test(`the canvas opens for a new drawing whatever order and pace its parts arrive in, once, in ${engine}`, async () => {
+      for (let round = 0; round < ROUNDS; round++) {
+        for (const [way, turn] of Object.entries(ARRIVALS)) {
+          const page = await open(engine);
+          try {
+            await play(page, turn(), "What were bookings by region last quarter?");
+            await idle(page);
+            await page.getByText("EMEA led the rise.").waitFor();
+            const shown = `${way}, round ${round + 1}`;
+            await expectSettled(
+              async () =>
+                `${shown}: ${await canvas(page).getByText("$4,100,000").count()}`,
+            ).toBe(`${shown}: 1`);
+            // Once: closed, a turn that draws nothing leaves it closed.
+            await page.getByRole("button", { name: "Close details" }).click();
+            await canvas(page).waitFor({ state: "detached" });
+            await play(page, said("reply-2", "Anything else?"), "Thanks");
+            await idle(page);
+            await page.getByText("Anything else?").waitFor();
+            await expectSettled(
+              async () => `${way}: ${await canvas(page).count()}`,
+            ).toBe(`${way}: 0`);
+          } finally {
+            await page.close();
+          }
+        }
+      }
+    }, 240_000);
 
     test(`one part that doesn't fit leaves the rest drawn, says so, and a follow-up fixes it, in ${engine}`, async () => {
       const page = await open(engine);

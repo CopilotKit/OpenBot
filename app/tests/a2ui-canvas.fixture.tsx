@@ -40,7 +40,8 @@ import { WatchedQueryClient } from "./watched-query-client";
  * `generative-ui-surface` activity the runtime streams for it, or the activity alone, as a stock
  * agent that writes its own surfaces sends it. A `{ "gate": true }` entry holds the turn there until
  * the test calls `window.__go()`, so a surface can be looked at half drawn. Every run's input is kept
- * in `window.__inputs`, to read what the agent was offered.
+ * in `window.__inputs`, to read what the agent was offered. A `{ "together": [...] }` entry hands its
+ * events over in one go, with no frame between them, as one read of a real stream does.
  *
  * `window.__ask(text)` sends the person's message and runs the Bot through CopilotKit, as the
  * conversation screen does. `window.__messages()` is the conversation as the agent holds it; a page
@@ -56,7 +57,10 @@ import { WatchedQueryClient } from "./watched-query-client";
  * - `?carried`: the screen holds the conversation as history being replayed, nothing live, until
  *   `window.__carry()`, as a join does until it finds the Bot still answering in it.
  */
-type Entry = Record<string, unknown> | { gate: true };
+type Entry =
+  | Record<string, unknown>
+  | { gate: true }
+  | { together: Record<string, unknown>[] };
 type Page = Window & {
   __turns: Entry[][];
   __inputs: RunAgentInput[];
@@ -98,6 +102,13 @@ class StockBot extends AbstractAgent {
             await new Promise<void>((resolve) => {
               release = resolve;
             });
+            continue;
+          }
+          if ("together" in entry) {
+            // One read of the stream hands over every event in it at once, with no frame between.
+            await new Promise((resolve) => setTimeout(resolve, 15));
+            for (const event of entry.together)
+              subscriber.next(event as unknown as BaseEvent);
             continue;
           }
           // A stream arrives in pieces: give the page a frame between events.
@@ -151,7 +162,8 @@ function Conversation() {
     };
     page.__ask = async (text: string) => {
       bot.addMessage({
-        id: `asked-${Date.now()}`,
+        // Counted, not timed: the test pins the page's clock.
+        id: `asked-${bot.messages.length}`,
         role: "user",
         content: text,
       });
