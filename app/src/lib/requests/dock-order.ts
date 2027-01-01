@@ -2,9 +2,15 @@
  * What the decision dock above the message box shows, and in what order: the rules, kept apart from
  * drawing so they can be pinned against real inputs.
  *
- * THE ORDER NEVER JUMPS UNDER THE PERSON. A request already shown keeps its place; requests that
- * arrive join after them, the newest first; a request saved for Later goes to the end. Typing never
- * reorders, and a request that arrives while the person writes a reply never takes the selection.
+ * ONE ORDER: what the chat the person is in asks (`here`), then work a Bot drives, where Take over
+ * is (`botDriven`), then the rest, each newest first; a request saved for Later goes to the end.
+ *
+ * A request the chat the person is in just raised goes to the front and is selected: the Bot just
+ * asked, there, and the dock shows what it asked (a dock that stayed on an older request took the
+ * reply typed for the new one). Anything else that arrives joins after what is shown, which keeps
+ * its place and its selection. Typing never reorders, and while the person writes a reply its
+ * request stays selected whatever arrives: a reply always names the request it answers, and one
+ * that changes or closes under it keeps the words and says so.
  *
  * Four views: one request at a time (`focus`), every request (`list`), folded to one line
  * (`folded`), and a reply being written to one request (`reply`). A reply in progress is never
@@ -20,7 +26,18 @@ export type DockItem = {
   at: number;
   /** Saved for Later (this version of it): shown last, and never demands attention. */
   later: boolean;
+  /** Raised in the chat the person is in: first, and one that arrives is shown at once. */
+  here?: boolean;
+  /**
+   * Raised in work a Bot drives, where the dock offers Take over: after the chat's own, before the
+   * rest. A Bot's main chat lists its work's and the person's own subthreads' requests; the design's
+   * dock leads with the work the Bot drives.
+   */
+  botDriven?: boolean;
 };
+
+/** Where a request goes among those that arrive together: lower first. */
+const rank = (item: DockItem) => (item.here ? 0 : item.botDriven ? 1 : 2);
 
 export type DockView = "focus" | "list" | "folded" | "reply";
 
@@ -42,6 +59,11 @@ export type DockState = {
   autoFold: AutoFold;
   /** The request a reply is being written to, while one is. */
   replyId: string | null;
+  /**
+   * What the chat the person is in asked while they wrote a reply to something else: shown once the
+   * reply is done.
+   */
+  heldHere?: string;
 };
 
 export const EMPTY_DOCK: DockState = {
@@ -108,11 +130,20 @@ function sync(
   );
   const shown = state.order.filter((id) => items.has(id));
   const known = new Set(state.order);
-  const arrived = action.items
+  const arrivals = action.items
     .filter((item) => !known.has(item.id))
-    .sort((a, b) => b.at - a.at)
-    .map((item) => item.id);
-  const order = laterLast([...shown, ...arrived], later);
+    .sort((a, b) => rank(a) - rank(b) || b.at - a.at);
+  const arrived = arrivals.map((item) => item.id);
+  // What the chat the person is in just asked goes ahead of what is shown; the rest joins after it.
+  const askedHere = arrivals.filter((item) => item.here).map((item) => item.id);
+  const order = laterLast(
+    [
+      ...askedHere,
+      ...shown,
+      ...arrived.filter((id) => !askedHere.includes(id)),
+    ],
+    later,
+  );
   const firstFill = state.order.length === 0 && order.length > 0;
 
   if (order.length === 0)
@@ -133,6 +164,11 @@ function sync(
       selectedId: replyId,
       replyId,
       view: "reply",
+      heldHere:
+        askedHere.find((id) => !later.has(id)) ??
+        (state.heldHere && items.has(state.heldHere)
+          ? state.heldHere
+          : undefined),
     };
 
   let selectedId = state.selectedId;
@@ -150,6 +186,23 @@ function sync(
       selectedId = next && !later.has(next) ? next : firstWaiting(order, later);
     } else selectedId = firstWaiting(order, later);
   }
+  // The chat the person is in asked something: the dock moves to it. Opening the chat, too, shows
+  // what it asks before a request remembered from elsewhere (a dock that opened on the remembered
+  // one took the reply typed for the chat's own question); one it asks that was remembered stays.
+  const rememberedHere =
+    firstFill &&
+    selectedId !== null &&
+    selectedId === action.remembered &&
+    items.get(selectedId)?.here === true;
+  const newHere = rememberedHere
+    ? undefined
+    : askedHere.find((id) => !later.has(id));
+  // Or asked it while a reply was being written, which is done now.
+  const held =
+    state.heldHere && items.has(state.heldHere) && !later.has(state.heldHere)
+      ? state.heldHere
+      : undefined;
+  if (newHere ?? held) selectedId = newHere ?? held ?? selectedId;
   // Only Later was left, folded away; a request that needs the person arrived: show it.
   const onlyLaterBefore =
     state.order.length > 0 &&
@@ -183,6 +236,7 @@ function sync(
     replyId: null,
     view,
     autoFold,
+    heldHere: undefined,
   };
 }
 
@@ -238,9 +292,24 @@ export function dockReducer(state: DockState, action: DockAction): DockState {
         view: "reply",
         autoFold: "none",
       };
-    case "closeReply":
+    case "closeReply": {
       if (state.view !== "reply") return state;
-      return { ...state, replyId: null, view: "focus", openView: "focus" };
+      // What the chat asked meanwhile is shown now.
+      const held =
+        state.heldHere &&
+        state.order.includes(state.heldHere) &&
+        !state.later.includes(state.heldHere)
+          ? state.heldHere
+          : undefined;
+      return {
+        ...state,
+        replyId: null,
+        view: "focus",
+        openView: "focus",
+        selectedId: held ?? state.selectedId,
+        heldHere: undefined,
+      };
+    }
     case "later": {
       if (!state.order.includes(action.id)) return state;
       const later = new Set([...state.later, action.id]);
