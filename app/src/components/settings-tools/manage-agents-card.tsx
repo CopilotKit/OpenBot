@@ -301,6 +301,12 @@ const MODE_WORDS = {
   orchestrate: "Hands work to its agents, in this order.",
 } as const;
 
+/** How a Bot works, as its caption says it: the default, as a Bot nobody set works, says so. */
+const DEFAULT_MODE_WORDS = {
+  self: "Default: does the work itself, on its first agent.",
+  orchestrate: "Default: hands work to its agents, in this order.",
+} as const;
+
 function Done({ result }: { result: ManageAgentsResult }) {
   switch (result.action) {
     case "list":
@@ -359,9 +365,17 @@ function doneCaption(result: ManageAgentsResult): string | undefined {
           : "Bots that handed work to it stopped.")
       );
     case "delegation":
-      return result.delegation ? MODE_WORDS[result.delegation.mode] : undefined;
+      return result.delegation
+        ? (result.delegation.chosen ? MODE_WORDS : DEFAULT_MODE_WORDS)[
+            result.delegation.mode
+          ]
+        : undefined;
     case "set_delegation": {
       const first = result.delegation?.agents[0]?.name;
+      if (result.delegation && !result.delegation.chosen)
+        return first
+          ? `Back to the default. Works with ${first} first.`
+          : "Back to the default.";
       return first ? `Works with ${first} first now.` : undefined;
     }
   }

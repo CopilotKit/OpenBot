@@ -176,6 +176,31 @@ test("choosing a Bot's agents asks every time with its agents now and after, in 
   );
 });
 
+test("putting a Bot back to the default asks with Default as how it works after, then draws it as the default", async () => {
+  const view = draw("default");
+  const waiting = within(
+    await view.findByRole("region", { name: "Waiting for your approval" }),
+  );
+  expect(
+    waiting.getByText("Put Scout back to how it works by default"),
+  ).toBeTruthy();
+  // How it works, before and after: the default is the after state, said as the default.
+  const rows = waiting.getAllByTestId("before-after");
+  expect(rows.length).toBe(1);
+  expect(rows[0]?.textContent).toContain("Hands work to its agents");
+  expect(rows[0]?.textContent).toContain("Default: hands work to its agents");
+  expect(
+    waiting.queryByRole("radio", {
+      name: APPROVAL_CHOICES.allow_always.label,
+    }),
+  ).toBeNull();
+
+  await view.findByRole("link", { name: "Open Setup" });
+  const cards = cardsOf(view.container);
+  expect(cards.map((card) => card.dataset.state)).toEqual(["done"]);
+  expect(cards[0]?.textContent).toContain("Back to the default.");
+});
+
 test("removing an agent asks every time with the agent struck through, then draws it removed", async () => {
   const view = draw("delete");
   const waiting = within(

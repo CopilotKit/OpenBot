@@ -1045,7 +1045,7 @@ function determinedFileAsk(
 /**
  * What `manage_agents` asks to do, naming the agent by its preview's name (`change.before.name`)
  * and the Bot whose agents change by `change.bot`: "remove the agent Researcher", "change which
- * agents Scout works with".
+ * agents Scout works with", "put Scout back to how it works by default".
  */
 function manageAgentsAsk(
   asked: unknown,
@@ -1059,10 +1059,10 @@ function manageAgentsAsk(
   const name =
     typeof change?.before?.name === "string" ? change.before.name.trim() : "";
   const agent = name ? `the agent ${name}` : "an agent";
-  const visibility =
+  const { visibility, mode } =
     args && typeof args === "object"
-      ? (args as { visibility?: unknown }).visibility
-      : undefined;
+      ? (args as { visibility?: unknown; mode?: unknown })
+      : { visibility: undefined, mode: undefined };
   switch (asked) {
     case "change":
       return visibility === "public"
@@ -1071,8 +1071,10 @@ function manageAgentsAsk(
     case "delete":
       return `remove ${agent}`;
     case "set_delegation": {
-      const bot = botNamed(target);
-      return `change which agents ${bot || "a Bot"} works with`;
+      const bot = botNamed(target) || "a Bot";
+      return mode === "default"
+        ? `put ${bot} back to how it works by default`
+        : `change which agents ${bot} works with`;
     }
     default:
       return "change your agents";

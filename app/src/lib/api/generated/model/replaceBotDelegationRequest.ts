@@ -4,7 +4,8 @@
 import type { BotDelegationMode } from "./botDelegationMode";
 
 export interface ReplaceBotDelegationRequest {
-  mode: BotDelegationMode;
+  /** self or orchestrate, which is then the mode a person chose. null puts it back to the default, as though nobody had chosen, as model and effort take null for theirs. */
+  mode: BotDelegationMode | null;
   /**
    * A model the catalogue offers, or null for the default. Trimmed.
    * @minLength 1
@@ -27,7 +28,7 @@ export interface ReplaceBotDelegationRequest {
    */
   instructions: string;
   /**
-   * The agents it may use, in order, the first being its default. Exactly one in mode self.
+   * The agents it may use, in order, the first being its default. Exactly one in mode self. With mode null, as many as the mode the Bot then works in takes.
    * @minItems 1
    * @maxItems 20
    * @items.minLength 1

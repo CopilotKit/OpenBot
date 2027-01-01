@@ -27,4 +27,6 @@ export interface BotDelegation {
   agents: BotDelegationAgent[];
   /** Whether the caller may change it. */
   canManage: boolean;
+  /** Whether a person chose the mode. False for a Bot nobody set, or one put back to the default: mode is then how such a Bot works on this server. Absent from a server that predates it. */
+  modeChosen?: boolean;
 }

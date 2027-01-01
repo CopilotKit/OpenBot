@@ -20,7 +20,7 @@ export type Change = {
   bot?: { id: string; name: string };
 };
 
-export type Scene = "delegation" | "change" | "delete" | "reads";
+export type Scene = "delegation" | "default" | "change" | "delete" | "reads";
 
 export type Call = {
   id: string;
@@ -106,6 +106,36 @@ const DELEGATION: Change = {
       label: "Agents",
       before: "1. OpenBot",
       after: "1. Research desk\n2. Pipeline analyst",
+    },
+  ],
+  affected: "Everyone who uses Scout is answered this way from now on.",
+  bot: { id: SCOUT.id, name: SCOUT.name },
+};
+
+/** A Bot a person set to hand work out, put back to the default, which hands work out here too. */
+const BACK_TO_DEFAULT: Change = {
+  before: {
+    mode: "orchestrate",
+    chosen: true,
+    agents: [RESEARCHER.id, PIPELINE.id],
+  },
+  after: {
+    mode: "orchestrate",
+    chosen: false,
+    agents: [RESEARCHER.id, PIPELINE.id],
+  },
+  summary:
+    "Put Scout back to the default: it hands work to Research desk, Pipeline analyst, in that order, as a Bot nobody set does.",
+  changes: [
+    {
+      label: "Agents",
+      before: "1. Research desk\n2. Pipeline analyst",
+      after: "1. Research desk\n2. Pipeline analyst",
+    },
+    {
+      label: "How it works",
+      before: "Hands work to its agents",
+      after: "Default: hands work to its agents",
     },
   ],
   affected: "Everyone who uses Scout is answered this way from now on.",
@@ -219,6 +249,41 @@ export const CALLS: Call[] = [
     result:
       "Refused. Which agents a Bot works with changes what it can reach, so it only changes when you ask for it in a conversation. Nobody asked here, so it wasn't done. Your Bot won't try it another way, through OpenBot's screens or anything else, so ask for it in a conversation.",
   },
+  {
+    id: "call-default-waiting",
+    scene: "default",
+    ask: "Put Scout back to how it worked before anybody changed it.",
+    args: { action: "set_delegation", botId: "Scout", mode: "default" },
+    change: BACK_TO_DEFAULT,
+    asks: ALWAYS_ASKS_DELEGATION,
+    state: "waiting",
+  },
+  ran(
+    {
+      id: "call-default-done",
+      scene: "default",
+      ask: "Allowed.",
+      args: { action: "set_delegation", botId: "Scout", mode: "default" },
+      change: BACK_TO_DEFAULT,
+    },
+    {
+      action: "set_delegation",
+      delegation: {
+        bot: SCOUT,
+        mode: "orchestrate",
+        chosen: false,
+        agents: [RESEARCHER, PIPELINE].map((one) => ({
+          id: one.id,
+          name: one.name,
+          description: one.description,
+          kind: one.kind,
+          available: true,
+        })),
+        canManage: true,
+      },
+      screen: setup,
+    },
+  ),
   ran(
     {
       id: "call-rename-done",

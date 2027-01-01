@@ -166,7 +166,7 @@ function turn(call: Call): Message[] {
   return messages;
 }
 
-const SCENES: Scene[] = ["delegation", "change", "delete", "reads"];
+const SCENES: Scene[] = ["delegation", "default", "change", "delete", "reads"];
 
 function Page() {
   return (

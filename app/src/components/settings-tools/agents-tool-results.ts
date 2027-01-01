@@ -50,6 +50,11 @@ export type DelegatedAgent = {
 export type DelegationView = {
   bot: BotRef;
   mode: "self" | "orchestrate";
+  /**
+   * Whether a person chose how it works. False: nobody did, or it was put back to the default. An
+   * answer from a server that predates it reads as chosen, as it was drawn then.
+   */
+  chosen: boolean;
   agents: DelegatedAgent[];
 };
 
@@ -125,6 +130,7 @@ function delegationOf(value: unknown): DelegationView | undefined {
   return {
     bot,
     mode: value.mode === "orchestrate" ? "orchestrate" : "self",
+    chosen: value.chosen !== false,
     agents,
   };
 }
