@@ -3,6 +3,7 @@
  */
 import type {
   AppsLockDownPreview,
+  AppsNarrowing,
   AppsSetting,
   ArtifactCollaborationSetting,
   ComputerActionPage,
@@ -18,7 +19,6 @@ import type {
   OpenBotUpdate,
   OrganizationInstructions,
   OrganizationSettings,
-  PreviewAppsLockDownParams,
   SetupChecklist,
   SharedConversationsSetting,
   UpdateAppsSettingRequest,
@@ -259,50 +259,45 @@ export const updateAppsSetting = async (
   });
 };
 
-export const getPreviewAppsLockDownUrl = (
-  organizationId: string,
-  params?: PreviewAppsLockDownParams,
-) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    const explodeParameters = ["removeTeams", "addTeams"];
-
-    if (Array.isArray(value) && explodeParameters.includes(key)) {
-      value.forEach((v) => {
-        normalizedParams.append(key, v === null ? "null" : String(v));
-      });
-      return;
-    }
-
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? "null" : String(value));
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0
-    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/apps/lock-down-preview?${stringifiedParams}`
-    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/apps/lock-down-preview`;
+export const getPreviewAppsLockDownUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/apps/lock-down-preview`;
 };
 
 /**
  * Say what locking the organization's apps down would take back, without changing anything (AppsLockDownPreview): how many Bots would lose an app, and which apps, each with how many Bots. These are the apps a Bot's owner gave it that, locked down, they may no longer give; a Bot an administrator owns keeps them. Nothing comes back when apps are opened again. Already locked down, it answers none. Only an administrator may ask.
- *
- * Where getDeployment says appsNarrowingPreview, it also says, the same way, what each other narrowing of who may give an app would take back, named by its parameters instead: one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included, and with addTeams where the same change grants it to others), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to teams, when its owner is in a team that has it now and in none that will; a Bot an administrator owns keeps it. An app or a team that isn't there takes nothing back, so it answers none. Any other mix of these parameters is refused.
  * @summary Preview what locking the organization's apps down takes back
  */
 export const previewAppsLockDown = async (
   organizationId: string,
-  params?: PreviewAppsLockDownParams,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AppsLockDownPreview> => {
   return apiRequest<AppsLockDownPreview>(
-    getPreviewAppsLockDownUrl(organizationId, params),
+    getPreviewAppsLockDownUrl(organizationId),
     {
       ...options,
       method: "GET",
+    },
+  );
+};
+
+export const getPreviewAppsNarrowingUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/apps/narrowing-preview`;
+};
+
+/**
+ * Say what one narrowing of who may give an app, named in the body (AppsNarrowing), would take back, without changing anything, the same way previewAppsLockDown says it for locking down (AppsLockDownPreview): one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included, and with addTeams where the same change grants it to others), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to teams, when its owner is in a team that has it now and in none that will; a Bot an administrator owns keeps it. An app or a team that isn't there takes nothing back, so it answers none. Any other mix is refused. The narrowing travels in the body, so a change of any size is asked about whole. It is safe: it writes nothing and keeps no answer, and sending it again, with the same Idempotency-Key or another, reads it afresh. Only an administrator may ask. Where appsNarrowingPreview in getDeployment is absent or false, as from an older OpenBot, this is not served.
+ * @summary Preview which Bots lose an app when who may give it narrows
+ */
+export const previewAppsNarrowing = async (
+  organizationId: string,
+  appsNarrowing: AppsNarrowing,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AppsLockDownPreview> => {
+  return apiRequest<AppsLockDownPreview>(
+    getPreviewAppsNarrowingUrl(organizationId),
+    {
+      ...options,
+      ...jsonRequestOptions("POST", appsNarrowing, options?.headers),
     },
   );
 };

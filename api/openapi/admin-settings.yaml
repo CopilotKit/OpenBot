@@ -352,101 +352,14 @@ paths:
         an administrator owns keeps them. Nothing comes back when apps are
         opened again. Already locked down, it answers none. Only an
         administrator may ask.
-
-
-        Where getDeployment says appsNarrowingPreview, it also says, the same
-        way, what each other narrowing of who may give an app would take
-        back, named by its parameters instead: one app kept to
-        administrators (app with ownerGrants, as updateApp sets it), teams
-        taken off one app (app with removeTeams, as updateAppTeamGrants takes
-        them, the last one included, and with addTeams where the same change
-        grants it to others), or a team deleted (deleteTeam, as
-        deleteTeam drops its grants). A Bot loses the app when its owner may
-        no longer give it once the change is made, or, where the app stays
-        granted to teams, when its owner is in a team that has it now and in
-        none that will; a Bot an administrator owns keeps it. An app or
-        a team that isn't there takes nothing back, so it answers none. Any
-        other mix of these parameters is refused.
       x-openbot-singleton: true
       security:
         - webSession: []
         - appOAuth: [settings:read]
         - apiKey: []
-      parameters:
-        - name: app
-          in: query
-          description: >-
-            The app whose audience narrows, as listApps names it. Sent with
-            ownerGrants or with removeTeams, never alone. Left out, with
-            deleteTeam left out too, the answer is locking the organization's
-            apps down, as before.
-          schema:
-            type: string
-            minLength: 1
-            maxLength: 200
-            pattern: \S
-        - name: ownerGrants
-          in: query
-          description: >-
-            With app: the answer is that app kept to administrators, so only
-            an administrator gives it to a Bot (updateApp with ownerGrants
-            admin).
-          schema:
-            type: string
-            enum: [admin]
-        - name: removeTeams
-          in: query
-          description: >-
-            With app: the answer is these teams taken off that app
-            (updateAppTeamGrants with removeTeams). Each team's id once. At
-            most 50 teams, so the address stays within what a proxy carries;
-            a larger change has no count said first.
-          style: form
-          explode: true
-          schema:
-            type: array
-            minItems: 1
-            maxItems: 50
-            uniqueItems: true
-            items:
-              type: string
-              minLength: 1
-              maxLength: 64
-              pattern: ^[A-Za-z0-9_-]+$
-        - name: addTeams
-          in: query
-          description: >-
-            With app and removeTeams: teams granted that app in the same
-            change (updateAppTeamGrants with addTeams), so a Bot whose owner
-            is in one of them keeps it. Never a team also in removeTeams. At
-            most 50 teams, as removeTeams.
-          style: form
-          explode: true
-          schema:
-            type: array
-            minItems: 1
-            maxItems: 50
-            uniqueItems: true
-            items:
-              type: string
-              minLength: 1
-              maxLength: 64
-              pattern: ^[A-Za-z0-9_-]+$
-        - name: deleteTeam
-          in: query
-          description: >-
-            The answer is this team deleted (deleteTeam): every app granted
-            to it taken from it. Sent alone.
-          schema:
-            type: string
-            minLength: 1
-            maxLength: 64
-            pattern: ^[A-Za-z0-9_-]+$
       responses:
         '200':
-          description: >-
-            What locking down would take back, or the narrowing the parameters
-            name.
+          description: What locking down would take back.
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
@@ -467,6 +380,86 @@ paths:
                       - id: notion
                         name: Notion
                         bots: 1
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/apps/narrowing-preview:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags: [Organization settings]
+      operationId: previewAppsNarrowing
+      summary: Preview which Bots lose an app when who may give it narrows
+      description: >-
+        Say what one narrowing of who may give an app, named in the body
+        (AppsNarrowing), would take back, without changing anything, the same
+        way previewAppsLockDown says it for locking down (AppsLockDownPreview):
+        one app kept to administrators (app with ownerGrants, as updateApp
+        sets it), teams taken off one app (app with removeTeams, as
+        updateAppTeamGrants takes them, the last one included, and with
+        addTeams where the same change grants it to others), or a team
+        deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the
+        app when its owner may no longer give it once the change is made, or,
+        where the app stays granted to teams, when its owner is in a team that
+        has it now and in none that will; a Bot an administrator owns keeps
+        it. An app or a team that isn't there takes nothing back, so it
+        answers none. Any other mix is refused. The narrowing travels in the
+        body, so a change of any size is asked about whole. It is safe: it
+        writes nothing and keeps no answer, and sending it again, with the
+        same Idempotency-Key or another, reads it afresh. Only an
+        administrator may ask. Where appsNarrowingPreview in getDeployment is
+        absent or false, as from an older OpenBot, this is not served.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [settings:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppsNarrowing'
+            examples:
+              keptToAdmins:
+                summary: GitHub kept to administrators.
+                value:
+                  app: github
+                  ownerGrants: admin
+              teamTakenOff:
+                summary: One team taken off GitHub, another given it.
+                value:
+                  app: github
+                  removeTeams: [k3J9mQ2xR7vT1nB5cW8zYp4d]
+                  addTeams: [a8Fq2LmN5pR1sT7vW3xZ9bC6]
+              teamDeleted:
+                summary: A team deleted.
+                value:
+                  deleteTeam: k3J9mQ2xR7vT1nB5cW8zYp4d
+      responses:
+        '200':
+          description: What the narrowing would take back.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppsLockDownPreview'
+              examples:
                 oneApp:
                   summary: One team taken off GitHub.
                   value:
@@ -2555,11 +2548,11 @@ components:
         appsNarrowingPreview:
           type: boolean
           description: >-
-            Whether previewAppsLockDown also answers for the other narrowings
-            of who may give an app, named by its parameters: one app kept to
+            Whether previewAppsNarrowing answers: what each other narrowing
+            of who may give an app would take back, one app kept to
             administrators, teams taken off an app, and a team deleted. Absent
-            or false, as from an older OpenBot, it doesn't read those
-            parameters, and an app says no count before those changes.
+            or false, as from an older OpenBot, it isn't served, and an app
+            says no count before those changes.
         api:
           type: array
           description: >-
@@ -3008,14 +3001,71 @@ components:
           type: integer
           minimum: 1
           description: How many Bots lost this app.
+    AppsNarrowing:
+      type: object
+      description: >-
+        One narrowing of who may give an app, as previewAppsNarrowing reads
+        it: app with ownerGrants, app with removeTeams (and any addTeams), or
+        deleteTeam alone. Any other mix is refused.
+      additionalProperties: false
+      properties:
+        app:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: >-
+            The app whose audience narrows, as listApps names it. Sent with
+            ownerGrants or with removeTeams.
+        ownerGrants:
+          type: string
+          enum: [admin]
+          description: >-
+            With app: that app kept to administrators, so only an
+            administrator gives it to a Bot (updateApp with ownerGrants
+            admin).
+        removeTeams:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          description: >-
+            With app: these teams taken off that app (updateAppTeamGrants with
+            removeTeams), each team's id once, as many as that change takes.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[A-Za-z0-9_-]+$
+        addTeams:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          description: >-
+            With app and removeTeams: teams granted that app in the same
+            change (updateAppTeamGrants with addTeams), so a Bot whose owner
+            is in one of them keeps it. Never a team also in removeTeams.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[A-Za-z0-9_-]+$
+        deleteTeam:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            This team deleted (deleteTeam): every app granted to it taken from
+            it. Sent alone.
     AppsLockDownPreview:
       type: object
       description: >-
         What locking the organization's apps down would take back: the apps
         Bots' owners gave them that, locked down, the owners may no longer
-        give. Opening the apps again gives none of it back. Asked about
-        another narrowing (previewAppsLockDown's parameters), what that one
-        would take back, the same way.
+        give. Opening the apps again gives none of it back. previewAppsNarrowing
+        answers the same way for another narrowing.
       additionalProperties: false
       required: [bots, apps]
       properties:

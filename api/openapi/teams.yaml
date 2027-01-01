@@ -242,7 +242,7 @@ paths:
         parent. Only an owner or an admin of the organization can. A team
         that comes from the company's directory is removed there, not here.
         Deleting a team that is not there changes nothing. Where
-        getDeployment says appsNarrowingPreview, previewAppsLockDown with
+        getDeployment says appsNarrowingPreview, previewAppsNarrowing with
         deleteTeam says first how many Bots lose which apps.
       security:
         - webSession: []
