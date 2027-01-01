@@ -290,10 +290,17 @@ you were.
   its browser forgets that sign-in. **Saved copies**, where your OpenBot keeps them, lists the
   computer's saved copies: press one, then **Restore it**. Both ask first, in the page, and wait
   while a Bot is using the computer or you have control of it.
-- **Files and links** opens the files of the conversation you came from.
-
-Stopping a computer, resetting it, and Windows computers stay on the Bot's **Computer** page and
-under **Computers** in Admin settings.
+- If the computer hasn't been used for a while and is about to lose its files and sign-ins, a notice
+  under **Open computer** says on which day. Using the Bot before then keeps everything.
+- **Folders on this computer**, in OpenBot Desktop, lists the folders the Bot may read, each with
+  **Revoke**. **Choose folder** asks the desktop app for another, and **Stop folder access** stops
+  every Bot reading folders until you choose them again. Both ask first, in the page.
+- **Windows computer**, where your OpenBot has Windows computers: **Work on your Windows computer**
+  has the Bot use yours instead of its browser, and **Open your Windows computer** opens it.
+- An admin also sees the Bot's computer as Admin lists it. Opening it goes to its page under
+  **Computers** in Admin settings, where it is stopped, cleared, reset or updated.
+- **Files and links** opens the files, artifacts and links of the conversation you came from, in the
+  panel. Back returns to Computer settings.
 
 You can also ask a Bot to do these: "draw Scout in Gold" or "duplicate Scout". It asks before it
 changes anything.
