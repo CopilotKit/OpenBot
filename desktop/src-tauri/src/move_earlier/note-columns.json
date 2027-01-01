@@ -135,6 +135,14 @@
       "scope",
       "toolRef"
     ],
+    "approval_team_connector_policies": [
+      "appId",
+      "blockedGroups",
+      "organizationId",
+      "readOnly",
+      "updatedAt",
+      "updatedBy"
+    ],
     "approval_team_settings": [
       "actionKinds",
       "autoModeAvailable",
