@@ -36,8 +36,9 @@ type PageEntry = {
 
 /**
  * Every page of Bot settings: the panel's own (`profile`), each page its rows open (bot-pages.tsx,
- * Setup's pages, Computer settings, Explore Bots), and the Bot's plan panel's Routines and
- * Proactivity, which Bot settings opens with Back to it.
+ * Setup's pages, Computer settings, Explore Bots, Sharing's People and teams, Memory's Add fact, and
+ * Artifacts, which has no page of today's Bot and opens its profile), and the Bot's plan panel's
+ * Routines and Proactivity, which Bot settings opens with Back to it.
  */
 export const BOT_SETTINGS_PAGES = {
   profile: { parent: null, today: "" },
@@ -52,6 +53,9 @@ export const BOT_SETTINGS_PAGES = {
   activity: { parent: "profile", today: "/activity" },
   approvals: { parent: "profile", today: "/approvals" },
   sharing: { parent: "profile", today: "/sharing" },
+  grants: { parent: "sharing", today: "/sharing" },
+  fact: { parent: "memory", today: "/memory" },
+  library: { parent: "profile", today: "" },
   reach: { parent: "profile", today: "/reach" },
   bots: { parent: "profile", today: "/bots" },
   routines: { parent: "profile", today: "/routines" },

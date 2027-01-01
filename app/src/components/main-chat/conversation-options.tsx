@@ -231,6 +231,8 @@ export function ConversationOptions({
             // address, as Add people opens it.
             run: () =>
               void navigate({
+                // From this chat, so what its address keeps is read as the chat's own search.
+                from: "/channel/$channelId",
                 to: "/channel/$channelId",
                 params: { channelId: channel.id },
                 search: (prev) => ({ ...prev, startGroup: true }),
