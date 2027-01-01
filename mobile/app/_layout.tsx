@@ -16,8 +16,8 @@ import { chooseOrganization, setSignedInPerson } from "../src/api";
 import { authClient } from "../src/auth";
 import { AwayCover, useAwayCover } from "../src/away-cover";
 import { checksWords } from "../src/checks-words";
-import { useCriticalUpdate } from "../src/critical-update-gate";
 import { INTER_VARIABLE } from "../src/components/weight";
+import { useCriticalUpdate } from "../src/critical-update-gate";
 import { DeletionGate, useDeletionGate } from "../src/deletion-gate";
 import { useDevLaunchRoute } from "../src/dev-launch-route";
 import { withSecurityFloor } from "../src/floor-gate";
@@ -256,6 +256,23 @@ function Layout() {
                 title: "Hand back",
                 ...SHEET,
                 sheetAllowedDetents: [0.6, SHEET_FULL],
+              }}
+            />
+            {/* Rename and Move to… of a subthread, from its row menu and its bar's more menu (src/subthreads/menu.ts). */}
+            <Stack.Screen
+              name="rename-subthread"
+              options={{
+                title: "Rename",
+                ...SHEET,
+                sheetAllowedDetents: [0.5, SHEET_FULL],
+              }}
+            />
+            <Stack.Screen
+              name="move-subthread"
+              options={{
+                title: "Move to",
+                ...SHEET,
+                sheetAllowedDetents: [SHEET_FULL],
               }}
             />
             {/* A shared conversation's people and Bots, from its header, as the web app's dialog from its top bar. */}

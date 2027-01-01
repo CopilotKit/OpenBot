@@ -44,6 +44,8 @@
  *   one sentence, which went stale the day the sentence changed.
  * - approval-settings-words.ts: shared/approval-settings-words.ts, word for word, so Skip approvals means and still
  *   asks about the same things on the phone as it does in the web app.
+ * - conversation-actions.ts: shared/conversation-actions.ts, word for word, so a subthread's Rename, Move to… and
+ *   Delete on the phone ask what the web app's dialogs ask, and Move to… is offered where the web app offers it.
  * - feature-gates.ts: shared/feature-gates.ts, word for word, so a feature this OpenBot doesn't have set up
  *   reads on the phone as it does in the web app ("Slack isn't available on this OpenBot yet."), never sending
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
@@ -96,6 +98,7 @@ export const COPIED = [
   "approval-choices.ts",
   "approval-outcomes.ts",
   "approval-settings-words.ts",
+  "conversation-actions.ts",
   "feature-gates.ts",
   "inbox-words.ts",
   "membership-words.ts",
