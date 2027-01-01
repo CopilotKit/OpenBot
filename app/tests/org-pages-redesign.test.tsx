@@ -459,7 +459,7 @@ test("Monthly spend: each Bot's spend this month against its limit, and At limit
   expect(research.textContent).not.toContain("At limit");
   const support = page().getByRole("link", { name: /Support/ });
   expect(support.textContent).toContain("At limit");
-  expect(support.getAttribute("href")).toBe("/bot-admin/b2");
+  expect(support.getAttribute("href")).toBe("/admin/spend/b2");
 });
 
 /** A run count as the server answers it: `total` runs over `days`, all on the last day, one Bot. */
