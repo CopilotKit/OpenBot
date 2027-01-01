@@ -1,5 +1,6 @@
 {
-  "cli": "https://pkg.pr.new/CopilotKit/Intelligence/copilotkit@c18d337",
+  "cli": "file:copilotkit-cli.tgz",
+  "cliSha256": "d65b48b4f578ceb99f5a437027a49fcaa88b844bc9f5b1ac8ff0b6a7a8a64b9c",
   "node": {
     "version": "26.15.1",
     "sha256": {

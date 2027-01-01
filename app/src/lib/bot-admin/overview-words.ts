@@ -85,23 +85,7 @@ export function connectorsNote(
     : `${plural(ask, "action")} ${ask === 1 ? "asks" : "ask"} first`;
 }
 
-/** Who can use it: everyone, the people and teams it is shared with, or only its owner. */
-export function sharingValue(
-  access: Pick<BotAccess, "openToEveryone" | "grants">,
-): string {
-  if (access.openToEveryone) return "Everyone in the organization";
-  const teams = access.grants.filter(
-    (grant) => grant.principal.type === "team",
-  ).length;
-  const people = access.grants.length - teams;
-  const parts = [
-    teams > 0 ? plural(teams, "team") : null,
-    people > 0 ? plural(people, "person", "people") : null,
-  ].filter((part) => part !== null);
-  return parts.length === 0 ? "Only the owner" : parts.join(", ");
-}
-
-/** Under it: whether conversations and what it learns are shared among them. */
+/** Under who can use it (`whoCanUseIt`, lib/bot-access/who-can-use.ts): whether conversations and what it learns are shared among them. */
 export function sharingNote(
   access: Pick<BotAccess, "shareConversations" | "shareLearning">,
 ): string {

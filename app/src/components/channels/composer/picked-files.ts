@@ -1,12 +1,13 @@
 import {
   type AttachmentLimits,
-  attachableFilesSentence,
   classifyAttachment,
-  documentKindInWords,
+  emptyFileRefusal,
   formatAttachmentLimit,
   largestAttachmentBytes,
   MAX_ATTACHMENTS_PER_MESSAGE,
   mediaTypeOf,
+  unshowablePictureRefusal,
+  unshowablePictureTypeOfName,
 } from "@/lib/channels/attachments";
 import { newId } from "@/lib/new-id";
 import type { RejectedFile } from "./rejected-files";
@@ -23,11 +24,22 @@ export type ScreenedFiles = {
 };
 
 /**
- * Kind and size are judged before the per-message cap is ever consulted, and the cap only counts
- * files that already cleared both. A refused SVG (or an oversized image) must never eat a slot
- * that a real, acceptable file could have used — so a file that fails kind or size is rejected
- * before it can be charged against `MAX_ATTACHMENTS_PER_MESSAGE`, and the cap check only runs
- * against files that made it this far.
+ * WHAT IS REFUSED HERE, BEFORE ANY UPLOAD, IS ONLY WHAT THE SERVER IS SURE TO REFUSE WHATEVER THE
+ * FILE'S BYTES TURN OUT TO BE: an empty file, a picture OpenBot can't show (an SVG, a HEIC photo,
+ * judged as the server judges it: `unshowablePictureOf`), and a file over the largest limit the server takes
+ * (`largestAttachmentBytes`). Any other file is staged and uploaded, and the server decides what it
+ * is from its bytes: read as a picture, text or a document, kept as a download, or refused, with
+ * the limit for its kind. That refusal reaches the person in the server's words (`uploadToChannel`).
+ *
+ * THE KIND IS NOT GUESSED HERE FOR A LIMIT. The browser's type for a file is whatever the computer
+ * has registered for its extension (a `.csv` is `application/vnd.ms-excel` on Windows with Excel, a
+ * `.ts` is `video/mp2t` in Chrome), and the server never reads it: it sniffs the bytes. A screen that
+ * held each kind to its own limit from that string refused files the server takes and let through
+ * files it refuses, so the one ceiling it can be sure of is the largest.
+ *
+ * Empty and picture are judged before the per-message cap is ever consulted, and the cap only counts
+ * files that cleared them. A refused SVG must never eat a slot that a real, acceptable file could
+ * have used.
  */
 export function screenPickedFiles(
   files: readonly File[],
@@ -41,96 +53,32 @@ export function screenPickedFiles(
     limits: AttachmentLimits;
   },
 ): ScreenedFiles {
-  const { limits } = options;
+  const loosest = largestAttachmentBytes(options.limits);
   const accepted: File[] = [];
   const rejected: RejectedFile[] = [];
 
   for (const file of files) {
-    /*
-     * The same normalisation `classifyAttachment` runs, because the wording below has to be about
-     * the same string the kind was decided from. It used to compare `file.type` raw, so an SVG off
-     * a clipboard (`image/svg+xml;charset=utf-8`) was still refused — but with the generic image
-     * sentence rather than the one that says why this format in particular is not accepted. The
-     * server gives the specific reason for the same file, so the two refusals disagreed.
-     */
-    const mediaType = mediaTypeOf(file.type);
-    const kind = classifyAttachment(file.type);
-
-    if (kind === "unsupported-image") {
-      rejected.push(
-        reject(
-          file,
-          // Ends with what can be attached, as the server's refusal of a type does.
-          `${
-            mediaType === "image/svg+xml"
-              ? `'${file.name}' can't be attached. SVG files aren't accepted.`
-              : `'${file.name}' isn't a supported image format.`
-          } ${attachableFilesSentence()}`,
-        ),
-      );
+    // Nothing to read and nothing to download: refused here, in the server's words, not after.
+    if (file.size === 0) {
+      rejected.push(reject(file, emptyFileRefusal(file.name)));
       continue;
     }
 
-    /*
-     * A TYPE OPENBOT DOES NOT TAKE IS NOT A REFUSAL HERE: THE SERVER READS THE BYTES.
-     *
-     * The browser's type for a file is whatever the computer has registered for its extension, and
-     * for a plain text file that is often the name of something else. A `.pdb` protein structure
-     * is `chemical/x-pdb` on Linux, and a Windows machine with chemistry software installed names
-     * `.mol` and `.cif` too. Every one of those is text, and the server takes it as text: it keeps
-     * only a claim OpenBot acts on and reads the bytes for the rest, so a text file is stored as
-     * `text/plain` and anything else is refused by its bytes. Refusing the name here turned the
-     * person away from a file the server would have taken.
-     *
-     * The same holds for a browser that named nothing (`application/octet-stream`, `""`), which is
-     * where this branch began: `sniffMimeType` throws those claims away and reads the bytes.
-     *
-     * The cost, stated because it is real: a genuinely unreadable file (a `.zip`, an old `.doc`)
-     * now takes a round trip to be refused, in the server's words rather than ours. That is the
-     * right way round. The server has the bytes; this screen has a string somebody else wrote.
-     * Images are still refused here by name, as the server refuses them: an SVG, a HEIC.
-     */
-    const unnamed = kind === "unsupported";
-
-    if (kind === "image" && file.size > limits.imageBytes) {
-      rejected.push(
-        reject(
-          file,
-          `'${file.name}' is too large for an image. The limit is ${formatAttachmentLimit(limits.imageBytes)}.`,
-        ),
-      );
+    const picture = unshowablePictureOf(file);
+    if (picture) {
+      // The server's upload route says the same sentence for the same picture, from shared code.
+      rejected.push(reject(file, unshowablePictureRefusal(file.name, picture)));
       continue;
     }
 
-    if (kind === "text" && file.size > limits.fileBytes) {
+    if (file.size > loosest) {
       rejected.push(
         reject(
           file,
-          `'${file.name}' is too large for a text file. The limit is ${formatAttachmentLimit(limits.fileBytes)}.`,
-        ),
-      );
-      continue;
-    }
-
-    if (kind === "document" && file.size > limits.documentBytes) {
-      rejected.push(
-        reject(
-          file,
-          `'${file.name}' is too large for ${documentKindInWords(mediaType, "one")}. The limit is ${formatAttachmentLimit(limits.documentBytes)}.`,
-        ),
-      );
-      continue;
-    }
-
-    // The LOOSE ceiling for a file whose kind only its bytes will tell, because this screen does not know which
-    // of the limits applies to it. Guessing the tight one would put back exactly the refusal this
-    // branch exists to remove; the server applies the right limit once it has the bytes.
-    const loosest = largestAttachmentBytes(limits);
-    if (unnamed && file.size > loosest) {
-      rejected.push(
-        reject(
-          file,
-          `'${file.name}' is too large. The limit is ${formatAttachmentLimit(loosest)}.`,
+          // The one limit the screen knows is the largest: the server holds most kinds to less, and
+          // says so in its own words once it has the bytes. So it is named as the largest, never as
+          // this file's.
+          `'${file.name}' is too large. The largest file OpenBot takes is ${formatAttachmentLimit(loosest)}.`,
         ),
       );
       continue;
@@ -154,6 +102,44 @@ export function screenPickedFiles(
 
   return { accepted, rejected };
 }
+
+/**
+ * The picture OpenBot can't show that a picked file is, or blank, judged as the server judges it.
+ *
+ * BY THE NAME, WHATEVER THE BROWSER CALLED THE FILE. The server never reads the browser's type: it
+ * claims a person's upload by its name (`claimedTypeOf`) and refuses a picture format it doesn't
+ * show by that claim, unless the bytes are a picture it shows. So an `.svg` the browser typed as
+ * `text/plain` is refused here too. Not when the browser's type is a picture OpenBot shows (a
+ * `.heic` typed `image/png`): its bytes are most likely that picture, which the server keeps.
+ *
+ * BY THE BROWSER'S TYPE, ONLY A HEIF PICTURE (a HEIC photo, an AVIF): the server knows those by
+ * their first bytes whatever they are called (`sniffHeifPicture`, server attachment-mime.ts) and
+ * refuses them. Any other picture type the browser names (a camera's raw file, `.xcf`) is one the
+ * server keeps as a download when its name claims no picture OpenBot refuses.
+ *
+ * For the pick's refusal and for the paste, which claims a paste of pictures with only their
+ * address beside them.
+ */
+export function unshowablePictureOf(file: {
+  type: string;
+  name: string;
+}): string {
+  if (classifyAttachment(file.type) === "image") return "";
+  const byName = unshowablePictureTypeOfName(file.name);
+  if (byName) return byName;
+  const type = mediaTypeOf(file.type);
+  return HEIF_PICTURE_TYPES.has(type) ? type : "";
+}
+
+/** The types of the HEIF pictures the server refuses by their bytes (`HEIF_BRANDS`, attachment-mime.ts). */
+const HEIF_PICTURE_TYPES: ReadonlySet<string> = new Set([
+  "image/heic",
+  "image/heic-sequence",
+  "image/heif",
+  "image/heif-sequence",
+  "image/avif",
+  "image/avif-sequence",
+]);
 
 /**
  * `newId()` RATHER THAN `crypto.randomUUID()`, AND THE DIFFERENCE HERE IS NOT COSMETIC.

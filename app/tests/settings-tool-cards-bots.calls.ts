@@ -43,6 +43,7 @@ export type Scene =
   | "templates"
   | "bugs"
   | "bot-page"
+  | "computer"
   | "model-gateway";
 
 export type Call = {
@@ -306,6 +307,15 @@ const RESTORE: Change = {
   bot: { id: SCOUT.id, name: SCOUT.name },
 };
 const scoutComputer = { label: "Computer", path: "/bots/bot_scout/computer" };
+/** The words `manage_bot` turns a computer on with (tools/bots.ts). */
+const TURN_ON: Change = {
+  before: { computer: "absent" },
+  after: { computer: "starting" },
+  summary:
+    "Turn on Scout's computer. It takes about a minute, and it turns off again once nobody has used it for a while.",
+  changes: [{ label: "Computer", before: "Off", after: "Starting" }],
+  bot: { id: SCOUT.id, name: SCOUT.name },
+};
 
 /** The words `report_a_bug` asks and refuses in (tools/bugs.ts). */
 const REPORT_ASKS =
@@ -864,6 +874,61 @@ export const CALLS: Call[] = [
     state: "refused",
     result:
       "Refused. Only an admin, or the person whose computer it is when they own the Bot, can do this.",
+  },
+  {
+    id: "call-turn-on-waiting",
+    scene: "computer",
+    ask: "Turn Scout's computer on.",
+    tool: "manage_bot",
+    args: { action: "turn_on_computer", botId: "Scout" },
+    change: TURN_ON,
+    asks: PERSONAL_ASKS,
+    state: "waiting",
+  },
+  ran({
+    id: "call-turn-on-done",
+    scene: "computer",
+    ask: "Allowed.",
+    tool: "manage_bot",
+    args: { action: "turn_on_computer", botId: "Scout" },
+    change: TURN_ON,
+    output: {
+      kind: "bot",
+      action: "turn_on_computer",
+      bot: SCOUT,
+      state: { active: true, pinned: true, hidden: false },
+      computer: { state: "starting" },
+      screen: scoutComputer,
+    },
+  }),
+  ran({
+    id: "call-turn-on-failed",
+    scene: "computer",
+    ask: "Allowed.",
+    tool: "manage_bot",
+    args: { action: "turn_on_computer", botId: "Scout" },
+    change: TURN_ON,
+    output: {
+      kind: "bot",
+      action: "turn_on_computer",
+      bot: SCOUT,
+      state: { active: true, pinned: true, hidden: false },
+      computer: {
+        state: "failed",
+        reason:
+          "There's no room to start it right now. Try again in a few minutes.",
+      },
+      screen: scoutComputer,
+    },
+  }),
+  {
+    id: "call-turn-on-already",
+    scene: "computer",
+    ask: "Turn Scout's computer on again.",
+    tool: "manage_bot",
+    args: { action: "turn_on_computer", botId: "Scout" },
+    state: "refused",
+    result: "Refused. Scout's computer is already on.",
   },
   {
     id: "call-bug-waiting",

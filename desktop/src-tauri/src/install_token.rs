@@ -40,6 +40,11 @@ use std::time::Duration;
 /// an address. See the module's notes.
 pub const MARK: &str = ".install-token-kept-out-of-addresses";
 
+/// What [`MARK`] holds, as [`mark_kept_out_of_addresses`] writes it: a removal knows the file as
+/// OpenBot's by it.
+pub const MARK_TEXT: &str =
+    "The install token OpenBot Desktop holds for this installation has never been put in an address.\n";
+
 /// `kept` (what Start read back of the secrets it minted) as Start should use it: without the install
 /// token when this installation's token may have been put in an address, so Start mints a new one.
 /// Answers whether it took the token out.
@@ -53,10 +58,7 @@ pub fn kept_for_start(root: &Path, kept: &mut BTreeMap<String, String>) -> bool 
 /// Says the token Start just stored has never been put in an address. Written only after it is
 /// stored, so a Start that fails before that mints again next time rather than keep a retired one.
 pub fn mark_kept_out_of_addresses(root: &Path) -> std::io::Result<()> {
-    std::fs::write(
-        root.join(MARK),
-        "The install token OpenBot Desktop holds for this installation has never been put in an address.\n",
-    )
+    std::fs::write(root.join(MARK), MARK_TEXT)
 }
 
 /// Says the token is in an address now: the next Start retires it.

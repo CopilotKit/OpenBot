@@ -7,6 +7,9 @@ import { startGroupWith } from "../src/lib/channels/start";
  * group could not be made.
  */
 
+/** The read after a first send that failed: the message, by its id, is not in the group. */
+const notThere = async () => false;
+
 test("creates the group in pick order, sends the first message, then opens it", async () => {
   const calls: string[] = [];
   await startGroupWith({
@@ -19,6 +22,7 @@ test("creates the group in pick order, sends the first message, then opens it", 
     send: async (channelId, text) => {
       calls.push(`send ${channelId} ${text}`);
     },
+    arrived: notThere,
     discard: async (channelId) => {
       calls.push(`discard ${channelId}`);
     },
@@ -33,7 +37,7 @@ test("creates the group in pick order, sends the first message, then opens it", 
   ]);
 });
 
-test("a first message that does not send discards the empty group and opens nothing", async () => {
+test("a first message that does not send, and is not in the group, discards the empty group and opens nothing", async () => {
   const calls: string[] = [];
   await expect(
     startGroupWith({
@@ -46,6 +50,7 @@ test("a first message that does not send discards the empty group and opens noth
       send: async () => {
         throw new Error("Your message could not be sent to the group.");
       },
+      arrived: notThere,
       discard: async (channelId) => {
         calls.push(`discard ${channelId}`);
       },
@@ -66,6 +71,7 @@ test("a discard that also fails still reports the message's failure, not the dis
       send: async () => {
         throw new Error("Your message could not be sent to the group.");
       },
+      arrived: notThere,
       discard: async () => {
         throw new Error("Could not delete this channel");
       },
@@ -86,6 +92,7 @@ test("a group that could not be made sends nothing and opens nothing", async () 
       send: async () => {
         calls.push("send");
       },
+      arrived: notThere,
       discard: async () => {
         calls.push("discard");
       },

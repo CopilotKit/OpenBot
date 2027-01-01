@@ -12,7 +12,13 @@ import {
   parseArtifactActivity,
   resyncArtifacts,
 } from "@/lib/artifacts/activity";
-import { HELD_OUT_NOW, holdOut, SSO_REQUIRED_CLOSE } from "@/lib/auth/held-out";
+import {
+  HELD_OUT_NOW,
+  holdOut,
+  MEMBERSHIP_SUSPENDED_CLOSE,
+  SSO_REQUIRED_CLOSE,
+  SUSPENDED_NOW,
+} from "@/lib/auth/held-out";
 import { askWhoIsSignedIn, signedInNow } from "@/lib/auth/session-check";
 import { CAPABILITIES, CLIENT_NAME } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -142,6 +148,11 @@ export type ChannelActivityEvent = {
   lastMessage: string | null;
   lastMessageAt: string | null;
   lastMessageAgentId: string | null;
+  /**
+   * True when `lastMessage` is a notice and not a message, as the list's `lastMessageIsNotice`. It is
+   * about this event's line only: absent, the line is a message.
+   */
+  lastMessageIsNotice?: boolean;
   /**
    * Who started the turn the newest message belongs to, as the list's `lastTurnInitiator`. Absent
    * from a server older than this, and then the row knows nothing of it (`applyChannelEvent`).
@@ -313,11 +324,13 @@ export function applyChannelEvent(
   /*
    * Who started the turn goes with the message it is about. An event that says nothing of it, from
    * a server older than `lastTurnInitiator`, leaves the row saying nothing either: the old message's
-   * would be wrong for the new one.
+   * would be wrong for the new one. Whether the message was a notice goes with it too, always: an
+   * event says so of a notice and says nothing of a reply.
    */
-  const { lastTurnInitiator: _, ...unsaid } = previous;
+  const { lastMessageIsNotice: _notice, ...row } = previous;
+  const { lastTurnInitiator: _initiator, ...unsaid } = row;
   next[index] = {
-    ...(activity.lastTurnInitiator === undefined ? unsaid : previous),
+    ...(activity.lastTurnInitiator === undefined ? unsaid : row),
     ...activity,
   };
   next.sort(byRecency);
@@ -489,6 +502,7 @@ export function botLineOf(activity: ChannelActivityEvent): BotLine | null {
     agentId: activity.lastMessageAgentId,
     at: activity.lastMessageAt,
     text: activity.lastMessage,
+    ...(activity.lastMessageIsNotice ? { notice: true as const } : {}),
   };
 }
 
@@ -1085,6 +1099,11 @@ export function useChannelEvents() {
          */
         if (event.code === SSO_REQUIRED_CLOSE) {
           holdOut(HELD_OUT_NOW);
+          return;
+        }
+        // Likewise when an admin suspended the person.
+        if (event.code === MEMBERSHIP_SUSPENDED_CLOSE) {
+          holdOut(SUSPENDED_NOW, "suspended");
           return;
         }
         if (!opened) {

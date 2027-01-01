@@ -164,7 +164,11 @@ pub fn ask(client: &Client, port: u16, token: &str, wait: Duration) -> Result<As
     match failure {
         None => Ok(asked(None)),
         Some(Failure { connection, code }) => match (connection.as_str(), code.as_str()) {
-            ("model", "provider_authentication_failed") => Ok(asked(Some(Connection::Model))),
+            ("model", "provider_authentication_failed") => {
+                // The window says only "couldn't use your saved AI connection": the cause, here.
+                log::warn!("[connection] the AI provider refused OpenBot's model credential");
+                Ok(asked(Some(Connection::Model)))
+            }
             ("intelligence", "intelligence_authentication_failed") => {
                 Ok(asked(Some(Connection::Intelligence)))
             }

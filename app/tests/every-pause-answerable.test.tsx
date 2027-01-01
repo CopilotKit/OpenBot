@@ -323,17 +323,11 @@ beforeAll(() => {
         clientUrl: `ws://127.0.0.1:${gateway.port}/client`,
         topic: TOPIC,
       };
-      if (/\/conversations\/[^/]+\/join-tokens$/.test(url.pathname))
-        return NativeResponse.json(
-          {
-            joinToken: "join-token",
-            expiresAt: new Date(Date.now() + 30_000).toISOString(),
-            threadId: channel.threadId,
-            runId: null,
-            realtime,
-          },
-          { status: 201 },
-        );
+      if (
+        init?.method === "GET" &&
+        /\/conversations\/[^/]+\/run-status$/.test(url.pathname)
+      )
+        return NativeResponse.json({ runId: null });
       if (url.pathname.endsWith("/agent/stock-bot/run")) {
         const body = JSON.parse(String(init?.body)) as {
           runId: string;

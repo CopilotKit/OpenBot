@@ -120,6 +120,31 @@ describe("orbPalette", () => {
     );
   });
 
+  /*
+   * Dogfooding (Sam, Dec 28): OpenBot's mark didn't look like the app icon's orb. OpenBot's orb is
+   * read off on the same 3×3 grid as the icon's (desktop/src-tauri/icons/orb.png, from Figma
+   * "OpenBot (MASTER)", App Icon), each cell the mean of the orb's pixels in it. These are the icon's
+   * cells, sampled in Chromium on 2026-12-29: pink at the top left, through violet, to cyan at the
+   * lower right.
+   */
+  const ICON_MESH: readonly Rgb[] = [
+    [237, 138, 245],
+    [215, 149, 250],
+    [199, 196, 255],
+    [198, 148, 248],
+    [152, 157, 251],
+    [105, 199, 255],
+    [189, 172, 254],
+    [142, 167, 254],
+    [75, 194, 255],
+  ];
+
+  test("OpenBot's own orb reads as the app icon's, cell for cell", () => {
+    expect(OPENBOT_ORB.mesh).toHaveLength(9);
+    for (const [index, cell] of OPENBOT_ORB.mesh.entries())
+      expect(oklabDistance(cell, ICON_MESH[index] as Rgb)).toBeLessThan(3.3);
+  });
+
   test("an empty seed gives the first palette", () => {
     expect(orbPalette("")).toBe(ORB_PALETTES[0]);
   });
@@ -177,4 +202,32 @@ function pickedBefore(seed: string): OrbName {
   )
     return ORB_PALETTES[others[Math.floor(hash / count) % others.length]].name;
   return ORB_PALETTES[index].name;
+}
+
+/** The distance between two colors in OKLab, ×100, as `orb-palette.ts` states its matches. */
+function oklabDistance(a: Rgb, b: Rgb): number {
+  const lab = ([r, g, b]: Rgb) => {
+    const linear = (channel: number) => {
+      const c = channel / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    const [R, G, B] = [linear(r), linear(g), linear(b)];
+    const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+    const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+    const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+    return [
+      0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    ];
+  };
+  const [x, y] = [lab(a), lab(b)];
+  return (
+    100 *
+    Math.hypot(
+      (x[0] ?? 0) - (y[0] ?? 0),
+      (x[1] ?? 0) - (y[1] ?? 0),
+      (x[2] ?? 0) - (y[2] ?? 0),
+    )
+  );
 }

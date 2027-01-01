@@ -86,8 +86,13 @@ export const WATCHED_STATUSES: readonly WatchedStatus[] = [
   { context: "journeys on main" },
 ];
 
-/** How many of main's newest commits are read for a watched status. */
-export const STATUS_COMMITS = 30;
+/**
+ * How many of main's newest commits are read for a watched status, a page at a time until each
+ * watched one is decided. GitHub's list has a merged branch's own commits among main's, none of them
+ * with a status, and one pull request can bring more than a page of them.
+ */
+export const STATUS_COMMITS = 100;
+export const STATUS_PAGES = 5;
 
 /** Main's newest commits with their statuses, as STATUS_QUERY returns them. */
 export type StatusCommit = {
@@ -97,10 +102,10 @@ export type StatusCommit = {
   } | null;
 };
 
-export const STATUS_QUERY = `query($owner: String!, $name: String!) {
+export const STATUS_QUERY = `query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
     ref(qualifiedName: "refs/heads/main") {
-      target { ... on Commit { history(first: ${STATUS_COMMITS}) { nodes { oid status { contexts { context state createdAt } } } } } }
+      target { ... on Commit { history(first: ${STATUS_COMMITS}, after: $after) { pageInfo { hasNextPage endCursor } nodes { oid status { contexts { context state createdAt } } } } } }
     }
   }
 }`;
@@ -321,7 +326,10 @@ function graphql<T>(query: string, variables: Record<string, string>): T {
   return JSON.parse(run.stdout) as T;
 }
 
-/** The watched statuses' verdicts, in one request; none and no request when none is watched. */
+/**
+ * The watched statuses' verdicts, in one request unless a merge brought more commits than a page
+ * (STATUS_COMMITS); none and no request when none is watched.
+ */
 export function readStatuses(
   repository: string,
   watched: readonly WatchedStatus[],
@@ -329,16 +337,37 @@ export function readStatuses(
 ): Map<string, Run> {
   if (!watched.length) return new Map();
   const [owner = "", name = ""] = repository.split("/");
-  const answer = query<{
-    data?: {
-      repository?: {
-        ref?: { target?: { history?: { nodes: StatusCommit[] } } } | null;
-      } | null;
-    };
-  }>(STATUS_QUERY, { owner, name });
-  const commits = answer.data?.repository?.ref?.target?.history?.nodes;
-  if (!commits) throw new Error(`Could not read ${repository} main's commits.`);
-  return statusVerdicts(repository, commits, watched);
+  const commits: StatusCommit[] = [];
+  let after: string | undefined;
+  for (let page = 1; ; page++) {
+    const answer = query<{
+      data?: {
+        repository?: {
+          ref?: {
+            target?: {
+              history?: {
+                nodes: StatusCommit[];
+                pageInfo: { hasNextPage: boolean; endCursor: string | null };
+              };
+            };
+          } | null;
+        } | null;
+      };
+    }>(STATUS_QUERY, { owner, name, ...(after && { after }) });
+    const history = answer.data?.repository?.ref?.target?.history;
+    if (!history)
+      throw new Error(`Could not read ${repository} main's commits.`);
+    commits.push(...history.nodes);
+    const verdicts = statusVerdicts(repository, commits, watched);
+    after = history.pageInfo.endCursor ?? undefined;
+    if (
+      verdicts.size === watched.length ||
+      !history.pageInfo.hasNextPage ||
+      !after ||
+      page === STATUS_PAGES
+    )
+      return verdicts;
+  }
 }
 
 /**

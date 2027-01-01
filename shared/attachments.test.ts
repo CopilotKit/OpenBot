@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  acceptedImagesInWords,
   ACCEPTED_DOCUMENT_MIME,
   ACCEPTED_FILE_TYPES,
   ACCEPTED_IMAGE_MIME,
@@ -9,6 +10,9 @@ import {
   claimedTypeOfName,
   classifyAttachment,
   documentKindInWords,
+  eitherOf,
+  emptyFileRefusal,
+  formatAttachmentLimit,
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_EXTRACTED_CHARACTERS,
   MAX_FILE_BYTES,
@@ -19,11 +23,18 @@ import {
   officeFileTypeOfMainPart,
   refusalAfterName,
   shouldClaimPaste,
+  UNSHOWABLE_PICTURE_EXTENSIONS,
+  UNSHOWABLE_PICTURE_NAMES,
+  unshowablePictureRefusal,
+  unshowablePictureTypeOfName,
 } from "./attachments";
 import {
+  officeExtensionsInWords,
   SEND_FILE_CONTENTS_TOOL_DESCRIPTION,
   SEND_FILE_TOOL_DESCRIPTION,
+  sendFileContentsToolDescription,
   sendFileUnsupported,
+  unshowablePicturesInWords,
 } from "./send-file";
 
 /**
@@ -38,7 +49,7 @@ const DOCX =
 const PPTX =
   "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
-describe("the one list of files OpenBot takes", () => {
+describe("the one list of files OpenBot reads", () => {
   test("is images, PDF, Word, Excel and PowerPoint, and text: prose, data, diffs and source code, and nothing else", () => {
     expect(
       ACCEPTED_FILE_TYPES.map(({ mimeType, kind, extensions }) => [
@@ -83,7 +94,7 @@ describe("the one list of files OpenBot takes", () => {
   });
 
   /*
-   * Sam's run (2026-12-09): a Bot showing a person its change to a pull request read that a .diff was
+   * A run on 2026-12-09: a Bot showing a person its change to a pull request read that a .diff was
    * not a file it could send, renamed it .diff.txt and sent a download. A diff and a patch are text a
    * person attaches and a Bot sends, claimed by their name, and named in what both are told.
    */
@@ -94,8 +105,12 @@ describe("the one list of files OpenBot takes", () => {
     }
     expect(classifyAttachment("text/x-diff")).toBe("text");
     expect(classifyAttachment("text/x-diff; charset=utf-8")).toBe("text");
+    // What Linux browsers report for a .patch (shared-mime-info): the same diff, read as text.
+    expect(mediaTypeOf("text/x-patch")).toBe("text/x-diff");
+    expect(classifyAttachment("text/x-patch")).toBe("text");
+    expect(classifyAttachment("Text/X-Patch; charset=utf-8")).toBe("text");
     expect(acceptedFilesInWords()).toContain("diff");
-    expect(SEND_FILE_TOOL_DESCRIPTION).toContain("HTML, diff,");
+    expect(SEND_FILE_TOOL_DESCRIPTION).toContain("You can send any file");
   });
 
   test("source code, data and config files are text, claimed by their name", () => {
@@ -190,7 +205,8 @@ describe("the one list of files OpenBot takes", () => {
         "application/vnd.ms-powerpoint.presentation.macroenabled.12",
       ],
     ] as const) {
-      expect(classifyAttachment(mimeType)).toBe("unsupported");
+      // Not read, so not on the list: each is kept as a file, a download nobody's model reads.
+      expect(classifyAttachment(mimeType)).toBe("file");
       expect(claimedTypeOfName(name)).toBe("");
     }
     for (const mainPart of [
@@ -257,6 +273,7 @@ describe("the one list of files OpenBot takes", () => {
     expect(claimedTypeOfName("run.log")).toBe("text/plain");
     expect(claimedTypeOfName("README")).toBe("");
     expect(claimedTypeOfName(".env")).toBe("");
+    expect(claimedTypeOfName(".md")).toBe("text/markdown");
     expect(claimedTypeOfName("tool.bin")).toBe("");
     expect(claimedTypeOfName("Q3 budget.XLSX")).toBe(XLSX);
     expect(claimedTypeOfName("slide_1_map.html")).toBe("text/html");
@@ -277,14 +294,362 @@ describe("the one list of files OpenBot takes", () => {
     const words =
       "images (PNG, JPEG, GIF, WebP), PDFs, Word documents, Excel workbooks, PowerPoint presentations, and text, Markdown, CSV, JSON, HTML, diff, TSV, YAML, TOML, XML, SQL, Python, JavaScript, TypeScript, Go, Rust, Java, Ruby, C, C++, C#, PHP, shell script or CSS files";
     expect(acceptedFilesInWords()).toBe(words);
-    expect(attachableFilesSentence()).toBe(`You can attach ${words}.`);
-    expect(SEND_FILE_TOOL_DESCRIPTION).toContain(`You can send ${words};`);
+    expect(attachableFilesSentence()).toBe(
+      `OpenBot reads ${words}. Any other file that isn't a picture can be attached too, as a download.`,
+    );
+    /*
+     * Short on purpose: computer_send_file carries it on every model call, held to the server's
+     * prefix budget. Each other refusal is said in its answer, when it happens.
+     */
+    const sendable =
+      "You can send any file up to the size limit, except a picture OpenBot can't show (AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF). If a file is refused, the answer says why and what to do.";
+    expect(SEND_FILE_TOOL_DESCRIPTION).toContain(sendable);
+    for (const uploads of [true, false])
+      expect(sendFileContentsToolDescription({ uploads })).toContain(sendable);
+    expect(SEND_FILE_TOOL_DESCRIPTION).not.toContain(
+      "anything else is refused",
+    );
+  });
+
+  /*
+   * THE REFUSAL SENTENCES ARE BUILT FROM THE LISTS THE SERVER REFUSES BY, never written by hand: the
+   * pictures OpenBot can't show (`UNSHOWABLE_PICTURE_EXTENSIONS`) and the Office files it opens
+   * (`ACCEPTED_FILE_TYPES`' `mainPartType` rows). A type added to or taken off either list without the
+   * description following fails here: a picture type with no name, a name for a type no longer
+   * refused, or a list that doesn't say every one.
+   */
+  test("names every picture OpenBot refuses and every Office file it opens, from the shared lists", () => {
+    const refusedTypes = new Set(Object.values(UNSHOWABLE_PICTURE_EXTENSIONS));
+    expect([...refusedTypes].sort()).toEqual(
+      Object.keys(UNSHOWABLE_PICTURE_NAMES).sort(),
+    );
+    const pictures = unshowablePicturesInWords();
+    for (const name of new Set(Object.values(UNSHOWABLE_PICTURE_NAMES)))
+      expect(pictures).toContain(name);
+    expect(pictures).toBe("AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF");
+
+    const office = ACCEPTED_FILE_TYPES.filter((type) => "mainPartType" in type);
+    for (const type of office)
+      expect(officeExtensionsInWords()).toContain(`.${type.extensions[0]}`);
+    expect(officeExtensionsInWords()).toBe(".docx, .xlsx or .pptx");
+
+    for (const description of [
+      SEND_FILE_TOOL_DESCRIPTION,
+      SEND_FILE_CONTENTS_TOOL_DESCRIPTION,
+    ]) {
+      expect(description).toContain(
+        `except a picture OpenBot can't show (${pictures}).`,
+      );
+      // Not "a picture that isn't a PNG ...": a Photoshop file or a JPEG XL is sent, as a download.
+      expect(description).not.toContain("a picture that isn't");
+    }
+    /*
+     * NO ARTICLE HANGS ON A LIST'S FIRST NAME. "an AVIF, BMP ..." is right only while the list
+     * starts with a vowel sound; a picture added in front ("a SVG", "an PNG") would leave the
+     * sentence wrong with no test failing. So no built list follows "a" or "an", in either
+     * description or in the refusal that names the pictures OpenBot shows.
+     */
+    const lists = [
+      pictures,
+      acceptedImagesInWords(),
+      officeExtensionsInWords(),
+    ];
+    for (const text of [
+      SEND_FILE_TOOL_DESCRIPTION,
+      SEND_FILE_CONTENTS_TOOL_DESCRIPTION,
+      sendFileUnsupported("chart.svg"),
+    ])
+      for (const list of lists) {
+        expect(text).not.toContain(`a ${list}`);
+        expect(text).not.toContain(`an ${list}`);
+      }
+    /*
+     * The one refusal only send_file makes, of contents written as text that aren't
+     * (the server's `SEND_FILE_CONTENTS_WORDS.notText`), is said in its
+     * description, and only there: computer_send_file sends bytes, never text.
+     */
+    const notText =
+      'Contents written as text (encoding "text", the default) are refused';
+    expect(SEND_FILE_CONTENTS_TOOL_DESCRIPTION).toContain(notText);
+    expect(SEND_FILE_TOOL_DESCRIPTION).not.toContain(notText);
+    /*
+     * IT NAMES ONLY THE NAMES THE SERVER REFUSES TEXT UNDER: a picture OpenBot shows, a PDF, an
+     * Office file it opens (the accepted types that aren't text), and a sound, a video or an archive
+     * (`namesBinaryFormat`). Not "a picture": a Photoshop file or a JPEG XL written as text is sent,
+     * as text, and a model told otherwise would trust a check that isn't made.
+     */
     expect(SEND_FILE_CONTENTS_TOOL_DESCRIPTION).toContain(
-      `You can send ${words};`,
+      `${notText} under the name of a file that is never text, such as a picture OpenBot shows (${acceptedImagesInWords()}), a PDF, an Office file (${officeExtensionsInWords()}), a sound or video file, or a zip,`,
     );
-    expect(sendFileUnsupported("tool.bin")).toBe(
-      `tool.bin can't be sent. Bots can send ${words}.`,
+    expect(SEND_FILE_CONTENTS_TOOL_DESCRIPTION).not.toContain(
+      "such as a picture, ",
     );
+    // The formats the description names as sent are no picture the server refuses.
+    for (const extension of ["psd", "jxl"])
+      expect(Object.hasOwn(UNSHOWABLE_PICTURE_EXTENSIONS, extension)).toBe(
+        false,
+      );
+  });
+
+  /*
+   * The refusal of a picture OpenBot can't show says what a picture has to be, whatever it is named:
+   * a HEIC photo renamed .docx told to send it under its own extension would be refused again. A
+   * misnamed Office file is said by the caller first (office-package.ts), never here.
+   */
+  test("tells a picture OpenBot can't show what a picture has to be, whatever its name", () => {
+    expect(sendFileUnsupported("chart.svg")).toBe(
+      "'chart.svg' can't be sent. A picture has to be PNG, JPEG, GIF or WebP. Nothing was sent.",
+    );
+    expect(sendFileUnsupported("IMG_0042.docx")).toBe(
+      "'IMG_0042.docx' can't be sent. A picture has to be PNG, JPEG, GIF or WebP. Nothing was sent.",
+    );
+    // Read by the person as well as the Bot: no step only the Bot can take, and it says nothing
+    // went, as every other refusal of a Bot's file does.
+    expect(sendFileUnsupported("chart.svg")).not.toContain("send it again");
+    // Quoted as every other refusal of one file is, so a list names it once.
+    expect(
+      refusalAfterName("my chart.svg", sendFileUnsupported("my chart.svg")),
+    ).toStartWith("can't be sent.");
+  });
+});
+
+describe("eitherOf", () => {
+  // The one way a list is said, by every list built in shared/: "a, b or c".
+  test("says a list as one reads it", () => {
+    expect(eitherOf([])).toBe("");
+    expect(eitherOf(["PNG"])).toBe("PNG");
+    expect(eitherOf(["PNG", "JPEG"])).toBe("PNG or JPEG");
+    expect(eitherOf(["PNG", "JPEG", "GIF"])).toBe("PNG, JPEG or GIF");
+  });
+});
+
+/*
+ * THE FILEID IS NAMED ONLY TO A BOT WHOSE HARNESS CAN UPLOAD. `POST /api/agent-tools/files` takes a
+ * callback token and the run's signed statement, which only a connected Bot's harness holds, never
+ * its model; a built-in Bot told of a fileId would invent one, and a model told to upload with "your
+ * callback token" would try a request it can't make. So the model is told only that a file its
+ * harness uploaded goes by its fileId, and never to make the upload itself.
+ */
+describe("send_file's description", () => {
+  test("tells a Bot whose harness can upload to send the fileId it was given", () => {
+    const description = sendFileContentsToolDescription({ uploads: true });
+    expect(description).toContain(
+      "A file on your own machine that your harness uploaded to OpenBot goes by the fileId it was given",
+    );
+    expect(description).toContain("never make the upload yourself");
+  });
+
+  // The server sends an upload under the name it was uploaded under (send-file-tool.ts `nameKept`).
+  test("tells a Bot offered the upload that a name given with a fileId isn't used, and no other Bot", () => {
+    const words = "a name given with it isn't used";
+    expect(sendFileContentsToolDescription({ uploads: true })).toContain(words);
+    expect(sendFileContentsToolDescription({ uploads: false })).not.toContain(
+      "fileId",
+    );
+  });
+
+  /*
+   * The server holds a file uploaded as text to the rule for contents written as text
+   * (send-file-tool.ts `uploadRefusedAsText`), so a Bot offered the upload is told so up front.
+   */
+  test("tells a Bot whose harness can upload that a file uploaded as text is held to the text rule", () => {
+    const description = sendFileContentsToolDescription({ uploads: true });
+    expect(description).toContain(
+      "A file uploaded as text is held to the same rule",
+    );
+    expect(description).toContain("have the file itself uploaded");
+  });
+
+  test("asks the model for no credential or header it doesn't hold", () => {
+    const description = sendFileContentsToolDescription({ uploads: true });
+    for (const held of [
+      "callback token",
+      "x-openbot-agent-token",
+      "x-openbot-run",
+      "x-openbot-file-name",
+      "POST /api/agent-tools/files",
+    ])
+      expect(description).not.toContain(held);
+  });
+
+  test("never names the upload to a Bot that can't reach it", () => {
+    const description = sendFileContentsToolDescription({ uploads: false });
+    expect(description).not.toContain("/api/agent-tools/files");
+    expect(description).not.toContain("fileId");
+    expect(description).not.toContain("upload");
+    expect(description).toContain("its whole contents");
+  });
+});
+
+describe("unshowablePictureTypeOfName", () => {
+  test("names a picture OpenBot can't show by its name, and nothing else", () => {
+    expect(unshowablePictureTypeOfName("logo.svg")).toBe("image/svg+xml");
+    expect(unshowablePictureTypeOfName("logo.SVGZ")).toBe("image/svg+xml");
+    expect(unshowablePictureTypeOfName("IMG_0042.HEIC")).toBe("image/heic");
+    expect(unshowablePictureTypeOfName("IMG_0042.heif")).toBe("image/heif");
+    for (const name of ["photo.png", "results.zip", "svg", "notes"])
+      expect(unshowablePictureTypeOfName(name)).toBe("");
+    // Every picture format the server refuses by name, not only SVG and HEIC: the server claims an
+    // untyped upload by its extension, so the composer refuses it at pick time as the server would.
+    for (const name of [
+      "a.svg",
+      "a.heic",
+      "a.heif",
+      "photo.avif",
+      "scan.bmp",
+      "scan.tif",
+      "scan.TIFF",
+      "favicon.ico",
+      "photo.jp2",
+    ])
+      expect(classifyAttachment(unshowablePictureTypeOfName(name))).toBe(
+        "unsupported-image",
+      );
+  });
+
+  /*
+   * Bun's table (the server's) calls a CAD drawing, a Photoshop file, a 3D model and an astronomer's
+   * data `image/*`, and each was refused as a picture OpenBot can't show. Only a picture a person
+   * expects drawn is refused now: these are files, kept as downloads, by name and by type.
+   */
+  test("a format called an image that nobody expects drawn is no picture OpenBot refuses", () => {
+    for (const name of [
+      "drawing.dwg",
+      "plan.dxf",
+      "layers.psd",
+      "model.3ds",
+      "sky.fits",
+      "art.jxl",
+    ])
+      expect({ name, type: unshowablePictureTypeOfName(name) }).toEqual({
+        name,
+        type: "",
+      });
+    for (const mimeType of [
+      "image/vnd.dwg",
+      "image/vnd.dxf",
+      "image/vnd.adobe.photoshop",
+      "image/x-3ds",
+      "image/fits",
+      "image/x-portable-pixmap",
+    ])
+      expect({ mimeType, kind: classifyAttachment(mimeType) }).toEqual({
+        mimeType,
+        kind: "file",
+      });
+    // The names browsers give the refused formats are refused as the server's are.
+    for (const mimeType of [
+      "image/bmp",
+      "image/vnd.microsoft.icon",
+      "IMAGE/TIFF",
+    ])
+      expect({ mimeType, kind: classifyAttachment(mimeType) }).toEqual({
+        mimeType,
+        kind: "unsupported-image",
+      });
+  });
+
+  test("every extension in the table is refused, never kept as a file", () => {
+    const rows = Object.entries(UNSHOWABLE_PICTURE_EXTENSIONS);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const [extension, type] of rows) {
+      expect(unshowablePictureTypeOfName(`a.${extension}`)).toBe(type);
+      expect(unshowablePictureTypeOfName(`A.${extension.toUpperCase()}`)).toBe(
+        type,
+      );
+      expect([extension, classifyAttachment(type)]).toEqual([
+        extension,
+        "unsupported-image",
+      ]);
+    }
+  });
+
+  test("a name ending in a property every object has names no picture", () => {
+    for (const name of ["a.constructor", "a.__proto__", "a.CONSTRUCTOR"])
+      expect(unshowablePictureTypeOfName(name)).toBe("");
+  });
+
+  test("reads a name that is only a dot and an extension as the server does", () => {
+    // The server claims `.heic` by its extension (`claimedTypeOf`), so it is refused there.
+    expect(unshowablePictureTypeOfName(".heic")).toBe("image/heic");
+    expect(unshowablePictureTypeOfName(".svg")).toBe("image/svg+xml");
+    expect(claimedTypeOfName(".csv")).toBe("text/csv");
+  });
+});
+
+describe("formatAttachmentLimit", () => {
+  test("says a whole number of megabytes as it always did", () => {
+    expect(formatAttachmentLimit(8 * 1024 * 1024)).toBe("8MB");
+    expect(formatAttachmentLimit(1024 * 1024)).toBe("1MB");
+    expect(formatAttachmentLimit(100 * 1024 * 1024)).toBe("100MB");
+  });
+
+  test("never overstates a limit that is not a whole megabyte", () => {
+    expect(formatAttachmentLimit(300 * 1024)).toBe("300KB");
+    expect(formatAttachmentLimit(1.5 * 1024 * 1024)).toBe("1.5MB");
+    expect(formatAttachmentLimit(Math.round(2.45 * 1024 * 1024))).toBe("2.4MB");
+    expect(formatAttachmentLimit(Math.round(1.99 * 1024 * 1024))).toBe("1.9MB");
+    expect(formatAttachmentLimit(512)).toBe("512 bytes");
+    // Rounded down at every unit: a kilobyte and a half is 1KB, a byte under a megabyte is not 1.0MB.
+    expect(formatAttachmentLimit(1536)).toBe("1KB");
+    expect(formatAttachmentLimit(1024 * 1024 - 1)).toBe("1023KB");
+    expect(formatAttachmentLimit(1024)).toBe("1KB");
+    expect(formatAttachmentLimit(1023)).toBe("1023 bytes");
+    expect(formatAttachmentLimit(1)).toBe("1 byte");
+  });
+});
+
+describe("emptyFileRefusal", () => {
+  test("names the file in quotes, as every refusal of one file does", () => {
+    expect(emptyFileRefusal("notes.txt")).toBe(
+      "'notes.txt' is empty. Choose a file with something in it.",
+    );
+    expect(refusalAfterName("notes.txt", emptyFileRefusal("notes.txt"))).toBe(
+      "is empty. Choose a file with something in it.",
+    );
+  });
+});
+
+/*
+ * ONE SENTENCE FOR A PICTURE OPENBOT CAN'T SHOW, SAID BY THE COMPOSER AT PICK TIME AND BY THE UPLOAD
+ * ROUTE AFTER THE BYTES, naming the format as a person knows it, never as a MIME type
+ * (`image/x-ms-bmp`). Every type either side can refuse by (the names' types and the other names
+ * browsers give the same formats) has words here.
+ */
+describe("unshowablePictureRefusal", () => {
+  test("names the format in words and ends with what can be attached", () => {
+    expect(unshowablePictureRefusal("scan.bmp", "image/x-ms-bmp")).toBe(
+      `'scan.bmp' can't be attached. OpenBot can't show BMP pictures. ${attachableFilesSentence()}`,
+    );
+    expect(unshowablePictureRefusal("logo.svg", "image/svg+xml")).toBe(
+      `'logo.svg' can't be attached. SVG files aren't accepted. ${attachableFilesSentence()}`,
+    );
+    expect(unshowablePictureRefusal("clip.avifs", "image/avif-sequence")).toBe(
+      `'clip.avifs' can't be attached. OpenBot can't show AVIF pictures. ${attachableFilesSentence()}`,
+    );
+    expect(
+      refusalAfterName(
+        "IMG_1.heic",
+        unshowablePictureRefusal("IMG_1.heic", "image/heic"),
+      ),
+    ).toStartWith("can't be attached. OpenBot can't show HEIC pictures.");
+  });
+
+  test("has words for every type a picture is refused by, and never shows a MIME type", () => {
+    const types = [
+      ...Object.values(UNSHOWABLE_PICTURE_EXTENSIONS),
+      "image/bmp",
+      "image/x-bmp",
+      "image/vnd.microsoft.icon",
+      "image/avif-sequence",
+      "image/heic; charset=binary",
+    ];
+    for (const type of types) {
+      expect(classifyAttachment(type)).toBe("unsupported-image");
+      const refusal = unshowablePictureRefusal("x", type);
+      expect(refusal).not.toContain("image/");
+      expect(refusal).not.toContain("this kind of picture");
+    }
   });
 });
 
@@ -292,10 +657,10 @@ describe("refusalAfterName", () => {
   test("drops the quoted name a refusal starts with, so a list names the file once", () => {
     expect(
       refusalAfterName(
-        "archive.zip",
-        "'archive.zip' isn't a file type OpenBot can read.",
+        "logo.svg",
+        "'logo.svg' can't be attached. SVG files aren't accepted.",
       ),
-    ).toBe("isn't a file type OpenBot can read.");
+    ).toBe("can't be attached. SVG files aren't accepted.");
     expect(
       refusalAfterName("a b.png", `"a b.png" couldn't be uploaded. Try again.`),
     ).toBe("couldn't be uploaded. Try again.");
@@ -355,8 +720,26 @@ describe("classifyAttachment", () => {
     expect(classifyAttachment(PPTX.toUpperCase())).toBe("document");
   });
 
-  test("anything else is unsupported", () => {
-    expect(classifyAttachment("application/zip")).toBe("unsupported");
+  /*
+   * A zip of results, a binary molecule file: OpenBot refused both as "isn't a file type OpenBot can
+   * read", so a person could not hand them to a Bot at all. Any type that is not read, and is not a
+   * picture, is a file now: kept, served as a download, and named to the model without its bytes.
+   */
+  test("any other type is a file, kept and downloaded but not read", () => {
+    for (const mimeType of [
+      "application/zip",
+      "application/gzip",
+      "chemical/x-mdl-molfile",
+      "chemical/x-pdb",
+      "application/octet-stream",
+      "",
+    ])
+      expect(classifyAttachment(mimeType)).toBe("file");
+  });
+
+  test("a picture OpenBot can't show is still refused, never kept as a file", () => {
+    for (const mimeType of ["image/svg+xml", "image/heic", "image/tiff"])
+      expect(classifyAttachment(mimeType)).toBe("unsupported-image");
   });
 
   test("a charset parameter does not defeat the match", () => {
@@ -393,14 +776,12 @@ describe("shouldClaimPaste", () => {
     ).toBe(true);
   });
 
-  test("an unsupported file with no text is claimed, so it can be refused out loud", () => {
+  test("a file OpenBot doesn't read, with no text, is claimed, so it is attached", () => {
     // The sibling of the `unsupported-image` case above, and the branch that
     // matters for a pasted `.zip`. Not claiming it would let the paste fall
     // through to the browser's default, which does nothing visible at all —
     // the file would simply not appear, with no reason given.
-    expect(shouldClaimPaste({ kinds: ["unsupported"], plainText: "" })).toBe(
-      true,
-    );
+    expect(shouldClaimPaste({ kinds: ["file"], plainText: "" })).toBe(true);
   });
 
   test("text wins over a plain file too", () => {
@@ -493,6 +874,14 @@ describe("shouldClaimPaste", () => {
         kinds: ["document"],
         names: ["q3-report.pdf"],
         plainText: "https://example.com/q3",
+      }),
+    ).toBe(false);
+    // A file OpenBot doesn't read, such as a zip of results, is no picture either: the link wins.
+    expect(
+      shouldClaimPaste({
+        kinds: ["file"],
+        names: ["results.zip"],
+        plainText: "https://example.com/results",
       }),
     ).toBe(false);
   });
@@ -594,6 +983,22 @@ describe("mediaTypeOf", () => {
     expect(mediaTypeOf("  TEXT/CSV ; charset=UTF-8 ")).toBe("text/csv");
   });
 
+  test("a claim named like an Object member is a claim like any other, never one of its members", () => {
+    // A Bot's upload sends whatever content-type it likes; `constructor` once came back as the
+    // function itself, and the classifiers threw on it (a 500, not a refusal).
+    for (const claim of [
+      "constructor",
+      "__proto__",
+      "Constructor; x=1",
+      "toString",
+    ]) {
+      expect(typeof mediaTypeOf(claim)).toBe("string");
+      expect(classifyAttachment(claim)).toBe("file");
+      expect(namesNoFormat(claim)).toBe(true);
+    }
+    expect(mediaTypeOf("__proto__")).toBe("__proto__");
+  });
+
   test("more than one parameter still leaves just the type", () => {
     expect(mediaTypeOf("text/plain; charset=utf-8; boundary=xyz")).toBe(
       "text/plain",
@@ -671,19 +1076,15 @@ describe("namesNoFormat", () => {
 });
 
 /**
- * The pairing that actually decides what happens to an unnamed file.
+ * A claim that names nothing is a file by its kind, and leaves its bytes to decide.
  *
- * The composer defers to the server only when BOTH are true of a pick:
- * `classifyAttachment` says `unsupported` AND `namesNoFormat` says the claim
- * named nothing (`picked-files.ts`, the `unnamed` branch). Testing the two
- * functions apart would not catch a change that broke the conjunction — if a
- * placeholder ever started classifying as something other than `unsupported`,
- * that branch would stop firing and the round trip that lets the server read
- * the bytes would quietly disappear, with both functions still passing their
- * own tests.
+ * The composer stages a file of either sort. An unnamed claim is held to the largest limit, because
+ * only the server, reading the bytes, can tell text (read) from a picture (shown) from anything else
+ * (kept as a download); a named one OpenBot doesn't read is held to the limit for files.
+ * `namesNoFormat` is what tells the server to read the bytes rather than the claim.
  */
-describe("an unnamed claim is unsupported AND unnamed, which is what defers to the server", () => {
-  test("each placeholder is refused by kind and excused by name", () => {
+describe("a claim OpenBot doesn't read is a file, named or not", () => {
+  test("each placeholder is a file, and names nothing", () => {
     for (const claim of [
       "application/octet-stream",
       "binary/octet-stream",
@@ -691,17 +1092,14 @@ describe("an unnamed claim is unsupported AND unnamed, which is what defers to t
       "application/force-download",
       "",
     ]) {
-      expect(classifyAttachment(claim)).toBe("unsupported");
+      expect(classifyAttachment(claim)).toBe("file");
       expect(namesNoFormat(claim)).toBe(true);
     }
   });
 
-  test("a named refusal is refused by kind and NOT excused by name", () => {
-    // The other half of the branch: the two sides already agree about a claim
-    // that names a format, so the composer refuses it itself rather than
-    // spending a round trip to be told the same thing.
+  test("a format OpenBot doesn't read is a file, and names its format", () => {
     for (const claim of ["application/zip", "application/x-msdownload"]) {
-      expect(classifyAttachment(claim)).toBe("unsupported");
+      expect(classifyAttachment(claim)).toBe("file");
       expect(namesNoFormat(claim)).toBe(false);
     }
   });

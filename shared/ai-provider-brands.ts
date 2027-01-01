@@ -7,8 +7,9 @@
  * logo can't drift from the owner's own.
  *
  * Audited against each owner's brand page on 2026-12-10. A provider whose owner gives no mark we
- * may use is named alone (`mark: null`, with why), as shared/marks/README.md sets out: a mark we
- * drew, or another product's mark, would read as the provider's own.
+ * may use has `mark: null`, with why, and shows its name beside OpenBot's neutral sparkles in the
+ * web app and OpenBot Desktop, as shared/marks/README.md sets out: a letter or mark we drew, or
+ * another product's mark, would read as the provider's own.
  */
 
 export type ProviderBrand = {

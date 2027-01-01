@@ -17,21 +17,18 @@ import {
 const later = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-const JOIN_TOKENS =
-  "/api/v2/organizations/default/conversations/channel_1/join-tokens";
+const RUN_STATUS =
+  "/api/v2/organizations/default/conversations/channel_1/run-status";
 
-/** What a join token for the conversation answers, with a run going or without. */
+/**
+ * What the API's getConversationRunStatus answers, with a run going or without. A conversation no
+ * Bot has run in yet answers no run and no last run, as a 200 like any other.
+ */
 const joined = (runId: string | null) =>
-  Response.json(
-    {
-      joinToken: "jt_1",
-      expiresAt: "2026-11-14T12:00:30.000Z",
-      threadId: "t1",
-      runId,
-      realtime: { clientUrl: "ws://127.0.0.1:4401/client", topic: "thread:t1" },
-    },
-    { status: 201 },
-  );
+  Response.json({
+    runId,
+    lastRun: runId ? { id: runId, outcome: null, endedAt: null } : null,
+  });
 
 /** A refusal as the API answers one: problem details, with its stable code. */
 const problem = (status: number, code: string) =>
@@ -94,7 +91,7 @@ function fakeClock() {
   };
 }
 
-/** The server, at the API's join-token operation, answering as it does. */
+/** The server, at the API's run-status operation, answering as it does. */
 function server(answer: () => Promise<Response>) {
   const asked: { path: string; method: string; key: string | null }[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -111,18 +108,21 @@ function server(answer: () => Promise<Response>) {
 test("the server's answer says whether a conversation still has a run going", async () => {
   const asked = server(async () => joined("run-7"));
   expect(await askRunLiveness("channel_1")).toBe("live");
-  // Asked through the API's join-token operation, as a write of its own each time.
+  /*
+   * Asked with a read, never a write. FOUND ON STAGING, 1 JAN 2027: it asked by making a join token,
+   * which a conversation nobody had run in yet (every new chat, at its first message) refused with a
+   * 409 the browser logged as an error. A read answers that ordinary state as a 200.
+   */
   expect(asked).toHaveLength(1);
-  expect(asked[0]?.path).toBe(JOIN_TOKENS);
-  expect(asked[0]?.method).toBe("POST");
-  expect(asked[0]?.key).toBeTruthy();
-  expect(await askRunLiveness("channel_1")).toBe("live");
-  expect(asked[1]?.key).not.toBe(asked[0]?.key);
+  expect(asked[0]?.path).toBe(RUN_STATUS);
+  expect(asked[0]?.method).toBe("GET");
+  expect(asked[0]?.key).toBeNull();
 
-  // Joined, with no run named: the conversation has none going.
-  server(async () => joined(null));
+  // No run named: the conversation has none going, as one no Bot has run in yet says too.
+  const fresh = server(async () => joined(null));
   expect(await askRunLiveness("channel_1")).toBe("over");
-  // No Bot has run in it yet, so none is going.
+  expect(fresh.map((one) => one.method)).toEqual(["GET"]);
+  // A server that refuses it as not started (as a join token was) still means none is going.
   server(async () => problem(409, "CONVERSATION_NOT_STARTED"));
   expect(await askRunLiveness("channel_1")).toBe("over");
 
@@ -136,6 +136,32 @@ test("the server's answer says whether a conversation still has a run going", as
     throw new TypeError("Failed to fetch");
   });
   expect(await askRunLiveness("channel_1")).toBe("unreachable");
+});
+
+test("a server from before the read is asked the way it was, by join token", async () => {
+  // It doesn't know the read's address, so it answers 404 with no conversation named.
+  const asked = server(async () =>
+    asked.length === 1
+      ? problem(404, "NOT_FOUND")
+      : Response.json({ joinToken: "t", threadId: "thread_1", runId: "run-7" }),
+  );
+  expect(await askRunLiveness("channel_1")).toBe("live");
+  expect(asked.map((one) => [one.method, one.path.split("/").pop()])).toEqual([
+    ["GET", "run-status"],
+    ["POST", "join-tokens"],
+  ]);
+  expect(asked[1]?.key).not.toBeNull();
+  // A fresh conversation there is refused as before, and is still no run going.
+  const fresh = server(async () =>
+    fresh.length === 1
+      ? problem(405, "METHOD_NOT_ALLOWED")
+      : problem(409, "CONVERSATION_NOT_STARTED"),
+  );
+  expect(await askRunLiveness("channel_1")).toBe("over");
+  // A conversation that isn't there is not asked about again.
+  const gone = server(async () => problem(404, "CONVERSATION_NOT_FOUND"));
+  expect(await askRunLiveness("channel_1")).toBe("unreachable");
+  expect(gone).toHaveLength(1);
 });
 
 test("a server that never answers, as with the service behind it frozen, has not answered", async () => {

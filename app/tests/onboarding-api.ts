@@ -115,6 +115,9 @@ export type OnboardingServer = {
   signOuts: number;
   /** While set, the Bots list is not answered until it settles: a slow server. */
   botsHeld: Promise<void> | null;
+  /** How often a connection was checked again, and whether its provider runs things by now. */
+  checks: number;
+  fixed: boolean;
   /** Make a read or a write fail with a 503 until set back. */
   failing: Set<
     | "deployment"
@@ -298,6 +301,8 @@ export function serveOnboarding(
     accepted: 0,
     signOuts: 0,
     botsHeld: null,
+    checks: 0,
+    fixed: false,
     failing: new Set(),
     requests: [],
   };
@@ -396,6 +401,19 @@ export function serveOnboarding(
         return myCapabilitiesResponse({ capabilities: state.capabilities });
       if (path === CAPABILITIES_PATH)
         return NativeResponse.json({ capabilities: [] });
+      const checked = path.match(
+        /\/people\/me\/ai-connections\/([^/]+)\/check$/,
+      );
+      if (checked && method === "POST") {
+        const entry = state.personalConnections?.find(
+          ({ id }) => id === checked[1],
+        );
+        if (!entry)
+          return NativeResponse.json({ code: "NOT_FOUND" }, { status: 404 });
+        server.checks += 1;
+        if (server.fixed) Object.assign(entry, { ready: true, problem: null });
+        return NativeResponse.json(entry);
+      }
       if (path === PERSONAL_AI_PATH || path === `${PERSONAL_AI_PATH}s`) {
         if (server.failing.has("personal-ai")) return unavailable();
         if (!state.personalAi)

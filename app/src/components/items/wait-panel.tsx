@@ -1,3 +1,4 @@
+import { WorkButton } from "@/components/licence/work-button";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -113,7 +114,7 @@ export function WaitPanelContent({ entry }: { entry: TaskListEntry }) {
               {entry.detail ? (
                 <p className="text-sm text-muted-foreground">{entry.detail}</p>
               ) : null}
-              <ApprovalDetails action={request.action} />
+              <ApprovalDetails request={request} />
               <div className="flex flex-wrap items-center gap-1.5">
                 <RequestAnswers onAnswered={done} request={request} />
               </div>
@@ -195,7 +196,7 @@ function QuestionBody({
       {options.length ? (
         <div className="flex flex-col gap-1.5 pl-9">
           {options.map((option) => (
-            <Button
+            <WorkButton
               className="h-auto min-h-10 justify-between whitespace-normal py-2 text-left"
               disabled={answer.isPending}
               key={option}
@@ -209,7 +210,7 @@ function QuestionBody({
             >
               {option}
               <IconChevronRight aria-hidden className="size-4 shrink-0" />
-            </Button>
+            </WorkButton>
           ))}
         </div>
       ) : null}
@@ -253,6 +254,7 @@ function QuestionBox({
             { onSuccess: onAnswered },
           );
         }}
+        offWords="You can't answer right now."
         placeholder={`Answer ${name}…`}
       />
     </>

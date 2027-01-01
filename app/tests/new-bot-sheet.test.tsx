@@ -4,7 +4,6 @@ import {
   beforeAll,
   beforeEach,
   expect,
-  mock,
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -61,13 +60,14 @@ import {
   TEST_CONNECTION_PATH,
 } from "./bots-api";
 import { catalogueBody, catalogueView } from "./models-api";
+import { mockModuleForThisFile } from "./module-mock";
 import { settleReactWork } from "./settle-react-work";
 
 /*
  * `import.meta.glob` is Vite's, and `bun test` has no Vite. Stubbed as the other create tests stub
  * it: a brand with a vendored mark resolves to something drawable, one without to null.
  */
-mock.module("@/lib/marks", () => ({
+await mockModuleForThisFile("@/lib/marks", () => ({
   markFor: (id: string | null | undefined) =>
     id ? `data:image/svg+xml,${id}` : null,
 }));
@@ -430,6 +430,21 @@ test("opens on New Bot details and creates locally without another screen", asyn
   expect(creates).toHaveLength(0);
   await user.type(view.getByLabelText("Name"), "Expense Review");
   expect(view.queryByRole("alert")).toBeNull();
+});
+
+test("OpenBot's orb listens once the Bot has a name, and says done on the created view", async () => {
+  const { view, user } = await opened();
+  const orb = () =>
+    document.querySelector<HTMLElement>("[data-orb=openbot]")?.dataset.state;
+  expect(orb()).toBe("idle");
+  const name = view.getByLabelText("Name");
+  await user.type(name, "Expense Review");
+  expect(orb()).toBe("listening");
+  await act(async () => {
+    fireEvent.keyDown(name, { key: "Enter", keyCode: 13 });
+  });
+  expect(await view.findByText("Expense Review is ready")).toBeTruthy();
+  expect(orb()).toBe("done");
 });
 
 test("unavailable hosting still permits the custom path", async () => {

@@ -1,6 +1,6 @@
 /**
- * Every job a schedule or a run by hand starts names any secret it reads that is not set, as its
- * first step, and never prints a value (.github/actions/secrets-preflight).
+ * Every job a schedule or a run by hand starts names any secret it reads that is not set, before
+ * any step that reads one, and never prints a value (.github/actions/secrets-preflight).
  *
  * FOUND 11 DECEMBER 2026. Nightlies went red on a secret that was not set, and nothing said so first:
  * one stopped with a line deep in its own script, another's log showed a guard's text and had to be
@@ -8,7 +8,9 @@
  * and which of them were set. Now:
  *
  * - every job with steps in a workflow that runs on a schedule or by hand (`workflow_dispatch`), and
- *   that reads any secret but GITHUB_TOKEN, has the preflight as its first step;
+ *   that reads any secret but GITHUB_TOKEN, has the preflight before every step that reads one
+ *   (only steps that read no secret, such as a guard that refuses any ref but main, may come
+ *   before it);
  * - the preflight lists every secret the job reads, each as required (the job fails at once, naming
  *   it) or optional with the reason the job runs without it (a notice), and lists nothing it does
  *   not read;
@@ -96,10 +98,11 @@ export function problems(directory = WORKFLOWS): string[] {
     if (!on.includes("schedule") && !on.includes("workflow_dispatch")) continue;
     for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
       if (!job.steps) continue;
-      const [first, ...rest] = job.steps;
-      const reads = names(JSON.stringify(rest));
+      // Steps that read no secret (a guard that refuses any ref but main) may come first; the
+      // preflight still comes before every step that reads one.
+      const at = job.steps.findIndex((step) => step.uses === PREFLIGHT);
       const where = `${file} job ${id}`;
-      if (first?.uses !== PREFLIGHT) {
+      if (at < 0) {
         const all = names(JSON.stringify(job));
         if (all.size)
           found.push(
@@ -107,6 +110,14 @@ export function problems(directory = WORKFLOWS): string[] {
           );
         continue;
       }
+      const before = names(JSON.stringify(job.steps.slice(0, at)));
+      if (before.size)
+        found.push(
+          `${where} reads ${[...before].join(", ")} before its ${PREFLIGHT} step`,
+        );
+      const first = job.steps[at] as Step;
+      const reads = names(JSON.stringify(job.steps.slice(at + 1)));
+      for (const name of before) reads.add(name);
       // Whatever the job reads outside its steps (its env, `if`, matrix) counts too.
       const outside = names(JSON.stringify({ ...job, steps: undefined }));
       for (const name of outside) reads.add(name);
@@ -169,6 +180,7 @@ describe("every job a schedule or a run by hand starts checks the secrets it rea
     );
     expect(listedNot).toEqual(
       [
+        "read-before.yml job check reads SOME_KEY before its $/.github/actions/secrets-preflight step",
         "unlisted.yml job check reads OTHER_KEY, and its preflight does not list it",
         "unpreflighted.yml job check reads SOME_KEY and its first step is not $/.github/actions/secrets-preflight",
       ].sort(),

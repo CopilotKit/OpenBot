@@ -25,6 +25,28 @@ open, which is the default (**Giving Bots access to connectors** on Admin's Conn
 the directory at `/connections/browse/composio`, which adds it for everyone, and a Bot's owner may
 give it to their own Bot. Locked down, a member asks an administrator for it instead.
 
+Locking connectors down (turning off **Give Bots access automatically**) asks first: **Require
+approval for connector access?** The dialog says how many Bots lose access and to which connectors, such as "3 Bots lose access to connectors their owners can no longer
+give: GitHub (2), Notion (1)." Require approval waits until that count is loaded. Each of those Bots
+loses those connectors the moment you confirm: a Bot keeps a connector only if its owner could still
+give it once connectors are locked down. A Bot an administrator owns keeps its connectors. Turning
+automatic access back on gives nothing back; each owner asks again, or an administrator gives the
+connector again. If the count can't be loaded, the dialog says so and still lets you confirm. Once
+connectors are locked down, the row says how many Bots did lose which connectors, counted from what
+was actually taken back, which can be more than the dialog said if a Bot was given a connector in
+between. When
+no Bot loses a connector, the dialog shows no count. Everything else a Bot has stays, unless you
+also tick **Also take back access OpenBot gave automatically**.
+
+Every other change that narrows who may give a connector asks the same way first, with the same
+count, where the server offers it: turning off **Bot owners can give it to their Bots** on a
+connector's page (**Keep Notion to admins?**), a Save in its **Teams** dialog that takes teams off it
+(**Take Notion off a team?**), and **Delete team** on a team's page. Each takes the connector off
+the Bots whose owners can no longer give it once the change is made, and the confirm button waits
+for the count. Undoing the change gives nothing back. A save that only gives a connector to more
+teams takes nothing, so it asks nothing. On an older server that doesn't offer the count, these
+changes take nothing off Bots and go through as before.
+
 The key is the row that is easiest to misread, so it is stated twice: it is an environment variable
 and nothing else. No administrator, however permissioned, can turn Composio on from a page, and
 `/admin/plugins/composio` is where a key that is already set gets used rather than where one is set.
@@ -588,6 +610,16 @@ server log names `OPENBOT_APP_URL`.
 else's behalf. It is a bearer capability — whoever opens it binds *their* account to the id it was
 minted for — so it is handed to the browser that asked and is never stored, logged, audited, or put
 anywhere a second person could read it. Do not forward it.
+
+**It is finished by the person who started it, in the organization they started it in.** The browser
+they come back to has to be signed in to OpenBot with the same account. Which organization that
+browser is showing makes no difference: the account is connected in the organization where the
+person pressed **Connect**, with the access they have there now. This matters most in OpenBot Desktop, where the
+sign-in opens in a separate browser that may be showing another organization. Where the browser is
+signed in to a different OpenBot account, or the person can no longer connect the connector in that
+organization, nothing is saved, the account that was just signed in to is removed at Composio, and
+the page says which of the two it was. The server log has a `composio-return-other-person` line,
+whose `which` is `person` or `organization`, and which names nobody.
 
 Coming back does not by itself grant anything. The return trip is an ordinary redirect with nothing
 signed in it, so the row that lets calls through is written only after Composio confirms the account

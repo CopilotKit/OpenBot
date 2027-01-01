@@ -41,24 +41,19 @@ not touch the same lines:
 | `learning.yaml` | OpenBot's side of Automatic learning: Learning settings, each person's spaces and sharing choices, sharing requests, and the skills delivered to Bots |
 | `bot-admin-learning.yaml` | Bot Admin's `learned/` folder: a Bot's own learned skills and each person's own, reading, editing and forgetting them |
 | `memory.yaml` | A person's memories and memory sources |
-| `agents.yaml` | The agents Bots hand work to (`bot-agents`), their callback tokens, and each Bot's delegation |
+| `agents.yaml` | The agents Bots hand work to (`bot-agents`), their callback tokens, each Bot's delegation, and the files a connected Bot's run uploads and downloads (`/api/agent-tools/files`) |
 | `bot-admin-support.yaml` | Bot Admin support sessions: an admin turning support access on and off, and the support session staff work in |
 | `management.yaml` | Connecting a self-hosted OpenBot to CopilotKit's management service: where it stands, starting and stopping it |
 | `moves.yaml` | Moving to OpenBot Cloud: exporting what a person has in an OpenBot on their own computer, importing it into a Cloud organization, and checking it all arrived |
 | `artifacts.yaml` | Artifacts: their records, the content of every version, saves, edits, JSON patches, restores, diffs, duplicates and the files they use |
 | `artifact-exports.yaml` | Turning a version of an artifact into a real file: PDF, Word, Markdown, PowerPoint, PNG, Excel, CSV, SVG or one HTML file, by kind |
 | `bug-reports.yaml` | Bug reports: making one with its files, a person's own reports and an admin's list of everybody's, and downloading a report's files |
-| `licence.yaml` | The licence an OpenBot a company runs itself runs on: its kind, when it ends and the days left, and asking for more time |
+| `licence.yaml` | The licence an OpenBot a company runs itself runs on: its kind, when it ends and the days left, asking for more time, and its billing state |
 | `token-usage.yaml` | Token usage: how many tokens model calls used, by person, team, Bot or model and by day, week or month, and its CSV export |
 | `tasks.yaml` | The Tasks list: one ranked list of a person's items, approvals, questions, tasks and stalled hand-offs, each with its Bots, state and speed (now or today); saying a task isn't done yet; and the morning brief, its settings and each brief as posted |
 | `proactivity-events.yaml` | Event wake-ups: the app events that wake a Bot's check-in, each with an optional condition in plain words, testing a draft against recent events, the sources a person can pick from, and the record of every event checked |
 | `proactivity-activity.yaml` | Proactivity activity and usage: every look a person's Bots and Chief of Staff took, what woke it, what it read, how it ended and its cost; what the Chief of Staff held back, and Raise anyway; looks used by Bot and by what woke them |
 | `bot-admin-routines.yaml` | Bot Admin: one Bot's routines, goals, check-ins, goal triggers and event wake-ups, whoever set them up, with pause, resume and run history |
-| `bot-admin-folders.yaml` | Bot admin's folders: the Org library admins curate, each person's own My bots, the folders inside both, and where each Bot sits |
-| `bot-admin-routine-drafts.yaml` | Bot Admin: a routine for a Bot drafted from a description, paused; where its runs post (one conversation, a new one each run, or one per event key, with a title template); testing it with the output only to the tester, writes real or simulated; and changing it |
-| `bot-admin-usage.yaml` | Bot Admin usage: how much each Bot is used, and the organization's Bots together, over 7, 30 or 90 days beside the days before, with estimated spend |
-| `bot-admin-spend.yaml` | Bot Admin spend limit: a monthly spend limit on each Bot, its spend this month against it, and setting, changing or removing it (organization admins only) |
-| `bot-admin-audit.yaml` | Bot Admin audit log and traces: a Bot's conversation events and changes, each run's steps, the trace's exports (JSON, OpenTelemetry, transcript) and the Bot's compliance file, for admins, without what anybody wrote |
 | `bot-admin-folders.yaml` | Bot admin's folders: the Org library admins curate, each person's own My bots, the folders inside both, and where each Bot sits |
 | `bot-admin-routine-drafts.yaml` | Bot Admin: a routine for a Bot drafted from a description, paused; where its runs post (one conversation, a new one each run, or one per event key, with a title template); testing it with the output only to the tester, writes real or simulated; and changing it |
 | `bot-admin-usage.yaml` | Bot Admin usage: how much each Bot is used, and the organization's Bots together, over 7, 30 or 90 days beside the days before, with estimated spend |
@@ -101,7 +96,12 @@ The `API spec` job in `.github/workflows/ci.yml` fails a pull request when:
   (`redocly.yaml`, `api/redocly/rules.mjs`): OpenAPI 3.1, every path under
   `/api/v2/organizations/{organizationId}/`, no path CopilotKit Intelligence already serves
   (`api/intelligence-reserved.yaml`), errors as `application/problem+json`, an `Idempotency-Key` on
-  every write, and `cursor` and `limit` on every list;
+  every write, and `cursor` and `limit` on every list. The organization-address rule and the
+  `Idempotency-Key` rule have exceptions, each listed with its reason in `rules.mjs`:
+  `OUTSIDE_AN_ORGANIZATION` (addresses that name no organization, such as a person's own under
+  `/api/v2/people/me/` and a connected Bot's `/api/agent-tools/files`) and
+  `WITHOUT_IDEMPOTENCY_KEY` (a connected Bot's upload). A new exception is added there, with its
+  reason;
 - the spec breaks a client of the base branch's spec (oasdiff). A change that takes nothing from a
   client goes through only when it is listed with its reason in
   [accepted-breaking-changes.md](accepted-breaking-changes.md);

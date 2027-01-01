@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { PluginServer } from "@/lib/plugins/queries";
-import type { Skill } from "./queries";
 import { type SkillFormValues, skillFormSchema } from "./form";
+import type { Skill } from "./queries";
 
 /**
  * A skill a Bot proposes during a conversation, and the checks it goes through before anybody is
@@ -33,16 +33,28 @@ import { type SkillFormValues, skillFormSchema } from "./form";
  * finished.
  */
 const SAVED_MARKER = "Saved.";
+const DECLINED_MARKER = "The person did not save this skill.";
+const UNWRITABLE_MARKER = "Not saved, and the person was not asked";
 
 export const skillCardAnswer = {
   saved: (slug: string) =>
     `${SAVED_MARKER} /${slug} is now in the slash menu. It is on no Bot yet — putting it on one is done from the Skills page, so tell the person that is the remaining step.`,
   declined: () =>
-    "The person did not save this skill. Ask what to change rather than saving it again unchanged.",
+    `${DECLINED_MARKER} Ask what to change rather than saving it again unchanged.`,
   /** A proposal the fields refuse, answered rather than shown as a question. See the card. */
   unwritable: (problems: readonly string[]) =>
-    `Not saved, and the person was not asked, because the skill is not valid: ${problems.join(" ")} Fix those and propose it again.`,
+    `${UNWRITABLE_MARKER}, because the skill is not valid: ${problems.join(" ")} Fix those and propose it again.`,
 };
+
+/**
+ * Whether a finished call's result is one of this card's own answers. Any other result (the Bot
+ * refused the call, its run failed, the turn was stopped) means the card was never answered.
+ */
+export function isSkillCardAnswer(result: string): boolean {
+  return [SAVED_MARKER, DECLINED_MARKER, UNWRITABLE_MARKER].some((marker) =>
+    result.startsWith(marker),
+  );
+}
 
 /** Whether a completed card's recorded answer is one that wrote a skill. */
 export function wasSaved(result: string): boolean {

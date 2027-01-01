@@ -68,6 +68,7 @@ import {
   type PhoneDecision,
 } from "../src/approval-words";
 import { ApprovalLines } from "../src/approval-lines";
+import { ApprovalPictures } from "../src/approval-pictures";
 import { authClient } from "../src/auth";
 import { type BrowserWait, waitStepsOf } from "../src/browser-wait";
 import { CarryOnGroup } from "../src/carry-on";
@@ -197,13 +198,13 @@ const EVENT_ICONS = {
 } as const;
 
 /**
- * "Sent from" the Bot that sent a task, leading back to the conversation that asked for it, and the agent it went to
- * when it went to one, as the web app's line (`TaskSentFrom` in app/src/components/tasks/task-thread.tsx).
+ * "Sent from" the Bot that sent a task, leading back to the conversation that asked for it, as the web
+ * app's line (`TaskSentFrom` in app/src/components/tasks/task-thread.tsx).
  */
 function TaskSentFrom({ taskId }: { taskId: string }) {
   const task = useLoad(queries.task(taskId)).data;
   const bots = useLoad(queries.bots()).data;
-  const { label, to, conversationId } = sentFrom(task, bots);
+  const { label, conversationId } = sentFrom(task, bots);
   return (
     <>
       {conversationId ? (
@@ -227,7 +228,6 @@ function TaskSentFrom({ taskId }: { taskId: string }) {
       ) : (
         label
       )}
-      {to}
     </>
   );
 }
@@ -2232,7 +2232,13 @@ const ApprovalHere = memo(function ApprovalHere({
       )}
       onSubmit={(choice) => void onDecide(request.id, choice as PhoneDecision)}
     >
-      <ApprovalLines card={card} />
+      <View className="gap-2">
+        <ApprovalPictures
+          approvalId={request.id}
+          pictures={request.action.pictures}
+        />
+        <ApprovalLines card={card} />
+      </View>
     </DecisionCard>
   );
 });

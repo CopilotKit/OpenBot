@@ -22,6 +22,7 @@ import {
   deletePersonApprovalRule,
   dismissQuestion,
   getApprovalMode,
+  getGetApprovalPictureUrl,
   getApprovalPreferences,
   getBotApprovalMode,
   listApprovals,
@@ -39,6 +40,7 @@ import {
 } from "@/lib/api/generated/approvals/approvals";
 import type {
   ApprovalModeChoice,
+  ApprovalPicture,
   BotApprovalMode,
   ConversationSkipApprovals,
   OrganizationToolPermission,
@@ -48,6 +50,8 @@ import type {
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import { withoutStandIns } from "@/lib/copilot/repair-history";
+import { apiUrl } from "@/lib/embed/config";
 import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
 import { optimistically } from "@/lib/optimistic";
@@ -132,6 +136,11 @@ export type ApprovalRuleRow = ApprovalRuleInput & {
   id: string;
   /** The one account at the app a saved rule is for, where the person holds several. */
   account?: string | null;
+  /**
+   * The rule a Bot keeps after a move until the person confirms the move. Absent from servers that
+   * don't send it, where the rule reads as any other.
+   */
+  moveHold?: boolean;
 };
 export const BEHAVIOUR_LABELS: Record<RuleBehaviour, string> = {
   allow: "Take action without asking",
@@ -173,6 +182,8 @@ export type ApprovalQueueData = {
       toolCallId?: string;
       args?: unknown;
       target?: unknown;
+      /** The screenshots it sends. Their bytes are held only while it waits ({@link approvalPictureAddress}). */
+      pictures?: ApprovalPicture[];
       /** Which of the person's accounts at the app, where they hold several. */
       account?: string;
       policy?: {
@@ -257,6 +268,20 @@ export function leftAnswers(
     if (request.left && request.action.toolCallId)
       answers.set(request.action.toolCallId, request.left.answer);
   return answers;
+}
+
+/** The calls in this conversation the person answered and the server has not finished. */
+export function callsBeingCarriedOn(
+  inbox: Pick<ApprovalQueueData, "requests"> | undefined,
+  threadId: string,
+): string[] {
+  return (inbox?.requests ?? []).flatMap((request) =>
+    request.action.threadId === threadId &&
+    request.action.toolCallId &&
+    CARRYING_ON.has(request.status)
+      ? [request.action.toolCallId]
+      : [],
+  );
 }
 
 /** The inbox's keys. Every approval write invalidates the root: the queue, the settings and the grants. */
@@ -479,6 +504,10 @@ const CARRYING_ON = new Set(["approved", "denied", "consumed"]);
  * still not `completed` after it is one the resume loop is retrying or giving up on, not a turn this
  * conversation is in, and counting it would leave "Thinking" and Stop up, and messages parked behind
  * them, for good.
+ *
+ * A guess, for a server that doesn't say. A step allowed while the Bot is busy can wait longer than
+ * this, and a server that lists it in the conversation's work until it is done is believed over the
+ * clock (`carriedByServer` in channel-chat.tsx).
  */
 const CARRY_ON_MS = 2 * 5 * 60_000;
 
@@ -651,6 +680,7 @@ type TranscriptLine = {
   role: string;
   toolCalls?: readonly { id: string }[];
   toolCallId?: string;
+  content?: unknown;
 };
 
 /**
@@ -662,10 +692,14 @@ type TranscriptLine = {
  * Bot the same answer (`leftAnswers`).
  */
 export function withLeftAnswers<Line extends TranscriptLine>(
-  messages: readonly Line[],
+  given: readonly Line[],
   left: readonly LeftCall[],
 ): Line[] {
-  if (left.length === 0) return messages as Line[];
+  if (left.length === 0) return given as Line[];
+  const messages = withoutStandIns(
+    given,
+    new Set(left.map((call) => call.toolCallId)),
+  );
   const answered = new Set(
     messages.flatMap((message) =>
       message.role === "tool" && message.toolCallId ? [message.toolCallId] : [],
@@ -839,6 +873,10 @@ export const botSkipMutationOptions = (
       inBackground(queryClient.invalidateQueries({ queryKey: approvalsKey }));
     },
   });
+/** Where a screenshot a waiting request would send is read from: the person's own, gone once it is answered. */
+export const approvalPictureAddress = (approvalId: string, pictureId: string) =>
+  apiUrl(getGetApprovalPictureUrl(organizationId(), ME, approvalId, pictureId));
+
 export const decideApproval = (id: string, decision: ApprovalDecision) =>
   decideApprovalRequest(organizationId(), ME, id, { decision }, once(), {
     fallback: "Your decision could not be saved.",

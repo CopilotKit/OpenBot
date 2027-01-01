@@ -7,7 +7,12 @@ import {
   InlineApproval,
   PendingApprovals,
 } from "@/components/approvals/inline-approval";
-import { type ApprovalQueueData, leftAnswers } from "@/lib/approvals";
+import {
+  type ApprovalQueueData,
+  leftAnswers,
+  leftInConversation,
+  withLeftAnswers,
+} from "@/lib/approvals";
 import {
   repairUnansweredToolCalls,
   UNANSWERED,
@@ -165,4 +170,48 @@ test("the next message sends the Bot the answer it never received, not that noth
       ) as { content: string }[]
     ).map((result) => result.content),
   ).toEqual([UNANSWERED, UNANSWERED]);
+});
+
+/*
+ * The person wrote something else while the step waited, so the thread holds "no result came back"
+ * for it, and allowed it afterwards. What came of it takes the stand-in's place, on screen and in
+ * what the Bot is sent: told that the step never ran, the Bot could do it again.
+ */
+test("a step allowed after the conversation went on shows and sends what came of it, not that it didn't run", () => {
+  const call = (id: string) => ({
+    id,
+    type: "function",
+    function: { name: "SLACK_SEND_MESSAGE", arguments: "{}" },
+  });
+  const history = [
+    { id: "u1", role: "user", content: "Post 'the deck is ready' in #launch." },
+    {
+      id: "a1",
+      role: "assistant",
+      content: "",
+      toolCalls: [call("call-send"), call("call-other")],
+    },
+    { id: "t1", role: "tool", toolCallId: "call-send", content: UNANSWERED },
+    { id: "t2", role: "tool", toolCallId: "call-other", content: UNANSWERED },
+    { id: "u2", role: "user", content: "And tidy the agenda." },
+    { id: "a2", role: "assistant", content: "The agenda is tidy." },
+  ] as unknown as Message[];
+  const data = inbox({ done: true, message: DONE, answer: ANSWER });
+  const answersIn = (messages: readonly Message[]) =>
+    Object.fromEntries(
+      messages.flatMap((message) =>
+        message.role === "tool" ? [[message.toolCallId, message.content]] : [],
+      ),
+    );
+  const expected = { "call-send": ANSWER, "call-other": UNANSWERED };
+  const sent = repairUnansweredToolCalls(
+    history,
+    () => "minted",
+    leftAnswers(data),
+  );
+  expect(answersIn(sent)).toEqual(expected);
+  expect(sent).toHaveLength(history.length);
+  expect(
+    answersIn(withLeftAnswers(history, leftInConversation(data, "thread-1"))),
+  ).toEqual(expected);
 });

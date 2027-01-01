@@ -1157,6 +1157,7 @@ export function BrokeredAccountRow({
   provider,
   reader = "admin",
   startConnect = false,
+  connectReady = false,
   title,
 }: {
   /**
@@ -1167,9 +1168,12 @@ export function BrokeredAccountRow({
   /**
    * Start connecting on arrival, once, for an app that isn't connected: the key form for an app that
    * takes a key (Browse apps sends somebody here straight after adding one), the sign-in for one
-   * that signs in (the reconnect list's Reconnect).
+   * that signs in (the reconnect list's Reconnect). Only for a press made on the screen before,
+   * carried in router state: never for a link (lib/connections/connect-press.ts).
    */
   startConnect?: boolean;
+  /** A link asked for the connect: Connect is focused, and nothing starts until it is pressed. */
+  connectReady?: boolean;
   /**
    * Which edition draws this screen (`managePaths().edition`). The personal edition's one person is
    * told to set connecting apps up themselves, never to ask an admin.
@@ -1298,8 +1302,9 @@ export function BrokeredAccountRow({
   }, [account.fieldsSubmitted]);
 
   /*
-   * The connect on arrival, when asked for: see `startConnect`. Once per visit. The key form for an
-   * app that takes a key, the sign-in for one that signs in, nothing for one that needs no account.
+   * The connect on arrival, when the press on the screen before asked for it: see `startConnect`.
+   * Once per visit. The key form for an app that takes a key, the sign-in for one that signs in,
+   * nothing for one that needs no account. A link only readies Connect (`connectReady`).
    */
   const started = useRef(false);
   const { requestFields, connectOnArrival } = account;
@@ -1459,6 +1464,7 @@ export function BrokeredAccountRow({
                 {/* The arrow says this leaves OpenBot for the vendor's consent page. It does, for
                  every app but a key app. */}
                 <Button
+                  autoFocus={connectReady}
                   disabled={account.connecting}
                   onClick={() => {
                     /*
@@ -1541,6 +1547,7 @@ export function BrokeredAccountRow({
              */}
             {keyRefused ? (
               <Button
+                autoFocus={connectReady}
                 disabled={account.requestingFields || account.submittingFields}
                 onClick={() => {
                   setAsking(true);

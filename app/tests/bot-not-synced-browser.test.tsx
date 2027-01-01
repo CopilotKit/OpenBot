@@ -70,9 +70,26 @@ const MADE = {
 const GONE = "agent_0287d35d-27a7-4898-ba5b-456399f2589a";
 const ANSWER = "Research Bot here. What should I look into?";
 
-/** What the server has: the Bots, and which Bot each run the runtime was asked for was for. */
-type Scene = { bots: (typeof FIRST)[]; runsFor: string[]; infoAsked: number };
-const fresh = (): Scene => ({ bots: [FIRST], runsFor: [], infoAsked: 0 });
+/**
+ * What the server has: the Bots, which Bot and thread each run the runtime was asked for was for,
+ * the threads it minted, and every write the API was sent.
+ */
+type Scene = {
+  bots: (typeof FIRST)[];
+  runsFor: string[];
+  runsIn: string[];
+  minted: string[];
+  writes: string[];
+  infoAsked: number;
+};
+const fresh = (): Scene => ({
+  bots: [FIRST],
+  runsFor: [],
+  runsIn: [],
+  minted: [],
+  writes: [],
+  infoAsked: 0,
+});
 let scene: Scene = fresh();
 
 const json = (body: unknown, status = 200) =>
@@ -89,6 +106,7 @@ const sse = (events: unknown[]) =>
 /** The Bot's answer to a run, as the runtime streams it. */
 function run(agentId: string, input: { threadId: string; runId: string }) {
   scene.runsFor.push(agentId);
+  scene.runsIn.push(input.threadId);
   const { threadId, runId } = input;
   const reply = `reply-${runId}`;
   return sse([
@@ -129,6 +147,13 @@ async function answer(request: Request): Promise<Response | undefined> {
     if (runtime[2] === "connect") return sse([]);
     return run(agentId, await request.json());
   }
+  // A product event says what showed and makes nothing; every other write is recorded.
+  if (
+    path.startsWith(`${ORGANIZATION}/`) &&
+    path !== `${ORGANIZATION}/product-events` &&
+    request.method !== "GET"
+  )
+    scene.writes.push(`${request.method} ${path}`);
   if (path === `${ORGANIZATION}/bots`)
     return json({ bots: scene.bots, nextCursor: null });
   const one = path.match(new RegExp(`^${ORGANIZATION}/bots/([^/]+)$`));
@@ -151,8 +176,11 @@ async function answer(request: Request): Promise<Response | undefined> {
   if (/\/bots\/[^/]+\/grants$/.test(path)) return json(botGrantsBody());
   if (/\/bots\/[^/]+\/components$/.test(path))
     return json({ components: [], nextCursor: null });
-  if (path === `${ORGANIZATION}/conversation-threads`)
-    return json({ threadId: `thread-${crypto.randomUUID()}` }, 201);
+  if (path === `${ORGANIZATION}/conversation-threads`) {
+    const threadId = `thread-${crypto.randomUUID()}`;
+    scene.minted.push(threadId);
+    return json({ threadId }, 201);
+  }
   if (path.startsWith(`${ORGANIZATION}/people/me/approval-modes/`))
     return json({ asksEveryStep: false });
   if (path === `${ORGANIZATION}/people/me/capabilities`)
@@ -382,12 +410,20 @@ describe.skipIf(!asked)("a Bot's page", () => {
             await page.getByRole("heading", { name: MADE.name }).count(),
         ).toBe(1);
 
-        // And it answers: the run goes to the Bot that was made.
+        // Opened, it made nothing: no thread is minted until something is said.
+        expect(scene.writes).toEqual([]);
+
+        // And it answers: the run goes to the Bot that was made, in the thread its first message
+        // named, minted once.
         await box.click();
         await page.keyboard.type("Hello");
         await page.getByRole("button", { name: "Send message" }).click();
         await page.getByText(ANSWER).waitFor({ timeout: 15_000 });
         expect(scene.runsFor).toEqual([MADE.id]);
+        expect(scene.writes).toEqual([
+          `POST ${ORGANIZATION}/conversation-threads`,
+        ]);
+        expect(scene.runsIn).toEqual(scene.minted);
         await shoot(
           page,
           `bot-not-synced-answered-${engine}-${look.theme}-${look.width}`,

@@ -630,3 +630,32 @@ fn only_what_the_person_chose_is_read() {
     let _ = std::fs::remove_dir_all(&home);
     let _ = std::fs::remove_dir_all(&empty);
 }
+
+/// Native Self-Contained starts its server on a new local port at every Start, and the app asks
+/// it at that port. The yes is one yes for this computer's own OpenBot, whatever
+/// port its server answers on; another computer's OpenBot is still asked about on its own.
+#[test]
+fn a_yes_to_this_computers_openbot_holds_on_any_port_it_starts_on() {
+    let mut saved = Saved::default();
+    saved.source(Source::ClaudeCode).on = true;
+    let first = this_computer("http://127.0.0.1:3001").unwrap();
+    saved.allow(&first);
+    for later in ["http://127.0.0.1:54123", "http://127.0.0.1:61007/"] {
+        let server = this_computer(later).unwrap();
+        assert!(
+            saved.may_send(Source::ClaudeCode, &server),
+            "the yes to {first} did not hold for {later}"
+        );
+    }
+    // Only an address at 127.0.0.1, ::1 or localhost is this computer.
+    for elsewhere in [
+        "https://openbot.example.com",
+        "http://192.168.1.20:3001",
+        "not a url",
+    ] {
+        assert_eq!(this_computer(elsewhere), None, "{elsewhere}");
+    }
+    // A server elsewhere still needs a yes of its own.
+    let other = server_of("https://openbot.example.com").unwrap();
+    assert!(!saved.may_send(Source::ClaudeCode, &other));
+}

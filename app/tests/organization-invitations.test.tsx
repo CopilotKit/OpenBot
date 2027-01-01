@@ -370,6 +370,14 @@ async function answer(
       invitation.status = "declined";
       return new Response(null, { status: 204 });
     }
+    // On OpenBot Cloud the invitation is the hosted sign-in's, and the server refuses to accept it
+    // here, as it does (its `accept` on an `ops` authority).
+    if (server.hosted)
+      return problem(
+        409,
+        "CONFLICT",
+        "Accept this invitation from the email it came in, then sign in again.",
+      );
     invitation.status = "accepted";
     const joined: Listed = {
       ...invitation.organization,
@@ -1745,6 +1753,31 @@ describe("invitations, for the person invited", () => {
     await waitFor(() => expect(currentOrganizationId()).toBe(RESEARCH.id));
     expect(server.active).toBe(RESEARCH.id);
     expect(app.router.state.location.pathname).toBe("/");
+  });
+
+  test("on OpenBot Cloud, accepting goes through the hosted sign-in to the organization, never to the refused accept", async () => {
+    // Somebody who signed up before they were invited: the invitation waits for them in OpenBot.
+    server.hosted = true;
+    server.received = [received("inv_1", "pending")];
+    const app = await open("/invitations");
+    const page = within(await app.view.findByRole("main"));
+    const accept = await page.findByRole("link", {
+      name: "Accept invitation to Acme Research",
+    });
+    const address = new URL(
+      accept.getAttribute("href") ?? "",
+      window.location.origin,
+    );
+    expect(address.pathname).toBe("/api/auth/hosted/sign-in");
+    expect(address.searchParams.get("organizationId")).toBe(RESEARCH.id);
+    expect(address.searchParams.get("returnTo")).toBe(window.location.origin);
+    // No ticket: the hosted sign-in accepts it with the person's own session there.
+    expect(address.searchParams.has("invitationTicket")).toBe(false);
+    // Decline stays OpenBot's, and nothing was sent to the accept the server refuses.
+    expect(
+      page.getByRole("button", { name: "Decline invitation to Acme Research" }),
+    ).toBeTruthy();
+    expect(sentWrites()).toEqual([]);
   });
 
   test("declining takes the invitation away, and with none left the page says so", async () => {

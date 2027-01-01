@@ -114,6 +114,8 @@ test("every step the server can name draws its own sentence, and an unknown one 
   const steps = [
     "refused",
     "expired",
+    "other-person",
+    "other-organization",
     "wrong-issuer",
     "not-set-up",
     "not-redeemed",

@@ -52,6 +52,7 @@ import type { LockProvider, ModelLock } from "../shared/model-lock";
 import { fetchWithRetry } from "./fetch-retry";
 import {
   type Capabilities,
+  CODEX_CATALOGUE,
   cell,
   compareVersions,
   parseCapabilities,
@@ -65,8 +66,6 @@ const ROOT = join(import.meta.dir, "..");
 const DAY = 86_400_000;
 
 export const MODELS_DEV = "https://models.dev/api.json";
-export const CODEX_CATALOGUE =
-  "https://raw.githubusercontent.com/openai/codex/main/codex-rs/models-manager/models.json";
 /** Where the LangGraph harness names the Codex client version it sends a ChatGPT plan. */
 export const CODEX_CLIENT_FILE = "agent-langgraph-agui/src/chatgpt_models.py";
 export const WINDOW_DAYS = 30;

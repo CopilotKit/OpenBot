@@ -7,6 +7,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { browserBuild } from "./browser-bundle";
+import { SEND_REFUSED_REASON } from "./bot-work-audit-rows";
 
 /**
  * Admin's Activity with a Bot's own work on it, in a real browser, in light and dark, wide and on a phone.
@@ -227,10 +228,7 @@ describe.skipIf(!asked)("a Bot's own work, on Activity", () => {
             ["Task stopped"],
             ["Sent to the task"],
             ["Task started"],
-            [
-              "Not sent",
-              "huge.csv is larger than the 1 MB limit for files sent in a conversation. Nothing was sent.",
-            ],
+            ["Not sent", SEND_REFUSED_REASON],
             [
               "Couldn't send it",
               "Couldn't send q3.csv. Try again in a moment.",

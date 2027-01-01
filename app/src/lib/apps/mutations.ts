@@ -239,7 +239,17 @@ export type HostTokenChange = { tokenEndpoint?: string; scope?: string };
  * or changing one already here (`id`: only what changed, or null to stop).
  */
 export type SetHostTokenInput =
-  | { id?: undefined; title: string; url: string; hostToken: HostTokenInput }
+  | {
+      id?: undefined;
+      title: string;
+      url: string;
+      hostToken: HostTokenInput;
+      /**
+       * Who the new server is for, sent in the replaceApp that adds it where the server takes it
+       * (`replaceAppVisibility`). An older server isn't sent it, and answers it everyone's.
+       */
+      visibility?: AppVisibility;
+    }
   | { id: string; hostToken: HostTokenChange | null };
 
 /** The hostToken replaceApp is sent: a token endpoint, and a scope only where there is one. */
@@ -305,10 +315,17 @@ export function setHostTokenMutationOptions(queryClient: QueryClient) {
             ),
           ),
         );
+        const takesVisibility =
+          queryClient.getQueryData(
+            deploymentCapabilitiesQueryOptions().queryKey,
+          )?.replaceAppVisibility === true;
         return save(id, {
           title: input.title,
           url: input.url,
           hostToken: hostTokenBody(input.hostToken),
+          ...(takesVisibility && input.visibility
+            ? { visibility: input.visibility }
+            : {}),
         });
       }
       const { id, hostToken } = input;

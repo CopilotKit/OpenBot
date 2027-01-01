@@ -22,6 +22,10 @@ import {
   PageShell,
 } from "@/components/layout/page-shell";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
+import {
+  BotsLoseAccess,
+  useBotsLoseAccess,
+} from "@/components/plugins/bots-lose-access";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -59,6 +63,11 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { changedFields } from "@/lib/changed-fields";
+import {
+  useOffersAppsNarrowingPreview,
+  useOffersSkillsNarrowingPreview,
+} from "@/lib/deployment/queries";
+import { appsNarrowingPreviewQueryOptions } from "@/lib/enterprise/queries";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { personName } from "@/lib/organizations/words";
 import { SEARCH_MAX } from "@/lib/people/queries";
@@ -832,6 +841,13 @@ function DeleteDialog({
 }) {
   const navigate = useNavigate();
   const remove = useMutation(deleteTeamMutationOptions(queryClient));
+  // Deleting a team takes its connectors, and its skills where the server counts them, off the Bots
+  // whose owners can no longer give them: said first.
+  const loss = useBotsLoseAccess(
+    useOffersAppsNarrowingPreview(),
+    appsNarrowingPreviewQueryOptions({ deleteTeam: team.id }),
+  );
+  const skillsToo = useOffersSkillsNarrowingPreview() === true;
   return (
     <Dialog onOpenChange={(next) => !next && onClose()} open>
       <DialogContent>
@@ -842,17 +858,25 @@ function DeleteDialog({
             given, from their next message. You can't undo this.
           </DialogDescription>
         </DialogHeader>
-        {remove.error ? (
-          <p className="text-destructive text-sm" role="alert">
-            {failureSaid(remove.error)}
-          </p>
+        {loss.takesAway || remove.error ? (
+          <DialogBody className="flex flex-col gap-3 overflow-y-auto">
+            <BotsLoseAccess
+              failedNoun={skillsToo ? "connectors and skills" : "connectors"}
+              loss={loss}
+            />
+            {remove.error ? (
+              <p className="text-destructive text-sm" role="alert">
+                {failureSaid(remove.error)}
+              </p>
+            ) : null}
+          </DialogBody>
         ) : null}
         <DialogFooter>
           <Button onClick={onClose} size="sm" variant="ghost">
             Cancel
           </Button>
           <Button
-            disabled={remove.isPending}
+            disabled={remove.isPending || loss.waiting}
             onClick={() =>
               remove.mutate(team.id, {
                 // To the list, then drop the team's reads: its page never reads it again.

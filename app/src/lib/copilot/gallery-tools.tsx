@@ -1,4 +1,4 @@
-import { useCopilotKit, useFrontendTool } from "@copilotkit/react-core/v2";
+import { useFrontendTool } from "@copilotkit/react-core/v2";
 import { NOT_SHOWN, NOT_SHOWN_TAIL } from "@openbot/shared/component-markers";
 import {
   answeredTooEarly,
@@ -7,11 +7,9 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,
-  useEffect,
   useContext,
-  useLayoutEffect,
+  useEffect,
   useMemo,
-  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -46,12 +44,17 @@ import {
   galleryManifest,
 } from "@/lib/copilot/gallery-registry";
 import {
-  cardState,
   COULDNT_CHECK,
+  cardState,
   createGrantStore,
   type GrantStore,
   grantsFrom,
 } from "@/lib/copilot/grant-store";
+import {
+  type RespondToCall,
+  useHumanInTheLoopTool,
+  usePersonWaits,
+} from "@/lib/copilot/person-waits";
 import { settledArgs } from "@/lib/copilot/settled-args";
 import { drawnTooEarlyIn } from "@/lib/copilot/tool-steps";
 import { browserCallFailed, toolResultText } from "@/lib/plugins/tool-result";
@@ -413,28 +416,6 @@ function GrantedDecision({
 type FrontendTool = Parameters<typeof useFrontendTool>[0];
 
 /**
- * The removal the SDK's `useHumanInTheLoop` does on unmount, which `useDecisionTool` copies the rest
- * of: without it a decision's renderer stayed registered after the gallery tools went away, drawing
- * from a grant store nobody updated any more.
- */
-export function useForgetRenderOnUnmount(
-  name: string,
-  core: { removeHookRenderToolCall(name: string, agentId?: string): void },
-) {
-  useLayoutEffect(
-    () => () => core.removeHookRenderToolCall(name),
-    [core, name],
-  );
-}
-
-/** `useFrontendTool`, and its renderer removed again on unmount, as `useHumanInTheLoop` does. */
-function useHumanInTheLoopTool(tool: FrontendTool) {
-  const { copilotkit } = useCopilotKit();
-  useFrontendTool(tool);
-  useForgetRenderOnUnmount(tool.name, copilotkit);
-}
-
-/**
  * A decision tool: the run waits until the person answers on the card.
  *
  * REGISTERED THROUGH `useFrontendTool`, NOT `useHumanInTheLoop`, AND THAT IS THE FIX. The SDK's
@@ -444,12 +425,7 @@ function useHumanInTheLoopTool(tool: FrontendTool) {
  * torn down at that moment, and again on a revoke. This is that hook's answer-and-wait handler, with
  * our render created once.
  *
- * ONE WAITING CALL PER TOOL CALL, NOT ONE PER TOOL. The SDK's hook keeps a single answer slot, which
- * is enough while only the conversation on screen is offered a decision. Every run of a Bot holding
- * it is offered one now (`bot-offer.ts`), on screen or not, so two can wait at once: a second call
- * took the slot, the first never heard back, and the answer given on one card went to whichever call
- * had asked last, which could be another conversation's. Each call waits under its own id, and each
- * card answers its own.
+ * Each call waits, and is answered, under its own id (`usePersonWaits`).
  *
  * `register` is the SDK hook (with its unmount cleanup) in the app and a recorder in the tests. Exported for its tests.
  */
@@ -460,57 +436,23 @@ export function useDecisionTool(
   register: (tool: FrontendTool) => void = useHumanInTheLoopTool,
 ) {
   const description = held.get(spec.name);
-  // The calls waiting for an answer, by tool call id: how to answer each, and how to stop listening.
-  const waitingRef = useRef(
-    new Map<string, { resolve: (result: unknown) => void; stop: () => void }>(),
-  );
-
-  const respond = useCallback(async (result: unknown, toolCallId = "") => {
-    const waiting = waitingRef.current.get(toolCallId);
-    if (!waiting) return;
-    waitingRef.current.delete(toolCallId);
-    waiting.stop();
-    waiting.resolve(result);
-  }, []);
+  const { wait, respond } = usePersonWaits();
 
   const handler = useCallback(
-    async (args: unknown, context: ToolCallContext = {}) =>
-      new Promise<unknown>((resolve, reject) => {
-        /*
-         * Asked for in the same step as another kind of call: the person is not asked, and the Bot
-         * asks again from the results. See `shared/tool-steps.ts`.
-         */
-        if (drawnTooEarlyIn(context.agent?.messages, context.toolCall?.id)) {
-          resolve(drawnTooEarlyAnswer(spec.name));
-          return;
-        }
-        /*
-         * Arguments it doesn't take: the person is not asked a question that can't be drawn, and
-         * the Bot is told what was wrong. See `wrongArguments`.
-         */
-        const wrong = wrongArguments(spec, args);
-        if (wrong) {
-          resolve(wrong);
-          return;
-        }
-        const signal = context.signal;
-        if (signal?.aborted) {
-          reject(new Error("Human-in-the-loop interaction aborted"));
-          return;
-        }
-        const id = context.toolCall?.id ?? "";
-        const onAbort = () => {
-          if (waitingRef.current.get(id)?.resolve === resolve)
-            waitingRef.current.delete(id);
-          reject(new Error("Human-in-the-loop interaction aborted"));
-        };
-        signal?.addEventListener("abort", onAbort, { once: true });
-        waitingRef.current.set(id, {
-          resolve,
-          stop: () => signal?.removeEventListener("abort", onAbort),
-        });
-      }),
-    [spec],
+    async (args: unknown, context: ToolCallContext = {}) => {
+      /*
+       * Asked for in the same step as another kind of call: the person is not asked, and the Bot
+       * asks again from the results. See `shared/tool-steps.ts`.
+       */
+      if (drawnTooEarlyIn(context.agent?.messages, context.toolCall?.id))
+        return drawnTooEarlyAnswer(spec.name);
+      /*
+       * Arguments it doesn't take: the person is not asked a question that can't be drawn, and
+       * the Bot is told what was wrong. See `wrongArguments`.
+       */
+      return wrongArguments(spec, args) ?? wait(context);
+    },
+    [spec, wait],
   );
 
   // Created once, for the same reason as `makeGalleryRender`.
@@ -537,7 +479,7 @@ export function useDecisionTool(
 export function makeDecisionRender(
   spec: GalleryComponent,
   store: GrantStore,
-  respond: (result: unknown, toolCallId?: string) => Promise<void>,
+  respond: RespondToCall,
 ) {
   const Component = spec.Component;
   // biome-ignore lint/correctness/noComponentHookFactories: made once per component and handed to the SDK as the card's type.

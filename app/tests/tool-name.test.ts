@@ -100,7 +100,7 @@ describe("naming a tool call", () => {
   test("camelCase from a vendor reads the same way", () => {
     // The server is dropped here too: the vendor put it in the tool name themselves.
     expect(readToolName("mcp__jira__searchJiraIssues")).toEqual({
-      label: "Search jira issues",
+      label: "Search Jira issues",
     });
   });
 
@@ -220,7 +220,7 @@ describe("naming a tool call", () => {
     // against the label's words never matches a token that never appears as a whole word itself, so
     // this needs the same splitting `humanise` already does for the tool name.
     expect(readToolName("mcp__google-drive__search_google_drive")).toEqual({
-      label: "Search google drive",
+      label: "Search Google Drive",
     });
   });
 

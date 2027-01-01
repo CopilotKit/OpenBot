@@ -118,6 +118,13 @@ The origin is this API's public origin, `OPENBOT_PUBLIC_URL`, which defaults to 
 It is the API's origin, not the browser app's, where the two differ. A browser that arrives there
 is sent on to the Connections page, with a reason beside it if the consent was refused.
 
+The browser has to be signed in to OpenBot with the account that started the consent. Which
+organization it is showing makes no difference: the connection is recorded in the organization where
+the person pressed **Connect**, with the access they have there now. Somebody who is no longer an
+active member there is refused, and the server log has an `arcade-return-other-organization` line.
+Where one person has consents waiting in more than one organization, neither is finished and both
+are let go, so the person presses **Connect** again.
+
 Before every Connect or Authorize, the deployment reads the project's setting through Arcade's admin
 API (`GET /v1/admin/settings/session_verification`, in [Arcade's OpenAPI](https://api.arcade.dev/v1/swagger)).
 Where it already names this deployment's verify route, the consent goes ahead. Arcade has one

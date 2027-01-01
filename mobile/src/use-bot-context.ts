@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { isAdmin, type Offers } from "./bot-settings";
+import { botChangesTaken, isAdmin, type Offers } from "./bot-settings";
 import { queries } from "./queries";
 import { useLoad } from "./use-load";
 
@@ -11,6 +11,11 @@ export type BotContext = {
   admin: boolean;
   /** What this OpenBot offers a Bot. Undefined until it has answered. */
   offers?: Offers;
+  /**
+   * Whether a change to a Bot may name only what changes (`botChangesTaken`): undefined until
+   * OpenBot has answered, and nothing is sent meanwhile.
+   */
+  partialBotChanges?: boolean;
   /** The organization's name, where it is known. */
   organizationName?: string;
 };
@@ -21,12 +26,15 @@ export type BotContext = {
  * unknown: the screen offers the least it can, and the server decides every change either way.
  */
 export function useBotContext(enabled: boolean): BotContext {
-  const deployment = useLoad(queries.deployment(), enabled).data;
+  const read = useLoad(queries.deployment(), enabled);
+  const deployment = read.data;
+  const failed = read.error !== undefined;
   const person = useLoad(queries.me(), enabled).data?.person;
   const organizations = useLoad(queries.organizations(), enabled).data;
   return useMemo(
     () => ({
       personal: deployment?.edition === "personal",
+      partialBotChanges: botChangesTaken(deployment, failed),
       admin: person ? isAdmin(person.role) : false,
       ...(deployment
         ? {
@@ -41,6 +49,6 @@ export function useBotContext(enabled: boolean): BotContext {
         (one) => one.id === organizations.currentId,
       )?.name,
     }),
-    [deployment, person, organizations],
+    [deployment, failed, person, organizations],
   );
 }

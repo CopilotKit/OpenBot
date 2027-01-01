@@ -5,18 +5,18 @@ import type { ComponentDraft } from "./componentDraft";
 import type { PlaygroundSource } from "./playgroundSource";
 
 /**
- * Something a Bot draws in a conversation instead of answering in text: a chart, a card, or one an admin wrote in Playground. draft, hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an admin, and null for anybody else.
+ * Something a Bot draws in a conversation instead of answering in text: a chart, a card, or one an admin wrote. draft, hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an admin, and null for anybody else.
  */
 export interface Component {
   /**
-   * The tool name a Bot draws it by, and its address. custom_ and a name for one written in Playground.
+   * The tool name a Bot draws it by, and its address. custom_ and a name for one an admin wrote.
    * @minLength 1
    */
   name: string;
   /** What people call it. */
   title: string;
   /**
-   * How the Components page groups it: chart, card and so on, or playground for one written in Playground.
+   * How the Components page groups it: chart, card and so on, or playground for one an admin wrote.
    * @minLength 1
    */
   kind: string;

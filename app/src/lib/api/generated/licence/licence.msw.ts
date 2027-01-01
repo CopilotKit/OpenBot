@@ -5,6 +5,7 @@ import { HttpResponse, http } from "msw";
 import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 
 import type {
+  Billing,
   Licence,
   LicenceExtensionRequest,
   LicenceExtensionRequested,
@@ -22,6 +23,38 @@ export const getGetLicenceResponseMock = (): Licence => ({
 
 export const getRequestLicenceExtensionResponseMock =
   (): LicenceExtensionRequested => ({ status: "sent" });
+
+export const getGetBillingResponseMock = (): Billing => ({
+  status: "none",
+  since: null,
+  asOf: null,
+  trialEndsAt: null,
+  trialDaysLeft: null,
+  locksAt: null,
+  daysUntilLock: null,
+  lockReason: null,
+  canPay: true,
+  billingUrl: null,
+  cardExpiresOn: null,
+  connected: false,
+  noticeDue: false,
+});
+
+export const getRefreshBillingResponseMock = (): Billing => ({
+  status: "paid",
+  since: "2027-01-05T09:00:00.000Z",
+  asOf: "2027-01-09T17:00:00.000Z",
+  trialEndsAt: null,
+  trialDaysLeft: null,
+  locksAt: null,
+  daysUntilLock: null,
+  lockReason: null,
+  canPay: true,
+  billingUrl: "https://billing.example.com/openbot",
+  cardExpiresOn: null,
+  connected: true,
+  noticeDue: false,
+});
 
 export const getGetLicenceMockHandler = (
   overrideResponse?:
@@ -84,7 +117,85 @@ export const getRequestLicenceExtensionMockHandler = (
     options,
   );
 };
+
+export const getGetBillingMockHandler = (
+  overrideResponse?:
+    | Billing
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<Billing> | Billing),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/billing",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetBillingResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getRefreshBillingMockHandler = (
+  overrideResponse?:
+    | Billing
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<Billing> | Billing),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/billing/refresh",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getRefreshBillingResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getRecordBillingNoticeShownMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/billing/notice-views",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      if (typeof overrideResponse === "function") {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
 export const getLicenceMock = () => [
   getGetLicenceMockHandler(),
   getRequestLicenceExtensionMockHandler(),
+  getGetBillingMockHandler(),
+  getRefreshBillingMockHandler(),
+  getRecordBillingNoticeShownMockHandler(),
 ];

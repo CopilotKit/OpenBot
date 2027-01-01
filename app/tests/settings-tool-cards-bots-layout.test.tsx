@@ -285,6 +285,7 @@ const APPROVAL_TITLES: Record<string, string[]> = {
     "Stop Scout's delegated task",
     "Restore Scout's computer from a saved copy",
   ],
+  computer: ["Turn on Scout's computer"],
   "model-gateway": ["Let Scout use this OpenBot's models"],
 };
 
@@ -357,6 +358,15 @@ const SCREENS: Screen[] = [
     ready: async (page) => {
       await waitingFor(page);
       await page.getByText("Open Activity").waitFor();
+      await page.getByText("Open Computer").first().waitFor();
+    },
+  },
+  {
+    name: "cards-computer",
+    path: "/conversation/computer",
+    cards: true,
+    ready: async (page) => {
+      await waitingFor(page);
       await page.getByText("Open Computer").first().waitFor();
     },
   },

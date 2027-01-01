@@ -116,15 +116,16 @@ type Scene = {
   sockets: Set<ServerSocket>;
   tokens: Set<string>;
   /**
-   * Join tokens asked for after the run started (`/connect`, `join-tokens`): rejoins and asks, each
-   * with how many wedged sockets the page still held open when it asked.
+   * What the page asked the server after the run started (`/connect`, `run-status`): rejoins and
+   * asks whether the run is going, each with how many wedged sockets the page still held open when
+   * it asked.
    */
   asks: { at: number; path: string; wedgedOpen: number }[];
   /** The second run: answered at once and finished. */
   second: boolean;
 };
 let scene: Scene;
-/** A join token asked for, noted with the wedged sockets the page still holds open. */
+/** A rejoin or an ask about the run, noted with the wedged sockets the page still holds open. */
 function noteAsk(path: string) {
   if (!scene.runId) return;
   const wedgedOpen = [...scene.sockets].filter(
@@ -321,23 +322,21 @@ async function answer(request: Request): Promise<Response | undefined> {
     return json({ sessions: [], nextCursor: null });
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
     return json({ refusedTurns: [], nextCursor: null });
-  if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`) {
-    noteAsk("join-tokens");
-    return json(
-      {
-        ...credentials(),
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        runId: over() ? null : scene.runId,
-        lastRun: scene.runId
-          ? {
-              id: scene.runId,
-              outcome: outcome(),
-              endedAt: over() ? new Date().toISOString() : null,
-            }
-          : null,
-      },
-      201,
-    );
+  if (
+    request.method === "GET" &&
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
+  ) {
+    noteAsk("run-status");
+    return json({
+      runId: over() ? null : scene.runId,
+      lastRun: scene.runId
+        ? {
+            id: scene.runId,
+            outcome: outcome(),
+            endedAt: over() ? new Date().toISOString() : null,
+          }
+        : null,
+    });
   }
   const ran = path.match(
     new RegExp(`^${ORGANIZATION}/conversations/${CONVERSATION}/runs/([^/]+)$`),

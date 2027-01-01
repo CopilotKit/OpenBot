@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import AgentOrb from "@/components/agents/orb/agent-orb";
+import { OpenBotOrb } from "@/components/agents/openbot-orb";
 import { buttonVariants } from "@/components/ui/button";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import {
@@ -52,7 +52,7 @@ export function OtherOrganizationPage() {
       data-slot="other-organization"
     >
       <div className="my-auto flex w-full max-w-82 flex-col items-center p-4">
-        <AgentOrb size="56px" />
+        <OpenBotOrb size="56px" />
         <h1 className="mt-8 text-center font-medium text-2xl tracking-tight">
           You're not in that organization
         </h1>

@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { DirectoryKeyVersion } from "@/lib/api/generated/model";
 import { addDirectoryAppMutationOptions } from "@/lib/apps/mutations";
 import { directoryAppsQueryOptions } from "@/lib/apps/queries";
+import { CONNECT_PRESSED } from "@/lib/connections/connect-press";
 import { type Failure, failureSaid } from "@/lib/load-failure";
 import { keyVersionOffer } from "@/lib/plugins/directory-state";
 import { cn } from "@/lib/utils";
@@ -99,7 +100,8 @@ export function KeyVersionOffer({
       navigate({
         to: "/connections/$key",
         params: { key: keyAppId },
-        search: { connect: true },
+        // The press goes on in router state, never the address.
+        state: CONNECT_PRESSED,
       }),
   });
   if (!entry?.keyVersion) return null;

@@ -150,9 +150,7 @@ test("unpublished or never-published source does not reach the renderer", () => 
       sandboxed={{ ...PUBLISHED, published: false }}
     />,
   );
-  expect(
-    view.getByText("Publish in the playground to see a preview."),
-  ).toBeTruthy();
+  expect(view.getByText("Publish it to see a preview.")).toBeTruthy();
   view.rerender(
     <ComponentPreview
       kind={PLAYGROUND_KIND}
@@ -167,7 +165,7 @@ test("read-only galleries identify playground components without fetching admini
   const view = render(
     <ComponentPreview kind={PLAYGROUND_KIND} name={PUBLISHED.name} />,
   );
-  expect(view.getByText("Published in the playground.")).toBeTruthy();
+  expect(view.getByText("Published by an admin.")).toBeTruthy();
   expect(view.queryByText("This build cannot draw this.")).toBeNull();
   expect(fetcher).not.toHaveBeenCalled();
   expect(renderer).not.toHaveBeenCalled();

@@ -21,6 +21,9 @@
  * files one a line, sorted, and fails when there are none. ci.yml reads it with
  * `mapfile -t files < <(bun scripts/browser-files.ts <job id>)`, and scripts/ci-changes.ts trusts
  * exactly that line to prove what a running job covers, with browserJobOf below.
+ *
+ * `bun scripts/browser-files.ts every-app-list` prints every list's files but the desktop's, which
+ * the nightly Date bomb runs in one engine: a list added to BROWSER_JOBS is in it from that day.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -36,8 +39,11 @@ export const BROWSER_JOBS = [
 ] as const;
 export type BrowserJob = (typeof BROWSER_JOBS)[number];
 
+/** Every list but the desktop's, as one (the Date bomb's: .github/workflows/date-bomb.yml). */
+export const EVERY_APP_LIST = "every-app-list";
+
 /** The one line a job reads its files with, which scripts/ci-changes.ts recognises and nothing looser. */
-export const discoveryLine = (job: BrowserJob) =>
+export const discoveryLine = (job: BrowserJob | typeof EVERY_APP_LIST) =>
   `mapfile -t files < <(bun scripts/browser-files.ts ${job})`;
 
 /**
@@ -121,6 +127,7 @@ export function browserFiles(
 
 /** `job`'s files in the checkout at `root`, from the test files git tracks there. */
 export function browserFilesAt(job: BrowserJob, root = "."): string[] {
+  // ci-reads: **/*.test.ts **/*.test.tsx
   const tracked = execFileSync(
     "git",
     ["ls-files", "-z", "--", "*.test.ts", "*.test.tsx"],
@@ -137,15 +144,22 @@ export function browserFilesAt(job: BrowserJob, root = "."): string[] {
   });
 }
 
+/** The files of every list run from the root: all of BROWSER_JOBS but the desktop's. */
+export function everyAppFileAt(root = "."): string[] {
+  return BROWSER_JOBS.filter((job) => job !== "app-browser-desktop")
+    .flatMap((job) => browserFilesAt(job, root))
+    .sort();
+}
+
 if (import.meta.main) {
-  const job = process.argv[2] as BrowserJob;
-  if (!BROWSER_JOBS.includes(job)) {
+  const job = process.argv[2] as BrowserJob | typeof EVERY_APP_LIST;
+  if (job !== EVERY_APP_LIST && !BROWSER_JOBS.includes(job)) {
     console.error(
-      `Usage: bun scripts/browser-files.ts ${BROWSER_JOBS.join("|")}`,
+      `Usage: bun scripts/browser-files.ts ${[...BROWSER_JOBS, EVERY_APP_LIST].join("|")}`,
     );
     process.exit(2);
   }
-  const files = browserFilesAt(job);
+  const files = job === EVERY_APP_LIST ? everyAppFileAt() : browserFilesAt(job);
   if (files.length === 0) {
     console.error(`No browser test files for ${job}.`);
     process.exit(1);

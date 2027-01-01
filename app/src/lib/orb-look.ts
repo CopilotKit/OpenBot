@@ -1,4 +1,5 @@
-import { type OrbPalette, orbPalette, seedHash } from "./orb-palette";
+import type { OrbLook } from "@openbot/shared/orb";
+import { orbPalette, seedHash } from "./orb-palette";
 
 /*
  * How one Bot's orb is drawn: its palette (orb-palette.ts), and how far its folds turn, both fixed
@@ -22,12 +23,7 @@ function generator(seed: string): () => number {
   };
 }
 
-/** How one Bot's orb is drawn: its palette, and how far its folds are turned. */
-export type OrbLook = OrbPalette & {
-  /** In degrees: so two Bots of one color still differ. */
-  tilt: number;
-};
-
+export type { OrbLook } from "@openbot/shared/orb";
 /** A Bot's orb, from its seed. */
 export function orbLook(seed: string): OrbLook {
   // The third draw, as the samples the designers signed off drew it (the first two picked shades

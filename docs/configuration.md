@@ -116,8 +116,9 @@ Asked to stop, the engine finishes the runs it is in the middle of, as the serve
 serving for `SHUTDOWN_KEEP_SERVING_SECONDS` (0 unless set) while a load balancer stops sending it
 new runs, then stops taking connections and lets the runs under way finish for at most
 `SHUTDOWN_DRAIN_SECONDS` (6 unless set, so it fits inside the ten seconds `docker stop` gives). A
-run still going then is cut, and the server carries it on from where it was. The Helm chart sets
-both, and a termination grace period that covers them.
+connection it has already taken that hasn't sent its run yet has up to five of those seconds to send
+it, and the run is answered. A run still going when the time is up is cut, and the server carries it
+on from where it was. The Helm chart sets both, and a termination grace period that covers them.
 
 `OPENBOT_DEFAULT_BOT_ENGINE=built-in` puts every Bot back on the server's built-in agent, for a
 deployment that does not run the engine.
@@ -160,6 +161,7 @@ behind it: on xAI's row the engine calls the Responses API, stateless, as xAI as
 | `BOT_APP_CALLS_AT_ONCE` | `6`                              | How many of one run's calls to one app may be out at once, its subagents' calls included. Calls to different apps never wait on each other. A value that is not a whole number of 1 or more refuses to start. |
 | `BOT_MODEL_SILENCE_SECONDS` | `300`                       | How long a model provider may send nothing before the model gateway gives up on the call, in seconds: while a reply has yet to begin (295 by default) and in the middle of one. Silence, not duration. The call is made once more, then the person is told. A value that is not a whole number from 60 to 86400 refuses to start. |
 | `AGENT_TOOL_TOKEN`   | unset; `start.sh` generates one    | The secret a framework Bot presents when it calls a tool back through this server. |
+| `AGENT_RUN_ASSERTION_SECONDS` | `43200` (12 hours)        | How long the signed statement of a run a connected Bot is sent (`openbotRun`) lasts, in seconds. A Bot hands it back, beside a token, to call a tool back or to upload or read a file, so it has to last as long as a run can, a Bot waiting on a long job of its own included. It proves nothing without the token. This is a ceiling: whatever it is set to, a run's `openbotRun` is refused once the run has been over for 2 minutes, or once the person the run is for is no longer a member of the organization or is suspended in it. Beside the Bot's own callback token, or the token of an agent on the organization's list, it lasts at most this long. Beside the deployment-wide `AGENT_TOOL_TOKEN`, which is good for every Bot, it lasts at most 10 minutes from when it was sent, or this long if that is shorter. The longer lifetime is signed into `openbotRun` beside its 10-minute expiry, and only servers of the release that brought it read it, so during a rolling upgrade, or after a rollback, a server of an earlier release holds an `openbotRun` to 10 minutes, as it always did: upgrading needs no setting. A run waits only while its Bot's stream keeps sending: one that sends nothing for `AGENT_STALL_TIMEOUT_MS` is ended, whatever this is set to. A value that is not a whole number from 1 to 604800 (7 days) refuses to start. |
 | `MODEL_GATEWAY_TOKEN` | unset; `scripts/start.sh` and OpenBot Desktop mint one | The token the engines present to the server's model gateway, which adds the AI connection's live key and the provider's prompt-cache marks to each call, so no engine holds a provider key and a long job reads its history back from the cache. Give the server and the engines the same value; `scripts/start.sh` writes it to `.env` and points the engines at the gateway. Unset, each engine uses its own provider keys and caches only what its framework asks for. The gateway refuses it where the deployment may hold more than one organization, since it names none. |
 | `OPENBOT_TOOL_URL`   | `http://127.0.0.1:3001/api/agent-tools/call`; Compose passes `http://host.docker.internal:3001/api/agent-tools/call`, and `scripts/start.sh` passes `http://server:3001/api/agent-tools/call` | Read by the framework Bots (the LangGraph harness and the other Python Bots): where they call a tool back through this server, an app's or one of OpenBot's own they were sent (the page read, a skill, the plan and the rest a built-in Bot holds). Set it when the server is not on that address, as when it runs in a container or on another port. |
 | `APP_DIST_DIR`       | unset                              | Where the built app is, when this process serves it. Set inside the container image; unset in development, where Vite serves the app. |
@@ -245,10 +247,11 @@ and offers nobody anything for being on it. Remove it, and name the organization
 work in in `OPENBOT_TEST_ORGANIZATIONS` instead.
 
 The component catalogue has separate per-Bot grants. Its sortable data table (`showTable`),
-interactive form (`askForm`), and other compiled or playground-authored components remain governed
-by those grants. In Admin → Playground, edit a draft and its sample arguments, preview it, then
-publish it for Bots to use. Only published code renders in conversations and the administrator's
-gallery; invalid JSON blocks saving and publishing.
+interactive form (`askForm`), and other compiled components and the ones an admin writes remain
+governed by those grants. To write one, open Admin → UI components and press **New UI component**:
+edit a draft and its sample arguments, preview it, then publish it for Bots to use. Only published
+code renders in conversations and the administrator's gallery; invalid JSON blocks saving and
+publishing.
 
 Generated HTML runs without the app's session or same-origin access to its data. It can load
 libraries from a CDN; deployments that prohibit that browser traffic can disable generated UI.
@@ -410,10 +413,11 @@ and while a server starts, `openbot-start`.
 
 From OpenBot 1.2.14, **Report a bug** (in the web app, OpenBot Desktop and the phone app) sends the
 report to CopilotKit, never to the person's own organization, and OpenBot keeps no copy. A report
-holds what the person wrote, any files they attach, the app and server versions, and the request
-and run ids from around the problem. It carries no names or email addresses, and the form shows the
-person what will be sent before they send it. Admin → Bug reports and Your bug reports are gone, so
-reports can't be read inside OpenBot.
+holds what the person wrote, any files they attach, the page they were on, their browser, the app
+and server versions, and the ids, models, times and outcomes of their Bot runs and failed requests
+just before it. It has ids for this install, the organization and the person, and OpenBot adds no
+name, email address or message. The form says that OpenBot adds the technical details itself. Admin →
+Bug reports and Your bug reports are gone, so reports can't be read inside OpenBot.
 
 Bug reporting is on by default. `OPENBOT_BUG_REPORTS=off` turns it off for the whole install
 (on Helm, `config.bugReports.enabled: false`): no app offers Report a bug, and the server refuses
@@ -427,7 +431,8 @@ provider's key). With `OPENBOT_PERSONAL_AI` set, each person can also connect an
 Settings → AI providers → Your AI. Their Bots use it ahead of this OpenBot's whenever they work for
 them, and anyone who connects none keeps using this OpenBot's, so nobody is left without an AI. A
 person's key is encrypted and kept for them alone: no admin can read it, and nobody else's runs use
-it.
+it. An admin's Admin → AI providers lists the same connections of their own under Your AI, every one
+of them, as Settings does.
 
 - `keys`: their own API key, or an OpenAI-compatible address.
 - `on`: that, plus signing in with their own ChatGPT or Claude plan or xAI account through OpenBot.
@@ -1001,6 +1006,9 @@ SAML and OpenID Connect providers are not configured here. They are registered w
 runs, under Admin → Identity providers, and routed by email domain.
 
 Signing in through an organization's provider makes the person a member of that organization.
+Somebody an admin suspended (Admin → People → **Suspend**, `suspendPerson`) has no access to the
+organization until an admin presses **Reactivate** (`reactivatePerson`): neither signing in again nor
+the directory ends a suspension.
 Somebody the organization removed (Admin → People → **Remove**, `revokePersonAccess`, or its SCIM
 directory) is not made a member again by signing in through its provider: they stay removed until an
 admin presses **Restore** (`restorePersonAccess`), they accept a new invitation, or, for a removal
@@ -1611,6 +1619,31 @@ With SMS on, point the Twilio number's incoming-message webhook at
 `<DELIVERY_PUBLIC_URL>/api/delivery/webhooks/sms/status` to Twilio as the status callback on each
 message it sends.
 
+### OpenBot Mobile with your own OpenBot
+
+People can sign in to your OpenBot from OpenBot Mobile as it is in the App Store and on Google Play. It is
+off until you set `EXPO_PROJECT_ID` to that app's project id, which is public and the same for everyone:
+
+```sh
+EXPO_PROJECT_ID=a3eaf66f-8f47-4b70-834e-bbcc2b1a8c69
+```
+
+In the Helm chart it is `config.push.projectId`. Restart OpenBot after you set it. People then press
+**Use your company's OpenBot** on the app's sign-in screen and enter your OpenBot's web address
+([On your phone](using-openbot.md#on-your-phone)).
+
+- The address must be `https`, with a certificate the phone trusts. Use one from a public certificate
+  authority: Android apps don't accept an authority somebody added to their phone.
+- The phone must be able to reach the address, over your VPN if it is private.
+- The same setting switches on notifications to the phone. OpenBot sends them through Expo's push
+  service, which hands them to Apple or Google, so your OpenBot needs to reach `https://exp.host`.
+  Each one carries up to the first 200 characters of the reply, question or approval it is about, and
+  goes only to people who turned notifications on in the app.
+- With another project id, people can sign in from the app in the stores, but it gets no
+  notifications: that id is for an app you build yourself.
+
+To build the app yourself, for your own OpenBot only:
+
 OpenBot Mobile in `mobile/` reads two variables of its own when it is built, from `mobile/.env`:
 `EXPO_PUBLIC_SERVER_URL`, the deployment's public URL (required, `https` outside development, no
 credentials or query string), and `EXPO_PUBLIC_EAS_PROJECT_ID`, the same project id as
@@ -1694,9 +1727,9 @@ The chart values:
 
 | Value (`openbot.` prefix on the bundle) | Default | Meaning |
 | --- | --- | --- |
-| `management.enabled` | `true` | Installs the management agent, and the server connects the install by itself with its license. `false` opts out: no agent, no network policy peer for it, and the server never connects on its own. A [trial license](managed-upgrades.md#on-a-trial-license) needs `true`. |
+| `management.enabled` | `true` | Installs the management agent, and the server connects the install by itself with its license. `false` opts out: no agent, no network policy peer for it, and the server never connects on its own. A [trial license](managed-upgrades.md#on-a-trial-license) needs `true`, and so does the [monthly plan](using-openbot.md#when-your-company-pays-for-openbot-by-the-month). |
 | `management.agent.enabled` | unset (follows `management.enabled`) | `false` keeps management on with the agent left out of this release, for the `openbot-agent` release, which runs upgrades, to take over. |
-| `server.managementEnrollment.enabled` | `true` | Shows Admin → Managed updates to admins of `default` and turns on the server's internal port, where the agent collects its one-time token. `management.enabled` needs it. `false` (with `management.enabled=false`) hides the screen. A trial license needs `true`. |
+| `server.managementEnrollment.enabled` | `true` | Shows Admin → Managed updates to admins of `default` and turns on the server's internal port, where the agent collects its one-time token. `management.enabled` needs it. `false` (with `management.enabled=false`) hides the screen. A trial license needs `true`, and so does the monthly plan. |
 | `server.managementEnrollment.tokenReview` | `false` | Checks the agent's service account token with the TokenReview API, for a cluster that removed the default service account issuer discovery binding. Grants the server's service account `system:auth-delegator`. |
 
 The chart sets the server's environment from them. You don't set these by hand:

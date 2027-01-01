@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { WorkButton } from "@/components/licence/work-button";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import * as React from "react";
 import { IconPlus } from "@/components/icons";
 import {
@@ -8,6 +9,7 @@ import {
   ConnectedRow,
 } from "@/components/settings/ai-connection-chooser";
 import { Button } from "@/components/ui/button";
+import { checkAiConnectionMutationOptions } from "@/lib/ai-connection/mutations";
 import { isSignIn } from "@/lib/ai-connection/providers";
 import {
   type AiConnections,
@@ -15,6 +17,7 @@ import {
   aiConnectionsQueryOptions,
   type ConnectionScope,
   desktopAiSupportQueryOptions,
+  ownAiConnections,
   personalAiConnectionQueryOptions,
 } from "@/lib/ai-connection/queries";
 import type {
@@ -26,6 +29,7 @@ import type {
 import { loadFailure } from "@/lib/load-failure";
 import type { AiStepKind } from "@/lib/onboarding/steps";
 import { reportAiStep, trackOnboarding } from "@/lib/onboarding/telemetry";
+import { queryClient } from "@/query-client";
 import { AiWayOut } from "./ai-way-out";
 import { useSetup } from "./setup-context";
 import { Stage } from "./stage";
@@ -50,6 +54,37 @@ function connectedIn(
   return (list?.connections ?? (single ? [single] : []))
     .filter((entry) => entry.provider !== null)
     .map((entry) => ({ scope, entry }));
+}
+
+/** Why a connection can't run, as the server says it. Null for one that can, or that says nothing. */
+function problemOf(entry: ScopedConnection["entry"]) {
+  return "problem" in entry && !entry.ready ? entry.problem : null;
+}
+
+/** What is wrong with a connection, in the server's words, and Check again once it's fixed. */
+function ConnectionProblem({
+  entry,
+  scope,
+}: {
+  entry: AiConnectionEntry;
+  scope: ConnectionScope;
+}) {
+  const check = useMutation(checkAiConnectionMutationOptions(queryClient));
+  return (
+    <div className="flex flex-col items-start gap-2 px-3 pb-1">
+      <p className="text-sm text-destructive" role="alert">
+        {check.isError ? check.error.message : entry.problem?.detail}
+      </p>
+      <WorkButton
+        disabled={check.isPending}
+        onClick={() => check.mutate({ connectionId: entry.id, scope })}
+        size="sm"
+        variant="outline"
+      >
+        {check.isPending ? "Checking…" : "Check again"}
+      </WorkButton>
+    </div>
+  );
 }
 
 export function AiOnboardingStep({
@@ -101,7 +136,10 @@ export function AiOnboardingStep({
   const currentList = scope === "personal" ? mine : shared;
   const personalRows =
     kind === "personal" || canShare
-      ? connectedIn("personal", mine.data, own?.connection)
+      ? ownAiConnections(own, mine.data).map((entry) => ({
+          scope: "personal" as const,
+          entry,
+        }))
       : [];
   const organizationRows =
     kind !== "personal"
@@ -113,7 +151,21 @@ export function AiOnboardingStep({
     (own?.uses === "personal" ||
       own?.uses === "organization" ||
       rows.some(({ entry }) => entry.ready));
-  const summary = usable && !adding && !changing;
+  /*
+   * Connected, but the provider won't run anything: said here, not at the first task. Judged by the
+   * connections this person's Bots use. Their own come first even while stopped: the server never
+   * falls back to the organization's. With the organization's in use, that one runs.
+   */
+  const inUse =
+    own?.uses === "personal"
+      ? personalRows
+      : own?.uses === "organization"
+        ? []
+        : rows;
+  const troubled =
+    inUse.some(({ entry }) => problemOf(entry)) &&
+    !inUse.some(({ entry }) => entry.ready);
+  const summary = (usable || troubled) && !adding && !changing;
   const availableScopes: ConnectionScope[] = canShare
     ? ["personal", "organization"]
     : [scope];
@@ -236,12 +288,20 @@ export function AiOnboardingStep({
           key={summary ? "connected" : "chooser"}
           lead={
             summary
-              ? canAdd
-                ? "Continue with this setup or add another provider."
-                : "Your Bots can use this connection."
+              ? troubled
+                ? "Fix this connection or add another provider."
+                : canAdd
+                  ? "Continue with this setup or add another provider."
+                  : "Your Bots can use this connection."
               : "Start with a provider you already use."
           }
-          title={summary ? "Your AI is connected" : "Choose your AI"}
+          title={
+            summary
+              ? troubled
+                ? "Your AI needs attention"
+                : "Your AI is connected"
+              : "Choose your AI"
+          }
         />
         {summary ? (
           <StepReveal className="flex flex-col gap-2" delay={0.1}>
@@ -262,6 +322,9 @@ export function AiOnboardingStep({
                     : ""}
                   {!entry.ready ? " · Needs attention" : ""}
                 </p>
+                {"problem" in entry && problemOf(entry) ? (
+                  <ConnectionProblem entry={entry} scope={owner} />
+                ) : null}
               </div>
             ))}
           </StepReveal>

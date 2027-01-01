@@ -32,7 +32,16 @@ const repositoryRoot = resolve(desktopDir, "..");
 
 describe("a desktop-only install", () => {
   test("desktop's typecheck reaches nothing in app/", () => {
-    const tsc = join(desktopDir, "node_modules", "typescript", "bin", "tsc");
+    // Desktop installs TypeScript 7 under its alias `@typescript/native` (desktop/package.json), not
+    // as `typescript`.
+    const tsc = join(
+      desktopDir,
+      "node_modules",
+      "@typescript",
+      "native",
+      "bin",
+      "tsc",
+    );
     const listed = Bun.spawnSync(
       [process.execPath, tsc, "--listFilesOnly", "-p", "tsconfig.json"],
       { cwd: desktopDir, stdout: "pipe", stderr: "pipe" },

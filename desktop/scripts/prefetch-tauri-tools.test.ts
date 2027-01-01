@@ -262,6 +262,7 @@ function expectNsisLaidOut(tools: string) {
     of(nsisPlugin.id),
   );
   // Nothing but NSIS is left behind: no zip, no working directory.
+  // ci-reads: none (the folder each test has the script fill)
   expect(readdirSync(tools)).toEqual(["NSIS"]);
 }
 

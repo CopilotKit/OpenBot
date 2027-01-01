@@ -254,7 +254,7 @@ test.each(["user", "admin"] as const)(
     ].map(
       (item) => item.querySelector('[data-slot="strip-label"]')?.textContent,
     );
-    // The strip groups Skills and Apps under Plugins.
+    // The strip groups Connectors and Skills under Plugins.
     expect(names).toEqual([
       "Chats",
       ...expected(role, "primary").map((item) => item.label),
@@ -266,7 +266,7 @@ test.each(["user", "admin"] as const)(
       "/bots",
       "/routines",
       "/memory",
-      "/skills",
+      "/connections",
       "/artifacts",
     ]);
     // No count on the strip: the sidebar's one count is on Needs you, at the top of Conversations,

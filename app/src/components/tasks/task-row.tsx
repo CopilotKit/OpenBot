@@ -1,3 +1,4 @@
+import { WorkButton } from "@/components/licence/work-button";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { HeldAnswer } from "@/components/approvals/waiting";
@@ -281,7 +282,7 @@ export function TaskRow({
       </ItemContent>
       <ItemActions className="flex-wrap justify-end">
         {canTryAgain({ ...task, status }) ? (
-          <Button
+          <WorkButton
             disabled={busy}
             onClick={() => {
               // Bots can't run until a card is added: the dialog says why, in place of a run.
@@ -291,7 +292,7 @@ export function TaskRow({
             size="sm"
           >
             {again.isPending ? "Starting…" : "Try again"}
-          </Button>
+          </WorkButton>
         ) : null}
         <Button
           render={
@@ -473,7 +474,7 @@ export function TaskBoardRow({
     <BoardRow
       actions={
         canTryAgain({ ...task, status }) ? (
-          <Button
+          <WorkButton
             disabled={busy}
             onClick={() => {
               // Bots can't run until a card is added: the dialog says why, in place of a run.
@@ -483,7 +484,7 @@ export function TaskBoardRow({
             size="sm"
           >
             {again.isPending ? "Starting…" : "Try again"}
-          </Button>
+          </WorkButton>
         ) : null
       }
       secondary={secondary(openFirst ? "default" : "outline")}

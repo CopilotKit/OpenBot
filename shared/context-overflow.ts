@@ -32,7 +32,18 @@
  *
  * One reading, used by every engine: the built-in agent, the LangGraph engine, and OpenBot's room
  * for every Bot connected over AG-UI.
+ *
+ * ONE LIST. FOUND ON OPENBOT CLOUD, 25 TO 31 DEC 2026: 33 runs in 17 conversations were refused as too
+ * long in five wordings no list here knew, so nothing was shortened, and none of the 17 answered
+ * again. The words were kept in several lists, no two the same. They are now `tooLong`, `notTooLong`
+ * and `tooLarge` in model-retry.json, and nothing else keeps its own. They cover what the widely used
+ * agents and libraries match (read 31 Dec 2026): pi (packages/ai/src/utils/overflow.ts), opencode
+ * (packages/ai/src/provider-error.ts), LiteLLM (exception_mapping_utils.py), hermes-agent
+ * (agent/error_classifier.py) and Qwen Code (modelInferenceError.ts). This file adds the sentences
+ * that carry numbers.
  */
+
+import { saysTooLarge, saysTooLong } from "./model-retry";
 
 /** What is over: the prompt, the answer's budget, or the two together. */
 export type OverflowPart = "input" | "output" | "total";
@@ -52,6 +63,13 @@ export type Overflow = {
    * window: the person's plan, not the model, is what has to change.
    */
   perMinute?: boolean;
+  /**
+   * How many tokens past the limit the request is, where the provider says that and not the limit
+   * (Ollama). Never made into a limit here: only a caller that counted the request can.
+   */
+  over?: number;
+  /** Too big in bytes, not in tokens or characters: the provider's or a proxy's cap on a body. */
+  bytes?: true;
 };
 
 function num(value: string | undefined): number | undefined {
@@ -77,6 +95,21 @@ function partsOf(detail: string): { input?: number; output?: number } {
 }
 
 type Reader = { test: RegExp; read: (found: RegExpExecArray) => Overflow };
+
+/** A sentence about the prompt alone: its `limit`, and what was `asked` where it says so. */
+function promptOver(test: RegExp): Reader {
+  return {
+    test,
+    read: (found) => {
+      const asked = num(found.groups?.asked);
+      return {
+        part: "input",
+        limit: num(found.groups?.limit),
+        ...(asked !== undefined ? { requested: asked, input: asked } : {}),
+      };
+    },
+  };
+}
 
 /**
  * Each provider's sentence, numbers and all, most specific first. Every one is a provider's real
@@ -279,26 +312,86 @@ const READERS: readonly Reader[] = [
       input: num(found[2]),
     }),
   },
+  // Hugging Face's Text Generation Inference: "`inputs` tokens + `max_new_tokens` must be <= 4096.
+  // Given: 5000 `inputs` tokens and 1000 `max_new_tokens`".
+  {
+    test: /`inputs` tokens \+ `max_new_tokens` must be <= ([\d,]+)(?:\. Given: ([\d,]+) `inputs` tokens and ([\d,]+) `max_new_tokens`)?/i,
+    read: (found) => {
+      const input = num(found[2]);
+      const output = num(found[3]);
+      return {
+        part: "total",
+        limit: num(found[1]),
+        ...(input !== undefined && output !== undefined
+          ? { input, output, requested: input + output }
+          : {}),
+      };
+    },
+  },
+  // Ollama: "prompt too long; exceeded max context length by 453393 tokens (ref: ...)". Cloud's logs.
+  {
+    test: /exceeded max(?:imum)? context length by ([\d,]+) tokens/i,
+    read: (found) => ({ part: "input", over: num(found[1]) }),
+  },
+  // Together AI and vLLM: "The input (516368 tokens) is longer than the model's context length
+  // (262144 tokens)." Cloud's logs, through LiteLLM.
+  promptOver(
+    /input \((?<asked>[\d,]+) tokens\) is longer than the model'?s context length \((?<limit>[\d,]+) tokens\)/i,
+  ),
+  // BytePlus ModelArk: "Input exceeds the context limit (1048568 tokens)." Cloud's logs, through LiteLLM.
+  promptOver(/exceeds the context limit \((?<limit>[\d,]+) tokens\)/i),
+  // LiteLLM over an OpenAI-compatible server: "Requested token count exceeds the model's maximum
+  // context length of 131072 tokens".
+  promptOver(
+    /exceeds (?:the )?(?:model'?s )?maximum context length of (?<limit>[\d,]+) tokens/i,
+  ),
+  // LiteLLM's own check before the call: "Context Window exceeded for given call. ... Max Input
+  // Tokens=262144, Got=265262".
+  promptOver(/Max Input Tokens=(?<limit>\d+), Got=(?<asked>\d+)/i),
+  // Kimi: "Your request exceeded model token limit: 262144 (requested: 270000)".
+  promptOver(
+    /exceeded model token limit: (?<limit>[\d,]+)(?: \(requested: (?<asked>[\d,]+)\))?/i,
+  ),
+  // GitHub Copilot: "prompt token count of 140000 exceeds the limit of 128000".
+  promptOver(
+    /prompt token count of (?<asked>[\d,]+) exceeds the limit of (?<limit>[\d,]+)/i,
+  ),
+  // OpenRouter: "Input length 131393 exceeds the maximum allowed input length of 131040 tokens."
+  // DeepInfra: "requested input length 135000 exceeds maximum input length 131072".
+  promptOver(
+    /input length (?<asked>[\d,]+) exceeds (?:the )?maximum (?:allowed )?input length (?:of )?(?<limit>[\d,]+)/i,
+  ),
+  // DS4: "Prompt has 256468 tokens, but the configured context size is 256000 tokens".
+  promptOver(
+    /prompt has (?<asked>[\d,]+) tokens?, but the configured context size is (?<limit>[\d,]+) tokens?/i,
+  ),
+  // Bedrock's OpenAI-compatible address: "prompt tokens (300000) exceed model maximum (262144)".
+  promptOver(
+    /prompt tokens \((?<asked>[\d,]+)\) exceed model maximum \((?<limit>[\d,]+)\)/i,
+  ),
+  // Alibaba Model Studio: "Range of input length should be [1, 129024]".
+  promptOver(/range of input length should be \[\d+, ?(?<limit>\d+)\]/i),
+  // Cerebras: "Please reduce the length of the messages or completion. Current length is 140012
+  // while limit is 131072".
+  promptOver(
+    /current length is (?<asked>[\d,]+) while limit is (?<limit>[\d,]+)/i,
+  ),
+  // SiliconFlow: "length of prompt_tokens (51353) must be less than max_seq_len (32768)".
+  promptOver(
+    /length of prompt_tokens \((?<asked>[\d,]+)\) must be less than max_seq_len \((?<limit>[\d,]+)\)/i,
+  ),
+  // OpenCode: "Input too long: model context limit 1048576 tokens exceeded".
+  promptOver(/model context limit (?<limit>[\d,]+) tokens exceeded/i),
 ];
-
-/**
- * The same, said with no numbers: OpenAI's `context_length_exceeded` and Responses API "Your input
- * exceeds the context window", Bedrock's "Input is too long for requested model", a Claude apps
- * gateway's `prompt_too_long`, and the rest of what the engines read as too long before.
- */
-const TOO_LONG =
-  /context_length_exceeded|prompt_too_long|maximum context length|exceeds the context window|context window|prompt is too long|input is too long|too many (?:input )?tokens|exceeds the maximum number of tokens|input token count.*exceeds|exceeds the available context|max_context_length|maximum prompt length/i;
-
-/**
- * A request too large in bytes, said by a provider or a proxy in front of it: a 413. Not a window,
- * and nothing in it to learn; made room for as a too-long one is, as the engines did.
- */
-const TOO_LARGE =
-  /request_too_large|request too large|payload too large|request entity too large|maximum allowed number of bytes/i;
 
 /**
  * What a provider's refusal says is too big, or undefined when it isn't saying that. `status` is the
  * HTTP status where the caller has it: a bare 413 is too large.
+ *
+ * Said with no number a token count can be read from, it has none: OpenAI's `context_length_exceeded`,
+ * Z.ai's "Prompt exceeds max length", or a limit in characters ("Messages, tools and response format
+ * exceed the 100,000 character limit."), which is no count of tokens. A request too large in bytes is
+ * not a window, and nothing in it is learned; room is made for it as for a too-long one.
  */
 export function readOverflow(
   words: string,
@@ -308,11 +401,12 @@ export function readOverflow(
     const found = reader.test.exec(words);
     if (!found) continue;
     const overflow = reader.read(found);
-    if (overflow.limit === undefined || overflow.limit <= 0) continue;
+    if (!((overflow.limit ?? overflow.over ?? 0) > 0)) continue;
     return overflow;
   }
-  if (TOO_LONG.test(words) || TOO_LARGE.test(words) || status === 413)
-    return { part: "input" };
+  if (saysTooLong(words)) return { part: "input" };
+  if (saysTooLarge(words) || status === 413)
+    return { part: "input", bytes: true };
   return undefined;
 }
 
@@ -363,6 +457,20 @@ export const LEAST_CONVERSATION_TOKENS = 2_300;
 
 /** The share of the room a request is made down to after a refusal: our estimate is not exact. */
 export const UNDER_LIMIT_SHARE = 0.85;
+
+/**
+ * How many tokens to ask within after a refusal that named no limit, from the caller's own count of
+ * what was refused: that count less how far over the provider said it was, where it said so and the
+ * two agree (the caller's count is an estimate), else that count; and the same share under it that a
+ * named limit is given.
+ */
+export function fitWithoutLimit(refusedTokens: number, over?: number): number {
+  const held =
+    over !== undefined && over < refusedTokens
+      ? refusedTokens - over
+      : refusedTokens;
+  return Math.floor(held * UNDER_LIMIT_SHARE);
+}
 
 export type Room = {
   /** The window this model takes for a request, as the provider said it. */

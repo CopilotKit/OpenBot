@@ -23,6 +23,8 @@ import {
   firstTaskSuggestions,
   useFirstTaskHandOff,
 } from "@/lib/onboarding/first-task";
+import { cardNeededShown, hideCardNeeded } from "@/lib/plan/card-needed";
+import { planKeys } from "@/lib/plan/queries";
 import { queryClient } from "@/query-client";
 import { serveOnboarding } from "./onboarding-api";
 import { type OnboardingView, openOnboarding } from "./onboarding-open";
@@ -200,6 +202,30 @@ test("with motion, the suggestions and the box are on the page from the start an
   expect(found(view, "[data-first-task]").closest("[inert]")).not.toBeNull();
 });
 
+test("in the middle the Bot is drawn at its size there, not a small one blown up", async () => {
+  serveOnboarding("cloud-member");
+  const view = openOnboarding("/onboarding?step=task", { motion: true });
+  await whoSaid(view);
+  const middle = await waitFor(() =>
+    found(view, "[data-first-task-who-middle]"),
+  );
+  expect(phaseOf(view)).toBe("0");
+  // Laid out larger by a zoom, with no scale: WebKit stretched the scaled one's pixels.
+  const zoomed = middle.querySelector<HTMLElement>("[style*=zoom]");
+  expect(zoomed?.style.zoom).toBe("2.5");
+  expect(middle.style.transform).toBe("");
+  // Its orb's silk is the picture for the size it shows at (55px), not the header's 22px.
+  const silk = middle.querySelector(".bot-orb-silk")?.getAttribute("href");
+  const headerSilk = found(
+    view,
+    "[data-first-task-orb] .bot-orb-silk",
+  ).getAttribute("href");
+  expect(silk).not.toBe(headerSilk);
+  expect(silk).toContain("48");
+  // The header's Bot waits unseen under it, to travel once the pair moves.
+  expect(found(view, "[data-first-task-who]").style.visibility).toBe("hidden");
+});
+
 test("a slow Bots list holds the greeting back, so nothing jumps when the Bot arrives", async () => {
   const server = serveOnboarding("cloud-member");
   let answer = () => {};
@@ -254,6 +280,32 @@ test("Start task finishes onboarding once and hands the picked task's words to h
   expect(server.completions).toBe(1);
   expect(handedTo(view)).toBe(second.getAttribute("aria-label") ?? "");
   expect(view.router.state.location.searchStr).toBe("");
+});
+
+/*
+ * Home runs the task as it opens, so Start task is where the card is checked, as Look now and the
+ * message box check it: with the free trial used up and no card, the dialog says why, onboarding
+ * stays where it is and nothing is handed home.
+ */
+test("Start task with no card stops at the card check, and hands nothing home", async () => {
+  const server = serveOnboarding("cloud-member");
+  const view = openOnboarding("/onboarding?step=task");
+  const button = await startTask(view);
+  queryClient.setQueryData(planKeys.current(), {
+    required: true,
+    status: "none",
+    trialEndsAt: null,
+    renewsAt: null,
+    addCardUrl: null,
+    freeRunsAllowance: 50,
+  });
+  fireEvent.click(button);
+  expect(cardNeededShown()).toBeTrue();
+  hideCardNeeded();
+  await settleReactWork();
+  expect(view.router.state.location.pathname).toBe("/onboarding");
+  expect(server.completions).toBe(0);
+  expect(handedTo(view)).toBeUndefined();
 });
 
 test("what was typed in the box goes the same way", async () => {

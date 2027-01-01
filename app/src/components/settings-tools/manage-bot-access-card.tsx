@@ -99,9 +99,16 @@ const SOURCE_WORDS: Record<string, string> = {
   everyone: "Open to everyone",
 };
 
-/** The owner, then each person and team, then everyone if it is open to the whole organization. */
+/**
+ * The owner, then each person and team it is shared with, then the ones it is published to, then
+ * everyone if it is open to the whole organization. Each is listed once.
+ */
 function SharedWithNow({ result }: { result: BotAccessResult }) {
   const viewerId = useViewerId();
+  const listed = new Set([
+    ...(result.owner ? [`user:${result.owner.id}`] : []),
+    ...result.sharedWith.map((row) => `${row.type}:${row.id}`),
+  ]);
   const rows = [
     ...(result.owner
       ? [
@@ -119,6 +126,14 @@ function SharedWithNow({ result }: { result: BotAccessResult }) {
       name: row.type === "team" ? row.name : rowWords(row, viewerId),
       role: roleWords(row.role),
     })),
+    ...result.publishedTo
+      .filter((row) => !listed.has(`${row.type}:${row.id}`))
+      .map((row) => ({
+        key: `published:${row.type}:${row.id}`,
+        team: row.type !== "user",
+        name: row.type === "user" ? rowWords(row, viewerId) : row.name,
+        role: "User",
+      })),
     ...(result.openToEveryone
       ? [
           {

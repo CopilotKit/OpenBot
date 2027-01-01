@@ -1,7 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, cleanup, render } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import {
   BOOKING_CALENDAR_ORIGIN,
   BUSINESS_URL,
@@ -53,50 +52,43 @@ function calendly(
   });
 }
 
-test("page booking retains its surface and footer through loading, ready and failure", async () => {
-  const user = userEvent.setup({ document });
+/*
+ * Dogfooding (Sam, Dec 28): the first screen's OpenBot for Business page was a wall of text, with
+ * the calendar one click away behind Book a demo. The calendar is on the page now, in a surface
+ * that keeps its place through loading, ready and failure, with the three rows under it.
+ */
+test("the page shows the calendar with no click, the three rows under it, and no wall of features", () => {
   const view = render(<BusinessBooker way="cloud" />);
-  const book = view.getByRole("button", { name: "Book a demo" });
-  await user.click(book);
-  const heading = view.getByRole("heading", { name: "Book a demo" });
-  expect(document.activeElement).toBe(heading);
-  const owner = heading.closest(".booking-step.setup-layout");
-  expect(owner).not.toBeNull();
-  const surface = owner?.querySelector(
-    ":scope > .setup-body > .setup-booking-surface",
-  );
+  const frame = view.getByTitle("Booking calendar") as HTMLIFrameElement;
+  const surface = frame.closest(".business-calendar .setup-booking-surface");
   expect(surface).not.toBeNull();
-  const back = view.getByRole("button", { name: "Back" });
-  expect(back.parentElement?.classList.contains("setup-footer")).toBe(true);
-  expect(back.classList.contains("quiet")).toBe(true);
-  expect(back.querySelector("svg")).toBeNull();
+  const rows = view.getAllByRole("heading", { level: 3 });
+  expect(rows).toHaveLength(3);
+  for (const row of rows)
+    expect(
+      frame.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  expect(view.queryByRole("list", { name: "Everything it adds" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Book a demo" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Back" })).toBeNull();
   expect(view.getByRole("status").textContent).toContain(
     "Loading available times…",
   );
-  const frame = view.getByTitle("Booking calendar") as HTMLIFrameElement;
-  expect(frame.style.height).toBe("700px");
   calendly(frame, 640, "https://example.com");
   expect(view.getByRole("status")).toBeTruthy();
   calendly(frame, 640, BOOKING_CALENDAR_ORIGIN, window);
   expect(view.getByRole("status")).toBeTruthy();
-  calendly(frame, 26);
-  expect(view.getByRole("status")).toBeTruthy();
   calendly(frame, 640);
   expect(view.queryByRole("status")).toBeNull();
   expect(frame.style.height).toBe("640px");
-  expect(owner?.querySelector(".setup-booking-surface")).toBe(surface);
   act(() => frame.dispatchEvent(new Event("error")));
   expect(view.queryByTitle("Booking calendar")).toBeNull();
-  expect(owner?.querySelector(".setup-booking-surface")).toBe(surface);
+  expect(view.container.querySelector(".setup-booking-surface")).toBe(surface);
   expect(surface?.contains(view.getByRole("status"))).toBe(true);
   expect(
     view.getByRole("link", { name: "Book a demo" }).getAttribute("href"),
   ).toBe(BUSINESS_URL);
-  expect(view.getByRole("button", { name: "Back" })).toBe(back);
-  await user.click(back);
-  expect(document.activeElement).toBe(
-    view.getByRole("button", { name: "Book a demo" }),
-  );
+  expect(view.getAllByRole("heading", { level: 3 })).toHaveLength(3);
 });
 
 test("card booking keeps reported calendar heights without opting into page geometry", () => {
@@ -110,28 +102,24 @@ test("card booking keeps reported calendar heights without opting into page geom
   expect(frame.style.height).toBe("1400px");
 });
 
-test("offline page booking keeps the reserved surface and Back beside the browser fallback", async () => {
+test("offline, the page offers Book a demo in the browser where the calendar would be, and keeps the rows", () => {
   const descriptor = Object.getOwnPropertyDescriptor(navigator, "onLine");
   Object.defineProperty(navigator, "onLine", {
     configurable: true,
     value: false,
   });
   try {
-    const user = userEvent.setup({ document });
     const view = render(<BusinessBooker way="cloud" />);
-    await user.click(view.getByRole("button", { name: "Book a demo" }));
     const surface = view.container.querySelector(
-      ".setup-body > .setup-booking-surface",
+      ".business-calendar .setup-booking-surface",
     );
     expect(surface).not.toBeNull();
     expect(view.queryByTitle("Booking calendar")).toBeNull();
     expect(surface?.contains(view.getByRole("status"))).toBe(true);
-    expect(
-      surface?.contains(view.getByRole("link", { name: "Book a demo" })),
-    ).toBe(true);
-    expect(
-      view.getByRole("button", { name: "Back" }).closest(".setup-footer"),
-    ).not.toBeNull();
+    const link = view.getByRole("link", { name: "Book a demo" });
+    expect(surface?.contains(link)).toBe(true);
+    expect(link.getAttribute("href")).toBe(BUSINESS_URL);
+    expect(view.getAllByRole("heading", { level: 3 })).toHaveLength(3);
   } finally {
     if (descriptor) Object.defineProperty(navigator, "onLine", descriptor);
     else Reflect.deleteProperty(navigator, "onLine");

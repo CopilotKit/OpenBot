@@ -51,7 +51,13 @@ export function serverFormProblems(
   return problems;
 }
 
-/** createApp's body for the form: every box trimmed, and the key and its header only when given. */
+/**
+ * createApp's body for the form: every box trimmed, the key and its header only when given, and
+ * always just for the person adding it. The phone offers no choice of who it's for, and a visibility
+ * left out is everyone for an admin (createApp keeps that for older apps), so it is always said, as
+ * the web app's form says it by default. The personal edition's one person is everyone whatever is
+ * sent.
+ */
 export function serverBody(form: ServerForm) {
   const token = form.token.trim();
   const tokenHeader = form.tokenHeader.trim();
@@ -61,6 +67,7 @@ export function serverBody(form: ServerForm) {
     url: form.url.trim(),
     ...(token ? { token } : {}),
     ...(token && tokenHeader ? { tokenHeader } : {}),
+    visibility: "private" as const,
   };
 }
 

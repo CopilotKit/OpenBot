@@ -172,6 +172,77 @@ pub fn interrupted(root: &Path) -> bool {
     root.join(PREVIOUS).is_dir()
 }
 
+/// Whether the last upgrade stopped before it was done, for the window to say so. One that stopped
+/// while it cleared `PREVIOUS` had finished (`finish` takes the record first): the new version is
+/// in place and nothing goes back.
+pub fn unfinished(root: &Path, own: &Own) -> bool {
+    interrupted(root) && (root.join(PREVIOUS).join(MOVED).is_file() || due(root, own).is_some())
+}
+
+/**
+The launch to resume in `root`, when OpenBot was ever opened from it.
+
+Whether it was opened is read from the launch record wherever an upgrade, a put-back or a Repair cut
+part way left it: in the installation or in `PREVIOUS`, whatever install it was made for, and
+readable or not (a computer that lost power can leave it empty). `preparation::launch` answers only
+for a record in place that matches the install, so an installation cut part way read as one never
+opened, and the window set it up as new.
+
+Its Bot is the launch's when it matches the install, and otherwise the install's own.
+*/
+pub fn opened_before(root: &Path) -> Option<preparation::Launch> {
+    let previous = root.join(PREVIOUS);
+    let places = [root, previous.as_path()];
+    if !places
+        .iter()
+        .any(|place| place.join(preparation::LAUNCH).is_file())
+    {
+        return None;
+    }
+    preparation::launch(root)
+        .or_else(|| {
+            places
+                .iter()
+                .find_map(|place| preparation::installation(place))
+        })
+        .or_else(|| places.iter().find_map(|place| preparation::launched(place)))
+        .or(Some(preparation::Launch { harness: None }))
+}
+
+/// What putting an interrupted upgrade back proves about the person's data, once `recover` is done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DataKept {
+    /// The new version never ran, so nothing was written after the previous one stopped.
+    NothingLost,
+    /// The new version may have run (its containers come back with the computer), and the backup
+    /// taken just before the upgrade was restored over whatever it wrote.
+    AsBefore,
+}
+
+/// What `recover` will prove (`DataKept`), read before it runs, from the files alone. `None` when
+/// neither can be said.
+pub fn data_kept(root: &Path) -> Option<DataKept> {
+    let previous = root.join(PREVIOUS);
+    let moved: Vec<String> = match std::fs::read(previous.join(MOVED)) {
+        Ok(record) => serde_json::from_slice(&record).ok()?,
+        // Nothing was set aside yet, so nothing of the new version was there to run.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Some(DataKept::NothingLost)
+        }
+        Err(_) => return None,
+    };
+    // Every file still aside: no put-back has begun. And no install finished since, which comes
+    // before the new version's first start.
+    let all_aside = moved
+        .iter()
+        .all(|name| previous.join(name).symlink_metadata().is_ok());
+    if all_aside && !root.join(preparation::FILE).exists() {
+        return Some(DataKept::NothingLost);
+    }
+    previous.join(DUMP).is_file().then_some(DataKept::AsBefore)
+}
+
 /// The version an interrupted upgrade put aside, for saying what goes back.
 pub fn previous_version(root: &Path) -> Option<String> {
     deployment::installed(&root.join(PREVIOUS)).map(|found| found.version)

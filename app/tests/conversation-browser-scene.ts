@@ -80,8 +80,17 @@ export type ConversationServer = {
   reset: () => void;
   /** Whether a new conversation's first run may go with the request that makes it, from here on. */
   firstRunInCreate: (on: boolean) => void;
+  /**
+   * From here on, the runtime streams each run on its own request (`mode: "sse"`, as OpenBot run
+   * on this computer serves it), each run started at once and its first words held until
+   * `firstWords` settles, so a test says when the Bot speaks rather than guessing at a clock; or,
+   * with `null`, it hands out join tokens for the thread's gateway again (Intelligence mode).
+   */
+  streamed: (firstWords: Promise<void> | null) => void;
   /** Whether this OpenBot has a license of its own (`licenceStatus`), from here on. No to begin with. */
   ownLicence: (on: boolean) => void;
+  /** Whether a run stays under way once it has begun, so Stop stays on screen, from here on. */
+  holdsRuns: (on: boolean) => void;
   stop: () => Promise<void>;
 };
 
@@ -96,20 +105,33 @@ export async function startConversationServer({
   answer: answered,
   fixture = "composer-long-paste.fixture.tsx",
   also,
+  turn,
 }: {
   answer: string;
   fixture?: string;
   /** What this test's server answers itself, asked first: undefined leaves it to the scene. */
   also?: (request: Request) => Promise<Response | undefined>;
+  /**
+   * A run this test answers itself, with more than words (a tool call and its result): the events
+   * between the run's start and its end, and the messages the thread then holds after the person's.
+   * Undefined leaves the run to `answer`.
+   */
+  turn?: (run: {
+    runId: string;
+    person: string;
+  }) => { events: Record<string, unknown>[]; stored: unknown[] } | undefined;
 }): Promise<ConversationServer> {
   let firstRunInCreate = false;
+  /** What a streamed run's first words wait on; null while runs go through the gateway. */
+  let streamedAfter: Promise<void> | null = null;
   let licenceStatus = false;
+  let holdsRuns = false;
   let scene = freshScene();
   let origin = "";
   let minted = 0;
   let seq = 0;
 
-  /** A fresh join token, as the runtime hands one out on every run, connect and join-token ask. */
+  /** A fresh join token, as the runtime hands one out on every run and connect. */
   const credentials = () => {
     minted += 1;
     const joinToken = `join-token-${minted}`;
@@ -149,6 +171,24 @@ export async function startConversationServer({
     const run: Run = { id: input.runId, events: [], over: false };
     scene.current = run;
     const messageId = `reply-${run.id}`;
+    const last = person.at(-1)?.content;
+    const own = turn?.({
+      runId: run.id,
+      person: typeof last === "string" ? last : JSON.stringify(last ?? ""),
+    });
+    if (own) {
+      scene.stored = [...person.slice(-1), ...own.stored];
+      setTimeout(() => {
+        emit(run, { type: "RUN_STARTED" });
+        for (const event of own.events) emit(run, event);
+        emit(run, { type: "RUN_FINISHED" });
+        run.over = true;
+        for (const send of scene.listeners)
+          send("stream_idle", { latestEventId: `event-${seq}` });
+        scene.listeners.clear();
+      }, 150);
+      return;
+    }
     scene.stored = [
       ...person.slice(-1),
       { id: messageId, role: "assistant", content: answered },
@@ -157,6 +197,7 @@ export async function startConversationServer({
       emit(run, { type: "RUN_STARTED" });
       emit(run, { type: "TEXT_MESSAGE_START", messageId, role: "assistant" });
       emit(run, { type: "TEXT_MESSAGE_CONTENT", messageId, delta: answered });
+      if (holdsRuns) return;
       emit(run, { type: "TEXT_MESSAGE_END", messageId });
       emit(run, { type: "RUN_FINISHED" });
       run.over = true;
@@ -164,6 +205,47 @@ export async function startConversationServer({
         send("stream_idle", { latestEventId: `event-${seq}` });
       scene.listeners.clear();
     }, 150);
+  }
+
+  /**
+   * A run streamed on its own request, as the runtime streams it in `sse` mode: started at once,
+   * its first words once `firstWords` settles, then finished.
+   */
+  function streamedRun(
+    input: {
+      runId: string;
+      threadId?: string;
+      messages: { id: string; role: string; content?: unknown }[];
+    },
+    firstWords: Promise<void>,
+  ): Response {
+    const person = input.messages.filter((message) => message.role === "user");
+    scene.runs.push(person.at(-1)?.content);
+    const messageId = `reply-${input.runId}`;
+    scene.stored = [
+      ...person.slice(-1),
+      { id: messageId, role: "assistant", content: answered },
+    ];
+    const ids = { threadId: input.threadId ?? THREAD, runId: input.runId };
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const send = (event: Record<string, unknown>) =>
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify({ ...event, ...ids })}\n\n`),
+          );
+        send({ type: "RUN_STARTED" });
+        await firstWords;
+        send({ type: "TEXT_MESSAGE_START", messageId, role: "assistant" });
+        send({ type: "TEXT_MESSAGE_CONTENT", messageId, delta: answered });
+        send({ type: "TEXT_MESSAGE_END", messageId });
+        send({ type: "RUN_FINISHED" });
+        controller.close();
+      },
+    });
+    return new Response(body, {
+      headers: { "content-type": "text/event-stream" },
+    });
   }
 
   function joined(send: Send, params: Record<string, unknown>) {
@@ -199,8 +281,12 @@ export async function startConversationServer({
       return json({
         version: "fixture",
         agents: { [BOT_ID]: { description: "Fixture", capabilities: {} } },
-        mode: "intelligence",
-        intelligence: { wsUrl: `${origin.replace("http", "ws")}/client` },
+        ...(streamedAfter === null
+          ? {
+              mode: "intelligence",
+              intelligence: { wsUrl: `${origin.replace("http", "ws")}/client` },
+            }
+          : { mode: "sse" }),
         telemetryDisabled: true,
       });
     if (path.endsWith("/connect")) {
@@ -210,6 +296,7 @@ export async function startConversationServer({
     if (path.endsWith("/run")) {
       const run = await request.json();
       scene.posted.push(run);
+      if (streamedAfter !== null) return streamedRun(run, streamedAfter);
       start(run);
       return json(credentials());
     }
@@ -229,6 +316,20 @@ export async function startConversationServer({
       // An older server refuses a field it doesn't know: its body is strict.
       if (!firstRunInCreate)
         return json({ detail: "Unknown field: run." }, 400);
+      /*
+       * In `sse` mode the server's first run (its `api/first-run.ts`) reads the
+       * runtime's answer whole: the run's stream, to its end, handed back as `{ error: text }`.
+       */
+      if (streamedAfter !== null) {
+        const text = await streamedRun(
+          { ...(asked.run as Parameters<typeof start>[0]), threadId: THREAD },
+          streamedAfter,
+        ).text();
+        return json(
+          { conversation, run: { status: 200, body: { error: text } } },
+          201,
+        );
+      }
       start(asked.run as Parameters<typeof start>[0]);
       return json(
         { conversation, run: { status: 200, body: credentials() } },
@@ -300,15 +401,13 @@ export async function startConversationServer({
       return json({ sessions: [], nextCursor: null });
     if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
       return json({ refusedTurns: [], nextCursor: null });
-    if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
-      return json(
-        {
-          ...credentials(),
-          expiresAt: new Date(Date.now() + 30_000).toISOString(),
-          runId: scene.current && !scene.current.over ? scene.current.id : null,
-        },
-        201,
-      );
+    if (
+      request.method === "GET" &&
+      path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
+    )
+      return json({
+        runId: scene.current && !scene.current.over ? scene.current.id : null,
+      });
     const ran = path.match(
       new RegExp(
         `^${ORGANIZATION}/conversations/${CONVERSATION}/runs/([^/]+)$`,
@@ -397,8 +496,14 @@ export async function startConversationServer({
     firstRunInCreate: (on) => {
       firstRunInCreate = on;
     },
+    streamed: (firstWords) => {
+      streamedAfter = firstWords;
+    },
     ownLicence: (on) => {
       licenceStatus = on;
+    },
+    holdsRuns: (on) => {
+      holdsRuns = on;
     },
     stop: () => server.stop(true),
   };

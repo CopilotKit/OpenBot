@@ -1,7 +1,3 @@
-import { BOT_GRANTS_READ_PATH } from "./bot-grants-api";
-import { CONVERSATIONS_PATH, problem, ROUTE_PATH } from "./conversations-api";
-import "./home-fallback-routing.fixture";
-
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -13,13 +9,20 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { takeFailedStart } from "@/lib/channels/pending-start";
 import { NO_BOT_HAS_THE_SKILLS, pickBotFor } from "@/lib/channels/start";
+import { billingKey } from "@/lib/licence/billing";
 import { pluginKeys } from "@/lib/plugins/queries";
+import { queryClient as appQueryClient } from "@/query-client";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
+import { BOT_GRANTS_READ_PATH } from "./bot-grants-api";
+import { CONVERSATIONS_PATH, problem, ROUTE_PATH } from "./conversations-api";
+import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
+
+await drawHomeWithoutSidebarToggle();
 
 beforeAll(() => {
   GlobalRegistrator.register();
@@ -397,6 +400,26 @@ test("/ with Email 1's words: the Chief of Staff is named above the box, and get
   const user = userEvent.setup({ document: view.container.ownerDocument });
   await user.click(await view.findByRole("button", { name: "Send message" }));
   await waitFor(() => expect(starts).toEqual([["chief"]]));
+});
+
+test("/ names nobody who answers while OpenBot is read-only, and does again once it's paid for", async () => {
+  installChiefAwareFetch([]);
+  const billing = (status: "locked" | "none") =>
+    act(() =>
+      appQueryClient.setQueryData(billingKey, { status, cardExpiresOn: null }),
+    );
+  billing("locked");
+  try {
+    const view = renderHome(queryClientWithAgents(newPersonsBots()));
+    await view.findByRole("heading", { level: 1 });
+    expect(view.container.querySelector("[data-answers]")).toBeNull();
+    billing("none");
+    await waitFor(() =>
+      expect(view.container.querySelector("[data-answers]")).not.toBeNull(),
+    );
+  } finally {
+    appQueryClient.removeQueries({ queryKey: billingKey });
+  }
 });
 
 test("/?bot=chief-of-staff locks the box to the person's own Chief of Staff, with the words in it", async () => {

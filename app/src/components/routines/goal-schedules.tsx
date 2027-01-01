@@ -13,6 +13,8 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { stopIfReadOnly, useReadOnly } from "@/lib/licence/read-only";
+import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
   deleteRoutineMutationOptions,
@@ -47,6 +49,7 @@ export function GoalSchedules({
   error?: unknown;
 }) {
   const setEnabled = useMutation(setRoutineEnabledMutationOptions(queryClient));
+  const readOnly = useReadOnly();
   const remove = useMutation(deleteRoutineMutationOptions(queryClient));
   /** The schedule a delete is being confirmed for. A second press deletes it. */
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
@@ -79,7 +82,9 @@ export function GoalSchedules({
                     : routine.enabled
                       ? paused
                         ? `Starts it again when you resume it · ${routine.timezone}`
-                        : `Starts it on a schedule · ${routine.timezone}`
+                        : readOnly
+                          ? `${OFF_WHILE_READ_ONLY} · ${routine.timezone}`
+                          : `Starts it on a schedule · ${routine.timezone}`
                       : "Off. This schedule won't start it."}
                 </ItemDescription>
               </ItemContent>
@@ -92,9 +97,11 @@ export function GoalSchedules({
                       setEnabled.isPending &&
                       setEnabled.variables?.id === routine.id
                     }
-                    onCheckedChange={(next) =>
-                      setEnabled.mutate({ id: routine.id, enabled: next })
-                    }
+                    onCheckedChange={(next) => {
+                      // Turning it off is always open; on, it would start work that can't run.
+                      if (next && stopIfReadOnly()) return;
+                      setEnabled.mutate({ id: routine.id, enabled: next });
+                    }}
                   />
                 )}
                 <Button

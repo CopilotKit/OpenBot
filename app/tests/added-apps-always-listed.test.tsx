@@ -261,7 +261,9 @@ test("one press of a server he hasn't signed in to opens its page with the sign-
   await waitFor(() =>
     expect(history.location.pathname).toBe("/connections/vercel-mcp"),
   );
-  expect(history.location.search).toContain("connect=true");
+  // The press goes on in router state, never the address a link could carry.
+  expect(history.location.state.connectPressed).toBe(true);
+  expect(history.location.search).not.toContain("connect");
 });
 
 test("one that couldn't be reached stays under Your apps, to try again", async () => {
@@ -286,7 +288,9 @@ test("one that couldn't be reached stays under Your apps, to try again", async (
   await waitFor(() =>
     expect(history.location.pathname).toBe("/connections/bi-data"),
   );
-  expect(history.location.search).toContain("connect=true");
+  // The press goes on in router state, never the address a link could carry.
+  expect(history.location.state.connectPressed).toBe(true);
+  expect(history.location.search).not.toContain("connect");
 });
 
 /*

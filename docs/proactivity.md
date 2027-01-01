@@ -104,10 +104,14 @@ a routine, a goal or another Bot, because it lets the Bot look and raise things 
 
 ## Your Chief of Staff
 
-If you're allowed proactivity, you have a Chief of Staff. There is nothing to set up: open **Chief of
-Staff** at the top of Conversations and it is there, covering every Bot you use, reading every connector you
-connected, with a morning brief at 8:00 your time on weekdays, then every 4 hours. The first time
-you open it, its first look runs in its conversation while you watch. You can pause it whenever you
+If you're allowed proactivity and use a Bot, OpenBot makes your Chief of Staff for you: **Chief of
+Staff** at the top of Conversations, covering every Bot you use, reading every connector you
+connected, with a morning brief at 8:00 your time on weekdays, then every 4 hours. Its first look
+runs at its next scheduled look, or when you press **Look now**. If you have none yet, its page
+offers **Set up**: pressing it makes your Chief of Staff and runs its first look in its conversation
+while you watch. A look is a run your plan pays for, so with no card on file (once any free runs are
+used) OpenBot asks for one first, as **Look now** does. Opening its page, **All tasks** or **Made**,
+or a notification's link into them, never makes anything or starts a look. You can pause it whenever you
 like, but not remove it. While proactivity is off it doesn't look, and the page says who turned it
 off.
 
@@ -261,6 +265,9 @@ Ask any of your Bots, in a conversation, built in or connected:
 - "Raise the lunch move anyway" brings a report your Chief of Staff held back to you, under **Needs
   you**, and teaches the Bot it came from that it was worth raising. It shows you the item on a card
   and asks first, and does it once: asking again changes nothing.
+
+Ask in [a conversation of your own](how-openbot-works.md#what-a-bot-shows-only-to-you): in one other
+people read, a Bot doesn't show these or raise anything.
 
 Each Bot that looks has the day's looks for each person (24 unless an admin set another), counted
 over the last 24 hours, and the same again for **Run now**, so pressing Run now never costs a look

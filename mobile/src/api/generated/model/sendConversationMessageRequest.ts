@@ -24,7 +24,7 @@ export interface SendConversationMessageRequest {
    */
   botId?: string | null;
   /**
-   * In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it. Not read in any other conversation.
+   * In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it, unless its sender is the only person in the conversation and it has one Bot: then that Bot answers. Not read in any other conversation.
    * @minItems 1
    * @maxItems 20
    * @items.minLength 1

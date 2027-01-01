@@ -5,12 +5,13 @@ import {
   organizationBotUsageQueryOptions,
   type UsageDays,
 } from "@/lib/bot-usage/queries";
+import { organizationTiles, periodLabel } from "@/lib/bot-usage/words";
 import {
-  footnote,
-  organizationTiles,
-  periodLabel,
-} from "@/lib/bot-usage/words";
-import { UsageFailure, UsageTiles, useModelName } from "./usage-parts";
+  UsageFailure,
+  UsageFootnote,
+  UsageTiles,
+  useModelName,
+} from "./usage-parts";
 
 /**
  * Bot Admin home's stats: the organization's Bots and how many ran, the conversations they ran in,
@@ -50,9 +51,7 @@ export function BotAdminHomeStats({
     >
       <p className="text-muted-foreground text-sm">{periodLabel(data.days)}</p>
       <UsageTiles tiles={organizationTiles(data, data.days, modelName)} />
-      <p className="text-muted-foreground text-xs">
-        {footnote(data.spend.unpricedRequests)}
-      </p>
+      <UsageFootnote unpricedRequests={data.spend.unpricedRequests} />
     </section>
   );
 }

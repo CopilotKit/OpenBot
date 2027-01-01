@@ -1,0 +1,20 @@
+name: Guarded
+on:
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse any ref but main
+        run: |
+          if [[ "${GITHUB_REF:-}" != refs/heads/main ]]; then
+            exit 1
+          fi
+      - uses: $/.github/actions/secrets-preflight
+        with:
+          required: SOME_KEY
+        env:
+          SOME_KEY: ${{ secrets.SOME_KEY != '' }}
+      - run: echo "uses it"
+        env:
+          SOME_KEY: ${{ secrets.SOME_KEY }}

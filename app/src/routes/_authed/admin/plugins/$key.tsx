@@ -1,7 +1,11 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { PluginPage } from "@/components/manage/plugin-page";
 import { useDropBrokerReturn } from "@/lib/connections/broker-return";
+import {
+  CONNECT_PRESSED,
+  useConnectArrival,
+} from "@/lib/connections/connect-press";
 import { searchTextEntry } from "@/lib/search-text";
 
 export const Route = createFileRoute("/_authed/admin/plugins/$key")({
@@ -12,9 +16,11 @@ export const Route = createFileRoute("/_authed/admin/plugins/$key")({
    * first: that form opens on arrival, and once the app is added the moved app's Reconnect goes on
    * from where it stopped (`/reconnect/<appId>`). Read as text, as every report here is.
    *
-   * `?connect=true` starts connecting on arrival: a card's Connect or Reconnect the shared account
-   * opens this page with it, so that press is the whole of it. Read once and dropped, so a reload, or
-   * coming back from the sign-in, does not start it again.
+   * `?connect=true` is a link asking for the connect: the page lands with its Connect ready, and
+   * starts nothing until it is pressed. A card's Connect or Reconnect the shared account, which opens
+   * this page in a new tab, leaves its press for that tab, so that press is the whole of it
+   * (lib/connections/connect-press.ts). Read once and dropped, so a reload, or coming back from the
+   * sign-in, does not start it again.
    */
   validateSearch: (
     search: Record<string, unknown>,
@@ -33,33 +39,45 @@ function RouteComponent() {
   const { key } = Route.useParams();
   const { add, reconnect, connect } = Route.useSearch();
   const navigate = useNavigate();
-  // Held for this visit, keyed on the app, and dropped from the address below.
-  const [arrival] = useState(() => ({ key, connect: connect === true }));
+  // Held for this visit, keyed on the app, and dropped from the address and the state below.
+  const arrival = useConnectArrival(
+    `/admin/plugins/${key}`,
+    key,
+    connect === true,
+  );
+  const { toDrop } = arrival;
   useEffect(() => {
-    if (connect === undefined) return;
+    if (!toDrop) return;
+    // No `state`: the press carried in it goes with it.
     void navigate({
       to: "/admin/plugins/$key",
       params: { key },
       search: ({ connect: _c, ...rest }) => rest,
       replace: true,
     });
-  }, [connect, key, navigate]);
+  }, [toDrop, key, navigate]);
   useDropBrokerReturn();
   return (
     <PluginPage
+      connectReady={arrival.ready}
       onAdded={
         reconnect
           ? () =>
+              /*
+               * Added on the press of this page's form: the moved app's Reconnect goes on from where
+               * it stopped, with that press (`CONNECT_PRESSED`).
+               */
               void navigate({
                 to: "/reconnect/$appId",
                 params: { appId: reconnect },
                 replace: true,
+                state: CONNECT_PRESSED,
               })
           : undefined
       }
       pluginKey={key}
       startAdd={add}
-      startConnect={arrival.key === key && arrival.connect}
+      startConnect={arrival.pressed}
     />
   );
 }

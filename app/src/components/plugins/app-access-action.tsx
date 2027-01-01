@@ -39,6 +39,10 @@ import {
 } from "@/lib/apps/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import {
+  CONNECT_PRESSED,
+  noteConnectPressForNewTab,
+} from "@/lib/connections/connect-press";
 import { appPageReads, useOpenAppPage } from "@/lib/connections/open-app-page";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
@@ -554,12 +558,15 @@ function openingWord(access: AppAccess): string {
   return access.connect === "key" ? "Connecting…" : "Opening sign-in…";
 }
 
-/** An app's page with its key form open (`?connect=true`), which is where a key is typed. */
+/**
+ * An app's page with its key form open, which is where a key is typed: the press that got here goes
+ * on in router state, never the address (lib/connections/connect-press.ts).
+ */
 function keyForm(app: string) {
   return {
     to: "/connections/$key" as const,
     params: { key: app },
-    search: { connect: true as const },
+    state: CONNECT_PRESSED,
   };
 }
 
@@ -992,18 +999,25 @@ function AdminAction({
    * none; the team edition's `/admin/plugins/composio` happens to be that directory already.
    */
   /*
-   * THE SHARED ACCOUNT'S SIGN-IN STARTS AS ITS PAGE OPENS (`?connect=true`), so Connect or Reconnect
-   * the shared account is one press, as the admin's own Connect is. It used to open the page, where
-   * a second Connect began it.
+   * THE SHARED ACCOUNT'S SIGN-IN STARTS AS ITS PAGE OPENS, so Connect or Reconnect the shared account
+   * is one press, as the admin's own Connect is. It used to open the page, where a second Connect
+   * began it. The page opens in a new tab, which router state can't reach, so the press is left for
+   * that tab on the click (`noteConnectPressForNewTab`): never in the address, which any link could
+   * carry.
    */
+  const connectsShared =
+    page !== "composio" &&
+    page !== "arcade" &&
+    access.state === "shared_not_connected";
   const target =
     page === "composio" || page === "arcade"
       ? paths.brokerDirectory(page)
-      : access.state === "shared_not_connected"
-        ? { ...paths.plugin(page), search: { connect: true as const } }
-        : paths.plugin(page);
+      : paths.plugin(page);
   return (
     <Button
+      onClick={
+        connectsShared ? () => noteConnectPressForNewTab(page) : undefined
+      }
       render={<Link {...target} rel="noreferrer" target="_blank" />}
       aria-label={spoken}
       size="sm"

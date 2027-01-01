@@ -1,6 +1,9 @@
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { BeingDeletedPage } from "@/components/auth/being-deleted-page";
-import { CompanySignInPage } from "@/components/auth/company-sign-in-page";
+import {
+  CompanySignInPage,
+  SuspendedPage,
+} from "@/components/auth/company-sign-in-page";
 import { RouteError } from "@/components/layout/route-error";
 import { SupportRefusedPage } from "@/components/layout/support-refused-page";
 import { UnavailablePage } from "@/components/layout/unavailable-page";
@@ -12,7 +15,7 @@ import {
   recordSignedOutAppError,
 } from "@/lib/api/generated/product-events/product-events";
 import { idempotencyKey } from "@/lib/api/request";
-import { heldOutBySso } from "@/lib/auth/held-out";
+import { heldOutBySso, suspendedHere } from "@/lib/auth/held-out";
 import { cancelledRead } from "@/lib/cancelled-reads";
 import { recordProblem } from "@/lib/desktop/problems";
 import { desktopShell } from "@/lib/desktop/shell";
@@ -550,6 +553,7 @@ export function ReportedErrorComponent(props: ErrorComponentProps) {
   // Wherever it was found, it is answered with its own page, never the router's error screen.
   if (beingDeleted) return <BeingDeletedPage />;
   if (heldOut) return <CompanySignInPage refusal={error.message} />;
+  if (suspendedHere(error)) return <SuspendedPage refusal={error.message} />;
   if (none) return <NoOrganizationPage />;
   if (supportRefused !== undefined)
     return <SupportRefusedPage said={supportRefused} />;

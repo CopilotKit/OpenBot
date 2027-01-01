@@ -3,6 +3,6 @@
  */
 
 /**
- * The arguments Playground previews it with.
+ * The arguments its preview is drawn with.
  */
 export type PlaygroundDraftSourceSampleArguments = { [key: string]: unknown };

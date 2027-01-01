@@ -491,6 +491,21 @@ fn serve(
     }
 }
 
+/// One message from `origin`, answered as [`run`] answers it on the browser's pipe, within the same deadlines: for a
+/// caller that drives `env` itself (main.rs's tests of the environment it builds).
+pub fn answer_message(origin: &str, env: HostEnvironment, message: Value) -> Value {
+    match client() {
+        Ok(client) => answer(
+            message,
+            origin_allowed(origin),
+            &Arc::new(env),
+            &client,
+            DEADLINES,
+        ),
+        Err(_) => refused(Refusal::HostFailed),
+    }
+}
+
 /// Runs the host until stdin closes. Returns the process exit code. `origin_allowed` is true only for
 /// "chrome-extension://<id>/" with the Recorder's fixed id or one of its store ids (shared/recorder-extension.json), in
 /// every build.

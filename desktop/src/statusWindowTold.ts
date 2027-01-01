@@ -1,11 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 
 /**
- * Tells the Status window that a Start it asked for is over without one: this window had
- * something to ask first (`startOnOffer`), or its Start stopped before OpenBot's own start, which
- * says so itself (`status_changed`). The Status window says Starting OpenBot… from its press until
- * it reads again, and would otherwise say it until it was closed (`start_from_status_ended`).
+ * Tells Status its Start request is settled. Container starts report their own outcome through
+ * `status_changed`, so this covers a declined request or an earlier failure. Native starts use
+ * an explicit completion event that Status can receive before the Start request returns.
  */
-export function tellStatusWindowStartIsOver() {
-  invoke("start_from_status_ended").catch(() => {});
+export function tellStatusWindowStartIsOver(native?: true) {
+  invoke("start_from_status_ended", native ? { native } : undefined).catch(
+    () => {},
+  );
 }

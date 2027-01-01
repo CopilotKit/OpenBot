@@ -18,12 +18,16 @@ import {
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import {
   forgetSendingDraft,
+  keepDraftPicks,
+  readDraftPicks,
   rememberSendingDraft,
   sendingDraftLeftBehind,
 } from "@/components/channels/composer/saved-draft";
+import { useDraftPicks } from "@/components/channels/composer/use-draft-picks";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { ToField } from "@/components/channels/to-field";
 import { seedMessage } from "@/components/channels/transcript-messages";
+import { useUnsentNotice } from "@/components/channels/unsent-notice";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
 import {
@@ -32,7 +36,10 @@ import {
   agentQueryOptions,
 } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
+import {
+  takesNoModelChoice,
+  useBotTakesModelChoice,
+} from "@/lib/bot-agents/queries";
 import { fallbackBot, useStartChannel } from "@/lib/channels/start";
 import { useStartedFrom } from "@/lib/channels/started-from";
 import {
@@ -188,6 +195,13 @@ function NewConversation({ composition }: { composition: string }) {
   const [draftKey] = useState(
     () => sendingDraftLeftBehind(SENDING_FROM) ?? `new:${composition}`,
   );
+  // The model, Skip approvals and To: picked for that message, kept with it.
+  const kept = useDraftPicks(draftKey);
+  /** To: as it was left. A link that names another Bot is a choice made since, and wins. */
+  const [leftTo] = useState(() => {
+    const { to } = readDraftPicks(draftKey);
+    return to && (!agent || to.botIds[0] === agent) ? to : undefined;
+  });
   const {
     data: profiles,
     isError: rosterError,
@@ -196,6 +210,22 @@ function NewConversation({ composition }: { composition: string }) {
   /** Who OpenBot can send to when nobody is in To:. Undefined only when the person has no Bot. */
   const fallback = fallbackBot(profiles);
   const [error, setError] = useState<Failure | null>(null);
+  /*
+   * A first message that wasn't sent: the app's notice over the box, with Try again, as a
+   * conversation says it (lib/channels/unsent.ts). A suggestion's words were never in the box, so its
+   * Try again sends them itself (`sentOffBox`).
+   */
+  const unsent = useUnsentNotice(draftKey);
+  const sentOffBox = useRef<ComposerDraft | null>(null);
+  /** `words`: this screen's own sentence for it, as it always said it. */
+  const sayUnsent = (caught: unknown, words: string) => {
+    const draft = sentOffBox.current;
+    unsent.say(
+      caught,
+      failureOf(caught, words),
+      draft ? () => void submit(draft, true).catch(() => undefined) : undefined,
+    );
+  };
   /** Enter or Send was pressed with no Bot to send to at all. Said until a Bot is chosen. */
   const [askedForBot, setAskedForBot] = useState(false);
   const pickerInput = useRef<HTMLInputElement>(null);
@@ -265,14 +295,31 @@ function NewConversation({ composition }: { composition: string }) {
         : null;
   /** Bots picked in the To: field, in the order they will answer; the URL's Bot until one is picked. */
   const [picked, setPicked] = useState<AgentProfile[] | null>(null);
-  const selected = picked ?? (chosen ? [chosen] : []);
+  const selected =
+    picked ??
+    (leftTo
+      ? usableBots(leftTo.botIds, [
+          ...(profiles ?? []),
+          // A Bot the URL names may be hidden from the list and still be theirs to message.
+          ...(chosen && !listed ? [chosen] : []),
+        ])
+      : chosen
+        ? [chosen]
+        : []);
   const recipients: Recipient[] = selected.map((profile) => ({
     id: profile.id,
     name: profile.name,
   }));
   const group = startsGroup(recipients);
   /** People picked to start with, which makes it a shared conversation where that is offered. */
-  const [people, setPeople] = useState<PersonRecipient[]>([]);
+  const [people, setPeople] = useState<PersonRecipient[]>(leftTo?.people ?? []);
+  // The URL carries the first Bot through a reload; the others and the people are kept here.
+  useEffect(() => {
+    if (picked)
+      keepDraftPicks(draftKey, {
+        to: { botIds: picked.map((bot) => bot.id), people },
+      });
+  }, [draftKey, picked, people]);
   // Offered to named people only: everyone else gets today's To:, Bots alone.
   const offersShared = useSharedConversations();
   const shared = offersShared && startsShared(recipients, people);
@@ -285,7 +332,8 @@ function NewConversation({ composition }: { composition: string }) {
    * group chat from one. A Bot this person can't use stays out, and the line under To: says so.
    */
   const startedFrom = useStartedFrom(from, meId, offersShared);
-  const prefilled = useRef(false);
+  // Not over a To: the person had already changed when they left.
+  const prefilled = useRef(leftTo !== undefined);
   const usable = usableBots(startedFrom?.botIds ?? [], profiles);
   const leftOut = startedFrom ? startedFrom.botIds.length - usable.length : 0;
   useEffect(() => {
@@ -303,7 +351,7 @@ function NewConversation({ composition }: { composition: string }) {
           fallback?.id,
       ].filter((id) => id !== undefined);
   // How the conversation will ask, picked before it exists and saved before its first message runs.
-  const skipApprovals = useDraftSkipApprovals(goesTo);
+  const skipApprovals = useDraftSkipApprovals(goesTo, kept("skipApprovals"));
   const { startChosen, startGroup, startShared, startPicked, pending } =
     useStartChannel(draftKey, skipApprovals.choice);
   /*
@@ -334,11 +382,13 @@ function NewConversation({ composition }: { composition: string }) {
   const draftModel = useDraftModel(
     pickable ? models.data : undefined,
     pickable ? selected[0]?.defaultModel : undefined,
+    kept("chosenBotModel"),
   );
   const pickedBotModel = usePickedBotModel(
     openBotPicks ? models.data : undefined,
     profiles,
     mentionedBot,
+    kept("model"),
   );
   // A group's first message goes to all of its Bots, so no one Bot's commands are offered.
   const skillCommands = useSkillCommands(
@@ -393,6 +443,7 @@ function NewConversation({ composition }: { composition: string }) {
       throw new Error(SHARED_NEEDS_A_BOT);
     }
     setError(null);
+    unsent.clear();
     setSent(seedMessage(draft.text, newId()));
     try {
       await startShared(
@@ -404,9 +455,7 @@ function NewConversation({ composition }: { composition: string }) {
       );
     } catch (caught) {
       setSent(null);
-      setError(
-        failureOf(caught, "Couldn't start the shared conversation. Try again."),
-      );
+      sayUnsent(caught, "Couldn't start the shared conversation. Try again.");
       throw caught;
     }
   };
@@ -415,6 +464,7 @@ function NewConversation({ composition }: { composition: string }) {
   const submitToPicked = async (draft: ComposerDraft) => {
     if (!draft.text.trim() && draft.attachments.length === 0) return;
     setError(null);
+    unsent.clear();
     setSent(seedMessage(draft.text, newId()));
     const { pickFor } = pickedBotModel;
     try {
@@ -438,16 +488,16 @@ function NewConversation({ composition }: { composition: string }) {
           pickFor,
         });
     } catch (caught) {
-      // The words stay in the box, with the reason under them.
+      // The words stay in the box, with the notice over it.
       setSent(null);
-      setError(
-        failureOf(caught, "Couldn't start the conversation. Try again."),
-      );
+      sayUnsent(caught, "Couldn't start the conversation. Try again.");
       throw caught;
     }
   };
 
-  const submit = async (draft: ComposerDraft) => {
+  /** `offBox`: a suggestion's words, never in the box (`sentOffBox`). */
+  const submit = async (draft: ComposerDraft, offBox = false) => {
+    sentOffBox.current = offBox ? draft : null;
     const recipient = recipients[0];
     if (!recipient) {
       if (shared) await submitSharedToNamed(draft);
@@ -462,6 +512,7 @@ function NewConversation({ composition }: { composition: string }) {
         throw new Error(GROUP_TAKES_NO_FILES);
       }
       setError(null);
+      unsent.clear();
       setSent(seedMessage(draft.text, newId()));
       try {
         // To: is who the first message is to: the Bots in it answer, or only the ones it names.
@@ -476,12 +527,7 @@ function NewConversation({ composition }: { composition: string }) {
         );
       } catch (caught) {
         setSent(null);
-        setError(
-          failureOf(
-            caught,
-            "Couldn't start the shared conversation. Try again.",
-          ),
-        );
+        sayUnsent(caught, "Couldn't start the shared conversation. Try again.");
         throw caught;
       }
       return;
@@ -494,6 +540,7 @@ function NewConversation({ composition }: { composition: string }) {
         throw new Error(GROUP_TAKES_NO_FILES);
       }
       setError(null);
+      unsent.clear();
       // The message, and "Thinking" under it, while the group is made and the message sent to it.
       setSent(seedMessage(draft.text, newId()));
       try {
@@ -505,16 +552,19 @@ function NewConversation({ composition }: { composition: string }) {
         );
       } catch (caught) {
         setSent(null);
-        setError(failureOf(caught, "Couldn't start the group. Try again."));
+        sayUnsent(caught, "Couldn't start the group. Try again.");
         throw caught;
       }
       return;
     }
 
     setError(null);
+    unsent.clear();
     setSent(seedMessage(draft.text, newId()));
 
     try {
+      const model = await draftModel.atSend({ botId: recipient.id });
+      const [bot] = selected;
       // Recorded, then started: a coworker picked here is as much a choice as an `@` on the
       // home screen, and the trail has to say so for both.
       // A `/` skill stays at the start of the words, where the server finds it, as it does for
@@ -522,16 +572,16 @@ function NewConversation({ composition }: { composition: string }) {
       await startChosen(
         recipient.id,
         draft.text,
-        draftModel.requested,
+        model && bot && !(await takesNoModelChoice(queryClient, bot))
+          ? model.request
+          : null,
         undefined,
         draft.attachments,
       );
     } catch (caught) {
-      // Preserve the unsent draft when channel creation fails.
+      // Preserve the unsent draft when channel creation fails, with the notice over it.
       setSent(null);
-      setError(
-        failureOf(caught, "Couldn't start the conversation. Try again."),
-      );
+      sayUnsent(caught, "Couldn't start the conversation. Try again.");
       throw caught;
     }
   };
@@ -706,22 +756,29 @@ function NewConversation({ composition }: { composition: string }) {
               bot={selected[0]}
               disabled={pending || Boolean(loadError) || waitingForUrlAgent}
               onSelect={(text) =>
-                submit({
-                  text,
-                  commandIds: [],
-                  attachments: [],
-                  agentId: recipients[0]?.id ?? null,
-                  isEmpty: false,
-                })
+                submit(
+                  {
+                    text,
+                    commandIds: [],
+                    attachments: [],
+                    agentId: recipients[0]?.id ?? null,
+                    isEmpty: false,
+                  },
+                  true,
+                )
               }
             />
           ) : undefined
         }
+        // Try again on a first message that wasn't sent presses this box's Send (`useUnsentNotice`).
+        sendAgainKey={draftKey}
         notice={
           loadError || error ? (
             <p className="px-3.5 pb-2 text-sm text-destructive" role="alert">
               {loadError ?? failureSaid(error)}
             </p>
+          ) : unsent.notice ? (
+            unsent.notice
           ) : askedForBot && recipients.length === 0 ? (
             <p
               className="px-3.5 pb-2 text-sm text-muted-foreground"

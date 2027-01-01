@@ -33,7 +33,7 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
 import { takesListEntryChanges } from "@/lib/list-change";
 import { modelKeys } from "@/lib/models/queries";
-import { optimistically } from "@/lib/optimistic";
+import { drawAnswer, optimistically } from "@/lib/optimistic";
 import { invalidatePlugins } from "@/lib/plugins/mutations";
 import {
   type CapabilityKey,
@@ -301,7 +301,9 @@ export function setEnterpriseSettingMutationOptions(queryClient: QueryClient) {
  * Open the organization's apps, or lock them down (`lockedDown`, at the apps setting's own address).
  * Either changes what giving an app does from then on. Locking down takes nothing back unless
  * `takeBackWhatOpenGave` asks it to: what OpenBot gave Bots by itself while open goes, and what
- * anybody gave or changed by hand stays. Opening never sends it.
+ * anybody gave or changed by hand stays. Opening never sends it. The answer to a lock that locked
+ * down open apps says what it took back (`takenBack`, counted from what the server removed); a read
+ * of the setting never carries it, and an older server never sends it.
  *
  * NEVER DRAWN AS CHANGED BEFORE THE SERVER SAYS SO: whether Bots get people's apps is access, as
  * requiring SSO is. The switch shows the pressed value dimmed while the write is out (its
@@ -394,8 +396,8 @@ export function setWindowsAllowlistMutationOptions(queryClient: QueryClient) {
         "enabled" in change ? { ...list, enabled: change.enabled } : list,
       refresh: AFTER_A_WRITE,
     }),
-    onSuccess: (saved) =>
-      queryClient.setQueryData(enterpriseKeys.windowsAllowlist(), saved),
+    onSuccess: (saved, _change, kept) =>
+      drawAnswer(queryClient, enterpriseKeys.windowsAllowlist(), saved, kept),
   });
 }
 

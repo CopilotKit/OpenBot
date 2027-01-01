@@ -23,4 +23,6 @@ export interface PersonApprovalRule {
   /** The kind of action the rule was saved from, by always allowing that kind's approval, or null. */
   kind: ApprovalActionKind | null;
   createdAt: string;
+  /** This rule holds the Bot until the move is confirmed. It can be removed when custom rules are off. */
+  moveHold?: boolean;
 }

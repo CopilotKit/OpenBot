@@ -1,6 +1,6 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { inBackground } from "@/lib/in-background";
-import { optimistically } from "@/lib/optimistic";
+import { drawAnswer, optimistically } from "@/lib/optimistic";
 import {
   type DesktopAppUpdate,
   type DesktopAppUpdateCheck,
@@ -29,13 +29,45 @@ export function setUsageDataMutationOptions(queryClient: QueryClient) {
       // The answer is the setting as it stands: nothing to read again.
       refresh: [],
     }),
-    onSuccess: (usageData) =>
-      queryClient.setQueryData(desktopKeys.usageData, usageData),
+    onSuccess: (usageData, _share, kept) =>
+      drawAnswer(queryClient, desktopKeys.usageData, usageData, kept),
   });
 }
 
 function invalidateDesktop(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: desktopKeys.all });
+}
+
+/**
+ * Open earlier OpenBot. The desktop app gives its warning in its own dialog; with its Open, it
+ * shows setup, which starts it with its routines off, and this page goes with it.
+ */
+export function openEarlierOpenBotMutationOptions() {
+  return mutationOptions({
+    mutationFn: (): Promise<void> => invokeDesktop("open_earlier"),
+  });
+}
+
+/**
+ * Remove earlier OpenBot. The desktop app asks its question in its own dialog, and removes it only
+ * on that dialog's Remove: the page never says yes. Rejects with the desktop app's sentence when
+ * parts of it couldn't be removed; the section is read again either way.
+ */
+export function removeEarlierOpenBotMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (): Promise<string[]> => invokeDesktop("remove_earlier"),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: desktopKeys.earlier }),
+  });
+}
+
+/** Try again, after the earlier OpenBot didn't stop. */
+export function stopEarlierOpenBotMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (): Promise<void> => invokeDesktop("stop_earlier"),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: desktopKeys.earlier }),
+  });
 }
 
 /**

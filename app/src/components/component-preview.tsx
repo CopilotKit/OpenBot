@@ -64,11 +64,7 @@ export function ComponentPreview({
 
   if (sandboxed?.name === name) {
     if (!sandboxed.published || sandboxed.publishedHtml === null) {
-      return (
-        <PreviewNotice>
-          Publish in the playground to see a preview.
-        </PreviewNotice>
-      );
+      return <PreviewNotice>Publish it to see a preview.</PreviewNotice>;
     }
     const content = {
       css: sandboxed.publishedCss ?? "",
@@ -96,7 +92,7 @@ export function ComponentPreview({
       {entry
         ? "This one is only drawn in a conversation."
         : kind === PLAYGROUND_KIND
-          ? "Published in the playground."
+          ? "Published by an admin."
           : "This build cannot draw this."}
     </PreviewNotice>
   );

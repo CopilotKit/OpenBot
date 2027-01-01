@@ -1,0 +1,266 @@
+name: Native live
+
+# The native Self-Contained app's live proof, on Apple silicon: the ignored lifecycle test
+# (`native_lifecycle_tests::self_contained_setup_from_a_verified_bundle_requires_operator_enrollment`)
+# with the owned front and the artifact round trip on. Prepare from a loopback feed of a runtime built
+# here from the approved native input, enrollment, Start, the verified guest boot, then a page artifact
+# made, stored, versioned, shown in the app from the artifacts host (its contentUrl answers 200 HTML
+# that only the app's origin may frame), restored, exported and deleted.
+# desktop/scripts/native-live-proof.rb runs all of it.
+#
+# Started by hand only (workflow_dispatch). It never runs on a pull request or a push, so it neither
+# turns a pull request's checks red nor shows up there as a check that passed without running.
+# It cannot pass yet: it needs the OPENBOT_NATIVE_TEST_LICENSE secret (an operator license the
+# approved runtime accepts), which does not exist yet, and a runner whose jobs can use the Mac
+# hypervisor (Hypervisor.framework) to boot the Computer guest, which is not verified for any runner
+# we have. It also takes a macOS runner for about half an hour, more than Desktop's per-push budget
+# allows (.github/ci-budgets.json). Add a pull_request trigger only once both exist.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+# One proof per ref at a time; runs by hand never cancel (scripts/workflow-concurrency.test.ts).
+concurrency:
+  group: native-live-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # git gives up on a connection silent for 20 s, and tries again (scripts/ci-downloads.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -eo pipefail {0}
+
+jobs:
+  proof:
+    name: native live (macOS arm64)
+    # The operator license lives in the native-live-license environment only (main branch only,
+    # required reviewers, admins held to the same rules), never as a repository secret. The environment's own
+    # branch rule holds whatever a branch's copy of this file says.
+    if: github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
+    environment: native-live-license
+    runs-on: depot-macos-27
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      # The approved native input artifact.
+      actions: read
+    steps:
+      - name: Refuse any ref but main
+        run: |
+          if [[ "${GITHUB_REF:-}" != refs/heads/main ]]; then
+            echo "::error::This job reads the operator license and runs from refs/heads/main only, not '${GITHUB_REF:-}'" >&2
+            exit 1
+          fi
+      # A real operator license: the approved runtime trusts only the production license key.
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: OPENBOT_NATIVE_TEST_LICENSE
+        env:
+          OPENBOT_NATIVE_TEST_LICENSE: ${{ secrets.OPENBOT_NATIVE_TEST_LICENSE != '' }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &proof-checkout
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: &clear-first-try |
+          # A step stopped at its limit leaves its git running: GitHub's runner signals the action, not the
+          # git it started, and that git would check out over the second try. So the first try's git, known
+          # by the folder it works in, is stopped before its .git goes.
+          [ -d "${FIRST_TRY:?}" ] || exit 0
+          folder="$(cd "$FIRST_TRY" && pwd -P)"
+          working_folders() {
+            if [ -d /proc/self ]; then
+              find /proc/[0-9]*/cwd -maxdepth 0 -printf '%h %l\n' 2>/dev/null | sed 's|^/proc/||'
+            else
+              lsof -a -u "$(id -u)" -d cwd -Fpn 2>/dev/null | sed -n 's/^p//p; s/^n//p' | paste -d ' ' - -
+            fi || true
+          }
+          first_git() {
+            working_folders | while read -r pid at; do
+              case "$at/" in "$folder"/*) ;; *) continue ;; esac
+              if ps -o args= -p "$pid" | grep -E '^([^ ]*/)?git(-[^ ]*)?( |$)|^[^ ]*sh [^ ]*/git-[^ ]*( |$)' >/dev/null; then
+                echo "$pid"
+              fi
+            done
+          }
+          for _ in $(seq 200); do
+            left="$(first_git)"
+            if [ -z "$left" ]; then break; fi
+            echo "Stopping the first try's git: $(tr '\n' ' ' <<<"$left")"
+            xargs kill -9 <<<"$left" 2>/dev/null || true
+          done
+          if [ -n "$left" ]; then echo "::error::The first try's git is still running: $left"; exit 1; fi
+          rm -rf "$FIRST_TRY/.git"
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *proof-checkout
+      # Rust from the runner's own rustup, as Desktop's jobs take it.
+      - name: Rust stable
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: "1"
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop/src-tauri
+          shared-key: native-live
+      # The approved input the runtime publish takes (native-part-publish.yml, runtime-mac), read the
+      # same way: committed in desktop/native-runtime-inputs.json, never from a repository variable,
+      # its run checked for workflow, branch, conclusion and a commit on main. The step's run is the
+      # publish's own, word for word (scripts/native-part-publish.test.ts).
+      - name: Prepare approved native runtime input
+        id: native_input
+        shell: ruby {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: aarch64-apple-darwin
+        run: |
+          require "digest"
+          require "fileutils"
+          require "find"
+          require "json"
+          require "open3"
+          require "tmpdir"
+
+          target = ENV.fetch("TARGET")
+          pins_file = "desktop/native-runtime-inputs.json"
+          pins = JSON.parse(File.read(pins_file)).fetch("inputs")[target]
+          abort "No approved native input is committed for #{target} in #{pins_file}" unless pins.is_a?(Hash)
+          run_id, artifact_id, pin, workflow, branch =
+              pins.values_at("run_id", "artifact_id", "stage_spec_sha256", "workflow", "branch").map(&:to_s)
+          abort "#{pins_file} must name the input's run_id, artifact_id, stage_spec_sha256, workflow and branch for #{target}" unless
+              [run_id, artifact_id].all? { |id| /\A[1-9][0-9]*\z/.match?(id) } && /\A[0-9a-f]{64}\z/.match?(pin) &&
+              %r{\A\.github/workflows/[A-Za-z0-9._-]+\.ya?ml\z}.match?(workflow) && branch == "main"
+          repository = ENV.fetch("GITHUB_REPOSITORY")
+          repo_id = Integer(ENV.fetch("GITHUB_REPOSITORY_ID"))
+          api = "repos/#{repository}/actions/artifacts/#{artifact_id}"
+          output, status = Open3.capture2("bash", "scripts/gh.sh", "api", api)
+          abort "Could not read native input artifact metadata" unless status.success?
+          artifact = JSON.parse(output)
+          run = artifact.fetch("workflow_run")
+          zip_pin = artifact.fetch("digest")
+          abort "Native input artifact does not belong to the approved same-repository run" unless
+              artifact["id"] == Integer(artifact_id) && artifact["expired"] == false &&
+              run["id"] == Integer(run_id) && run["repository_id"] == repo_id &&
+              run["head_repository_id"] == repo_id && /\Asha256:[0-9a-f]{64}\z/.match?(zip_pin)
+          output, status = Open3.capture2("bash", "scripts/gh.sh", "api", "repos/#{repository}/actions/runs/#{Integer(run_id)}")
+          abort "Could not read the native input's run" unless status.success?
+          details = JSON.parse(output)
+          problems = []
+          problems << "is #{details["path"].inspect}, not #{workflow}" unless details["path"] == workflow
+          problems << "ran on #{details["head_branch"].inspect}, not #{branch}" unless details["head_branch"] == branch
+          problems << "came from #{details.dig("head_repository", "full_name").inspect}" unless
+              details.dig("head_repository", "full_name") == repository
+          problems << "ended #{details["status"]}/#{details["conclusion"]}" unless
+              details["status"] == "completed" && details["conclusion"] == "success"
+          # A pull request's run reports its head's branch and commit but runs the merge's code, so
+          # only a run started by hand, on main's own code, is an input.
+          problems << "was started by #{details["event"].inspect}, not workflow_dispatch" unless
+              details["event"] == "workflow_dispatch"
+          problems << "built #{details["head_sha"].inspect}, its artifact says #{run["head_sha"].inspect}" unless
+              /\A[0-9a-f]{40}\z/.match?(details["head_sha"].to_s) && details["head_sha"] == run["head_sha"]
+          abort "Run #{run_id} is not the committed native input's run: it #{problems.join(", ")}" unless problems.empty?
+          output, status = Open3.capture2("bash", "scripts/gh.sh", "api", "repos/#{repository}/compare/#{details["head_sha"]}...refs/heads/main")
+          abort "Could not compare the native input's commit with main" unless status.success?
+          compared = JSON.parse(output)
+          abort "The native input's commit #{details["head_sha"]} is not on main" unless
+              %w[ahead identical].include?(compared["status"]) && compared["behind_by"] == 0
+
+          File.umask(0o077)
+          root = Dir.mktmpdir("openbot-native-runtime-", File.realpath(ENV.fetch("RUNNER_TEMP")))
+          begin
+              zip = File.join(root, "artifact.zip")
+              File.open(zip, "wb") { |file| system("bash", "scripts/gh.sh", "api", "#{api}/zip", out: file, exception: true) }
+              abort "Native input artifact digest changed" unless "sha256:#{Digest::SHA256.file(zip).hexdigest}" == zip_pin
+              clean_env = { "PATH" => "/usr/bin:/bin" }
+              archive = File.join(root, "native-guest-inputs.tar")
+              system(clean_env, "/usr/bin/tar", "-xf", zip, "-C", root, "native-guest-inputs.tar",
+                  unsetenv_others: true, exception: true)
+              abort "Expected a regular native input archive" unless File.lstat(archive).file?
+              input = File.join(root, "input")
+              Dir.mkdir(input, 0o700)
+              system(clean_env, "/usr/bin/tar", "-xpf", archive, "-C", input, "--no-same-owner", "--no-acls",
+                  "--no-xattrs", "--no-fflags", unsetenv_others: true, exception: true)
+              Find.find(input) do |path|
+                  entry = File.lstat(path)
+                  abort "Native input contains unexpected file attributes" unless
+                      (entry.file? || entry.directory?) && (entry.mode & 0o7000).zero?
+              end
+              spec = File.join(input, "stage-spec.json")
+              abort "Native stage spec differs from its approved SHA-256" unless
+                  File.lstat(spec).file? && Digest::SHA256.file(spec).hexdigest == pin
+              record = JSON.parse(File.binread(spec))
+              abort "Native stage spec does not identify the artifact source revision" unless
+                  record["source_sha"] == run.fetch("head_sha")
+              abort "Native stage spec is not for #{target}" unless record["target"] == target
+              resources = record.fetch("bundled_resources")
+              manifest_pin = record.fetch("bundled_manifest_sha256")
+              abort "Native stage spec names no bundled resources and pin" unless
+                  /\A[a-z0-9-]+\z/.match?(resources) && /\A[0-9a-f]{64}\z/.match?(manifest_pin)
+              File.open(ENV.fetch("GITHUB_OUTPUT"), "a") do |file|
+                  file.puts("root=#{root}", "input=#{File.join(input, resources)}", "pin=#{manifest_pin}",
+                      "source_sha=#{record.fetch("source_sha")}")
+              end
+          ensure
+              FileUtils.remove_entry_secure(root) if $!
+          end
+      # The export's tools, from pinned, hashed downloads: Playwright's Chromium headless shell and
+      # playwright-core, and a relocatable CPython with the Office packages.
+      # The app's packages, for the proof's web build: installed before the license is written.
+      - uses: $/.github/actions/setup-bun
+      - run: bun install --frozen-lockfile
+      # aimock, from its own lock (version and sha512 integrity), never `npx`: only pinned code runs
+      # as the user that can read the license file. Installed before the license is written.
+      - name: Install aimock
+        working-directory: scripts/aimock-install
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          echo "OPENBOT_AIMOCK_CLI=$PWD/node_modules/@copilotkit/aimock/dist/aimock-cli.js" >> "$GITHUB_ENV"
+      - name: Write the test operator license
+        env:
+          LICENSE: ${{ secrets.OPENBOT_NATIVE_TEST_LICENSE }}
+        run: |
+          umask 077
+          printf '%s' "$LICENSE" > "$RUNNER_TEMP/operator-license"
+      # The proof serves its loopback feed with WEBrick, which Ruby 3 no longer ships: the hypervisor
+      # runner's image carries the gem, as it carries QEMU. Nothing is installed here outside a
+      # lockfile; the proof stops at once, saying so, when the gem is missing.
+      # The proof stages the export's tools itself (stage-native-export-tools.rb), as the runtime
+      # publish does, and passes them to build-native-runtime.rb. It builds the web app from this
+      # commit (bun run --cwd app build), never taking the input's.
+      - name: Native live lifecycle and artifacts proof
+        env:
+          INPUT: ${{ steps.native_input.outputs.input }}
+          PIN: ${{ steps.native_input.outputs.pin }}
+        run: |
+          ruby desktop/scripts/native-live-proof.rb --input "$INPUT" --manifest-sha256 "$PIN" \
+            --license "$RUNNER_TEMP/operator-license" --work "$RUNNER_TEMP/native-live"
+      - name: Remove the operator license
+        if: always()
+        run: rm -f "$RUNNER_TEMP/operator-license"

@@ -1,0 +1,24 @@
+{
+  "time_local": "2026-12-19 02:49:53 AM PST",
+  "host_target": "aarch64-apple-darwin",
+  "guest_target": "aarch64-unknown-linux-gnu",
+  "channel": "stable",
+  "sequence": 11,
+  "minimum_eligible_sequence": 10,
+  "public_key": "4rGYMhcA5HhAUbn0/oAhvjYk5uUQdAhRTm86jTKeKyc=",
+  "image": {
+    "path": "guests/aarch64-apple-darwin/images/1cf9628816a6a48f951f27c6bf3205f294978c359041499358a183814c101c97.qcow2",
+    "uri": "https://downloads.example.test/guests/aarch64-apple-darwin/images/1cf9628816a6a48f951f27c6bf3205f294978c359041499358a183814c101c97.qcow2",
+    "bytes": 196616,
+    "sha256": "1cf9628816a6a48f951f27c6bf3205f294978c359041499358a183814c101c97",
+    "virtual_bytes": 4194304
+  },
+  "descriptor": {
+    "path": "guests/aarch64-apple-darwin/stable/descriptor.json",
+    "immutable_path": "guests/aarch64-apple-darwin/stable/descriptors/11.json",
+    "uri": "https://downloads.example.test/guests/aarch64-apple-darwin/stable/descriptor.json",
+    "payload_sha256": "8200a9261537d707e481480753cd6f2550f9d9a10153954fa79414f889bcfb0d",
+    "envelope_sha256": "8ed6a821bfbb4325f2a7fa2354b725471add219077c3ab2a9a89d10d9ec6b926"
+  },
+  "policy_sha256": "35e6df5c2b90fb94f31305dd4f15f3dce3e8de9892970c4f4cacc967a303a57f"
+}

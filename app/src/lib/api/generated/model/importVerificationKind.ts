@@ -30,4 +30,9 @@ export interface ImportVerificationKind {
    * @minimum 0
    */
   foundBytes?: number;
+  /**
+   * How many were here when the import ended and aren't now. Absent when there are none, or for a kind it isn't counted for.
+   * @minimum 1
+   */
+  noLongerHere?: number;
 }

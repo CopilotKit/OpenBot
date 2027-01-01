@@ -1,5 +1,11 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { inBackground } from "@/lib/in-background";
+import {
+  type Drawn,
+  drawPress,
+  pressTaken,
+  takeBackPress,
+} from "@/lib/optimistic";
 
 /**
  * `optimistically` (lib/optimistic.ts) for a value drawn from several reads at once: a list read
@@ -7,8 +13,9 @@ import { inBackground } from "@/lib/in-background";
  * members, by the organization the write is about).
  *
  * Spread into a write's `mutationOptions`. Before the request leaves, every read under `queryKey`
- * that is in flight is cancelled, what each held is kept, and `apply` draws the pressed value into
- * each one that holds data. A refusal puts back what each held. Once the write is settled, either
+ * that is in flight is cancelled, and `apply` draws the pressed value into each one that holds data.
+ * A refusal takes back that press in each, and only it (`takeBackPress`), so another press made
+ * meanwhile keeps its value. Once the write is settled, either
  * way, `refresh` (everything under `queryKey` when not given) is read again behind the screen, after
  * the last write of `among` in flight, and the write does not wait for it.
  *
@@ -42,22 +49,31 @@ export function optimisticallyAcross<Variables>(
       const filters = { queryKey: queryKey(variables) };
       await queryClient.cancelQueries(filters);
       const before = queryClient.getQueriesData(filters);
-      for (const [key, data] of before) {
-        if (data === undefined) continue;
-        const next = apply(data, variables);
-        if (next !== undefined) queryClient.setQueryData(key, next);
-      }
-      return { before };
+      const drawn = before.flatMap(
+        ([key]) =>
+          drawPress(
+            queryClient,
+            key,
+            (data) => apply(data, variables),
+            among,
+          ) ?? [],
+      );
+      return { before, drawn };
     },
     onError: (
       _error: Error,
       _variables: Variables,
-      kept: { before: [QueryKey, unknown][] } | undefined,
+      kept: { before: [QueryKey, unknown][]; drawn?: Drawn[] } | undefined,
     ) => {
-      for (const [key, data] of kept?.before ?? [])
-        queryClient.setQueryData(key, data);
+      for (const drawn of kept?.drawn ?? []) takeBackPress(queryClient, drawn);
     },
-    onSettled: (_data: unknown, _error: Error | null, variables: Variables) => {
+    onSettled: (
+      _data: unknown,
+      error: Error | null,
+      variables: Variables,
+      kept?: { drawn?: Drawn[] },
+    ) => {
+      if (!error) for (const drawn of kept?.drawn ?? []) pressTaken(drawn);
       // This write is still counted while it settles, so 1 means no other is in flight.
       if (queryClient.isMutating({ mutationKey: among }) === 1)
         inBackground(

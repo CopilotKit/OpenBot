@@ -1288,7 +1288,7 @@ describe("what a sent attachment is drawn as", () => {
    * The same standard the rest of this file holds `metadata` to, applied to the field beside it: a
    * live turn is whatever the run put in the array, so a `mimeType` that is not a non-empty string
    * is not an answer. `""` is the one that matters — `classifyAttachment("")` returns
-   * `"unsupported"`, so trusting it would turn a screenshot into a file card on the strength of a
+   * `"file"`, so trusting it would turn a screenshot into a file card on the strength of a
    * field that says nothing.
    */
   test("a source mimeType that is not a usable string is not trusted", () => {

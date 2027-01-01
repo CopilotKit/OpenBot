@@ -567,11 +567,27 @@ services:
     # address, no keys, no licence. The server's executable is in the image, and from here it has
     # none of those either, so it does not start.
     entrypoint: ["/app/bin/openbot-computer"]
-    # A Bot's shell runs `ping`, which needs raw ICMP sockets. Docker grants NET_RAW by default and
-    # Podman does not, so without this ping fails with "Operation not permitted" on Podman (the
-    # Desktop's engine on Windows), even as root. Asked for here so both engines give the same.
+    # The same permissions every per-Bot computer runs with: no new privileges, every capability
+    # dropped, and back only the ownership and user/group changes APT and dpkg need. Given
+    # explicitly, so Docker and Podman give the same. tests/compose.test.ts holds this list.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     cap_add:
-      - NET_RAW
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETUID
+      - SETGID
+    # Set the same way as on every per-Bot computer, so Docker and Podman give the same.
+    # A Bot's shell runs `ping`. With no NET_RAW, every group may open ICMP echo sockets instead,
+    # so `ping` works without raw sockets.
+    # With no NET_BIND_SERVICE, a program in the computer may still listen on a port below 1024:
+    # Docker sets this by default and Podman does not.
+    sysctls:
+      net.ipv4.ping_group_range: "0 65535"
+      net.ipv4.ip_unprivileged_port_start: "0"
     ports:
       # Loopback only. This process drives a browser holding real logins; COMPUTER_TOKEN is the
       # request control, and loopback keeps the surface off routed networks.

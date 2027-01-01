@@ -15,6 +15,7 @@ import type {
   NudgeEvent,
   OnboardingEvent,
   ProductEvent,
+  TrackingChoice,
 } from "../model";
 
 export const getRecordDesktopInstallationMockHandler = (
@@ -75,6 +76,29 @@ export const getRecordFirstTouchMockHandler = (
     "*/api/v2/attribution/first-touch",
     async (
       info: Parameters<HttpResponseResolver<PathParams, FirstTouchReport>>[0],
+    ) => {
+      if (typeof overrideResponse === "function") {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getRecordTrackingChoiceMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, TrackingChoice>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, TrackingChoice>(
+    "*/api/v2/attribution/tracking-choice",
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, TrackingChoice>>[0],
     ) => {
       if (typeof overrideResponse === "function") {
         await overrideResponse(info);
@@ -218,6 +242,7 @@ export const getProductEventsMock = () => [
   getRecordDesktopInstallationMockHandler(),
   getRecordAppOpenMockHandler(),
   getRecordFirstTouchMockHandler(),
+  getRecordTrackingChoiceMockHandler(),
   getRecordProductEventMockHandler(),
   getRecordAppErrorMockHandler(),
   getRecordSignedOutAppErrorMockHandler(),

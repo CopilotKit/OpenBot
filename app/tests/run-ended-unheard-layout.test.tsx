@@ -414,17 +414,11 @@ async function answer(request: Request): Promise<Response | undefined> {
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
     return json({ refusedTurns: [], nextCursor: null });
   // Asked once the run has gone quiet: the conversation has no run going.
-  if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
-    return json(
-      {
-        joinToken: "jt",
-        expiresAt: "2026-11-25T18:20:30.000Z",
-        threadId: THREAD,
-        runId: null,
-        realtime: { clientUrl: "ws://127.0.0.1/client", topic: "thread" },
-      },
-      201,
-    );
+  if (
+    request.method === "GET" &&
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
+  )
+    return json({ runId: null });
   // How the run ended, as getConversationRun answers.
   const ran = path.match(
     new RegExp(`^${ORGANIZATION}/conversations/${CONVERSATION}/runs/([^/]+)$`),
@@ -599,7 +593,7 @@ async function sent(
   });
   page.on("pageerror", (error) => console.error(error));
   await page.goto(
-    `${origin}/channel/${CONVERSATION}?quietMs=400&theme=${theme}`,
+    `${origin}/channel/${CONVERSATION}?quietMs=400&asksFaster=100&theme=${theme}`,
   );
   const box = page.getByRole("textbox", { name: "Message" });
   await box.waitFor({ timeout: 15_000 });
