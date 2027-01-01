@@ -8,6 +8,7 @@ import type {
 import { meResponse } from "./accounts-api";
 import { teamBotOf } from "./bots-api";
 import { answerGroupRead, type GroupFixture } from "./conversations-api";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * The API, as people-lists.test.tsx's screens reach it: an organization (Acme Freight, `default`)
@@ -350,6 +351,15 @@ function invitationBody(email: string, index: number): OrganizationInvitation {
   };
 }
 
+/**
+ * Dana's one organization, as the server lists it (organizations-served.ts). Harbor's members are
+ * another organization's, asked for on purpose by the screen that lists them.
+ */
+const ACME = new OrganizationsServed(
+  [{ id: "default", slug: "acme", name: "Acme Freight", role: "admin" }],
+  { canCreate: true, others: ["harbor"] },
+);
+
 /** What the API answers one request with, or undefined for an address these screens never ask. */
 export function answer(
   method: string,
@@ -359,6 +369,8 @@ export function answer(
   const path = url.pathname;
   const query = url.searchParams;
   const search = (query.get("search") ?? "").trim().toLowerCase();
+  const listed = ACME.answer(url, { method });
+  if (listed) return Response.json(listed);
 
   if (method === "GET") {
     if (path === `${ORGANIZATION}/deployment`)
@@ -373,21 +385,6 @@ export function answer(
       });
     if (path === `${ORGANIZATION}/people/me`)
       return meResponse({ user: { ...DANA, role: "admin" } });
-    if (path === "/api/v2/people/me/organizations")
-      return Response.json({
-        organizations: [
-          {
-            id: "default",
-            slug: "acme",
-            name: "Acme Freight",
-            role: "admin",
-            personal: false,
-            active: true,
-          },
-        ],
-        canCreate: true,
-        nextCursor: null,
-      });
     if (path === `${ORGANIZATION}/members`)
       return paged(
         "members",

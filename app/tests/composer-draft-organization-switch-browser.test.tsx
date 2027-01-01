@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page, Request } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
 import {
   asked,
   engines,
@@ -17,7 +18,6 @@ import {
   stop,
 } from "./organization-notices-browser";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * AN UNSENT MESSAGE STAYS WITH ITS ORGANIZATION, AND IS THERE AGAIN THE MOMENT THE PERSON IS BACK IN
@@ -61,15 +61,12 @@ class Server extends FakeServer {
   deleted = false;
 
   override organizations() {
-    const listed = super.organizations();
-    return {
-      ...listed,
-      organizations: listed.organizations
-        .filter((one) => !(this.deleted && one.id === NORTHWIND.id))
-        .map((one) =>
-          one.id === NORTHWIND.id ? { ...one, role: "owner" as const } : one,
-        ),
-    };
+    return super
+      .organizations()
+      .filter((one) => !(this.deleted && one.id === NORTHWIND.id))
+      .map((one) =>
+        one.id === NORTHWIND.id ? { ...one, role: "owner" } : one,
+      );
   }
 
   override answer(request: Request) {

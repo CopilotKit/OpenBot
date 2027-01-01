@@ -18,10 +18,7 @@ import { join } from "node:path";
 import type { Browser, BrowserType, Page, Request } from "playwright-core";
 import { ListCheckInsResponse } from "@/lib/api/generated/check-ins/check-ins.zod";
 import { ListGoalsResponse } from "@/lib/api/generated/goals/goals.zod";
-import {
-  ListOrganizationMembersResponse,
-  ListOrganizationsResponse,
-} from "@/lib/api/generated/organizations/organizations.zod";
+import { ListOrganizationMembersResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import {
   GetPreferencesResponse,
   GetServiceTermsResponse,
@@ -36,6 +33,10 @@ import {
 import { personBody } from "./accounts-api";
 import { browserBuild } from "./browser-bundle";
 import { conversationPage, problemBody } from "./conversations-api";
+import {
+  OrganizationsServed,
+  type ServedOrganization,
+} from "./organizations-served";
 import { style as styleApp } from "./page-style";
 
 export const asked = process.env.OPENBOT_APP_BROWSER === "1";
@@ -196,8 +197,8 @@ export class FakeServer {
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
-    if (path === "/api/v2/people/me/organizations")
-      return { status: 200, json: this.organizations() };
+    const listed = this.listed.answer(url, { method });
+    if (listed) return { status: 200, json: listed };
     if (path === "/api/auth/organization/set-active" && method === "POST") {
       const { organizationId } = request.postDataJSON() as {
         organizationId: string;
@@ -378,22 +379,28 @@ export class FakeServer {
     }
   }
 
-  organizations() {
-    const listed = [
+  /**
+   * Dana's organizations, as the server lists them: Northwind until she is removed from it, and her
+   * own. A test's server changes the list here.
+   */
+  organizations(): ServedOrganization[] {
+    return [
       ...(this.removed
         ? []
         : [{ ...NORTHWIND, role: "member", personal: false }]),
       { ...OWN, role: "owner", personal: true },
     ];
-    return ListOrganizationsResponse.parse({
-      organizations: listed.map((one) => ({
-        ...one,
-        active: one.id === this.active,
-      })),
-      canCreate: true,
-      nextCursor: null,
-    });
   }
+
+  /**
+   * The list, answered as the server answers it, the one the session works in marked active
+   * (organizations-served.ts). Northwind stays the fake's once she is removed: its refusals are the
+   * test's.
+   */
+  private readonly listed = new OrganizationsServed(
+    () => this.organizations(),
+    { canCreate: true, active: () => this.active, others: [NORTHWIND.id] },
+  );
 
   notFound(): Answer {
     return {

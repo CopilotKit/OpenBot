@@ -19,6 +19,7 @@ import {
 } from "./bot-grants-api";
 import { answerBotsList } from "./bots-api";
 import { browserBuild } from "./browser-bundle";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
 import { style } from "./page-style";
 
@@ -194,6 +195,19 @@ function refused(refusal: Refusal): Response {
   );
 }
 
+/** The admin's one organization, as the server lists it (organizations-served.ts). */
+const NORTHWIND = new OrganizationsServed(
+  [
+    {
+      id: "default",
+      slug: "northwind",
+      name: "Northwind Freight",
+      role: "owner",
+    },
+  ],
+  { canCreate: true },
+);
+
 /** The frame's own reads: who is asking, the deployment, the sidebars' counts. */
 function frameAnswer(path: string, edition: "team" | "personal") {
   if (path === DEPLOYMENT_PATH)
@@ -218,22 +232,6 @@ function frameAnswer(path: string, edition: "team" | "personal") {
   if (path === APP_ACCESS_REQUESTS_PATH) return appAccessRequestsResponse([]);
   if (path === SETUP_CHECKLIST_PATH)
     return setupChecklistResponse({ audience: "admin", rows: [] });
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [
-        {
-          id: "default",
-          slug: "northwind",
-          name: "Northwind Freight",
-          role: "owner",
-          active: true,
-          personal: false,
-          joinedAt: "2026-11-01T09:00:00.000Z",
-        },
-      ],
-      canCreate: true,
-      nextCursor: null,
-    });
   if (path === `${ORGANIZATION}/management`)
     return Response.json(
       {
@@ -261,6 +259,8 @@ async function answer(
   edition: "team" | "personal",
 ): Promise<Response | undefined> {
   const path = url.pathname;
+  const listed = NORTHWIND.answer(url, { method });
+  if (listed) return Response.json(listed);
   if (method === "GET") {
     const frame = frameAnswer(path, edition);
     if (frame) return frame;

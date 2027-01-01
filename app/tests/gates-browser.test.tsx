@@ -88,14 +88,7 @@ class Server extends FakeServer {
 
   override organizations() {
     const listed = super.organizations();
-    return this.onlyOwn
-      ? {
-          ...listed,
-          organizations: listed.organizations.filter(
-            (one) => one.id === OWN.id,
-          ),
-        }
-      : listed;
+    return this.onlyOwn ? listed.filter((one) => one.id === OWN.id) : listed;
   }
 }
 

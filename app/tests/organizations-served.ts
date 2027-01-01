@@ -28,10 +28,10 @@ import { currentOrganizationId } from "@/lib/organizations/current";
 export const MY_ORGANIZATIONS_PATH = "/api/v2/people/me/organizations";
 
 /**
- * The one address under an organization every OpenBot answers at `default` to anybody, asked without
- * the page's cookies: the deployment's facts, which the app reads there before it knows the
- * organization (`asNobody`, src/lib/deployment/queries.ts). Asked with them, it is `default`'s own,
- * which a person who isn't in it is refused.
+ * The one address under an organization every OpenBot answers at `default` to anybody: the
+ * deployment's facts, which the app reads there as nobody while it doesn't know the organization,
+ * and after a sign-out (`asNobody`, src/lib/deployment/queries.ts). The window moving to `default`
+ * is still caught, by the organization it works in.
  */
 const ANSWERED_TO_ANYBODY = "/api/v2/organizations/default/deployment";
 
@@ -101,7 +101,7 @@ export class OrganizationsServed {
     this.listed =
       typeof organizations === "function" ? organizations : () => organizations;
     this.options = options;
-    for (const one of this.listed()) this.known.add(one.id);
+    // The list itself is read when asked for: a test's own state may not be there yet.
     for (const id of options.others ?? []) this.known.add(id);
   }
 
@@ -146,12 +146,13 @@ export class OrganizationsServed {
 
   /**
    * Check a request the fake was given, and answer it when it is the person's organizations. Give it
-   * every request, first, as `fetch` was given it: one addressed to an organization the fake doesn't
-   * serve is noted, and fails the test after it (app/tests/preload.ts).
+   * every request, first, as `fetch` was given it. Two things fail the test after it
+   * (app/tests/preload.ts): the window working in an organization the fake doesn't serve, where the
+   * app runs beside the fake (a happy-dom test, a fixture in a page), and a request addressed to one.
    */
   answer(
     input: string | URL | { url: string; method?: string },
-    init: AskedWith = {},
+    init: { method?: string } = {},
   ): OrganizationPage | undefined {
     const url = typeof input === "object" && "url" in input ? input.url : input;
     const method = (
@@ -160,16 +161,21 @@ export class OrganizationsServed {
       "GET"
     ).toUpperCase();
     const address = new URL(String(url), "http://openbot.invalid");
+    const asked = `${method} ${address.pathname}`;
     const id = addressedTo(address.pathname);
-    const anybody =
-      address.pathname === ANSWERED_TO_ANYBODY && init.credentials === "omit";
-    if (id !== undefined && !anybody && !this.serves(decodeURIComponent(id)))
-      noteNotServed(`${method} ${address.pathname}`);
+    // Only where the app's own `current` is this one: a page's app is another's in a Playwright test.
+    const worksIn =
+      typeof document === "undefined" ? undefined : currentOrganizationId();
+    if (worksIn !== undefined && !this.serves(worksIn))
+      noteNotServed(`${asked} (the window works in ${worksIn})`);
+    else if (
+      id !== undefined &&
+      address.pathname !== ANSWERED_TO_ANYBODY &&
+      !this.serves(decodeURIComponent(id))
+    )
+      noteNotServed(asked);
     if (address.pathname === MY_ORGANIZATIONS_PATH && method === "GET")
       return this.page();
     return undefined;
   }
 }
-
-/** What a request was asked with: `fetch`'s own, or a Playwright request's method. */
-type AskedWith = { method?: string; credentials?: RequestCredentials };

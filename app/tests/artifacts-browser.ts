@@ -9,6 +9,10 @@ import {
   seedArtifacts,
   TEAMS,
 } from "./artifacts-api";
+import {
+  MY_ORGANIZATIONS_PATH,
+  OrganizationsServed,
+} from "./organizations-served";
 
 /**
  * The server, inside the page: for the artifact screens' browser tests to bundle with the app and
@@ -88,6 +92,12 @@ function problem(status: number, code: string): Response {
   );
 }
 
+/** Dana's one organization, as the server lists it (organizations-served.ts). */
+const NORTHWIND = new OrganizationsServed(
+  [{ id: ORGANIZATION, slug: "northwind", name: "Northwind", role: "owner" }],
+  { canCreate: true },
+);
+
 /** What the app's frame reads, answered for Dana in one organization. */
 function frame(
   method: string,
@@ -105,22 +115,6 @@ function frame(
       ssoConfigured: false,
       ssoRequired: false,
     });
-  if (path === "/api/v2/people/me/organizations")
-    return outside
-      ? problem(401, "UNAUTHENTICATED")
-      : Response.json({
-          organizations: [
-            {
-              id: ORGANIZATION,
-              slug: "northwind",
-              name: "Northwind",
-              role: "owner",
-              active: true,
-            },
-          ],
-          canCreate: true,
-          nextCursor: null,
-        });
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });
   if (path === `${ORG_PATH}/people/me`)
@@ -297,6 +291,11 @@ async function answer(
   const body = text ? JSON.parse(text) : undefined;
   // A little later than at once, as a server is: the screens wait for what they read.
   await new Promise((done) => setTimeout(done, 15));
+  // Somebody outside has no organizations to list.
+  if (url.pathname === MY_ORGANIZATIONS_PATH && outside)
+    return problem(401, "UNAUTHENTICATED");
+  const listed = NORTHWIND.answer(url, { method });
+  if (listed) return Response.json(listed);
   try {
     const refusedBefore = server.outsideRefusals.length;
     const artifacts = server.answer(method, url, headers, body);

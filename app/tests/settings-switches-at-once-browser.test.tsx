@@ -16,6 +16,7 @@ import {
   notificationsResponse,
   type TodayReachability,
 } from "./notifications-api";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
 import {
   AT_ONCE_MS,
@@ -81,6 +82,15 @@ const REFUSED = "Your admin turned Slack off for updates.";
 /** The server, as Settings → Notifications reaches it: the person's routing and phones. */
 class Server extends HeldServer {
   today = startingReachability();
+  /** The person's one organization, as the server lists it (organizations-served.ts). */
+  protected override organizations = new OrganizationsServed([
+    {
+      id: "default",
+      slug: "northwind",
+      name: "Northwind Freight",
+      role: "member",
+    },
+  ]);
 
   write(method: string, url: URL, body: unknown) {
     const path = url.pathname;
@@ -120,22 +130,6 @@ class Server extends HeldServer {
       });
     if (path === SETUP_CHECKLIST_PATH)
       return setupChecklistResponse({ audience: "member", rows: [] });
-    if (path === "/api/v2/people/me/organizations")
-      return Response.json({
-        organizations: [
-          {
-            id: "default",
-            slug: "northwind",
-            name: "Northwind Freight",
-            role: "member",
-            active: true,
-            personal: false,
-            joinedAt: "2026-11-01T09:00:00.000Z",
-          },
-        ],
-        canCreate: false,
-        nextCursor: null,
-      });
     if (path === `${ORGANIZATION}/check-ins`)
       return Response.json({ checkIns: [], allowed: true, nextCursor: null });
     // The person's own preferences, as the API answers them: not wrapped.
