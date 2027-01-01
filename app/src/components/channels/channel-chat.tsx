@@ -77,6 +77,7 @@ import { LostBotNotice } from "@/components/channels/lost-bot-notice";
 import { ProgressRow } from "@/components/channels/progress-row";
 import { useRequestDock } from "@/components/channels/requests/request-dock";
 import { useRunStatus } from "@/components/channels/run-status";
+import { StartElsewhereButton } from "@/components/channels/start-elsewhere-button";
 import {
   openComposerModelPicker,
   StoppedConnectionNotice,
@@ -92,7 +93,6 @@ import {
   VoiceCallSlot,
 } from "@/components/channels/voice-call-slot";
 import { VoiceCallWidget } from "@/components/channels/voice-call-widget";
-import { StartElsewhereButton } from "@/components/channels/start-elsewhere-button";
 import { HandoffResumeNotice } from "@/components/computer/handoff-resume-notice";
 import { SubthreadFirstView } from "@/components/main-chat/subthread-first-view";
 import { useDockTakeOver } from "@/components/main-chat/use-dock-take-over";

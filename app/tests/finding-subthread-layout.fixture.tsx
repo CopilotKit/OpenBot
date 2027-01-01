@@ -78,11 +78,7 @@ const said: Message[] = [
       'I changed the trial length to "14-day trial" in the summary and in the pricing table, so the analysis now matches the pricing page and the launch email.\n\nNothing else in the document mentions it.',
   } as Message,
 ];
-const messages: Message[] = helperScene
-  ? helperSaid
-  : failedScene
-    ? []
-    : said;
+const messages: Message[] = helperScene ? helperSaid : failedScene ? [] : said;
 // The Bot answered, in the default scene; in the others its turn couldn't finish.
 const ended = failedScene || refusedScene;
 const refusal =
