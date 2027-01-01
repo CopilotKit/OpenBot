@@ -26,7 +26,34 @@ export type SettingsSection = {
   organization?: boolean;
   /** Only for an admin of the organization. */
   admin?: boolean;
+  /**
+   * What the section's page needs, or it sends you back to General (`sectionShown`): an organization
+   * the person is in (none in the personal edition).
+   */
+  needs?: "organization";
 };
+
+/** What decides whether a section is there for this person, as today's Settings sidebar decides it. */
+export type SectionFacts = {
+  admin: boolean;
+  /** The person is in at least one organization OpenBot lists (never in the personal edition). */
+  inOrganization: boolean;
+};
+
+/**
+ * Whether the navigation and General's list show a section: only where its page would open rather
+ * than send the person back to General. Organization and Billing need an organization, Admin settings
+ * an admin: the same checks as those pages' own. Usage is everywhere, as every OpenBot counts runs;
+ * only its Tokens page needs the server's token counts, and its row says so.
+ */
+export function sectionShown(
+  section: SettingsSection,
+  facts: SectionFacts,
+): boolean {
+  if (section.admin && !facts.admin) return false;
+  if (section.needs === "organization") return facts.inOrganization;
+  return true;
+}
 
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: "general", title: "General", to: ["/settings"] },
@@ -46,12 +73,14 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     title: "Organization",
     to: ["/settings/organization"],
     organization: true,
+    needs: "organization",
   },
   {
     id: "billing",
     title: "Billing",
     to: ["/settings/billing"],
     organization: true,
+    needs: "organization",
   },
   {
     id: "usage",
@@ -130,6 +159,16 @@ const PARENTS: readonly { under: string; back: Back }[] = [
   {
     under: "/settings/account-access",
     back: { label: "General", linkProps: { to: "/settings" } },
+  },
+  // Setup: General's row for somebody running OpenBot alone; Admin settings' row for an admin.
+  {
+    under: "/settings/setup",
+    back: { label: "General", linkProps: { to: "/settings" } },
+  },
+  // What a Bot can draw, opened from Help.
+  {
+    under: "/settings/components-gallery",
+    back: { label: "Help", linkProps: { to: "/settings/help" } },
   },
   // Account access's pages.
   ...each(["/settings/vault", "/settings/sessions", "/settings/api-keys"], {
@@ -218,6 +257,8 @@ export const ADMIN_SYNONYMS: Readonly<Record<string, string>> = {
   management: "updates deployment",
   people: "people invitation",
   usage: "budget spending",
+  setup: "checklist onboarding",
+  billing: "plan invoices payment card",
 };
 
 /**

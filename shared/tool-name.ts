@@ -1104,6 +1104,11 @@ function manageBotAsk(action: unknown, name: string, template = ""): string {
       return `stop ${name ? `${name}'s` : "a Bot's"} delegated task`;
     case "restore_computer":
       return `restore ${name ? `${name}'s` : "a Bot's"} computer from a saved copy`;
+    // Computer settings' Pause computer and Resume computer, for the person alone.
+    case "pause_computer":
+      return `pause ${name ? `${name}'s` : "a Bot's"} computer for you`;
+    case "resume_computer":
+      return `resume ${name ? `${name}'s` : "a Bot's"} computer for you`;
     // The Computer beside a conversation, as its Turn on says it.
     case "turn_on_computer":
       return `turn on ${name ? `${name}'s` : "a Bot's"} computer`;

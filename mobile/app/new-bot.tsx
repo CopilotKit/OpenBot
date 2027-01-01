@@ -8,6 +8,7 @@ import { TextField } from "heroui-native/text-field";
 import { useState } from "react";
 import { Notice, Screen, ScrollScreen, SheetTitle } from "../src/components";
 import { createNewBot } from "../src/new-bot-apps";
+import { todaysNewBotRequest } from "../src/new-bot-form";
 import { NewBotScreen } from "../src/new-bot-screen";
 import { useRedesign } from "../src/use-redesign";
 
@@ -32,13 +33,9 @@ function TodaysNewBot() {
     setError("");
     try {
       // It starts with none of the person's apps; they give it each one on its page (src/new-bot-apps.ts).
-      const { bot } = await createNewBot({
-        name: name.trim(),
-        title: title.trim(),
-        roleDescription: title.trim(),
-        visibility: "private",
-        ...(instructions.trim() ? { instructions: instructions.trim() } : {}),
-      });
+      const { bot } = await createNewBot(
+        todaysNewBotRequest({ name, title, instructions }),
+      );
       router.dismiss();
       router.push({ pathname: "/bot", params: { botId: bot.id } });
     } catch (failure) {

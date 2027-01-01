@@ -37,8 +37,8 @@ import { useLoad } from "../use-load";
 import { useLoadPages } from "../use-load-pages";
 import { useNewestPages } from "../use-newest-pages";
 import { usePull } from "../use-pull";
-import { BotSubthreadsHeader } from "./bot-header";
 import { confirmDelete, openRename } from "./actions";
+import { BotSubthreadsHeader } from "./bot-header";
 import { rowPaint } from "./paint";
 import {
   NoHits,
@@ -47,6 +47,8 @@ import {
   SortablePin,
   UndoToast,
 } from "./parts";
+import { subthreadPeek } from "./peek";
+import { SubthreadPeek } from "./peek-card";
 import { archivedSearch, openRequests, subthreadPages } from "./queries";
 import { type Group, type RowPaint, SubthreadListRow } from "./row";
 import {
@@ -354,8 +356,8 @@ export function SubthreadList({
     },
   };
 
-  const paintOf = (row: ListRow): RowPaint | undefined => {
-    const bot = row.botId ? byId.get(row.botId) : undefined;
+  const paintOf = (botId: string | undefined): RowPaint | undefined => {
+    const bot = botId ? byId.get(botId) : undefined;
     if (!bot) return undefined;
     return rowPaint(finishPaint(finishOf(bot)?.finish, scheme));
   };
@@ -387,9 +389,19 @@ export function SubthreadList({
         selected={isOpen}
         botName={bot?.name}
         driverName={row.driver === "bot" ? (bot?.name ?? "A Bot") : undefined}
-        paint={paintOf(row)}
+        paint={paintOf(row.botId)}
         actions={actions}
         grip={grip}
+        peek={
+          <SubthreadPeek
+            peek={subthreadPeek(
+              conversation,
+              row.title,
+              row.attention && !row.later ? row.attention : undefined,
+            )}
+            bot={bot}
+          />
+        }
       />
     );
   };
@@ -453,10 +465,22 @@ export function SubthreadList({
 
   // One Bot's list starts with its main chat, its settings and New subthread, as the design's phone list does.
   const scopedBot = botId ? byId.get(botId) : undefined;
+  // The Bot's main chat, as the same read of its conversations lists it (`main`, where the server keeps main chats),
+  // and whether it holds something new, as a row decides it: the server's own `unread`, else from its last message and
+  // last read. Not while it is open beside the list.
+  const mainChat = main
+    ? subthreads.data?.find((conversation) => conversation.main === true)
+    : undefined;
+  const mainUnread =
+    mainChat !== undefined &&
+    !(wide && mainChat.id === open) &&
+    (mainChat.unread ?? unseen(mainChat));
   const botHeader =
     scopedBot && !found ? (
       <BotSubthreadsHeader
         bot={scopedBot}
+        unread={mainUnread}
+        dot={paintOf(scopedBot.id)?.badge}
         onChat={() => {
           setError("");
           openConversationWith(scopedBot.id).catch((failure: unknown) =>

@@ -1,6 +1,7 @@
 import {
   MAX_CONVERSATION_NAME as MAX_NAME_LENGTH,
   RENAME_CONVERSATION,
+  RENAME_SUBTHREAD,
 } from "@openbot/shared/conversation-actions";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
@@ -32,12 +33,15 @@ export function RenameConversationDialog({
   title,
   onOpenChange,
   open,
+  subthread = false,
 }: {
   channelId: string;
   /** What the row shows now, to edit from. Empty for a conversation with no name yet. */
   title: string;
   onOpenChange: (open: boolean) => void;
   open: boolean;
+  /** The new design's subthread list: the design's words ("Rename subthread"). */
+  subthread?: boolean;
 }) {
   const formId = useId();
   const rename = useMutation(renameChannelMutationOptions(queryClient));
@@ -81,7 +85,9 @@ export function RenameConversationDialog({
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{RENAME_CONVERSATION.title}</DialogTitle>
+          <DialogTitle>
+            {subthread ? RENAME_SUBTHREAD.title : RENAME_CONVERSATION.title}
+          </DialogTitle>
           <DialogDescription>
             {RENAME_CONVERSATION.description}
           </DialogDescription>
@@ -96,7 +102,7 @@ export function RenameConversationDialog({
           >
             <Field>
               <FieldLabel htmlFor={`${formId}-name`}>
-                {RENAME_CONVERSATION.label}
+                {subthread ? RENAME_SUBTHREAD.label : RENAME_CONVERSATION.label}
               </FieldLabel>
               <Input
                 autoComplete="off"
@@ -110,7 +116,9 @@ export function RenameConversationDialog({
                 }}
                 // All of it selected, so typing replaces the name and an arrow key keeps it.
                 onFocus={(event) => event.currentTarget.select()}
-                placeholder={RENAME_CONVERSATION.placeholder}
+                {...(subthread
+                  ? {}
+                  : { placeholder: RENAME_CONVERSATION.placeholder })}
                 value={draft}
               />
             </Field>
@@ -131,7 +139,7 @@ export function RenameConversationDialog({
             size="sm"
             type="submit"
           >
-            {rename.isPending ? "Saving…" : "Save"}
+            {rename.isPending ? "Saving…" : RENAME_SUBTHREAD.save}
           </Button>
         </DialogFooter>
       </DialogContent>

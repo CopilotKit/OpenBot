@@ -11,6 +11,7 @@ import {
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
+import { BOT_NO_LONGER_HERE } from "@openbot/shared/conversation-names";
 import {
   GENERATE_IMAGE_TOOL,
   parseGenerateImageResult,
@@ -2366,7 +2367,7 @@ function AnswererName({ botId }: { botId: string }) {
   if (!bots) return null;
   return (
     <MessageHeader className="text-xs font-medium text-muted-foreground">
-      {bots.find((bot) => bot.id === botId)?.name ?? "A Bot no longer here"}
+      {bots.find((bot) => bot.id === botId)?.name ?? BOT_NO_LONGER_HERE}
     </MessageHeader>
   );
 }

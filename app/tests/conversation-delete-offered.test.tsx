@@ -51,6 +51,7 @@ const keysOf = (channel: ChannelSummary) =>
       rename: nothing,
       options: nothing,
       archive: nothing,
+      leave: nothing,
       remove: nothing,
       shift: nothing,
     },

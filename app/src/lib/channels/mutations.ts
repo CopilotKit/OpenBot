@@ -462,19 +462,32 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
   });
 }
 
-/** Soft-delete a channel for everyone in it. The server keeps the transcript; the roster forgets. */
+/**
+ * Delete a conversation from the person's list. The server keeps the transcript; the roster forgets.
+ * In one other people are in, it takes only the person out, unless `forEveryone`: its owner deletes
+ * it for everyone in it (the server refuses anybody else, 403).
+ */
 export function deleteChannelMutationOptions(
   queryClient: QueryClient,
   discardFailedStart = false,
+  forEveryone = false,
 ) {
   return mutationOptions({
     mutationFn: async (channelId: string) => {
+      const params = {
+        ...(discardFailedStart ? { discardFailedStart: true } : {}),
+        ...(forEveryone ? { forEveryone: true } : {}),
+      };
       await deleteConversation(
         organizationId(),
         channelId,
         once(),
-        discardFailedStart ? { discardFailedStart: true } : undefined,
-        { fallback: "Couldn't delete this conversation." },
+        Object.keys(params).length > 0 ? params : undefined,
+        {
+          fallback: forEveryone
+            ? "Couldn't delete this conversation for everyone."
+            : "Couldn't delete this conversation.",
+        },
       );
     },
     // The roster, its searches and the Bots panel's lists only. The open channel's detail query would refetch into the

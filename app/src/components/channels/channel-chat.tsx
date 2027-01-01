@@ -1,4 +1,3 @@
-import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { EventType, type Message } from "@ag-ui/core";
 import {
   type Attachment,
@@ -20,13 +19,8 @@ import {
 import { BotOrb } from "@/components/agents/bot-orb";
 import { BotApprovalNotice } from "@/components/approvals/bot-approval-notice";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
-import { PendingCardsElsewhere } from "@/components/approvals/inline-approval";
-import { useRequestDock } from "@/components/channels/requests/request-dock";
 import { FiledApprovals } from "@/components/approvals/filed-approvals";
-import {
-  ConversationApprovals,
-  SkipApprovalsLine,
-} from "@/components/approvals/skip-approvals";
+import { PendingCardsElsewhere } from "@/components/approvals/inline-approval";
 import {
   ANSWER_PROMPT,
   answerMessage,
@@ -37,6 +31,11 @@ import {
   shownAnswer,
   useConversationQuestion,
 } from "@/components/approvals/question-notice";
+import {
+  ConversationApprovals,
+  SkipApprovalsLine,
+} from "@/components/approvals/skip-approvals";
+import { FirstGreeting } from "@/components/bots/first-greeting";
 import { BotKeyRefusedNotice } from "@/components/channels/bot-key-refused-notice";
 import { CanvasContext, CanvasHost } from "@/components/channels/canvas";
 import { ChannelWorkRows } from "@/components/channels/channel-work";
@@ -55,22 +54,13 @@ import {
 } from "@/components/channels/composer/kept-first-message";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
-import { FirstGreeting } from "@/components/bots/first-greeting";
-import { showComputerView } from "@/lib/computers/panel-view";
-import { writeInMessageBox } from "@/lib/hotkeys/type-to-focus";
 import { conversationQueueKey } from "@/components/channels/composer/queue-store";
 import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
-import { useDockTakeOver } from "@/components/main-chat/use-dock-take-over";
-import { useMainChatSend } from "@/components/main-chat/use-main-chat-send";
-import {
-  mainChatProps,
-  scopeBots,
-  useMainChatView,
-} from "@/components/main-chat/use-main-chat-view";
 import { LostBotNotice } from "@/components/channels/lost-bot-notice";
 import { ProgressRow } from "@/components/channels/progress-row";
+import { useRequestDock } from "@/components/channels/requests/request-dock";
 import { useRunStatus } from "@/components/channels/run-status";
 import {
   openComposerModelPicker,
@@ -82,8 +72,16 @@ import {
   takeFirstMessage,
   transcriptMessages,
 } from "@/components/channels/transcript-messages";
+import { VoiceCallSlot } from "@/components/channels/voice-call-slot";
 import { VoiceCallWidget } from "@/components/channels/voice-call-widget";
 import { HandoffResumeNotice } from "@/components/computer/handoff-resume-notice";
+import { useDockTakeOver } from "@/components/main-chat/use-dock-take-over";
+import { useMainChatSend } from "@/components/main-chat/use-main-chat-send";
+import {
+  mainChatProps,
+  scopeBots,
+  useMainChatView,
+} from "@/components/main-chat/use-main-chat-view";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
 import { BOT_KEY_REFUSED } from "@/lib/agents/key-link";
 import { agentListQueryOptions } from "@/lib/agents/queries";
@@ -91,9 +89,9 @@ import {
   answerPersonQuestionMutationOptions,
   approvalQueueOptions,
   approvalsWaiting,
+  callsBeingCarriedOn,
   finishedInConversation,
   type LeftCall,
-  callsBeingCarriedOn,
   leftAnswers,
   leftEndingKind,
   leftInConversation,
@@ -103,6 +101,7 @@ import {
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
+import { askAgain, wordsOf } from "@/lib/channels/ask-again";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import { useCatchUp } from "@/lib/channels/catch-up";
 import { runEndedIn } from "@/lib/channels/mark-read";
@@ -119,14 +118,13 @@ import {
   conversationWorkNow,
   refusedTurnsQueryOptions,
 } from "@/lib/channels/queries";
-import { withRefusedTurns } from "@/lib/channels/refused-turns";
-import { rosterLineMatches, runReply } from "@/lib/channels/run-reply";
-import { onBotSaidOffTheList } from "@/lib/channels/said-off-the-list";
-import { askAgain, wordsOf } from "@/lib/channels/ask-again";
 import {
   keepRefusedMessage,
   refusedMessageKept,
 } from "@/lib/channels/refused-messages";
+import { withRefusedTurns } from "@/lib/channels/refused-turns";
+import { rosterLineMatches, runReply } from "@/lib/channels/run-reply";
+import { onBotSaidOffTheList } from "@/lib/channels/said-off-the-list";
 import { turnDidWork } from "@/lib/channels/turn-did-work";
 import {
   onRunStartedAway,
@@ -141,6 +139,7 @@ import {
 import { readWorkAgain } from "@/lib/channels/work-read-again";
 import { publishedPlaygroundQueryOptions } from "@/lib/components/queries";
 import { useConversationActivity } from "@/lib/computers/activity";
+import { showComputerView } from "@/lib/computers/panel-view";
 import {
   channelAgentId,
   useActiveBot,
@@ -177,11 +176,6 @@ import {
   useKeptAgent,
 } from "@/lib/copilot/kept-agents";
 import {
-  endRedraw,
-  overHeld,
-  useRedrawHeld,
-} from "@/lib/copilot/redrawn-thread";
-import {
   keepTranscript,
   keptTranscript,
   transcriptEra,
@@ -215,10 +209,15 @@ import {
 import { realtimeTrouble } from "@/lib/copilot/realtime-trouble";
 import { resumesAtOf } from "@/lib/copilot/reconnecting";
 import {
+  endRedraw,
+  overHeld,
+  useRedrawHeld,
+} from "@/lib/copilot/redrawn-thread";
+import {
   repairUnansweredToolCalls,
   unansweredToolCalls,
-  withStoredAnswers,
   withoutStandIns,
+  withStoredAnswers,
 } from "@/lib/copilot/repair-history";
 import { askRunFailure } from "@/lib/copilot/run-failure";
 import { holdPartOfHistory } from "@/lib/copilot/run-parts";
@@ -241,8 +240,8 @@ import {
   refusedRun,
   requestNotMade,
   runErrorCode,
-  runRefusalKind,
   runErrorDetails,
+  runRefusalKind,
   stoppedReason,
   THREAD_BUSY,
   TURN_CUT_OFF,
@@ -275,6 +274,8 @@ import {
 } from "@/lib/desktop/connection-lost";
 import { botFinish } from "@/lib/finish";
 import { useClearWhenHoldEnds } from "@/lib/held-ends";
+import { writeInMessageBox } from "@/lib/hotkeys/type-to-focus";
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { waitingFrom } from "@/lib/main-chat/driver";
 import { conversationModelQueryOptions } from "@/lib/models/queries";
@@ -958,7 +959,11 @@ export function ChannelChat({
   const botProfile = agentProfiles?.find(
     (profile) => profile.id === runtimeAgentId,
   );
-  const mayChangeBot = useMayChangeBot(channel.id, channel.agentIds.length);
+  const mayChangeBot = useMayChangeBot(
+    channel.id,
+    channel.agentIds.length,
+    channel.main,
+  );
   const localAgentId = channelAgentId(channel.id);
   /*
    * The agent this conversation had the last time it was open, so its join resumes the thread from
@@ -5061,6 +5066,48 @@ export function ChannelChat({
   });
   const sendFromMainChat = useMainChatSend();
   const noComputers = useNoBotComputers() === true;
+  /*
+   * In the new design, the conversation's head carries Call and the live call's controls
+   * (voice-call-slot.ts): the chat publishes its call there, and neither the floating call nor the
+   * message box's Call is drawn here.
+   */
+  const callSlot = useContext(VoiceCallSlot);
+  const callInHeader = callSlot !== null;
+  const callBot = agentProfiles?.find(
+    (profile) => profile.id === runtimeAgentId,
+  );
+  const callName = callBot?.name ?? channel.name;
+  const callSeed = callBot?.avatarSeed ?? null;
+  const callFinish = callBot?.finish;
+  const callTaskRunning = agent.isRunning || runsInFlight > 0;
+  const openCall = useRef(call.open);
+  openCall.current = call.open;
+  useEffect(() => {
+    if (!callSlot) return;
+    callSlot.publish(
+      call.available
+        ? {
+            session: call.session,
+            supported: call.supported,
+            open: () => openCall.current(),
+            name: callName,
+            seed: callSeed,
+            finish: callFinish,
+            taskRunning: callTaskRunning,
+          }
+        : null,
+    );
+  }, [
+    callSlot,
+    call.available,
+    call.session,
+    call.supported,
+    callName,
+    callSeed,
+    callFinish,
+    callTaskRunning,
+  ]);
+  useEffect(() => () => callSlot?.publish(null), [callSlot]);
 
   return (
     // Activity renderers resolve their agent through this SDK context. It must match useAgent's
@@ -5075,22 +5122,15 @@ export function ChannelChat({
         leftSaidUnderTurn={leftSaidUnderTurn}
       >
         <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
-          <VoiceCallWidget
-            call={call}
-            name={
-              agentProfiles?.find((profile) => profile.id === runtimeAgentId)
-                ?.name ?? channel.name
-            }
-            avatarSeed={
-              agentProfiles?.find((profile) => profile.id === runtimeAgentId)
-                ?.avatarSeed ?? null
-            }
-            finish={
-              agentProfiles?.find((profile) => profile.id === runtimeAgentId)
-                ?.finish
-            }
-            taskRunning={agent.isRunning || runsInFlight > 0}
-          />
+          {callInHeader ? null : (
+            <VoiceCallWidget
+              call={call}
+              name={callName}
+              avatarSeed={callSeed}
+              finish={callFinish}
+              taskRunning={callTaskRunning}
+            />
+          )}
           {canvas ? (
             <CanvasHost
               agentId={localAgentId}
@@ -5123,6 +5163,9 @@ export function ChannelChat({
                       active: call.active,
                       supported: call.supported,
                       onStart: call.open,
+                      ...(callSlot
+                        ? { inHeader: true, onDictating: callSlot.dictating }
+                        : {}),
                     }
                   : undefined
               }

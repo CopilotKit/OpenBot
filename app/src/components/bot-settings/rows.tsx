@@ -68,11 +68,18 @@ export function LinkRow({
 export function ButtonRow({
   onClick,
   disabled,
+  tone,
   ...body
-}: RowProps & { onClick: () => void; disabled?: boolean }) {
+}: RowProps & {
+  onClick: () => void;
+  disabled?: boolean;
+  /** "danger": a change that can't be undone, drawn in red as the design draws Delete skill. */
+  tone?: "danger";
+}) {
   return (
     <button
       className="bot-settings-row"
+      data-tone={tone}
       disabled={disabled}
       onClick={onClick}
       type="button"

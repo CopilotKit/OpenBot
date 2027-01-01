@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import {
   type Icon,
@@ -12,15 +11,15 @@ import {
   IconStack2,
 } from "@/components/icons";
 import { routeExists } from "@/components/layout/redesign-page";
-import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { useSectionFacts } from "./access";
 import { InvitationCount } from "./invitation-count";
 import {
   SETTINGS_SECTIONS,
   type SettingsSection,
   sectionAddress,
   sectionOf,
+  sectionShown,
 } from "./places";
 
 const ICONS: Record<SettingsSection["id"], Icon> = {
@@ -38,20 +37,21 @@ const ICONS: Record<SettingsSection["id"], Icon> = {
  * SETTINGS' NAVIGATION, in the new design's second column: "Settings", then what is yours (General,
  * Notifications, Every Bot, Connectors), then, under the organization's name, what is the
  * organization's (Organization, Billing, Usage, and Admin settings for an admin). A section with no
- * page in this app yet is left out. Each is a link, so the browser's history and a new tab work as
+ * page in this app yet is left out, and so is one whose page would send this person back
+ * (`sectionShown`: no organization in the personal edition, no Usage without token counts). Each is
+ * a link, so the browser's history and a new tab work as
  * they do everywhere; the current one is `aria-current="page"`.
  */
 export function SettingsNav() {
   const router = useRouter();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const user = useQuery(currentUserQueryOptions()).data;
+  const facts = useSectionFacts();
   const organizationName = useCurrentOrganizationName();
-  const admin = isOrganizationAdmin(user?.role);
   const exists = (path: string) => routeExists(router, path);
   const current = sectionOf(pathname, exists);
 
   const shown = SETTINGS_SECTIONS.flatMap((section) => {
-    if (section.admin && !admin) return [];
+    if (!sectionShown(section, facts)) return [];
     const to = sectionAddress(section, exists);
     return to ? [{ section, to }] : [];
   });

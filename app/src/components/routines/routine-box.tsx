@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { AnimatePresence } from "motion/react";
 import { useRef, useState } from "react";
+import { NewBotButton } from "@/components/bots/new-bot-button";
 import {
   Composer,
   type ComposerDraft,
@@ -10,7 +10,6 @@ import {
 import { WorkButton } from "@/components/licence/work-button";
 import { BoxLineView } from "@/components/routines/box-line";
 import { Unfold } from "@/components/routines/unfold";
-import { Button } from "@/components/ui/button";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { fallbackBot, pickBotFor } from "@/lib/channels/start";
 import { useCoordinatorWords } from "@/lib/inbox/design-words";
@@ -275,15 +274,9 @@ function NoBotsYet() {
       <p className="text-muted-foreground text-sm">
         Make a Bot first to give it routines.
       </p>
-      <Button
-        render={(props) => (
-          <Link {...props} search={{ new: true }} to="/bots" />
-        )}
-        size="sm"
-        variant="outline"
-      >
+      <NewBotButton size="sm" variant="outline">
         New Bot
-      </Button>
+      </NewBotButton>
     </div>
   );
 }

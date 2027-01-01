@@ -9,19 +9,15 @@
  * - a record that said who did something says a pseudonym instead, `deleted-user:` and a hash that
  *   is the same for all of one person's rows (the audit trail, who asked, who granted).
  *
- * The one place the app names a deleted person. Imports nothing, so any screen or rule can use it.
+ * The words and the pseudonym rule live once in shared/conversation-names.ts, which OpenBot Mobile
+ * reads too, so both apps name a deleted person alike.
  */
+import { DELETED_USER } from "@openbot/shared/conversation-names";
 
-/** How a deleted person is named wherever something of theirs is shown. */
-export const DELETED_USER = "Deleted user";
-
-/** What every deleted person's pseudonym starts with, as the server writes it. */
-const PSEUDONYM_PREFIX = "deleted-user:";
-
-/** Whether an id is a deleted person's pseudonym. */
-export function isDeletedUser(id: string | null | undefined): boolean {
-  return typeof id === "string" && id.startsWith(PSEUDONYM_PREFIX);
-}
+export {
+  DELETED_USER,
+  isDeletedUser,
+} from "@openbot/shared/conversation-names";
 
 /**
  * The words a person is shown by where something they did or said is shown: their name, their

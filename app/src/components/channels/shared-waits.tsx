@@ -1,3 +1,7 @@
+import {
+  SOMEONE_WHO_LEFT_IN_SENTENCE,
+  UNNAMED_BOT,
+} from "@openbot/shared/conversation-names";
 import { sharedChoices } from "@openbot/shared/standing-rule";
 import { approvalPhrase } from "@openbot/shared/tool-name";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -44,7 +48,7 @@ export function SharedWaits({
     const person = people.find((one) => one.userId === userId);
     return person
       ? (person.name ?? person.email)
-      : (named?.get(userId) ?? "someone who left");
+      : (named?.get(userId) ?? SOMEONE_WHO_LEFT_IN_SENTENCE);
   };
   // A card only where the server takes an answer from this reader (`sharedChoices`).
   const answerable = (wait: SharedWait) =>
@@ -64,7 +68,7 @@ export function SharedWaits({
     <div className="flex flex-col gap-2" data-slot="shared-waits">
       {mine.map((wait) => (
         <MyApproval
-          botName={names.get(wait.botId) ?? "A Bot"}
+          botName={names.get(wait.botId) ?? UNNAMED_BOT}
           channelId={channelId}
           key={wait.approval?.id ?? wait.messageId}
           wait={wait}
@@ -78,7 +82,7 @@ export function SharedWaits({
           role="status"
         >
           <span className="font-medium text-foreground">
-            {names.get(wait.botId) ?? "A Bot"}
+            {names.get(wait.botId) ?? UNNAMED_BOT}
           </span>{" "}
           is waiting on {personName(wait.askedFor)}
           {wait.kind === "approval" ? " to approve something." : " to answer."}

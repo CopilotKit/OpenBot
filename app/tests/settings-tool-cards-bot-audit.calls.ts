@@ -40,7 +40,7 @@ export const LIST_ANSWER = {
     retention: PAGE.retention,
   },
   notes: NOTES,
-  screens: [{ label: "Activity", path: "/bot-admin/bots/deal-desk/activity" }],
+  screens: [{ label: "Activity", path: "/bot-admin/deal-desk/activity" }],
 };
 
 /** What the tool answers for one run: its steps with their timings and tokens. */
@@ -75,7 +75,7 @@ export const TRACE_ANSWER = {
   screens: [
     {
       label: "Trace",
-      path: `/bot-admin/bots/${TRACE.botId}/activity?trace=${TRACE.runId}`,
+      path: `/bot-admin/${TRACE.botId}/activity?trace=${TRACE.runId}`,
     },
   ],
 };

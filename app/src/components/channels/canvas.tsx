@@ -51,15 +51,13 @@ import { CANVAS_TARGET, surfaceHasRoot, surfaceTitle } from "./drawn-answers";
  * newer one replaced it.
  */
 
-export { CANVAS_TARGET };
-
 /**
  * What the model is told the canvas is, and when to use it, as the target's description in the
  * generative UI guide: only when the person asks for the answer on the side, or the Bot's own
  * instructions say to (decision D-3, Claude's rule). It lives beside the guidance every run carries
  * (`@openbot/shared/native-ui-guidance`), so the two say the same thing.
  */
-export { CANVAS_DESCRIPTION };
+export { CANVAS_DESCRIPTION, CANVAS_TARGET };
 
 /** What the rest of the conversation can do with its canvas. */
 type CanvasControls = {
@@ -257,6 +255,13 @@ export function CanvasTitle({ threadId }: { threadId: string }) {
  * "Open canvas" icon at the top of the chat, Claude Code keeps a pill below the prompt naming the
  * session's artifact (and Ctrl+] reopens it), and Cursor toggles its side panels from the header.
  */
+/** Whether the conversation has a canvas to open: an answer the Bot drew in it. */
+export function useHasCanvas(threadId: string | undefined): boolean {
+  const runtime = useGenerativeUIRuntime();
+  useSurfacesVersion(runtime);
+  return Boolean(newestCanvasSurface(runtime, threadId));
+}
+
 export function CanvasButton({
   threadId,
   open,
