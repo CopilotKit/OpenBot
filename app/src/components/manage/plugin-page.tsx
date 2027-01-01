@@ -38,6 +38,7 @@ import { KeepAppToAdminsDialog } from "@/components/manage/keep-app-to-admins-di
 import { TurnAppOffDialog } from "@/components/manage/turn-app-off-dialog";
 import { AccessRequestsSection } from "@/components/plugins/access-requests";
 import { AccountModeDialog } from "@/components/plugins/account-mode-dialog";
+import { asksFirst } from "@/components/plugins/bots-lose-access";
 import {
   BrokeredAccountRow,
   NotConnected,
@@ -482,11 +483,11 @@ export function PluginPage({
   const [turningOff, setTurningOff] = useState(false);
   // "Bot owners can give it to their Bots" turned off, asked first (`KeepAppToAdminsDialog`).
   const [keepingToAdmins, setKeepingToAdmins] = useState(false);
-  const offersNarrowingPreview = useOffersAppsNarrowingPreview() === true;
+  // Asked while the capability is still on its way too: only a server that says no skips it.
+  const keepToAdminsAsks = asksFirst(useOffersAppsNarrowingPreview());
   // Every Bot turned off, asked first (`EveryBotOffDialog`).
   const [turningEveryBotOff, setTurningEveryBotOff] = useState(false);
-  const offersAllNarrowingPreviews =
-    useOffersAppsNarrowingPreviewAllChanges() === true;
+  const everyBotOffAsks = asksFirst(useOffersAppsNarrowingPreviewAllChanges());
   const [dialog, setDialog] = useState<OpenDialog>(startAdd ?? null);
   /** Which way the mode-switch confirmation is asking, or null while it is closed. */
   const [modeTarget, setModeTarget] = useState<"personal" | "shared" | null>(
@@ -1230,7 +1231,7 @@ export function PluginPage({
                     onCheckedChange={(next) => {
                       setError(null);
                       // Off asks first where the server says who loses it (`KeepAppToAdminsDialog`).
-                      if (!next && offersNarrowingPreview) {
+                      if (!next && keepToAdminsAsks) {
                         setKeepingToAdmins(true);
                         return;
                       }
@@ -1279,7 +1280,7 @@ export function PluginPage({
                     onCheckedChange={(next) => {
                       setError(null);
                       // Off asks first where the server says who loses it (`EveryBotOffDialog`).
-                      if (!next && offersAllNarrowingPreviews) {
+                      if (!next && everyBotOffAsks) {
                         setTurningEveryBotOff(true);
                         return;
                       }

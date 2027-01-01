@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { IconChevronRight } from "@/components/icons";
 import {
+  asksFirst,
   BotsLoseAccess,
   useBotsLoseAccess,
 } from "@/components/plugins/bots-lose-access";
@@ -326,7 +327,8 @@ function TeamGrantsDialog({
               const change = listChange(opened, chosen);
               if (!changesAnything(change)) return onClose();
               // Taking teams off an app asks first where the server says who loses it.
-              if (narrowing && offers === true && change.remove.length > 0)
+              // While the capability is on its way it asks too, and that step's Save waits.
+              if (narrowing && asksFirst(offers) && change.remove.length > 0)
                 return setConfirming(change);
               onSave(change, onClose);
             }}
