@@ -880,7 +880,8 @@ again, **Record again** starts a new one, and the cross closes it with your draf
 ## Write to a Bot while it works
 
 You don't have to wait for a Bot to finish. Type your message and send it while it works. It shows
-under the conversation as **Queued**.
+under the conversation as **Queued**. A button a Bot drew that you press while it works is queued the
+same way, once, however often you press it.
 
 - A message of words alone reaches the Bot at its next step, where your OpenBot offers it, so it can
   change course mid-task, as Claude Code and Codex do. Once the Bot reads it, it moves into the
@@ -895,6 +896,20 @@ sent when the turn ends.
 
 When a Bot stops to ask you before it uses a tool, see
 [Approvals, "When a Bot asks by itself to allow a tool"](approvals.md#when-a-bot-asks-by-itself-to-allow-a-tool).
+
+## When your message wasn't sent
+
+A message that didn't send says so under the conversation, and its words go back in the message box.
+This includes a suggestion you pressed, a button a Bot drew, and a new conversation's first message.
+
+- If sending it again may work (OpenBot couldn't be reached, or was busy), press **Try again**. It
+  sends the message once, even if the first try got further than it seemed.
+- If it can't be sent in this conversation, the notice says why and there is no **Try again**. Where
+  it helps, it offers **Start a new conversation with** the Bot, which opens a new conversation with
+  your message as its first: when the conversation can't take another Bot, when it's gone, or when
+  shared conversations aren't available to you.
+
+Press **Dismiss** (or Escape) to put the notice away. Your words stay in the box.
 
 ## When a question says "Not answered"
 
@@ -1229,6 +1244,23 @@ any other way (your connection, your session ending, a proxy in front of OpenBot
 back with your words, so you can send again.
 
 A Bot can send you any of these files too, with the same exceptions; they arrive as the same card.
+
+### When a Bot asks you for a file
+
+A Bot that needs a file only you have, such as a report, a spreadsheet or an export, asks you for
+it instead of asking you to paste it. Its question is marked with a file, says **Needs a source**
+in the chat, and offers **Add a source** above the message box and on its row under **For review**
+in Inbox. Any Bot can ask this way, one you connected included.
+
+- Press **Add a source**. In the picker, drop one file or press **Choose a file**, add a note if you
+  like, then press **Send file**. The file goes into that conversation and to the Bot with your
+  answer, and nowhere else. Your Bot reads it the way it reads any file you attach.
+- Don't have it? Press **I don't have it**, and the Bot is told once and carries on without it. Or
+  press **Write a reply** and paste the part it needs.
+- Closing the picker answers nothing: the question still waits for you.
+- The chat keeps what happened: **Source added** with the file's name, **Answered without a file**,
+  or **Request ended** if the Bot withdrew it.
+- In a group, a question can't take a file. Attach the file to a message in the group instead.
 
 ## View or download a file in a conversation
 
