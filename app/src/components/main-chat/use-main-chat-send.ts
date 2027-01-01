@@ -1,12 +1,14 @@
 import { MutationObserver, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback } from "react";
+import { toast } from "@/components/ui/toast";
 import { failedStart, startGroupWith } from "@/lib/channels/start";
 import {
   addGroupBotMutationOptions,
   groupQueryOptions,
   sendGroupMessageMutationOptions,
 } from "@/lib/groups";
+import { failureToastType, loadFailureText } from "@/lib/load-failure";
 import { createSubthreadMutationOptions } from "@/lib/main-chat/mutations";
 import type { SendScope } from "@/lib/main-chat/send-scope";
 import { newId } from "@/lib/new-id";
@@ -24,7 +26,16 @@ import { stopIfNeedsCard } from "@/lib/plan/queries";
  * - Otherwise it is an ordinary message, and the screen sends it as it always has (`false`).
  *
  * A subthread with more than one Bot is a group conversation, so it opens on the group's screen.
+ *
+ * A STEP THAT FAILS FAILS THE SEND, out loud: adding a Bot (refused, say, for an old one-Bot
+ * conversation), or the message itself. The throw reaches the screen, which says the message wasn't
+ * sent and offers Try again, with the words back in the box (channel-chat.tsx `onSubmit`). Try again
+ * sends under the same `messageId`, and runs only the steps that did not happen: a Bot already added
+ * for that message is not added again (`addedFor`). Once the message is sent, it is sent: opening the
+ * conversation after is not the send, and its failure never hands the words back to be sent twice.
  */
+const addedFor = new Map<string, Set<string>>();
+
 export function useMainChatSend() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -34,6 +45,7 @@ export function useMainChatSend() {
       conversationId,
       members,
       text,
+      messageId = newId(),
     }: {
       scope: SendScope | null;
       /** The main chat, or the subthread, the message was typed in. */
@@ -41,12 +53,13 @@ export function useMainChatSend() {
       /** The Bots already in it: not added again. */
       members: readonly string[];
       text: string;
+      /** The id the message goes under: Try again's is the one it first went under. */
+      messageId?: string;
     }): Promise<boolean> => {
       if (!scope || scope.action === "message" || scope.action === "hand-off")
         return false;
       // It runs Bots at once: while a plan stops that, the dialog says why and nothing is sent.
       if (stopIfNeedsCard()) return true;
-      const messageId = newId();
       const send = (channelId: string) =>
         new MutationObserver(
           queryClient,
@@ -84,13 +97,28 @@ export function useMainChatSend() {
         });
         return true;
       }
-      for (const botId of scope.botIds.filter((id) => !members.includes(id)))
+      const added = addedFor.get(messageId) ?? new Set<string>();
+      addedFor.set(messageId, added);
+      for (const botId of scope.botIds.filter(
+        (id) => !members.includes(id) && !added.has(id),
+      )) {
         await new MutationObserver(
           queryClient,
           addGroupBotMutationOptions(queryClient, conversationId),
         ).mutate(botId);
+        added.add(botId);
+      }
       await send(conversationId);
-      await open(conversationId);
+      addedFor.delete(messageId);
+      await open(conversationId).catch((error: unknown) => {
+        // Sent: the words are not handed back. Said, so the person knows to open it themselves.
+        const failed =
+          error instanceof Error ? error : new Error(String(error));
+        toast.add({
+          type: failureToastType(failed),
+          description: loadFailureText(failed, failed.message),
+        });
+      });
       return true;
     },
     [navigate, queryClient],

@@ -11,6 +11,7 @@ import { getGetTaskResponseMock } from "@/lib/api/generated/tasks/tasks.msw";
 import { appAccess } from "./app-access-fixture";
 import { botAppBody, botAppPath } from "./bot-grants-api";
 import { answerBotAttention, answerBotsList } from "./bots-api";
+import { conversationOf } from "./conversations-api";
 
 /**
  * THE INBOX'S WORLD, as the server answers it, shared by the Inbox's browser test
@@ -727,7 +728,57 @@ export type World = {
   answered?: string[];
   /** What each answer sent, by request id, as the server took it. */
   answers?: Record<string, unknown>;
+  /**
+   * The conversations the rows are answered in are listed (listConversations), and found by their
+   * words (`q`), as the server finds them. None are listed by default.
+   */
+  conversations?: boolean;
 };
+
+/**
+ * The conversation each row with one is answered in, as listConversations lists it: named after its
+ * Bot, its summary the row's title.
+ */
+function rowConversations(scene: Scene) {
+  return needsYou(scene).flatMap((one) => {
+    const bot = one.bots[0];
+    if (!one.conversationId || !bot) return [];
+    return [
+      conversationOf({
+        id: one.conversationId,
+        name: bot.name,
+        agentIds: [bot.id],
+        threadId: `t-${one.conversationId}`,
+        active: true,
+        lastMessageAt: one.updatedAt,
+        summary: one.title,
+        lastMessage: null,
+        lastMessageAgentId: null,
+        createdAt: one.raisedAt,
+        pinned: false,
+        lastReadAt: one.updatedAt,
+      }),
+    ];
+  });
+}
+
+/**
+ * listConversations: the rows' conversations where the world lists them, narrowed by `q` as the
+ * server narrows it (every word in the conversation's name or summary, in any case).
+ */
+function conversationsPage(world: World, url: URL) {
+  const all = world.conversations ? rowConversations(world.scene) : [];
+  const words = (url.searchParams.get("q") ?? "")
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  const found = all.filter((one) =>
+    words.every((word) =>
+      `${one.name} ${one.summary}`.toLowerCase().includes(word),
+    ),
+  );
+  return { conversations: found, nextCursor: null };
+}
 
 /** The question Growth Analyst asks in the design's scene, served as its request with two answers. */
 export const QUESTION_ENTRY = "question:signups";
@@ -1015,7 +1066,7 @@ export function answerFrame(
   if (path === `${ORGANIZATION}/shortened-tool-names`)
     return Response.json({ names: {} });
   if (path === `${ORGANIZATION}/conversations` && method === "GET")
-    return Response.json({ conversations: [], nextCursor: null });
+    return Response.json(conversationsPage(world, url));
   return (
     answerBotsList(url.href, init, { visible: BOTS }) ??
     answerBotAttention(url.href, init, { bots: [] })

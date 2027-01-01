@@ -24,6 +24,7 @@ import {
 } from "@/lib/markdown";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { tryTaskAgainMutationOptions } from "@/lib/tasks/mutations";
+import { senderBotId } from "@/lib/tasks/opened-by";
 import {
   type BotTask,
   canTryAgain,
@@ -59,7 +60,8 @@ export function FindingOrigin({
   const item = useQuery(checkInItemQueryOptions(origin.itemId)).data;
   const roster = useQuery(agentListQueryOptions()).data;
   const listed = useListedBot();
-  const botId = item ? (item.replyBotId ?? item.botId) : null;
+  // The Bot that works on it sends its ask (`openedBy`); until the finding is read, nobody is named.
+  const botId = item ? senderBotId({ origin, item }) : null;
   const bot = botId ? roster?.find((one) => one.id === botId) : undefined;
   const ownName =
     bot?.name ??

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
-import { ownBrowsersAsked } from "./browser-engines";
+import { ownBrowsersAsked, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { styler } from "./page-style";
@@ -53,7 +53,16 @@ async function bundle(fixture: string): Promise<string> {
 /** This page's fixture, and Bot settings' whole panel (bot-settings-panel.fixture.tsx). */
 let sharingScript: string;
 let panelScript: string;
-let browser: Browser | undefined;
+
+/**
+ * Chromium, and WebKit too where OPENBOT_APP_ENGINES names both ("chromium,webkit"): the file opens
+ * its own browsers, so CI's one run per engine runs it once.
+ */
+type Engine = "chromium" | "webkit";
+const ENGINES: Engine[] = asked
+  ? [...selectedEngines(process.env.OPENBOT_APP_ENGINES)]
+  : [];
+const browsers = new Map<Engine, Browser>();
 
 beforeAll(async () => {
   if (!asked) return;
@@ -62,11 +71,17 @@ beforeAll(async () => {
     bundle("bot-settings-panel.fixture.tsx"),
   ]);
   const playwright = await import("playwright-core");
-  browser = await playwright.chromium.launch({ channel: "chromium" });
+  for (const engine of ENGINES)
+    browsers.set(
+      engine,
+      engine === "chromium"
+        ? await playwright.chromium.launch({ channel: "chromium" })
+        : await playwright.webkit.launch(),
+    );
 });
 
 afterAll(async () => {
-  await browser?.close();
+  await Promise.all([...browsers.values()].map((one) => one.close()));
 }, BROWSER_TEARDOWN_MS);
 
 /** Style the page with the app's stylesheet, and wait for it to stop moving. */
@@ -75,17 +90,19 @@ const style = styler({ settle: "still" });
 type Theme = "light" | "dark";
 
 async function open(
+  engine: Engine,
   theme: Theme,
   viewport: { width: number; height: number },
   script = sharingScript,
 ): Promise<Page> {
-  if (!browser) throw new Error("no browser");
+  const browser = browsers.get(engine);
+  if (!browser) throw new Error(`no ${engine}`);
+  // The page is plain http, where neither engine offers a clipboard: the fixture gives it one.
   const context = await browser.newContext({
     viewport,
     colorScheme: theme,
     reducedMotion: "reduce",
     timezoneId: "UTC",
-    permissions: ["clipboard-read", "clipboard-write"],
   });
   const page = await context.newPage();
   await page.clock.setFixedTime(new Date("2026-12-31T12:00:00Z"));
@@ -108,7 +125,10 @@ async function open(
 async function save(page: Page, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
-  await page.screenshot({ path: join(shots, `${name}.png`) });
+  // Chromium's keep the names they had; WebKit's say so.
+  const engine = page.context().browser()?.browserType().name();
+  const suffix = engine && engine !== "chromium" ? `-${engine}` : "";
+  await page.screenshot({ path: join(shots, `${name}${suffix}.png`) });
 }
 
 /** What the page has written to the server, by method and path. */
@@ -131,213 +151,220 @@ const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 
 describe.skipIf(!asked)("Bot settings' Sharing page", () => {
-  for (const theme of ["light", "dark"] as const)
-    for (const [device, viewport] of [
-      ["desktop", DESKTOP],
-      ["phone", PHONE],
-    ] as const) {
-      test(`${device}, ${theme}: every control once, in the design's rows, each through the server`, async () => {
-        const page = await open(theme, viewport);
-        try {
-          await page.locator("#open-sharing").waitFor();
-          await style(page);
-          await page.locator("#open-sharing").click();
-          const sharing = page.locator('.bot-settings[data-page="sharing"]');
-          await sharing
-            .getByRole("combobox", { name: "Role for Ana Ruiz" })
-            .waitFor();
-          await sharing.getByRole("button", { name: "Remove Sales" }).waitFor();
-          await style(page);
-          await save(page, `sharing-top-${device}-${theme}`);
-
-          // Each control once, found by its role and name.
-          const once: Locator[] = [
-            sharing.getByRole("button", { name: /^Only you/ }),
-            sharing.getByRole("button", { name: /^People and teams/ }),
-            sharing.getByRole("button", { name: /^Everyone in Acme/ }),
-            sharing.getByRole("button", { name: /^Copy link/ }),
-            sharing.getByRole("switch", { name: "Share conversations" }),
-            sharing.getByRole("combobox", {
-              name: "Who can see conversations",
-            }),
-            sharing.getByRole("heading", { name: "Shared with" }),
-            sharing.getByRole("button", { name: /^Change owner/ }),
-            sharing.getByRole("combobox", { name: "Role for Ana Ruiz" }),
-            sharing.getByRole("combobox", { name: "Role for Sales" }),
-            sharing.getByRole("combobox", { name: "Share as" }),
-            sharing.getByRole("combobox", { name: "Add people or teams" }),
-            sharing.getByRole("combobox", { name: "Add a team" }),
-            sharing.getByRole("heading", { name: "Check someone's access" }),
-            sharing.getByRole("combobox", { name: "Name or email" }),
-            sharing.getByRole("heading", { name: "Assigned to" }),
-            sharing.getByRole("button", { name: "Remove Sales" }),
-            sharing.getByRole("button", {
-              name: /^Assign to a team or everyone/,
-            }),
-          ];
-          for (const control of once)
-            await expectSettled(() => control.count()).toBe(1);
-          // Removing a person's access is their role menu's last choice, once each.
-          await expectSettled(() =>
-            sharing
+  for (const engine of ENGINES)
+    for (const theme of ["light", "dark"] as const)
+      for (const [device, viewport] of [
+        ["desktop", DESKTOP],
+        ["phone", PHONE],
+      ] as const) {
+        test(`${engine}, ${device}, ${theme}: every control once, in the design's rows, each through the server`, async () => {
+          const page = await open(engine, theme, viewport);
+          try {
+            await page.locator("#open-sharing").waitFor();
+            await style(page);
+            await page.locator("#open-sharing").click();
+            const sharing = page.locator('.bot-settings[data-page="sharing"]');
+            await sharing
               .getByRole("combobox", { name: "Role for Ana Ruiz" })
-              .getByRole("option", { name: "Remove access" })
-              .count(),
-          ).toBe(1);
+              .waitFor();
+            await sharing
+              .getByRole("button", { name: "Remove Sales" })
+              .waitFor();
+            await style(page);
+            await save(page, `sharing-top-${device}-${theme}`);
 
-          // Nothing of today's page under the design's rows: no section, no Item, no card of rows,
-          // and not its Published section.
-          await expectSettled(() =>
-            sharing
-              .locator(
-                '[data-slot="page-section"], [data-slot="item"], [data-slot="page-rows"]',
-              )
-              .count(),
-          ).toBe(0);
-          await expectSettled(() =>
-            sharing.getByRole("heading", { name: "Published" }).count(),
-          ).toBe(0);
-          // Nothing runs past the panel.
-          const spill = await sharing.evaluate((root) => {
-            const body = root
-              .closest("#side-panel-body")
-              ?.getBoundingClientRect();
-            if (!body) return ["no panel body"];
-            return [...root.querySelectorAll("*")]
-              .filter((one) => {
-                const box = one.getBoundingClientRect();
-                return (
-                  box.width > 0 &&
-                  getComputedStyle(one).clipPath === "none" &&
-                  getComputedStyle(one).clip === "auto" &&
-                  (box.left < body.left - 1 || box.right > body.right + 1)
-                );
-              })
-              .map((one) => one.outerHTML.slice(0, 120));
-          });
-          expect(spill).toEqual([]);
+            // Each control once, found by its role and name.
+            const once: Locator[] = [
+              sharing.getByRole("button", { name: /^Only you/ }),
+              sharing.getByRole("button", { name: /^People and teams/ }),
+              sharing.getByRole("button", { name: /^Everyone in Acme/ }),
+              sharing.getByRole("button", { name: /^Copy link/ }),
+              sharing.getByRole("switch", { name: "Share conversations" }),
+              sharing.getByRole("combobox", {
+                name: "Who can see conversations",
+              }),
+              sharing.getByRole("heading", { name: "Shared with" }),
+              sharing.getByRole("button", { name: /^Change owner/ }),
+              sharing.getByRole("combobox", { name: "Role for Ana Ruiz" }),
+              sharing.getByRole("combobox", { name: "Role for Sales" }),
+              sharing.getByRole("combobox", { name: "Share as" }),
+              sharing.getByRole("combobox", { name: "Add people or teams" }),
+              sharing.getByRole("combobox", { name: "Add a team" }),
+              sharing.getByRole("heading", { name: "Check someone's access" }),
+              sharing.getByRole("combobox", { name: "Name or email" }),
+              sharing.getByRole("heading", { name: "Assigned to" }),
+              sharing.getByRole("button", { name: "Remove Sales" }),
+              sharing.getByRole("button", {
+                name: /^Assign to a team or everyone/,
+              }),
+            ];
+            for (const control of once)
+              await expectSettled(() => control.count()).toBe(1);
+            // Removing a person's access is their role menu's last choice, once each.
+            await expectSettled(() =>
+              sharing
+                .getByRole("combobox", { name: "Role for Ana Ruiz" })
+                .getByRole("option", { name: "Remove access" })
+                .count(),
+            ).toBe(1);
 
-          await reach(
-            page,
-            sharing.getByRole("heading", { name: "Shared with" }),
-          );
-          await save(page, `sharing-shared-with-${device}-${theme}`);
-          await reach(
-            page,
-            sharing.getByRole("heading", { name: "Assigned to" }),
-          );
-          await save(page, `sharing-assigned-${device}-${theme}`);
+            // Nothing of today's page under the design's rows: no section, no Item, no card of rows,
+            // and not its Published section.
+            await expectSettled(() =>
+              sharing
+                .locator(
+                  '[data-slot="page-section"], [data-slot="item"], [data-slot="page-rows"]',
+                )
+                .count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              sharing.getByRole("heading", { name: "Published" }).count(),
+            ).toBe(0);
+            // Nothing runs past the panel.
+            const spill = await sharing.evaluate((root) => {
+              const body = root
+                .closest("#side-panel-body")
+                ?.getBoundingClientRect();
+              if (!body) return ["no panel body"];
+              return [...root.querySelectorAll("*")]
+                .filter((one) => {
+                  const box = one.getBoundingClientRect();
+                  return (
+                    box.width > 0 &&
+                    getComputedStyle(one).clipPath === "none" &&
+                    getComputedStyle(one).clip === "auto" &&
+                    (box.left < body.left - 1 || box.right > body.right + 1)
+                  );
+                })
+                .map((one) => one.outerHTML.slice(0, 120));
+            });
+            expect(spill).toEqual([]);
 
-          // A role changed, a team's access taken away, a person added: each written, then read back.
-          await sharing
-            .getByRole("combobox", { name: "Role for Ana Ruiz" })
-            .selectOption("bot_admin");
-          await expectSettled(() =>
-            sharing
+            await reach(
+              page,
+              sharing.getByRole("heading", { name: "Shared with" }),
+            );
+            await save(page, `sharing-shared-with-${device}-${theme}`);
+            await reach(
+              page,
+              sharing.getByRole("heading", { name: "Assigned to" }),
+            );
+            await save(page, `sharing-assigned-${device}-${theme}`);
+
+            // A role changed, a team's access taken away, a person added: each written, then read back.
+            await sharing
               .getByRole("combobox", { name: "Role for Ana Ruiz" })
-              .inputValue(),
-          ).toBe("bot_admin");
-          await sharing
-            .getByRole("combobox", { name: "Role for Sales" })
-            .selectOption("remove");
-          await expectSettled(() =>
-            sharing.getByRole("combobox", { name: "Role for Sales" }).count(),
-          ).toBe(0);
-          await sharing
-            .getByRole("combobox", { name: "Add people or teams" })
-            .fill("bo");
-          await page.getByRole("option", { name: /Bo Lind/ }).click();
-          await expectSettled(() =>
-            sharing.getByRole("combobox", { name: "Role for Bo Lind" }).count(),
-          ).toBe(1);
+              .selectOption("bot_admin");
+            await expectSettled(() =>
+              sharing
+                .getByRole("combobox", { name: "Role for Ana Ruiz" })
+                .inputValue(),
+            ).toBe("bot_admin");
+            await sharing
+              .getByRole("combobox", { name: "Role for Sales" })
+              .selectOption("remove");
+            await expectSettled(() =>
+              sharing.getByRole("combobox", { name: "Role for Sales" }).count(),
+            ).toBe(0);
+            await sharing
+              .getByRole("combobox", { name: "Add people or teams" })
+              .fill("bo");
+            await page.getByRole("option", { name: /Bo Lind/ }).click();
+            await expectSettled(() =>
+              sharing
+                .getByRole("combobox", { name: "Role for Bo Lind" })
+                .count(),
+            ).toBe(1);
 
-          // Check someone's access: the ways the Bot reaches Ana, and the result.
-          await sharing
-            .getByRole("combobox", { name: "Name or email" })
-            .fill("ana");
-          await page.getByRole("option", { name: /Ana Ruiz/ }).click();
-          await expectSettled(() =>
-            sharing
-              .locator("[data-check-access] section [data-static]")
-              .count(),
-          ).toBe(2);
+            // Check someone's access: the ways the Bot reaches Ana, and the result.
+            await sharing
+              .getByRole("combobox", { name: "Name or email" })
+              .fill("ana");
+            await page.getByRole("option", { name: /Ana Ruiz/ }).click();
+            await expectSettled(() =>
+              sharing
+                .locator("[data-check-access] section [data-static]")
+                .count(),
+            ).toBe(2);
 
-          // Change owner: Lee becomes the owner, and Dana stays on as a Bot admin.
-          await sharing.getByRole("button", { name: /^Change owner/ }).click();
-          await sharing
-            .getByRole("combobox", { name: "New owner's name or email" })
-            .fill("lee");
-          await page.getByRole("option", { name: /Lee Park/ }).click();
-          await sharing.getByRole("button", { name: "Make owner" }).click();
-          await expectSettled(() =>
-            sharing
-              .getByRole("combobox", { name: "Role for Dana Fresh" })
-              .inputValue(),
-          ).toBe("bot_admin");
+            // Change owner: Lee becomes the owner, and Dana stays on as a Bot admin.
+            await sharing
+              .getByRole("button", { name: /^Change owner/ })
+              .click();
+            await sharing
+              .getByRole("combobox", { name: "New owner's name or email" })
+              .fill("lee");
+            await page.getByRole("option", { name: /Lee Park/ }).click();
+            await sharing.getByRole("button", { name: "Make owner" }).click();
+            await expectSettled(() =>
+              sharing
+                .getByRole("combobox", { name: "Role for Dana Fresh" })
+                .inputValue(),
+            ).toBe("bot_admin");
 
-          // Assigned to: Sales taken off, everyone assigned.
-          await sharing.getByRole("button", { name: "Remove Sales" }).click();
-          await expectSettled(() =>
-            sharing.getByRole("button", { name: "Remove Sales" }).count(),
-          ).toBe(0);
-          await sharing
-            .getByRole("button", { name: /^Assign to a team or everyone/ })
-            .click();
-          await sharing
-            .getByRole("combobox", { name: "Assign to" })
-            .selectOption("everyone");
-          await sharing.getByRole("button", { name: "Assign" }).click();
-          await expectSettled(() =>
-            sharing
-              .getByRole("button", {
-                name: "Remove Everyone in the organization",
-              })
-              .count(),
-          ).toBe(1);
+            // Assigned to: Sales taken off, everyone assigned.
+            await sharing.getByRole("button", { name: "Remove Sales" }).click();
+            await expectSettled(() =>
+              sharing.getByRole("button", { name: "Remove Sales" }).count(),
+            ).toBe(0);
+            await sharing
+              .getByRole("button", { name: /^Assign to a team or everyone/ })
+              .click();
+            await sharing
+              .getByRole("combobox", { name: "Assign to" })
+              .selectOption("everyone");
+            await sharing.getByRole("button", { name: "Assign" }).click();
+            await expectSettled(() =>
+              sharing
+                .getByRole("button", {
+                  name: "Remove Everyone in the organization",
+                })
+                .count(),
+            ).toBe(1);
 
-          // Share conversations off; the Bot open to everyone in the organization; its link copied.
-          const share = sharing.getByRole("switch", {
-            name: "Share conversations",
-          });
-          await share.click();
-          await expectSettled(() => share.getAttribute("aria-checked")).toBe(
-            "false",
-          );
-          const everyone = sharing.getByRole("button", {
-            name: /^Everyone in Acme/,
-          });
-          await everyone.click();
-          await expectSettled(() => everyone.getAttribute("aria-pressed")).toBe(
-            "true",
-          );
-          await sharing.getByRole("button", { name: /^Copy link/ }).click();
-          await expectSettled(() =>
-            page.evaluate(() => navigator.clipboard.readText()),
-          ).toContain("growth");
+            // Share conversations off; the Bot open to everyone in the organization; its link copied.
+            const share = sharing.getByRole("switch", {
+              name: "Share conversations",
+            });
+            await share.click();
+            await expectSettled(() => share.getAttribute("aria-checked")).toBe(
+              "false",
+            );
+            const everyone = sharing.getByRole("button", {
+              name: /^Everyone in Acme/,
+            });
+            await everyone.click();
+            await expectSettled(() =>
+              everyone.getAttribute("aria-pressed"),
+            ).toBe("true");
+            await sharing.getByRole("button", { name: /^Copy link/ }).click();
+            await expectSettled(() =>
+              page.evaluate(() => navigator.clipboard.readText()),
+            ).toContain("growth");
 
-          const writes = (await sent(page)).map(
-            (one) => `${one.method} ${one.path}`,
-          );
-          expect(writes).toEqual([
-            "PUT /bots/growth/access/grants/user/ana",
-            "DELETE /bots/growth/access/grants/team/team-sales",
-            "PUT /bots/growth/access/grants/user/bo",
-            "PUT /bots/growth/access/owner",
-            "DELETE /team-bots/growth/group-assignments/team%3Ateam-sales",
-            "PUT /team-bots/growth/group-assignments/*",
-            expect.stringMatching(/^(PUT|PATCH) \/bots\/growth\/sharing$/),
-            expect.stringMatching(/^(PUT|PATCH) \/bots\/growth$/),
-          ]);
-          await reach(
-            page,
-            sharing.getByRole("heading", { name: "Shared with" }),
-          );
-          await save(page, `sharing-after-${device}-${theme}`);
-        } finally {
-          await page.context().close();
-        }
-      }, 120_000);
-    }
+            const writes = (await sent(page)).map(
+              (one) => `${one.method} ${one.path}`,
+            );
+            expect(writes).toEqual([
+              "PUT /bots/growth/access/grants/user/ana",
+              "DELETE /bots/growth/access/grants/team/team-sales",
+              "PUT /bots/growth/access/grants/user/bo",
+              "PUT /bots/growth/access/owner",
+              "DELETE /team-bots/growth/group-assignments/team%3Ateam-sales",
+              "PUT /team-bots/growth/group-assignments/*",
+              expect.stringMatching(/^(PUT|PATCH) \/bots\/growth\/sharing$/),
+              expect.stringMatching(/^(PUT|PATCH) \/bots\/growth$/),
+            ]);
+            await reach(
+              page,
+              sharing.getByRole("heading", { name: "Shared with" }),
+            );
+            await save(page, `sharing-after-${device}-${theme}`);
+          } finally {
+            await page.context().close();
+          }
+        }, 120_000);
+      }
 });
 
 /** The roles a person acts through, as Playwright's accessibility snapshot names them. */
@@ -356,10 +383,11 @@ const ROLES = [
 ] as const;
 
 /**
- * What a page offers twice: two controls with the same role and name, outside any row or in the same
- * row. A page of the panel that mounts today's section under the design's rows draws its controls
- * again, so this finds that on any page, not only Sharing. A control in a row of a list acts on that
- * row (each task's Open and Stop), so it is told apart by the row's own words, as a person tells it.
+ * What a page offers twice: two controls with the same role and name. A page of the panel that
+ * mounts today's section under the design's rows draws its controls again, so this finds that on
+ * any page, not only Sharing. A list's rows may each have the same action (each task's Open and
+ * Stop) only where each says which row it is for: its row's name is in its own name ("Open Draft
+ * the pricing page copy"), as a screen reader's list of buttons or a spoken "click Open" needs.
  */
 async function twice(body: Locator): Promise<string[]> {
   const seen = new Map<string, number>();
@@ -368,15 +396,7 @@ async function twice(body: Locator): Promise<string[]> {
       const said = (await control.ariaSnapshot()).split("\n")[0] ?? "";
       const match = said.match(CONTROL);
       if (!match) continue;
-      const row = await control.evaluate((one) => {
-        const holder = one.parentElement?.closest(
-          '[data-task-state], [data-slot="item"], .bot-settings-row, li, tr',
-        );
-        return holder
-          ? (holder.textContent ?? "").replace(one.textContent ?? "", "").trim()
-          : "";
-      });
-      const key = `${match[1]} "${match[2] ?? ""}"${row ? ` in "${row}"` : ""}`;
+      const key = `${match[1]} "${match[2] ?? ""}"`;
       seen.set(key, (seen.get(key) ?? 0) + 1);
     }
   return [...seen].filter(([, count]) => count > 1).map(([key]) => key);
@@ -397,7 +417,7 @@ const PAGES = [
 
 describe.skipIf(!asked)("Bot settings' pages", () => {
   test("no page offers a control twice", async () => {
-    const page = await open("light", DESKTOP, panelScript);
+    const page = await open("chromium", "light", DESKTOP, panelScript);
     try {
       await page.locator("#open-bot-settings").waitFor();
       await page.locator("#open-bot-settings").click();

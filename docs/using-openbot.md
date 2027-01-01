@@ -164,7 +164,8 @@ opening when you press it.
 
 ### Search everything, and filter your conversations
 
-From OpenBot 1.5, ⌘K or Ctrl+K (or the search button at the top right) opens **Search**. Before you
+From OpenBot 1.5, ⌘K or Ctrl+K (or the search button at the top right of Home, a conversation,
+Inbox or Settings, on a phone too) opens **Search**. Before you
 type, it lists your four most recent conversations and the places you go most: a chat with the Bot
 you're looking at, **New Subthread**, **Inbox**, **All routines**, **Explore Bots**, **Global
 settings**, and that Bot's tasks and routines. Type two characters or more and it finds Bots, your
@@ -349,9 +350,18 @@ of Bots without other people. It's offered where your OpenBot offers shared conv
 
 ### When a Bot needs you
 
+- A Bot's orb on the rail shows one mark. **Needs your input** comes first: a question, an approval
+  or a run paused at its limit that waits on you. Otherwise a dot means something unread from it in a
+  conversation you're driving: your chat with it, a conversation you started, or a subthread you took
+  over. Something you saved for **Later**, a routine's run, and work the Bot is driving on its own
+  add no mark. Inbox's number on the rail, and on a phone's **Inbox** tab, is the count **For review**
+  shows.
 - With notifications on, your computer shows a notice when a Bot starts needing you and OpenBot
   isn't in front. Click it to open the conversation that's waiting, or **Inbox** when nothing is
   waiting in one.
+- When several Bots need you at once, one speaks first: whatever waits on you comes before anything
+  unread, then whichever started first. The others wait as marks on their orbs, and the next one's
+  notice comes once you've dealt with it. A reply in a subthread a Bot is driving brings no notice.
 - What your Bots' checks found that can't wait comes as one notice, such as "3 things need you".
   Click it to open **Inbox**.
 
@@ -805,8 +815,9 @@ you can only read the conversation.
   after it, ready for your answer. It's only there when you can write in the chat: not in a subthread a Bot is
   driving until you take it over.
 - **More reply options** has **Report a problem with this response**.
-- A request a Bot sent to start its work says **sent by** the Bot under it, with the Bot's color.
-  Press it to go back to the chat it came from.
+- A request a Bot sent to start its work says **sent by** the Bot under it, with the Bot's color:
+  the Bot that handed the work out, which is the Bot doing it. Press it to go back to the chat it came
+  from. Which of the Bot's agents does the work shows on the work's card in that chat.
 - Labels say when each day starts: **Today**, **Yesterday**, or the date.
 - Read further up while something new arrives, and the round arrow above the message box says **New
   update**. Press it to go to the latest message. The keyboard carries on from there.
@@ -869,7 +880,8 @@ again, **Record again** starts a new one, and the cross closes it with your draf
 ## Write to a Bot while it works
 
 You don't have to wait for a Bot to finish. Type your message and send it while it works. It shows
-under the conversation as **Queued**.
+under the conversation as **Queued**. A button a Bot drew that you press while it works is queued the
+same way, once, however often you press it.
 
 - A message of words alone reaches the Bot at its next step, where your OpenBot offers it, so it can
   change course mid-task, as Claude Code and Codex do. Once the Bot reads it, it moves into the
@@ -884,6 +896,20 @@ sent when the turn ends.
 
 When a Bot stops to ask you before it uses a tool, see
 [Approvals, "When a Bot asks by itself to allow a tool"](approvals.md#when-a-bot-asks-by-itself-to-allow-a-tool).
+
+## When your message wasn't sent
+
+A message that didn't send says so under the conversation, and its words go back in the message box.
+This includes a suggestion you pressed, a button a Bot drew, and a new conversation's first message.
+
+- If sending it again may work (OpenBot couldn't be reached, or was busy), press **Try again**. It
+  sends the message once, even if the first try got further than it seemed.
+- If it can't be sent in this conversation, the notice says why and there is no **Try again**. Where
+  it helps, it offers **Start a new conversation with** the Bot, which opens a new conversation with
+  your message as its first: when the conversation can't take another Bot, when it's gone, or when
+  shared conversations aren't available to you.
+
+Press **Dismiss** (or Escape) to put the notice away. Your words stay in the box.
 
 ## When a question says "Not answered"
 
@@ -1217,6 +1243,23 @@ back with your words, so you can send again.
 
 A Bot can send you any of these files too, with the same exceptions; they arrive as the same card.
 
+### When a Bot asks you for a file
+
+A Bot that needs a file only you have, such as a report, a spreadsheet or an export, asks you for
+it instead of asking you to paste it. Its question is marked with a file, says **Needs a source**
+in the chat, and offers **Add a source** above the message box and on its row under **For review**
+in Inbox. Any Bot can ask this way, one you connected included.
+
+- Press **Add a source**. In the picker, drop one file or press **Choose a file**, add a note if you
+  like, then press **Send file**. The file goes into that conversation and to the Bot with your
+  answer, and nowhere else. Your Bot reads it the way it reads any file you attach.
+- Don't have it? Press **I don't have it**, and the Bot is told once and carries on without it. Or
+  press **Write a reply** and paste the part it needs.
+- Closing the picker answers nothing: the question still waits for you.
+- The chat keeps what happened: **Source added** with the file's name, **Answered without a file**,
+  or **Request ended** if the Bot withdrew it.
+- In a group, a question can't take a file. Attach the file to a message in the group instead.
+
 ## View or download a file in a conversation
 
 A file a Bot sends you, and a file you attach, sits in the conversation as a card with its name,
@@ -1534,6 +1577,11 @@ to use another source. To try the check once more, ask the Bot to hand you its b
 
 While you're in control, paste as you would in your own browser: the page gets it as a paste, so a
 sign-in code pasted into the first of its boxes fills them all.
+
+If you took control yourself, from the Computer, and the Bot tries a step while you have it, the Bot
+waits for you. The card says **Waiting for you to hand back the computer**. Press **Hand back** and
+the Bot does that step and carries on, with nothing for you to type. If you write to the Bot before
+you hand back, it takes your message instead and doesn't do the old step.
 
 A passkey on your own device can't be used in the Bot's browser. The site is told that no passkey was
 given, as when you cancel the passkey window in your own browser, so sign in another way if the site
