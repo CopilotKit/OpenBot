@@ -1,0 +1,378 @@
+import { afterAll, beforeAll, describe } from "bun:test";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { Browser, Page } from "playwright-core";
+import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
+import { ownBrowsersAsked } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { still } from "./page-still";
+import { test } from "./renderer-crash";
+
+/**
+ * The new design's list menus and phone title keep their words on one line, in a real browser, in
+ * the whole app against the list's stand-in server (redesign-list.fixture.tsx), light and dark, at
+ * 1440 and at a phone's 390:
+ *
+ * - The Subthreads filter (You're driving, Bots are driving, All subthreads): the design's 244px
+ *   popover, each choice one line high with its count beside it. Found on the Dec 31 staging walk:
+ *   the shared menu took the width of the funnel that opened it, 128px, and every label wrapped.
+ * - A row's options, from the same shared menu: every item one line high.
+ * - The phone's Subthreads title ("All Bots" and its chevron): not cut, the chevron on the name's
+ *   line. Found on the same walk: the phone head sized every button in it to 44px, the title's too,
+ *   which drew "All Bc" with the chevron on a second line.
+ *
+ *   OPENBOT_APP_BROWSER=1 bun test app/tests/redesign-list-fit.test.tsx
+ *
+ * With OPENBOT_APP_SHOTS=<dir> each state is saved as fit-<what>-<theme>-<width>.png.
+ */
+const asked = ownBrowsersAsked();
+const shots = process.env.OPENBOT_APP_SHOTS;
+
+const APP = join(import.meta.dir, "..");
+const ORIGIN = "http://openbot.test";
+const ATLAS = "/bot?agent=bot_atlas";
+/** The design's popover menu (`#desk.popDesk`): min(244px, 94vw). */
+const POPOVER = 244;
+
+async function bundle(): Promise<string> {
+  const built = await browserBuild({
+    entrypoints: [join(import.meta.dir, "redesign-list.fixture.tsx")],
+    target: "browser",
+    external: ["maplibre-gl"],
+    plugins: [
+      {
+        name: "no-marks",
+        setup(build) {
+          build.onResolve({ filter: /^@\/lib\/marks$/ }, () => ({
+            path: "marks",
+            namespace: "no-marks",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "no-marks" }, () => ({
+            contents: "export const markFor = () => null;",
+            loader: "js",
+          }));
+        },
+      },
+    ],
+    define: {
+      "process.env.NODE_ENV": JSON.stringify("production"),
+      "import.meta.env.DEV": "false",
+      "import.meta.env.PROD": "true",
+      "import.meta.env.MODE": JSON.stringify("production"),
+    },
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const script = built.outputs.find((output) => output.kind === "entry-point");
+  if (!script) throw new Error("bundle has no entry point");
+  return script.text();
+}
+
+function packageDir(name: string): string {
+  const dir = [
+    join(APP, "node_modules", name),
+    join(APP, "..", "node_modules", name),
+  ].find(existsSync);
+  if (!dir) throw new Error(`no package ${name}`);
+  return dir;
+}
+
+function packageStylesheet(id: string): string {
+  const parts = id.split("/");
+  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+  const dir = packageDir(name);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const subpath = `.${id.slice(name.length)}`;
+  const entry = pkg.exports?.[subpath];
+  const file =
+    typeof entry === "string"
+      ? entry
+      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
+  return join(dir, file);
+}
+
+/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
+async function stylesheet(classes: string[]): Promise<string> {
+  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
+  const entry = join(APP, "src", "styles.css");
+  const compiler = await compile(readFileSync(entry, "utf8"), {
+    base: dirname(entry),
+    loadStylesheet: async (id, base) => {
+      const path =
+        id === "tailwindcss"
+          ? join(tailwind, "index.css")
+          : id.startsWith(".")
+            ? join(base, id)
+            : packageStylesheet(id);
+      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+    },
+  });
+  return compiler.build(classes);
+}
+
+let script: string;
+let browser: Browser | undefined;
+
+beforeAll(async () => {
+  if (!asked) return;
+  script = await bundle();
+  const playwright = await import("playwright-core");
+  browser = await playwright.chromium.launch({ channel: "chromium" });
+}, 120_000);
+
+afterAll(async () => {
+  await browser?.close();
+}, BROWSER_TEARDOWN_MS);
+
+/** Every class the page draws now, built into the app's stylesheet and added to the page. */
+async function style(page: Page) {
+  const classes = await page.evaluate(() =>
+    [...document.querySelectorAll("[class]")].flatMap((element) => [
+      ...element.classList,
+    ]),
+  );
+  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await still(page);
+}
+
+/** The page's clock: a weekday's midday, so no fixture time crosses into another day. */
+const AT = new Date("2026-12-16T12:00:00Z");
+
+async function open(
+  path: string,
+  theme: "light" | "dark",
+  width: number,
+  ready: string,
+): Promise<Page> {
+  if (!browser) throw new Error("no browser");
+  const page = await browser.newPage({
+    viewport: { width, height: width < 768 ? 844 : 900 },
+    colorScheme: theme,
+    reducedMotion: "reduce",
+  });
+  page.on("pageerror", (error) => console.error(error));
+  await page.clock.install({ time: AT });
+  await page.route(`${ORIGIN}/**`, (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/app.js")
+      return route.fulfill({ contentType: "text/javascript", body: script });
+    if (url.pathname.includes("."))
+      return route.fulfill({ status: 404, body: "" });
+    return route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`,
+    });
+  });
+  await page.goto(`${ORIGIN}${path}`, { waitUntil: "domcontentloaded" });
+  await page.locator(ready).first().waitFor();
+  await style(page);
+  return page;
+}
+
+/**
+ * How the open menu's items lie: each item's words one line high (their box no taller than their
+ * line), not cut at their end, and a count on the same line as its label. Also the menu's width.
+ */
+const menuFit = (page: Page) =>
+  page.evaluate(() => {
+    const menu = document.querySelector<HTMLElement>(
+      '[data-slot="dropdown-menu-content"]',
+    );
+    // How many lines the words take: each text run gives a rect per line. Rects whose middles sit
+    // within 8px are one line (a smaller count beside a label still shares it); icons are no words.
+    const lines = (element: Element) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      const middles: number[] = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent?.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const rect of range.getClientRects())
+          if (rect.width > 0) middles.push(rect.top + rect.height / 2);
+      }
+      middles.sort((one, other) => one - other);
+      return middles.filter(
+        (middle, index) => index === 0 || middle - middles[index - 1] > 8,
+      ).length;
+    };
+    const items = [
+      ...(menu?.querySelectorAll<HTMLElement>(
+        '[role="menuitemradio"], [role="menuitem"]',
+      ) ?? []),
+    ];
+    return {
+      width: menu ? Math.round(menu.getBoundingClientRect().width) : 0,
+      withinWindow: menu
+        ? menu.getBoundingClientRect().right <= innerWidth + 0.5 &&
+          menu.getBoundingClientRect().left >= -0.5
+        : false,
+      items: items.map((item) => {
+        const label = item.querySelector<HTMLElement>(".driver-label") ?? item;
+        const count = item.querySelector<HTMLElement>(".driver-count");
+        const labelBox = label.getBoundingClientRect();
+        const countBox = count?.getBoundingClientRect();
+        return {
+          lines: lines(label),
+          cut: label.scrollWidth > label.clientWidth + 0.5,
+          countBeside: countBox
+            ? Math.abs(
+                countBox.top +
+                  countBox.height / 2 -
+                  (labelBox.top + labelBox.height / 2),
+              ) < 2 && countBox.left >= labelBox.right - 0.5
+            : null,
+        };
+      }),
+    };
+  });
+
+describe.skipIf(!asked)("the new design's list menus and phone title fit their words", () => {
+  for (const theme of ["light", "dark"] as const)
+    for (const width of [1440, 390] as const) {
+      const phone = width === 390;
+      test(`the Subthreads filter, ${theme}, ${width}px`, async () => {
+        const page = phone
+          ? await open("/?frame=phone", theme, width, "#open-subthreads")
+          : await open(ATLAS, theme, width, "#topicList button[data-topic]");
+        try {
+          const list = phone ? "#phoneTopics" : "#topicList";
+          if (phone) {
+            await page.locator("#open-subthreads").click();
+            await page.locator(`${list} button[data-topic]`).first().waitFor();
+            await style(page);
+          }
+          const filter = page.locator(`${list} [data-driver-filter]`);
+          await filter.hover();
+          await filter.click();
+          await page.getByRole("menuitemradio").first().waitFor();
+          await style(page);
+          // Counts are said once known; every choice has one here.
+          await expectSettled(() =>
+            page.locator(".driver-choices .driver-count").count(),
+          ).toBe(3);
+          await expectSettled(() => menuFit(page)).toEqual({
+            width: POPOVER,
+            withinWindow: true,
+            items: [0, 1, 2].map(() => ({
+              lines: 1,
+              cut: false,
+              countBeside: true,
+            })),
+          });
+          if (shots) {
+            mkdirSync(shots, { recursive: true });
+            await page.screenshot({
+              path: join(shots, `fit-filter-${theme}-${width}.png`),
+            });
+          }
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+
+      if (!phone)
+        test(`a row's options, ${theme}, ${width}px`, async () => {
+          const page = await open(
+            ATLAS,
+            theme,
+            width,
+            "#topicList button[data-topic]",
+          );
+          try {
+            const row = page
+              .locator('#topicList [data-bucket="recent"] [data-chat-key]')
+              .first();
+            await row.hover();
+            await row.locator("[data-row-menu]").click();
+            await page.getByRole("menuitem").first().waitFor();
+            await style(page);
+            await expectSettled(async () => {
+              const fit = await menuFit(page);
+              return {
+                width: fit.width,
+                withinWindow: fit.withinWindow,
+                oneLine: fit.items.every((item) => item.lines === 1),
+                cut: fit.items.some((item) => item.cut),
+              };
+            }).toEqual({
+              width: POPOVER,
+              withinWindow: true,
+              oneLine: true,
+              cut: false,
+            });
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(shots, `fit-row-menu-${theme}-${width}.png`),
+              });
+            }
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+
+      if (phone)
+        test(`the phone's Subthreads title, ${theme}, ${width}px`, async () => {
+          const page = await open(
+            "/?frame=phone",
+            theme,
+            width,
+            "#open-subthreads",
+          );
+          try {
+            await page.locator("#open-subthreads").click();
+            await page
+              .locator("#phoneTopics button[data-topic]")
+              .first()
+              .waitFor();
+            await style(page);
+            const fit = () =>
+              page.evaluate(() => {
+                const title = document.querySelector<HTMLElement>(
+                  "#side-panel [data-choose-scope]",
+                );
+                const name = title?.querySelector<HTMLElement>("span");
+                const chevron = title?.querySelector<SVGElement>("svg");
+                const head = document.querySelector<HTMLElement>(
+                  "#side-panel .side-panel-head",
+                );
+                if (!title || !name || !chevron || !head) return null;
+                const nameBox = name.getBoundingClientRect();
+                const chevronBox = chevron.getBoundingClientRect();
+                const headBox = head.getBoundingClientRect();
+                const middle = (box: DOMRect) => box.top + box.height / 2;
+                return {
+                  name: name.textContent,
+                  cut:
+                    title.scrollWidth > title.clientWidth + 0.5 ||
+                    name.scrollWidth > name.clientWidth + 0.5,
+                  chevronOnNameLine:
+                    Math.abs(middle(chevronBox) - middle(nameBox)) < 2 &&
+                    chevronBox.left >= nameBox.right - 0.5,
+                  inHead:
+                    nameBox.left >= headBox.left &&
+                    chevronBox.right <= headBox.right,
+                  // The design's phone list bar: 54 tall.
+                  headHeight: Math.round(headBox.height),
+                };
+              });
+            await expectSettled(fit).toEqual({
+              name: "All Bots",
+              cut: false,
+              chevronOnNameLine: true,
+              inHead: true,
+              headHeight: 54,
+            });
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(shots, `fit-phone-title-${theme}-${width}.png`),
+              });
+            }
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+    }
+});
