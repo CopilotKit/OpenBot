@@ -63,6 +63,7 @@ export const BOT_SETTINGS_PAGES = {
   grants: { parent: "sharing", today: "/sharing" },
   fact: { parent: "memory", today: "/memory" },
   library: { parent: "profile", today: "" },
+  usage: { parent: "activity", today: "/activity" },
   reach: { parent: "profile", today: "/reach" },
   bots: { parent: "profile", today: "/bots" },
   routines: { parent: "profile", today: "/routines" },
