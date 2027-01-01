@@ -229,13 +229,15 @@ function BotRuns({
             data-usage-group={row.botId}
             key={row.botId}
             title={`${name}: ${runs(row.runs)}, ${share(row.runs, total)}.`}
-            {...(bot ? finishAttributes(bot.avatarSeed, bot.finish) : {})}
+            {...(bot?.avatarSeed
+              ? finishAttributes(bot.avatarSeed, bot.finish)
+              : {})}
           >
             <span aria-hidden className="org-use-mark">
               <BotOrb
                 finish={bot?.finish ?? null}
                 name={name}
-                seed={bot?.avatarSeed ?? row.botId}
+                seed={bot?.avatarSeed || null}
                 size={22}
               />
             </span>
