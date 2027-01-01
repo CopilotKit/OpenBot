@@ -11,6 +11,7 @@ import { RedesignFrame } from "@/components/redesign-shell/frame";
 import { noteLeftOrganization } from "@/lib/organizations/left";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
+import { answerNewDesignReads } from "./new-design-api";
 
 /**
  * The new design's whole-page states and banner strip, for edges-frame-states.test.tsx to bundle
@@ -51,7 +52,10 @@ async function answer(
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
   const path = url.pathname;
-  if (path === "/api/v2/organizations/default/deployment")
+  if (
+    path === "/api/v2/organizations/default/deployment" ||
+    path === `/api/v2/organizations/${ORG.id}/deployment`
+  )
     return Response.json({
       generativeUi: true,
       selfHostBanner: banners,
@@ -59,6 +63,8 @@ async function answer(
       edition: "team",
       ...(redesign ? { redesign: true, personalOrder: true } : {}),
     });
+  const frame = answerNewDesignReads(url, redesign, ORG.id);
+  if (frame) return frame;
   if (path === "/api/v2/people/me/organizations")
     return Response.json({
       organizations: [{ ...ORG, role: "owner", active: true }],
