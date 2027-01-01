@@ -252,8 +252,17 @@ describe.skipIf(!asked)("A Bot's files in Bot settings", () => {
           await page.getByRole("button", { name: "Back" }).click();
           await page.getByRole("button", { name: /^channels\.csv/ }).click();
           await page.getByRole("button", { name: /^Delete file/ }).waitFor();
+          // Its text is read after the page draws: styled once it is there.
+          await page.locator("[data-file-text]").waitFor();
           await style(page);
           await noSideways(page);
+          // A text file that isn't markdown, as the design's `.sampleFile`: 13px monospace, padded 14px
+          // on the inset fill, its corner the design's 3px.
+          const sample = await measure(page, "[data-file-text]");
+          near(sample.padTop, 14);
+          near(sample.padLeft, 14);
+          near(sample.size, 13);
+          near(sample.radius, 3);
           await save(page, `files-reference-${at}`);
           await page.getByRole("button", { name: /^Delete file/ }).click();
           await page

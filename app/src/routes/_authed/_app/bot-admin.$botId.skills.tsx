@@ -1,6 +1,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { BotAdminBotPage } from "@/components/bot-admin/bot-page";
 import { BotAdminSkillsTab } from "@/components/bot-admin/tabs";
+import { carryBotFile } from "@/lib/bot-determined/carried-file";
 import { searchTextEntry } from "@/lib/search-text";
 import { redesignOffered } from "./-redesign-old-address";
 
@@ -12,12 +13,15 @@ import { redesignOffered } from "./-redesign-old-address";
  * In the new design the Bot's files are in Bot settings, under Setup's Instructions, so the address
  * opens INSTRUCTIONS.md there (`?settings=instructionsFile`, shared/bot-settings-addresses.ts), and
  * every link to the tab (a card in a conversation, Overview's Instructions, a bookmark) lands on it.
+ * A link to one file (`?file=`) opens that file's page on top (lib/bot-determined/carried-file.ts).
  *
  * `?file=` is the open file's path in the tree ("determined/INSTRUCTIONS.md").
  */
 export const Route = createFileRoute("/_authed/_app/bot-admin/$botId/skills")({
-  beforeLoad: async ({ context, params }) => {
+  beforeLoad: async ({ context, params, search }) => {
     if (!(await redesignOffered(context.queryClient))) return;
+    // The file the link named opens on top of INSTRUCTIONS.md, as its own page.
+    carryBotFile(params.botId, search.file);
     throw redirect({
       to: "/bots/$agentId",
       params: { agentId: params.botId },

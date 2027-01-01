@@ -31,6 +31,7 @@ import {
 import { ScreenLink } from "@/components/settings-tools/screen-link";
 import { WhereDoIChangeCard } from "@/components/settings-tools/where-do-i-change-card";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { takeCarriedBotFile } from "@/lib/bot-determined/carried-file";
 import { ReportedErrorComponent } from "@/lib/error-reporting";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -335,11 +336,15 @@ test("Bot Admin's Instructions & skills tab opens INSTRUCTIONS.md in Bot setting
   holdMainChat = true;
   botAdmin = true;
   const from = `/bot-admin/${BOT}/skills`;
-  const opened = openApp(from);
+  const file = "determined/skills/weekly-report/SKILL.md";
+  const opened = openApp(`${from}?file=${encodeURIComponent(file)}`);
   await waitFor(() => {
     expect(where(opened.router).path).toBe(`/bots/${BOT}`);
     expect(where(opened.router).search.settings).toBe("instructionsFile");
   }, LONG);
+  // The file the link named goes on with it, for INSTRUCTIONS.md's page to open on top
+  // (bot-settings-files.test.tsx opens it).
+  expect(takeCarriedBotFile(BOT)).toBe(file);
   cleanup();
   letHeldGo();
   queryClient.clear();

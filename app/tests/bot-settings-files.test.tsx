@@ -18,7 +18,9 @@ import {
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
+import { useState } from "react";
 import { openBotSettings } from "@/components/bot-settings/bot-settings-panel";
+import { BotSettingsFromAddress } from "@/components/bot-settings/from-address";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
 import {
   SidePanelHost,
@@ -44,6 +46,7 @@ import type {
   BotDeterminedSkill,
   BotSkillInput,
 } from "@/lib/api/generated/model";
+import { carryBotFile } from "@/lib/bot-determined/carried-file";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -204,13 +207,27 @@ afterAll(async () => {
 
 function Opener() {
   const panel = useSidePanel();
+  const [addressed, setAddressed] = useState(false);
   return (
-    <button
-      onClick={() => openBotSettings(panel, { botId: BOT, chatId: "chat-1" })}
-      type="button"
-    >
-      Open Bot settings
-    </button>
+    <>
+      <button
+        onClick={() => openBotSettings(panel, { botId: BOT, chatId: "chat-1" })}
+        type="button"
+      >
+        Open Bot settings
+      </button>
+      {/* As the Bot's chat does for `?botSettings=instructionsFile` (from-address.tsx). */}
+      <button onClick={() => setAddressed(true)} type="button">
+        Open the address
+      </button>
+      {addressed ? (
+        <BotSettingsFromAddress
+          at={{ botId: BOT, chatId: "chat-1" }}
+          onOpened={() => {}}
+          page="instructionsFile"
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -373,6 +390,33 @@ test("a PDF reference file reads as bytes with Download and Delete file; Delete 
       within(after).queryByRole("button", { name: /^msa-2026\.pdf/ }),
     ).toBeNull(),
   );
+});
+
+test("a link to one file (today's ?file=) opens that file's page on INSTRUCTIONS.md's address, and Back walks up", async () => {
+  // What Bot Admin's tab's address leaves for Bot settings when it sends a link on (its beforeLoad).
+  carryBotFile(BOT, `determined/skills/${SKILL}/msa-2026.pdf`);
+  const view = draw();
+  await click(await view.findByRole("button", { name: "Open the address" }));
+  const file = await panelTitled(view, "msa-2026.pdf");
+  await within(file).findByRole("button", { name: "Download" });
+  await click(within(file).getByRole("button", { name: "Back" }));
+  const skill = await panelTitled(view, "Review a redline against our MSA");
+  await click(within(skill).getByRole("button", { name: "Back" }));
+  const instructions = await panelTitled(view, "INSTRUCTIONS.md");
+  await within(instructions).findByRole("button", { name: "Edit" });
+  await click(within(instructions).getByRole("button", { name: "Back" }));
+  await panelTitled(view, "Setup");
+  // Taken once: the address opened again lands on INSTRUCTIONS.md alone.
+  cleanup();
+  queryClient.clear();
+  const again = draw();
+  await click(await again.findByRole("button", { name: "Open the address" }));
+  const page = await panelTitled(again, "INSTRUCTIONS.md");
+  await within(page).findByRole("button", { name: "Edit" });
+  await settleReactWork();
+  expect(
+    again.queryByRole("complementary", { name: "msa-2026.pdf" }),
+  ).toBeNull();
 });
 
 test("New skill sends its SKILL.md from the form, then Setup lists it", async () => {

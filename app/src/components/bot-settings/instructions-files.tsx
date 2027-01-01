@@ -43,6 +43,7 @@ import { administers } from "@/lib/bot-admin/access";
 import { canEditBot } from "@/lib/bot-admin/can-edit";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
+import { takeCarriedBotFile } from "@/lib/bot-determined/carried-file";
 import {
   createBotSkillMutationOptions,
   deleteBotSkillFileMutationOptions,
@@ -278,6 +279,53 @@ function FileBody({ children }: { children: ReactNode }) {
   );
 }
 
+/** Where the tab's tree puts a skill's files (Bot Admin's `?file=`). */
+const SKILLS_IN_TREE = "determined/skills/";
+
+/**
+ * A link to one of the Bot's files (today's `?file=`, carried by the tab's redirect): once the
+ * folder is read, that file's skill and then the file open on top of INSTRUCTIONS.md, so Back walks
+ * up as if the person had pressed their way there. A file the Bot no longer has leaves INSTRUCTIONS.md
+ * open. Taken once.
+ */
+function useCarriedFile(
+  botId: string,
+  folder: BotDeterminedFolder | undefined,
+) {
+  const panel = useSidePanel();
+  const chatId = panel.current?.chat ?? null;
+  useEffect(() => {
+    if (!folder) return;
+    const file = takeCarriedBotFile(botId);
+    if (!file?.startsWith(SKILLS_IN_TREE)) return;
+    const rest = file.slice(SKILLS_IN_TREE.length);
+    const skill = folder.skills.find((one) => rest.startsWith(`${one.slug}/`));
+    const path = skill ? rest.slice(skill.slug.length + 1) : "";
+    if (!skill || !skill.files.some((one) => one.path === path)) return;
+    const at = { botId, chatId };
+    openSkill(panel, at, skill.slug, skill.title);
+    openSkillFile(panel, at, skill.slug, path);
+  }, [botId, folder, panel, chatId]);
+}
+
+/**
+ * A text file that isn't markdown (a CSV, a script, a template), as the design shows a file's text
+ * (`.sampleFile`): monospaced 13px on 1.6, wrapped, padded 14px on the inset fill with the design's
+ * corner, scrolling within 60% of the screen's height.
+ */
+function FileText({ text }: { text: string }) {
+  if (text.trim() === "")
+    return <p className="text-muted-foreground text-sm">This file is empty.</p>;
+  return (
+    <pre
+      className="m-0 max-h-[60dvh] overflow-auto whitespace-pre-wrap break-words rounded-[3px] bg-[color-mix(in_srgb,var(--foreground)_3.2%,var(--background))] p-[14px] font-mono text-[13px] text-foreground leading-[1.6] dark:bg-[color-mix(in_srgb,black_25%,var(--background))]"
+      data-file-text=""
+    >
+      {text}
+    </pre>
+  );
+}
+
 /** Said to somebody who opened a page of the Bot's files and may not see them. */
 function NotYours() {
   return (
@@ -304,6 +352,7 @@ function InstructionsFile({ bot }: { bot: AgentProfile }) {
   const save = useMutation(replaceBotInstructionsMutationOptions(queryClient));
   const [draft, setDraft] = useState<string | null>(null);
   const meta = useInstructionsMeta(folder.data);
+  useCarriedFile(bot.id, folder.data);
   const follow = useFollow();
   const editable = canEditBot(bot);
   if (folder.error)
@@ -651,7 +700,11 @@ function SkillFileView({
             {failureSaid(content.error)}
           </p>
         ) : text !== null ? (
-          <TextBody path={file.path} text={text} />
+          isMarkdown(file.path) ? (
+            <TextBody path={file.path} text={text} />
+          ) : (
+            <FileText text={text} />
+          )
         ) : bytes && shape === "pdf" && !unreadable ? (
           <PdfPages
             bytes={bytes}
