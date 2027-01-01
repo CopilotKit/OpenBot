@@ -7,6 +7,7 @@ import { useBot } from "@/components/bot-profile/use-bot-reads";
 import { usePlanPanel } from "@/components/planning/openers";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import type { BotPageScreen } from "./bot-pages";
+import { openRunTrace } from "./bot-run-trace";
 import { type BotAt, openBotPage, openBotSettings } from "./bot-settings-panel";
 
 /*
@@ -31,10 +32,13 @@ void EVERY_PAGE_HAS_AN_ADDRESS;
 export function BotSettingsFromAddress({
   at,
   page,
+  item,
   onOpened,
 }: {
   at: BotAt;
   page: BotSettingsPage;
+  /** The one thing the page shows, where it shows one: a run's trace names its run. */
+  item?: string;
   /** The page is open: take it off the address. */
   onOpened: () => void;
 }) {
@@ -45,7 +49,7 @@ export function BotSettingsFromAddress({
   const bot = useBot(at.botId);
   const name = bot.data?.name;
   const done = useRef<string | null>(null);
-  const key = `${at.botId}:${at.chatId}:${page}`;
+  const key = `${at.botId}:${at.chatId}:${page}:${item ?? ""}`;
 
   useEffect(() => {
     if (done.current === key) return;
@@ -59,10 +63,18 @@ export function BotSettingsFromAddress({
         const opener =
           step === "routines" ? plan.openRoutines : plan.openProactivity;
         opener({ id: at.botId, name }, { chat: at.chatId });
+      } else if (step === "trace") {
+        // A run's trace is of one run: without it, Activity, where each run's trace opens.
+        if (item)
+          openRunTrace(panel, {
+            botId: at.botId,
+            runId: item,
+            chat: at.chatId,
+          });
       } else openBotPage(panel, at, step);
     }
     onOpened();
-  }, [key, needsName, name, bot.error, page, panel, plan, at, onOpened]);
+  }, [key, needsName, name, bot.error, page, item, panel, plan, at, onOpened]);
 
   return null;
 }

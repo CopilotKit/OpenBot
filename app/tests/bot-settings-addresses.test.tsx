@@ -31,6 +31,7 @@ import {
 import { ScreenLink } from "@/components/settings-tools/screen-link";
 import { WhereDoIChangeCard } from "@/components/settings-tools/where-do-i-change-card";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { getGetBotRunTraceResponseMock } from "@/lib/api/generated/bot-admin-audit/bot-admin-audit.msw";
 import { ReportedErrorComponent } from "@/lib/error-reporting";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -159,6 +160,11 @@ async function answer(
   ) {
     asked.push({ method, path: url.pathname, search: url.search });
     return Response.json({ conversation: CONVERSATION });
+  }
+  // A run's trace, as the spec's own example.
+  if (url.pathname.startsWith(`${botPath(BOT)}/runs/`) && method === "GET") {
+    asked.push({ method, path: url.pathname, search: url.search });
+    return Response.json(getGetBotRunTraceResponseMock());
   }
   const served = await answerServer(world, input, init, { asked, unanswered });
   // Bot Admin is its own carve-out (lib/bot-admin/redirect.ts), off but in the test of its pages, so
@@ -388,11 +394,14 @@ test("without the new design, old addresses open today's pages, and a page's add
   for (const page of Object.keys(BOT_SETTINGS_PAGES) as BotSettingsPage[]) {
     const { router } = openApp(botSettingsPath(BOT, page));
     // INSTRUCTIONS.md's page today is Bot Admin's Instructions & skills, which gives way to the
-    // Bot's page where Bot Admin isn't offered, as it is here.
+    // Bot's page where Bot Admin isn't offered, as it is here. A run's trace is Bot Admin's
+    // Activity, which gives way to Bots.
     const today =
       page === "instructionsFile"
         ? `/bots/${BOT}`
-        : todaysBotPagePath(BOT, page);
+        : page === "trace"
+          ? "/bots"
+          : todaysBotPagePath(BOT, page);
     await waitFor(
       () => expect(where(router).path).toBe(today.replace(/\/$/, "")),
       LONG,
@@ -442,6 +451,55 @@ test("Bot Admin's pages that Bot settings holds land on its page's address with 
     await settleReactWork();
     await waitFor(() => expect(where(router).path).toBe(from), LONG);
     expect(where(router).search.settings).toBeUndefined();
+    cleanup();
+    queryClient.clear();
+  }
+}, 120_000);
+
+/**
+ * A link to one run's trace (an email, a card, Bot Admin's Activity with `?trace=<run>`) opens that
+ * run's Agent trace in Bot settings with the new design, Back walking up through Activity, and today's
+ * Activity tab with the trace open without it. Its address names the run (`&item=<run>`).
+ */
+test("a link to one run's trace opens its Agent trace in Bot settings with the new design, and today's tab without it", async () => {
+  botAdminOn = true;
+  const RUN = "run_8f2c";
+  const timeline = `${botPath(BOT)}/runs/${RUN}/timeline`;
+  for (const from of [
+    `/bot-admin/${BOT}/activity?trace=${RUN}`,
+    botSettingsPath(BOT, "trace", undefined, RUN),
+  ]) {
+    asked = [];
+    const { view, router } = openApp(from);
+    let panel = await panelTitled(view, "Agent trace");
+    await within(panel).findByRole("list", { name: "Steps" }, LONG);
+    expect(asked.map((one) => `${one.method} ${one.path}`)).toContain(
+      `GET ${timeline}`,
+    );
+    await waitFor(() => {
+      expect(where(router).path).toBe(`/channel/${MAIN_CHAT}`);
+      expect(where(router).search.botSettings).toBeUndefined();
+      expect(where(router).search.botSettingsItem).toBeUndefined();
+    }, LONG);
+    for (const next of ["Activity", "Bot settings"]) {
+      fireEvent.click(within(panel).getByRole("button", { name: "Back" }));
+      panel = await panelTitled(view, next);
+    }
+    cleanup();
+    queryClient.clear();
+  }
+
+  world.redesign = false;
+  for (const from of [
+    `/bot-admin/${BOT}/activity?trace=${RUN}`,
+    botSettingsPath(BOT, "trace", undefined, RUN),
+  ]) {
+    const { router } = openApp(from);
+    await settleReactWork();
+    await waitFor(() => {
+      expect(where(router).path).toBe(`/bot-admin/${BOT}/activity`);
+      expect(where(router).search.trace).toBe(RUN);
+    }, LONG);
     cleanup();
     queryClient.clear();
   }

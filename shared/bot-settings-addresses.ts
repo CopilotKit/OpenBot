@@ -24,6 +24,12 @@
 /** The query parameter that names the page of Bot settings an address opens. */
 export const BOT_SETTINGS_PARAM = "settings";
 
+/**
+ * The query parameter that names the one thing a page of Bot settings shows, where it shows one: a
+ * run's Agent trace names its run (`/bots/<id>?settings=trace&item=<run>`).
+ */
+export const BOT_SETTINGS_ITEM_PARAM = "item";
+
 type PageEntry = {
   /** The page the panel opens first, so Back from this one leads there. Null: Bot settings itself. */
   parent: string | null;
@@ -34,6 +40,13 @@ type PageEntry = {
    * Bots list, a Bot's Artifacts today's Artifacts.
    */
   outside?: true;
+  /** Set where today's page is the Bot's in Bot Admin, so `today` follows `/bot-admin/<id>`. */
+  botAdmin?: true;
+  /**
+   * Where the page shows one thing (`item`): the query parameter today's page names it with. A
+   * run's trace is today's Bot Admin Activity with `?trace=<run>`.
+   */
+  todayItem?: string;
 };
 
 /**
@@ -68,6 +81,13 @@ export const BOT_SETTINGS_PAGES = {
   sharing: { parent: "profile", today: "/sharing" },
   grants: { parent: "sharing", today: "/sharing" },
   usage: { parent: "activity", today: "/activity" },
+  // A run's Agent trace, opened from a conversation in Activity's Changes.
+  trace: {
+    parent: "activity",
+    today: "/activity",
+    botAdmin: true,
+    todayItem: "trace",
+  },
   reach: { parent: "profile", today: "/reach" },
   library: { parent: "profile", today: "/artifacts", outside: true },
   bots: { parent: "profile", today: "/bots", outside: true },
@@ -94,28 +114,39 @@ export function botSettingsTrail(page: BotSettingsPage): BotSettingsPage[] {
 }
 
 /**
- * The address of a page of a Bot's settings: `/bots/<id>?settings=<page>`, and the organization the
- * Bot is in when it is known (shared/bot-link.ts: a link names where its page is).
+ * The address of a page of a Bot's settings: `/bots/<id>?settings=<page>`, the one thing it shows
+ * where it shows one (`&item=<run>`), and the organization the Bot is in when it is known
+ * (shared/bot-link.ts: a link names where its page is).
  */
 export function botSettingsPath(
   botId: string,
   page: BotSettingsPage,
   organizationId?: string,
+  item?: string,
 ): string {
   const query = new URLSearchParams({ [BOT_SETTINGS_PARAM]: page });
+  if (item) query.set(BOT_SETTINGS_ITEM_PARAM, item);
   if (organizationId) query.set("organization", organizationId);
   return `/bots/${encodeURIComponent(botId)}?${query.toString()}`;
 }
 
-/** Today's page for a page of Bot settings: where its address opens in today's design. */
+/**
+ * Today's page for a page of Bot settings: where its address opens in today's design, with the one
+ * thing it shows (a run's trace is today's Bot Admin Activity with `?trace=<run>`).
+ */
 export function todaysBotPagePath(
   botId: string,
   page: BotSettingsPage,
+  item?: string,
 ): string {
   const entry: PageEntry = BOT_SETTINGS_PAGES[page];
-  return entry.outside
+  const id = encodeURIComponent(botId);
+  const path = entry.outside
     ? entry.today
-    : `/bots/${encodeURIComponent(botId)}${entry.today}`;
+    : `${entry.botAdmin ? `/bot-admin/${id}` : `/bots/${id}`}${entry.today}`;
+  return item && entry.todayItem
+    ? `${path}?${new URLSearchParams({ [entry.todayItem]: item }).toString()}`
+    : path;
 }
 
 /**

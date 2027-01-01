@@ -2548,7 +2548,8 @@ screen.
 
 Where your organization has the new design, a Bot's Activity is a page of **Bot settings**: open the
 Bot, press its name at the top of its chat, then **Activity**. Bot Admin's Activity address opens
-the same page, or its Usage page when the address names a period.
+the same page, or its Usage page when the address names a period. A link to one run's trace opens
+that run's **Agent trace**, with **Back** to Activity.
 
 - **Changes**, under the Bot's conversations, is the audit log, for your organization's admins only.
   It shows the changes made to the Bot first; choose **Conversations** or **All** above the list for

@@ -51,20 +51,23 @@ export async function botAdminTabToBotSettings(
   queryClient: QueryClient | undefined,
   botId: string,
   page: BotSettingsPage,
+  /** The one thing the page shows, where the tab's address named one (a run's trace). */
+  item?: string,
 ): Promise<void> {
-  await toBotSettingsPage(queryClient, botId, page);
+  await toBotSettingsPage(queryClient, botId, page, item);
 }
 
 async function toBotSettingsPage(
   queryClient: QueryClient | undefined,
   agentId: string,
   page: BotSettingsPage,
+  item?: string,
 ): Promise<void> {
   if (!(await redesignOffered(queryClient))) return;
   throw redirect({
     to: "/bots/$agentId",
     params: { agentId },
-    search: { settings: page },
+    search: item ? { settings: page, item } : { settings: page },
     replace: true,
   });
 }

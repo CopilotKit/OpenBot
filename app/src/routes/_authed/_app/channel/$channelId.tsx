@@ -157,6 +157,8 @@ const chatSearchSchema = z.object({
     .optional()
     .transform((value) => (isBotSettingsPage(value) ? value : undefined))
     .catch(undefined),
+  /** The one thing that page shows, where the address named one (a run's trace). */
+  botSettingsItem: z.string().min(1).optional().catch(undefined),
   ...artifactPanelSearch,
 });
 
@@ -196,6 +198,7 @@ function RouteComponent() {
     artifactVersion,
     ask,
     botSettings,
+    botSettingsItem,
     startGroup,
   } = Route.useSearch();
   /*
@@ -284,7 +287,11 @@ function RouteComponent() {
     () =>
       void navigate({
         replace: true,
-        search: (previous) => ({ ...previous, botSettings: undefined }),
+        search: (previous) => ({
+          ...previous,
+          botSettings: undefined,
+          botSettingsItem: undefined,
+        }),
       }),
     [navigate],
   );
@@ -436,6 +443,7 @@ function RouteComponent() {
           {sidePanel && botSettings && agentId ? (
             <BotSettingsFromAddress
               at={{ botId: agentId, chatId: channelId }}
+              item={botSettingsItem}
               onOpened={settingsOpened}
               page={botSettings}
             />

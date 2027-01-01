@@ -11,6 +11,7 @@ import { openInBotAdmin } from "@/lib/bot-admin/redirect";
 import { useRedesign } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { openMainChatMutationOptions } from "@/lib/main-chat/mutations";
+import { searchTextEntry } from "@/lib/search-text";
 import { toBotSettings } from "./-bot-settings-address";
 import { redesignOffered } from "./-redesign-old-address";
 
@@ -28,8 +29,12 @@ import { redesignOffered } from "./-redesign-old-address";
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/")({
   validateSearch: (
     search: Record<string, unknown>,
-  ): { settings?: BotSettingsPage } =>
-    isBotSettingsPage(search.settings) ? { settings: search.settings } : {},
+  ): { settings?: BotSettingsPage; item?: string } => {
+    if (!isBotSettingsPage(search.settings)) return {};
+    // The one thing the page shows, where it shows one (a run's trace).
+    const item = searchTextEntry("item", search.item);
+    return { settings: search.settings, ...item };
+  },
   beforeLoad: async ({ context, params, search }) => {
     const page = search.settings;
     if (page === undefined) {
@@ -44,8 +49,9 @@ export const Route = createFileRoute("/_authed/_app/bots/$agentId/")({
     }
     // The new design opens the Bot's chat (`OpenBotSettings`): never while a link is only hovered.
     if (await redesignOffered(context.queryClient)) return;
+    // Today's page, with the one thing it shows where it names one (`?trace=<run>`).
     throw redirect({
-      to: todaysBotPagePath(params.agentId, page) as never,
+      href: todaysBotPagePath(params.agentId, page, search.item),
       replace: true,
     });
   },
@@ -54,10 +60,10 @@ export const Route = createFileRoute("/_authed/_app/bots/$agentId/")({
 
 function BotProfilePage() {
   const { agentId } = Route.useParams();
-  const { settings } = Route.useSearch();
+  const { settings, item } = Route.useSearch();
   const redesign = useRedesign();
   if (settings !== undefined && redesign)
-    return <OpenBotSettings agentId={agentId} page={settings} />;
+    return <OpenBotSettings agentId={agentId} item={item} page={settings} />;
   return <BotProfileRoutePage agentId={agentId} />;
 }
 
@@ -69,9 +75,11 @@ function BotProfilePage() {
 function OpenBotSettings({
   agentId,
   page,
+  item,
 }: {
   agentId: string;
   page: BotSettingsPage;
+  item?: string;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -83,11 +91,13 @@ function OpenBotSettings({
         void navigate({
           to: "/channel/$channelId",
           params: { channelId: channel.id },
-          search: { botSettings: page },
+          search: item
+            ? { botSettings: page, botSettingsItem: item }
+            : { botSettings: page },
           replace: true,
         }),
     });
-  }, [agentId, page, mutate, navigate]);
+  }, [agentId, page, item, mutate, navigate]);
   if (!open.error) return null;
   return (
     <p className="p-8 text-destructive text-sm" role="alert">
