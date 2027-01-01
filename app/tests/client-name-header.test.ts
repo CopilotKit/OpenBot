@@ -17,6 +17,10 @@ import {
 import { getDeployment } from "@/lib/api/generated/organization-settings/organization-settings";
 import { listOrganizations } from "@/lib/api/generated/organizations/organizations";
 import { client, tryClient } from "@/lib/client";
+import {
+  MY_ORGANIZATIONS_PATH,
+  OrganizationsServed,
+} from "./organizations-served";
 import { nativeFetch, pageFetch } from "./page-fetch";
 import { settleReactWork } from "./settle-react-work";
 
@@ -25,6 +29,11 @@ let seen: Seen[] = [];
 let openbot: ReturnType<typeof Bun.serve>;
 // The server answers in the runtime's own Response, not the page's.
 const NativeResponse = globalThis.Response;
+/** The organizations the requests below are addressed to (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed([
+  { id: "default" },
+  { id: "given" },
+]);
 
 beforeAll(() => {
   openbot = Bun.serve({
@@ -33,10 +42,10 @@ beforeAll(() => {
     fetch(request) {
       const path = new URL(request.url).pathname;
       seen.push({ path, headers: request.headers });
+      const listed = ORGANIZATIONS.answer(request);
+      if (listed) return NativeResponse.json(listed);
       if (path.endsWith("/deployment"))
         return NativeResponse.json({ edition: "team", api: ["v2"] });
-      if (path === "/api/v2/people/me/organizations")
-        return NativeResponse.json({ organizations: [], nextCursor: null });
       return NativeResponse.json({ thing: { id: "one" } });
     },
   });
@@ -95,5 +104,5 @@ test("beside the headers a caller gives, as a record or as Headers", async () =>
   expect(given?.headers.get("OpenBot-Organization")).toBe("default");
 
   await listOrganizations({ limit: 1 });
-  expect(headerAt("/api/v2/people/me/organizations")).toBe(NAMED);
+  expect(headerAt(MY_ORGANIZATIONS_PATH)).toBe(NAMED);
 });

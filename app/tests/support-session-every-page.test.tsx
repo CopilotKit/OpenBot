@@ -18,11 +18,11 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { getGetPersonalAiConnectionResponseMock } from "@/lib/api/generated/models/models.msw";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { ReportedErrorComponent } from "@/lib/error-reporting";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { routeTree } from "@/routeTree.gen";
+import { OrganizationsServed } from "./organizations-served";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -64,7 +64,19 @@ const refused = () =>
 /** The pages the gate shows in place of the app: terms to agree to, onboarding unfinished. */
 const gates = { terms: false, onboarding: false };
 
+/** The person's organizations, as the server lists them (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(() => [
+  {
+    id: "default",
+    slug: "default",
+    name: "Northwind Freight",
+    role: "admin",
+    personal: false,
+  },
+]);
+
 function answer(path: string): Response {
+  const listed = ORGANIZATIONS.answer(path);
   if (path === `${ORG}/support-session`) return json(SESSION);
   if (path === `${ORG}/deployment`)
     return json(
@@ -80,23 +92,7 @@ function answer(path: string): Response {
         botAdmin: true,
       }),
     );
-  if (path === "/api/v2/people/me/organizations")
-    return json(
-      ListOrganizationsResponse.parse({
-        organizations: [
-          {
-            id: "default",
-            slug: "default",
-            name: "Northwind Freight",
-            role: "admin",
-            active: true,
-            personal: false,
-          },
-        ],
-        canCreate: false,
-        nextCursor: null,
-      }),
-    );
+  if (listed) return json(listed);
   if (path === `${ORG}/people/me`)
     return json({
       person: {

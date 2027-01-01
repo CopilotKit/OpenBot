@@ -27,6 +27,7 @@ import { answerBotAttention, answerBotsList, attentionOf } from "./bots-api";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
 import { style } from "./page-style";
 import { test } from "./renderer-crash";
@@ -139,6 +140,19 @@ function deferred(): Deferred {
   return { promise, release };
 }
 
+/** Dana's one organization, as the server lists it (organizations-served.ts). */
+const NORTHWIND = new OrganizationsServed(
+  [
+    {
+      id: "default",
+      slug: "northwind",
+      name: "Northwind Freight",
+      role: "owner",
+    },
+  ],
+  { canCreate: true },
+);
+
 /**
  * The server, as these screens reach it: what it holds, and, when a test says so, a write or a read
  * kept waiting until the test lets it go, or a write refused with the server's sentence.
@@ -163,6 +177,8 @@ class Server {
   ): Promise<Response | undefined> {
     const path = url.pathname;
     if (this.latency) await Bun.sleep(this.latency);
+    const listed = NORTHWIND.answer(url, { method });
+    if (listed) return Response.json(listed);
     if (method !== "GET") {
       this.written.push(`${method} ${path}`);
       if (this.writes) await this.writes.promise;
@@ -225,22 +241,6 @@ class Server {
       });
     if (path === SETUP_CHECKLIST_PATH)
       return setupChecklistResponse({ audience: "admin", rows: [] });
-    if (path === "/api/v2/people/me/organizations")
-      return Response.json({
-        organizations: [
-          {
-            id: "default",
-            slug: "northwind",
-            name: "Northwind Freight",
-            role: "owner",
-            active: true,
-            personal: false,
-            joinedAt: "2026-11-01T09:00:00.000Z",
-          },
-        ],
-        canCreate: true,
-        nextCursor: null,
-      });
     if (path === `${ORGANIZATION}/shared-use-requests`)
       return Response.json({ sharedUseRequests: [], nextCursor: null });
     if (path === APP_ACCESS_REQUESTS_PATH) return appAccessRequestsResponse([]);

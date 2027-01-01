@@ -12,6 +12,7 @@ import {
 } from "@/artifacts-host/host-page";
 import { queryClient } from "@/query-client";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { MY_ORGANIZATIONS_PATH } from "./organizations-served";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -40,7 +41,7 @@ const INSTALL_REFUSAL = {
 let signedOutAnswer: () => Response = () =>
   HttpResponse.json(INSTALL_REFUSAL, { status: 403 });
 const server = setupServer(
-  http.get("*/api/v2/people/me/organizations", () =>
+  http.get(`*${MY_ORGANIZATIONS_PATH}`, () =>
     HttpResponse.json({ error: "Not found" }, { status: 404 }),
   ),
   http.all("*/api/*", () => signedOutAnswer()),

@@ -29,6 +29,7 @@ import {
 import { queryClient } from "@/query-client";
 import { Route } from "@/routes/_authed/admin/people";
 import { ME_PATH, meResponse, PEOPLE_PATH, personBody } from "./accounts-api";
+import { OrganizationsServed } from "./organizations-served";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -82,6 +83,20 @@ let refusal: string | null = null;
 let severalOrganizations = false;
 /** Which of the person's organizations they are working in, where there are several. */
 let activeOrganization = "default";
+/** Dana's organizations, as the server lists them where there are several (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(
+  [
+    { id: "default", slug: "acme", name: "Acme Freight", role: "admin" },
+    {
+      id: "org_dana",
+      slug: "dana",
+      name: "Dana's organization",
+      role: "owner",
+      personal: true,
+    },
+  ],
+  { canCreate: true, active: () => activeOrganization },
+);
 
 beforeEach(() => {
   removed.clear();
@@ -102,30 +117,9 @@ beforeEach(() => {
     const path = String(input).split("?")[0];
     const method = init?.method ?? "GET";
     if (method !== "GET") writes.push(`${method} ${path}`);
+    const listed = ORGANIZATIONS.answer(path, { method });
     if (path === ME_PATH) return meResponse({ user: dana });
-    if (path === "/api/v2/people/me/organizations" && severalOrganizations)
-      return Response.json({
-        organizations: [
-          {
-            id: "default",
-            slug: "acme",
-            name: "Acme Freight",
-            role: "admin",
-            personal: false,
-            active: activeOrganization === "default",
-          },
-          {
-            id: "org_dana",
-            slug: "dana",
-            name: "Dana's organization",
-            role: "owner",
-            personal: true,
-            active: activeOrganization === "org_dana",
-          },
-        ],
-        canCreate: true,
-        nextCursor: null,
-      });
+    if (listed && severalOrganizations) return Response.json(listed);
     if (path === PEOPLE_PATH && method === "GET")
       return Response.json({
         people: everybody.map((one) => ({

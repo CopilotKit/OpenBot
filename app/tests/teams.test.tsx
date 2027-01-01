@@ -62,10 +62,7 @@ import {
 } from "@/lib/api/generated/teams/teams.msw";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { managementKeys } from "@/lib/management/queries";
-import {
-  currentOrganizationId,
-  setCurrentOrganization,
-} from "@/lib/organizations/current";
+import { setCurrentOrganization } from "@/lib/organizations/current";
 import {
   type OwnOrganizations,
   organizationKeys,
@@ -86,6 +83,7 @@ import { Route as SettingsTeamsRoute } from "@/routes/_authed/settings/teams";
 import { Route as SettingsTeamRoute } from "@/routes/_authed/settings/teams_.$teamId";
 import { Route as SettingsNewTeamRoute } from "@/routes/_authed/settings/teams_.new";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { OrganizationsServed } from "./organizations-served";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -259,6 +257,16 @@ const memberOf = (
   joinedAt: "2026-11-15T09:13:02.000Z",
 });
 
+/** The organizations the person is in, as the server lists them (organizations-served.ts). */
+const MINE = new OrganizationsServed(() =>
+  Object.entries(organizations)
+    .filter(([, one]) => one.people.some((person) => person.id === me.id))
+    .map(([id, one]) => ({
+      id,
+      role: one.admins.includes(me.id) ? "admin" : "member",
+    })),
+);
+
 const server = setupServer(
   getListTeamsMockHandler(({ params }) => {
     const organization = organizationOf(params.organizationId);
@@ -338,22 +346,7 @@ const server = setupServer(
     return { models: null, updatedBy: null, updatedAt: null };
   }),
   // The person's own organizations, the one the app works in marked, as the sidebar asks for them.
-  getListOrganizationsMockHandler(() => ({
-    organizations: Object.entries(organizations)
-      .filter(([, one]) => one.people.some((person) => person.id === me.id))
-      .map(([id, one]) => ({
-        id,
-        slug: id,
-        name: id,
-        role: one.admins.includes(me.id)
-          ? ("admin" as const)
-          : ("member" as const),
-        active: id === currentOrganizationId(),
-        personal: false,
-      })),
-    canCreate: false,
-    nextCursor: null,
-  })),
+  getListOrganizationsMockHandler(() => MINE.page()),
   getListOrganizationMembersMockHandler(({ params, request }) => {
     const organization = organizationOf(params.organizationId);
     // The request as the spec takes it, and the answer as the spec gives it: a fake that drifts

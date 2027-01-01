@@ -21,7 +21,6 @@ import {
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { CONNECT_PRESSED } from "@/lib/connections/connect-press";
 import { ReportedErrorComponent } from "@/lib/error-reporting";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -39,6 +38,7 @@ import {
   myConnectionPath,
   startResponse,
 } from "./connections-api";
+import { OrganizationsServed } from "./organizations-served";
 import { nativeFetch, pageFetch } from "./page-fetch";
 import { settleReactWork } from "./settle-react-work";
 
@@ -103,9 +103,21 @@ let termsNeeded: boolean;
 /** Every connect sent, by its path. */
 let connects: string[];
 
+/** The person's organizations, as the server lists them (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(() => [
+  {
+    id: "default",
+    slug: "acme",
+    name: "Acme",
+    role: "member",
+    personal: false,
+  },
+]);
+
 function answer(request: Request): Response {
   const url = new URL(request.url);
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(request);
   const method = request.method.toUpperCase();
   if (path === `${ORGANIZATION}/deployment`)
     return NativeResponse.json(
@@ -123,23 +135,7 @@ function answer(request: Request): Response {
       { status: 401, code: "UNAUTHENTICATED", detail: "Sign in to OpenBot." },
       { status: 401, headers: { "content-type": "application/problem+json" } },
     );
-  if (path === "/api/v2/people/me/organizations")
-    return NativeResponse.json(
-      ListOrganizationsResponse.parse({
-        organizations: [
-          {
-            id: "default",
-            slug: "acme",
-            name: "Acme",
-            role: "member",
-            active: true,
-            personal: false,
-          },
-        ],
-        canCreate: false,
-        nextCursor: null,
-      }),
-    );
+  if (listed) return NativeResponse.json(listed);
   if (path === `${ORGANIZATION}/people/me`)
     return NativeResponse.json({
       person: {

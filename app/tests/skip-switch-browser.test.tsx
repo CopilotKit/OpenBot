@@ -16,6 +16,7 @@ import {
   styleConversation,
 } from "./conversation-browser-scene";
 import { answerFrame, answerInbox, type World } from "./inbox-scene";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
@@ -84,33 +85,30 @@ const QUESTION = {
   receipt: null,
 };
 
+/**
+ * Sam's two organizations, as the server lists them (organizations-served.ts): a switch is refused or
+ * only asked for here, so the session stays in Northwind.
+ */
+const ORGANIZATIONS = new OrganizationsServed(
+  [
+    { id: "default", slug: "default", name: "Northwind", role: "member" },
+    {
+      id: OTHER,
+      slug: "sam",
+      name: "Sam's organization",
+      role: "owner",
+      personal: true,
+    },
+  ],
+  { active: () => "default" },
+);
+
 async function also(request: Request): Promise<Response | undefined> {
   const url = new URL(request.url);
   const path = url.pathname;
   const method = request.method;
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [
-        {
-          id: "default",
-          slug: "default",
-          name: "Northwind",
-          role: "member",
-          active: true,
-          personal: false,
-        },
-        {
-          id: OTHER,
-          slug: "sam",
-          name: "Sam's organization",
-          role: "owner",
-          active: false,
-          personal: true,
-        },
-      ],
-      canCreate: false,
-      nextCursor: null,
-    });
+  const listed = ORGANIZATIONS.answer(request);
+  if (listed) return Response.json(listed);
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });
   if (path === "/api/auth/organization/set-active" && method === "POST") {

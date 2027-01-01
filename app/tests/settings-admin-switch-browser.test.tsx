@@ -8,6 +8,7 @@ import { personBody } from "./accounts-api";
 import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
 import { styler } from "./page-style";
 import { test } from "./renderer-crash";
@@ -25,6 +26,12 @@ type Role = "admin" | "member";
 
 /** What the server answers the sidebars, for a person with `role` in a company's own OpenBot. */
 function answer(path: string, role: Role, botAdmin: boolean): unknown {
+  // The person's one organization, as the server lists it (organizations-served.ts).
+  const listed = new OrganizationsServed(
+    [{ id: "default", slug: "default", name: "Acme Freight", role }],
+    { canCreate: true },
+  ).answer(path);
+  if (listed) return listed;
   switch (path) {
     case `${ORGANIZATION}/people/me`:
       return {
@@ -47,21 +54,6 @@ function answer(path: string, role: Role, botAdmin: boolean): unknown {
         ssoRequired: false,
         hostedSignIn: false,
         botAdmin,
-      };
-    case "/api/v2/people/me/organizations":
-      return {
-        organizations: [
-          {
-            id: "default",
-            slug: "default",
-            name: "Acme Freight",
-            role,
-            personal: false,
-            active: true,
-          },
-        ],
-        canCreate: true,
-        nextCursor: null,
       };
     default:
       return undefined;

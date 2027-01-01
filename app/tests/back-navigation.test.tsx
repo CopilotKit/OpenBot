@@ -7,6 +7,7 @@ import { personBody } from "./accounts-api";
 import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
 import { style } from "./page-style";
 import { test } from "./renderer-crash";
@@ -38,9 +39,16 @@ const shots = process.env.OPENBOT_APP_SHOTS;
 
 const ORIGIN = "http://openbot.test";
 const ORGANIZATION = "/api/v2/organizations/default";
+/** Jordan's one organization, as the server lists it (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(
+  [{ id: "default", slug: "default", name: "Acme Freight", role: "admin" }],
+  { canCreate: true },
+);
 
 /** What the server answers Settings' sidebar: an admin of a company's own OpenBot. */
 function answer(path: string): unknown {
+  const listed = ORGANIZATIONS.answer(path);
+  if (listed) return listed;
   switch (path) {
     case `${ORGANIZATION}/people/me`:
       return {
@@ -62,21 +70,6 @@ function answer(path: string): unknown {
         ssoConfigured: false,
         ssoRequired: false,
         hostedSignIn: false,
-      };
-    case "/api/v2/people/me/organizations":
-      return {
-        organizations: [
-          {
-            id: "default",
-            slug: "default",
-            name: "Acme Freight",
-            role: "admin",
-            personal: false,
-            active: true,
-          },
-        ],
-        canCreate: true,
-        nextCursor: null,
       };
     default:
       return undefined;

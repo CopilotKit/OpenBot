@@ -17,12 +17,12 @@ import {
 import { personalAiConnectionInQueryOptions } from "@/lib/ai-connection/queries";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { currentHold, releaseHold } from "@/lib/auth/held-out";
 import { importListInQueryOptions } from "@/lib/moves/queries";
 import { useMovedElsewhere } from "@/lib/moves/use-moved-elsewhere";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { OrganizationsServed } from "./organizations-served";
 import { nativeFetch, pageFetch } from "./page-fetch";
 import { settleReactWork } from "./settle-react-work";
 
@@ -49,6 +49,14 @@ let active: string;
 /** The code Harbor refuses her every request with. */
 let refusal: string;
 let requests: string[];
+/** Ines's two organizations, as the server lists them (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(
+  [
+    { ...HARBOR, role: "member" },
+    { ...OWN, role: "owner", personal: true },
+  ],
+  { canCreate: true, active: () => active },
+);
 
 const json = (body: unknown, status = 200) =>
   new NativeResponse(JSON.stringify(body), {
@@ -59,6 +67,7 @@ const json = (body: unknown, status = 200) =>
 function answer(request: Request): Response {
   const path = new URL(request.url).pathname;
   requests.push(path);
+  const listed = ORGANIZATIONS.answer(request);
   if (path.startsWith(`/api/v2/organizations/${HARBOR.id}/`)) {
     // The deployment's facts, so that what is refused first is the read of her moves.
     if (!path.endsWith("/deployment"))
@@ -75,17 +84,7 @@ function answer(request: Request): Response {
         hostedSignIn: true,
       }),
     );
-  if (path === "/api/v2/people/me/organizations")
-    return json(
-      ListOrganizationsResponse.parse({
-        organizations: [
-          { ...HARBOR, role: "member", personal: false },
-          { ...OWN, role: "owner", personal: true },
-        ].map((one) => ({ ...one, active: one.id === active })),
-        canCreate: true,
-        nextCursor: null,
-      }),
-    );
+  if (listed) return json(listed);
   if (path === `/api/v2/organizations/${OWN.id}/imports`)
     return json({ items: [], nextCursor: null });
   return json({ status: 404, code: "NOT_FOUND", detail: "Not found." }, 404);

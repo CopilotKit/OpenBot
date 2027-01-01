@@ -72,6 +72,10 @@ import {
   openAccountSubmenu,
   organizationRow,
 } from "./account-menu";
+import {
+  MY_ORGANIZATIONS_PATH,
+  OrganizationsServed,
+} from "./organizations-served";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -276,6 +280,15 @@ const page = <T,>(key: string, items: T[], url: URL) => {
   });
 };
 
+/**
+ * The person's organizations, as the server lists them (organizations-served.ts). One they leave
+ * stays the fake's: what it answers after is the test's.
+ */
+const MINE = new OrganizationsServed(() => server.organizations, {
+  canCreate: true,
+  active: () => server.active,
+});
+
 async function answer(
   input: Parameters<typeof fetch>[0],
   init?: RequestInit,
@@ -285,6 +298,7 @@ async function answer(
   const path = url.pathname;
   requests.push(`${method} ${path}`);
   const body = init?.body ? (JSON.parse(String(init.body)) as unknown) : null;
+  const ownList = MINE.answer(url, { method });
   if (method !== "GET") {
     writes.push({
       request: `${method} ${path}`,
@@ -322,12 +336,7 @@ async function answer(
   )
     return server.ownRefusal.answer();
 
-  if (path === "/api/v2/people/me/organizations" && method === "GET")
-    return Response.json({
-      organizations: server.organizations.map(listed),
-      canCreate: true,
-      nextCursor: null,
-    });
+  if (ownList) return Response.json(ownList);
 
   if (path === "/api/auth/organization/set-active" && method === "POST") {
     const wanted = (body as { organizationId: string }).organizationId;
@@ -1057,7 +1066,7 @@ describe("the account menu", () => {
     await waitFor(() =>
       expect(requests.slice(before)).toEqual(
         expect.arrayContaining([
-          "GET /api/v2/people/me/organizations",
+          `GET ${MY_ORGANIZATIONS_PATH}`,
           "GET /api/v2/people/me/invitations",
         ]),
       ),

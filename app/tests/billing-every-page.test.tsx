@@ -29,7 +29,6 @@ import type { Billing, OrganizationPlan } from "@/lib/api/generated/model";
 import { getGetPersonalAiConnectionResponseMock } from "@/lib/api/generated/models/models.msw";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { ReportedErrorComponent } from "@/lib/error-reporting";
 import { forgetClosedBillingNotice } from "@/lib/licence/billing-notice";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
@@ -38,6 +37,7 @@ import { hideCardNeeded } from "@/lib/plan/card-needed";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { queryClient } from "@/query-client";
 import { routeTree } from "@/routeTree.gen";
+import { OrganizationsServed } from "./organizations-served";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -124,7 +124,19 @@ const locked = (over: Partial<Billing> = {}) =>
     ...over,
   });
 
+/** The person's organizations, as the server lists them (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(() => [
+  {
+    id: "default",
+    slug: "default",
+    name: "Northwind Freight",
+    role: world.role,
+    personal: false,
+  },
+]);
+
 function answer(path: string): Response {
+  const listed = ORGANIZATIONS.answer(path);
   if (path === `${ORG}/billing`)
     return typeof world.billing === "number"
       ? refused(world.billing)
@@ -146,23 +158,7 @@ function answer(path: string): Response {
         botAdmin: true,
       }),
     );
-  if (path === "/api/v2/people/me/organizations")
-    return json(
-      ListOrganizationsResponse.parse({
-        organizations: [
-          {
-            id: "default",
-            slug: "default",
-            name: "Northwind Freight",
-            role: world.role,
-            active: true,
-            personal: false,
-          },
-        ],
-        canCreate: false,
-        nextCursor: null,
-      }),
-    );
+  if (listed) return json(listed);
   if (path === `${ORG}/people/me`)
     return json({
       person: {

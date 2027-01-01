@@ -29,7 +29,6 @@ import {
   StartPersonalAiSignInBody,
   StartPersonalAiSignInResponse,
 } from "@/lib/api/generated/models/models.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import {
   CHATGPT_DEVICE_CODE_OFF,
   OUTSIDE_STEPS,
@@ -39,6 +38,7 @@ import { personBody } from "./accounts-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { connectionBody } from "./connections-api";
+import { OrganizationsServed } from "./organizations-served";
 import { drawnBox, styler } from "./page-style";
 import { test } from "./renderer-crash";
 
@@ -371,8 +371,8 @@ const isOther = (id: string | undefined): id is Other =>
   id !== undefined && Object.hasOwn(OTHERS, id);
 
 /** One organization, as the person's list of their own answers it. */
-function organizationRow(id: string, name: string, active: boolean) {
-  return { personal: false, id, slug: id, name, role: "member", active };
+function organizationRow(id: string, name: string) {
+  return { id, slug: id, name, role: "member" };
 }
 
 /** One OpenBot Cloud's server, as far as these screens ask it. */
@@ -443,6 +443,20 @@ class FakeServer {
       : { step: 0, completedAt: null };
   }
 
+  /**
+   * The person's organizations, as the server lists them (organizations-served.ts): `default`, and
+   * each other one they are in. With none other, the list is not served.
+   */
+  private readonly organizations = new OrganizationsServed(
+    () => [
+      organizationRow("default", "Default"),
+      ...(Object.keys(OTHERS) as Other[])
+        .filter((id) => this[id] !== null)
+        .map((id) => organizationRow(id, OTHERS[id])),
+    ],
+    { active: () => this.active },
+  );
+
   answer(request: Request): { status: number; json: unknown } {
     const url = new URL(request.url());
     const method = request.method();
@@ -460,23 +474,8 @@ class FakeServer {
     const memberOf = (Object.keys(OTHERS) as Other[]).filter(
       (id) => this[id] !== null,
     );
-    if (
-      url.pathname === "/api/v2/people/me/organizations" &&
-      memberOf.length > 0
-    )
-      return {
-        status: 200,
-        json: ListOrganizationsResponse.parse({
-          organizations: [
-            organizationRow("default", "Default", this.active === "default"),
-            ...memberOf.map((id) =>
-              organizationRow(id, OTHERS[id], this.active === id),
-            ),
-          ],
-          canCreate: false,
-          nextCursor: null,
-        }),
-      };
+    const listed = this.organizations.answer(url, { method });
+    if (listed && memberOf.length > 0) return { status: 200, json: listed };
     if (url.pathname === "/api/auth/organization/set-active") {
       this.active = (
         request.postDataJSON() as { organizationId: string }
