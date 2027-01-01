@@ -15,7 +15,11 @@ import {
   IconTriangleSquareCircle,
 } from "@/components/icons";
 import { SkinHeadSlot } from "@/components/redesign-shell/head-slot";
-import { useShell } from "@/components/redesign-shell/shell-state";
+import { useMedia, useShell } from "@/components/redesign-shell/shell-state";
+
+/** Wide enough for a conversation's row of tools beside OpenFuse's centred Bot. */
+const FUSE_ROOMY = "(min-width: 1200px)";
+
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { channelListQueryOptions } from "@/lib/channels/queries";
@@ -111,6 +115,12 @@ function FuseTop() {
   const mainChat = useOpenMainChat();
   const sheet = useFuseSheet();
   const { small } = useShell();
+  /*
+   * The Bot stays at the centre, so the page's tools have half the bar less the Bot's room. A
+   * conversation's row of tools fits there only on a wide screen; narrower, it keeps its own head
+   * under the bar (`few`, head-slot.tsx), as on a phone.
+   */
+  const roomy = useMedia(FUSE_ROOMY);
 
   // Talking to a Bot puts it at the centre, and it stays there after the conversation closes.
   useEffect(() => {
@@ -156,11 +166,12 @@ function FuseTop() {
       {/* The window's title bar in OpenBot Desktop on macOS: a press on it outside its buttons
           moves the window (`data-desktop-drag`, read by the desktop on macOS only). */}
       {/*
-       * Three columns, so the page's tools in the bar (`SkinHeadSlot`, head-slot.tsx) never reach
-       * under the Bot at the centre: the menu, the Bot, then the page's tools and the bell.
+       * Three columns, the two sides always as wide as each other, so the Bot is at the centre
+       * whatever the page puts in the bar (`SkinHeadSlot`, head-slot.tsx): the menu, the Bot, then
+       * the page's tools and the bell.
        */}
       <header
-        className="relative mx-5 grid h-[122px] shrink-0 grid-cols-[1fr_auto_1fr] items-start min-[900px]:h-[146px]"
+        className="relative mx-5 grid h-[122px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start min-[900px]:h-[146px]"
         data-desktop-drag="deep"
       >
         {/* The menu's room in the first column; the menu sits over it, placed from the header's edge. */}
@@ -229,7 +240,7 @@ function FuseTop() {
            * search). A phone's bar has room beside the centred Bot for a few only, so a
            * conversation's head keeps its row of tools there (head-slot.tsx).
            */}
-          <SkinHeadSlot className="gap-1" few={small} />
+          <SkinHeadSlot className="gap-1" few={small || !roomy} />
           <Link
             aria-current={pathname === "/inbox" ? "page" : undefined}
             aria-label={

@@ -7,6 +7,7 @@ import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { controlsTwice } from "./controls-twice";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -390,48 +391,6 @@ describe.skipIf(!asked)("Bot settings' Sharing page", () => {
     }
 });
 
-/** The roles a person acts through, as Playwright's accessibility snapshot names them. */
-const CONTROL =
-  /^\s*- (button|link|switch|combobox|checkbox|radio|textbox|tab|menuitem)(?: "((?:[^"\\]|\\.)*)")?/;
-const ROLES = [
-  "button",
-  "link",
-  "switch",
-  "combobox",
-  "checkbox",
-  "radio",
-  "textbox",
-  "tab",
-  "menuitem",
-] as const;
-
-/**
- * What a page offers twice: two controls with the same role and name, outside any row or in the same
- * row. A page of the panel that mounts today's section under the design's rows draws its controls
- * again, so this finds that on any page, not only Sharing. A control in a row of a list acts on that
- * row (each task's Open and Stop), so it is told apart by the row's own words, as a person tells it.
- */
-async function twice(body: Locator): Promise<string[]> {
-  const seen = new Map<string, number>();
-  for (const role of ROLES)
-    for (const control of await body.getByRole(role).all()) {
-      const said = (await control.ariaSnapshot()).split("\n")[0] ?? "";
-      const match = said.match(CONTROL);
-      if (!match) continue;
-      const row = await control.evaluate((one) => {
-        const holder = one.parentElement?.closest(
-          '[data-task-state], [data-slot="item"], .bot-settings-row, li, tr',
-        );
-        return holder
-          ? (holder.textContent ?? "").replace(one.textContent ?? "", "").trim()
-          : "";
-      });
-      const key = `${match[1]} "${match[2] ?? ""}"${row ? ` in "${row}"` : ""}`;
-      seen.set(key, (seen.get(key) ?? 0) + 1);
-    }
-  return [...seen].filter(([, count]) => count > 1).map(([key]) => key);
-}
-
 /** The pages Bot settings opens from its first page, as the design names their rows. */
 const PAGES = [
   "Setup",
@@ -462,7 +421,7 @@ describe.skipIf(!asked)("Bot settings' pages", () => {
         await page.locator(".bot-settings[data-page]").waitFor();
         // Styled as the app is: what the panel's stylesheet hides is not offered.
         await style(page);
-        const repeated = await twice(body);
+        const repeated = await controlsTwice(body);
         if (repeated.length > 0) found[name] = repeated;
         await page.getByRole("button", { name: "Back" }).click();
         await page.getByRole("button", { name: /^Explore Bots/ }).waitFor();
