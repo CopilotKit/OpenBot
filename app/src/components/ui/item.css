@@ -1,0 +1,106 @@
+/*
+ * A ROW'S ACTIONS GO UNDER ITS WORDS WHEN THE ROW IS NARROW, in the new design (`Item`, item.tsx).
+ *
+ * FOUND ON STAGING (1.5): in a Bot's Activity side panel, a waiting task's Open, Stop and Mark done
+ * stood beside its words and squeezed them into about 140px, a word or two a line. A narrow column
+ * stacks: the design's task rows put their actions on a line of their own under the words, starting
+ * where the words start (its `.pTaskActions`, indented to `--taskIndent`), and keep one short action
+ * beside the words where there is room (its `.pShort`). Every panel, a phone and any narrow frame is
+ * such a column, so the rule is the row's own, not a screen's.
+ *
+ * Which rows: those whose actions hold a control with words (a button that isn't an icon, a select,
+ * a picker). A row ending in a switch, a chevron, an icon button or a value keeps it at its end, as
+ * the design's rows do.
+ *
+ * How: the row is a container (`item-row`) and lays out as a grid, glyph, words and actions. Its
+ * actions sit under its words, from where the words start, unless the row is wide enough for them
+ * beside the words with the words keeping a readable width, 240px: 23.5rem for one control (240px
+ * of words, the glyph's 44px and one control of up to 80px with its gap), 33rem for several (the
+ * same words and glyph, and Open, Stop and Mark done). Stacked is the default and side by side is
+ * what the container earns (MDN, "CSS container queries"; Chrome's "Size aware styling").
+ *
+ * The parts are placed at the lowest specificity (`:where`), so each width's placement below wins by
+ * order alone, and a part's grid column does nothing in a row that stays a flex row.
+ *
+ * Only under the new design: today's rows are unchanged. A screen's own stacking for today's design
+ * (`max-sm:basis-full` and the like) does nothing here, since a grid's cell is not a flex basis.
+ */
+:root[data-redesign]
+  [data-slot="item"]:has(
+    > [data-slot="item-actions"]
+      :is(
+        [data-slot="button"]:not([data-button-size^="icon"]),
+        [data-slot="select-trigger"],
+        select,
+        [role="combobox"]
+      )
+  ) {
+  container: item-row / inline-size;
+  display: grid;
+  grid-template-columns: [text] minmax(0, 1fr) [actions] auto;
+  align-items: center;
+  row-gap: 8px;
+
+  &:has(> [data-slot="item-media"]) {
+    grid-template-columns: [media] auto [text] minmax(0, 1fr) [actions] auto;
+  }
+}
+
+:where(:root[data-redesign] [data-slot="item"]) > [data-slot="item-media"] {
+  grid-column: media;
+}
+
+:where(:root[data-redesign] [data-slot="item"]) > [data-slot="item-content"] {
+  grid-column: text / -1;
+}
+
+/* Under the words, from where they start, the design's few pixels below them. */
+:where(:root[data-redesign] [data-slot="item"])
+  > [data-slot="item-actions"]:where(
+    :has(
+      :is(
+        [data-slot="button"]:not([data-button-size^="icon"]),
+        [data-slot="select-trigger"],
+        select,
+        [role="combobox"]
+      )
+    )
+  ) {
+  grid-column: text / -1;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  width: auto;
+  margin: 0;
+  padding: 0;
+}
+
+:where(:root[data-redesign] [data-slot="item"])
+  > :is([data-slot="item-header"], [data-slot="item-footer"]) {
+  grid-column: 1 / -1;
+}
+
+/* Room for the actions beside the words: one control. */
+@container item-row (min-width: 23.5rem) {
+  :where(:root[data-redesign] [data-slot="item"])
+    > [data-slot="item-content"]:where(
+      :has(~ [data-slot="item-actions"] > :only-child)
+    ) {
+    grid-column: text;
+  }
+  :where(:root[data-redesign] [data-slot="item"])
+    > [data-slot="item-actions"]:where(:has(> :only-child)) {
+    grid-column: actions;
+    justify-content: flex-end;
+  }
+}
+
+/* Room for the actions beside the words: several controls. */
+@container item-row (min-width: 33rem) {
+  :where(:root[data-redesign] [data-slot="item"]) > [data-slot="item-content"] {
+    grid-column: text;
+  }
+  :where(:root[data-redesign] [data-slot="item"]) > [data-slot="item-actions"] {
+    grid-column: actions;
+    justify-content: flex-end;
+  }
+}
