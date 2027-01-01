@@ -8,12 +8,19 @@ import { TextField } from "heroui-native/text-field";
 import { useState } from "react";
 import { Notice, Screen, ScrollScreen, SheetTitle } from "../src/components";
 import { createNewBot } from "../src/new-bot-apps";
+import { NewBotScreen } from "../src/new-bot-screen";
+import { useRedesign } from "../src/use-redesign";
 
 /**
- * New Bot: a name, what it does, and how it should work. It runs inside OpenBot and is yours
- * alone until you share it from OpenBot on your computer.
+ * New Bot. In the new design, the one form every device shows (src/new-bot-screen.tsx). Otherwise today's: a name,
+ * what it does, and how it should work. It runs inside OpenBot and is yours alone until you share it from OpenBot on
+ * your computer.
  */
 export default function NewBot() {
+  return useRedesign().on ? <NewBotScreen /> : <TodaysNewBot />;
+}
+
+function TodaysNewBot() {
   const [name, setName] = useState("");
   const [title, setTitle] = useState("");
   const [instructions, setInstructions] = useState("");

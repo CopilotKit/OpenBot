@@ -139,6 +139,10 @@ test("where the server takes it, a change sends only what changed", () => {
   expect(botUpdate(bot(), { isolated: true }, true)).toEqual({
     isolated: true,
   });
+  // A finish picked from the orb: that alone, as the web app's Bot settings sends it.
+  expect(botUpdate(bot(), { finish: "gold" }, true)).toEqual({
+    finish: "gold",
+  });
   // The form: judged against the form as it opened, never against the Bot read again since.
   const opened = setupDraftOf(bot());
   const since = bot({ roleDescription: "Changed in the web app." });
