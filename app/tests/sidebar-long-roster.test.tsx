@@ -4,11 +4,11 @@ import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { waitUntil } from "../../tests/support/wait-until";
+import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * TEN THOUSAND CONVERSATIONS, AND THE SIDEBAR STAYS SMOOTH.
@@ -459,6 +459,54 @@ describe.skipIf(!asked)("a sidebar with thousands of conversations", () => {
       }
     }
   }, 240_000);
+
+  /*
+   * FOUND ON STAGING: a list that mounts with its rows already read drew none of them. The roster
+   * took its scroller from the sidebar's ref, which React sets only after the roster's own first
+   * layout, so it bound to nothing, measured a window 0px tall and never drew again. Rows read after
+   * it mounted hid it: by then the ref was set. A phone's sidebar is a sheet, mounted each time it
+   * opens, so opening it a second time, with two pages read, is what a person does to meet it.
+   */
+  test("opened again with its rows already read, the roster draws them at once, on a phone", async () => {
+    for (const [engine, browser] of engines) {
+      const { page, server } = await open(browser, {
+        total: 1_000,
+        width: 390,
+      });
+      try {
+        // A second page read: past the rows drawn whole, so the roster is virtualized from now on.
+        await scrollDown(page, server, 100);
+        await page.keyboard.press("Escape");
+        await scroller(page).waitFor({ state: "detached" });
+        const reads = server.reads.length;
+        await page.getByRole("button", { name: "Show sidebar" }).click();
+        await scroller(page).waitFor();
+        let drawn = 0;
+        let held: unknown;
+        await waitUntil(
+          async () => {
+            drawn = await rowsDrawn(page);
+            held = await page.evaluate(() => window.rosterHeld?.());
+            return drawn > 0;
+          },
+          () =>
+            `${engine}: the roster reopened holding ${JSON.stringify(held)} to draw its rows (${drawn} drawn)`,
+        );
+        // Drawn from what was read: nothing was read again to draw it.
+        expect(server.reads.length).toBe(reads);
+        expect((await inSight(page)).slice(0, 4)).toEqual([
+          "p0",
+          "p1",
+          "p2",
+          "c0",
+        ]);
+        await shot(page, `${engine}-reopened-phone`);
+        noPageErrors(server);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 120_000);
 
   test("Tab moves through the rows past the ones first drawn, and focus is never dropped", async () => {
     for (const [engine, browser] of engines) {
