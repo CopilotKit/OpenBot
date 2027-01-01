@@ -1,7 +1,7 @@
 import { homeRecipient } from "@openbot/shared/home-recipient";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import type { ComposerDraft } from "@/components/channels/composer";
 import { heldFileOf } from "@/components/channels/composer/attachments";
 import { forgetSavedDraft } from "@/components/channels/composer/saved-draft";
@@ -10,11 +10,12 @@ import { useRailModel } from "@/components/redesign-shell/bot-rail/rail-model";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { orderBots } from "@/lib/bots/order";
 import { useMainChats } from "@/lib/deployment/queries";
-import { carryHomePicks, sendToMainChat } from "@/lib/main-chat/home-send";
+import { sendOnOpen } from "@/components/channels/composer/send-on-open";
+import { carryHomePicks } from "@/lib/main-chat/home-send";
 import { openMainChatNow } from "@/lib/main-chat/mutations";
+import { openWithMessage } from "@/lib/main-chat/new-subthread";
 import { type SendScope, sendScope } from "@/lib/main-chat/send-scope";
 import type { ConversationModelInput } from "@/lib/models/queries";
-import { newId } from "@/lib/new-id";
 import type { FirstTaskRun } from "@/lib/onboarding/first-task";
 import { useDevicePreference } from "@/lib/sidebar-layout/device";
 import { arranged } from "@/lib/sidebar-layout/rail-order";
@@ -57,10 +58,12 @@ export function useBotsInOwnOrder(
  *   (shared/home-recipient.ts, the same rule OpenBot Mobile's Home picks by).
  * - TAGS. A Bot tagged with `@` starts a subthread of the main chat with it, as a tag in the main chat
  *   itself does (`useMainChatSend`), and the line above the box says so.
- * - SEND. The main chat is opened (or started), and the message sent there (`sendToMainChat`); then
- *   the main chat opens, the same conversation every time. Onboarding's first task, in a main chat
- *   started just now, is sent by the main chat's screen as a new conversation's first message is, so
- *   its run is joined to the onboarding attempt as before.
+ * - SEND. The main chat is opened (or started), and opens with the message, the same conversation
+ *   every time; the main chat's own screen sends it, as the browser's run, so the Bot is offered every
+ *   tool this browser offers (the canvas, drawn answers, approval cards, choices and forms). Started
+ *   just now, it goes as a new conversation's first message does (`openWithMessage`); already there,
+ *   through its box (`sendOnOpen`). Onboarding's first task, in a main chat started just now, is sent
+ *   so too, with its run joined to the onboarding attempt as before.
  *
  * Off (`on` false) with the switch off or an OpenBot that keeps no main chats: Home is today's.
  */
@@ -95,10 +98,6 @@ export function useHomeMainChat({
     idOrNothing,
   );
   const [sending, setSending] = useState(false);
-  /** The message being sent, and its id, kept until it is delivered: a retry sends the same one. */
-  const unsent = useRef<{ text: string; botId: string; id: string } | null>(
-    null,
-  );
 
   const bots = useBotsInOwnOrder(agents);
 
@@ -153,12 +152,6 @@ export function useHomeMainChat({
     setSending(true);
     try {
       const botId = to.id;
-      const kept = unsent.current;
-      const id =
-        kept && kept.text === draft.text && kept.botId === botId
-          ? kept.id
-          : newId();
-      unsent.current = { text: draft.text, botId, id };
       const { pick, notUsed } = await pickFor(botId);
       const { channel: main, created } = await openMainChatNow(
         queryClient,
@@ -186,22 +179,34 @@ export function useHomeMainChat({
           to: "/channel/$channelId",
         });
       } else {
-        await sendToMainChat(queryClient, main, {
-          botId,
-          text: draft.text,
-          id,
-          files: draft.attachments
-            .map(heldFileOf)
-            .filter((file) => file !== undefined),
-          pick,
-          skipApprovals,
-        });
+        /*
+         * The main chat's own screen sends it, as the browser's run with every tool it offers a Bot
+         * (lib/main-chat/new-subthread.ts says why never the server's headless send): as the first
+         * message of a main chat started now, or through the box of one already there, which queues
+         * it while the Bot is still working.
+         */
+        if (created)
+          await openWithMessage(main, {
+            text: draft.text,
+            attachments: draft.attachments,
+            pick,
+            skipApprovals,
+          });
+        else {
+          await carryHomePicks(main, { pick, skipApprovals });
+          sendOnOpen(
+            main.id,
+            draft.text,
+            draft.attachments
+              .map(heldFileOf)
+              .filter((file) => file !== undefined),
+          );
+        }
         await navigate({
           params: { channelId: main.id },
           to: "/channel/$channelId",
         });
       }
-      unsent.current = null;
       remember(botId);
       forgetSavedDraft(draftKey);
       notUsed?.();
