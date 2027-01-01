@@ -71,10 +71,15 @@ function waiting(record: PlanRecord): boolean {
   return recordWaiting(record) !== null;
 }
 
+/** "2 runs skipped": a waiting routine's times skipped meanwhile, said the same on Routines and Inbox. */
+export function skippedRunsWords(skippedRuns: number): string {
+  return `${skippedRuns} ${skippedRuns === 1 ? "run" : "runs"} skipped`;
+}
+
 /** "Waiting for your decision", with how many of its times were skipped meanwhile. */
 export function waitingFact(skippedRuns: number): string {
   if (skippedRuns <= 0) return "Waiting for your decision";
-  return `Waiting for your decision · ${skippedRuns} ${skippedRuns === 1 ? "run" : "runs"} skipped`;
+  return `Waiting for your decision · ${skippedRunsWords(skippedRuns)}`;
 }
 
 /** A routine's last run failed. A goal says what its newest run said, not how it ended. */

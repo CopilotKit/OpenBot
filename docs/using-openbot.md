@@ -3439,6 +3439,8 @@ under **Today**, and what you saved under **Later**), **In progress**, and **Don
 and **Dismissed** going back as far as you like, a page at a time. Tap **Review** or **Answer**, or swipe a row right,
 to open it in place; nothing happens until you tap a choice, and a swipe never starts work, approves or answers. Swipe
 a row left to dismiss it, with **Undo**; dismissing answers nothing. Bring a dismissed row back from **Dismissed**.
+When a routine's run waits on a row, the row says how many of the routine's runs were skipped meanwhile, such as
+"2 runs skipped".
 To find a row, tap **Search** (the magnifier at the end of Inbox's bar, or of a finding you opened from it) and type two
 characters or more of its title, in any case: the rows that match are listed under **For review**, **In progress** and
 **Done today**, as Search in the web app finds them. Tap one to open its conversation, or, when it has none, to open it
