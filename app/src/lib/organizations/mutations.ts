@@ -633,7 +633,9 @@ type JoinRequestAnswer = { organizationId: string; joinRequestId: string };
  */
 export function approveJoinRequestMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: (variables: JoinRequestAnswer): Promise<OrganizationMemberSummary> =>
+    mutationFn: (
+      variables: JoinRequestAnswer,
+    ): Promise<OrganizationMemberSummary> =>
       approveOrganizationJoinRequest(
         variables.organizationId,
         variables.joinRequestId,

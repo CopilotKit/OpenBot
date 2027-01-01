@@ -64,7 +64,8 @@ export function OtherOrganizationGate({ children }: { children: ReactNode }) {
     !SAYS_IT_ITSELF.has(location.pathname) &&
     linkNamesOtherOrganization(linked, own, here)
   )
-    return <OtherOrganizationPage />;
+    // Keyed by the link's organization: a link to another one starts the page, and any ask, afresh.
+    return <OtherOrganizationPage key={linked} />;
   return children;
 }
 
@@ -127,7 +128,7 @@ export function OtherOrganizationPage() {
                 {MESSAGE_LABEL}
               </FieldLabel>
               <Textarea
-                autoFocus
+                data-ask-message=""
                 disabled={ask.pending}
                 id={`${formId}-message`}
                 maxLength={MESSAGE_MAX}
@@ -238,8 +239,7 @@ function AccessLostCard({ ask }: { ask: AskToJoin }) {
             {MESSAGE_LABEL}
           </label>
           <textarea
-            // The ask is what the card is for now: the field is where the person starts.
-            autoFocus
+            data-ask-message=""
             disabled={ask.pending}
             id={`${formId}-message`}
             maxLength={MESSAGE_MAX}

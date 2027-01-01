@@ -11,7 +11,11 @@ import {
   PERSON_APPROVAL_RULES_PATH,
   QUESTIONS_PATH,
 } from "./approvals-api";
-import { JOIN_CALLS, LINKED, waitingJoinRequests } from "./join-request-cards.calls";
+import {
+  JOIN_CALLS,
+  LINKED,
+  waitingJoinRequests,
+} from "./join-request-cards.calls";
 import {
   asked,
   cutOff,
@@ -42,8 +46,7 @@ const approvals = new Map<string, unknown>();
 class Server extends FakeServer {
   override answer(request: Request) {
     const path = new URL(request.url()).pathname;
-    if (approvals.has(path))
-      return { status: 200, json: approvals.get(path) };
+    if (approvals.has(path)) return { status: 200, json: approvals.get(path) };
     return this.notFound();
   }
 }

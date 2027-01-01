@@ -13,23 +13,23 @@ export type AskPhase = "closed" | "writing" | "sent";
  * keeps the one request. A refusal (more than 10 asks an hour) stays under the message in the server's
  * own words, with the message still typed.
  *
- * The heading is focused at each step, so a screen reader hears where the page now is.
+ * Opened, the message field has the focus, where the person starts; once sent, the heading does, so
+ * a screen reader hears where the page now is. A link to another organization starts again from the
+ * top: the page is keyed by the link's organization (`OtherOrganizationGate`).
  */
 export function useAskToJoin(linked: string | undefined) {
   const [phase, setPhase] = useState<AskPhase>("closed");
   const [message, setMessage] = useState("");
   const ask = useMutation(requestToJoinOrganizationMutationOptions());
   const { reset } = ask;
-  // A link to another organization starts again from the top.
-  useEffect(() => {
-    setPhase("closed");
-    setMessage("");
-    reset();
-  }, [linked, reset]);
   useEffect(() => {
     if (phase === "closed") return;
     document
-      .querySelector<HTMLElement>("#first-visit-heading, [data-ask-heading]")
+      .querySelector<HTMLElement>(
+        phase === "writing"
+          ? "[data-ask-message]"
+          : "#first-visit-heading, [data-ask-heading]",
+      )
       ?.focus();
   }, [phase]);
   return {

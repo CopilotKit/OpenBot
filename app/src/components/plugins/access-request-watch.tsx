@@ -120,9 +120,7 @@ function JoinRequestWatch() {
   // `answered`: until the list has answered, `requests` is an empty list, not the news.
   const { requests, admin, organizationId, answered } = useJoinRequests();
   const router = useRouter();
-  const seen = useRef<{ organization: string; ids: Set<string> } | null>(
-    null,
-  );
+  const seen = useRef<{ organization: string; ids: Set<string> } | null>(null);
   useEffect(() => {
     if (!admin || organizationId === undefined || !answered) return;
     const previous =

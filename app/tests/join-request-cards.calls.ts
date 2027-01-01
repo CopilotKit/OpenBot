@@ -132,7 +132,11 @@ export const JOIN_CALLS: JoinCall[] = [
     scene: "member",
     ask: `Ask to join the organization at https://openbot.example/?organization=${LINKED}`,
     tool: "manage_my_membership",
-    args: { action: "request_to_join", organizationId: LINKED, message: MESSAGE },
+    args: {
+      action: "request_to_join",
+      organizationId: LINKED,
+      message: MESSAGE,
+    },
     change: ASK,
     state: "waiting",
   },
@@ -141,7 +145,11 @@ export const JOIN_CALLS: JoinCall[] = [
     scene: "member",
     ask: "Yes, send it.",
     tool: "manage_my_membership",
-    args: { action: "request_to_join", organizationId: LINKED, message: MESSAGE },
+    args: {
+      action: "request_to_join",
+      organizationId: LINKED,
+      message: MESSAGE,
+    },
     state: "done",
     result: ranResult({ requested: true }),
   },
@@ -165,7 +173,10 @@ export function waitingJoinRequests(): unknown[] {
       policy: {
         behaviour: "ask",
         source: "safety",
-        reason: "Letting someone into your organization always asks you first.",
+        reason:
+          call.tool === "manage_people"
+            ? "Letting someone into your organization always asks you first."
+            : "Asking to join an organization asks you first.",
         closed: true,
       },
     },

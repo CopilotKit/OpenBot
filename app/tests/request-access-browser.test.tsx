@@ -157,7 +157,11 @@ class Server extends FakeServer {
         this.joinRequests = this.joinRequests.filter((one) => one.id !== id);
         return {
           status: 409,
-          json: problemBody(409, "This request was already answered.", "CONFLICT"),
+          json: problemBody(
+            409,
+            "This request was already answered.",
+            "CONFLICT",
+          ),
           contentType: "application/problem+json",
         };
       }
@@ -238,7 +242,9 @@ describe.skipIf(!asked)("asking to join an organization, and answering", () => {
         try {
           await shoot(page, "request-access", "closed", engine, look);
           expect(await words(page)).not.toContain(ELSEWHERE);
-          const ask = card(page).getByRole("button", { name: "Request access" });
+          const ask = card(page).getByRole("button", {
+            name: "Request access",
+          });
           expect(await ask.evaluate((one) => one.tagName)).toBe("BUTTON");
           await ask.click();
           const message = card(page).getByRole("textbox");
@@ -249,7 +255,9 @@ describe.skipIf(!asked)("asking to join an organization, and answering", () => {
           await message.fill("I run the Tuesday ops review.");
           await shoot(page, "request-access", "form", engine, look);
           expect(await cutOff(page)).toEqual({ sideways: false, cut: [] });
-          await card(page).getByRole("button", { name: "Send request" }).click();
+          await card(page)
+            .getByRole("button", { name: "Send request" })
+            .click();
           await expectSettled(() => server.asks.map((one) => one.body)).toEqual(
             [
               {
@@ -260,15 +268,15 @@ describe.skipIf(!asked)("asking to join an organization, and answering", () => {
           );
           expect(server.asks[0]?.key).toBeTruthy();
           // Sent: the ask is closed, the page says so, and there's nothing more to press but the way home.
-          await expectSettled(() => card(page).getByRole("textbox").count()).toBe(
-            0,
-          );
+          await expectSettled(() =>
+            card(page).getByRole("textbox").count(),
+          ).toBe(0);
           await expectSettled(() =>
             card(page).getByRole("button", { name: "Request access" }).count(),
           ).toBe(0);
-          await expectSettled(() => card(page).getByRole("status").count()).toBe(
-            1,
-          );
+          await expectSettled(() =>
+            card(page).getByRole("status").count(),
+          ).toBe(1);
           await shoot(page, "request-access", "sent", engine, look);
           expect(await words(page)).not.toContain(ELSEWHERE);
           expect(server.switched).toEqual([]);
@@ -283,9 +291,13 @@ describe.skipIf(!asked)("asking to join an organization, and answering", () => {
         server.tooMany = true;
         const page = await openLink(engine, look, server);
         try {
-          await card(page).getByRole("button", { name: "Request access" }).click();
+          await card(page)
+            .getByRole("button", { name: "Request access" })
+            .click();
           await card(page).getByRole("textbox").fill("Please let me in.");
-          await card(page).getByRole("button", { name: "Send request" }).click();
+          await card(page)
+            .getByRole("button", { name: "Send request" })
+            .click();
           await expectSettled(async () =>
             (await card(page).getByRole("alert").innerText()).trim(),
           ).toBe(TOO_MANY);
@@ -296,11 +308,13 @@ describe.skipIf(!asked)("asking to join an organization, and answering", () => {
           expect(await cutOff(page)).toEqual({ sideways: false, cut: [] });
           // Asking again is fine: the same press sends again.
           server.tooMany = false;
-          await card(page).getByRole("button", { name: "Send request" }).click();
+          await card(page)
+            .getByRole("button", { name: "Send request" })
+            .click();
           await expectSettled(() => server.asks.length).toBe(2);
-          await expectSettled(() => card(page).getByRole("textbox").count()).toBe(
-            0,
-          );
+          await expectSettled(() =>
+            card(page).getByRole("textbox").count(),
+          ).toBe(0);
         } finally {
           await page.close();
         }
@@ -313,10 +327,14 @@ describe.skipIf(!asked)("asking to join an organization, and answering", () => {
         try {
           await expectSettled(() => card(page).count()).toBe(0);
           await shoot(page, "request-access", "today-closed", engine, look);
-          await todays(page).getByRole("button", { name: "Request access" }).click();
+          await todays(page)
+            .getByRole("button", { name: "Request access" })
+            .click();
           await todays(page).getByRole("textbox").fill("For the ops review.");
           await shoot(page, "request-access", "today-form", engine, look);
-          await todays(page).getByRole("button", { name: "Send request" }).click();
+          await todays(page)
+            .getByRole("button", { name: "Send request" })
+            .click();
           await expectSettled(() => server.asks.map((one) => one.body)).toEqual(
             [{ organizationId: ELSEWHERE, message: "For the ops review." }],
           );
@@ -369,14 +387,18 @@ describe.skipIf(!asked)("asking to join an organization, and answering", () => {
           const membersRead = () =>
             server.asked.filter((one) => one === `${OWN.id} /members`).length;
           const readBefore = membersRead();
-          await section.getByRole("button", { name: "Approve Sam Ortiz" }).click();
+          await section
+            .getByRole("button", { name: "Approve Sam Ortiz" })
+            .click();
           await expectSettled(() => server.answered).toEqual([
             `approve ${SAM.id}`,
           ]);
           await expectSettled(() =>
             section.locator(`[data-join-request="${SAM.id}"]`).count(),
           ).toBe(0);
-          await expectSettled(() => section.getByRole("status").count()).toBe(1);
+          await expectSettled(() => section.getByRole("status").count()).toBe(
+            1,
+          );
           // A new member: the members are read again.
           await expectSettled(() => membersRead()).toBeGreaterThan(readBefore);
           await shoot(page, "request-access", "approved", engine, look);
@@ -392,7 +414,9 @@ describe.skipIf(!asked)("asking to join an organization, and answering", () => {
           ).toBe(0);
 
           // Answered by somebody else meanwhile: said, and the row goes.
-          await section.getByRole("button", { name: "Decline Lee Park" }).click();
+          await section
+            .getByRole("button", { name: "Decline Lee Park" })
+            .click();
           await expectSettled(() =>
             section.locator(`[data-join-request="${LEE.id}"]`).count(),
           ).toBe(0);
@@ -402,14 +426,14 @@ describe.skipIf(!asked)("asking to join an organization, and answering", () => {
           await expectSettled(() => section.getByRole("alert").count()).toBe(0);
 
           // No seat free: the way to add one, beside the server's sentence.
-          await section.getByRole("button", { name: "Approve Kim Adler" }).click();
+          await section
+            .getByRole("button", { name: "Approve Kim Adler" })
+            .click();
           await expectSettled(() =>
             section.locator('a[data-answer="add-seat"]').count(),
           ).toBe(1);
-          expect(
-            await section
-              .locator('a[data-answer="add-seat"]')
-              .getAttribute("href"),
+          await expectSettled(() =>
+            section.locator('a[data-answer="add-seat"]').getAttribute("href"),
           ).toStartWith("/settings/billing/seats");
           await expectSettled(() => section.getByRole("alert").count()).toBe(1);
           await expectSettled(() =>
@@ -435,15 +459,15 @@ describe.skipIf(!asked)("asking to join an organization, and answering", () => {
         .locator('[data-slot="page-section"]')
         .first()
         .waitFor({ timeout: 15_000 });
-      await expectSettled(() => page.locator("section#join-requests").count()).toBe(
-        0,
-      );
+      await expectSettled(() =>
+        page.locator("section#join-requests").count(),
+      ).toBe(0);
       await expectSettled(() =>
         page.locator('[data-slot="invitation-count"]').count(),
       ).toBe(0);
-      expect(
-        server.asked.some((one) => one.endsWith("/join-requests")),
-      ).toBe(false);
+      expect(server.asked.some((one) => one.endsWith("/join-requests"))).toBe(
+        false,
+      );
     } finally {
       await page.close();
     }

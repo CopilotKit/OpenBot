@@ -208,9 +208,14 @@ test("a member's own ask shows what they wrote and that it was sent, and never t
     sent.querySelector('[data-slot="join-request-message"]')?.textContent,
   ).toBe(`“${MESSAGE}”`);
   expect(within(sent).getByRole("status")).toBeTruthy();
-  // Nothing about the organization anywhere but the person's own words to their Bot.
-  const drawn = [...view.container.querySelectorAll("figure, [role=region]")]
+  // Nothing about the organization on either card: only the person's own words to their Bot hold it.
+  const drawn = [
+    ...view.container.querySelectorAll(
+      "figure[data-settings-card], [data-slot=decision-card]",
+    ),
+  ]
     .map((one) => one.textContent ?? "")
     .join(" ");
+  expect(drawn).toContain(MESSAGE);
   expect(drawn).not.toContain(LINKED);
 });

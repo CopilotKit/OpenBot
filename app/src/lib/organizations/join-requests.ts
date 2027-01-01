@@ -85,7 +85,9 @@ export function joinRequestNotice(request: JoinRequest) {
   const message = request.message?.trim();
   return {
     title: `${requesterName(request)} asked to join your organization`,
-    body: message ? `“${message}”` : "Approve or decline it in Organization settings.",
+    body: message
+      ? `“${message}”`
+      : "Approve or decline it in Organization settings.",
     tag: `openbot-join-request-${request.id}`,
     path: `${JOIN_REQUESTS_PATH}#${JOIN_REQUESTS_HASH}`,
   };
