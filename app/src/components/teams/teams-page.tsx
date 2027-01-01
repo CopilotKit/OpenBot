@@ -20,12 +20,14 @@ import {
   Item,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { failureSaid } from "@/lib/load-failure";
 import { SEARCH_MAX } from "@/lib/people/queries";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import {
   type TeamSummary,
   teamListPagesQueryOptions,
@@ -51,6 +53,8 @@ function Teams({ paths }: { paths: TeamPaths }) {
   const list = useInfiniteQuery(teamListPagesQueryOptions(query));
   const teams = list.data?.pages.flatMap((page) => page.teams) ?? [];
   const canCreate = list.data?.pages[0]?.canCreate === true;
+  // The new design: each team with its mark, and New team as the list's last row.
+  const redesign = useRedesignDrawn();
 
   // The empty state's; the page's own is `PageAddButton`, so the page has one filled button.
   const newTeam = () => (
@@ -67,7 +71,7 @@ function Teams({ paths }: { paths: TeamPaths }) {
   return (
     <PageShell
       action={
-        canCreate ? (
+        canCreate && !redesign ? (
           <PageAddButton link={paths.newTeam()}>New team</PageAddButton>
         ) : undefined
       }
@@ -117,6 +121,11 @@ function Teams({ paths }: { paths: TeamPaths }) {
                 render={(props) => <Link {...props} {...paths.team(team.id)} />}
                 size="sm"
               >
+                {redesign ? (
+                  <ItemMedia variant="icon">
+                    <IconUsersGroup />
+                  </ItemMedia>
+                ) : null}
                 <ItemContent className="min-w-0">
                   <ItemTitle>{team.name}</ItemTitle>
                   {team.description ? (
@@ -131,6 +140,23 @@ function Teams({ paths }: { paths: TeamPaths }) {
               {index !== teams.length - 1 && <Separator />}
             </StaggerItem>
           ))}
+          {redesign && canCreate ? (
+            <>
+              <Separator />
+              <Item
+                data-row="command"
+                render={(props) => <Link {...props} {...paths.newTeam()} />}
+                size="sm"
+              >
+                <ItemMedia variant="icon">
+                  <IconPlus />
+                </ItemMedia>
+                <ItemContent>
+                  <ItemTitle>New team</ItemTitle>
+                </ItemContent>
+              </Item>
+            </>
+          ) : null}
         </PageRows>
       )}
       {/* Only when the server says there is another page, as on Admin's People. */}

@@ -37,6 +37,8 @@
 /* A configuration page in the new design, and its switch; draws nothing without data-redesign. */
 @import "./components/layout/redesign-page.css";
 @import "./components/settings-frame/settings-frame.css";
+/* The organization's pages, Billing, Usage, Monthly spend and the run limit card, in the new design. */
+@import "./components/org-pages/org-pages.css";
 /* The new design's first visit: onboarding's card, drawn only where the new design is offered. */
 @import "./components/onboarding/first-visit.css";
 

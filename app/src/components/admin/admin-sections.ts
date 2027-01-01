@@ -7,6 +7,7 @@ import {
   IconBuildingBank,
   IconBulb,
   IconChartBar,
+  IconChartPie,
   IconCloudCog,
   IconFileText,
   IconHistory,
@@ -386,6 +387,31 @@ export function withSupportAccess(
   return sections.map((section) =>
     section.title === "Organization"
       ? { ...section, items: [...section.items, SUPPORT_ACCESS_ENTRY] }
+      : section,
+  );
+}
+
+/**
+ * Monthly spend: every Bot's spend this month against its limit, in the new design's Admin settings
+ * (its `limits`, under Controls). Part of Bot admin, so only where Bot admin is offered; with the new
+ * design off each Bot's limit stays on its own Overview, and Admin's sidebar is as it was.
+ */
+export const MONTHLY_SPEND_ENTRY: AdminEntry = {
+  title: "Monthly spend",
+  description: "See what each Bot spent this month against its limit.",
+  icon: IconChartPie,
+  linkOptions: { to: "/admin/spend" },
+};
+
+/** The sections, with Monthly spend at the end of the organization's where Bot admin is offered. */
+export function withMonthlySpend(
+  sections: readonly AdminSection[],
+  offered: boolean,
+): readonly AdminSection[] {
+  if (!offered) return sections;
+  return sections.map((section) =>
+    section.title === "Organization"
+      ? { ...section, items: [...section.items, MONTHLY_SPEND_ENTRY] }
       : section,
   );
 }

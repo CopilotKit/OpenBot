@@ -146,6 +146,16 @@ const PARENTS: readonly { under: string; back: Back }[] = [
     label: "Computer",
     linkProps: { to: "/settings/computer" },
   }),
+  // The plan's pages, opened from Billing, before the organization's other pages.
+  ...each(
+    ["/settings/organization/invoices", "/settings/organization/cancel-plan"],
+    { label: "Billing", linkProps: { to: "/settings/billing" } },
+  ),
+  // The organization's pages: Invite a member, a member's page, and Teams.
+  ...each(["/settings/organization/", "/settings/teams"], {
+    label: "Organization",
+    linkProps: { to: "/settings/organization" },
+  }),
   // Every Bot's pages.
   ...each(
     [
@@ -187,6 +197,7 @@ export const ADMIN_SYNONYMS: Readonly<Record<string, string>> = {
   approvals: "ask every time policy what would happen rules guidance",
   "identity-providers": "saml oidc scim sso sign in",
   computers: "computer browser restore",
+  spend: "budget costs limits",
   enterprise: "import sync",
   "history-sync": "import sync",
   skills: "slash commands library",

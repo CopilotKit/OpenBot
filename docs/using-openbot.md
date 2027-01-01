@@ -1305,6 +1305,34 @@ it's already on your OpenBot. Press a row to open that connector's page, or Add 
 that isn't added yet. Finding a connector adds nothing; your Bot offers the one you want with
 **Connect**.
 
+**Organization** starts with your organization's row: its name, how many members it has and, for an
+owner or an admin, **Invite**, which opens **Invite a member** as a page of its own: their email, the
+role they join with, what the seat costs where there is a plan, then **Invite**. **Your
+invitations** lists the invitations waiting for your answer. **People** lists everyone in it with
+their role. An owner or an admin chooses a person to open their page, where they change the person's
+role with **Save role** or remove them with **Remove from organization**. Your own row opens your
+page too, with **Leave organization**. **Teams** and, for an admin, **Admin settings** come after.
+
+**Billing** shows where the organization stands on its plan. On the free trial it shows how many of
+your free Bot runs you've used, how many are left, and **View usage**. An owner or an admin then has
+the plan's one action (**Add a card** while Bots wait for one, **Keep plan** for a canceled plan, or
+**Cancel plan**), **See pricing**, and **Payment**: the card, the billing address while it's missing,
+and **Invoices**. Adding or changing the card happens on the payment company's own page. A member sees
+who manages the plan, and **Ask an admin** while their runs wait for a card.
+
+**Usage** shows how many tokens your Bots used over the last 7, 30 or 90 days or 12 months, as one
+bar a day, week or month. Point at a bar, or Tab to the chart and use the arrow keys, Home and End,
+to read that day's count above it. Under the chart each Bot (or model) has its share. **Export CSV**
+saves the same days as a file.
+
+In **Admin settings**, **Monthly spend** (under Controls, where Bot admin is on) lists every Bot with
+its estimated spend this month against its limit, and **At limit** on a Bot that can't start anything
+new until the month turns. Choose a Bot to open it in Bot admin, where you set its limit.
+
+A run that stops at its limit asks **Keep going?** in the conversation: how many steps it took, what
+it has done so far, and two answers, **Keep going** and **Stop here**, each saying what it does. Pick
+one and press the button, which is named for the answer you picked.
+
 Press Esc to clear a search, then to go up a level (from an Admin page to Admin settings), then to
 leave Settings and go back to where you were. When you leave Settings, the button or box you opened
 it from has the focus again, so you can carry on with the keyboard. The search button at the top
