@@ -1,5 +1,5 @@
 import MenuView from "@expo/ui/community/menu";
-import { Pressable, View } from "react-native";
+import { Pressable, useWindowDimensions, View } from "react-native";
 import { BotOrb } from "../components/bot-orb";
 import { Icon } from "../components/icon";
 import { Text } from "../components/text";
@@ -13,6 +13,10 @@ import {
   chatMenuRows,
 } from "./chat-menu";
 
+/** The design's narrow phone (its `max-width: 439px` rules) and its narrowest (`max-width: 379px`). */
+const NARROW = 439;
+const NARROWEST = 379;
+
 type HeadedBot = {
   id: string;
   name: string;
@@ -25,8 +29,10 @@ type HeadedBot = {
 /**
  * The title of a Bot's main chat's bar, in the new design, at the bar's start after the way back: the Bot's 21px orb
  * and its name in 16px with a small chevron, the way to the Bot's settings ("{Bot} settings"), headed "Chat with {Bot}"
- * for a screen reader. The design's `#botDetails` at a phone's size: 44px high, 5px in, 8px between, a long name cut
- * short.
+ * for a screen reader. The design's `#botDetails` at a phone's size: 44px high, 5px in, 8px between.
+ *
+ * On a phone 439pt wide or less the design gives the name two lines on a 1.16 line, 6px from the orb, so a normal name
+ * reads in full and only a long one is cut, at the end of its second line; 379pt or less, at 15px.
  */
 export function MainChatTitle({
   bot,
@@ -35,6 +41,9 @@ export function MainChatTitle({
   bot: HeadedBot;
   onOpenSettings: () => void;
 }) {
+  const { width } = useWindowDimensions();
+  const narrow = width <= NARROW;
+  const narrowest = width <= NARROWEST;
   return (
     <View
       accessibilityRole="header"
@@ -46,14 +55,14 @@ export function MainChatTitle({
         accessibilityLabel={`${bot.name} settings`}
         hitSlop={4}
         onPress={onOpenSettings}
-        className="min-h-11 flex-row items-center gap-2 px-[5px] active:opacity-60"
+        className={`min-h-11 flex-row items-center px-[5px] active:opacity-60 ${narrow ? "gap-1.5" : "gap-2"}`}
       >
         <BotOrb seed={bot.seed} finish={bot.finish} name={bot.name} size={21} />
         <Text
-          numberOfLines={1}
+          numberOfLines={narrow ? 2 : 1}
           // The design's `#botDetails` on a phone: 590.
           weight={590}
-          className="shrink text-[16px] tracking-[-0.35px]"
+          className={`shrink tracking-[-0.35px] ${narrowest ? "text-[15px] leading-[17.4px]" : narrow ? "text-[16px] leading-[18.56px]" : "text-[16px]"}`}
         >
           {bot.name}
         </Text>

@@ -22,7 +22,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { flushSync } from "react-dom";
 import { BotOrb } from "@/components/agents/bot-orb";
 import {
   FRAMEWORKS_SENTENCE,
@@ -119,6 +118,11 @@ import {
   placeTemplateSkills,
 } from "@/lib/skills/mutations";
 import { skillListQueryOptions } from "@/lib/skills/queries";
+import {
+  changeView,
+  motionQuiet,
+  viewTransitions,
+} from "@/lib/view-transition";
 import { queryClient } from "@/query-client";
 
 /*
@@ -1764,66 +1768,51 @@ function Toggle({
 
 /* ---------- Birth ---------- */
 
-/** Whether the arrival may move: never with reduced motion, in a hidden tab, or from the keyboard. */
-function quiet(): boolean {
-  return (
-    document.hidden ||
-    document.documentElement.hasAttribute("data-keys") ||
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true
-  );
-}
-
 /**
  * The new Bot's orb travels from the dialog to its first view (a view transition named
  * `chosen-orb`, bot-maker.css), the rest of the view fading in after it. Where view transitions
  * aren't there, the change is made and the first view's orb rises the last 8px (`data-birth=arrive`).
- * The change itself is never held up by the motion.
+ * The change itself is never held up by the motion: a first view not drawn within the transition's
+ * short wait isn't animated to (`changeView`, lib/view-transition.ts).
  */
 function birth(commit: () => void) {
   const root = document.documentElement;
-  const start = (
-    document as Document & {
-      startViewTransition?: (update: () => Promise<void> | void) => {
-        finished: Promise<void>;
-      };
-    }
-  ).startViewTransition?.bind(document);
-  if (quiet()) {
+  if (motionQuiet()) {
     commit();
     return;
   }
-  if (!start) {
+  const arrive = () => {
     root.dataset.birth = "arrive";
-    commit();
     window.setTimeout(() => {
       if (root.dataset.birth === "arrive") delete root.dataset.birth;
-    }, 600);
+    }, ARRIVE_WITHIN_MS);
+  };
+  if (!viewTransitions()) {
+    arrive();
+    commit();
     return;
   }
   root.dataset.birth = "from";
-  const transition = start(async () => {
-    flushSync(commit);
-    root.dataset.birth = "to";
-    await greetingDrawn();
-  });
-  void transition.finished.finally(() => {
-    delete root.dataset.birth;
+  // Through the one wrapper (lib/view-transition.ts): its wait for the first view is a
+  // MutationObserver and a 200 ms timer, never animation frames, which don't run while the update
+  // holds the page (a wait in frames timed the transition out and left the new chat grey).
+  changeView({
+    commit: () => {
+      commit();
+      root.dataset.birth = "to";
+    },
+    drawn: () => document.querySelector(".first-greeting") !== null,
+    // Its first view isn't there yet (its chat still opening): no orb to carry, so none is; its
+    // orb rises when the view comes, as where view transitions aren't there.
+    notDrawn: arrive,
+    ended: () => {
+      if (root.dataset.birth !== "arrive") delete root.dataset.birth;
+    },
   });
 }
 
-/** Waits a few frames for the first view's greeting to be drawn, never long. */
-function greetingDrawn(): Promise<void> {
-  return new Promise((resolve) => {
-    let frames = 0;
-    const look = () => {
-      if (document.querySelector(".first-greeting") || frames > 12)
-        return resolve();
-      frames += 1;
-      window.requestAnimationFrame(look);
-    };
-    look();
-  });
-}
+/** How long a first view that arrives after the change has to rise, as where view transitions aren't. */
+const ARRIVE_WITHIN_MS = 600;
 
 /** The composer of the Bot's first view takes focus once it is there. */
 function focusComposer() {

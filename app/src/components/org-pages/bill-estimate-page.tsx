@@ -1,10 +1,10 @@
 import { Navigate } from "@tanstack/react-router";
 import { IconCreditCard, IconExternalLink } from "@/components/icons";
 import { PageEmpty, PageShell } from "@/components/layout/page-shell";
+import { useRedesignAnswer } from "@/lib/deployment/queries";
 import type { PlanStatus, SeatPrice } from "@/lib/plan/queries";
 import { usePlan, useSeatPrice } from "@/lib/plan/queries";
 import { money, PRICING_URL, SEE_PRICING } from "@/lib/plan/words";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
 
 /** The page's name as the design gives it: an estimate before the plan starts, a breakdown after. */
 export function estimateTitle(plan: PlanStatus): string {
@@ -25,10 +25,12 @@ export function estimateTitle(plan: PlanStatus): string {
  * page is a press away.
  */
 export function BillEstimatePage() {
-  const drawn = useRedesignDrawn();
+  const redesign = useRedesignAnswer();
   const plan = usePlan();
   const price = useSeatPrice(plan);
-  if (!drawn) return <Navigate replace to="/settings/organization" />;
+  // Decided on the server's answer, never before it is in (`useRedesignAnswer`).
+  if (redesign === undefined) return null;
+  if (!redesign) return <Navigate replace to="/settings/organization" />;
   if (plan === undefined || price === undefined) return null;
   const title = estimateTitle(plan);
   const pricing = (

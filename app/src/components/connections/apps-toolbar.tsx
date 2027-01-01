@@ -115,7 +115,11 @@ export function AppsToolbar({
   children?: ReactNode;
 }) {
   return (
-    <div ref={ref} className="sticky top-0 z-10 border-b bg-background py-2">
+    <div
+      className="sticky top-0 z-10 border-b bg-background py-2"
+      data-sticky-head=""
+      ref={ref}
+    >
       <div className="flex items-center gap-2">
         <SearchInput
           aria-label={label}

@@ -1,0 +1,145 @@
+import type { Message } from "@ag-ui/core";
+import { CopilotKitProvider } from "@copilotkit/react-core/v2";
+import { TURN_ORIGIN_ACTIVITY } from "@openbot/shared/turn-origin";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { createRoot } from "react-dom/client";
+import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { Composer } from "@/components/channels/composer/composer";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { agentListQueryOptions } from "@/lib/agents/queries";
+import { checkInItemKeys } from "@/lib/check-in-items/queries";
+import { deploymentKeys } from "@/lib/deployment/queries";
+import { finishAttributes } from "@/lib/finish";
+import { setCurrentOrganization } from "@/lib/organizations/current";
+import { WatchedQueryClient } from "./watched-query-client";
+
+/**
+ * A worked finding's subthread in the new design (the prototype's `fix` scene), as a page of its own
+ * for finding-subthread-layout.test.tsx to bundle and load in a browser: the app's own line for the
+ * item a Bot found, as Work on it keeps it at the top of the subthread, then the Bot's answer, and the
+ * message box under it all.
+ */
+
+const ITEM = "item_trial";
+const TITLE = "Fix the trial length in the launch analysis";
+
+const messages: Message[] = [
+  {
+    id: `turn-origin:${ITEM}`,
+    role: "activity",
+    activityType: TURN_ORIGIN_ACTIVITY,
+    content: { kind: "item", itemId: ITEM, title: TITLE },
+  } as Message,
+  {
+    id: "answer",
+    role: "assistant",
+    content:
+      'I changed the trial length to "14-day trial" in the summary and in the pricing table, so the analysis now matches the pricing page and the launch email.\n\nNothing else in the document mentions it.',
+  } as Message,
+];
+
+const queryClient = new WatchedQueryClient({
+  defaultOptions: { queries: { retry: false } },
+});
+setCurrentOrganization("default");
+queryClient.setQueryData(deploymentKeys.redesign("default"), true);
+queryClient.setQueryData(deploymentKeys.capabilities(), {
+  generativeUi: true,
+  selfHostBanner: false,
+  localEvaluation: false,
+  edition: "team",
+  bugReports: true,
+});
+queryClient.setQueryData(checkInItemKeys.detail(ITEM), {
+  id: ITEM,
+  botId: "ledger",
+  checkInId: "check_in_1",
+  title: TITLE,
+  detail:
+    'The launch analysis says "30-day trial" in its summary and in the pricing table. The pricing page and the launch email both say 14 days.',
+  sourceApp: "Google Docs",
+  sourceRef: null,
+  sourceLink: null,
+  status: "started",
+  pingId: null,
+  deliveredAt: null,
+  resolvedAt: null,
+  createdAt: "2026-12-30T09:00:00.000Z",
+});
+queryClient.setQueryData(agentListQueryOptions().queryKey, [
+  {
+    assignedToMe: false,
+    runsOnOpenBotModel: false,
+    keyFromOpenBot: false,
+    id: "ledger",
+    name: "Ledger",
+    title: "Finance",
+    roleDescription: "Keeps the books.",
+    avatarSeed: "ledger",
+    finish: "gold",
+    visibility: "private",
+    endpoint: null,
+    builtIn: false,
+    hasAuth: false,
+    hasCallbackToken: false,
+    isolated: false,
+    isolationActive: false,
+    isolationOffReason: null,
+    hidden: false,
+    pinned: false,
+    systemOwned: false,
+    canManage: true,
+    mine: true,
+  },
+]);
+document.documentElement.dataset.redesign = "";
+
+function Conversation() {
+  return (
+    <div
+      className="bg-background text-foreground"
+      data-slot="conversation"
+      {...finishAttributes("ledger", "gold")}
+      style={{ display: "flex", flexDirection: "column", height: "100dvh" }}
+    >
+      <div
+        data-slot="conversation-transcript"
+        style={{ flex: 1, minHeight: 0, position: "relative" }}
+      >
+        <ChatTranscript
+          label="Messages"
+          messages={messages}
+          restoring={false}
+          threadId="thread-trial"
+        />
+      </div>
+      <div className="mx-auto w-full max-w-3xl px-4 pb-4">
+        <Composer onSubmit={async () => {}} takesPageTyping />
+      </div>
+    </div>
+  );
+}
+
+const root = document.getElementById("root");
+if (root) {
+  const route = createRootRoute({ component: Conversation });
+  const router = createRouter({
+    routeTree: route,
+    history: createMemoryHistory({ initialEntries: ["/channel/sub_trial"] }),
+  });
+  createRoot(root).render(
+    <QueryClientProvider client={queryClient}>
+      <CopilotKitProvider runtimeUrl={`${location.origin}/api/copilotkit`}>
+        <TooltipProvider>
+          <RouterProvider router={router as never} />
+        </TooltipProvider>
+      </CopilotKitProvider>
+    </QueryClientProvider>,
+  );
+}

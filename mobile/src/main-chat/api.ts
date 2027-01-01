@@ -119,8 +119,8 @@ export async function sendNewSubthread({
 
 /**
  * SEND A MESSAGE THAT TAGS BOTS, as the line over the box said (the web app's main-chat send):
- * - in a main chat, it starts a subthread with them and goes there, so the main chat stays the person's conversation
- *   with its own Bot alone;
+ * - in a main chat, it goes to the main chat's own Bot, which works with them and reports back there (`hand-off`);
+ * - asked for on purpose (`new-subthread`), it starts a subthread with them and goes there;
  * - in a subthread, it adds the Bots not there yet, then goes to every Bot it names.
  * One Bot tagged answers alone; several answer in turn. The files going with it go where it goes (../hold-files.ts),
  * so a message that starts a subthread takes its files there. Answers the conversation it went to, for the screen to
@@ -159,7 +159,11 @@ export async function sendTagged({
     for (const botId of scope.botIds.filter((one) => !members.includes(one)))
       await addConversationBot(ORGANIZATION_ID, target, { botId }, once());
   if (files.length) await holdFilesIn(target, files, onHeld);
-  const only = scope.botIds.length === 1 ? scope.botIds[0] : undefined;
+  // Handed off, it is the main chat's own Bot's to answer: no tagged Bot answers in its place.
+  const only =
+    scope.action !== "hand-off" && scope.botIds.length === 1
+      ? scope.botIds[0]
+      : undefined;
   await sendConversationMessage(ORGANIZATION_ID, target, {
     id,
     text,

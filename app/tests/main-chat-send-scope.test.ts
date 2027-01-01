@@ -36,14 +36,14 @@ const withSales: ChatPlace = {
 };
 
 describe("the line above the message box", () => {
-  test("in the main chat, a tag starts a new subthread with the tagged Bots", () => {
+  test("in the main chat, a tag is a Bot the main chat's own Bot works with, never a new subthread", () => {
     const scope = sendScope(main, ["sales", "finance"]);
     expect(scope).toEqual({
-      action: "new-subthread",
+      action: "hand-off",
       botIds: ["sales", "finance"],
     });
     expect(scope && sendScopeWords(scope, name)).toBe(
-      "New Subthread with Sales and Finance",
+      "Work with Sales and Finance",
     );
   });
 

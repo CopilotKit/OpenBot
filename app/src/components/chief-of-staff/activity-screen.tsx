@@ -1,7 +1,5 @@
-import { RAISED_ANYWAY } from "@openbot/shared/inbox-words";
 import { lookSentences } from "@openbot/shared/proactivity-look-words";
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { IconInbox } from "@/components/icons";
@@ -30,21 +28,18 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import { toast } from "@/components/ui/toast";
 import type { ProactivityHeldBackItem } from "@/lib/api/generated/model";
-import { raiseHeldBackMutationOptions } from "@/lib/chief-of-staff/mutations";
 import {
   chiefOfStaffActivityQueryOptions,
   chiefOfStaffCoverageQueryOptions,
   chiefOfStaffQueryOptions,
   type Look,
 } from "@/lib/chief-of-staff/queries";
-import { useRedesign } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
 import { activityLookRun, lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
-import { queryClient } from "@/query-client";
 import { HeldWhy } from "./held-why";
+import { RaiseAnywayAction, useRaiseAnyway } from "./raise-anyway";
 import { BACK_TO_SETTINGS } from "./page-frame";
 
 const EVERY_BOT = "every";
@@ -244,17 +239,7 @@ export function HeldBackRow({
   item: ProactivityHeldBackItem;
   at: string;
 }) {
-  const redesign = useRedesign();
-  const navigate = useNavigate();
-  const raise = useMutation({
-    ...raiseHeldBackMutationOptions(queryClient),
-    // The new design says where it went and opens it: For review, as its Raise anyway does.
-    onSuccess: () => {
-      if (!redesign) return;
-      toast.add({ title: RAISED_ANYWAY, type: "success" });
-      void navigate({ to: "/inbox" });
-    },
-  });
+  const raise = useRaiseAnyway();
   const raised = item.raisedAnyway || raise.isSuccess;
   return (
     <Item data-raised={raised} data-row="held-back-row" size="sm">
@@ -281,18 +266,7 @@ export function HeldBackRow({
         <HeldWhy why={item.why} />
       </ItemContent>
       <ItemActions>
-        {raised ? (
-          <Badge variant="success">Raised</Badge>
-        ) : (
-          <Button
-            disabled={raise.isPending}
-            onClick={() => raise.mutate(item.itemId)}
-            size="sm"
-            variant="outline"
-          >
-            {raise.isPending ? "Raising…" : "Raise anyway"}
-          </Button>
-        )}
+        <RaiseAnywayAction itemId={item.itemId} raise={raise} raised={raised} />
       </ItemActions>
     </Item>
   );

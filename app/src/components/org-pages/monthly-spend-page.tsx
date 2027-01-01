@@ -15,8 +15,8 @@ import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { botSpendQueryOptions } from "@/lib/bot-spend/queries";
 import { spendLine, spendStateOf } from "@/lib/bot-spend/words";
+import { useRedesignAnswer } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
 
 /** What the page says over its rows, as the design's hint says it (prototype 14303). */
 export const MONTHLY_SPEND_SENTENCE =
@@ -34,13 +34,15 @@ export const MONTHLY_SPEND_SENTENCE =
  * off, each Bot's limit is on its own Overview in Bot admin, and this address goes to Admin.
  */
 export function MonthlySpendPage() {
-  const drawn = useRedesignDrawn();
+  const redesign = useRedesignAnswer();
   const offered = useBotAdmin();
   const bots = useQuery({
     ...agentListQueryOptions(false, "organization"),
-    enabled: drawn && offered,
+    enabled: redesign === true && offered,
   });
-  if (!drawn) return <Navigate replace to="/admin" />;
+  // Decided on the server's answer, never before it is in (`useRedesignAnswer`).
+  if (redesign === undefined) return null;
+  if (!redesign) return <Navigate replace to="/admin" />;
   if (!offered)
     return (
       <PageShell title="Monthly spend">

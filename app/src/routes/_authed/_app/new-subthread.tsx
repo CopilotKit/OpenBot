@@ -200,10 +200,14 @@ function NewSubthread() {
         draft.agentIds ?? [],
       );
       if (tags) {
-        // Bots tagged with `@`: the subthread is started with them, and opens as theirs too.
+        /*
+         * Bots tagged with `@`: the subthread is started with them, and opens as theirs too. On purpose
+         * here, where the person asked for a new subthread; a tag in the main chat itself is a hand-off
+         * to its Bot instead (lib/main-chat/send-scope.ts).
+         */
         const { channel: main } = await openMainChatNow(queryClient, bot.id);
         await sendTagged({
-          scope: tags,
+          scope: { action: "new-subthread", botIds: tags.botIds },
           conversationId: main.id,
           members: main.agentIds,
           text: draft.text,
