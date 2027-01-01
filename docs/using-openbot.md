@@ -3355,6 +3355,12 @@ the place of what you're looking at: the count goes up, and the new one waits af
 again and the dock shows what it showed last, unless it was something from elsewhere and the chat itself asked you
 something: that comes first.
 
+**When a Bot handed part of your work to another Bot**, what that Bot asks comes to the same place, through the Bot
+you talk to. Above the request it names both: the Bot asking, then the Bot it came through, as in "Designer via General
+Assistant". Its row in **Inbox** names them the same way. Where you connected more than one account to the app, the
+request says which one it acts as, as in "Send email from dana@work.example on Gmail". A request that waits on someone
+else in a shared conversation shows you only who it waits on, with nothing to press.
+
 **When a request closes somewhere else**, it leaves the dock with a short line that says how it closed: what was
 decided ("Allowed once", "Denied", or that it ran out of time or closed when its work was stopped), who answered and
 where ("By you in Slack", "By someone else in Teams", "By a standing rule"), when, and what came of it: **Done**,
