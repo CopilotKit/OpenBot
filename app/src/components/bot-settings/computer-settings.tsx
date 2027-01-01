@@ -254,6 +254,10 @@ export function ComputerSettingsPage({
       {signInsOffered ? (
         <>
           <h3 className="bot-settings-subhead">Signed in</h3>
+          <p className="bot-settings-hint">
+            Signing out of a site doesn't sign the Bot out of Google or another
+            account the site signed you in with.
+          </p>
           {sites.isPending ? null : sites.error ? (
             <p className="bot-settings-refused" role="alert">
               {failureSaid(sites.error)}
@@ -352,9 +356,19 @@ export function ComputerSettingsPage({
         </>
       ) : null}
 
-      {shownCopies.length > 0 && copies.data ? (
+      {copies.data?.available ? (
         <>
           <h3 className="bot-settings-subhead">Saved copies</h3>
+          <p className="bot-settings-hint">
+            OpenBot saves this computer's files and browser sign-ins once a day
+            and keeps the last 7. Restoring a copy puts the computer back the
+            way it was then.
+          </p>
+          {shownCopies.length === 0 ? (
+            <p className="bot-settings-copy">
+              No saved copies yet. OpenBot saves the first one within a day.
+            </p>
+          ) : null}
           {copies.data.restore ? (
             <RestoreStatus
               className="computer-settings-restore"
@@ -379,8 +393,12 @@ export function ComputerSettingsPage({
                 pending={restore.isPending}
                 title="Restore this copy?"
               >
-                The current files and sign-ins will be saved first. The
-                conversation stays as it is.
+                {/* Today's words (workspace-snapshots-section.tsx): the whole computer, for every Bot on it. */}
+                Every file and browser sign-in on this computer goes back to how
+                it was then, for every Bot that runs on it. Anything that
+                changed since is replaced. OpenBot first saves the computer as
+                it is now, listed as “Before restore”, so you can undo this. The
+                computer restarts, and routines wait until it's back.
               </Confirm>
             ) : (
               <ButtonRow

@@ -454,6 +454,7 @@ test("every row the design opens as a page opens it in the panel, titled as the 
   let panel = await openPanel(view);
   for (const [row, title] of [
     ["Plugins", "Plugins"],
+    ["Artifacts", "Artifacts"],
     ["Memory", "Memory"],
     ["Skills", "Skills"],
     ["Activity", "Activity"],
@@ -701,7 +702,10 @@ function servingComputer(
     paused = false,
     refusePause,
     logins = [],
+    copies = [{ id: "copy-1", takenAt: "2026-12-30T03:00:00Z", kind: "daily" }],
   }: {
+    /** The computer's saved copies, as listWorkspaceSnapshots answers them. */
+    copies?: { id: string; takenAt: string; kind: string }[];
     state?: string;
     activity?: string;
     desktop?: boolean;
@@ -922,9 +926,7 @@ function servingComputer(
         computer: "person:dana",
         available: true,
         canRestore: true,
-        snapshots: [
-          { id: "copy-1", takenAt: "2026-12-30T03:00:00Z", kind: "daily" },
-        ],
+        snapshots: copies,
         restore,
       });
     if (path === `${COMPUTER}/restore`) {
@@ -1148,11 +1150,11 @@ test("Sign out and Restore ask in the page, as the design does, and write throug
   );
   expect(within(page).queryByRole("group")).toBeNull();
   fireEvent.click(copy());
-  fireEvent.click(
-    within(
-      within(page).getByRole("group", { name: "Restore this copy?" }),
-    ).getByRole("button", { name: "Restore it" }),
-  );
+  // The confirm says, in today's words, that the whole computer goes back, for every Bot on it.
+  const asked = within(page).getByRole("group", { name: "Restore this copy?" });
+  expect(asked.textContent).toContain("for every Bot that runs on it");
+  expect(asked.textContent).toContain("so you can undo this");
+  fireEvent.click(within(asked).getByRole("button", { name: "Restore it" }));
   await waitFor(() =>
     expect(
       writes.find((write) => write.path.endsWith("/restore")),
@@ -1161,6 +1163,30 @@ test("Sign out and Restore ask in the page, as the design does, and write throug
   // The restore under way is said, and the copies wait for it.
   await within(page).findByRole("status");
   await waitFor(() => expect(copy().hasAttribute("disabled")).toBe(true));
+});
+
+/*
+ * What today's Computer page says beside its sign-ins and saved copies is said here too: what signing
+ * out doesn't do, how copies are kept, and that there are none yet, rather than no section at all.
+ */
+test("Signed in says what signing out leaves alone, and Saved copies says how copies are kept, even before the first", async () => {
+  servingComputer(BOT, [], { state: "ready", copies: [] });
+  const view = draw(BOT.id);
+  const page = await openComputerSettingsPage(view);
+  await within(page).findByRole("button", { name: /^folio\.example/ });
+  expect(
+    within(page).getByText(/^Signing out of a site doesn't sign the Bot out/),
+  ).toBeTruthy();
+  expect(
+    await within(page).findByRole("heading", { name: "Saved copies" }),
+  ).toBeTruthy();
+  expect(
+    within(page).getByText(/once a day and keeps the last 7\./),
+  ).toBeTruthy();
+  expect(within(page).getByText(/^No saved copies yet\./)).toBeTruthy();
+  expect(
+    within(page).queryByRole("button", { name: /Saved automatically/ }),
+  ).toBeNull();
 });
 
 test("while a Bot is using the computer, Sign out and Restore ask nothing and change nothing, and there is no Resume", async () => {
