@@ -15,6 +15,7 @@ import type {
   InvitationResponse,
   OrganizationInvitationPage,
   OrganizationInvitationResponse,
+  OrganizationJoinRequestPage,
   OrganizationMemberPage,
   OrganizationMemberResponse,
   OrganizationMembers,
@@ -24,6 +25,7 @@ import type {
   OrganizationPlanInvoicePage,
   OrganizationPlanPrice,
   OrganizationResponse,
+  RequestToJoinOrganizationRequest,
   UpdateOrganizationMemberRequest,
   UpdateOrganizationRequest,
 } from "../model";
@@ -278,6 +280,38 @@ export const getAcceptInvitationResponseMock = (): OrganizationResponse => ({
     personal: false,
   },
 });
+
+export const getListOrganizationJoinRequestsResponseMock =
+  (): OrganizationJoinRequestPage => ({
+    joinRequests: [
+      {
+        id: "7d1c4e2a-9b3f-4a6e-8c05-2f7b1d9e6a30",
+        person: {
+          id: "6tq1v8n3k5wz0c2mj7rb",
+          email: "lee.park@acme.com",
+          name: "Lee Park",
+          image: null,
+        },
+        message: "I'm on the design team and Sam sent me this link.",
+        requestedAt: "2026-11-15T10:02:11.000Z",
+      },
+    ],
+    nextCursor: null,
+  });
+
+export const getApproveOrganizationJoinRequestResponseMock =
+  (): OrganizationMemberResponse => ({
+    member: {
+      id: "6tq1v8n3k5wz0c2mj7rb",
+      email: "lee.park@acme.com",
+      name: "Lee Park",
+      image: null,
+      role: "member",
+      joinedAt: "2026-11-15T10:30:00.000Z",
+      removable: true,
+      assignableRoles: ["admin"],
+    },
+  });
 
 export const getListOrganizationsMockHandler = (
   overrideResponse?:
@@ -842,6 +876,122 @@ export const getDeclineInvitationMockHandler = (
     options,
   );
 };
+
+export const getRequestToJoinOrganizationMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<PathParams, RequestToJoinOrganizationRequest>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, RequestToJoinOrganizationRequest>(
+    "*/api/v2/people/me/join-requests",
+    async (
+      info: Parameters<
+        HttpResponseResolver<PathParams, RequestToJoinOrganizationRequest>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === "function") {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 202 });
+    },
+    options,
+  );
+};
+
+export const getListOrganizationJoinRequestsMockHandler = (
+  overrideResponse?:
+    | OrganizationJoinRequestPage
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<OrganizationJoinRequestPage> | OrganizationJoinRequestPage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/join-requests",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListOrganizationJoinRequestsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getApproveOrganizationJoinRequestMockHandler = (
+  overrideResponse?:
+    | OrganizationMemberResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            joinRequestId: string;
+          }>
+        >[0],
+      ) => Promise<OrganizationMemberResponse> | OrganizationMemberResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string; joinRequestId: string }>(
+    "*/api/v2/organizations/:organizationId/join-requests/:joinRequestId/approve",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; joinRequestId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getApproveOrganizationJoinRequestResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDeclineOrganizationJoinRequestMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            joinRequestId: string;
+          }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string; joinRequestId: string }>(
+    "*/api/v2/organizations/:organizationId/join-requests/:joinRequestId/decline",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; joinRequestId: string }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === "function") {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
 export const getOrganizationsMock = () => [
   getListOrganizationsMockHandler(),
   getCreateOrganizationMockHandler(),
@@ -863,4 +1013,8 @@ export const getOrganizationsMock = () => [
   getGetInvitationMockHandler(),
   getAcceptInvitationMockHandler(),
   getDeclineInvitationMockHandler(),
+  getRequestToJoinOrganizationMockHandler(),
+  getListOrganizationJoinRequestsMockHandler(),
+  getApproveOrganizationJoinRequestMockHandler(),
+  getDeclineOrganizationJoinRequestMockHandler(),
 ];

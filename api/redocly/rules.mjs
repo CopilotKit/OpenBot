@@ -27,6 +27,8 @@ const OUTSIDE_AN_ORGANIZATION = [
   "/api/v2/people/me/invitations/{invitationId}",
   "/api/v2/people/me/invitations/{invitationId}/accept",
   "/api/v2/people/me/invitations/{invitationId}/decline",
+  // Asking to join an organization the caller isn't in: they have no membership of it to name.
+  "/api/v2/people/me/join-requests",
   "/api/v2/people/me/account-deletion",
   "/api/v2/people/me/account-deletion/cancel",
   // What deleting an account did, read after the account (and its organizations) are gone: no
