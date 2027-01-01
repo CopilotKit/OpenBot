@@ -369,11 +369,11 @@ function handOnWhatWasTyped(
  * the message by its own id, and discard the conversation only once the server refused the message or
  * the read found it is not there (`firstSendOutcome`).
  *
- * The discard is a delete, and a delete takes the conversation away for everybody in it, so it is sent
- * only for a conversation known to hold nothing. It goes marked as a failed start (`discardFailedStart`)
- * so the server can tell it from a person's own Delete. A plain delete here once removed a shared
- * conversation, with the message in it, for everybody when the first send's answer was lost on the way
- * back.
+ * The discard is a delete, so it is sent only for a conversation known to hold nothing. It goes marked
+ * as a failed start (`discardFailedStart`) so the server can tell it from a person's own Delete. A
+ * plain delete here once removed a shared conversation, with the message in it, for everybody when the
+ * first send's answer was lost on the way back. The server now takes only the caller out of a
+ * conversation other people are in, whichever delete an app sends, so the others keep it.
  */
 export function failedStart(queryClient: QueryClient, messageId: string) {
   const discard = deleteChannelMutationOptions(queryClient, true);

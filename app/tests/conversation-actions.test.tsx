@@ -224,7 +224,10 @@ test("in the personal edition, Delete does not speak of everyone in the conversa
   expect(dialog.textContent).not.toContain("everyone");
 });
 
-test("in the team edition, Delete says it goes for everyone in the conversation", async () => {
+test("in the team edition, Delete says the others in it keep the conversation", async () => {
+  // The server's delete takes only the person out of a conversation other people are in: it leaves
+  // their list, and everyone else keeps it with all its messages. The words under test are what the
+  // person is told it does, so they must say that and never that it goes for everyone.
   serving([summary("c1", false, "Kingfisher Back Colour")], "team");
   const view = draw();
 
@@ -237,9 +240,10 @@ test("in the team edition, Delete says it goes for everyone in the conversation"
   });
   await waitFor(() =>
     expect(dialog.textContent).toContain(
-      "This deletes the conversation and all its messages for everyone in it. The Bot stays. You can't undo this.",
+      "If other people are in it, it only leaves your list, and they keep it with all its messages.",
     ),
   );
+  expect(dialog.textContent).not.toContain("for everyone");
 });
 
 /*

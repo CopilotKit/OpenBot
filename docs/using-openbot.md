@@ -120,8 +120,9 @@ opening when you press it.
 
 A conversation's menu (its **⋯** in the sidebar, or the menu at the top of the conversation) renames,
 pins and deletes it. Only the person who started a conversation can rename it. A pinned conversation
-stays at the top of your list, for you alone. Deleting can't be undone, and a group conversation is
-deleted for everyone in it.
+stays at the top of your list, for you alone. Deleting can't be undone. In a conversation other
+people are in, deleting takes it off your list only: everyone else keeps it, with all its messages.
+If you started it, the next person who joined it is the one who started it from then on.
 
 In a group conversation, **People in this group** lists who is in it. Anyone in the group can add
 someone from the organization, who then sees everything said in it so far. The person who started
