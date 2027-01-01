@@ -1,14 +1,10 @@
-import {
-  BOT_TEMPLATE_CATEGORIES,
-  type BotTemplateCategory,
-  botTemplate,
-} from "@openbot/shared/bot-templates";
+import { botTemplate } from "@openbot/shared/bot-templates";
 import { useBlocker, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef } from "react";
-import { z } from "zod";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import { botsPageSearch } from "@/lib/agents/form";
 import { type BotMakerRequest, openBotMaker } from "@/lib/bot-maker";
+import { templatePageSearch, templatesPageSearch } from "./bots-address-search";
 import { openExploreBots } from "./explore-bots";
 
 /*
@@ -33,24 +29,7 @@ import { openExploreBots } from "./explore-bots";
  * Where the new design isn't offered nothing changes: today's pages open as they always have.
  */
 
-/** The Templates tab's address: what is searched and the category chosen, and `?new`. */
-export const templatesPageSearch = z.object({
-  q: z.string().optional(),
-  category: z
-    .enum(
-      BOT_TEMPLATE_CATEGORIES as [
-        BotTemplateCategory,
-        ...BotTemplateCategory[],
-      ],
-    )
-    .optional()
-    // A category from an old link that no longer exists shows every template.
-    .catch(undefined),
-  new: z.boolean().optional(),
-});
-
-/** A template's address: `?new` is Use template. */
-export const templatePageSearch = z.object({ new: z.boolean().optional() });
+export { templatePageSearch, templatesPageSearch };
 
 /** What an address of today's Bots pages opens in the new design. */
 export type BotsAddress =

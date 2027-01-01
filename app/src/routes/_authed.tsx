@@ -97,7 +97,8 @@ import {
 } from "../lib/support-access/session-memory";
 import { RedesignRoot } from "@/lib/deployment/redesign-root";
 import { SkinAccountSync } from "../skins/account-sync";
-import { useActiveSkin } from "../skins/registry";
+import { useSkinId } from "../skins/store";
+import { skinBotLook } from "../skins/types";
 
 /** The session renewal the guard runs for an embedded page with no session. Replaced in tests. */
 export const authedGuardDeps = { renew: renewEmbedSession };
@@ -575,7 +576,7 @@ function AuthedApp() {
 /** Bots are drawn the way the active skin asks for, on every authed page and in every dialog over one. */
 function SkinBotLook({ children }: { children: ReactNode }) {
   return (
-    <BotLookProvider value={useActiveSkin().botLook ?? "face"}>
+    <BotLookProvider value={skinBotLook(useSkinId())}>
       {children}
     </BotLookProvider>
   );
