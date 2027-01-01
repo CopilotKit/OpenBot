@@ -1,7 +1,14 @@
+import { isBotSettingsPage } from "@openbot/shared/bot-settings-addresses";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { z } from "zod";
 import { AgentProfile } from "@/components/agents/agent-profile";
 import { ConversationApprovals } from "@/components/approvals/inline-approval";
@@ -13,6 +20,7 @@ import {
 import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewer";
 import { ConversationPrivacy } from "@/components/bot-admin/sharing/conversation-privacy";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
+import { BotSettingsFromAddress } from "@/components/bot-settings/from-address";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
   CanvasButton,
@@ -78,6 +86,7 @@ import {
   SMALL_SCREEN,
   useMedia,
 } from "@/components/redesign-shell/shell-state";
+import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
@@ -137,6 +146,16 @@ const chatSearchSchema = z.object({
    * the people and Bots picked (start-group-dialog.tsx). Set by Add people and the chat's options menu.
    */
   startGroup: z.boolean().optional(),
+  /**
+   * In the new design, a page of Bot settings to open beside the chat: where a page's address
+   * (`/bots/<id>?settings=<page>`, shared/bot-settings-addresses.ts) lands. Taken off the address
+   * once the panel is open, so a reload doesn't open it again. Anything else is ignored.
+   */
+  botSettings: z
+    .string()
+    .optional()
+    .transform((value) => (isBotSettingsPage(value) ? value : undefined))
+    .catch(undefined),
   ...artifactPanelSearch,
 });
 
@@ -175,6 +194,7 @@ function RouteComponent() {
     artifact,
     artifactVersion,
     ask,
+    botSettings,
   } = Route.useSearch();
   /*
    * A link's words go in the box before the box reads what it keeps (`putWordsInBox`): this renders
@@ -255,6 +275,16 @@ function RouteComponent() {
       search: (previous) => ({ ...previous, ask: undefined }),
     });
   }, [ask, navigate]);
+  // The new design's side panel, where a page of Bot settings an address names opens.
+  const sidePanel = useSidePanelIfAny();
+  const settingsOpened = useCallback(
+    () =>
+      void navigate({
+        replace: true,
+        search: (previous) => ({ ...previous, botSettings: undefined }),
+      }),
+    [navigate],
+  );
   const opensFromHere = useOpensFromHere();
   const isSettingsOpen = settings === true;
   const prefersReducedMotion = useReducedMotion();
@@ -396,6 +426,13 @@ function RouteComponent() {
          * back to this conversation (lib/history-trail.ts). `contents`: no box, so no layout.
          */}
         <div className="contents" onClickCapture={opensFromHere}>
+          {sidePanel && botSettings && agentId ? (
+            <BotSettingsFromAddress
+              at={{ botId: agentId, chatId: channelId }}
+              onOpened={settingsOpened}
+              page={botSettings}
+            />
+          ) : null}
           <DetailPanel
             onClose={() => show(null)}
             open={

@@ -205,6 +205,11 @@ export function SidePanelProvider({ children }: { children: ReactNode }) {
       returning.current = frame ?? "title";
       if (small) setRailsOpen(false);
       setBackLabel(path.back ? path.backLabel() : null);
+      /*
+       * Known at once, not at the next render: panels opened one after another in one go (an address
+       * that names a page of Bot settings opens its parents first) each have the one before as Back.
+       */
+      shownRef.current = next;
       setShown(next);
     },
     [clicked, path, setRailsOpen, small],

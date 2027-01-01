@@ -138,7 +138,7 @@ test("a page of the audit log, a run's trace and a refusal read as Bot Admin dra
     within(log)
       .getByRole("link", { name: /Open activity/i })
       .getAttribute("href"),
-  ).toBe("/bot-admin/bots/deal-desk/activity");
+  ).toBe("/bot-admin/deal-desk/activity");
 
   // The trace: its totals, then each step in the run's order.
   const run = trace as HTMLElement;
