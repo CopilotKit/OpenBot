@@ -331,10 +331,13 @@ test("the Inbox's options open All routines and Notifications", async () => {
       .getAttribute("href"),
   ).toBe("/settings/notifications");
   fireEvent.click(within(menu).getByRole("menuitem", { name: "All routines" }));
+  // The new design has no Routines page: its link opens Routines for all Bots, a side panel over the
+  // Inbox, named in the Inbox's own address (components/bot-settings/bots-address.tsx).
   await waitFor(
-    () => expect(router.state.location.pathname).toBe("/routines"),
+    () => expect(router.state.location.search).toEqual({ panel: "routines" }),
     { timeout: 10_000 },
   );
+  expect(router.state.location.pathname).toBe("/inbox");
 }, 60_000);
 
 test("Copy puts a finished result's words on the clipboard, and a task without one has no Copy", async () => {
