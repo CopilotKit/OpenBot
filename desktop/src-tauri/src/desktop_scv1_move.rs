@@ -10634,6 +10634,81 @@ mod tests {
         assert!(!left, "the backup stayed after the new version answered");
     }
 
+    /// A server that isn't the release laid out, or that can't be told, is never exported from: the
+    /// move stops with what it found, and says that nothing was removed.
+    #[test]
+    fn a_move_stops_before_the_export_when_another_version_answers() {
+        let (base, scv1) = earlier_openbot(EARLIER);
+        lay_release_out(&scv1, NEWER);
+        let server = |version: &str| stack::ServerImage {
+            named: settings_of(version)["SERVER_IMAGE"].clone(),
+            id: format!("sha256:{version}"),
+        };
+        let of_newer = |_: &str| Ok(format!("sha256:{NEWER}"));
+
+        // It reports the new version, as Compose told it, and runs the earlier one's image.
+        let wrong =
+            scv1_answers_at_release(&scv1, Ok(Some(server(EARLIER))), Some(NEWER), of_newer);
+        let none = scv1_answers_at_release(&scv1, Ok(None), None, of_newer);
+        let unread =
+            scv1_answers_at_release(&scv1, Err("no answer".to_owned()), Some(NEWER), of_newer);
+        let no_image = scv1_answers_at_release(&scv1, Ok(Some(server(EARLIER))), None, |_| {
+            Err("No such image".to_owned())
+        });
+        std::fs::write(deployment::images_path(&scv1), "{").unwrap();
+        let no_list =
+            scv1_answers_at_release(&scv1, Ok(Some(server(NEWER))), Some(NEWER), of_newer);
+        let _ = std::fs::remove_dir_all(&base);
+        for (case, stopped) in [
+            ("another version", &wrong),
+            ("no server", &none),
+            ("not read", &unread),
+            ("no such image", &no_image),
+            ("no image list", &no_list),
+        ] {
+            let problem = stopped.as_ref().expect_err(case);
+            assert!(
+                problem.said.contains("Nothing was removed"),
+                "{case}: {problem:?}"
+            );
+            assert!(problem.detail.is_some(), "{case}: {problem:?}");
+        }
+        let detail = wrong.unwrap_err().detail.unwrap();
+        assert!(
+            detail.contains(&settings_of(EARLIER)["SERVER_IMAGE"]) && detail.contains(NEWER),
+            "{detail}"
+        );
+    }
+
+    /// The right server is never refused: by the name Compose gave it, whatever version it reports,
+    /// and by its id where the engine writes the name its own way, with the id's prefix or without.
+    #[test]
+    fn a_move_goes_on_when_the_release_laid_out_answers() {
+        let (base, scv1) = earlier_openbot(EARLIER);
+        lay_release_out(&scv1, NEWER);
+        let named = stack::ServerImage {
+            named: settings_of(NEWER)["SERVER_IMAGE"].clone(),
+            id: "sha256:cd34".to_owned(),
+        };
+        let renamed = stack::ServerImage {
+            named: "sha256:cd34".to_owned(),
+            id: "cd34".to_owned(),
+        };
+        let by_name =
+            scv1_answers_at_release(
+                &scv1,
+                Ok(Some(named)),
+                None,
+                |_| Err("not asked".to_owned()),
+            );
+        let by_id = scv1_answers_at_release(&scv1, Ok(Some(renamed)), Some(NEWER), |_| {
+            Ok("sha256:cd34".to_owned())
+        });
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(by_name.is_ok(), "{by_name:?}");
+        assert!(by_id.is_ok(), "{by_id:?}");
+    }
+
     /// An earlier OpenBot already at this app's release is started as it is: its settings stay as
     /// they are on the disk.
     #[test]
