@@ -84,10 +84,17 @@ follows them, without being asked, so a skill's one-liner should say when to use
 yourself, type `/` and choose it. A Bot you connect from elsewhere gets the same list and the same
 way to read a skill.
 
-To choose which Bots use a skill of yours, open it on **Skills** (under **Plugins** in the sidebar):
+Your own skills reach the Bots you own, new skills and new Bots included, and your own conversations
+with any of your Bots offer them. To keep a skill off one Bot, switch it off under
+**Your skills** on that Bot's **Skills** page: it stays off, in your own conversations with that Bot
+too, until you switch it on again. Your skills reach by themselves only the Bots nobody else uses.
+On a Bot you share, publish or give your team, the people who use it get a skill of yours only once
+you switch it on there, and a Bot that starts being shared stops giving them the skills it got by
+itself. What each skill was on each Bot before this came in is kept.
+
+To see which Bots use a skill of yours, open it on **Skills** (under **Plugins** in the sidebar):
 each of your Bots has a switch there. The list says how many Bots use each skill ("All Bots",
-"2 of 5 Bots"), and a Bot's own **Skills** page has a switch per skill too. The skills your admin
-wrote for everyone are the admin's to assign.
+"2 of 5 Bots"). The skills your admin wrote for everyone are the admin's to assign.
 
 ### 5. It reads the sheet through a connector
 
