@@ -1,0 +1,432 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { Browser, Page } from "playwright-core";
+import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { atTestEnd } from "../../tests/support/wait-until";
+import { browserBuild } from "./browser-bundle";
+import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import {
+  inSettings,
+  sectionOf,
+} from "../src/components/settings-frame/places";
+import { NOON, type World } from "./inbox-scene";
+import { still } from "./page-still";
+import { test } from "./renderer-crash";
+
+/**
+ * EVERY SETTINGS AND ADMIN PAGE OPENS WHERE ITS LINK POINTS, IN THE NEW DESIGN.
+ *
+ * Seen on staging: Every Bot, Account access, Billing, Estimate, Monthly spend, Invite, a member's
+ * page, a kind of update and Usage's tokens, opened from a link, a bookmark or a reload, all landed
+ * on General (or the page above them). Each is a page only the new design has, and each sent itself
+ * away when it first drew and found the new design not drawn yet: the server's answer was still on
+ * its way, and the mark on `<html>` went on only after the page had drawn. A link within the app
+ * never showed it, so no test that clicks its way to a page could.
+ *
+ * So every address is opened here the way a link or a reload opens it, a new page load each, in the
+ * whole app on its real route tree (inbox-app.fixture.tsx) against a stand-in for the API at the
+ * fetch boundary that offers the new design (inbox-scene.ts). The addresses are not a list of our
+ * own: they are every page of Settings a person is sent to, from the route list that names every
+ * route file (app/src/routes/-screen-guide.json: a screen, or a page of one), each that Settings
+ * claims by its address or its places list (settings-frame/places.ts), so a page of Settings at an
+ * address of its own (Connectors, Your invitations) is in. An old address, which only redirects,
+ * and a frame or gate, which is no page, are left out by the list itself. Each must stay at its own
+ * address, draw its title (a level-1 heading) in the new design, and sit in Settings' frame (its
+ * navigation) with its own section current (`aria-current="page"`), not in the conversations'
+ * frame: seen on staging for Your invitations and Connectors.
+ *
+ *   OPENBOT_APP_BROWSER=1 bun test app/tests/fresh-load-every-settings-page-browser.test.tsx
+ *
+ * With OPENBOT_APP_SHOTS=<dir> it also saves Every Bot, Account access, Billing and Usage's tokens,
+ * fresh-loaded at 1440x900, as fresh-load-<page>.png.
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const shots = process.env.OPENBOT_APP_SHOTS;
+
+const APP = join(import.meta.dir, "..");
+const ORIGIN = "http://openbot.test";
+
+type Entry =
+  | { screen: string | readonly string[] }
+  | { partOf: string; why: string }
+  | { oldAddress: true }
+  | { notAScreen: string };
+
+/**
+ * What a route's parameter is filled with: what the stand-in server has, or a value the page names
+ * by itself (a kind of update, a provider). A route whose parameter is missing here fails, so a new
+ * one is named here, never skipped.
+ */
+const PARAMS: Record<string, string> = {
+  agentId: "campaign",
+  botId: "campaign",
+  change: "stop",
+  computer: "computer",
+  importId: "import",
+  index: "0",
+  invitationId: "invitation",
+  key: "composio-gmail",
+  kind: "progress",
+  name: "chart",
+  personId: "mira",
+  provider: "anthropic",
+  request: "request",
+  setting: "public-links",
+  slug: "skill",
+  source: "chatgpt",
+  teamId: "team",
+  tool: "tool",
+};
+
+/**
+ * Routes that open in one edition only, behind a gate of their own that sends anybody else away
+ * (`_personal`: the personal edition's). The stand-in is a team's OpenBot, so those are not opened.
+ */
+const OTHER_EDITION = /\/_personal(\/|\.tsx$)/;
+
+/** A route file's path segments, as TanStack Router's file naming builds its address. */
+function segmentsOf(file: string): string[] {
+  const parts = file.replace(/\.tsx?$/, "").split("/");
+  return (
+    parts
+      // A pathless layout (`_authed`, `_app`, `_personal`) and a folder's own `route` and `index` add nothing.
+      .filter((part, at) => !(part.startsWith("_") && at < parts.length - 1))
+      .flatMap((part) => part.split("."))
+      .filter((part) => part !== "route" && part !== "index" && part !== "")
+      // `billing_.estimate`: the trailing `_` only stops nesting.
+      .map((part) => part.replace(/_$/, ""))
+  );
+}
+
+/** Where one route's parameter takes other words than PARAMS gives: Admin's sync is of enterprise plans. */
+const PARAMS_FOR: Record<string, Record<string, string>> = {
+  "_authed/admin/history-sync_.$source.tsx": { source: "chatgpt-enterprise" },
+};
+
+/** A route file's address, each parameter filled from PARAMS. */
+function addressOf(file: string): string {
+  const segments = segmentsOf(file).map((part) => {
+    if (!part.startsWith("$")) return part;
+    const value = PARAMS_FOR[file]?.[part.slice(1)] ?? PARAMS[part.slice(1)];
+    if (value === undefined)
+      throw new Error(`${file}: no value for ${part} in PARAMS`);
+    return value;
+  });
+  return `/${segments.join("/")}`;
+}
+
+const ROUTES = (
+  JSON.parse(
+    readFileSync(join(APP, "src", "routes", "-screen-guide.json"), "utf8"),
+  ) as { routes: Record<string, Entry> }
+).routes;
+
+/** Every address with no parameter the app has a route for: what `sectionOf` asks exists. */
+const STATIC = new Set(
+  Object.keys(ROUTES)
+    .filter((file) => file.startsWith("_authed/"))
+    .map(segmentsOf)
+    .filter((segments) => !segments.some((part) => part.startsWith("$")))
+    .map((segments) => `/${segments.join("/")}`),
+);
+const exists = (path: string) => STATIC.has(path);
+
+/**
+ * Every page of Settings a person is sent to, from the route list: every screen, or page of one,
+ * that Settings claims, by its address (`inSettings`: /settings, /admin and any other it lists) or
+ * by its places list (`sectionOf`: a section's own address, or a page whose Back is a Settings
+ * page). So a page of Settings at an address of its own is in, with no list of ours to keep.
+ */
+function settingsPages(): { file: string; address: string }[] {
+  return Object.entries(ROUTES)
+    .filter(
+      ([file, entry]) =>
+        file.startsWith("_authed/") &&
+        ("screen" in entry || "partOf" in entry) &&
+        !OTHER_EDITION.test(file),
+    )
+    .filter(([file]) => {
+      // Claimed by where it sits, whatever its parameters are filled with.
+      const sitting = `/${segmentsOf(file)
+        .map((part) => (part.startsWith("$") ? "any" : part))
+        .join("/")}`;
+      return inSettings(sitting) || sectionOf(sitting, exists) !== undefined;
+    })
+    .map(([file]) => ({ file, address: addressOf(file) }));
+}
+
+const PAGES = settingsPages();
+
+/** The four staging named first, for the screenshots. */
+const SHOWN = [
+  "/settings/every-bot",
+  "/settings/account-access",
+  "/settings/billing",
+  "/settings/usage/tokens",
+];
+
+let script: string;
+const browsers: [string, Browser][] = [];
+
+async function bundle(): Promise<string> {
+  const built = await browserBuild({
+    entrypoints: [join(import.meta.dir, "inbox-app.fixture.tsx")],
+    target: "browser",
+    external: ["maplibre-gl"],
+    // `@/lib/marks` is Vite's `import.meta.glob`, so no brand marks, as in the other browser tests.
+    plugins: [
+      {
+        name: "no-marks",
+        setup(build) {
+          build.onResolve({ filter: /^@\/lib\/marks$/ }, () => ({
+            path: "marks",
+            namespace: "no-marks",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "no-marks" }, () => ({
+            contents: "export const markFor = () => null;",
+            loader: "js",
+          }));
+        },
+      },
+    ],
+    define: {
+      "process.env.NODE_ENV": JSON.stringify("production"),
+      "import.meta.env.DEV": "false",
+      "import.meta.env.PROD": "true",
+      "import.meta.env.MODE": JSON.stringify("production"),
+    },
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const entry = built.outputs.find((output) => output.kind === "entry-point");
+  if (!entry) throw new Error("bundle has no entry point");
+  return entry.text();
+}
+
+function packageDir(name: string): string {
+  const dir = [
+    join(APP, "node_modules", name),
+    join(APP, "..", "node_modules", name),
+  ].find(existsSync);
+  if (!dir) throw new Error(`no package ${name}`);
+  return dir;
+}
+
+/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
+function packageStylesheet(id: string): string {
+  const parts = id.split("/");
+  const name = (
+    id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]
+  ) as string;
+  const dir = packageDir(name);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const entry = pkg.exports?.[`.${id.slice(name.length)}`];
+  const file =
+    typeof entry === "string"
+      ? entry
+      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
+  return join(dir, file);
+}
+
+/** The app's stylesheet for what the page draws now, built by Tailwind as the app's build does. */
+async function restyle(page: Page) {
+  const classes = await page.evaluate(() =>
+    [...document.querySelectorAll("[class]")].flatMap((element) => [
+      ...element.classList,
+    ]),
+  );
+  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
+  const entry = join(APP, "src", "styles.css");
+  const compiler = await compile(readFileSync(entry, "utf8"), {
+    base: dirname(entry),
+    loadStylesheet: async (id, base) => {
+      const path =
+        id === "tailwindcss"
+          ? join(tailwind, "index.css")
+          : id.startsWith(".")
+            ? join(base, id)
+            : packageStylesheet(id);
+      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+    },
+  });
+  await page.addStyleTag({ content: compiler.build([...new Set(classes)]) });
+  await still(page);
+}
+
+beforeAll(async () => {
+  if (!asked) return;
+  script = await bundle();
+  await launchBrowserEngines(
+    await import("playwright-core"),
+    "chromium",
+    browsers,
+  );
+}, 180_000);
+
+afterAll(async () => {
+  for (const [, browser] of browsers) await browser.close();
+}, BROWSER_TEARDOWN_MS);
+
+/** A tab on the app, as a person's browser is: every address is the app, answered by the stand-in. */
+async function tab(
+  deployment?: World["deployment"],
+): Promise<Page> {
+  const browser = browsers[0]?.[1];
+  if (!browser) throw new Error("no chromium");
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: "reduce",
+    timezoneId: "UTC",
+  });
+  atTestEnd(() => page.close());
+  // The stand-in's day, stated: some pages say dates.
+  await page.clock.setFixedTime(new Date(NOON));
+  const world: World = {
+    scene: "inbox",
+    usedUp: false,
+    redesign: true,
+    /*
+     * Everything a Settings or Admin page needs the server to offer, or its address sends it to the
+     * page above: Bot admin, token counts (Usage's tokens), the organization's instructions.
+     */
+    offers: { botAdmin: true, tokenUsage: true, organizationInstructions: true },
+    ...(deployment ? { deployment } : {}),
+  };
+  await page.addInitScript((given) => {
+    (window as unknown as { inboxWorld: unknown }).inboxWorld = given;
+  }, world);
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  await page.route(`${ORIGIN}/**`, (route) => {
+    const at = new URL(route.request().url()).pathname;
+    if (at === "/app.js")
+      return route.fulfill({ contentType: "text/javascript", body: script });
+    const font = join(inter, at.split("/").pop() ?? "");
+    if (at.startsWith("/files/") && existsSync(font))
+      return route.fulfill({ path: font });
+    if (at.includes(".")) return route.fulfill({ status: 404, body: "" });
+    return route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="en" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`,
+    });
+  });
+  return page;
+}
+
+/** Where the page stands: its address, whether the new design is drawn, and its title. */
+function standing(page: Page) {
+  return page.evaluate(() => {
+    const titles = [...document.querySelectorAll("h1")].filter(
+      (heading) => (heading as HTMLElement).offsetParent !== null,
+    );
+    return {
+      address: location.pathname,
+      redesign: document.documentElement.hasAttribute("data-redesign"),
+      titled: titles.length > 0,
+      // Settings' frame: its own navigation, in the frame's second column.
+      settingsFrame: document.querySelector(".settings-nav") !== null,
+      // The navigation's current entry, by its section: `aria-current="page"`.
+      current: [
+        ...document.querySelectorAll<HTMLElement>(
+          '.settings-nav [aria-current="page"]',
+        ),
+      ].map((item) => item.dataset.section ?? ""),
+    };
+  });
+}
+
+describe.skipIf(!asked)(
+  "every Settings and Admin page, opened by its address",
+  () => {
+    test("the route list names the pages staging found sent away", () => {
+      const addresses = PAGES.map((one) => one.address);
+      for (const address of [
+        ...SHOWN,
+        "/settings/billing/estimate",
+        "/settings/organization/invoices",
+        "/admin/spend",
+        "/settings/organization/invite",
+        "/settings/organization/members/mira",
+        "/settings/notifications/progress",
+        "/invitations",
+        "/connections",
+      ])
+        expect(addresses).toContain(address);
+    });
+
+    for (const { file, address } of PAGES)
+      test(`${address} (${file}) stays, in Settings' frame with its section current`, async () => {
+        const page = await tab();
+        page.on("pageerror", (error) => console.error(address, error));
+        // A new page load, as a link, a bookmark or a reload opens it: never a move within the app.
+        await page.goto(`${ORIGIN}${address}`);
+        // Drawn: a title, in the new design. A page that sends itself away does so before this.
+        try {
+          await expectSettled(async () => {
+            const { redesign, titled } = await standing(page);
+            return { redesign, titled };
+          }).toEqual({ redesign: true, titled: true });
+        } catch (failed) {
+          // What the page asked that the stand-in had no answer for, to say why it never drew.
+          console.error(
+            address,
+            await page.evaluate(
+              () => (window as unknown as { unanswered?: string[] }).unanswered,
+            ),
+          );
+          throw failed;
+        }
+        // at once: the page has drawn; where it stands now is where the link left the person.
+        const now = await standing(page);
+        expect({
+          address: now.address,
+          settingsFrame: now.settingsFrame,
+          current: now.current,
+        }).toEqual({
+          address,
+          settingsFrame: true,
+          // Its section, as Settings' places list gives it: the one the navigation marks.
+          current: [sectionOf(address, exists)?.id ?? "(no section)"],
+        });
+        if (shots && SHOWN.includes(address)) {
+          mkdirSync(shots, { recursive: true });
+          await restyle(page);
+          await page.screenshot({
+            path: join(
+              shots,
+              `fresh-load-${address.split("/").slice(2).join("-")}.png`,
+            ),
+            animations: "disabled",
+          });
+        }
+      }, 120_000);
+
+    /*
+     * The gate waits for the design's answer, so an answer that never comes right must still let
+     * the app draw: a read that fails, or an older server that says nothing of the new design, is
+     * "not offered", and the page opens as today's design opens it (Every Bot is the new design's
+     * only, so today's sends it to Settings' first page). Meanwhile the gate's own loading frame.
+     */
+    for (const deployment of ["fails", "older"] as const)
+      test(`when the design's answer ${deployment === "fails" ? "fails" : "is missing (an older server)"}, the page draws in today's design`, async () => {
+        const page = await tab(deployment);
+        await page.goto(`${ORIGIN}/settings/every-bot`);
+        try {
+          await expectSettled(async () => {
+            const { address, redesign, titled } = await standing(page);
+            return { address, redesign, titled };
+          }).toEqual({ address: "/settings", redesign: false, titled: true });
+        } finally {
+          // What it drew, held or not, for a person to look at.
+          if (shots) {
+            mkdirSync(shots, { recursive: true });
+            await page.screenshot({
+              path: join(shots, `fresh-load-design-read-${deployment}.png`),
+              animations: "disabled",
+            });
+          }
+        }
+      }, 120_000);
+  },
+);
