@@ -47,6 +47,8 @@
 @import "./components/org-pages/org-pages.css";
 /* Admin settings' delete and error colour in the new design, on Admin's pages only. */
 @import "./components/admin/admin-danger.css";
+/* Bot admin in the new design: its frame, tree, rows, figures and tabs (bot-admin/layout.tsx). */
+@import "./components/bot-admin/bot-admin.css";
 /* The new design's first visit: onboarding's card, drawn only where the new design is offered. */
 @import "./components/onboarding/first-visit.css";
 
