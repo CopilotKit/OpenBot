@@ -8,6 +8,8 @@ export type { Icon as TablerIcon } from "@tabler/icons-react-native";
 export { default as IconAdjustmentsHorizontal } from "@tabler/icons-react-native/IconAdjustmentsHorizontal";
 export { default as IconAlertCircle } from "@tabler/icons-react-native/IconAlertCircle";
 export { default as IconAlertTriangle } from "@tabler/icons-react-native/IconAlertTriangle";
+// Import (src/imports): Account's row, the export's file, and what an import brought in.
+export { default as IconApps } from "@tabler/icons-react-native/IconApps";
 export { default as IconArchive } from "@tabler/icons-react-native/IconArchive";
 // The new design's Subthreads tab (src/subthreads).
 export { default as IconArchiveOff } from "@tabler/icons-react-native/IconArchiveOff";
@@ -18,6 +20,8 @@ export { default as IconArrowRight } from "@tabler/icons-react-native/IconArrowR
 export { default as IconArrowsExchange } from "@tabler/icons-react-native/IconArrowsExchange";
 export { default as IconArrowUp } from "@tabler/icons-react-native/IconArrowUp";
 export { default as IconArrowUpRight } from "@tabler/icons-react-native/IconArrowUpRight";
+// Account's More in the new design (src/account/organization-rows.tsx): Artifacts.
+export { default as IconArtboard } from "@tabler/icons-react-native/IconArtboard";
 export { default as IconAt } from "@tabler/icons-react-native/IconAt";
 export { default as IconBell } from "@tabler/icons-react-native/IconBell";
 export { default as IconBolt } from "@tabler/icons-react-native/IconBolt";
@@ -29,6 +33,9 @@ export { default as IconBrandTeams } from "@tabler/icons-react-native/IconBrandT
 export { default as IconBrandWindows } from "@tabler/icons-react-native/IconBrandWindows";
 export { default as IconBug } from "@tabler/icons-react-native/IconBug";
 export { default as IconBuilding } from "@tabler/icons-react-native/IconBuilding";
+export { default as IconCalendarRepeat } from "@tabler/icons-react-native/IconCalendarRepeat";
+// Account's organization rows in the new design: Usage.
+export { default as IconChartBar } from "@tabler/icons-react-native/IconChartBar";
 export { default as IconCheck } from "@tabler/icons-react-native/IconCheck";
 export { default as IconChecks } from "@tabler/icons-react-native/IconChecks";
 export { default as IconChevronDown } from "@tabler/icons-react-native/IconChevronDown";
@@ -45,18 +52,25 @@ export { default as IconCopy } from "@tabler/icons-react-native/IconCopy";
 export { default as IconCornerDownLeft } from "@tabler/icons-react-native/IconCornerDownLeft";
 export { default as IconCornerDownRight } from "@tabler/icons-react-native/IconCornerDownRight";
 export { default as IconCpu } from "@tabler/icons-react-native/IconCpu";
+// Account's organization rows in the new design: Billing.
+export { default as IconCreditCard } from "@tabler/icons-react-native/IconCreditCard";
 export { default as IconDeviceDesktop } from "@tabler/icons-react-native/IconDeviceDesktop";
 export { default as IconDeviceDesktopDown } from "@tabler/icons-react-native/IconDeviceDesktopDown";
 export { default as IconDeviceMobile } from "@tabler/icons-react-native/IconDeviceMobile";
 export { default as IconDeviceMobileMessage } from "@tabler/icons-react-native/IconDeviceMobileMessage";
+// Account access (src/account-access): its row, a session's device, and opening OpenBot in the browser.
+export { default as IconDevices } from "@tabler/icons-react-native/IconDevices";
 export { default as IconDots } from "@tabler/icons-react-native/IconDots";
 export { default as IconDotsVertical } from "@tabler/icons-react-native/IconDotsVertical";
+export { default as IconDownload } from "@tabler/icons-react-native/IconDownload";
 export { default as IconEdit } from "@tabler/icons-react-native/IconEdit";
+export { default as IconExternalLink } from "@tabler/icons-react-native/IconExternalLink";
 export { default as IconEye } from "@tabler/icons-react-native/IconEye";
 export { default as IconEyeOff } from "@tabler/icons-react-native/IconEyeOff";
 export { default as IconFile } from "@tabler/icons-react-native/IconFile";
 export { default as IconFilePlus } from "@tabler/icons-react-native/IconFilePlus";
 export { default as IconFileText } from "@tabler/icons-react-native/IconFileText";
+export { default as IconFileZip } from "@tabler/icons-react-native/IconFileZip";
 export { default as IconFilter } from "@tabler/icons-react-native/IconFilter";
 export { default as IconFolder } from "@tabler/icons-react-native/IconFolder";
 // The Bots tab in the new design (src/personal-order): New group. Its grip is IconGripVertical, with Subthreads'.
@@ -84,6 +98,7 @@ export { default as IconMessageFilled } from "@tabler/icons-react-native/IconMes
 export { default as IconMessageQuestion } from "@tabler/icons-react-native/IconMessageQuestion";
 export { default as IconMessages } from "@tabler/icons-react-native/IconMessages";
 export { default as IconMicrophone } from "@tabler/icons-react-native/IconMicrophone";
+export { default as IconNotes } from "@tabler/icons-react-native/IconNotes";
 export { default as IconPencil } from "@tabler/icons-react-native/IconPencil";
 export { default as IconPhoto } from "@tabler/icons-react-native/IconPhoto";
 export { default as IconPin } from "@tabler/icons-react-native/IconPin";
@@ -102,9 +117,12 @@ export { default as IconRoute } from "@tabler/icons-react-native/IconRoute";
 export { default as IconSearch } from "@tabler/icons-react-native/IconSearch";
 export { default as IconSelector } from "@tabler/icons-react-native/IconSelector";
 export { default as IconSettings } from "@tabler/icons-react-native/IconSettings";
+// Account's organization rows in the new design: Admin settings.
+export { default as IconShield } from "@tabler/icons-react-native/IconShield";
 export { default as IconShieldCheck } from "@tabler/icons-react-native/IconShieldCheck";
 export { default as IconShieldCheckFilled } from "@tabler/icons-react-native/IconShieldCheckFilled";
 export { default as IconShieldExclamation } from "@tabler/icons-react-native/IconShieldExclamation";
+export { default as IconShieldKey } from "@tabler/icons-react-native/IconShieldKey";
 export { default as IconSparkles } from "@tabler/icons-react-native/IconSparkles";
 export { default as IconStack2 } from "@tabler/icons-react-native/IconStack2";
 export { default as IconSubtask } from "@tabler/icons-react-native/IconSubtask";
@@ -118,15 +136,5 @@ export { default as IconUserPlus } from "@tabler/icons-react-native/IconUserPlus
 export { default as IconUsersGroup } from "@tabler/icons-react-native/IconUsersGroup";
 export { default as IconWorld } from "@tabler/icons-react-native/IconWorld";
 export { default as IconX } from "@tabler/icons-react-native/IconX";
-// Import (src/imports): Account's row, the export's file, and what an import brought in.
-export { default as IconApps } from "@tabler/icons-react-native/IconApps";
-export { default as IconCalendarRepeat } from "@tabler/icons-react-native/IconCalendarRepeat";
-export { default as IconDownload } from "@tabler/icons-react-native/IconDownload";
-export { default as IconExternalLink } from "@tabler/icons-react-native/IconExternalLink";
-export { default as IconFileZip } from "@tabler/icons-react-native/IconFileZip";
-export { default as IconNotes } from "@tabler/icons-react-native/IconNotes";
-// Account access (src/account-access): its row, a session's device, and opening OpenBot in the browser.
-export { default as IconDevices } from "@tabler/icons-react-native/IconDevices";
-export { default as IconShieldKey } from "@tabler/icons-react-native/IconShieldKey";
 // The new design's own glyphs where Tabler has no match (src/design-glyphs.tsx): the Bots tab's round Subthreads mark.
 export { IconMessageRound } from "./design-glyphs";

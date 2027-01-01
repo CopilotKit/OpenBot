@@ -42,8 +42,15 @@ import {
   listConversations,
 } from "./api/generated/conversations/conversations";
 import { listEventWakeUps } from "./api/generated/event-wake-ups/event-wake-ups";
-import type { ConversationSummary } from "./api/generated/model";
+import type {
+  ConversationSummary,
+  OrganizationPlan,
+} from "./api/generated/model";
 import { getModelCatalogue } from "./api/generated/models/models";
+import {
+  getOrganizationPlan,
+  listInvitations,
+} from "./api/generated/organizations/organizations";
 import { getPerson } from "./api/generated/people/people";
 import { getBotOrder } from "./api/generated/personal-order/personal-order";
 import { listProactivityActivity } from "./api/generated/proactivity-activity/proactivity-activity";
@@ -60,6 +67,7 @@ import { SEARCH_PAGE, searchText } from "./conversation-search";
 import { type LoadPages, PAGE_SIZE } from "./load-pages";
 import type { NewestLoad } from "./newest-pages";
 import { readOrder } from "./personal-order/rail-order";
+import type { PlanStanding } from "./shared-copy/account-places";
 import { ASKED_WAITING, STOPPED, waitingTasks } from "./tasks";
 
 /** The kinds of data the socket names, and the first part of every key that holds one. */
@@ -117,6 +125,49 @@ export const queries = {
   deployment: () => ({
     queryKey: ["deployment"],
     queryFn: () => readDeployment(true),
+  }),
+  /**
+   * The organization's plan, for Billing's row on Account. As the web app reads it (app/src/lib/plan/queries.ts): an
+   * OpenBot that needs no plan, or is from before plans, has no such address (404 with no code of its own, or
+   * NOT_FOUND), and that is read as a plan not required, so Billing is left off.
+   */
+  organizationPlan: () => ({
+    queryKey: ["organizationPlan"],
+    queryFn: async (): Promise<OrganizationPlan | PlanStanding> => {
+      try {
+        return await getOrganizationPlan(ORGANIZATION_ID);
+      } catch (error) {
+        if (
+          error instanceof ApiError &&
+          error.status === 404 &&
+          (!error.code || error.code === "NOT_FOUND")
+        )
+          return { required: false, status: "not_required" };
+        throw error;
+      }
+    },
+  }),
+  /**
+   * How many invitations wait for the person's answer, for the count beside Organization on Account: those still
+   * pending, as the web app counts them (app/src/lib/organizations/queries.ts). None where this OpenBot keeps one
+   * organization and has no list of them (no such address).
+   */
+  invitationsWaiting: () => ({
+    queryKey: ["invitationsWaiting"],
+    queryFn: async (): Promise<number> => {
+      try {
+        const invitations = await everyPage(
+          (page) => listInvitations(page),
+          (page) => page.invitations,
+        );
+        return invitations.filter(
+          (invitation) => invitation.status === "pending",
+        ).length;
+      } catch (error) {
+        if (notOffered(error)) return 0;
+        throw error;
+      }
+    },
   }),
   /** The person asking, as their organization knows them: their role, their onboarding. */
   me: () => ({

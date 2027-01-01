@@ -1,10 +1,9 @@
 import { Button } from "heroui-native/button";
 import { Fragment, type ReactNode } from "react";
-import { Linking, Pressable, View } from "react-native";
-import { serverUrl } from "../auth";
+import { Pressable, View } from "react-native";
 import { EmptyState, Icon, Text } from "../components";
 import { IconChevronRight, IconExternalLink, type TablerIcon } from "../icons";
-import { webPage } from "./model";
+import { useOpenWebPage } from "../use-web-page";
 
 /*
  * Account access's rows in the new design: the design's phone settings rows (prototype `.setItem` at a phone's width),
@@ -141,16 +140,15 @@ export function BrowserHandoff({
   );
 }
 
-/** Open in browser: the web app's page at `path`, on the OpenBot this phone is signed in to. */
+/** Open in browser: the web app's page at `path`, on the OpenBot this phone is signed in to (../use-web-page.ts). */
 export function OpenInBrowser({ path }: { path: string }) {
+  const openWebPage = useOpenWebPage();
   return (
     <Button
       size="sm"
       variant="secondary"
       accessibilityHint="Opens in your browser"
-      onPress={() =>
-        void Linking.openURL(webPage(serverUrl, path)).catch(() => {})
-      }
+      onPress={() => openWebPage(path)}
     >
       <Icon icon={IconExternalLink} size={16} />
       <Button.Label>Open in browser</Button.Label>
