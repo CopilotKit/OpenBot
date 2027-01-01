@@ -14,7 +14,6 @@ import {
   shoot,
   startConversationServer,
   styleConversation,
-  typed,
 } from "./conversation-browser-scene";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
@@ -346,10 +345,30 @@ describe.skipIf(!asked)("a Bot picked from the @ list", () => {
             .getByRole("option", { name: SALES.name })
             .click({ timeout: 20_000 });
           await page.keyboard.type("word");
-          await expectSettled(async () =>
-            (await typed(page)).replace(/ /g, " ").trim(),
-          ).toBe(`@${SALES.name} word`);
+          await styleConversation(page);
+          // innerText inserts line breaks around flex children. Check the actual space, that
+          // both the chip and the word fit on one line, and what copying the draft gives.
+          const expected = `@${SALES.name} word`;
+          await expectSettled(() =>
+            box(page).evaluate((editor) => ({
+              text: editor.textContent?.replace(/ /g, " "),
+              height: editor.scrollHeight,
+            })),
+          ).toEqual({ text: expected, height: 24 });
           await shoot(page, shots, `at-pick-space-${place}-${size}-${engine}`);
+          const copied = await box(page).evaluate((editor) => {
+            globalThis.getSelection()?.selectAllChildren(editor);
+            const clipboardData = new DataTransfer();
+            editor.dispatchEvent(
+              new ClipboardEvent("copy", {
+                bubbles: true,
+                cancelable: true,
+                clipboardData,
+              }),
+            );
+            return clipboardData.getData("text/plain");
+          });
+          expect(copied).toBe(expected);
           await page.close();
         }
       });
