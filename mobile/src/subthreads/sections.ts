@@ -274,11 +274,14 @@ export function listRow(
     driver: conversation.driver,
     ...(said ? { attention: said.attention, later: said.later } : {}),
     conversation,
-    // The web app's title (conversationTitle): its summary, else the person's first words, else its last message.
+    /*
+     * The web app's row title (subthreadTitle): its name (the server fills `summary` with the name
+     * given, the sweep's, else its task's or finding's title), else the person's first words, else
+     * "New subthread". Never its last message: a row the Bot waited in was titled with its question.
+     */
     title:
       conversation.summary?.trim() ||
       conversation.opening?.trim() ||
-      conversation.lastMessage?.trim() ||
       "New subthread",
     botId: conversation.botIds[0],
   };
