@@ -33,7 +33,7 @@ import { useRedesign } from "@/lib/deployment/queries";
 import { useNow } from "@/lib/elapsed";
 import {
   type BotTask,
-  runLabel,
+  successLimitLabel,
   successLine,
   TASK_STOPPED_LABEL,
   taskQueryOptions,
@@ -57,9 +57,8 @@ import { cn } from "@/lib/utils";
  * - a finished task's result carries what it made, as the app's artifact card (`MadeByTask`);
  * - the title leads into the task's thread, and its state is said where the design says it: the dots,
  *   the row's description, and the hint beside it (the design's `threadHint`: who works on it, and
- *   where it stands, with how long it has worked and when it last did something; from its second
- *   run on, which run it is, the design's one attempt of the work; and the goal it was handed out
- *   with, and the limit OpenBot holds it to, where the server kept one);
+ *   where it stands, with how long it has worked and when it last did something; and the goal it
+ *   was handed out with, and the limit OpenBot holds it to, where the server kept one);
  * - finished or stopped work is a quiet citation (16px orbs, 12.5px muted words, →).
  *
  * The switch is read here, so every place that drew the card draws the row in the new design
@@ -226,10 +225,11 @@ export function HandRow({
       : state === "stopped_short" && data
         ? (taskStateLabel(data) ?? TASK_STOPPED_LABEL)
         : labelOf(state);
-  // Which run this is, from the second on, and what the job was handed out to achieve.
-  const run = refusal ? null : runLabel(data);
+  // What the job was handed out to achieve, and the limit OpenBot holds it to.
   const goal = refusal ? null : successLine(data);
-  const described = [names, caption, run, goal].filter(Boolean).join(" · ");
+  // A safety limit is never only in a hover: the row says it too, as its quiet meta words.
+  const limit = refusal ? null : successLimitLabel(data);
+  const described = [names, caption, goal].filter(Boolean).join(" · ");
   // Open work carries its menu (`WorkItemMenu`: Review request, Write a reply, Later, Take over,
   // Open subthread, Stop); finished work is a citation and has none.
   const menu = live && Boolean(taskId) && Boolean(to);
@@ -250,6 +250,16 @@ export function HandRow({
       >
         {title}
       </span>
+      {limit ? (
+        // Said once to a screen reader, in the row's description (`goal`).
+        <span
+          aria-hidden="true"
+          className="shrink-0 whitespace-nowrap font-[485] text-driver-name leading-[18px]"
+          data-slot="hand-row-limit"
+        >
+          {limit}
+        </span>
+      ) : null}
       {state === "working" && live ? <WorkingDots /> : null}
       {menu ? null : (
         <IconChevronRight
@@ -311,7 +321,6 @@ export function HandRow({
             {data ? (
               // Its lines take the hint's own colour: the card's muted grey is unreadable on its fill.
               <span className="text-background/80 text-xs *:text-inherit">
-                {run ? <span data-slot="hand-row-run">{run}</span> : null}
                 <TaskTimes now={now} state={state} task={data} />
               </span>
             ) : null}

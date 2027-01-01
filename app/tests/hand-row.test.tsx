@@ -40,8 +40,8 @@ import { test } from "./renderer-crash";
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/hand-row.test.tsx
  *
- * A row's hint, pointed at, also says which run of the work it is from the second on, and the goal
- * the work was handed out with and the limit OpenBot holds it to (the task's job record).
+ * A row's hint, pointed at, also says the goal the work was handed out with, labelled with the limit
+ * OpenBot holds it to (the task's job record), and no run number, which the design doesn't draw.
  *
  * With OPENBOT_APP_SHOTS=<dir> each page is saved as hand-row-<theme>-<width>.png, and with the
  * hint open as hand-row-hint-<theme>-<width>.png.
@@ -198,6 +198,9 @@ function rows(page: Page) {
         live: row.hasAttribute("data-live"),
         orbs: row.querySelectorAll("[data-slot=hand-row-orb]").length,
         dots: row.querySelectorAll("[data-slot=hand-row-working]").length,
+        /** The limit OpenBot holds the work to, in sight on the row, beside its title. */
+        limit:
+          row.querySelector("[data-slot=hand-row-limit]")?.textContent ?? null,
         manage:
           row
             .querySelector("[data-slot=work-item-manage]")
@@ -245,6 +248,7 @@ describe.skipIf(!asked)("a Bot's hand-off in the new design", () => {
               live: true,
               orbs: 2,
               dots: 1,
+              limit: null,
               manage: `Manage ${TITLES.working}`,
               href: "/channel/c-working",
               oneLine: true,
@@ -257,6 +261,8 @@ describe.skipIf(!asked)("a Bot's hand-off in the new design", () => {
               live: true,
               orbs: 2,
               dots: 0,
+              // Handed out to draft only: the row says so, in sight.
+              limit: "Draft only",
               manage: `Manage ${TITLES.needs}`,
               href: "/channel/c-needs",
               oneLine: true,
@@ -269,6 +275,7 @@ describe.skipIf(!asked)("a Bot's hand-off in the new design", () => {
               live: false,
               orbs: 2,
               dots: 0,
+              limit: null,
               manage: null,
               href: "/channel/c-done",
               oneLine: true,
@@ -282,6 +289,7 @@ describe.skipIf(!asked)("a Bot's hand-off in the new design", () => {
               live: false,
               orbs: 2,
               dots: 0,
+              limit: null,
               manage: null,
               href: "/channel/c-done",
               oneLine: true,
@@ -337,8 +345,8 @@ describe.skipIf(!asked)("a Bot's hand-off in the new design", () => {
           ]);
 
           /*
-           * Pointed at, the row's hint says who is on it and where it stands; on its second run,
-           * which run it is; and the goal it was handed out with, with the limit OpenBot holds it to.
+           * Pointed at, the row's hint says who is on it and where it stands, and the goal it was
+           * handed out with, labelled with the limit OpenBot holds it to.
            */
           await page
             .getByRole("link", { name: TITLES.needs, exact: false })
@@ -362,26 +370,28 @@ describe.skipIf(!asked)("a Bot's hand-off in the new design", () => {
                     at.bottom <= outer.bottom + 0.5,
                 };
               };
-              const words = getComputedStyle(
-                box.querySelector("[data-slot=hand-row-run]")?.parentElement ??
-                  box,
-              ).color;
+              const activity = box.querySelector(
+                "[data-slot=task-last-activity]",
+              );
+              const words = box.querySelector("[data-slot=hand-row-goal]");
               return {
-                run: inside("hand-row-run"),
                 goal: inside("hand-row-goal"),
+                // The design draws no run number on the job, even on its second run.
+                run: /\bRun \d/.test(box.textContent ?? ""),
                 // Its times are drawn in the hint's own colour, never a grey lost on its fill.
                 activityInk:
-                  getComputedStyle(
-                    box.querySelector("[data-slot=task-last-activity]") ?? box,
-                  ).color === words,
+                  activity !== null &&
+                  words !== null &&
+                  getComputedStyle(activity).color ===
+                    getComputedStyle(words).color,
               };
             }),
           ).toEqual({
-            run: { text: "Run 2", inside: true },
             goal: {
-              text: `Goal: ${NEEDS_RESULT} · Draft only, never sends`,
+              text: `Goal: ${NEEDS_RESULT} · Draft only`,
               inside: true,
             },
+            run: false,
             activityInk: true,
           });
           if (shots)

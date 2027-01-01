@@ -446,39 +446,41 @@ export function stoppedByYou(
   return task?.status === "failed" && Boolean(task.stoppedAt);
 }
 
-/**
- * Which run of the task this is, as its hint says it: "Run 2" from the second run on (a reply that
- * carried it on, Try again, or Redirect), nothing on the first or from a server that doesn't count.
- */
-export function runLabel(
-  task: { runNumber?: number } | undefined,
-): string | null {
-  const run = task?.runNumber;
-  return typeof run === "number" && Number.isInteger(run) && run >= 2
-    ? `Run ${run}`
-    : null;
-}
-
-/** The limit a task's success record holds it to, in a few words; nothing for no limit. */
-const SUCCESS_LIMIT_WORDS: Partial<Record<string, string>> = {
-  read_only: "Read only, changes nothing",
-  draft_only: "Draft only, never sends",
+/** The limit a task's success record holds it to, as its label; nothing for no limit. */
+const SUCCESS_LIMIT_LABEL: Partial<Record<string, string>> = {
+  read_only: "Read only",
+  draft_only: "Draft only",
 };
 
 /**
+ * The limit OpenBot holds a task to, as the label its row shows: "Draft only" or "Read only".
+ * Nothing for no limit, no record, or a limit this app doesn't know.
+ */
+export function successLimitLabel(
+  task: { successRecord?: TaskSuccessRecord | null } | undefined,
+): string | null {
+  const limit = task?.successRecord?.limit;
+  return (limit && SUCCESS_LIMIT_LABEL[limit]) ?? null;
+}
+
+/**
  * What a task was handed out to achieve, in one line: its goal, and the limit OpenBot holds it to
- * when there is one ("Goal: A list of renewals · Draft only, never sends"). Nothing for a task
- * handed out without one, or from a server that doesn't keep it. A limit this app doesn't know says
- * nothing.
+ * when there is one ("Goal: A list of renewals · Draft only"). The limit is said even where no goal
+ * was written. Nothing for a task handed out without a record, or from a server that doesn't keep
+ * one; a limit this app doesn't know says nothing. The run number is not shown: the design draws
+ * none on the job.
  */
 export function successLine(
   task: { successRecord?: TaskSuccessRecord | null } | undefined,
 ): string | null {
   const record = task?.successRecord;
-  const result = record?.result.trim();
-  if (!record || !result) return null;
-  const limit = SUCCESS_LIMIT_WORDS[record.limit];
-  return limit ? `Goal: ${result} · ${limit}` : `Goal: ${result}`;
+  if (!record) return null;
+  const result = record.result.trim();
+  const said = [
+    result ? `Goal: ${result}` : null,
+    successLimitLabel(task),
+  ].filter(Boolean);
+  return said.length ? said.join(" · ") : null;
 }
 
 /**

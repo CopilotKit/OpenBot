@@ -25,13 +25,14 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * A JOB'S ROW SAYS WHERE THE JOB STANDS, WHICH RUN IT IS, AND WHAT IT WAS HANDED OUT TO ACHIEVE.
+ * A JOB'S ROW SAYS WHERE THE JOB STANDS, AND WHAT IT WAS HANDED OUT TO ACHIEVE WITHIN WHICH LIMIT.
  *
  * The server now says a task's job state (`jobState`), which run of it this is (`runNumber`), and the
  * success record it was handed out with (`successRecord`: the result, and the limit OpenBot holds it
  * to). The new design's row under the reply reads them: a task the person stopped reads Stopped by
- * its job state, the second run on says which run it is, and a draft-only job says it never sends.
- * An older server sends none of them, and its row reads exactly as it did.
+ * its job state, and a job with a limit is labelled Draft only or Read only. The design draws no run
+ * number, so a later run reads as the job. An older server sends none of them, and its row reads
+ * exactly as it did.
  *
  * The row is the app's own (`HandRow`), reading its task through the generated client from a server
  * faked at the HTTP boundary only, in the API's shapes. What it says is read where a screen reader
@@ -139,13 +140,21 @@ async function row() {
       ?.textContent ?? "";
   await waitFor(() => expect(said()).toStartWith("Growth Analyst and Sales"));
   const slot = view.container.querySelector("[data-slot=hand-row]");
-  return { link, said: said(), state: slot?.getAttribute("data-state") };
+  return {
+    link,
+    said: said(),
+    state: slot?.getAttribute("data-state"),
+    // The limit the row shows beside its title, in sight, not only in its hint.
+    shown:
+      slot?.querySelector("[data-slot=hand-row-limit]")?.textContent ?? null,
+  };
 }
 
 test("an older server's task reads exactly as it did: who, and where it stands", async () => {
   const drawn = await row();
   expect(drawn.state).toBe("done");
   expect(drawn.said).toBe("Growth Analyst and Sales · Done");
+  expect(drawn.shown).toBeNull();
   expect(drawn.link.getAttribute("href")).toBe("/channel/c-renewals");
 });
 
@@ -163,17 +172,13 @@ test("a task the person stopped reads Stopped by its job state", async () => {
   expect(drawn.said).toBe("Growth Analyst and Sales · Stopped");
 });
 
-test("the second run on says which run it is; the first says nothing of runs", async () => {
+test("a later run of the job reads as the job: the design draws no run number", async () => {
   task = { ...OLDER_SERVER_TASK, jobState: "succeeded", runNumber: 2 };
   const second = await row();
-  expect(second.said).toBe("Growth Analyst and Sales · Done · Run 2");
-  cleanup();
-  task = { ...OLDER_SERVER_TASK, jobState: "succeeded", runNumber: 1 };
-  const first = await row();
-  expect(first.said).toBe("Growth Analyst and Sales · Done");
+  expect(second.said).toBe("Growth Analyst and Sales · Done");
 });
 
-test("a draft-only job says its goal and that it never sends; with no limit, the goal alone", async () => {
+test("a job's limit is labelled, Draft only or Read only, with its goal and without one; no limit, the goal alone", async () => {
   const record = {
     recordedAt: AT,
     result: "A list of renewals due this quarter, with the largest first",
@@ -186,8 +191,25 @@ test("a draft-only job says its goal and that it never sends; with no limit, the
   };
   const draft = await row();
   expect(draft.said).toBe(
-    `Growth Analyst and Sales · Done · Goal: ${record.result} · Draft only, never sends`,
+    `Growth Analyst and Sales · Done · Goal: ${record.result} · Draft only`,
   );
+  expect(draft.shown).toBe("Draft only");
+  // Seen on the row, said once: the link's name stays its title.
+  expect(draft.link.getAttribute("aria-describedby")).toBeTruthy();
+  expect(
+    draft.link
+      .querySelector("[data-slot=hand-row-limit]")
+      ?.getAttribute("aria-hidden"),
+  ).toBe("true");
+  cleanup();
+  task = {
+    ...OLDER_SERVER_TASK,
+    jobState: "succeeded",
+    successRecord: { ...record, result: " ", limit: "read_only" },
+  };
+  const readOnly = await row();
+  expect(readOnly.said).toBe("Growth Analyst and Sales · Done · Read only");
+  expect(readOnly.shown).toBe("Read only");
   cleanup();
   // A limit a newer server added, and no limit at all, add nothing after the goal.
   for (const limit of ["none", "ask_first"]) {
@@ -200,6 +222,7 @@ test("a draft-only job says its goal and that it never sends; with no limit, the
     expect(plain.said).toBe(
       `Growth Analyst and Sales · Done · Goal: ${record.result}`,
     );
+    expect(plain.shown).toBeNull();
     cleanup();
   }
 });
