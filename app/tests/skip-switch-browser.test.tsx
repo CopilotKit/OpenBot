@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import { SWITCH_REFUSED } from "@/components/organizations/switch-guard";
+import { getListConversationsResponseMock } from "@/lib/api/generated/conversations/conversations.msw";
 import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
 import { launchBrowserEngines } from "./browser-engines";
@@ -159,17 +160,18 @@ async function also(request: Request): Promise<Response | undefined> {
     });
   if (path === `${ORGANIZATION}/conversations` && method === "GET")
     return Response.json({
-      conversations: [
-        {
+      conversations: getListConversationsResponseMock().conversations.map(
+        (conversation) => ({
+          ...conversation,
           id: CONVERSATION,
-          name: "General Assistant",
           botIds: [BOT_ID],
           threadId: "launch-thread",
-          active: true,
+          // Nothing said yet, as the thread's messages have it.
+          lastMessageBotId: null,
+          lastMessage: null,
           lastMessageAt: "2026-12-31T10:00:00.000Z",
-          work: [],
-        },
-      ],
+        }),
+      ),
       nextCursor: null,
     });
   // The conversation's Bot, the person and the runtime are the conversation scene's.
@@ -254,11 +256,21 @@ function focused(page: Page) {
   });
 }
 
+/**
+ * The key that moves to the next link. Safari, as it ships, leaves links out of Tab's stops (Settings
+ * → Advanced → "Press Tab to highlight each item" is off): there, Option-Tab reaches them, a skip
+ * link as any other.
+ */
+const tab = (page: Page) =>
+  page.context().browser()?.browserType().name() === "webkit"
+    ? "Alt+Tab"
+    : "Tab";
+
 /** Tab from the top: each of `labels`, in order, is a link in sight while it has the focus. */
 async function tabsThrough(page: Page, labels: string[]) {
   await fromTheTop(page);
   for (const label of labels) {
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(tab(page));
     expect(await focused(page)).toMatchObject({
       tag: "a",
       name: label,
@@ -270,7 +282,8 @@ async function tabsThrough(page: Page, labels: string[]) {
 /** Tab from the top to the `index`th skip link and press it. */
 async function follow(page: Page, index: number) {
   await fromTheTop(page);
-  for (let step = 0; step <= index; step++) await page.keyboard.press("Tab");
+  for (let step = 0; step <= index; step++)
+    await page.keyboard.press(tab(page));
   const before = page.url();
   await page.keyboard.press("Enter");
   await still(page);
@@ -385,9 +398,13 @@ describe.skipIf(!asked)(
 
           await chooseOrganization(page, "Personal");
           await refusal(page).waitFor();
-          expect(await refusal(page).innerText()).toBe(SWITCH_REFUSED.files);
+          await expectSettled(() => refusal(page).innerText()).toBe(
+            SWITCH_REFUSED.files,
+          );
           // The menu stays open, with the words under its list, and nothing was asked of the server.
-          expect(await page.locator('[role="menuitemradio"]').count()).toBe(2);
+          await expectSettled(() =>
+            page.locator('[role="menuitemradio"]').count(),
+          ).toBe(2);
           await styleConversation(page);
           await shoot(
             page,
@@ -399,10 +416,10 @@ describe.skipIf(!asked)(
           // Cancelled: the draft and its file are where they were.
           await page.keyboard.press("Escape");
           await page.keyboard.press("Escape");
-          await expect(remove.isVisible()).resolves.toBe(true);
-          expect((await box(page).innerText()).trim()).toBe(
-            "Send Northwind the freight summary",
-          );
+          await expectSettled(() => remove.isVisible()).toBe(true);
+          await expectSettled(async () =>
+            (await box(page).innerText()).trim(),
+          ).toBe("Send Northwind the freight summary");
 
           // The file removed, the same switch goes through.
           await remove.click();
@@ -421,7 +438,9 @@ describe.skipIf(!asked)(
         await page.getByRole("button", { name: "Start voice call" }).click();
         await chooseOrganization(page, "Personal");
         await refusal(page).waitFor();
-        expect(await refusal(page).innerText()).toBe(SWITCH_REFUSED.call);
+        await expectSettled(() => refusal(page).innerText()).toBe(
+          SWITCH_REFUSED.call,
+        );
         await styleConversation(page);
         await shoot(page, shots, `switch-refused-call-1440-light-${engine}`);
         expect(switched).toEqual([]);
