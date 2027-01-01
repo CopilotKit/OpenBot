@@ -634,11 +634,28 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
                 .isVisible(),
             ).toBe(false);
             expect(sent).toEqual([]);
+            // Home's narrow box: the model and approvals leave the row for +, never cut to a letter.
+            await page
+              .locator('[data-slot="home-pickers"][data-narrow]')
+              .waitFor({ state: "attached" });
+            await expectSettled(() =>
+              page.locator('[data-slot="composer-model"]').isVisible(),
+            ).toBe(false);
             await shoot(
               page,
               shots,
               `subthread-draft-${size}-${theme}-${engine}`,
             );
+            const options = page.getByRole("dialog", {
+              name: "Message options",
+            });
+            await page.getByRole("button", { name: "Message options" }).click();
+            await options.getByRole("button", { name: "Model" }).click();
+            await options.waitFor({ state: "detached" });
+            await page
+              .locator('[data-slot="composer-model"][aria-expanded="true"]')
+              .waitFor({ state: "attached" });
+            await page.keyboard.press("Escape");
           }
           await page.close();
         }

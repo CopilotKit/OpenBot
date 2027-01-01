@@ -701,7 +701,11 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   your first message, as a new chat in Claude or ChatGPT: leave the draft without sending and it
   leaves nothing in your list. Send, and the subthread of your chat with that Bot is made with your
   message in it, and opens in the draft's place. You can choose another Bot in the box before you
-  send, and **Open computer** at the top opens the Bot's computer. You drive a subthread, so **Take over** and **Hand back** work in it as in any subthread.
+  send. At the top, **Call** makes the subthread and opens it with a voice call starting, as voice
+  from a new chat does in ChatGPT and Claude; **Files and links** is empty until you send, with
+  **Attach a file** and **All artifacts**; and **Open computer** opens the Bot's computer. On a
+  phone, as on Home, the model and approvals are in **+** (**Message options**). You drive a
+  subthread, so **Take over** and **Hand back** work in it as in any subthread.
   On Home, **New Subthread** asks which Bot first, and the draft opens with that Bot in the box
   while Home stays chosen with its list; the subthread stays in Home's list once you send. A
   subthread you open from Home's list keeps Home chosen too, and one you open from a link opens in
