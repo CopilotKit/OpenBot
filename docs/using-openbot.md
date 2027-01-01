@@ -185,7 +185,9 @@ has named yet is **New subthread**.
 
 The filter button beside the search box narrows the conversations, where your OpenBot offers it:
 
-- **All Bots**, or one Bot: only conversations with it.
+- **All Bots** or one Bot to see just the conversations with it. If you have more than 40 Bots,
+  open the Bot filter and type part of a name in **Search Bots**. Choose a match with the arrow
+  keys and Enter. Esc clears the words in the field.
 - **Led by**: **You** (the default), **Bot** (subthreads a Bot started for you), or **All**. Once
   you type, the words search every conversation whoever leads it, and no choice is marked; pick one
   to narrow them.
@@ -744,8 +746,9 @@ latest message**) above the message box to return to the newest reply.
   orb and name. Press it to choose another Bot: **Send to** lists your Bots in your own order, and
   **Search Bots** finds one by name or by what it does. Use the arrow keys and Enter to choose.
   Escape returns to your draft. A Bot you tag with `@` appears as a name in your message.
-  What you typed stays. Send, and the message
-  goes into your chat with that Bot, which opens: the same chat every time, not a new conversation.
+  Press **Send** to open your chat with that Bot. Each Bot has one main chat.
+  Anything you type while the chat opens stays on Home as your next draft. If you leave Home
+  before OpenBot hands off the message, return to Home to pick up where you left off.
   Home remembers the Bot you last sent to on this device. A link that names a Bot (`/?bot=`) picks
   it, and words that start with a Bot's name ("Chief of Staff, plan my week") pick that Bot unless
   you chose one. Tag another Bot with `@` on Home, and Send starts a subthread of your chat with

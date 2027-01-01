@@ -301,7 +301,9 @@ conversation: the step that asked keeps its line, with nothing to press.
   again. Typing "yes" or "approve" in the ordinary message box is a message to the Bot. It never
   answers a request: only the request's own buttons do.
 - **Answered somewhere else.** If you answered a request in another tab or on your phone, it leaves
-  the list. A reply you were writing to it isn't sent: you can **Copy reply** or **Discard** it.
+  the list. If your reply couldn't be sent, choose **Copy reply** or **Discard**.
+  If you've moved on to another question, the notice names the earlier one. Your new draft stays
+  in the box. Check the question above the box before sending your answer.
 - **Couldn't tell.** If the connection drops as you answer, the request says so and offers
   **Check again**, which looks before anything is sent again. An answer never goes twice.
 - **Stop.** Stopping the work behind a request says **Stopping…** until OpenBot confirms it.
