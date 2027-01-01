@@ -6,12 +6,15 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
+import { SidebarToggleBar } from "@/components/layout/sidebar-toggle";
+import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { RedesignFrame } from "@/components/redesign-shell/frame";
+import { WorkspaceButton } from "@/components/workspace/workspace";
 import { queryClient } from "@/query-client";
 
 /**
  * Home in the new design's frame, for bots-panel-layout.test.tsx to bundle and load in a real
- * browser: the real frame (`RedesignFrame`) with its Workspace button, against a stand-in server that
+ * browser: the real frame (`RedesignFrame`) around Home's head with its Workspace button, against a stand-in server that
  * answers what Workspace and Explore Bots read: the person's Bots, one pinned and one hidden.
  */
 const ORG = { id: "org_acme", slug: "acme", name: "Acme" };
@@ -182,11 +185,20 @@ class OfflineWebSocket extends EventTarget {
 }
 globalThis.WebSocket = OfflineWebSocket as unknown as typeof WebSocket;
 
+/** Home's head as Home draws it (routes/_authed/_app/index.tsx): Workspace, then Search. */
 function Home() {
   return (
-    <main className="p-16">
-      <h1 id="home">OpenBot</h1>
-    </main>
+    <div className="relative flex flex-1 min-h-0 w-full flex-col">
+      <div className="absolute inset-x-0 top-0 z-10">
+        <SidebarToggleBar>
+          <WorkspaceButton />
+          <HeadSearchButton />
+        </SidebarToggleBar>
+      </div>
+      <main className="p-16 pt-24">
+        <h1 id="home">OpenBot</h1>
+      </main>
+    </div>
   );
 }
 

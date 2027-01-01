@@ -36,6 +36,8 @@
 @import "./components/computer/computer.css";
 /* Bot settings in the new design's side panel. */
 @import "./components/bot-settings/bot-settings.css";
+/* Home's Workspace button and the Workspace panel, in the new design. */
+@import "./components/workspace/workspace.css";
 /* A configuration page in the new design, and its switch; draws nothing without data-redesign. */
 @import "./components/layout/redesign-page.css";
 /* The new design's banner strip: every top banner in the new design's frame. */

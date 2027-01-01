@@ -13,7 +13,7 @@ import { test } from "./renderer-crash";
 /**
  * Home's Workspace button, the Workspace panel and Explore Bots in the new design, in a real
  * Chromium, light and dark, on a computer's screen and a phone's, held to the design's measurements:
- * the button at the end of Home's head (32px, 12px down, 16px in; 44px on a phone), Workspace's rows
+ * the button in Home's head just before Search (32px, 6px apart; 44px and touching on a phone), Workspace's rows
  * (42px, 48px on a phone) in three groups 14px apart, and Explore Bots opening in the same panel.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/bots-panel-layout.test.tsx
@@ -195,8 +195,8 @@ async function save(page: Page, name: string) {
 
 /** The design's values, by device. */
 const WANT = {
-  desktop: { button: { top: 12, right: 16, size: 32 }, row: 42, rowSize: 13.5 },
-  phone: { button: { top: 5, right: 8, size: 44 }, row: 48, rowSize: 15 },
+  desktop: { button: { gap: 6, size: 32 }, row: 42, rowSize: 13.5 },
+  phone: { button: { gap: 0, size: 44 }, row: 48, rowSize: 15 },
 } as const;
 
 describe.skipIf(!asked)("Workspace and Explore Bots in the side panel", () => {
@@ -212,11 +212,13 @@ describe.skipIf(!asked)("Workspace and Explore Bots in the side panel", () => {
           const button = page.getByRole("button", { name: "Workspace" });
           await button.waitFor();
           await style(page);
+          // Just before Search, on its line, its size, the design's gap apart (`#homeTools`).
           const drawn = await measure(page, ".shell-workspace");
-          near(drawn.y, want.button.top);
-          near(drawn.right, want.button.right);
+          const search = await measure(page, ".head-search");
           near(drawn.w, want.button.size);
           near(drawn.h, want.button.size);
+          near(drawn.y, search.y);
+          near(search.x - (drawn.x + drawn.w), want.button.gap);
           await save(page, `home-${device}-${theme}`);
 
           await button.click();
@@ -224,7 +226,7 @@ describe.skipIf(!asked)("Workspace and Explore Bots in the side panel", () => {
           await workspace.waitFor();
           await style(page);
           // The design hides the button while a panel is open.
-          expect(await button.count()).toBe(0);
+          await button.waitFor({ state: "detached" });
           const row = await measure(page, ".workspace .bot-settings-row");
           near(row.h, want.row);
           near(row.size, want.rowSize);
@@ -245,7 +247,11 @@ describe.skipIf(!asked)("Workspace and Explore Bots in the side panel", () => {
           await save(page, `workspace-${device}-${theme}`);
 
           await page.getByRole("button", { name: /^Explore Bots/ }).click();
-          await page.getByText("Growth Analyst").first().waitFor();
+          await page
+            .locator(".side-panel")
+            .getByText("Growth Analyst")
+            .first()
+            .waitFor();
           await style(page);
           await save(page, `explore-bots-${device}-${theme}`);
           // Back returns to Workspace.

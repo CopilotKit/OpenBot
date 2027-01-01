@@ -5,41 +5,41 @@
  */
 
 /*
- * The button at the end of Home's head: 32px, 12px down, 16px in, where the design's head row ends
- * (`#homeTools`). The design draws a search after it; Home here has none (its search is the menu
- * under ⌘K), so Workspace closes the row itself.
+ * The button in Home's head, just before Search (`#homeTools`): 32px, 6px apart from it, in the
+ * muted ink of the head's tools. On a phone 44px with no gap, in the foreground ink, as Search is.
  */
-:root[data-redesign] .redesign-shell .shell-workspace {
-  position: absolute;
-  top: 12px;
-  right: 16px;
-  z-index: 5;
+:root[data-redesign] .shell-workspace {
+  flex: none;
   width: 32px;
   height: 32px;
+  margin-inline-end: 6px;
   border-radius: var(--radius-md);
   color: var(--muted-foreground);
+  @variant phone {
+    width: 44px;
+    height: 44px;
+    margin-inline-end: 0;
+    color: var(--foreground);
+  }
 }
 
-:root[data-redesign] .redesign-shell .shell-workspace svg {
+:root[data-redesign] .shell-workspace svg {
   width: 18px;
   height: 18px;
+  @variant phone {
+    width: 20px;
+    height: 20px;
+  }
 }
 
-/* On a phone: 44px, 5px down, 8px in (`#homeTools` on a phone). */
-:root[data-redesign] .redesign-shell[data-small] .shell-workspace {
-  top: 5px;
-  right: 8px;
-  width: 44px;
-  height: 44px;
-  padding: 0 6px;
-  color: var(--foreground);
-}
-
-/* Home in focus mode: the plan entry comes before Workspace in the head's row, 6px apart. */
+/*
+ * Home in focus mode: the plan entry, drawn at the head's end over the page, moves before Workspace
+ * and Search (12px in, two 32px tools 6px apart, 6px before them).
+ */
 :root[data-redesign]
   .redesign-shell:not([data-small]):has(.shell-workspace)
   .shell-home-billing {
-  right: 54px;
+  right: 88px;
 }
 
 /* ---------- The panel ---------- */

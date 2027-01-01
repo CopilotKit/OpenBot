@@ -1,7 +1,4 @@
-import {
-  type LinkComponentProps,
-  useRouterState,
-} from "@tanstack/react-router";
+import type { LinkComponentProps } from "@tanstack/react-router";
 import { openExploreBots } from "@/components/bot-settings/explore-bots";
 import { ButtonRow, LinkRow, useFollow } from "@/components/bot-settings/rows";
 import {
@@ -18,6 +15,7 @@ import { useBillingAddress } from "@/components/redesign-shell/settings-openers"
 import {
   type SidePanel,
   useSidePanel,
+  useSidePanelIfAny,
 } from "@/components/redesign-shell/side-panel/side-panel";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,7 +24,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useInboxCount } from "@/lib/inbox/queries";
-import "./workspace.css";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 
 /*
  * WORKSPACE, the new design's way from Home to every place that isn't one Bot's (prototype
@@ -126,15 +124,14 @@ function Workspace() {
 }
 
 /**
- * The nine-dot button at Home's top right (prototype `#workspaceButton`): Home only, and only while no
- * panel is open, as the design hides it then (the panel's head has its own Search).
+ * The nine-dot button in Home's head, just before its Search (prototype `#workspaceButton`). Only in
+ * the new design, and only while no panel is open, as the design hides it then: the panel's head has
+ * its own Search, and Workspace is already open or a step back.
  */
 export function WorkspaceButton() {
-  const panel = useSidePanel();
-  const atHome = useRouterState({
-    select: (state) => state.location.pathname === "/",
-  });
-  if (!atHome || panel.current) return null;
+  const drawn = useRedesignDrawn();
+  const panel = useSidePanelIfAny();
+  if (!drawn || !panel || panel.current) return null;
   return (
     <Tooltip>
       <TooltipTrigger

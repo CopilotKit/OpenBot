@@ -19,7 +19,6 @@ import {
   pinSwipeAction,
   SwipeRow,
 } from "@/components/redesign-phone";
-import { WorkspaceButton } from "@/components/workspace/workspace";
 import { KeptStateProvider } from "@/lib/kept-state";
 import { useFollowTheKeyboard } from "@/lib/visible-screen";
 import { useActiveSkin } from "@/skins/registry";
@@ -245,7 +244,6 @@ function Shell({ list }: { list?: ReactNode }) {
               {/* The page's head draws it in its own row where it has one (`SidebarToggle`). */}
               {shell.toggleInHead ? null : <RailsToggle />}
               <HiddenRailOpeners />
-              <WorkspaceButton />
             </>
           )}
           <div className="flex min-h-0 flex-1">

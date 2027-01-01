@@ -55,6 +55,8 @@ beforeAll(() => {
     width: 1440,
     height: 900,
   });
+  // Drawn in the new design, as RedesignFrame marks the page.
+  document.documentElement.setAttribute("data-redesign", "");
 });
 
 const originalFetch = globalThis.fetch;
@@ -115,8 +117,8 @@ function serving() {
 }
 
 /**
- * The new design's frame as RedesignFrame draws it (the Workspace button, the side panel, New Bot and
- * the Bots addresses opening here), and the routes the Bots pages' addresses take, as their route
+ * The new design's frame as RedesignFrame draws it (the side panel, New Bot and the Bots addresses
+ * opening here), Home with its Workspace button, and the routes the Bots pages' addresses take, as their route
  * files draw them in the new design.
  */
 function draw(at: string) {
@@ -125,7 +127,6 @@ function draw(at: string) {
       <ShellProvider>
         <SidePanelProvider>
           <main>
-            <WorkspaceButton />
             <Outlet />
           </main>
           <SidePanelHost />
@@ -138,7 +139,13 @@ function draw(at: string) {
   const home = createRoute({
     getParentRoute: () => root,
     path: "/",
-    component: () => <h1>Home</h1>,
+    // Home's head draws Workspace, as routes/_authed/_app/index.tsx does.
+    component: () => (
+      <>
+        <WorkspaceButton />
+        <h1>Home</h1>
+      </>
+    ),
   });
   const inbox = createRoute({
     getParentRoute: () => root,
