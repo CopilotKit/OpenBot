@@ -372,15 +372,16 @@ describe.skipIf(!asked)("the new design's search menu", () => {
       const box = page.locator("[data-search-menu] [role=combobox]");
       await box.fill(words);
       const row = page.getByRole("option", { name: title });
-      await expectSettled(() => row.getAttribute("aria-selected")).toBe(
-        "true",
-      );
+      await expectSettled(() => row.getAttribute("aria-selected")).toBe("true");
       return { page, box, row };
     };
     const address = (page: Page) =>
       page.evaluate(() => ({ path: location.pathname, hash: location.hash }));
 
-    const byMessage = await search("cohort", /Signups after the pricing launch/);
+    const byMessage = await search(
+      "cohort",
+      /Signups after the pricing launch/,
+    );
     try {
       await expectSettled(() => byMessage.row.innerText()).toContain(
         "Growth Analyst · Last message · The cohort numbers are in",
