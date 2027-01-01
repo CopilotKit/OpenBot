@@ -2,7 +2,6 @@ import { WorkButton } from "@/components/licence/work-button";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
-import { useWorkOnOpen } from "@/lib/plan/work-on-open";
 import {
   type ScheduleClock,
   sayClock,
@@ -35,7 +34,6 @@ import { failureSaid } from "@/lib/load-failure";
 import { usePersonClock } from "@/lib/schedule-clock";
 import { lookRunning, lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
 import { queryClient } from "@/query-client";
-import { useFirstLook } from "./sees-more";
 
 /** Back to its settings, from one of their own screens (Schedule, Activity, Instructions). */
 export const BACK_TO_SETTINGS = {
@@ -109,9 +107,9 @@ export function statusLine(
 }
 
 /**
- * The person's Chief of Staff as its lists read it (All tasks, Made), a notification's link into
- * them included: read only. Opening a list starts nothing, neither its making nor its first look,
- * which run from its own page (`useChiefOfStaff`), on its schedule, or on Look now.
+ * The person's Chief of Staff as every screen reads it, a notification's link included: read only.
+ * Opening a screen starts nothing, neither its making nor its first look, which run on its schedule,
+ * on Look now, or on Set up (`useChiefOfStaff`).
  */
 export function useChiefOfStaffRead() {
   const state = useQuery(chiefOfStaffQueryOptions());
@@ -125,24 +123,22 @@ export function useChiefOfStaffRead() {
 }
 
 /**
- * The person's Chief of Staff on its own page, which is simply there (decision 1, David 2026-12-09).
+ * The person's Chief of Staff on its own page. OPENING A SCREEN NEVER DOES ANYTHING; A PRESS DOES
+ * (David, 2026-12-31), as React keeps a request a press causes in its handler, never in an Effect
+ * that runs because a page was shown (react.dev, "You Might Not Need an Effect"), and as a Claude
+ * Code task with no schedule runs only on Run now. So this page only reads: it neither makes one nor
+ * runs a first look as it opens.
+ *
  * The server makes it, with the defaults (every Bot they use covered and reporting to it, a morning
  * brief at 8:00 on weekdays, then every 4 hours: `CHIEF_OF_STAFF_DEFAULT`), for everyone who uses a
- * Bot, whether or not they ever open this page, and on any read of it, from any client. So someone
- * who never opens it still gets their brief and their pushes. There is no setup step.
+ * Bot, whether or not they ever open this page, so someone who never opens it still gets their
+ * brief and their pushes. One that has never looked looks on its schedule, or when they press Look
+ * now. A person who has none yet (no Bot used lately, or the server's pass hasn't reached them) is
+ * offered Set up (`setUp`): a press, which makes it and runs its first look, after the same no-card
+ * check as Look now (`stopIfNeedsCard`).
  *
- * One that has never looked runs its first look as its own page opens, live in its conversation
- * (`useFirstLook`). Only there: its lists only read (`useChiefOfStaffRead`).
- *
- * Making it here as well, when a read finds none (a server from before it made them itself), is a
- * fallback that changes nothing otherwise: the server's set-up finds one already made and answers
- * it, so a second press from another tab changes nothing.
- *
- * Both start a run of the person's plan as the page opens, so both go through the same no-card
- * check as Look now (`useWorkOnOpen`): stopped, the dialog says why and nothing is sent.
- *
- * While proactivity is off for the person, it is not made: the server refuses, and the page says who
- * turned it off (`off`).
+ * While proactivity is off for the person, there is no Set up: the server refuses, and the page says
+ * who turned it off (`off`).
  */
 export function useChiefOfStaff() {
   const read = useChiefOfStaffRead();
@@ -153,16 +149,17 @@ export function useChiefOfStaff() {
     state.data.chiefOfStaff === null &&
     state.data.off === null;
   const { mutate } = setUp;
-  const makeIt = useCallback(
-    () => mutate({ coverage: [], intervalMinutes: DEFAULT_SCHEDULE_MINUTES }),
-    [mutate],
-  );
-  useWorkOnOpen(missing ? "chief-of-staff:set-up" : null, makeIt);
-  const firstLook = useFirstLook(read.chiefOfStaff, read.off);
+  const press = useCallback(() => {
+    // Bots can't run until a card is added: the dialog says why, in place of a set-up.
+    if (stopIfNeedsCard()) return;
+    mutate({ coverage: [], intervalMinutes: DEFAULT_SCHEDULE_MINUTES });
+  }, [mutate]);
   return {
     ...read,
+    /** Set up, when the person has none and may have one; null otherwise. */
+    setUp: missing ? press : null,
     settingUp: setUp.isPending,
-    setUpError: setUp.error ?? firstLook.error,
+    setUpError: setUp.error,
   };
 }
 
