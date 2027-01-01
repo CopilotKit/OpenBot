@@ -1,4 +1,4 @@
-import { Redirect, router, Stack } from "expo-router";
+import { Redirect, router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
 import { ME, ORGANIZATION_ID } from "../src/api";
@@ -15,7 +15,12 @@ import type {
 } from "../src/api/generated/model";
 import { updateMorningBriefSettings } from "../src/api/generated/tasks/tasks";
 import { authClient } from "../src/auth";
-import { CHECKS_PARTS } from "../src/checks-words";
+import {
+  CHECKS_PART_TITLES,
+  CHECKS_PARTS,
+  type ChecksPart,
+  checksPart,
+} from "../src/checks-words";
 import {
   CoverageRows,
   ProactivityOffNotice,
@@ -35,10 +40,14 @@ import {
 } from "../src/components";
 import {
   IconCheck,
+  IconClock,
   IconEyeOff,
   IconFileText,
+  IconInbox,
+  IconLayoutGrid,
   IconPlug,
   IconRadar,
+  IconRefresh,
   IconSunrise,
   IconUsersGroup,
 } from "../src/icons";
@@ -76,6 +85,9 @@ export default function ChiefOfStaffScreen() {
   // Bots); today's app names it after its Bot.
   const redesign = useRedesign(signedIn).on;
   const words = useChecksWords(signedIn);
+  // In the new design each summary row opens its part on a screen of its own (`?part=`), as the design draws them.
+  const asked = useLocalSearchParams<{ part?: string }>().part;
+  const part = redesign ? checksPart(asked) : null;
   if (!session && !isPending) return <Redirect href="/" />;
   const set = state.data?.chiefOfStaff;
   const off = state.data?.off ?? null;
@@ -86,7 +98,11 @@ export default function ChiefOfStaffScreen() {
       className="gap-6"
     >
       <Stack.Screen
-        options={{ title: (!redesign && set?.name) || words.title }}
+        options={{
+          title: part
+            ? CHECKS_PART_TITLES[part]
+            : (!redesign && set?.name) || words.title,
+        }}
       />
       <Notice message={state.error} />
       {state.data === undefined ? null : set ? (
@@ -95,6 +111,7 @@ export default function ChiefOfStaffScreen() {
           off={off}
           coverage={coverage}
           refresh={state.refresh}
+          part={part}
         />
       ) : (
         <SetUp off={off} coverage={coverage} />
@@ -352,7 +369,7 @@ function MorningBrief({
 }
 
 /** A switch for each app the person connected, read-only to the checks whatever is switched, where the server has them. */
-function Connectors({ off, title }: { off: string | null; title: string }) {
+function Connectors({ off, title }: { off: string | null; title?: string }) {
   const { action, pressed, save } = useSwitchSave();
   const words = useChecksWords();
   const appsLoad = useLoad(queries.chiefOfStaffApps());
@@ -412,17 +429,20 @@ function Connectors({ off, title }: { off: string | null; title: string }) {
  * Its page once set up: its conversation, when it last looked and looks next, its instructions, the Bots it covers
  * (each change saved at once, as a switch is), what it has learned, and what it closed of what the Bots reported.
  */
-function Overview({
+export function Overview({
   chiefOfStaff,
   off,
   coverage,
   refresh,
+  part = null,
 }: {
   chiefOfStaff: ChiefOfStaff;
   off: string | null;
   coverage: CoverageLoad;
   /** Read the Chief of Staff again, as its schedule was saved. */
   refresh: () => Promise<void>;
+  /** In the new design, the part a summary row opened, or null for the summary. */
+  part?: ChecksPart | null;
 }) {
   const action = useAction();
   const words = useChecksWords();
@@ -500,32 +520,16 @@ function Overview({
       />
     );
     /*
-     * CHECKS ACROSS BOTS, the new design's (check-settings-phone): the schedule, what is checked, then what the checks
-     * did. Nothing here opens the coordinator's conversation or picks which Bot runs the checks: its work lands in the
-     * Inbox, and its Bot is in no list (../src/coordinator.ts).
+     * CHECKS ACROSS BOTS, the new design's (check-settings-phone): a summary row for each part, the schedule, what is
+     * checked, then what the checks did, each opening its part on a screen of its own (`part`). Nothing here opens the
+     * coordinator's conversation or picks which Bot runs the checks: its work lands in the Inbox, and its Bot is in no
+     * list (../src/coordinator.ts).
      */
-    return (
-      <>
-        <Text tone="muted" className="px-1 text-sm leading-5">
-          {words.whatItIs}
-        </Text>
-        <ProactivityOffNotice off={off} />
-        <Section title={CHECKS_PARTS.schedule}>
-          {schedule === undefined ? null : (
-            <Rows iconless>
-              <ScheduleRow
-                title={CHECKS_PARTS.frequency}
-                minutes={schedule}
-                disabled={locked}
-                onPick={changeSchedule}
-              />
-            </Rows>
-          )}
-          <MorningBrief off={off} />
-        </Section>
-        <Section
-          title={`${CHECKS_PARTS.bots}${coverage.data ? ` · ${covering}` : ""}`}
-        >
+    const open = (to: ChecksPart) => () =>
+      router.push({ pathname: "/chief-of-staff", params: { part: to } });
+    if (part === "bots")
+      return (
+        <Section>
           <Text tone="muted" className="px-1 text-sm">
             {NEW_BOTS_JOIN}
           </Text>
@@ -549,15 +553,107 @@ function Overview({
           )}
           <Notice message={action.error} />
         </Section>
-        <Connectors off={off} title={CHECKS_PARTS.connections} />
-        <Section title={CHECKS_PARTS.instructions}>
+      );
+    if (part === "connections") return <Connectors off={off} />;
+    if (part === "recent")
+      return (
+        <>
+          <Section>
+            <Rows iconless>
+              <Row
+                title="Last check"
+                description={
+                  lastRunLine(chiefOfStaff.lastRun, new Date(), zone) ??
+                  "No checks yet."
+                }
+              />
+              <Row
+                title="Next check"
+                description={nextLookLine(
+                  chiefOfStaff.nextSweepAt,
+                  new Date(),
+                  zone,
+                )}
+              />
+            </Rows>
+          </Section>
+          <Section title="Raised to your Inbox">
+            <Notice message={closed.error} />
+            {raised > 0 ? (
+              <Rows>
+                {(closed.data ?? [])
+                  .filter((one) => one.outcome === "raised")
+                  .map(closedRow)}
+              </Rows>
+            ) : (
+              <Text tone="muted" className="px-1 text-sm">
+                Nothing raised in the last 30 days.
+              </Text>
+            )}
+          </Section>
+        </>
+      );
+    if (part === "held")
+      return (
+        <Section>
+          <Text tone="muted" className="px-1 text-sm">
+            {held.length
+              ? "What the checks kept out of your Inbox in the last 30 days."
+              : "Nothing held back in the last 30 days."}
+          </Text>
+          <Notice message={closed.error} />
+          {held.length ? <Rows>{held.map(closedRow)}</Rows> : null}
+        </Section>
+      );
+    return (
+      <>
+        <Text tone="muted" className="px-1 text-sm leading-5">
+          {words.whatItIs}
+        </Text>
+        <ProactivityOffNotice off={off} />
+        <Section title={CHECKS_PARTS.schedule}>
+          {schedule === undefined ? null : (
+            <Rows>
+              <ScheduleRow
+                icon={IconClock}
+                title={CHECKS_PARTS.frequency}
+                minutes={schedule}
+                disabled={locked}
+                onPick={changeSchedule}
+              />
+            </Rows>
+          )}
+          <MorningBrief off={off} />
+        </Section>
+        <Section title={CHECKS_PARTS.whatToCheck}>
           <Rows>
             <Row
+              icon={IconLayoutGrid}
+              title={CHECKS_PARTS.bots}
+              description={
+                coverage.error ??
+                (coverage.data
+                  ? `${covering} of ${bots.length} included`
+                  : undefined)
+              }
+              onPress={open("bots")}
+            />
+            {chiefOfStaff.apps === undefined ? null : (
+              <Row
+                icon={IconPlug}
+                title={CHECKS_PARTS.connections}
+                description={`${chiefOfStaff.apps} available to read`}
+                onPress={open("connections")}
+              />
+            )}
+            <Row
               icon={IconFileText}
-              title={said ? instructionsTitle(said) : words.instructionsRow}
+              title={CHECKS_PARTS.instructions}
               description={
                 instructions.error ??
-                (said ? firstLine(said.text) : CHECKS_PARTS.instructionsLine)
+                (said && !said.isDefault
+                  ? firstLine(said.text)
+                  : CHECKS_PARTS.instructionsLine)
               }
               onPress={() => router.push("/chief-of-staff-instructions")}
             />
@@ -574,40 +670,29 @@ function Overview({
             />
           </Rows>
         </Section>
-        <Section title={CHECKS_PARTS.recent}>
-          <Rows iconless>
+        <Section>
+          <Rows>
             <Row
-              title="Last check"
+              icon={IconRefresh}
+              title={CHECKS_PARTS.recent}
               description={
                 lastRunLine(chiefOfStaff.lastRun, new Date(), zone) ??
                 "No checks yet."
               }
+              onPress={open("recent")}
             />
             <Row
-              title="Next check"
-              description={nextLookLine(
-                chiefOfStaff.nextSweepAt,
-                new Date(),
-                zone,
-              )}
+              icon={IconInbox}
+              title={CHECKS_PARTS.heldBack}
+              description={
+                closed.error ??
+                (held.length
+                  ? `${held.length} ${held.length === 1 ? "update" : "updates"} to review`
+                  : "Nothing held back")
+              }
+              onPress={open("held")}
             />
           </Rows>
-          <Notice message={closed.error} />
-          {raised > 0 ? (
-            <Rows>
-              {(closed.data ?? [])
-                .filter((one) => one.outcome === "raised")
-                .map(closedRow)}
-            </Rows>
-          ) : null}
-        </Section>
-        <Section title={CHECKS_PARTS.heldBack}>
-          <Text tone="muted" className="px-1 text-sm">
-            {held.length
-              ? `${held.length} ${held.length === 1 ? "update" : "updates"} held back in the last 30 days.`
-              : "Nothing held back in the last 30 days."}
-          </Text>
-          {held.length ? <Rows>{held.map(closedRow)}</Rows> : null}
         </Section>
         <Text tone="muted" className="px-1 text-sm leading-5">
           {words.whatItDoes}
