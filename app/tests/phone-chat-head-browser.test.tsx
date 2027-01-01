@@ -224,6 +224,8 @@ const headingAsSeen = (page: Page, selector: string) =>
 const BOT_NAME = "#pageHeading span:has(> bdi)";
 /** A subthread's title, its heading: the box that holds it. */
 const SUBTHREAD_TITLE = "#pageHeading > span";
+/** The Bot's name in a subthread's Back to {Bot}: the box that holds it. */
+const BACK_NAME = 'a[aria-label^="Back to"] span:has(> bdi)';
 
 describe.skipIf(!asked)("a chat's head on a phone", () => {
   for (const engine of engines)
@@ -343,5 +345,71 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
         );
         await page.close();
       }
+    });
+
+  /*
+   * A subthread's Back to {Bot} at a computer (the design's `#backMain`, up to 38% of the heading).
+   * It keeps the room it is allowed, and the title beside it gives way first: at 1366px, beside the
+   * subthread list, "General Assistant" shows in full where the two used to shrink together and cut
+   * it. At 1280px the design's 38% is a little less than the name, and the way back takes all of it.
+   * A name too long for its room is cut at the end, its whole name still the link's title and its
+   * name for a screen reader.
+   */
+  const wayBack = (page: Page) =>
+    page.evaluate(() => {
+      const back = document.querySelector('a[aria-label^="Back to"]');
+      const heading = back?.parentElement;
+      if (!back || !heading) return null;
+      return (
+        back.getBoundingClientRect().width /
+        heading.getBoundingClientRect().width
+      );
+    });
+  for (const engine of engines)
+    test(`at a computer a subthread's way back keeps its room and names its Bot, in ${engine}`, async () => {
+      for (const [width, name, cut] of [
+        [1366, NORMAL, false],
+        [1440, NORMAL, false],
+        [1280, NORMAL, true],
+        [1280, LONG, true],
+      ] as const) {
+        botName = name;
+        const page = await open(engine, "light", width, SUBTHREAD);
+        const back = page.getByRole("link", { name: `Back to ${name}` });
+        await back.waitFor({ timeout: 20_000 });
+        await styleConversation(page);
+        await expectSettled(async () => {
+          const seen = await headingAsSeen(page, BACK_NAME);
+          const share = await wayBack(page);
+          // Its whole name, where the link is cut, on a pointer's hover.
+          const title = await back.getAttribute("title");
+          return (
+            seen && {
+              ...seen,
+              title,
+              width: seen.width > 60,
+              // Cut only once it has all the room it is allowed.
+              atItsRoom: cut ? share !== null && share > 0.375 : null,
+            }
+          );
+        }).toEqual({
+          text: name,
+          title: `Back to ${name}`,
+          cut,
+          width: true,
+          offScreen: false,
+          overlaps: false,
+          sideways: false,
+          atEdge: true,
+          atItsRoom: cut ? true : null,
+        });
+        await shoot(
+          page,
+          shots,
+          `computer-back-${width}-${name === LONG ? "long" : "normal"}-${engine}`,
+        );
+        await page.close();
+      }
+      botName = NORMAL;
     });
 });
