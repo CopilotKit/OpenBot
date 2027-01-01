@@ -75,6 +75,7 @@ import {
 import { useManagePaths } from "@/lib/manage-paths";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { organizationMembersNamedQueryOptions } from "@/lib/organizations/queries";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { skillListQueryOptions } from "@/lib/skills/queries";
 import { cn } from "@/lib/utils";
 
@@ -340,6 +341,7 @@ export function AuditPage({
   onClearBot?: () => void;
 } = {}) {
   const paths = useManagePaths();
+  const drawn = useRedesignDrawn();
   const [view, setView] = useState<string>(FILTERS[0].search);
   /*
    * Admin's filters, as chips: asked of the server beside the view, from an answer or added by hand.
@@ -612,9 +614,14 @@ export function AuditPage({
     /*
      * THE ONE FULL-WIDTH PAGE IN ADMIN, and the one that keeps a table. The page is the window's
      * height; the title stays put and the rows scroll inside the log. With recording controls
-     * below it, the log is bounded so the page can scroll down to those controls too.
+     * below it, the log is bounded so the page can scroll down to those controls too. The new
+     * design's Activity keeps Settings' one column, so there the table sits in it.
      */
-    <PageShell description={description} title={paths.auditLabel} width="full">
+    <PageShell
+      description={description}
+      title={paths.auditLabel}
+      width={drawn ? undefined : "full"}
+    >
       {/* With admin settings below the log, the page scrolls, and the log's rows scroll with it,
           whole, with the settings after the last of them. The log used to keep a 60vh box of its
           own: on a phone its toolbar took most of it, and on a laptop it showed six rows with the

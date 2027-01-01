@@ -98,6 +98,12 @@ const APPROVE: OrgChange = {
   summary: "Approve: Give Gmail to Scout",
   changes: [
     { label: "Give Gmail to Scout", before: "Waiting", after: "Approved" },
+    // The level approving sets, as the server adds it where Bot Admin is offered.
+    {
+      label: "Changes Scout makes with Gmail",
+      before: null,
+      after: "Ask first",
+    },
   ],
   affected: {
     summary: "Sam Ortiz gets what they asked for, right away.",

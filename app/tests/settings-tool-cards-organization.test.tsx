@@ -151,6 +151,9 @@ test("the requests list reads as Apps' Requests, and an approval says who gets w
   expect(waiting.getByText("Waiting")).toBeTruthy();
   expect(waiting.getByText("Approved")).toBeTruthy();
   expect(waiting.getByText("Gains access")).toBeTruthy();
+  // The level approving starts the Bot's changes at, before anything is set.
+  expect(waiting.getByText("Changes Scout makes with Gmail")).toBeTruthy();
+  expect(waiting.getByText("Ask first")).toBeTruthy();
 
   await view.findByText("Requests");
   const [list, approved, refused] = cardsOf(view.container).map((card) =>
@@ -174,6 +177,7 @@ test("the requests list reads as Apps' Requests, and an approval says who gets w
   // The approval made: the request it answered, then who it reaches.
   expect(approved?.getByText("Approve: Give Gmail to Scout")).toBeTruthy();
   expect(approved?.getByText("Changed")).toBeTruthy();
+  expect(approved?.getByText("Ask first")).toBeTruthy();
   expect(approved?.getByText("The request")).toBeTruthy();
   expect(approved?.getByText("Northwind Freight · Connectors")).toBeTruthy();
   // A refusal says why, in the server's words.
