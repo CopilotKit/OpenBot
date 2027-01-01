@@ -57,6 +57,7 @@ import { ReadOnlyNotice } from "@/components/licence/read-only";
 import { ConnectorTile } from "@/components/plugins/connector-tile";
 import { RoutinesAppHint } from "@/components/routines/routines-app-hint";
 import { RadioGroup } from "@/components/ui/radio-group";
+import { SearchInput } from "@/components/ui/search-input";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { agentFormSchema, agentInputFrom } from "@/lib/agents/form";
@@ -1026,14 +1027,13 @@ function MakerFlow({
     const typed = templateSearch.trim();
     content = (
       <>
-        <input
+        <SearchInput
           aria-label="Search templates"
           autoComplete="off"
           className="mk-search"
           id="mkTemplateSearch"
           onChange={(event) => setTemplateSearch(event.target.value)}
           placeholder="Search templates"
-          type="search"
           value={templateSearch}
         />
         <fieldset aria-label="Categories" className="mk-filters">

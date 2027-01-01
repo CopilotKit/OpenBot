@@ -1,4 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
+import { FROM_HOME } from "@/components/redesign-shell/shell-state";
 import { useMainChats } from "@/lib/deployment/queries";
 
 /**
@@ -7,15 +8,22 @@ import { useMainChats } from "@/lib/deployment/queries";
  * the press: the draft page (`/new-subthread`) makes the subthread on its first send
  * (lib/main-chat/new-subthread.ts), as Claude and ChatGPT make a new chat on its first message, so a
  * draft left untouched leaves no row in any list. Every New Subthread comes here: the Bot's list,
- * the phone's list, and the main chat's options.
+ * Home's list once its Bot is chosen, the phone's list, and the main chat's options.
  *
- * Where OpenBot keeps no main chats (the switch off, or an older server), or with no Bot named (Home's
- * every-Bot list, where New chat asks which Bot first), it opens New chat as before.
+ * `fromHome`: started from Home's list of every Bot, the draft keeps that list and Home chosen
+ * through its first send (HANDOFF "Home → New Subthread": "Retain global scope through the first
+ * send").
+ *
+ * Where OpenBot keeps no main chats (the switch off, or an older server), or with no Bot named, it
+ * opens New chat as before, which asks which Bot first.
  */
 export function useStartSubthread() {
   const mainChats = useMainChats();
   const navigate = useNavigate();
-  const start = async (botId: string | null | undefined): Promise<void> => {
+  const start = async (
+    botId: string | null | undefined,
+    { fromHome = false }: { fromHome?: boolean } = {},
+  ): Promise<void> => {
     if (!mainChats || !botId) {
       await navigate(
         botId
@@ -24,7 +32,11 @@ export function useStartSubthread() {
       );
       return;
     }
-    await navigate({ to: "/new-subthread", search: { agent: botId } });
+    await navigate({
+      to: "/new-subthread",
+      search: { agent: botId },
+      ...(fromHome ? { state: FROM_HOME } : {}),
+    });
   };
   return { start };
 }
