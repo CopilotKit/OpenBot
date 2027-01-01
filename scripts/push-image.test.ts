@@ -184,6 +184,7 @@ describe("a build cache", () => {
 });
 
 describe("every image push and build cache in CI goes through push-image", () => {
+  // ci-reads: .github/** scripts/**/*.sh
   const under = (dir: string, wanted: RegExp) =>
     (readdirSync(join(ROOT, dir), { recursive: true }) as string[])
       .map((path) => `${dir}/${path}`)

@@ -3,17 +3,6 @@ use openbot_env::ModelCredential;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
-
-/// Bun, for the verifier helper: `OPENBOT_OPERATOR_BUN`, or the first `bun` on PATH.
-fn bun() -> Option<PathBuf> {
-    if let Some(bun) = std::env::var_os("OPENBOT_OPERATOR_BUN") {
-        return Some(PathBuf::from(bun));
-    }
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|dir| dir.join("bun"))
-        .find(|bun| bun.is_file())
-}
 
 /// A licence as the stand-in helper reads it: the verdict the real helper would give.
 fn licence(status: &str, expires_at: time::OffsetDateTime) -> String {
@@ -50,7 +39,7 @@ fn a_relaunch_resumes_only_on_a_valid_licence_and_a_bad_record_reads_as_not_conf
     ) {
         return;
     }
-    let Some(bun) = bun() else {
+    let Some(bun) = test_support::real_bun() else {
         eprintln!("skipped: no bun on PATH and no OPENBOT_OPERATOR_BUN");
         return;
     };
