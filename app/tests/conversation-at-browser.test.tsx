@@ -181,6 +181,41 @@ async function shoot(page: Page, name: string) {
 }
 
 describe.skipIf(!asked)("a conversation opened at a message", () => {
+  for (const [at, loaded] of [
+    ["", 100],
+    ["m121", 500],
+  ] as const)
+    test(`Select All from the page body includes all ${loaded} loaded messages and keeps them copyable`, async () => {
+      const page = await open("light", 1440, at);
+      try {
+        if (at) await expectSettled(() => markedId(page)).toBe(at);
+        await still(page);
+        await page.evaluate(() => {
+          if (document.activeElement instanceof HTMLElement)
+            document.activeElement.blur();
+        });
+        await expectSettled(() =>
+          page.evaluate(() => document.activeElement === document.body),
+        ).toBe(true);
+        await page.keyboard.press("ControlOrMeta+a");
+        await expectSettled(() =>
+          page.evaluate(() => {
+            const selection = getSelection();
+            const rows = document.querySelectorAll("[data-message-id]");
+            return [...rows].filter((row) => selection?.containsNode(row, true))
+              .length;
+          }),
+        ).toBe(loaded);
+        await page.evaluate(() => getSelection()?.removeAllRanges());
+        await page.keyboard.press("Escape");
+        await expectSettled(
+          async () => (await page.locator("[data-message-id]").count()) < 100,
+        ).toBe(true);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
   test("the long rail keeps keyboard focus, previews turns and jumps to an unmounted message", async () => {
     const page = await open("light", 1440, "m121", "&main");
     try {

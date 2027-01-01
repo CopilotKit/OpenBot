@@ -764,7 +764,7 @@ function GroupChatHere({
    * message. A group keeps a time on each line, so this is the first unread line itself. Held there
    * until the person moves, and not followed down while they read on.
    */
-  const { windowed, preserveScrollOnPrepend } = useTranscriptWindow(
+  const { windowProps, preserveScrollOnPrepend } = useTranscriptWindow(
     redesign,
     messages.length,
   );
@@ -1006,7 +1006,7 @@ function GroupChatHere({
                       ) : null}
                     </>
                   }
-                  windowed={windowed}
+                  {...windowProps}
                   rows={messages}
                   gap={20}
                   rowId={(message) =>

@@ -4603,7 +4603,7 @@ export function ChatTranscript({
     older !== undefined,
   );
   const { drawEarlier, drawTo, from: pagesFrom } = pages;
-  const { windowed, preserveScrollOnPrepend } = useTranscriptWindow(
+  const { windowProps, preserveScrollOnPrepend } = useTranscriptWindow(
     redesign && !restoring,
     items.length - pagesFrom,
   );
@@ -5428,7 +5428,8 @@ export function ChatTranscript({
                     ref={viewportElement}
                   >
                     <TranscriptWindow
-                      windowed={windowed}
+                      {...windowProps}
+                      drawTo={drawTo}
                       rows={items}
                       from={pages.from}
                       split={pages.split}

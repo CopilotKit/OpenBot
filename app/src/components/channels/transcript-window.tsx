@@ -1,8 +1,13 @@
-import { type Range, useVirtualizer } from "@tanstack/react-virtual";
+import {
+  defaultRangeExtractor,
+  type Range,
+  useVirtualizer,
+} from "@tanstack/react-virtual";
 import {
   type ComponentProps,
   type ReactElement,
   type ReactNode,
+  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -34,7 +39,10 @@ export function useTranscriptWindow(enabled: boolean, count: number) {
   useLayoutEffect(() => {
     previous.current = windowed;
   }, [windowed]);
-  return { windowed, preserveScrollOnPrepend };
+  return {
+    windowProps: { windowed, watchCards: enabled },
+    preserveScrollOnPrepend,
+  };
 }
 
 export type RowMeasure = {
@@ -42,13 +50,51 @@ export type RowMeasure = {
   "data-index"?: number;
 };
 
-type Pins = { focus?: string; start?: string; end?: string };
+// The parent rebuilds rows as a reply streams. Keep the same keys and index until
+// a row actually moves, so scrolling never has to search through the history.
+export function useTranscriptIndex(rows: readonly { id: string }[]) {
+  const previous = useRef<{
+    ids: string[];
+    positions: Map<string, number>;
+  } | null>(null);
+  const index = useMemo(() => {
+    const last = previous.current;
+    if (
+      last &&
+      last.ids.length === rows.length &&
+      rows.every((row, i) => row.id === last.ids[i])
+    )
+      return last;
+    const positions = new Map<string, number>();
+    const ids = rows.map(({ id }, i) => {
+      positions.set(id, i);
+      return id;
+    });
+    return { ids, positions };
+  }, [rows]);
+  useLayoutEffect(() => {
+    previous.current = index;
+  }, [index]);
+  const getItemKey = useCallback((i: number) => index.ids[i] ?? i, [index]);
+  return { getItemKey, positions: index.positions };
+}
+const NO_ROWS: never[] = [];
+type Pins = {
+  focus?: string;
+  viewport?: boolean;
+  start?: string;
+  end?: string;
+};
 
 /**
  * A row with keyboard focus, and any text selected across rows, must survive scrolling.
  * Native Find and Select All need the loaded text in the DOM before the browser acts.
  */
-function useReading(view: HTMLElement | null, on: boolean) {
+function useReading(
+  view: HTMLElement | null,
+  on: boolean,
+  drawTo?: (index: number) => void,
+) {
   const [pins, setPins] = useState<Pins>({});
   const [find, setFind] = useState(false);
   useEffect(() => {
@@ -59,20 +105,39 @@ function useReading(view: HTMLElement | null, on: boolean) {
       return element?.closest<HTMLElement>("[data-message-id]")?.dataset
         .messageId;
     };
+    let last: Pins = {};
     const read = () => {
       const selection = document.getSelection();
       const focus = row(document.activeElement);
+      const viewport = document.activeElement === view;
       const start = selection?.isCollapsed
         ? undefined
         : row(selection?.anchorNode);
       const end = selection?.isCollapsed
         ? undefined
         : row(selection?.focusNode);
-      setPins((prev) =>
-        prev.focus === focus && prev.start === start && prev.end === end
-          ? prev
-          : { focus, start, end },
-      );
+      if (
+        last.focus === focus &&
+        last.viewport === viewport &&
+        last.start === start &&
+        last.end === end
+      )
+        return;
+      last = { focus, viewport, start, end };
+      setPins(last);
+    };
+    const selectionChanged = () => {
+      // The editor also fires selectionchange on every keystroke.
+      const selection = document.getSelection();
+      if (
+        !last.start &&
+        !last.end &&
+        (selection?.isCollapsed ||
+          (!view.contains(selection?.anchorNode ?? null) &&
+            !view.contains(selection?.focusNode ?? null)))
+      )
+        return;
+      read();
     };
     const resume = () => setFind(false);
     const key = (event: KeyboardEvent) => {
@@ -80,24 +145,98 @@ function useReading(view: HTMLElement | null, on: boolean) {
       const key = keyOf(event);
       if (!(event.ctrlKey || event.metaKey) || !(key === "f" || key === "a"))
         return;
-      if (key === "a" && !view.contains(document.activeElement)) return;
-      flushSync(() => setFind(true));
+      const active = document.activeElement;
+      if (
+        key === "a" &&
+        active !== document.body &&
+        (!view.contains(active) ||
+          active?.closest("input,textarea,[contenteditable=true]"))
+      )
+        return;
+      flushSync(() => {
+        // Include the pages already held but not yet reached by scrolling.
+        drawTo?.(0);
+        setFind(true);
+      });
     };
     read();
     view.addEventListener("focusin", read);
     view.addEventListener("focusout", read);
-    document.addEventListener("selectionchange", read);
+    document.addEventListener("selectionchange", selectionChanged);
     document.addEventListener("keydown", key, true);
     document.addEventListener("pointerdown", resume, true);
     return () => {
       view.removeEventListener("focusin", read);
       view.removeEventListener("focusout", read);
-      document.removeEventListener("selectionchange", read);
+      document.removeEventListener("selectionchange", selectionChanged);
       document.removeEventListener("keydown", key, true);
       document.removeEventListener("pointerdown", resume, true);
     };
-  }, [view, on]);
+  }, [view, on, drawTo]);
   return { pins, find };
+}
+
+/*
+ * An approval choice, a half-written form and a disclosure can all outlive focus.
+ * Keep their React state while the card is open, then release the row when it closes
+ * or the controls become a receipt. Watch only the changed rows, including before
+ * crossing the window threshold. A stream of text changes no controls.
+ */
+const OPEN_CONTROL =
+  'form, [data-approval-id], [data-slot="decision-card"] fieldset, [contenteditable=true], details[open], [aria-expanded=true]:not([aria-haspopup])';
+function useOpenCards(
+  list: RefObject<HTMLDivElement | null>,
+  enabled: boolean,
+) {
+  const [held, setHeld] = useState<readonly string[]>([]);
+  useLayoutEffect(() => {
+    const root = list.current;
+    if (!enabled || !root || typeof MutationObserver === "undefined") return;
+    const active = new Set<string>();
+    function update(rows: Iterable<Element>) {
+      let changed = false;
+      for (const row of rows) {
+        const id = row.getAttribute("data-message-id");
+        if (!id) continue;
+        const keep = row.isConnected && !!row.querySelector(OPEN_CONTROL);
+        if (active.has(id) === keep) continue;
+        if (keep) active.add(id);
+        else active.delete(id);
+        changed = true;
+      }
+      if (changed) setHeld([...active]);
+    }
+    const observer = new MutationObserver((records) => {
+      const rows = new Set<Element>();
+      for (const record of records) {
+        if (record.target === root) {
+          for (const element of record.addedNodes)
+            if (element instanceof Element) rows.add(element);
+          for (const element of record.removedNodes)
+            if (element instanceof Element) rows.add(element);
+        } else if (record.target instanceof Element) {
+          if (
+            record.type === "childList" &&
+            ![...record.addedNodes, ...record.removedNodes].some(
+              (node) => node instanceof Element,
+            )
+          )
+            continue;
+          const row = record.target.closest("[data-message-id]");
+          if (row) rows.add(row);
+        }
+      }
+      update(rows);
+    });
+    observer.observe(root, {
+      subtree: true,
+      childList: true,
+      attributeFilter: ["open", "aria-expanded"],
+    });
+    update(root.children);
+    return () => observer.disconnect();
+  }, [list, enabled]);
+  return held;
 }
 
 /**
@@ -109,6 +248,8 @@ export function TranscriptWindow<T extends { id: string }>({
   ref,
   rows,
   windowed,
+  watchCards,
+  drawTo,
   from = 0,
   split = rows.length,
   gap = 24,
@@ -126,6 +267,8 @@ export function TranscriptWindow<T extends { id: string }>({
   intro?: ReactNode;
   rows: readonly T[];
   windowed: boolean;
+  watchCards: boolean;
+  drawTo?: (index: number) => void;
   from?: number;
   split?: number;
   gap?: number;
@@ -143,7 +286,8 @@ export function TranscriptWindow<T extends { id: string }>({
       const row = rows[index];
       if (!row) continue;
       const id = rowId ? rowId(row) : row.id;
-      if (id !== null) result.push({ row, id, index });
+      if (id === null) continue;
+      result.push({ row, id, index });
     }
     return result;
   }, [from, rows, rowId]);
@@ -159,38 +303,56 @@ export function TranscriptWindow<T extends { id: string }>({
   const viewport = useScrollParent(list);
   const count = entries.length;
   const on = windowed && count > 0 && viewport !== null;
-  const { pins, find } = useReading(viewport, on);
-  const focus = useFocusBand(OVERSCAN);
-  const { focusProps } = focus;
-  const getItemKey = useCallback((i: number) => entries[i]?.id ?? i, [entries]);
-  const rangeExtractor = (range: Range) => {
-    if (find || target === null) return entries.map((_, i) => i);
-    const indices = new Set(focus.rangeExtractor(range));
-    // The live edge stays mounted while reading back, including the latest turn's controls.
-    for (let i = Math.max(0, count - PAGE_ROWS); i < count; i++) indices.add(i);
-    indices.add(0);
-    const locate = (id?: string) =>
-      id ? entries.findIndex((item) => item.id === id) : -1;
-    // Indexes move on prepend. Keep the focused message by id as well as by index.
-    const focused = locate(pins.focus);
-    if (focused >= 0) indices.add(focused);
-    const targetIndex = locate(target);
-    if (targetIndex >= 0) {
-      for (
-        let i = Math.max(0, targetIndex - 8);
-        i <= Math.min(count - 1, targetIndex + 8);
-        i++
-      )
+  const { pins, find } = useReading(
+    viewport,
+    watchCards && rows.length > PAGE_ROWS,
+    drawTo,
+  );
+  const openCards = useOpenCards(list, watchCards);
+  const { rangeExtractor: focusRange, focusProps } = useFocusBand(OVERSCAN);
+  const { getItemKey, positions } = useTranscriptIndex(
+    windowed ? entries : NO_ROWS,
+  );
+  const rangeExtractor = useCallback(
+    (range: Range) => {
+      if (find || target === null)
+        return Array.from({ length: count }, (_, i) => i);
+      // A card can remove the focused submit button before the browser sends blur.
+      // Once focus is on the scroller, its old focus band no longer belongs to a row.
+      const indices = new Set(
+        pins.viewport ? defaultRangeExtractor(range) : focusRange(range),
+      );
+      // The live edge stays mounted while reading back, including the latest turn's controls.
+      for (let i = Math.max(0, count - PAGE_ROWS); i < count; i++)
         indices.add(i);
-    }
-    const start = locate(pins.start);
-    const end = locate(pins.end);
-    if (start >= 0 && end >= 0) {
-      for (let i = Math.min(start, end); i <= Math.max(start, end); i++)
-        indices.add(i);
-    }
-    return [...indices].sort((a, b) => a - b);
-  };
+      indices.add(0);
+      const locate = (id?: string) => (id ? (positions.get(id) ?? -1) : -1);
+      for (const id of openCards) {
+        const index = locate(id);
+        if (index >= 0) indices.add(index);
+      }
+      // Indexes move on prepend. Keep the focused message by id as well as by index.
+      const focused = locate(pins.focus);
+      if (focused >= 0) indices.add(focused);
+      const targetIndex = locate(target);
+      if (targetIndex >= 0) {
+        for (
+          let i = Math.max(0, targetIndex - 8);
+          i <= Math.min(count - 1, targetIndex + 8);
+          i++
+        )
+          indices.add(i);
+      }
+      const start = locate(pins.start);
+      const end = locate(pins.end);
+      if (start >= 0 && end >= 0) {
+        for (let i = Math.min(start, end); i <= Math.max(start, end); i++)
+          indices.add(i);
+      }
+      return [...indices].sort((a, b) => a - b);
+    },
+    [count, positions, find, target, focusRange, openCards, pins],
+  );
   const virtual = useVirtualizer<HTMLElement, HTMLDivElement>({
     enabled: on,
     count,

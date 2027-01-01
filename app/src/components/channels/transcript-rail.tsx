@@ -5,6 +5,7 @@ import { useFocusBand } from "@/hooks/use-focus-band";
 import { SCROLL_ROOT, useScrollParent } from "@/hooks/use-scroll-parent";
 import { cn } from "@/lib/utils";
 import type { Turn } from "./transcript-turns";
+import { useTranscriptIndex } from "./transcript-window";
 
 type RailProps = {
   redesign?: boolean;
@@ -118,17 +119,18 @@ function LongRail({ turns, active, onJump }: RailProps) {
   const list = useRef<HTMLOListElement | null>(null);
   const scroller = useScrollParent(list);
   const { rangeExtractor, focusProps } = useFocusBand(8);
+  const { getItemKey, positions } = useTranscriptIndex(turns);
   const marks = useVirtualizer({
     count: turns.length,
     getScrollElement: () => scroller,
-    getItemKey: (i) => turns[i]?.id ?? i,
+    getItemKey,
     estimateSize: () => 12, // The mark's h-3.
     overscan: 8,
     paddingStart: 8,
     paddingEnd: 8,
     rangeExtractor,
   });
-  const index = turns.findIndex((turn) => turn.id === active);
+  const index = active === null ? -1 : (positions.get(active) ?? -1);
   const height = marks.scrollRect?.height;
   useLayoutEffect(() => {
     // A phone has no rail. Find the current mark when a wider view shows it again.
