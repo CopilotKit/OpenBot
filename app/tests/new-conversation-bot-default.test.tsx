@@ -1,5 +1,3 @@
-import "./home-fallback-routing.fixture";
-
 import {
   afterAll,
   afterEach,
@@ -43,12 +41,15 @@ import {
   problem,
   ROUTE_PATH,
 } from "./conversations-api";
+import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
 import {
   catalogueBody,
   catalogueView,
   modelChoiceConversation,
 } from "./models-api";
 import { settleReactWork } from "./settle-react-work";
+
+await drawHomeWithoutSidebarToggle();
 
 /**
  * A CONVERSATION STARTED WITH A BOT SHOWS, AND RUNS ON, THAT BOT'S DEFAULT MODEL.
