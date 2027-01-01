@@ -8,6 +8,7 @@ import type { TaskListEntryKind } from "./taskListEntryKind";
 import type { TaskListLater } from "./taskListLater";
 import type { TaskListLooksDone } from "./taskListLooksDone";
 import type { TaskListPausedRun } from "./taskListPausedRun";
+import type { TaskListResult } from "./taskListResult";
 import type { TaskListSpeed } from "./taskListSpeed";
 import type { TaskListState } from "./taskListState";
 import type { TaskListWaitingOn } from "./taskListWaitingOn";
@@ -95,4 +96,6 @@ export interface TaskListEntry {
    * @nullable
    */
   day?: string | null;
+  /** On a task, what its last finished turn came to, for Copy. Null on every other kind, on a task whose turns have not finished with words yet, and on a task whose last turn ended before servers kept it. Absent from a server that predates it. Absent or null: no Copy. */
+  result?: TaskListResult | null;
 }

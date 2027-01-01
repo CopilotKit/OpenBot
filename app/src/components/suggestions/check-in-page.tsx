@@ -1,4 +1,3 @@
-import { WorkRow } from "@/components/licence/work-button";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
@@ -9,6 +8,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { WorkRow } from "@/components/licence/work-button";
 import { sayLookAnswer } from "@/components/proactivity/look-answer";
 import { DeleteRow } from "@/components/routines/delete-row";
 import { routinesOf } from "@/components/routines/new-routine-page";
@@ -44,6 +44,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
 import { stoppedLabel } from "@/lib/bot-proactivity/looking";
+import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import { stopIfReadOnly, useReadOnly } from "@/lib/licence/read-only";
 import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid } from "@/lib/load-failure";
@@ -56,7 +57,6 @@ import {
   proactiveSettingsQueryOptions,
   watchedSubject,
 } from "@/lib/proactive";
-import { ON_CHIEF_OF_STAFF_SCHEDULE } from "@/lib/routines/merged";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import {
@@ -175,6 +175,7 @@ export function CheckInPage({
   // It doesn't look while its Bot doesn't: off for all, paused, or read-only (`useBotLooking`).
   const looking = useBotLooking(setting.botId);
   const readOnly = useReadOnly();
+  const words = useCoordinatorWords();
   const blocked = looking ? stoppedLabel(looking) : blockedLabel(off, readOnly);
   /*
    * The admin's choice is theirs: the switch shows off and can't be pressed, as the person's own
@@ -333,7 +334,7 @@ export function CheckInPage({
             <Item data-follows-chief-of-staff size="sm">
               <ItemContent>
                 <ItemTitle>How often</ItemTitle>
-                <ItemDescription>{ON_CHIEF_OF_STAFF_SCHEDULE}</ItemDescription>
+                <ItemDescription>{words.onSchedule}</ItemDescription>
               </ItemContent>
               <ItemActions>
                 <Button

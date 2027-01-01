@@ -91,7 +91,8 @@ export function BoxLineView({
   undoing = false,
 }: {
   line: BoxLine;
-  bot: { name: string; avatarSeed: string; finish?: string | null };
+  /** Its seed is null for a Bot the list can't show: the neutral orb. */
+  bot: { name: string; avatarSeed: string | null; finish?: string | null };
   onUndo: () => void;
   undoing?: boolean;
 }) {

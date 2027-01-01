@@ -11,6 +11,7 @@ import { ranResult } from "./settings-tool-cards-admin.calls";
 
 export type ConversationScene =
   | "conversations-list"
+  | "conversations-filtered"
   | "conversations-rename"
   | "conversations-delete"
   | "conversations-group"
@@ -271,7 +272,28 @@ const refused = (
   result: `Refused. ${reason}`,
 });
 
+/** A list narrowed by Bot and by three yes-or-no filters, as the server says it narrowed it. */
+export const FILTERS = {
+  bot: "Ledger",
+  unread: true,
+  shared: false,
+  needsInput: true,
+};
+
 export const CONVERSATION_CALLS: ConversationCall[] = [
+  // A list narrowed to Ledger's one-to-one conversations that are unread and wait on the person.
+  ran({
+    id: "call-conversations-filtered",
+    scene: "conversations-filtered",
+    ask: "Which of my Ledger chats need me and haven't been read?",
+    tool: "manage_conversation",
+    args: { action: "list", ...FILTERS },
+    output: {
+      action: "list",
+      filters: FILTERS,
+      conversations: LISTED.filter((one) => one.id === "conv-budget"),
+    },
+  }),
   // The list, then a pin made from it.
   ran({
     id: "call-conversations-list",

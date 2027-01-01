@@ -30,7 +30,7 @@ export function DriverBar({
   const line = driverLine(state, byPerson ? (person ?? "Someone") : bot.name);
   const action = driverAction(state);
   if (!line || !action) return null;
-  const paint = finishPaint(finishOf(bot).finish, scheme).composer;
+  const paint = finishPaint(finishOf(bot)?.finish, scheme).composer;
   const strong = action.label === "Take over";
   return (
     <View
@@ -56,8 +56,8 @@ export function DriverBar({
         >
           {line.lead ? (
             <Text
-              className="text-foreground"
-              style={{ fontSize: 14, fontWeight: "500" }}
+              className="font-medium text-foreground"
+              style={{ fontSize: 14 }}
             >
               {line.lead}
             </Text>
@@ -82,11 +82,10 @@ export function DriverBar({
         }}
       >
         <Text
-          className={strong ? undefined : "text-muted"}
+          className={strong ? "font-semibold" : "font-semibold text-muted"}
           style={{
             fontSize: 13,
             lineHeight: 16,
-            fontWeight: "600",
             letterSpacing: -0.16,
             ...(strong ? { color: paint.choiceInk } : {}),
           }}

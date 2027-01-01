@@ -1,15 +1,31 @@
+import MenuView from "@expo/ui/community/menu";
 import { Pressable, View } from "react-native";
 import { BotOrb } from "../components/bot-orb";
 import { Icon } from "../components/icon";
 import { Text } from "../components/text";
-import { IconArrowLeft, IconChevronDown } from "../icons";
+import { BackButton, BarGlyph } from "../hiding-header";
+import { IconChevronDown, IconDots } from "../icons";
+import {
+  type ChatMenuRowId,
+  type ChatPlaceKind,
+  chatMenuLabel,
+  chatMenuRows,
+} from "./chat-menu";
 
-type HeadedBot = { id: string; name: string; seed: string };
+type HeadedBot = {
+  id: string;
+  name: string;
+  /** Its own seed; null with no record of the Bot, drawn as the neutral orb. */
+  seed: string | null;
+  /** The finish the Bot saved, drawn with its seed. */
+  finish: string | null | undefined;
+};
 
 /**
- * The middle of a Bot's main chat's bar, in the new design: the Bot's 21px orb and its name in 16px with a small
- * chevron, the way to the Bot's settings ("{Bot} settings"), headed "Chat with {Bot}" for a screen reader. The design's
- * `#botDetails` at a phone's size: 44px high, 5px in, 8px between.
+ * The title of a Bot's main chat's bar, in the new design, at the bar's start after the way back: the Bot's 21px orb
+ * and its name in 16px with a small chevron, the way to the Bot's settings ("{Bot} settings"), headed "Chat with {Bot}"
+ * for a screen reader. The design's `#botDetails` at a phone's size: 44px high, 5px in, 8px between, a long name cut
+ * short.
  */
 export function MainChatTitle({
   bot,
@@ -22,15 +38,16 @@ export function MainChatTitle({
     <View
       accessibilityRole="header"
       accessibilityLabel={`Chat with ${bot.name}`}
+      className="min-w-0 shrink"
     >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${bot.name} settings`}
         hitSlop={4}
         onPress={onOpenSettings}
-        className="min-h-11 max-w-64 flex-row items-center gap-2 px-[5px] active:opacity-60"
+        className="min-h-11 flex-row items-center gap-2 px-[5px] active:opacity-60"
       >
-        <BotOrb seed={bot.seed} name={bot.name} size={21} />
+        <BotOrb seed={bot.seed} finish={bot.finish} name={bot.name} size={21} />
         <Text
           numberOfLines={1}
           className="shrink font-semibold text-[16px] tracking-[-0.35px]"
@@ -44,15 +61,15 @@ export function MainChatTitle({
 }
 
 /**
- * The middle of a subthread's bar: its title in 16px on a 1.3 line, up to two lines, as its heading. The way back to
- * its Bot is {@link BackToBot}, at the bar's start.
+ * The title of a subthread's bar, at its start after the way back to its Bot: its title in 16px on a 1.23 line, up to
+ * two lines, as its heading (the design's `#topicName` on a phone).
  */
 export function SubthreadTitle({ title }: { title: string }) {
   return (
     <Text
       accessibilityRole="header"
       numberOfLines={2}
-      className="max-w-60 text-center font-semibold text-[16px] leading-[21px] tracking-[-0.32px]"
+      className="min-w-0 shrink px-[5px] font-semibold text-[16px] leading-[20px] tracking-[-0.32px]"
     >
       {title}
     </Text>
@@ -60,8 +77,8 @@ export function SubthreadTitle({ title }: { title: string }) {
 }
 
 /**
- * "Back to {Bot}" at the start of a subthread's bar: on a phone the arrow alone, 44px square, as the design's
- * `#backMain` draws it there. It leads to the Bot's main chat.
+ * "Back to {Bot}" at the start of a subthread's bar: the platform's own way back (iOS's glass chevron, Material's
+ * arrow), named for where it goes, the Bot's main chat.
  */
 export function BackToBot({
   botName,
@@ -70,15 +87,42 @@ export function BackToBot({
   botName: string;
   onPress: () => void;
 }) {
+  return <BackButton label={`Back to ${botName}`} onPress={onPress} />;
+}
+
+/**
+ * The more (...) button at the end of a main chat's or a subthread's bar: the system's own menu of the rows
+ * ./chat-menu.ts allows, each with what it does.
+ */
+export function ChatMenu({
+  kind,
+  botName,
+  addPeople,
+  onPress,
+}: {
+  kind: ChatPlaceKind;
+  botName: string;
+  addPeople: boolean;
+  onPress: (row: ChatMenuRowId) => void;
+}) {
+  const rows = chatMenuRows({ kind, botName, addPeople });
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Back to ${botName}`}
-      hitSlop={4}
-      onPress={onPress}
-      className="size-11 items-center justify-center rounded-full active:opacity-60"
+    <MenuView
+      actions={rows}
+      onPressAction={({ nativeEvent }) => {
+        const row = rows.find((one) => one.id === nativeEvent.event);
+        if (row) onPress(row.id);
+      }}
     >
-      <Icon icon={IconArrowLeft} size={20} />
-    </Pressable>
+      <View
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={chatMenuLabel(kind)}
+      >
+        <BarGlyph>
+          <Icon icon={IconDots} size={20} />
+        </BarGlyph>
+      </View>
+    </MenuView>
   );
 }

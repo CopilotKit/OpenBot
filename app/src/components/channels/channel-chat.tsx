@@ -276,6 +276,7 @@ import {
 import { botFinish } from "@/lib/finish";
 import { useClearWhenHoldEnds } from "@/lib/held-ends";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
+import { waitingFrom } from "@/lib/main-chat/driver";
 import { conversationModelQueryOptions } from "@/lib/models/queries";
 import {
   useConversationModel,
@@ -4486,7 +4487,8 @@ export function ChannelChat({
       .slice(answeredAt + 1)
       .some((message) => message.role === "assistant");
   const botName = botProfile?.name ?? channel.name;
-  const botSeed = botProfile?.avatarSeed || runtimeAgentId;
+  // No record of the Bot yet: the neutral orb, never a colour from its id.
+  const botSeed = botProfile?.avatarSeed ?? null;
   const botFinishName = botProfile?.finish;
 
   const sayRef = useRef(say);
@@ -5047,7 +5049,14 @@ export function ChannelChat({
     agent,
     messages: transcript,
     bots: scopeBots(agentProfiles),
-    waiting: question ? { kind: "question" } : { kind: "none" },
+    // What waits, from the requests the server lists for this conversation where it serves them.
+    waiting: requestDock.on
+      ? waitingFrom(requestDock.requests)
+      : question
+        ? { kind: "question" }
+        : { kind: "none" },
+    // Review brings the waiting request forward in the dock, where it is decided.
+    ...(requestDock.on ? { onReview: requestDock.review } : {}),
     inCall: call.active,
   });
   const sendFromMainChat = useMainChatSend();
@@ -5074,7 +5083,7 @@ export function ChannelChat({
             }
             avatarSeed={
               agentProfiles?.find((profile) => profile.id === runtimeAgentId)
-                ?.avatarSeed ?? runtimeAgentId
+                ?.avatarSeed ?? null
             }
             finish={
               agentProfiles?.find((profile) => profile.id === runtimeAgentId)
@@ -5099,7 +5108,11 @@ export function ChannelChat({
             <ConversationView
               // The Bot's colour for the new design's Send, quick replies and caret (lib/finish.ts);
               // a main chat or subthread names its own below.
-              finish={botFinish(botSeed, botFinishName).finish.name}
+              finish={
+                botSeed === null
+                  ? undefined
+                  : botFinish(botSeed, botFinishName).finish.name
+              }
               {...mainChatProps(mainChat)}
               // Remounted per conversation, so opening one puts the caret in its composer once.
               autoFocus
@@ -5164,7 +5177,7 @@ export function ChannelChat({
                         bot={{
                           id: botProfile.id,
                           name: botProfile.name,
-                          avatarSeed: botProfile.avatarSeed ?? botProfile.id,
+                          avatarSeed: botProfile.avatarSeed,
                           finish: botProfile.finish ?? null,
                           roleDescription: botProfile.roleDescription ?? "",
                         }}

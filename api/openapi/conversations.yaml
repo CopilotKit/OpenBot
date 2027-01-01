@@ -807,8 +807,7 @@ paths:
         Bot hands out from it, and subthreads the caller starts from it
         (createSubthread), name it as their originConversationId. A main chat
         the caller deletes is no longer their main chat: the next call starts
-        another. A client opens it only where getDeployment says
-        mainConversations.
+        another.
       security:
         - webSession: []
         - appOAuth:
@@ -1028,8 +1027,7 @@ paths:
         over can be handed back (409 NOT_TAKEN_OVER otherwise). It is refused
         with 409 HAND_BACK_BLOCKED while a message the caller sent there is
         still waiting for the Bot's next step (sendMidTurnMessage): send or
-        take it back first. A call with the Bot runs in the caller's app, which
-        keeps it from handing back during one. On success the Bot drives, the
+        take it back first. On success the Bot drives, the
         run goes up by one, and the Bot reports back in the main chat. note,
         when given, is said in the subthread as the caller's message, and the
         Bot carries on from it; without one it carries on with what is there.
@@ -1158,8 +1156,7 @@ paths:
         answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND
         for a Bot the caller can't use, and 409 with CONFLICT for a group
         conversation, a task's own conversation, or one a Bot is still
-        answering in. A client offers it only where getDeployment says
-        conversationBotChange, and archived only where it says personalOrder.
+        answering in.
       security:
         - webSession: []
         - appOAuth:
@@ -1219,10 +1216,7 @@ paths:
         removes a conversation whose first message never reached its Bot, and
         only that: once a message is in it, or a Bot has started on it, the
         request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing
-        changes. A client whose first message's outcome is unknown (the
-        connection dropped) reads the conversation's messages for its own
-        message id before it discards anything, and sends discardFailedStart
-        when it does.
+        changes.
       security:
         - webSession: []
         - appOAuth:
@@ -2572,6 +2566,91 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversation-files:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Conversations]
+      operationId: searchConversationFiles
+      summary: Find files and artifacts across the caller's conversations
+      description: >-
+        Return one page of the files and artifacts, in every conversation the
+        caller is in, whose name holds q, newest first, each with the
+        conversation it is in. A file matches by its name and an artifact by
+        its title, in any case. Each is listed only where
+        listConversationFiles lists it for the caller: in a group
+        conversation everything said there, in any other conversation the
+        caller's own exchanges with its Bots; an artifact only when the caller
+        may open it; never a file still held for a message not yet sent, nor
+        one of another member's private session. A deleted conversation's are
+        not listed. botId narrows the page to the conversations that Bot takes
+        part in, and kind to those kinds. A missing cursor starts at the
+        newest page and nextCursor null ends the list. A cursor belongs to the
+        q, botId and kinds that made it. A client calls it only where
+        getDeployment says fileSearch.
+      security:
+        - webSession: []
+        - appOAuth: [conversations:read]
+        - apiKey: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: >-
+            The words to find in a file's name or an artifact's title, as
+            typed: at least two characters.
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 200
+        - name: botId
+          in: query
+          description: >-
+            Only the files and artifacts of the conversations this Bot takes
+            part in, one-Bot and group alike.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: kind
+          in: query
+          description: Only items of these kinds. Both when absent.
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 2
+            items:
+              $ref: '#/components/schemas/ConversationFileSearchKind'
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the files and artifacts found.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FoundConversationFilePage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/FoundConversationFilePageLast'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
         '429':
           $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
@@ -5195,9 +5274,11 @@ components:
             On a combined result: every job that started from the same
             message of the person's, in the order they started. When one
             message starts several jobs, the server holds their results and
-            says them in one result once all of them have finished or failed
-            (failed true when any did). A lone job's result names it in
-            taskId, as before.
+            says them in one result once each of them has finished, failed or
+            stopped to wait on the person (failed true when any failed). A job
+            waiting on the person is named in it as waiting, and its own
+            result is said later, on its own, once. A lone job's result names
+            it in taskId, as before.
           minItems: 2
           items:
             type: string
@@ -6940,6 +7021,46 @@ components:
           description: >-
             The Bot's message the search or fetch belonged to, when known, so a
             client can show it in the transcript.
+    ConversationFileSearchKind:
+      type: string
+      description: >-
+        What searchConversationFiles finds. file: a file a person attached or a
+        Bot sent. artifact: an artifact a Bot made in a conversation.
+      enum: [file, artifact]
+    FoundConversationFile:
+      description: >-
+        One file or artifact searchConversationFiles found, as
+        listConversationFiles lists it in its conversation, with that
+        conversation.
+      allOf:
+        - $ref: '#/components/schemas/ConversationFileItem'
+        - type: object
+          required: [conversationId, conversationTitle]
+          properties:
+            conversationId:
+              type: string
+              description: The conversation it is in (getConversation).
+            conversationTitle:
+              type: string
+              description: >-
+                What the conversation is called in the caller's list, as
+                listConversations names it.
+    FoundConversationFilePage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/FoundConversationFile'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
     ConversationFilePage:
       type: object
       required: [items, nextCursor]
@@ -8880,6 +9001,38 @@ components:
             detail: This Bot uses GPT-4.1, which your team's models don't include. Ask an admin to change your team's models.
             model: openai/gpt-4.1
             createdAt: '2026-11-23T16:20:05.000Z'
+        nextCursor: null
+    FoundConversationFilePageLast:
+      summary: A file and an artifact whose names hold "budget", in two conversations.
+      value:
+        items:
+          - id: 0d6c4a8e-5f21-4b7a-9c3e-2a1f8b6d4e90
+            kind: file
+            title: Q3 budget.xlsx
+            createdAt: '2026-12-30T15:02:11.000Z'
+            messageId: null
+            botId: research-assistant
+            file:
+              attachmentId: 0d6c4a8e-5f21-4b7a-9c3e-2a1f8b6d4e90
+              name: Q3 budget.xlsx
+              mimeType: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+              sizeBytes: 48211
+              producer: person
+              url: /api/v2/organizations/default/attachments/0d6c4a8e-5f21-4b7a-9c3e-2a1f8b6d4e90
+            conversationId: channel_3b8e
+            conversationTitle: Planning the quarter
+          - id: art_7f2c9d1e
+            kind: artifact
+            title: Budget summary
+            createdAt: '2026-12-28T10:44:02.000Z'
+            messageId: msg_5e2a
+            botId: research-assistant
+            artifact:
+              artifactId: art_7f2c9d1e
+              kind: document
+              title: Budget summary
+            conversationId: channel_9a41
+            conversationTitle: Finance questions
         nextCursor: null
     ConversationFilePageLast:
       summary: A conversation with a site read, a link, an artifact and an attached file.

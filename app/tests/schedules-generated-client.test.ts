@@ -4,6 +4,7 @@ import { MutationObserver, QueryClient } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { cancelFollowUpMutationOptions } from "@/lib/bot-lifecycle/mutations";
+import { OLD_COORDINATOR_WORDS } from "@/lib/inbox/old-design-words";
 import {
   createProactiveSetting,
   proactiveAllowedQueryOptions,
@@ -188,16 +189,20 @@ test("the lists are read at the API's addresses, every page of them", async () =
 
 test("a routine is made, paused, resumed, run and deleted at the API's addresses", async () => {
   const queryClient = freshClient();
-  await mutate(queryClient, createFromPlanMutationOptions(queryClient), {
-    kind: "routine",
-    routine: {
-      botId: "bot-1",
-      conversationId: "c1",
-      instruction: "Send the digest",
-      cron: "0 9 * * 1",
-      timezone: "Europe/Paris",
+  await mutate(
+    queryClient,
+    createFromPlanMutationOptions(queryClient, OLD_COORDINATOR_WORDS),
+    {
+      kind: "routine",
+      routine: {
+        botId: "bot-1",
+        conversationId: "c1",
+        instruction: "Send the digest",
+        cron: "0 9 * * 1",
+        timezone: "Europe/Paris",
+      },
     },
-  });
+  );
   const enabled = setRoutineEnabledMutationOptions(queryClient);
   await mutate(queryClient, enabled, { id: "r/1", enabled: false });
   await mutate(queryClient, enabled, { id: "r/1", enabled: true });

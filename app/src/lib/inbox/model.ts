@@ -1,4 +1,10 @@
-import type { TaskListDay, TaskListEntry } from "@/lib/api/generated/model";
+import { formatDateTime } from "@openbot/shared/time-text";
+import type {
+  TaskListDay,
+  TaskListEntry,
+  TaskListResult,
+} from "@/lib/api/generated/model";
+import { INBOX_WORDS } from "./words";
 
 /** A moment as the person's day reads it, in the zone the server counts their day in. */
 function clock(
@@ -7,13 +13,13 @@ function clock(
   shape: Intl.DateTimeFormatOptions,
 ): string {
   try {
-    return new Intl.DateTimeFormat(undefined, {
+    return formatDateTime(at, {
       ...shape,
       ...(zone ? { timeZone: zone } : {}),
-    }).format(at);
+    });
   } catch {
     // A zone this browser doesn't know: its own zone, rather than nothing.
-    return new Intl.DateTimeFormat(undefined, shape).format(at);
+    return formatDateTime(at, shape);
   }
 }
 
@@ -55,7 +61,7 @@ export function rowNote(
  * disagree.
  *
  * The list is the server's Tasks list (listTaskListEntries, api/openapi/tasks.yaml), already ranked:
- * Needs you (its `now` entries first), Being handled, then Done today in the person's own time zone.
+ * needs_you (its `now` entries first), being_handled, then done today in the person's own time zone.
  * Inbox never sorts it again and never mounts the Chief of Staff to fill it: reading it starts
  * nothing. Its three tabs are those three states, by the design's names:
  *
@@ -72,9 +78,9 @@ export const INBOX_TABS: readonly InboxTab[] = ["review", "progress", "done"];
 
 /** Each tab's name, as the design writes it. */
 export const TAB_NAMES: Record<InboxTab, string> = {
-  review: "For review",
-  progress: "In progress",
-  done: "Done today",
+  review: INBOX_WORDS.review,
+  progress: INBOX_WORDS.progress,
+  done: INBOX_WORDS.doneToday,
 };
 
 /** What each tab says when it has nothing in it. Never "caught up" while it is still loading. */
@@ -235,6 +241,23 @@ export function nextFocus(
   for (const key of before.slice(0, at).reverse())
     if (after.has(key)) return key;
   return null;
+}
+
+/**
+ * What Copy puts on the clipboard for a task's row: what its last finished turn came to (`result`),
+ * its words whole, with the kind of what it made ("document", "slides") for "Copy document", or null
+ * for a plain Copy. Null when there is nothing to copy, and on a server from before `result`, so the
+ * row has no Copy.
+ */
+export function resultToCopy(entry: TaskListEntry): TaskListResult | null {
+  const result = entry.result;
+  if (entry.kind !== "task" || !result?.text.trim()) return null;
+  return { text: result.text, label: result.label?.trim() || null };
+}
+
+/** Copy's words: "Copy document" for a result of a kind, else "Copy". */
+export function copyWords(result: TaskListResult): string {
+  return result.label ? `Copy ${result.label}` : "Copy";
 }
 
 /** How long the Dismissed bar stays: 6.5 s, started again whenever it is hovered or focused at its end. */

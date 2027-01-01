@@ -1183,7 +1183,7 @@ export const GetConversationResponse = zod.object({
 });
 
 /**
- * Change what the conversation is called, whether the caller has it pinned, whether they archived it, which Bot carries it on, or any of them. Only the person who started a conversation may rename it or change its Bot; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. A new pin goes at the end of the caller's pins (see pinRank and placePinnedConversation), and a person keeps at most 50 pins in an organization: one more is refused 409 with PIN_LIMIT_REACHED. An archive is the caller's own too: it takes the conversation out of their sidebar and nothing else. It stops no work, answers no request, leaves every member and Bot in it, and keeps its pin and pinRank. A routine keeps posting into it, and new messages don't bring it back: only archived false does, the Undo after archiving included. The answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller can't use, and 409 with CONFLICT for a group conversation, a task's own conversation, or one a Bot is still answering in. A client offers it only where getDeployment says conversationBotChange, and archived only where it says personalOrder.
+ * Change what the conversation is called, whether the caller has it pinned, whether they archived it, which Bot carries it on, or any of them. Only the person who started a conversation may rename it or change its Bot; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. A new pin goes at the end of the caller's pins (see pinRank and placePinnedConversation), and a person keeps at most 50 pins in an organization: one more is refused 409 with PIN_LIMIT_REACHED. An archive is the caller's own too: it takes the conversation out of their sidebar and nothing else. It stops no work, answers no request, leaves every member and Bot in it, and keeps its pin and pinRank. A routine keeps posting into it, and new messages don't bring it back: only archived false does, the Undo after archiving included. The answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller can't use, and 409 with CONFLICT for a group conversation, a task's own conversation, or one a Bot is still answering in.
  * @summary Rename, pin or archive a conversation, or change its Bot
  */
 export const updateConversationPathOrganizationIdMin = 1;
@@ -1303,7 +1303,7 @@ export const UpdateConversationResponse = zod
   .describe("What was changed, as it now stands.");
 
 /**
- * Remove the conversation from the caller's list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Only a conversation nobody else is in is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes. A client whose first message's outcome is unknown (the connection dropped) reads the conversation's messages for its own message id before it discards anything, and sends discardFailedStart when it does.
+ * Remove the conversation from the caller's list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Only a conversation nobody else is in is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes.
  * @summary Delete a conversation
  */
 export const deleteConversationPathOrganizationIdMin = 1;
@@ -1410,7 +1410,7 @@ export const MarkConversationReadBody = zod
 export const MarkConversationReadResponse = zod.void();
 
 /**
- * Return the caller's one main chat with this Bot, starting it on first use. Each person has one main chat per Bot: private to them, with that Bot alone, and never a task's or a shared conversation. Opening it again, from any app or tab or at the same moment, returns the same conversation, with created false. The first time, it is the conversation the caller already talks to this Bot alone in, when they have one, so what was said there stays; otherwise a new one. Work the Bot hands out from it, and subthreads the caller starts from it (createSubthread), name it as their originConversationId. A main chat the caller deletes is no longer their main chat: the next call starts another. A client opens it only where getDeployment says mainConversations.
+ * Return the caller's one main chat with this Bot, starting it on first use. Each person has one main chat per Bot: private to them, with that Bot alone, and never a task's or a shared conversation. Opening it again, from any app or tab or at the same moment, returns the same conversation, with created false. The first time, it is the conversation the caller already talks to this Bot alone in, when they have one, so what was said there stays; otherwise a new one. Work the Bot hands out from it, and subthreads the caller starts from it (createSubthread), name it as their originConversationId. A main chat the caller deletes is no longer their main chat: the next call starts another.
  * @summary Open the caller's main chat with a Bot
  */
 export const openMainConversationPathOrganizationIdMin = 1;
@@ -1988,7 +1988,7 @@ export const TakeOverConversationResponse = zod
   );
 
 /**
- * Give a subthread the caller took over back to its Bot. Give the run the caller last read on it as expectedRun: one that has moved on since is refused with 409 DRIVER_CHANGED. Only a subthread that was taken over can be handed back (409 NOT_TAKEN_OVER otherwise). It is refused with 409 HAND_BACK_BLOCKED while a message the caller sent there is still waiting for the Bot's next step (sendMidTurnMessage): send or take it back first. A call with the Bot runs in the caller's app, which keeps it from handing back during one. On success the Bot drives, the run goes up by one, and the Bot reports back in the main chat. note, when given, is said in the subthread as the caller's message, and the Bot carries on from it; without one it carries on with what is there. Nothing the Bot is waiting on the caller for (an approval, a question) is answered by handing back: the Bot carries on once it is. The Bot's computer is neither taken nor given back. A shared conversation taken over by a member is not handed back (409 NOT_TAKEN_OVER): another member takes it over in turn.
+ * Give a subthread the caller took over back to its Bot. Give the run the caller last read on it as expectedRun: one that has moved on since is refused with 409 DRIVER_CHANGED. Only a subthread that was taken over can be handed back (409 NOT_TAKEN_OVER otherwise). It is refused with 409 HAND_BACK_BLOCKED while a message the caller sent there is still waiting for the Bot's next step (sendMidTurnMessage): send or take it back first. On success the Bot drives, the run goes up by one, and the Bot reports back in the main chat. note, when given, is said in the subthread as the caller's message, and the Bot carries on from it; without one it carries on with what is there. Nothing the Bot is waiting on the caller for (an approval, a question) is answered by handing back: the Bot carries on once it is. The Bot's computer is neither taken nor given back. A shared conversation taken over by a member is not handed back (409 NOT_TAKEN_OVER): another member takes it over in turn.
  * @summary Hand a subthread back to its Bot
  */
 export const handBackConversationPathOrganizationIdMin = 1;
@@ -3589,7 +3589,7 @@ export const SharePrivateAnswerResponse = zod
           .min(sharePrivateAnswerResponseWorkTaskIdsMin)
           .optional()
           .describe(
-            "On a combined result: every job that started from the same message of the person's, in the order they started. When one message starts several jobs, the server holds their results and says them in one result once all of them have finished or failed (failed true when any did). A lone job's result names it in taskId, as before.",
+            "On a combined result: every job that started from the same message of the person's, in the order they started. When one message starts several jobs, the server holds their results and says them in one result once each of them has finished, failed or stopped to wait on the person (failed true when any failed). A job waiting on the person is named in it as waiting, and its own result is said later, on its own, once. A lone job's result names it in taskId, as before.",
           ),
         conversationId: zod
           .string()
@@ -4046,7 +4046,7 @@ export const ListConversationMessagesResponse = zod.object({
               .min(listConversationMessagesResponseMessagesItemWorkTaskIdsMin)
               .optional()
               .describe(
-                "On a combined result: every job that started from the same message of the person's, in the order they started. When one message starts several jobs, the server holds their results and says them in one result once all of them have finished or failed (failed true when any did). A lone job's result names it in taskId, as before.",
+                "On a combined result: every job that started from the same message of the person's, in the order they started. When one message starts several jobs, the server holds their results and says them in one result once each of them has finished, failed or stopped to wait on the person (failed true when any failed). A job waiting on the person is named in it as waiting, and its own result is said later, on its own, once. A lone job's result names it in taskId, as before.",
               ),
             conversationId: zod
               .string()
@@ -4937,6 +4937,285 @@ export const ListConversationFilesResponse = zod.object({
     .string()
     .max(listConversationFilesResponseNextCursorMax)
     .regex(listConversationFilesResponseNextCursorRegExp)
+    .nullable()
+    .describe(
+      "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+    ),
+});
+
+/**
+ * Return one page of the files and artifacts, in every conversation the caller is in, whose name holds q, newest first, each with the conversation it is in. A file matches by its name and an artifact by its title, in any case. Each is listed only where listConversationFiles lists it for the caller: in a group conversation everything said there, in any other conversation the caller's own exchanges with its Bots; an artifact only when the caller may open it; never a file still held for a message not yet sent, nor one of another member's private session. A deleted conversation's are not listed. botId narrows the page to the conversations that Bot takes part in, and kind to those kinds. A missing cursor starts at the newest page and nextCursor null ends the list. A cursor belongs to the q, botId and kinds that made it. A client calls it only where getDeployment says fileSearch.
+ * @summary Find files and artifacts across the caller's conversations
+ */
+export const searchConversationFilesPathOrganizationIdMin = 1;
+
+export const SearchConversationFilesParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(searchConversationFilesPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const searchConversationFilesQueryQMin = 2;
+export const searchConversationFilesQueryQMax = 200;
+
+export const searchConversationFilesQueryBotIdMin = 1;
+export const searchConversationFilesQueryBotIdMax = 200;
+
+export const searchConversationFilesQueryKindMax = 2;
+
+export const searchConversationFilesQueryLimitDefault = 50;
+export const searchConversationFilesQueryLimitMin = 1;
+export const searchConversationFilesQueryLimitMax = 100;
+
+export const searchConversationFilesQueryCursorMin = 1;
+export const searchConversationFilesQueryCursorMax = 4096;
+
+export const searchConversationFilesQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const SearchConversationFilesQueryParams = zod.object({
+  q: zod
+    .string()
+    .min(searchConversationFilesQueryQMin)
+    .max(searchConversationFilesQueryQMax)
+    .describe(
+      "The words to find in a file's name or an artifact's title, as typed: at least two characters.",
+    ),
+  botId: zod
+    .string()
+    .min(searchConversationFilesQueryBotIdMin)
+    .max(searchConversationFilesQueryBotIdMax)
+    .optional()
+    .describe(
+      "Only the files and artifacts of the conversations this Bot takes part in, one-Bot and group alike.",
+    ),
+  kind: zod
+    .array(
+      zod
+        .enum(["file", "artifact"])
+        .describe(
+          "What searchConversationFiles finds. file: a file a person attached or a Bot sent. artifact: an artifact a Bot made in a conversation.",
+        ),
+    )
+    .max(searchConversationFilesQueryKindMax)
+    .optional()
+    .describe("Only items of these kinds. Both when absent."),
+  limit: zod
+    .int()
+    .min(searchConversationFilesQueryLimitMin)
+    .max(searchConversationFilesQueryLimitMax)
+    .default(searchConversationFilesQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(searchConversationFilesQueryCursorMin)
+    .max(searchConversationFilesQueryCursorMax)
+    .regex(searchConversationFilesQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const searchConversationFilesResponseItemsItemOneFileSizeBytesMin = 0;
+
+export const searchConversationFilesResponseItemsItemOneLinkUrlMax = 4096;
+
+export const searchConversationFilesResponseItemsItemOneLinkCountMin = 1;
+
+export const searchConversationFilesResponseItemsItemOneSourcePageCountMin = 1;
+
+export const searchConversationFilesResponseItemsItemOneSourcePagesItemUrlMax = 4096;
+
+export const searchConversationFilesResponseItemsItemOneSourcePagesMax = 20;
+
+export const searchConversationFilesResponseNextCursorMax = 4096;
+
+export const searchConversationFilesResponseNextCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const SearchConversationFilesResponse = zod.object({
+  items: zod
+    .array(
+      zod
+        .object({
+          id: zod
+            .string()
+            .describe(
+              "The item's id, unique among the conversation's items: the attachment's id for a file, the artifact's id for an artifact, the link's own id for a link, the site's own id for a source.",
+            ),
+          kind: zod
+            .string()
+            .describe(
+              "What one of a conversation's items is, as the server answers it (see ConversationFileKind). A later OpenBot may add a kind; skip one you don't know.",
+            ),
+          title: zod
+            .string()
+            .describe(
+              "What to call it in a list: the file's name, the artifact's title, a link's words as its message said them ([words](address)), or the address itself where the message gave only the address, or a source's site (its host).",
+            ),
+          createdAt: zod.iso
+            .datetime({ offset: true })
+            .describe(
+              "When it appeared in the conversation: the message a file was sent with, the artifact made, the link first said, or the newest page a Bot read on a source's site (so a site read again comes back to the top).",
+            ),
+          messageId: zod
+            .string()
+            .nullable()
+            .describe(
+              "The message it appeared in, as listConversationMessages names it, so a client can show it in the transcript. Null where the server doesn't know the message: a client then finds the item in the transcript by its own id (a file's attachment, an artifact's card), or offers only to open it.",
+            ),
+          botId: zod
+            .string()
+            .nullable()
+            .describe(
+              "The Bot whose exchange it belongs to: the Bot that sent the file, made the artifact or said the link, or that the person was talking to. Null where no one Bot is (a group conversation's person's message).",
+            ),
+          file: zod
+            .object({
+              attachmentId: zod
+                .string()
+                .describe("The attachment's id (getAttachment)."),
+              name: zod.string().describe("The file's name."),
+              mimeType: zod
+                .string()
+                .describe("The type OpenBot recognised it as."),
+              sizeBytes: zod
+                .int()
+                .min(
+                  searchConversationFilesResponseItemsItemOneFileSizeBytesMin,
+                ),
+              producer: zod
+                .string()
+                .describe(
+                  "Who put a file in the conversation. person: a person attached it to their message. bot: a Bot sent it. A later OpenBot may add one; show one you don't know as a file in the conversation.",
+                ),
+              url: zod
+                .string()
+                .describe(
+                  "Where the file is read, on this server (getAttachment), the same address the transcript's own tile or card uses.",
+                ),
+            })
+            .optional()
+            .describe("A file a person attached or a Bot sent."),
+          artifact: zod
+            .object({
+              artifactId: zod
+                .string()
+                .describe("The artifact's id (getArtifact)."),
+              kind: zod
+                .string()
+                .describe(
+                  "What an artifact is, as the server answers it (see ArtifactKind). A later OpenBot may add a kind; show one you don't know as a page you can't open here.",
+                ),
+              title: zod
+                .string()
+                .describe("The artifact's title as it stands now."),
+            })
+            .optional()
+            .describe("An artifact a Bot made in the conversation."),
+          link: zod
+            .object({
+              url: zod
+                .string()
+                .max(searchConversationFilesResponseItemsItemOneLinkUrlMax)
+                .describe("The address, as it was said (http or https only)."),
+              host: zod
+                .string()
+                .describe("The address's host, without a leading www."),
+              count: zod
+                .int()
+                .min(searchConversationFilesResponseItemsItemOneLinkCountMin)
+                .describe("How many messages said it."),
+              lastSeenAt: zod.iso
+                .datetime({ offset: true })
+                .describe("When a message last said it."),
+            })
+            .optional()
+            .describe("A web address said in the conversation's messages."),
+          source: zod
+            .object({
+              host: zod
+                .string()
+                .describe("The site's host, without a leading www."),
+              pageCount: zod
+                .int()
+                .min(
+                  searchConversationFilesResponseItemsItemOneSourcePageCountMin,
+                )
+                .describe("How many of the site's pages the Bot read."),
+              pages: zod
+                .array(
+                  zod
+                    .object({
+                      url: zod
+                        .string()
+                        .max(
+                          searchConversationFilesResponseItemsItemOneSourcePagesItemUrlMax,
+                        )
+                        .describe("The page's address (http or https only)."),
+                      title: zod
+                        .string()
+                        .nullable()
+                        .describe(
+                          "The page's title, as the search or fetch answered it, when it did.",
+                        ),
+                      via: zod
+                        .string()
+                        .describe(
+                          "How a Bot came to a page. search: a web search answered with it. fetch: the Bot read the page itself. A later OpenBot may add one; show one you don't know as a page read.",
+                        ),
+                      readAt: zod.iso
+                        .datetime({ offset: true })
+                        .describe("When the Bot read it."),
+                      messageId: zod
+                        .string()
+                        .nullable()
+                        .describe(
+                          "The Bot's message the search or fetch belonged to, when known, so a client can show it in the transcript.",
+                        ),
+                    })
+                    .describe("One page a Bot read."),
+                )
+                .max(searchConversationFilesResponseItemsItemOneSourcePagesMax)
+                .describe(
+                  "The site's pages the Bot read, newest first, at most 20 (pageCount says how many in all).",
+                ),
+            })
+            .optional()
+            .describe(
+              "A website a Bot read in the conversation, with a web search or fetch tool (any provider's: web_search, web_fetch and the rest of shared/research.ts), recorded as the tool answered, the way Claude's \"Used in this session\" lists the sites it searched.",
+            ),
+        })
+        .describe(
+          "One file, artifact, link or source of a conversation. kind says which, and the object of that name says what it is: file for a file, artifact for an artifact, link for a link, source for a website a Bot read.",
+        )
+        .and(
+          zod.object({
+            conversationId: zod
+              .string()
+              .describe("The conversation it is in (getConversation)."),
+            conversationTitle: zod
+              .string()
+              .describe(
+                "What the conversation is called in the caller's list, as listConversations names it.",
+              ),
+          }),
+        )
+        .describe(
+          "One file or artifact searchConversationFiles found, as listConversationFiles lists it in its conversation, with that conversation.",
+        ),
+    )
+    .describe("Newest first."),
+  nextCursor: zod
+    .string()
+    .max(searchConversationFilesResponseNextCursorMax)
+    .regex(searchConversationFilesResponseNextCursorRegExp)
     .nullable()
     .describe(
       "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",

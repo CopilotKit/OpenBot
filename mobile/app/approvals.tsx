@@ -123,7 +123,7 @@ function TasksScreen() {
   const bots = useLoad(queries.bots(), signedIn);
   const botName = (id: string) => bots.data?.find((bot) => bot.id === id)?.name;
   const botSeed = (id: string) =>
-    bots.data?.find((bot) => bot.id === id)?.avatarSeed || id;
+    bots.data?.find((bot) => bot.id === id)?.avatarSeed ?? null;
   const botFinishOf = (id: string) =>
     bots.data?.find((bot) => bot.id === id)?.finish;
 
@@ -282,7 +282,7 @@ function TasksScreen() {
         <Item
           first={first}
           highlighted={said.sourceId === itemId}
-          seed={holder?.avatarSeed || holder?.id || said.sourceId}
+          seed={holder?.avatarSeed ?? null}
           finish={botFinishOf(holder?.id || said.sourceId)}
           name={holder?.name ?? "Bot"}
         >
@@ -401,7 +401,7 @@ function Item({
   highlighted,
   children,
 }: {
-  seed: string;
+  seed: string | null;
   /** The finish the Bot saved, drawn with `seed`. */
   finish: string | null | undefined;
   name: string;

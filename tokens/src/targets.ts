@@ -37,4 +37,7 @@ export const WHOLE_FILES = [
   "mobile/src/finish-lighting.ts",
   // The new design's surfaces and added colors for OpenBot Mobile, as hex it can draw.
   "mobile/src/redesign-palette.ts",
+  // The new design's names for text sizes, corners and shadows, without their values, for `cn()`,
+  // which every page a Bot builds carries through the artifacts kit.
+  "tokens/src/redesign-names.ts",
 ] as const;

@@ -2,7 +2,8 @@ import MenuView, { type MenuAction } from "@expo/ui/community/menu";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { Icon, Text } from "../components";
-import { IconChevronDown, IconDots } from "../icons";
+import { IconChevronDown, IconDots, type TablerIcon } from "../icons";
+import { useRedesignColors } from "../use-redesign-colors";
 import { HIT } from "./bot-row";
 
 /** What a group's options offer, in the design's order. */
@@ -62,9 +63,18 @@ export function GroupHeading({
       ],
     },
   ] as MenuAction[];
+  // The whole heading in the design's soft words where the new design's colours are; else the scheme's muted.
+  const soft = useRedesignColors()?.soft;
+  const glyph = (Glyph: TablerIcon, size: number) =>
+    soft ? (
+      <Glyph size={size} color={soft} strokeWidth={1.75} accessible={false} />
+    ) : (
+      <Icon icon={Glyph} size={size} color="accent-muted" />
+    );
+  const words = soft ? { style: { color: soft } } : { tone: "muted" as const };
   const chevron = (
     <View style={{ transform: [{ rotate: folded ? "-90deg" : "0deg" }] }}>
-      <Icon icon={IconChevronDown} size={16} color="accent-muted" />
+      {glyph(IconChevronDown, 16)}
     </View>
   );
   return (
@@ -89,13 +99,13 @@ export function GroupHeading({
         {grip ? null : chevron}
         <Text
           numberOfLines={1}
-          tone="muted"
+          {...words}
           className="shrink font-medium text-[14px] leading-[18px]"
         >
           {name}
         </Text>
         {folded ? (
-          <Text tone="muted" className="text-[13px] leading-[16px]">
+          <Text {...words} className="text-[13px] leading-[16px]">
             {count}
           </Text>
         ) : null}
@@ -115,7 +125,7 @@ export function GroupHeading({
           style={{ width: HIT, height: HIT }}
           className="items-center justify-center"
         >
-          <Icon icon={IconDots} size={20} color="accent-muted" />
+          {glyph(IconDots, 20)}
         </View>
       </MenuView>
     </View>

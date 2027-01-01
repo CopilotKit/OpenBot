@@ -4,6 +4,7 @@
  * search for it ends, and days read in the person's zone, never the phone's.
  */
 import { describe, expect, test } from "bun:test";
+import { GALLERY_ENTRIES } from "../src/inbox/gallery-samples";
 import {
   bySpeed,
   canDismiss,
@@ -18,8 +19,10 @@ import {
   reviewVerb,
   rowMeta,
   searchTarget,
+  tabLines,
   tabTotal,
 } from "../src/inbox/inbox-model";
+import { unbreakable } from "../src/shared-copy/tool-name";
 
 const entry = (over: Partial<InboxEntry> & { id: string }): InboxEntry => ({
   kind: "item",
@@ -162,8 +165,10 @@ describe("the row a link names", () => {
 describe("days and times, in the person's zone", () => {
   const day = { date: "2026-12-31", timeZone: "America/New_York" };
   test("a row says its Bot and the time in the person's zone, whatever the phone's", () => {
-    // 15:51 UTC is 10:51 AM in New York.
-    expect(rowMeta(entry({ id: "item:a" }), day)).toBe("Ada · 10:51 AM");
+    // 15:51 UTC is 10:51 AM in New York, held together so it never breaks before AM.
+    expect(rowMeta(entry({ id: "item:a" }), day)).toBe(
+      `Ada · ${unbreakable("10:51 AM")}`,
+    );
   });
   test("one raised on another day says the day", () => {
     expect(
@@ -183,8 +188,10 @@ describe("days and times, in the person's zone", () => {
   test("Today, Yesterday, then the date, the year only when another", () => {
     expect(dayLabel("2026-12-31", "2026-12-31")).toBe("Today");
     expect(dayLabel("2026-12-30", "2026-12-31")).toBe("Yesterday");
-    expect(dayLabel("2026-12-20", "2026-12-31")).toBe("Dec 20");
-    expect(dayLabel("2025-12-20", "2026-01-02")).toBe("Dec 20, 2025");
+    expect(dayLabel("2026-12-20", "2026-12-31")).toBe(unbreakable("Dec 20"));
+    expect(dayLabel("2025-12-20", "2026-01-02")).toBe(
+      unbreakable("Dec 20, 2025"),
+    );
     expect(dayLabel("2025-12-31", "2026-01-01")).toBe("Yesterday");
   });
   test("history groups by the server's day for each entry, newest first", () => {
@@ -200,7 +207,7 @@ describe("days and times, in the person's zone", () => {
     expect(groups.map((group) => [group.label, group.entries.length])).toEqual([
       ["Today", 1],
       ["Yesterday", 2],
-      ["Nov 2", 1],
+      [unbreakable("Nov 2"), 1],
     ]);
   });
 });
@@ -241,5 +248,53 @@ describe("what a row offers", () => {
     expect(
       requestFor({ kind: "item", sourceId: "ap1" }, requests),
     ).toBeUndefined();
+  });
+});
+
+describe("a tab's lines, built once for the screen and the gallery", () => {
+  /** A line as a person reads it: a subhead's words (Now with its dot), or an entry's title. */
+  const read = (lines: ReturnType<typeof tabLines>) =>
+    lines.map((line) =>
+      line.kind === "subhead"
+        ? `# ${line.text}${line.now ? " •" : ""}`
+        : line.kind === "entry"
+          ? line.entry.title
+          : `(${line.text})`,
+    );
+
+  test("For review: Now with its dot, then Today, each in the server's rank, then Later with the server's count", () => {
+    const list = [
+      entry({ id: "item:b", rank: 2, title: "B" }),
+      entry({ id: "item:n", rank: 9, title: "N", speed: "now" }),
+      entry({ id: "item:a", rank: 1, title: "A" }),
+      entry({
+        id: "item:l",
+        rank: 3,
+        title: "L",
+        later: { at: "2026-12-31T16:00:00Z" },
+      }),
+      entry({ id: "task:d", rank: 4, title: "D", state: "done" }),
+    ];
+    expect(
+      read(tabLines(list, "review", { loaded: true, laterCount: 4 })),
+    ).toEqual(["# Now •", "N", "# Today", "A", "B", "# Later · 4", "L"]);
+    expect(read(tabLines(list, "done", { loaded: true }))).toEqual(["D"]);
+    expect(read(tabLines(list, "progress", { loaded: true }))).toEqual([
+      "(Nothing in progress)",
+    ]);
+    // Not loaded yet: no empty line to flash.
+    expect(read(tabLines([], "review", { loaded: false }))).toEqual([]);
+  });
+
+  test("the gallery draws For review as the design captures it: Now, then Today, then Later", () => {
+    const kinds = tabLines(GALLERY_ENTRIES, "review", { loaded: true })
+      .filter((line) => line.kind === "subhead")
+      .map((line) => (line.kind === "subhead" ? line.text : ""));
+    expect(kinds).toEqual(["Now", "Today", "Later · 1"]);
+    expect(
+      tabLines(GALLERY_ENTRIES, "done", { loaded: true }).map(
+        (line) => line.kind,
+      ),
+    ).toEqual(["entry"]);
   });
 });

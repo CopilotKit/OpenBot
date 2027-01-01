@@ -18,7 +18,6 @@ import { useCSSVariable } from "uniwind";
 import { sendWaitsOn } from "../held-files";
 import {
   IconArrowUp,
-  IconAt,
   IconFile,
   IconMicrophone,
   IconPhoto,
@@ -27,8 +26,15 @@ import {
   IconX,
 } from "../icons";
 import type { SkipApprovals } from "../skip-approvals";
-import { BotOrb } from "./bot-orb";
+import { useRedesignColors } from "../use-redesign-colors";
 import { cn } from "./cn";
+import {
+  ATTACH_ACTIONS,
+  BarButton,
+  DraftChips,
+  SpeakButton,
+  TagButton,
+} from "./composer-parts";
 import { Icon } from "./icon";
 import { IconButton } from "./icon-button";
 import { type ComposerModels, ModelPicker } from "./model-picker";
@@ -63,7 +69,14 @@ export type ComposerStop = {
 };
 
 /** A Bot that can be tagged in the message box, by its orb and name. */
-export type TaggableBot = { id: string; name: string; seed: string };
+export type TaggableBot = {
+  id: string;
+  name: string;
+  /** Its own seed; null with no record of the Bot, drawn as the neutral orb. */
+  seed: string | null;
+  /** The finish the Bot saved, drawn with its seed. */
+  finish: string | null | undefined;
+};
 
 /**
  * Tagging Bots in the message box (the new design's main chat and subthreads): a tag button beside attach lists the
@@ -344,32 +357,6 @@ export function Composer({
   );
 }
 
-/** One of the new box's 44px round buttons, its glyph 21px (the design's `.cb`). */
-function BarButton({
-  label,
-  disabled,
-  children,
-}: {
-  label: string;
-  disabled?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <View
-      accessible
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: Boolean(disabled) }}
-      className={cn(
-        "size-11 items-center justify-center rounded-full",
-        disabled && "opacity-40",
-      )}
-    >
-      {children}
-    </View>
-  );
-}
-
 function NewComposer({
   look,
   value,
@@ -423,12 +410,7 @@ function NewComposer({
   );
   // The + menu: attaching, then what this chat adds (Hand back).
   const plus: MenuAction[] = [
-    ...(onAttach
-      ? ([
-          { id: "photos", title: "Photo Library", image: "photo" },
-          { id: "files", title: "Files", image: "folder" },
-        ] as const)
-      : []),
+    ...(onAttach ? ATTACH_ACTIONS : []),
     ...(menu ?? []).map(
       (row): MenuAction => ({
         id: `row:${row.id}`,
@@ -449,10 +431,14 @@ function NewComposer({
     ? { backgroundColor: ready ? paint.readyFill : paint.idleFill }
     : undefined;
   const sendInk = paint ? (ready ? paint.readyInk : paint.idleInk) : undefined;
+  // The design's opaque face for the box, where the new design's colours are.
+  const face = useRedesignColors()?.["composer-face"];
   return (
     <View
+      style={face ? { backgroundColor: face } : undefined}
       className={cn(
-        "border border-border bg-surface p-1.5",
+        "border border-border p-1.5",
+        !face && "bg-surface",
         scope ? "rounded-[24px]" : "rounded-[26px]",
         disabled && !inPlace && "opacity-60",
       )}
@@ -460,77 +446,12 @@ function NewComposer({
       {scope}
       {inPlace ?? (
         <>
-          {files.length || tagged.length ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerClassName="gap-2 px-1.5 pt-1"
-            >
-              {tagged.map((bot) => (
-                <View
-                  key={`tag:${bot.id}`}
-                  className="max-w-52 flex-row items-center gap-1.5 rounded-full bg-fill py-1 pr-1 pl-1.5"
-                >
-                  <BotOrb seed={bot.seed} name={bot.name} size={18} />
-                  <Text numberOfLines={1} className="shrink text-sm">
-                    {bot.name}
-                  </Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Untag ${bot.name}`}
-                    hitSlop={10}
-                    onPress={() => tags?.onUntag(bot.id)}
-                    className="size-6 items-center justify-center rounded-full active:bg-background"
-                  >
-                    <Icon icon={IconX} size={14} color="accent-muted" />
-                  </Pressable>
-                </View>
-              ))}
-              {files.map((file) => (
-                <View
-                  key={file.key}
-                  className="max-w-52 flex-row items-center gap-1.5 rounded-lg bg-fill py-1.5 pr-1 pl-2.5"
-                >
-                  {file.preview ? (
-                    <View className="size-7 overflow-hidden rounded-md bg-background">
-                      <Image
-                        source={{ uri: file.preview }}
-                        className="size-7"
-                        accessibilityIgnoresInvertColors
-                      />
-                      {file.uploading ? (
-                        <View className="absolute inset-0 items-center justify-center bg-background/60">
-                          <ActivityIndicator size="small" />
-                        </View>
-                      ) : null}
-                    </View>
-                  ) : file.uploading ? (
-                    <ActivityIndicator size="small" />
-                  ) : (
-                    <Icon
-                      icon={file.image ? IconPhoto : IconFile}
-                      size={14}
-                      color="accent-muted"
-                    />
-                  )}
-                  <Text numberOfLines={1} className="shrink text-sm">
-                    {file.name}
-                  </Text>
-                  {onRemoveFile ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Remove ${file.name}`}
-                      hitSlop={8}
-                      onPress={() => onRemoveFile(file.key)}
-                      className="size-6 items-center justify-center rounded-full active:bg-background"
-                    >
-                      <Icon icon={IconX} size={14} color="accent-muted" />
-                    </Pressable>
-                  ) : null}
-                </View>
-              ))}
-            </ScrollView>
-          ) : null}
+          <DraftChips
+            tagged={tagged}
+            onUntag={(botId) => tags?.onUntag(botId)}
+            files={files}
+            {...(onRemoveFile ? { onRemoveFile } : {})}
+          />
           <TextInput
             ref={input}
             accessibilityLabel={reply?.label ?? placeholder}
@@ -561,19 +482,11 @@ function NewComposer({
                 </MenuView>
               ) : null}
               {tags && untagged.length ? (
-                <MenuView
-                  actions={untagged.map((bot) => ({
-                    id: bot.id,
-                    title: bot.name,
-                  }))}
-                  onPressAction={({ nativeEvent }) =>
-                    tags.onTag(nativeEvent.event)
-                  }
-                >
-                  <BarButton label="Tag a Bot" disabled={disabled}>
-                    <Icon icon={IconAt} size={21} />
-                  </BarButton>
-                </MenuView>
+                <TagButton
+                  bots={untagged}
+                  onTag={tags.onTag}
+                  disabled={disabled}
+                />
               ) : null}
               {models ? <ModelPicker models={models} /> : null}
               {skip?.available ? (
@@ -582,16 +495,11 @@ function NewComposer({
             </View>
             <View className="shrink-0 flex-row items-center">
               {onSpeak ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Speak a message"
-                  accessibilityState={{ disabled: Boolean(disabled) }}
+                <SpeakButton
+                  onSpeak={onSpeak}
                   disabled={disabled}
-                  onPress={onSpeak}
-                  className="mr-[3px] size-11 items-center justify-center rounded-full active:bg-fill"
-                >
-                  <Icon icon={IconMicrophone} size={21} />
-                </Pressable>
+                  className="mr-[3px]"
+                />
               ) : null}
               {stop ? (
                 // Stop is the ink's, as the design's stop button: never the Bot's colour.

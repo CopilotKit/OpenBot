@@ -1,4 +1,10 @@
-import { type KeyboardEvent, memo, type ReactNode, useState } from "react";
+import {
+  Fragment,
+  type KeyboardEvent,
+  memo,
+  type ReactNode,
+  useState,
+} from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -25,11 +31,127 @@ export type RowActions = {
   shift: (row: ListRow, delta: -1 | 1) => void;
 };
 
+/** One of a row's options: its menu's item anywhere, a phone sheet's item when held on a phone. */
+export type RowOption = {
+  /** Lasting name: `open` is Open subthread, which a phone's preview draws as the subthread itself. */
+  key:
+    | "open"
+    | "pin"
+    | "rename"
+    | "up"
+    | "down"
+    | "options"
+    | "archive"
+    | "remove";
+  icon: ReactNode;
+  label: string;
+  run: () => void;
+  /** Delete. */
+  danger?: boolean;
+  /** A line goes before it. */
+  ruleBefore?: boolean;
+};
+
+/** A row's options, in its menu's order: the one list the menu and a phone's preview both draw. */
+export function rowOptions({
+  row,
+  group,
+  index,
+  pins,
+  canMove,
+  archive,
+  actions,
+}: {
+  row: ListRow;
+  group: Group;
+  index: number;
+  pins: number;
+  canMove: boolean;
+  archive: boolean;
+  actions: RowActions;
+}): RowOption[] {
+  const options: (RowOption | false)[] = [
+    {
+      key: "open",
+      icon: <ListIcon.open />,
+      label: "Open subthread",
+      run: () => actions.open(row),
+    },
+    {
+      key: "pin",
+      icon: <ListIcon.pin />,
+      label: row.pinned ? "Unpin" : "Pin",
+      run: () => actions.togglePin(row),
+    },
+    row.channel.canRename === true && {
+      key: "rename",
+      icon: <ListIcon.draft />,
+      label: "Rename",
+      run: () => actions.rename(row),
+    },
+    group === "pinned" &&
+      canMove &&
+      index > 0 && {
+        key: "up",
+        icon: <ListIcon.up />,
+        label: "Move up",
+        run: () => actions.shift(row, -1),
+      },
+    group === "pinned" &&
+      canMove &&
+      index + 1 < pins && {
+        key: "down",
+        icon: <ListIcon.down />,
+        label: "Move down",
+        run: () => actions.shift(row, 1),
+      },
+    {
+      key: "options",
+      icon: <ListIcon.more />,
+      label: "All subthread options",
+      run: () => actions.options(row),
+    },
+    archive && {
+      key: "archive",
+      icon: row.archived ? <ListIcon.unarchive /> : <ListIcon.archive />,
+      label: row.archived ? "Unarchive" : "Archive",
+      run: () => actions.archive(row),
+      ruleBefore: true,
+    },
+    {
+      key: "remove",
+      icon: <ListIcon.remove />,
+      label: "Delete",
+      run: () => actions.remove(row),
+      danger: true,
+      ruleBefore: !archive,
+    },
+  ];
+  return options.filter((option): option is RowOption => option !== false);
+}
+
+/**
+ * What holding a row on a phone shows above its options (redesign-phone's PhoneRowPreview): the
+ * Bot that owns it, where it stands, its title and its latest words. Worked out when asked, since
+ * it reads the row's saved draft.
+ */
+export type RowPreview = {
+  /** Its Bot; seed null with no record of it, drawn as the neutral orb. */
+  bot: { name: string; seed: string | null; finish: string | null };
+  status?: string;
+  title: string;
+  text: string;
+  byYou: boolean;
+  open: () => void;
+  options: RowOption[];
+};
+
 /**
  * Something drawn around each row, such as a phone's swipe. It gets the row, which subthread it is
  * (its id, which a swipe keeps across renders, and its title, which names the action), whether it is
- * pinned and a way to pin or unpin it; the row keeps its menu and every other change. A wrapped pinned
- * row still moves by dragging and with Alt+Up/Down.
+ * pinned and a way to pin or unpin it, and its preview with its options for a long press; the row
+ * keeps its menu and every other change. A wrapped pinned row still moves by dragging and with
+ * Alt+Up/Down.
  */
 export type WrapRow = (
   row: ReactNode,
@@ -38,6 +160,7 @@ export type WrapRow = (
     title: string;
     pinned: boolean;
     togglePin: () => void;
+    preview: () => RowPreview;
   },
 ) => ReactNode;
 
@@ -193,53 +316,27 @@ export const SubthreadRowView = memo(function SubthreadRowView({
             <ListIcon.more aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="row-menu">
-            <DropdownMenuItem onClick={() => actions.open(row)}>
-              <ListIcon.open />
-              Open subthread
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => actions.togglePin(row)}>
-              <ListIcon.pin />
-              {pinned ? "Unpin" : "Pin"}
-            </DropdownMenuItem>
-            {row.channel.canRename ? (
-              <DropdownMenuItem onClick={() => actions.rename(row)}>
-                <ListIcon.draft />
-                Rename
-              </DropdownMenuItem>
-            ) : null}
-            {group === "pinned" && canMove && index > 0 ? (
-              <DropdownMenuItem onClick={() => actions.shift(row, -1)}>
-                <ListIcon.up />
-                Move up
-              </DropdownMenuItem>
-            ) : null}
-            {group === "pinned" && canMove && index + 1 < pins ? (
-              <DropdownMenuItem onClick={() => actions.shift(row, 1)}>
-                <ListIcon.down />
-                Move down
-              </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuItem onClick={() => actions.options(row)}>
-              <ListIcon.more />
-              All subthread options
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            {archive ? (
-              <DropdownMenuItem
-                data-action="archive"
-                onClick={() => actions.archive(row)}
-              >
-                {row.archived ? <ListIcon.unarchive /> : <ListIcon.archive />}
-                {row.archived ? "Unarchive" : "Archive"}
-              </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuItem
-              onClick={() => actions.remove(row)}
-              variant="destructive"
-            >
-              <ListIcon.remove />
-              Delete
-            </DropdownMenuItem>
+            {rowOptions({
+              row,
+              group,
+              index,
+              pins,
+              canMove,
+              archive,
+              actions,
+            }).map((option) => (
+              <Fragment key={option.key}>
+                {option.ruleBefore ? <DropdownMenuSeparator /> : null}
+                <DropdownMenuItem
+                  data-action={option.key}
+                  onClick={option.run}
+                  variant={option.danger ? "destructive" : undefined}
+                >
+                  {option.icon}
+                  {option.label}
+                </DropdownMenuItem>
+              </Fragment>
+            ))}
           </DropdownMenuContent>
         </DropdownMenu>
         <button

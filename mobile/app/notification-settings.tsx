@@ -57,7 +57,7 @@ const KINDS: { kind: Kind; title: string; description: string }[] = [
   },
   {
     kind: "attention",
-    title: "Something needs you",
+    title: "Something needs your input",
     description: "What your Bots' proactivity found, every Bot in one message.",
   },
 ];
@@ -168,7 +168,7 @@ export default function NotificationSettingsScreen() {
               description={
                 !data.checkInsAllowed
                   ? "Turned off by your admin."
-                  : "Your Bots tell you when something needs you."
+                  : "Your Bots tell you when something needs your input."
               }
               trailing={
                 <Toggle

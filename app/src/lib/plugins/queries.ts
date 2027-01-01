@@ -283,11 +283,8 @@ export type PluginConnections = {
  * called EXPIRED (reported in dogfooding), with the Reconnect card in the conversation beside it.
  */
 export function personalRow(connection: Connection): PluginConnection {
-  // The server's newer fields, read where it sends them.
-  const { accountName, botIds } = connection as {
-    accountName?: string | null;
-    botIds?: string[];
-  };
+  // The server's newer fields: absent from an older server, so kept absent here.
+  const { accountName, botIds } = connection;
   return {
     ...(accountName === undefined ? {} : { accountName }),
     ...(Array.isArray(botIds) ? { botIds } : {}),

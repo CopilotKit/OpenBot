@@ -1,4 +1,3 @@
-import { formatTime } from "../src/shared-copy/tool-name";
 /**
  * Proactivity 2 on the phone: the Tasks tab lists what the web app's Tasks tab lists, in the same three parts with Now
  * first; a swiped-away item can be brought back until Undo goes and comes back if the hide fails; a Now push opens its
@@ -16,6 +15,7 @@ import type {
   ProactivityLook,
   TaskListPage,
 } from "../src/api/generated/model";
+import { checksWords } from "../src/checks-words";
 import { notificationDestination } from "../src/links";
 import { createPendingHides, UNDO_MS } from "../src/pending-hide";
 import {
@@ -27,7 +27,7 @@ import {
   wakeWords,
   watchesLine,
 } from "../src/proactivity";
-import { zoneName } from "../src/shared-copy/tool-name";
+import { formatTime, zoneName } from "../src/shared-copy/tool-name";
 import {
   buildTaskList,
   needsYouCount,
@@ -120,7 +120,8 @@ describe("the Tasks tab lists what the web app's Tasks tab lists", () => {
     expect(list.needs_you[0]?.speed).toBe("now");
     // The tab's badge counts Needs you and nothing else.
     expect(needsYouCount(list)).toBe(6);
-    expect(sectionHeading("needs_you", 6)).toBe("Needs you · 6");
+    // In the Inbox's words: the value stays `needs_you`.
+    expect(sectionHeading("needs_you", 6)).toBe("For review · 6");
   });
 
   /** An entry as listTaskListEntries answers it, with only what a test changes said. */
@@ -231,7 +232,7 @@ describe("the Tasks tab lists what the web app's Tasks tab lists", () => {
     expect(needsYouCount({ ...list, counts: undefined })).toBe(4);
   });
 
-  test("Proactivity 2 is read through the generated client, and an OpenBot from before each part is not an error", () => {
+  test("Proactivity 2 is read through the generated client, and an OpenBot from before each part is not an error", async () => {
     const queries = source("src", "queries.ts");
     expect(queries).toContain("listTaskListEntries(ORGANIZATION_ID, ME");
     expect(queries).toContain("listEventWakeUps(ORGANIZATION_ID, checkInId)");
@@ -257,11 +258,13 @@ describe("the Tasks tab lists what the web app's Tasks tab lists", () => {
     for (const draft of ["proactivity-contracts.ts", "proactivity-reads.ts"])
       expect(existsSync(join(import.meta.dir, "..", "src", draft))).toBe(false);
     expect(source("src", "waiting-count.ts")).toContain("needsYouCount(");
-    const tabs = source("app", "(tabs)", "_layout.tsx");
-    expect(tabs).toContain(
-      "<NativeTabs.Trigger.Label hidden>Tasks</NativeTabs.Trigger.Label>",
-    );
-    expect(tabs).toContain('name="(notifications)"');
+    // Today's counting tab is Tasks, its name hidden under its icon, at the Notifications route (src/tabs-model.ts).
+    const { tabOf } = await import("../src/tabs-model");
+    const tasks = tabOf(false, "(notifications)");
+    expect(tasks.label).toBe("Tasks");
+    expect(tasks.labelShown).toBe(false);
+    expect(tasks.counts).toBe(true);
+    expect(source("app", "(tabs)", "_layout.tsx")).toContain("tabsOf(on).map(");
   });
 });
 
@@ -600,11 +603,14 @@ describe("a Bot's Proactivity at a phone's size", () => {
   });
 
   test("says its status and what it watches in plain words", () => {
-    expect(proactiveLine(false, false, 60)).toBe(
+    expect(proactiveLine(false, false, checksWords(true), 60)).toBe(
       "Off. It doesn't look until you turn it on.",
     );
-    expect(proactiveLine(true, true)).toBe(
-      "Looks on your Chief of Staff's schedule and tells you when something needs you.",
+    expect(proactiveLine(true, true, checksWords(true))).toBe(
+      "Looks on the Checks across Bots schedule and tells you when something needs your input.",
+    );
+    expect(proactiveLine(true, true, checksWords(false))).toBe(
+      "Looks on your Chief of Staff's schedule and tells you when something needs your input.",
     );
     expect(watchesLine({ subject: " ", focus: "" })).toEqual({
       title: "Everything it can read",

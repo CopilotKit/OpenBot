@@ -83,9 +83,16 @@ test("Report a problem is offered unless this OpenBot has bug reporting switched
   );
 });
 
-test("Notifications is a tab, and the tab bar has no More", () => {
+test("Notifications is a tab, and the tab bar has no More", async () => {
+  // The tab bar draws the tabs model's list, in either design (src/tabs-model.ts).
+  const { tabsOf } = await import("../src/tabs-model");
   const tabs = readFileSync(app("(tabs)", "_layout.tsx"), "utf8");
-  expect(tabs).toContain('name="(notifications)"');
+  expect(tabs).toContain("tabsOf(on).map(");
+  for (const on of [false, true]) {
+    const routes: string[] = tabsOf(on).map((tab) => tab.route);
+    expect(routes).toContain("(notifications)");
+    expect(routes).not.toContain("(more)");
+  }
   expect(tabs).not.toContain("(more)");
   expect(
     existsSync(app("(tabs)", "(notifications)", "notifications.tsx")),

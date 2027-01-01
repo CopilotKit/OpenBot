@@ -106,6 +106,21 @@ async function answer(
       pausedAt: null,
       notify: "all",
     });
+  // What it may use, for its Skills page: two skills.
+  if (method === "GET" && path === `${org}/bots/${BOT.id}/grants`)
+    return Response.json({
+      grants: [
+        ["weekly-signups", "Weekly signups", "Count signups by channel."],
+        ["churn-check", "Churn check", "Compare cancellations with renewals."],
+      ].map(([slug, title, summary]) => ({
+        id: `skill:${slug}`,
+        kind: "skill",
+        ref: slug,
+        action: null,
+        skill: { slug, title, summary },
+      })),
+      nextCursor: null,
+    });
   if (method === "GET" && path === `${org}/bots`)
     return Response.json({ bots: [BOT], nextCursor: null });
   if (method === "GET" && path === `${org}/bot-order`)

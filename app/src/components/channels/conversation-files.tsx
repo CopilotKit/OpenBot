@@ -30,7 +30,10 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import type { ConversationFileSourcePage } from "@/lib/api/generated/model";
+import type {
+  ConversationFileItem,
+  ConversationFileSourcePage,
+} from "@/lib/api/generated/model";
 import { kindName } from "@/lib/artifacts/words";
 import {
   type ArtifactItem,
@@ -76,7 +79,57 @@ export type FilesActions = {
   openFile: (file: ViewedFile) => void;
   /** Absent where the items aren't in the transcript on screen: no Show in chat. */
   showInChat?: (place: ChatPlace) => void;
+  /**
+   * For an item found across the person's conversations (`FoundFiles`): show it in the conversation
+   * it is in, which may not be the one on screen.
+   */
+  showInConversation?: (conversationId: string, place: ChatPlace) => void;
 };
+
+/** The conversation an item was found in, when it was found by name across every conversation. */
+function foundIn(item: object): { id: string; title: string } | undefined {
+  const { conversationId, conversationTitle } = item as {
+    conversationId?: unknown;
+    conversationTitle?: unknown;
+  };
+  return typeof conversationId === "string" &&
+    typeof conversationTitle === "string"
+    ? { id: conversationId, title: conversationTitle }
+    : undefined;
+}
+
+/**
+ * Files and artifacts found by their names across every conversation the person is in
+ * (searchConversationFiles, or a Bot's `list_conversation_files` with `name`), newest first: the
+ * panel's own rows, each saying the conversation it is in, and Show in chat taking the person there.
+ */
+export function FoundFiles({
+  items,
+  actions,
+  className,
+}: {
+  items: readonly ConversationFileItem[];
+  actions: FilesActions;
+  className?: string;
+}) {
+  // Files the person sent and those Bots sent alike, with the artifacts, in the server's order.
+  const rows = items.filter(
+    (item): item is MadeItem =>
+      (item.kind === "artifact" && item.artifact !== undefined) ||
+      (item.kind === "file" && item.file !== undefined),
+  );
+  return (
+    <div className={cn("flex flex-col", className)} data-slot="files-found">
+      <FilesSection count={rows.length} title="In your conversations">
+        {rows.map((item) => (
+          <li key={`${item.kind}:${item.id}`}>
+            <MadeRow actions={actions} item={item} />
+          </li>
+        ))}
+      </FilesSection>
+    </div>
+  );
+}
 
 /** The header's Files and links button: where the server lists them, in every conversation. */
 export const FILES_AND_LINKS = "Files and links";
@@ -263,19 +316,29 @@ function FilesSection({
 function Row({
   media,
   title,
-  detail,
+  detail: said,
   open,
   place,
   actions,
+  found,
 }: {
   media: ReactNode;
   title: string;
-  detail: ReactNode;
+  detail: string;
   /** The row's press: a button's handler, or a link's address (opened in a new tab). */
   open: (() => void) | { href: string };
   place: ChatPlace | null;
   actions: FilesActions;
+  /** The conversation it was found in, said first and where Show in chat goes. */
+  found?: { id: string; title: string };
 }) {
+  const detail = found ? `${found.title} · ${said}` : said;
+  const show = !place
+    ? undefined
+    : found
+      ? actions.showInConversation &&
+        (() => actions.showInConversation?.(found.id, place))
+      : actions.showInChat && (() => actions.showInChat?.(place));
   const body = (
     <>
       <span className="grid size-8 shrink-0 place-items-center rounded-md bg-background text-muted-foreground ring-1 ring-border [&_svg:not([class*='size-'])]:size-4">
@@ -307,27 +370,17 @@ function Row({
           {body}
         </a>
       )}
-      {place && actions.showInChat ? (
-        <ShowInChat actions={actions} place={place} title={title} />
-      ) : null}
+      {show ? <ShowInChat show={show} title={title} /> : null}
     </div>
   );
 }
 
-function ShowInChat({
-  title,
-  place,
-  actions,
-}: {
-  title: string;
-  place: ChatPlace;
-  actions: FilesActions;
-}) {
+function ShowInChat({ title, show }: { title: string; show: () => void }) {
   return (
     <Button
       aria-label={`Show ${title} in chat`}
       className="shrink-0 text-muted-foreground hover:text-foreground"
-      onClick={() => actions.showInChat?.(place)}
+      onClick={show}
       size="icon-sm"
       title="Show in chat"
       variant="ghost"
@@ -364,6 +417,7 @@ function ArtifactRow({
     <Row
       actions={actions}
       detail={`${kindName(artifact.kind)} · ${relativeTimeShort(item.createdAt)}`}
+      found={foundIn(item)}
       media={<KindIcon kind={artifact.kind} />}
       open={() => actions.openArtifact(artifact.artifactId)}
       place={placeOf(item, { artifactId: artifact.artifactId })}
@@ -413,6 +467,7 @@ function FileRow({ item, actions }: { item: FileItem; actions: FilesActions }) {
     <Row
       actions={actions}
       detail={`${kindLabel(file.mimeType, file.name)} · ${fileSize(file.sizeBytes)} · ${relativeTimeShort(item.createdAt)}`}
+      found={foundIn(item)}
       media={<FileTypeIcon mimeType={file.mimeType} />}
       open={() => actions.openFile(viewedFileOf(file))}
       place={placeOf(item, { attachmentId: file.attachmentId })}
@@ -534,8 +589,9 @@ function SourcePageRow({
       </a>
       {page.messageId && actions.showInChat ? (
         <ShowInChat
-          actions={actions}
-          place={{ messageId: page.messageId, url: page.url }}
+          show={() =>
+            actions.showInChat?.({ messageId: page.messageId, url: page.url })
+          }
           title={title}
         />
       ) : null}

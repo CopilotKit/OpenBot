@@ -6,9 +6,8 @@ import { Label } from "heroui-native/label";
 import { TextArea } from "heroui-native/text-area";
 import { TextField } from "heroui-native/text-field";
 import { useState } from "react";
-import { ORGANIZATION_ID } from "../src/api";
-import { createBot } from "../src/api/generated/bots/bots";
 import { Notice, Screen, ScrollScreen, SheetTitle } from "../src/components";
+import { createNewBot } from "../src/new-bot-apps";
 
 /**
  * New Bot: a name, what it does, and how it should work. It runs inside OpenBot and is yours
@@ -25,7 +24,8 @@ export default function NewBot() {
     setBusy(true);
     setError("");
     try {
-      const { bot } = await createBot(ORGANIZATION_ID, {
+      // It starts with none of the person's apps; they give it each one on its page (src/new-bot-apps.ts).
+      const { bot } = await createNewBot({
         name: name.trim(),
         title: title.trim(),
         roleDescription: title.trim(),

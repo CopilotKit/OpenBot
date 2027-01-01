@@ -157,7 +157,9 @@
   height: 20px;
 }
 
-.phone-bots :is(.rail-group-caption, .rail-group-grip) {
+/* The orbs-only rail's caption never shows here, nor a grip on a group that can't move: this
+   must outrank `.rail-group button` above. */
+.phone-bots .rail-group :is(.rail-group-caption, .rail-group-grip) {
   display: none;
 }
 

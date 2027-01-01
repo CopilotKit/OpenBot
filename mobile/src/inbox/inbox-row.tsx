@@ -28,8 +28,8 @@ export function kindIcon(
 }
 
 /**
- * One Inbox row, as the design draws it on a phone (390 wide): the holding Bot's orb, the title (15, two lines at
- * most) over "Bot · 10:51 AM", and on the right the review button (86 by 44: the kind's glyph and Review or Answer).
+ * One Inbox row, as the design draws it on a phone (390 wide): the holding Bot's orb (22, the design's phone size),
+ * the title (15, two lines at most, starting 50 in) over "Bot · 10:51 AM", and on the right the review button (86 by 44: the kind's glyph and Review or Answer).
  * Review opens the row in place, never starting anything; what it holds is `review`. Right swipe does the same, left
  * dismisses with Undo (./sweep-row.tsx), where `onDismiss` is given.
  *
@@ -55,14 +55,15 @@ export function InboxRow({
 }) {
   const { theme } = useUniwind();
   const holder = holderOf(entry);
-  const seed = holder?.avatarSeed || holder?.id || entry.sourceId;
+  // No record of the Bot: the neutral orb, never a colour worked out from its id.
+  const seed = holder?.avatarSeed || null;
   const paint = focused
     ? finishPaint(
         finishOf({
-          id: holder?.id ?? seed,
+          id: holder?.id ?? entry.sourceId,
           avatarSeed: seed,
           finish: holder?.finish,
-        }).finish,
+        })?.finish,
         theme === "dark" ? "dark" : "light",
       )
     : null;
@@ -102,7 +103,12 @@ export function InboxRow({
           : {})}
       >
         <View className="min-h-[66px] flex-row items-center gap-2.5 py-2 pr-1.5 pl-3">
-          <BotOrb seed={seed} name={holder?.name ?? "Bot"} size={28} />
+          <BotOrb
+            seed={seed}
+            finish={holder?.finish}
+            name={holder?.name ?? "Bot"}
+            size={22}
+          />
           <View className="flex-1 gap-0.5">
             <Text
               numberOfLines={2}

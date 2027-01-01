@@ -5,7 +5,6 @@ import { Alert, View } from "react-native";
 import { ME, ORGANIZATION_ID, type Routine } from "../src/api";
 import {
   deleteBot,
-  duplicateBot,
   hideBot,
   pauseBot,
   pinBot,
@@ -74,6 +73,7 @@ import {
   IconUsersGroup,
 } from "../src/icons";
 import { MenuRow } from "../src/menu-row";
+import { duplicateNewBot } from "../src/new-bot-apps";
 import { openConversationWith } from "../src/open-conversation";
 import { followsChiefOfStaff, proactiveLine } from "../src/proactivity";
 import { queries } from "../src/queries";
@@ -81,6 +81,7 @@ import { routineLines } from "../src/routines";
 import { useAction } from "../src/use-action";
 import { useBotActivity } from "../src/use-bot-activity";
 import { useBotContext } from "../src/use-bot-context";
+import { useChecksWords } from "../src/use-checks-words";
 import { useLoad } from "../src/use-load";
 import { useNewestPages } from "../src/use-newest-pages";
 import { usePull } from "../src/use-pull";
@@ -114,6 +115,7 @@ export default function BotScreen() {
   // from before them.
   const proactivityPause = useLoad(queries.checkInPause(botId), signedIn);
   const chiefOfStaff = useLoad(queries.chiefOfStaff(), signedIn);
+  const checks = useChecksWords(signedIn);
   // The person's checks, shared with the Proactivity screen, so its row says whether this Bot looks and how often.
   const proactiveChecks = useLoad(
     queries.proactiveChecks(),
@@ -209,7 +211,8 @@ export default function BotScreen() {
   const duplicate = () => {
     if (action.busy) return;
     void action.run("duplicate", async () => {
-      const copy = await duplicateBot(ORGANIZATION_ID, botId);
+      // The copy starts with none of the person's apps (src/new-bot-apps.ts).
+      const copy = await duplicateNewBot(botId);
       router.replace({ pathname: "/bot", params: { botId: copy.bot.id } });
     });
   };
@@ -328,7 +331,7 @@ export default function BotScreen() {
           <View className="gap-6 pt-2 pb-6">
             <View className="items-center gap-3">
               <BotOrb
-                seed={bot.data?.bot.avatarSeed || botId}
+                seed={bot.data?.bot.avatarSeed ?? null}
                 finish={bot.data?.bot.finish}
                 name={name || "Bot"}
                 size={72}
@@ -419,7 +422,7 @@ export default function BotScreen() {
           ) : (
             <View className="gap-6">
               {found?.length ? (
-                <Section title="Needs you">
+                <Section title="For review">
                   <Rows iconless>
                     {found.map((item) => (
                       <ItemRow
@@ -493,7 +496,7 @@ export default function BotScreen() {
                   {chiefOfStaff.data?.chiefOfStaff?.botId === botId ? (
                     <Row
                       icon={IconHierarchy2}
-                      title="Chief of Staff"
+                      title={checks.title}
                       description="Which Bots it covers, its instructions, and its last look"
                       onPress={() => router.push("/chief-of-staff")}
                     />
@@ -516,6 +519,7 @@ export default function BotScreen() {
                                   proactiveChecks.data,
                                   botId,
                                 ),
+                                checks,
                                 proactiveChecks.data.find(
                                   (check) => check.botId === botId,
                                 )?.intervalMinutes,

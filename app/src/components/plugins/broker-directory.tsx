@@ -22,9 +22,10 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { PageSearch } from "@/components/layout/page-search";
 import type { ConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
+import { DirectoryMark } from "@/components/plugins/directory-mark";
 import { KeyVersionLine } from "@/components/plugins/key-version";
-import { AppInitial, LOGO_TILE } from "@/components/plugins/plugin-logo";
 import {
   AddCustomMcpItem,
   PluginsPage,
@@ -88,6 +89,7 @@ import {
   providerVocabulary,
 } from "@/lib/plugins/provider-vocabulary";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
+import { matchedActionWords } from "@/lib/plugins/tool-words";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
 
 /**
@@ -119,35 +121,6 @@ const RESULTS_ID = "directory-results";
 
 /** Where the directory was opened from: a person's Connections, or Admin's Apps. */
 export type DirectoryPlace = "connections" | "admin";
-
-/**
- * An app's mark in the directory: the vendor's own where the broker supplies one, and its initial
- * where it does not, so a list of third parties still has a fixed left edge. A logo that fails to
- * load falls back to the initial too, as the Apps page's `PluginLogo` does: a broken image in the
- * row looked like the screen had failed.
- */
-function DirectoryMark({
-  logo,
-  name,
-}: {
-  logo: string | null | undefined;
-  name: string;
-}) {
-  const [failedUrl, setFailedUrl] = React.useState<string | null>(null);
-  const shown = logo && failedUrl !== logo ? logo : null;
-  return (
-    <ItemMedia
-      variant={shown ? "image" : "icon"}
-      className={shown ? LOGO_TILE : undefined}
-    >
-      {shown ? (
-        <img alt="" src={shown} onError={() => setFailedUrl(shown)} />
-      ) : (
-        <AppInitial name={name} />
-      )}
-    </ItemMedia>
-  );
-}
 
 /** "suggested", "all", or one of the server's categories. */
 type DirectoryShowing = string;
@@ -394,19 +367,14 @@ export function BrokerDirectory({
   const content = (
     <>
       {drawn && (
-        <div data-slot="page-search">
-          <IconSearch aria-hidden="true" />
-          <input
-            aria-label="Search connectors"
-            autoComplete="off"
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder={
-              narrows ? "Search apps and actions" : "Search connectors"
-            }
-            type="search"
-            value={search}
-          />
-        </div>
+        <PageSearch
+          label="Search connectors"
+          onChange={setSearch}
+          placeholder={
+            narrows ? "Search apps and actions" : "Search connectors"
+          }
+          value={search}
+        />
       )}
       {discover && !drawn && (
         <>
@@ -627,11 +595,13 @@ export function BrokerDirectory({
                         <DirectoryMark logo={entry.logo} name={entry.title} />
                         <ItemContent>
                           <ItemTitle>{entry.title}</ItemTitle>
-                          {/* The action a search matched, where the server says one; else the summary. */}
+                          {/* The action a search matched, in words, where the server says one; else the summary. */}
                           <ItemDescription title={entry.summary}>
                             {(drawn &&
-                              (entry as { matchedAction?: string | null })
-                                .matchedAction) ||
+                              matchedActionWords(
+                                entry.id,
+                                entry.matchedAction,
+                              )) ||
                               entry.summary}
                           </ItemDescription>
                           {entry.cannotConnect ? (
