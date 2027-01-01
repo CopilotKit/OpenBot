@@ -214,8 +214,8 @@ const PARENTS: readonly { under: string; back: Back }[] = [
     label: "Usage",
     linkProps: { to: "/settings/usage" },
   }),
-  // The organization's pages: Invite a member, a member's page, Teams, and Your invitations.
-  ...each(["/settings/organization/", "/settings/teams", "/invitations"], {
+  // The organization's pages: Invite a member, a member's page, and Teams.
+  ...each(["/settings/organization/", "/settings/teams"], {
     label: "Organization",
     linkProps: { to: "/settings/organization" },
   }),

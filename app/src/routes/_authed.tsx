@@ -8,7 +8,9 @@ import {
   redirect,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { markRedesign, RedesignRoot } from "@/lib/deployment/redesign-root";
 import { LastConversationProvider } from "@/lib/sections";
+import { redesignOffered } from "@/routes/_authed/_app/-redesign-old-address";
 import { BotLookProvider } from "../components/agents/bot-look";
 import { AppOpenedReport } from "../components/auth/app-opened";
 import { BeingDeletedGate } from "../components/auth/being-deleted-page";
@@ -72,8 +74,8 @@ import {
 } from "../lib/embed/session";
 import { ReportedErrorComponent } from "../lib/error-reporting";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
-import { standingInWhileLoadingAgain } from "../lib/load-again";
 import { firstBillingAnswer } from "../lib/licence/billing";
+import { standingInWhileLoadingAgain } from "../lib/load-again";
 import { PickerModeAccountSync } from "../lib/models/picker-mode-account-sync";
 import { onboardingDestination } from "../lib/onboarding/destination";
 import {
@@ -95,8 +97,6 @@ import {
   noteSupportEntry,
   supportSessionMemory,
 } from "../lib/support-access/session-memory";
-import { markRedesign, RedesignRoot } from "@/lib/deployment/redesign-root";
-import { redesignOffered } from "@/routes/_authed/_app/-redesign-old-address";
 import { SkinAccountSync } from "../skins/account-sync";
 import { useActiveSkin } from "../skins/registry";
 

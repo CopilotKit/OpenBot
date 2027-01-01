@@ -703,7 +703,7 @@ export type World = {
   redesign: boolean;
   /**
    * getDeployment as an older server answers it (`older`: no `redesign` field at all), or failing
-   * (`fails`: a 503 every time). Answered in full by default.
+   * (`fails`: a 500 every time). Answered in full by default.
    */
   deployment?: "older" | "fails";
   /** More the deployment offers, by getDeployment's own field (`botAdmin`, `tokenUsage`...). */
@@ -886,8 +886,9 @@ export function answerFrame(
     return Response.json({ added: [] });
   // No chat runtime here: the frame's chat says so and goes on.
   if (path.startsWith("/api/copilotkit")) return problem(404, "NOT_FOUND");
+  // A read of what OpenBot offers that fails outright (not a hold: a 503 is "Back in a moment").
   if (path === `${ORGANIZATION}/deployment` && world.deployment === "fails")
-    return problem(503, "SERVICE_UNAVAILABLE");
+    return problem(500, "INTERNAL_ERROR");
   if (path === `${ORGANIZATION}/deployment` && world.deployment === "older") {
     const { redesign: _none, ...older } = {
       ...getGetDeploymentResponseMock(),

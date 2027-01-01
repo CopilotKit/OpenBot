@@ -5,13 +5,10 @@ import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
+import { inSettings, sectionOf } from "../src/components/settings-frame/places";
 import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import {
-  inSettings,
-  sectionOf,
-} from "../src/components/settings-frame/places";
 import { NOON, type World } from "./inbox-scene";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -33,10 +30,14 @@ import { test } from "./renderer-crash";
  * route file (app/src/routes/-screen-guide.json: a screen, or a page of one), each that Settings
  * claims by its address or its places list (settings-frame/places.ts), so a page of Settings at an
  * address of its own (Connectors, Your invitations) is in. An old address, which only redirects,
- * and a frame or gate, which is no page, are left out by the list itself. Each must stay at its own
- * address, draw its title (a level-1 heading) in the new design, and sit in Settings' frame (its
+ * and a frame or gate, which is no page, are left out by the list itself. Opened by its address,
+ * each must land exactly where a link within the app lands (the same address, title, frame and
+ * section), in the new design: what a page does with the stand-in's data (a Bot's tab that moves to
+ * Bot settings, a directory for a provider this server doesn't run) is the same either way, and only
+ * a difference is the bug. Wherever it lands that Settings claims, it sits in Settings' frame (its
  * navigation) with its own section current (`aria-current="page"`), not in the conversations'
- * frame: seen on staging for Your invitations and Connectors.
+ * frame: seen on staging for Your invitations and Connectors. The pages staging named must also stay
+ * at their own address and draw their title (a level-1 heading).
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/fresh-load-every-settings-page-browser.test.tsx
  *
@@ -168,6 +169,17 @@ const SHOWN = [
   "/settings/usage/tokens",
 ];
 
+/** Every page staging found sent away: each must stay at its address and draw its title. */
+const STAGING = [
+  ...SHOWN,
+  "/settings/billing/estimate",
+  "/settings/organization/invoices",
+  "/admin/spend",
+  "/settings/organization/invite",
+  "/settings/organization/members/mira",
+  "/settings/notifications/progress",
+];
+
 let script: string;
 const browsers: [string, Browser][] = [];
 
@@ -270,9 +282,7 @@ afterAll(async () => {
 }, BROWSER_TEARDOWN_MS);
 
 /** A tab on the app, as a person's browser is: every address is the app, answered by the stand-in. */
-async function tab(
-  deployment?: World["deployment"],
-): Promise<Page> {
+async function tab(deployment?: World["deployment"]): Promise<Page> {
   const browser = browsers[0]?.[1];
   if (!browser) throw new Error("no chromium");
   const page = await browser.newPage({
@@ -291,11 +301,40 @@ async function tab(
      * Everything a Settings or Admin page needs the server to offer, or its address sends it to the
      * page above: Bot admin, token counts (Usage's tokens), the organization's instructions.
      */
-    offers: { botAdmin: true, tokenUsage: true, organizationInstructions: true },
+    offers: {
+      botAdmin: true,
+      tokenUsage: true,
+      organizationInstructions: true,
+    },
     ...(deployment ? { deployment } : {}),
   };
   await page.addInitScript((given) => {
     (window as unknown as { inboxWorld: unknown }).inboxWorld = given;
+    /*
+     * Everything the page drew, from its first draw: each address and Settings section it showed,
+     * in order, so a frame that picks a section (or a page) first and corrects it after is seen,
+     * however soon it corrects. Read in a microtask after every change to the document.
+     */
+    const drawn: string[] = [];
+    (window as unknown as { drawnTrail: string[] }).drawnTrail = drawn;
+    const note = () => {
+      const nav = document.querySelector(".settings-nav");
+      const current = [
+        ...document.querySelectorAll<HTMLElement>(
+          '.settings-nav [aria-current="page"]',
+        ),
+      ]
+        .map((item) => item.dataset.section ?? "")
+        .join(",");
+      const now = `${location.pathname} ${nav ? `[${current}]` : "(no settings frame)"}`;
+      if (drawn.at(-1) !== now) drawn.push(now);
+    };
+    new MutationObserver(note).observe(document, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["aria-current"],
+    });
   }, world);
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
@@ -312,6 +351,17 @@ async function tab(
     });
   });
   return page;
+}
+
+/** Each address and Settings section the page drew since it loaded, in order (see `tab`). */
+function drawnTrail(page: Page): Promise<string[]> {
+  return page.evaluate(() => [
+    ...(window as unknown as { drawnTrail: string[] }).drawnTrail,
+  ]);
+}
+
+function last(trail: string[]): string | undefined {
+  return trail[trail.length - 1];
 }
 
 /** Where the page stands: its address, whether the new design is drawn, and its title. */
@@ -342,13 +392,8 @@ describe.skipIf(!asked)(
     test("the route list names the pages staging found sent away", () => {
       const addresses = PAGES.map((one) => one.address);
       for (const address of [
-        ...SHOWN,
-        "/settings/billing/estimate",
-        "/settings/organization/invoices",
-        "/admin/spend",
-        "/settings/organization/invite",
-        "/settings/organization/members/mira",
-        "/settings/notifications/progress",
+        ...STAGING,
+        "/settings/organizations",
         "/invitations",
         "/connections",
       ])
@@ -356,39 +401,78 @@ describe.skipIf(!asked)(
     });
 
     for (const { file, address } of PAGES)
-      test(`${address} (${file}) stays, in Settings' frame with its section current`, async () => {
+      test(`${address} (${file}) opened by its address lands where a link in the app does, in Settings' frame`, async () => {
         const page = await tab();
         page.on("pageerror", (error) => console.error(address, error));
-        // A new page load, as a link, a bookmark or a reload opens it: never a move within the app.
+
+        // A move within the app, as a link in it goes: from Settings' first page, then there.
+        await page.goto(`${ORIGIN}/settings`);
+        await still(page);
+        await page.evaluate(
+          (href) =>
+            (
+              window as unknown as {
+                appRouter: { navigate(to: { href: string }): Promise<void> };
+              }
+            ).appRouter.navigate({ href }),
+          address,
+        );
+        await still(page);
+        // at once: the page and its reads are still; this is where the move left the person.
+        const moved = await standing(page);
+
+        // A new page load, as a link from outside or a bookmark opens it.
         await page.goto(`${ORIGIN}${address}`);
-        // Drawn: a title, in the new design. A page that sends itself away does so before this.
-        try {
-          await expectSettled(async () => {
-            const { redesign, titled } = await standing(page);
-            return { redesign, titled };
-          }).toEqual({ redesign: true, titled: true });
-        } catch (failed) {
-          // What the page asked that the stand-in had no answer for, to say why it never drew.
-          console.error(
-            address,
-            await page.evaluate(
-              () => (window as unknown as { unanswered?: string[] }).unanswered,
+        await still(page);
+        // at once: the page and its reads are still; this is where the link left the person.
+        const loaded = await standing(page);
+        // at once: the page is still; everything it drew on the way is kept.
+        const trail = await drawnTrail(page);
+
+        // The same page, frame and section either way, in the new design.
+        expect({ ...loaded, redesign: true }).toEqual(moved);
+        expect(loaded.redesign).toBe(true);
+        // Staging's pages, by name: they stay, and draw their own title (a level-1 heading).
+        if (STAGING.includes(address)) {
+          expect(loaded.address).toBe(address);
+          // at once: the page is still; its heading is drawn or it isn't.
+          expect(
+            await page.getByRole("heading", { level: 1 }).first().isVisible(),
+          ).toBe(true);
+        }
+        /*
+         * A page that stays at its address draws there from its first draw: never another page, and
+         * never another section of Settings' frame first that is corrected after.
+         */
+        if (loaded.address === address)
+          expect(trail.filter((one) => one !== last(trail))).toEqual(
+            trail.filter(
+              (one) =>
+                one.startsWith(`${address} `) &&
+                one.endsWith("(no settings frame)"),
             ),
           );
-          throw failed;
-        }
-        // at once: the page has drawn; where it stands now is where the link left the person.
-        const now = await standing(page);
-        expect({
-          address: now.address,
-          settingsFrame: now.settingsFrame,
-          current: now.current,
-        }).toEqual({
-          address,
-          settingsFrame: true,
-          // Its section, as Settings' places list gives it: the one the navigation marks.
-          current: [sectionOf(address, exists)?.id ?? "(no section)"],
-        });
+
+        // A reload lands in the same place, as drawn from the first.
+        await page.reload();
+        await still(page);
+        // at once: the page and its reads are still; this is where the reload left the person.
+        expect(await standing(page)).toEqual(loaded);
+        // at once: the page is still; everything it drew on the way is kept.
+        const reloaded = await drawnTrail(page);
+        expect(last(reloaded)).toBe(last(trail));
+        // Wherever it lands that Settings claims, it is in Settings' frame, its section current.
+        if (
+          inSettings(loaded.address) ||
+          sectionOf(loaded.address, exists) !== undefined
+        )
+          expect({
+            settingsFrame: loaded.settingsFrame,
+            current: loaded.current,
+          }).toEqual({
+            settingsFrame: true,
+            current: [sectionOf(loaded.address, exists)?.id ?? "(no section)"],
+          });
         if (shots && SHOWN.includes(address)) {
           mkdirSync(shots, { recursive: true });
           await restyle(page);
@@ -407,25 +491,41 @@ describe.skipIf(!asked)(
      * the app draw: a read that fails, or an older server that says nothing of the new design, is
      * "not offered", and the page opens as today's design opens it (Every Bot is the new design's
      * only, so today's sends it to Settings' first page). Meanwhile the gate's own loading frame.
+     * Settings draws with its navigation (its links to its sections) either way. A read that fails
+     * fails for everything else that OpenBot offers too, so General's own content is not asked for
+     * there; from an older server, General draws its title.
      */
     for (const deployment of ["fails", "older"] as const)
       test(`when the design's answer ${deployment === "fails" ? "fails" : "is missing (an older server)"}, the page draws in today's design`, async () => {
         const page = await tab(deployment);
         await page.goto(`${ORIGIN}/settings/every-bot`);
-        try {
-          await expectSettled(async () => {
-            const { address, redesign, titled } = await standing(page);
-            return { address, redesign, titled };
-          }).toEqual({ address: "/settings", redesign: false, titled: true });
-        } finally {
-          // What it drew, held or not, for a person to look at.
-          if (shots) {
-            mkdirSync(shots, { recursive: true });
-            await page.screenshot({
-              path: join(shots, `fresh-load-design-read-${deployment}.png`),
-              animations: "disabled",
-            });
-          }
+        await expectSettled(async () => {
+          const { address, redesign, titled } = await standing(page);
+          return {
+            address,
+            redesign,
+            // Settings' navigation, drawn: a link to one of its sections.
+            navigation: await page.evaluate(
+              () =>
+                document.querySelector('a[href="/settings/notifications"]') !==
+                null,
+            ),
+            ...(deployment === "older" ? { titled } : {}),
+          };
+        }).toEqual({
+          address: "/settings",
+          redesign: false,
+          navigation: true,
+          ...(deployment === "older" ? { titled: true } : {}),
+        });
+        // What it drew, for a person to look at.
+        if (shots) {
+          mkdirSync(shots, { recursive: true });
+          await restyle(page);
+          await page.screenshot({
+            path: join(shots, `fresh-load-design-read-${deployment}.png`),
+            animations: "disabled",
+          });
         }
       }, 120_000);
   },
