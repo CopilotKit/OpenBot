@@ -43,18 +43,44 @@ export function rowWhen(
 }
 
 /**
+ * "Trying again at 10:51 AM": a task waiting out a failure that passes, at the moment the server
+ * holds its turn until (`tryingAgainAt`). Empty when it isn't waiting to try again.
+ */
+export function tryingAgainWords(
+  at: string | null | undefined,
+  zone?: string,
+): string {
+  const moment = at ? Date.parse(at) : Number.NaN;
+  if (Number.isNaN(moment)) return "";
+  return `Trying again at ${clock(moment, zone || undefined, { hour: "numeric", minute: "2-digit" })}`;
+}
+
+/**
  * What a row's second line says instead of when, where the entry's state is the news: a task its
  * Bot says looks done, or one that couldn't finish. As the design's `meta`: a status replaces the time.
  */
 export function rowNote(
-  entry: Pick<TaskListEntry, "state" | "kind" | "ask" | "looksDone"> &
-    Partial<Pick<TaskListEntry, "waitingOn">>,
+  entry: Pick<
+    TaskListEntry,
+    "state" | "kind" | "ask" | "looksDone" | "reconnect"
+  > &
+    Partial<Pick<TaskListEntry, "waitingOn" | "tryingAgainAt">>,
+  day?: TaskListDay | null,
 ): string {
-  // In progress: what it is on, in the words the Bot's Tasks tab and the old list say it.
-  if (entry.state === "being_handled")
+  if (entry.state === "being_handled") {
+    /*
+     * Waiting out a failure that passes (a rate limit, a service that didn't answer): when it tries
+     * again by itself, the moment the server holds its turn until, so a long wait reads as a wait.
+     */
+    const again = tryingAgainWords(entry.tryingAgainAt, day?.timeZone);
+    if (again) return again;
+    // In progress: what it is on, in the words the Bot's Tasks tab and the old list say it.
     return entry.waitingOn ? (WAITING_WORDS[entry.waitingOn] ?? "") : "";
+  }
   if (entry.state !== "needs_you" || entry.kind !== "task") return "";
   if (entry.looksDone) return "Ready for review";
+  // Stopped on an app whose account is signed out, as the server says (`reconnect`).
+  if (entry.reconnect) return `${entry.reconnect.name} is offline`;
   if (entry.ask === "retry") return "Couldn’t finish";
   return "";
 }
@@ -165,7 +191,7 @@ export function forReviewCount(
 
 /** What the row's button says, and whether it opens in place (Review, Answer) or goes elsewhere. */
 export type RowAction = {
-  label: "Review" | "Answer" | "Open";
+  label: "Review" | "Answer" | "Open" | "Reconnect";
   /** The icon beside it, by what the entry is. */
   mark:
     | "approval"
@@ -203,6 +229,9 @@ export function rowAction(entry: TaskListEntry): RowAction {
       mark: "question",
       expands: true,
     };
+  // Its app's account is signed out: Reconnect opens in place, with the app's own Reconnect.
+  if (entry.kind === "task" && entry.reconnect)
+    return { label: "Reconnect", mark: "alert", expands: true };
   // A hand-off between Bots: its conversation, or, stalled with none, the Activity of the Bot it came
   // from, where it is carried on (the old list's Open, AnswerHereRow).
   if (entry.kind === "handoff")

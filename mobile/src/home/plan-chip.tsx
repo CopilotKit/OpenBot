@@ -1,4 +1,4 @@
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { useUniwind } from "uniwind";
 import { ORGANIZATION_ID } from "../api";
@@ -8,7 +8,9 @@ import { Text } from "../components";
 import { type PlanChip as Chip, planChip } from "../plan-chip";
 import { notOffered } from "../queries";
 import { REDESIGN_PALETTE } from "../redesign-palette";
+import { WEB_APP_PAGES } from "../shared-copy/account-places";
 import { useLoad } from "../use-load";
+import { useOpenWebPage } from "../use-web-page";
 
 /**
  * The organization's plan, as getOrganizationPlan answers it for the person. An OpenBot from before plans answers not
@@ -37,12 +39,19 @@ const day = (at: string) =>
 
 /**
  * Home's plan chip: read the plan, draw what {@link planChip} says, nothing while it is read, where it couldn't be, or
- * where there is nothing to say. Read-only: the phone has no billing screen, and a card is added on the web.
+ * where there is nothing to say. Pressed, it opens the web app's Billing in the phone's browser, as Account's Billing
+ * row does and as the web app's own plan entry opens Billing: the phone has no billing screen of its own.
  */
 export function HomePlanChip({ signedIn }: { signedIn: boolean }) {
   const plan = useLoad(planQuery(), signedIn);
+  const openWebPage = useOpenWebPage();
   const chip = planChip(plan.data, day);
-  return chip ? <PlanChipView chip={chip} /> : null;
+  return chip ? (
+    <PlanChipView
+      chip={chip}
+      onPress={() => openWebPage(WEB_APP_PAGES.billing)}
+    />
+  ) : null;
 }
 
 /** The dev gallery's chips: the server's own answers, from a fresh trial to one used up. */
@@ -72,16 +81,29 @@ export function PlanChipGallery() {
   );
 }
 
-/** The ring, the plan's name and the count, as the design's `#homeUsage` on a phone. */
-export function PlanChipView({ chip }: { chip: Chip }) {
+/**
+ * The ring, the plan's name and the count, as the design's `#homeUsage` on a phone. With `onPress` it is a button
+ * that opens Billing; the gallery draws it without.
+ */
+export function PlanChipView({
+  chip,
+  onPress,
+}: {
+  chip: Chip;
+  onPress?: () => void;
+}) {
   const { theme } = useUniwind();
   const paint = REDESIGN_PALETTE[theme === "dark" ? "dark" : "light"];
   return (
-    <View
+    <Pressable
       accessible
-      accessibilityRole="text"
+      accessibilityRole={onPress ? "button" : "text"}
       accessibilityLabel={chip.spoken}
-      className="min-h-11 flex-row items-center gap-[5px] px-[11px]"
+      {...(onPress
+        ? { onPress, accessibilityHint: "Opens Billing in your browser" }
+        : { disabled: true })}
+      className="min-h-11 flex-row items-center gap-[5px] px-[11px] active:opacity-60"
+      hitSlop={4}
     >
       {chip.percent === null ? null : (
         <Svg width={17} height={17} viewBox="0 0 20 20">
@@ -121,6 +143,6 @@ export function PlanChipView({ chip }: { chip: Chip }) {
       >
         {chip.what}
       </Text>
-    </View>
+    </Pressable>
   );
 }

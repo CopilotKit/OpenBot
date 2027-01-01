@@ -1492,6 +1492,8 @@ export const listChiefOfStaffClosedItemsResponseItemsItemItemNextStepsItemMax = 
 
 export const listChiefOfStaffClosedItemsResponseItemsItemItemNextStepsMax = 3;
 
+export const listChiefOfStaffClosedItemsResponseItemsItemItemExcerptMax = 1000;
+
 export const ListChiefOfStaffClosedItemsResponse = zod.object({
   items: zod
     .array(
@@ -1621,6 +1623,19 @@ export const ListChiefOfStaffClosedItemsResponse = zod.object({
                 .optional()
                 .describe(
                   "What found it, in words an app shows beside it: Watching {subject} for a check-in that watches something named, Chief of Staff's look for a Chief of Staff's item. Absent when neither, and from a server from before.",
+                ),
+              excerpt: zod
+                .string()
+                .max(listChiefOfStaffClosedItemsResponseItemsItemItemExcerptMax)
+                .nullish()
+                .describe(
+                  "What the Bot read in its source when it raised the item, quoted as it saw it, for a preview beside the source: at most 1000 characters, with anything that looks like a secret taken out. Null when the Bot quoted nothing. Absent from a server from before.",
+                ),
+              openedAt: zod.iso
+                .datetime({ offset: true })
+                .nullish()
+                .describe(
+                  "When the caller first opened the item (markCheckInItemOpened), or null until they do. Absent from a server from before.",
                 ),
             })
             .describe(

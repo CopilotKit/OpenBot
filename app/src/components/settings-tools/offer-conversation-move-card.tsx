@@ -17,6 +17,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { botsByIdQueryOptions } from "@/lib/agents/queries";
 import { changeChannelBotMutationOptions } from "@/lib/channels/mutations";
+import { ownsConversation } from "@/lib/channels/owner";
 import {
   channelListQueryOptions,
   channelQueryOptions,
@@ -186,7 +187,7 @@ function ConversationMove({ offer }: { offer: Offer }) {
         .flatMap((page) => page.channels)
         .find((candidate) => candidate.id === conversationId);
       return found
-        ? { busy: found.busy === true, startedByYou: found.canRename }
+        ? { busy: found.busy === true, startedByYou: ownsConversation(found) }
         : undefined;
     },
   }).data;
