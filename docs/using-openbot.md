@@ -299,6 +299,9 @@ on a phone). New Bot opens over the page you're on; close it and you're back whe
   you've scrolled to its end. On Home the list holds every Bot's subthreads: the ones you started
   from your chats with them, the work they handed out, and the conversations you share with people.
   Your chats with your Bots themselves, and archived subthreads, aren't in it.
+- The filter never hides what a Bot asks you. A subthread that waits on you (a question, an
+  approval, a run paused at its limit) is under **For review** whichever choice you're on, even work a
+  Bot is driving. Dismiss it, or save it for **Later**, and the filter decides again.
 - The list keeps up by itself, in every window you have open: take a subthread over, or hand it
   back, and it moves to the other choice, with the counts.
 - You can ask a Bot too: "which subthreads are my Bots driving?" or "what am I driving for Atlas?"
@@ -3053,7 +3056,8 @@ was answered elsewhere before your answer arrived, it says so and shows it as it
 or discarded, and is never sent to the changed request.
 
 **Subthreads** lists your subthreads in three parts: **Pinned**, **For review** (where a Bot waits on you) and
-**Subthreads**, with **You're driving**, **Bots are driving** or **All subthreads** at its heading. Pins keep your own
+**Subthreads**, with **You're driving**, **Bots are driving** or **All subthreads** at its heading. That choice never
+hides **For review**: a subthread that waits on you is there whoever drives it. Pins keep your own
 order: sort them with the grip, or **Move up** and **Move down** in a row's menu (up to 50 pins). Swipe a row left to
 show **Pin**, then tap it. **Archive**, in the row's menu, takes it off the list with **Undo** for a few seconds;
 search finds archived ones under **Archived**. A subthread that waits on you carries a small solid mark in its Bot's

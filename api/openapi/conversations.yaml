@@ -556,7 +556,9 @@ paths:
         added, and without their main chats or the conversations of their
         built-in checks across Bots. Its first page also says how many
         conversations that list holds for each driver (driverCounts),
-        counted before driver narrows it."
+        counted before driver narrows it. On that list driver never leaves out
+        a conversation that waits on the caller (as needsInput finds it),
+        whoever drives it, and each driver's count holds those too."
       security:
         - webSession: []
         - appOAuth:
@@ -641,8 +643,10 @@ paths:
           in: query
           description: >-
             Only the conversations a person drives (person) or a Bot drives
-            (bot), as each one's driver says. Absent, both. A client sends it
-            only where getDeployment says personalOrder.
+            (bot), as each one's driver says. Absent, both. With subthreads
+            true, a conversation that waits on the caller (needsInput) is kept
+            whoever drives it. A client sends it only where getDeployment says
+            personalOrder.
           schema:
             $ref: '#/components/schemas/ConversationDriverFilter'
         - name: withSubthreads
@@ -5609,11 +5613,13 @@ components:
         person:
           type: integer
           minimum: 0
-          description: The conversations a person drives (driver person).
+          description: The conversations a person drives (driver person), and
+            those waiting on the caller whoever drives them.
         bot:
           type: integer
           minimum: 0
-          description: The conversations a Bot drives (driver bot).
+          description: The conversations a Bot drives (driver bot), and those
+            waiting on the caller whoever drives them.
         all:
           type: integer
           minimum: 0

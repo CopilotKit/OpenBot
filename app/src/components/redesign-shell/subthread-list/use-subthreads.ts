@@ -22,6 +22,7 @@ import {
   type DriverFilter,
   driverParam,
   matchesDriver,
+  shownByFilter,
 } from "@/lib/sidebar-layout/subthread-sections";
 import { queryClient } from "@/query-client";
 import type { ShellScope } from "../shell-state";
@@ -96,7 +97,8 @@ function countsOf(
  * Where the server lists them itself (getDeployment `subthreadList`), Home's and each Bot's come from
  * its list of subthreads: every main chat's subthreads and the work Bots handed out, the shared
  * conversations the person is in, never a main chat or an archived one, already narrowed to the
- * filter's driver, with the counts of each choice on its first page.
+ * filter's driver (keeping what waits on the person, whoever drives it), with the counts of each
+ * choice on its first page.
  *
  * On a server from before it: one Bot's, from the server, narrowed to the filter's driver and without
  * archived ones where the server keeps personal order (and every one of the Bot's otherwise), with the
@@ -171,7 +173,8 @@ export function useSubthreads(
           )
         : listed
     ).filter(
-      (row) => !personalOrder || (!row.archived && matchesDriver(filter, row)),
+      // What waits on the person stays, whoever drives it (`shownByFilter`).
+      (row) => !personalOrder || (!row.archived && shownByFilter(filter, row)),
     );
   }, [
     query.data,
