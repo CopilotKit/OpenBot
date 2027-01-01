@@ -273,13 +273,29 @@ describe.skipIf(!asked)("the new design's message tools", () => {
             await firstReply.scrollIntoViewIfNeeded();
             const words = firstReply.getByText("Here is where the pricing");
             await hidden("r1", "[data-reply-actions]");
-            const before = await words.boundingBox();
+            /*
+             * Where the words sit in their message and the row after it: a tap may scroll the tools
+             * into view, as the design's does, but nothing is pushed about as they come out.
+             */
+            const placed = () =>
+              firstReply.evaluate((reply) => {
+                const top = reply.getBoundingClientRect().top;
+                const words = [...reply.querySelectorAll("p")].find((p) =>
+                  p.textContent?.startsWith("Here is where the pricing"),
+                );
+                const next = document.querySelector('[data-message-id="u2"]');
+                return {
+                  words: (words?.getBoundingClientRect().top ?? 0) - top,
+                  next: (next?.getBoundingClientRect().top ?? 0) - top,
+                };
+              });
+            const before = await placed();
             if (touch) await words.tap();
             else await firstReply.hover();
             const tools = firstReply.locator("[data-reply-actions]");
             await shown("r1", "[data-reply-actions]");
             // Nothing moved as they came out.
-            expect(await words.boundingBox()).toEqual(before);
+            expect(await placed()).toEqual(before);
             if (touch) {
               // The tap is what showed them, and a tap on the person's message moves them there.
               await page.waitForFunction(() => {

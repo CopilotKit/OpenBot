@@ -614,8 +614,7 @@ const NO_DAY_LABELS: ReadonlyMap<string, string> = new Map();
  */
 const JUMP_DISC =
   "size-11 rounded-full border-0 bg-transparent p-0 text-foreground outline-none hover:bg-transparent before:absolute before:inset-[5px] before:rounded-full before:border before:border-draft-edge before:bg-glass-base before:shadow-draft before:inset-shadow-2xs before:inset-shadow-glass-light before:content-[''] focus-visible:ring-2 focus-visible:ring-ring forced-colors:before:border-[ButtonText] [&_svg]:relative [&_svg]:size-[17px]";
-const JUMP_DISC_PRESSED =
-  "hover:before:bg-card focus-visible:before:bg-card";
+const JUMP_DISC_PRESSED = "hover:before:bg-card focus-visible:before:bg-card";
 const JUMP_TO_LATEST = `${JUMP_DISC} ${JUMP_DISC_PRESSED}`;
 
 /*
