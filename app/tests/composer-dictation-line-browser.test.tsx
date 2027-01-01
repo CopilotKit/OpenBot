@@ -157,9 +157,7 @@ async function open(theme: Theme, size: typeof DESKTOP): Promise<Page> {
   });
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
-  await page.goto(
-    `${server.origin}/channel/${CONVERSATION}?theme=${theme}`,
-  );
+  await page.goto(`${server.origin}/channel/${CONVERSATION}?theme=${theme}`);
   await box(page).waitFor();
   await page.locator("[data-slot=composer][data-glass]").waitFor();
   await styleConversation(page);
