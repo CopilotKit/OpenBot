@@ -4,6 +4,7 @@ import { type ComponentProps, Suspense, useState } from "react";
 import { ApprovalBody } from "@/components/approvals/approval-body";
 import { QuestionParts } from "@/components/approvals/question-notice";
 import { RunLimitDecision } from "@/components/decisions/run-limit-decision";
+import { useCancelWhichJob } from "@/components/tasks/which-job-cancel";
 import {
   IconDots,
   IconFileAttachment,
@@ -36,6 +37,7 @@ import {
   type RequestAnswer,
 } from "@/lib/requests/mutations";
 import { type BotRequest, requestQueryOptions } from "@/lib/requests/queries";
+import { choiceLabel, useWhichJob } from "@/lib/requests/which-job";
 import { pausedRunArgs } from "@/lib/tasks-list/paused-run";
 import { queryClient } from "@/query-client";
 
@@ -150,6 +152,9 @@ function RequestCardDrawn({
   inThisConversation: boolean;
 }) {
   const answer = useMutation(answerRequestMutationOptions(queryClient));
+  // "Which task?" (`ask_which_job`), while its card is drawn: the words it keeps, and Cancel.
+  const whichJob = useWhichJob(request);
+  const cancel = useCancelWhichJob(request.conversationId ?? "");
   const [checking, setChecking] = useState(false);
   const [unsure, setUnsure] = useState(false);
   /*
@@ -263,6 +268,12 @@ function RequestCardDrawn({
               {request.subject}
             </h3>
             {asked ? <p>{asked}</p> : null}
+            {whichJob?.words ? (
+              <figure className="rd-words">
+                <figcaption className="sr-only">Your words</figcaption>
+                <blockquote dir="auto">{whichJob.words}</blockquote>
+              </figure>
+            ) : null}
           </>
         )}
         {/* The tool's own body, as the conversation's card draws it: the screenshots it would send, a
@@ -431,19 +442,40 @@ function RequestCardDrawn({
                 ) : null}
                 {options.map((option) => (
                   <Button
-                    disabled={busy}
+                    aria-busy={
+                      (answer.isPending &&
+                        answer.variables?.answer.response === option) ||
+                      undefined
+                    }
+                    disabled={busy || cancel.isPending}
                     key={option}
                     onClick={() => send({ response: option })}
                     variant="choice"
                   >
-                    {option}
+                    {/* "Which task?" answers with the task's label, exactly as offered. */}
+                    {whichJob ? choiceLabel(whichJob.action, option) : option}
                   </Button>
                 ))}
-                <WriteAReply
-                  begun={replyBegun}
-                  disabled={busy}
-                  onReply={onReply}
-                />
+                {whichJob ? (
+                  // The person's words are kept until they choose: Cancel puts them back in the box.
+                  <button
+                    aria-busy={cancel.isPending || undefined}
+                    className="rd-ask-other"
+                    disabled={busy || cancel.isPending}
+                    onClick={() =>
+                      cancel.mutate({ request, words: whichJob.words })
+                    }
+                    type="button"
+                  >
+                    <span>Cancel</span>
+                  </button>
+                ) : (
+                  <WriteAReply
+                    begun={replyBegun}
+                    disabled={busy}
+                    onReply={onReply}
+                  />
+                )}
               </>
             )}
           </fieldset>
@@ -466,6 +498,10 @@ function RequestCardDrawn({
         ) : answer.error && !conflict ? (
           <p className="rd-alert" role="alert">
             {failureSaid(answer.error)}
+          </p>
+        ) : cancel.error ? (
+          <p className="rd-alert" role="alert">
+            {failureSaid(cancel.error)}
           </p>
         ) : null}
       </div>

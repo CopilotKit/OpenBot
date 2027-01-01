@@ -71,6 +71,7 @@ import {
   useRequestsServed,
 } from "@/lib/requests/queries";
 import { receiptWords } from "@/lib/requests/receipt";
+import { withdrawnSaid } from "@/lib/requests/which-job";
 import { queryClient } from "@/query-client";
 import { RequestCard, RequestMark } from "./request-card";
 import { RequestReceipt } from "./request-receipt";
@@ -360,6 +361,19 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   const orphanSource = useRef<BotRequest | null>(null);
   if (state.replyId)
     orphanSource.current = byId.get(state.replyId) ?? orphanSource.current;
+  /*
+   * WHY THE REQUEST BEING REPLIED TO CLOSED, when it went from the list: read from its record. An
+   * approval the person's correction replaced closes withdrawn with reason `changed`, and the band says
+   * so, not only that it closed.
+   */
+  const orphanRead = useQuery({
+    ...requestQueryOptions(orphan?.request.id ?? ""),
+    enabled: on && orphan?.why === "closed",
+  });
+  const orphanWithdrawn =
+    orphan?.why === "closed" && orphanRead.data?.state === "withdrawn"
+      ? (orphanRead.data.receipt?.reason ?? null)
+      : undefined;
 
   /*
    * In a Bot's main chat, where the dock can take work over: who drives each conversation a request
@@ -1092,7 +1106,9 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
             {orphan
               ? orphan.why === "changed"
                 ? "Changed ·"
-                : "Closed ·"
+                : orphanWithdrawn !== undefined
+                  ? "Withdrawn ·"
+                  : "Closed ·"
               : replyTarget.job?.state === "working"
                 ? "Redirecting"
                 : "Replying to"}{" "}
@@ -1145,7 +1161,9 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
           <p className="rd-context-prompt">
             {orphan.why === "changed"
               ? "The Bot changed this request. Your reply wasn't sent."
-              : "This request was answered or closed. Your reply wasn't sent."}
+              : orphanWithdrawn === "changed"
+                ? `${withdrawnSaid(orphanWithdrawn)}. Your reply wasn't sent.`
+                : "This request was answered or closed. Your reply wasn't sent."}
           </p>
           {orphanClosed ? (
             <RequestReceipt className="rd-receipt" request={orphanClosed} />

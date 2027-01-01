@@ -6,7 +6,7 @@ import {
   useCopilotKit,
 } from "@copilotkit/react-core/v2";
 import { mentionableIds } from "@openbot/shared/mentionable";
-import { readTaskReport } from "@openbot/shared/orchestration";
+import { REPLY_TO_PROP, readTaskReport } from "@openbot/shared/orchestration";
 import { equalJitter, fullJitter } from "@openbot/shared/retry-wait";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -65,10 +65,12 @@ import {
   takeBackDelivered,
 } from "@/components/channels/composer/kept-first-message";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
+import { listenForPutBack } from "@/components/channels/composer/put-back";
 import { StillWorkingError } from "@/components/channels/composer/queue";
 import { conversationQueueKey } from "@/components/channels/composer/queue-store";
 import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
 import { sendBoxAgain } from "@/components/channels/composer/send-on-open";
+import { setUnconfirmedIn } from "@/components/channels/composer/unconfirmed";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import {
   ConversationView,
@@ -1528,6 +1530,14 @@ export function ChannelChat({
    * it first opened, which it reads from its draft only as it opens.
    */
   const [composerOpenings, setComposerOpenings] = useState(0);
+  // And once more for words put back by Cancel on "Which task?" (`put-back.ts`).
+  useEffect(
+    () =>
+      listenForPutBack(channel.id, () =>
+        setComposerOpenings((count) => count + 1),
+      ),
+    [channel.id],
+  );
   const unanswered = useRef(false);
   const connection = useConnectionLost();
   useReconnected(() => {
@@ -3483,6 +3493,8 @@ export function ChannelChat({
     attachments: Attachment[],
     sent?: Message,
     firstTaskRun?: FirstTaskRun,
+    /** The task the person replied to, when they wrote in a reply aimed at one task. */
+    replyTo?: string,
   ) => {
     // Wait briefly for the runtime agent instance before adding the message.
     if (!isReadyRef.current) {
@@ -3666,6 +3678,8 @@ export function ChannelChat({
         if (first) forgetFirstMessage(channel.id);
         // Nor any other message this turn sent (`keepUnsent`).
         forgetUnsent(channel.id);
+        // Its receipt: a correction waiting behind it no longer says it isn't confirmed.
+        setUnconfirmedIn(channel.id, null);
         if (!onScreen.current) runStartedAway(channel.id);
       },
     });
@@ -3833,8 +3847,22 @@ export function ChannelChat({
                 ...(!carriedOn && firstTaskRun
                   ? { runId: firstTaskRun.runId }
                   : {}),
-                ...(!carriedOn && reportOnboarding
-                  ? { forwardedProps: { openbotOnboarding: firstTaskRun } }
+                ...(!carriedOn && (reportOnboarding || replyTo)
+                  ? {
+                      forwardedProps: {
+                        ...(reportOnboarding
+                          ? { openbotOnboarding: firstTaskRun }
+                          : {}),
+                        /*
+                         * A REPLY AIMED AT ONE TASK SAYS SO (R33): written in the dock's reply to
+                         * that task's request, so the server refuses to pass it on to, or stop, any
+                         * other task, and the Bot asks which the person meant. This message only.
+                         */
+                        ...(replyTo
+                          ? { [REPLY_TO_PROP]: { taskId: replyTo } }
+                          : {}),
+                      },
+                    }
                   : {}),
               }),
             ),
@@ -4303,6 +4331,8 @@ export function ChannelChat({
     /** The message to send for `text`, when it is more than the words: an answer to a question. */
     sent?: Message,
     firstTaskRun?: FirstTaskRun,
+    /** The task the person replied to, when they wrote in a reply aimed at one task (R33). */
+    replyTo?: string,
   ) => {
     const trimmed = text.trim();
     // A pasted screenshot with no caption is still a message to send: `canSendDraft` already
@@ -4371,23 +4401,37 @@ export function ChannelChat({
       attachments,
       message.id,
     );
+    // Not confirmed until the server starts its run: a correction sent meanwhile is linked to it.
+    setUnconfirmedIn(channel.id, {
+      id: message.id,
+      words: sent ? wordsOf(sent) : trimmed,
+    });
     // On the agent by the end, or never sent (`deliver` took it off again): not drawn from here.
     const noLongerOutgoing = () =>
       setOutgoing((drawn) => (drawn?.id === message.id ? null : drawn));
     return duringTurn(async () => {
       let reply: string;
       try {
-        reply = await deliver(trimmed, attachments, message, firstTaskRun);
+        reply = await deliver(
+          trimmed,
+          attachments,
+          message,
+          firstTaskRun,
+          replyTo,
+        );
       } catch (error) {
         // Queued, it waits in the queue, which keeps it; otherwise its words go back in the box.
         if (error instanceof StillWorkingError) forgetUnsent(channel.id);
         else handBackUnsent(channel.id);
         // Whatever puts its words back in the box records them under this id (`recordPutBack`).
         noteSentUnder(error, message.id);
+        // Either way it is no longer a message waiting for its receipt.
+        setUnconfirmedIn(channel.id, null);
         throw error;
       }
       // The turn ran: the server has the message.
       forgetUnsent(channel.id);
+      setUnconfirmedIn(channel.id, null);
       /*
        * The person left while this turn was running (holding control of the Bot's browser, say) and the turn went on
        * without this screen. The run-finished subscription that tells the roster what the Bot said went with it, so the
@@ -5226,10 +5270,19 @@ export function ChannelChat({
      * the second a conversation opened by a send from Home took to join its thread.
      */
     active: channel.active,
-    // A reply to an approval is a message to the conversation, which decides nothing.
-    onReplyMessage: async (_request, text) => {
+    /*
+     * A reply to an approval is a message to the conversation, which decides nothing. Written to one
+     * task's request, it says which task it is aimed at (`REPLY_TO_PROP`), for that message only.
+     */
+    onReplyMessage: async (request, text) => {
       await runModel.beforeSend();
-      await say(text);
+      await say(
+        text,
+        [],
+        undefined,
+        undefined,
+        request.job?.taskId ?? undefined,
+      );
     },
     /*
      * The request's own work, by its job: never this conversation's turn, which while the work waits
@@ -5686,6 +5739,7 @@ export function ChannelChat({
         resume={resumeFromCards}
         leftSaidUnderTurn={leftSaidUnderTurn}
         workDock={workDock}
+        conversationId={channel.id}
       >
         <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
           {callInHeader ? null : (

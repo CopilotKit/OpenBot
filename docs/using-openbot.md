@@ -940,6 +940,61 @@ sent when the turn ends.
 When a Bot stops to ask you before it uses a tool, see
 [Approvals, "When a Bot asks by itself to allow a tool"](approvals.md#when-a-bot-asks-by-itself-to-allow-a-tool).
 
+### A correction sent before your message is confirmed
+
+Your message shows as sent at once, but OpenBot confirms it only when the Bot starts on it. If you
+send a correction before then, it waits as **Queued** with **Correction to:** and the first words of
+the message it corrects. Select them to go back to that message. Until the Bot starts, both say **Not
+confirmed yet**, and your earlier message can still apply.
+
+If you're offline or OpenBot isn't answering, nothing is lost: see
+[When your message wasn't sent](#when-your-message-wasnt-sent).
+
+## Same task or a new one
+
+In your chat with a Bot, the Bot works out whether what you write belongs to a task it already
+started or is new work.
+
+- **The same message twice starts nothing new.** If you press Send twice, or send again after a lost
+  connection, the task it started says **Already started from this message**.
+- **Asking again for a task that's running** goes to that task. It doesn't start a second one.
+- **Asking to check again with today's data** starts a new task linked to the earlier one. Its row
+  says **Checks again:** with the earlier task's title. Select it to open the earlier task.
+- **A different subject** starts a separate task. Both keep going on their own, and you can stop one
+  without stopping the other.
+
+### When the Bot asks which task you mean
+
+If what you wrote fits more than one task, like "Include draft PRs too" while a signup review and a
+billing review are both running, the Bot doesn't guess. It asks which task you mean, with your words
+quoted and each task listed. It does the same when you reply to one task and your words name another.
+Nothing changes for any task until you choose.
+
+- Select **Choose a task** on the card, then choose one above the message box. Your words go to that
+  task, or it stops, if you asked to stop one. The card in the conversation then says **Sent to** or
+  **Stopped** with the task's name.
+- **Cancel** puts your words back in the message box, so you can change them. Nothing is sent.
+- If you write something else instead, the question closes and your words aren't sent.
+
+### When a change waits for your answer
+
+When you tell a task more while it works, its card says when the task reads it:
+
+- **Read at the step it was on**, or **It reads this before its next step**, while the task is
+  working.
+- **Waits for your answer to:** and the question, when the task is waiting on you. Your message
+  doesn't answer that question, which stays open above the message box. Select **Answer it** to go
+  to it. The task reads your message once you answer.
+- **Started its next turn with this**, when the task wasn't working.
+- **Already passed on. Nothing was sent twice.**, when the same message was passed on before.
+
+### Approvals withdrawn when a task changes
+
+If a task was waiting for you to approve something and you change what the task should do, that
+approval may no longer fit. OpenBot withdraws it, and the card says **Withdrew 1 approval: the task
+changed**. A reply you were writing to it says **Withdrawn: the task changed**, and it isn't sent.
+The task asks again if it still needs your approval.
+
 ## When your message wasn't sent
 
 A message that didn't send says so under the conversation, and its words go back in the message box.

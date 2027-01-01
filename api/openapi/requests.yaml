@@ -541,9 +541,11 @@ components:
         conversation or its work was deleted. dismissed: the person put a
         question down unanswered after its work ended (dismissQuestion).
         access_lost: the person can no longer answer it, as when they left a
-        shared conversation. A client reads a reason it doesn't know as
-        withdrawn.
-      x-extensible-enum: [stopped, moved_on, deleted, dismissed, access_lost]
+        shared conversation. changed: the person changed the work it was
+        for, so what it asked about is no longer what the work will do. A
+        client reads a reason it doesn't know as withdrawn.
+      x-extensible-enum:
+        [stopped, moved_on, deleted, dismissed, access_lost, changed]
     BotRequestVia:
       type: string
       description: >-

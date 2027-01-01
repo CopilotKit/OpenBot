@@ -59828,13 +59828,14 @@ components:
           $ref: '#/components/schemas/BotRequestGivenFile'
     BotRequestClosedReason:
       type: string
-      description: 'Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. A client reads a reason it doesn''t know as withdrawn.'
+      description: 'Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. changed: the person changed the work it was for, so what it asked about is no longer what the work will do. A client reads a reason it doesn''t know as withdrawn.'
       x-extensible-enum:
         - stopped
         - moved_on
         - deleted
         - dismissed
         - access_lost
+        - changed
     BotRequestOutcome:
       type: string
       description: 'What came of the answer, as far as the server knows. pending: the work carries on with it and hasn''t said yet (an allowed action may still be running). done: it was acted on (an allowed action ran; a question''s answer reached the Bot; a paused run carried on or wrapped up). not_done: it was answered, but the action failed or was not run (message says why). declined: it was denied, so nothing was done. unknown: the server can''t tell whether it was acted on, and never claims it was. A client reads an outcome it doesn''t know as unknown, and never says an allowed action happened unless the outcome is done.'
