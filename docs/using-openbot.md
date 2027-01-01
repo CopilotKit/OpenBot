@@ -2127,6 +2127,13 @@ before you were invited: it checks you're signed in, adds you to the organizatio
 Elsewhere you keep working where you are, and the invitation then offers the switch. You can also
 accept from the invitation's email.
 
+Opening the email's link while you're already signed in never asks you to sign in. If the
+invitation is yours, the page names the organization and who you're signed in as, with **Accept**
+(which opens the organization) and **Decline**. If you're already in that organization, **Open** it.
+If it was sent to another email address, the page says so and offers **Switch account**, which
+signs you out and brings you back to the same link to sign in as that address, and **Your
+invitations**. A link missing part of the invitation offers **Your invitations**.
+
 ## Report a bug
 
 Press your picture at the bottom of the sidebar, open **Help**, and choose **Report a bug**. Under
