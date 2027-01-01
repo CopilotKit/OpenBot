@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { CopilotKitAccount } from "./CopilotKitAccount";
+import { EarlierVersion } from "./EarlierVersion";
 import { NativePartProgress } from "./NativePartProgress";
 import { asProblem, InlineFailure, type Problem } from "./Problem";
 import { SetupPage } from "./SetupPage";
@@ -209,7 +210,7 @@ export function NativeEvaluationAccount({
       {seen.at === "unread" && (
         <>
           <InlineFailure problem={seen.problem} />
-          <div className="row">
+          <EarlierVersion helps={preparation === "failed"}>
             <button
               type="button"
               onClick={() => {
@@ -219,13 +220,13 @@ export function NativeEvaluationAccount({
             >
               Try again
             </button>
-          </div>
+          </EarlierVersion>
         </>
       )}
       {seen.at === "failed" && (
         <>
           <InlineFailure problem={seen.problem} />
-          <div className="row">
+          <EarlierVersion helps={seen.preparation === true}>
             <button
               type="button"
               onClick={() => {
@@ -242,7 +243,7 @@ export function NativeEvaluationAccount({
             >
               Sign in again
             </button>
-          </div>
+          </EarlierVersion>
         </>
       )}
     </SetupPage>

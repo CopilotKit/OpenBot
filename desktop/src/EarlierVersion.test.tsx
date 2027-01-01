@@ -142,3 +142,20 @@ test("Windows' prompt not answered yet, and the regular app, offer no way back",
   render(blocked("virtualization-disabled", true));
   expect(calls).not.toContain("scv1_can_go_back");
 });
+
+test("a license that couldn't be read on a computer that is ready offers no way back", async () => {
+  answer = shell(true);
+  const view = render(
+    <NativeEvaluationAccount
+      root="/o"
+      preparation="complete"
+      failure={null}
+      onRetry={() => {}}
+      onContinue={() => {}}
+      legacy={null}
+    />,
+  );
+  await view.findByRole("button", { name: "Try again" });
+  await waitFor(() => expect(calls).toContain("scv1_can_go_back"));
+  expect(view.queryByRole("button", USE_EARLIER)).toBeNull();
+});

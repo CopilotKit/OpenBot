@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { EarlierVersion } from "./EarlierVersion";
 import {
   AcceptTerms,
   LicenceElsewhere,
@@ -545,7 +546,8 @@ function PutBackLine({ putBack }: { putBack: Scv1PutBack }) {
  * The move, with this OpenBot running. `starting` are the earlier OpenBot's own start rows (its
  * engine, its update to this release), as Start's rows say them. A move that isn't verified says
  * why in one sentence and offers Retry: nothing of the earlier OpenBot was deleted, and this one
- * doesn't go on until the move is done. Only when a Retry stopped at the same (`CAN_GO_ON`) can the
+ * doesn't go on until the move is done. Beside Retry, the way back to the earlier OpenBot's own app
+ * (`EarlierVersion`). Only when a Retry stopped at the same (`CAN_GO_ON`) can the
  * person go on without it, and then the earlier OpenBot stays.
  */
 export function Scv1MoveRun({
@@ -759,7 +761,7 @@ export function Scv1MoveRun({
                   stopped, until you remove it in Settings.
                 </p>
               )}
-              <div className="row">
+              <EarlierVersion disabled={restoring}>
                 <button
                   type="button"
                   disabled={restoring}
@@ -779,7 +781,7 @@ export function Scv1MoveRun({
                     Go on without them
                   </button>
                 )}
-              </div>
+              </EarlierVersion>
             </>
           )
         )

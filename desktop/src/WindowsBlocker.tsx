@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
+import { EarlierVersion } from "./EarlierVersion";
 import { REGULAR } from "./nativeBuild";
 import { asProblem, Failure, type Problem } from "./Problem";
 import { SetupPage } from "./SetupPage";
@@ -12,7 +13,8 @@ export type Blocker =
   | "virtualization-disabled"
   | "nested-virtualization-unavailable"
   | "not-administrator"
-  | "hypervisor-platform-disabled";
+  | "hypervisor-platform-disabled"
+  | "macos-too-old";
 
 /**
  * What running a blocker's fix came to: Windows restarts before it counts, or it already does, or
@@ -88,6 +90,11 @@ const SCREENS: Record<
       asks: "Windows will ask for your permission so OpenBot can turn it on. Then Windows needs one restart.",
     },
     administrator: "you",
+  },
+  // Native Self-Contained only, on a Mac: the backend and Computer it downloads need it.
+  "macos-too-old": {
+    title: "OpenBot needs macOS 15",
+    why: "This version of OpenBot runs on this Mac with macOS 15 or later. OpenBot Cloud and your company's OpenBot work with the macOS you have.",
   },
   "virtualization-disabled": {
     title: "Turn on virtualization",
@@ -235,6 +242,14 @@ export function WindowsBlocker({
       </li>
       <li>Start the virtual machine, then open OpenBot again.</li>
     </ol>
+  ) : blocker === "macos-too-old" ? (
+    <ol className="blocker-steps">
+      <li>
+        Open <strong>System Settings</strong>, choose <strong>General</strong>,
+        then <strong>Software Update</strong>, and install the newest macOS.
+      </li>
+      <li>Open OpenBot again.</li>
+    </ol>
   ) : (
     <ol className="blocker-steps">
       <li>
@@ -249,19 +264,24 @@ export function WindowsBlocker({
     </ol>
   );
 
+  const tryAgain = (
+    <button type="button" disabled={fixing} onClick={() => fix()}>
+      Try again
+    </button>
+  );
+
   return (
     <SetupPage
       heading={screen.title}
       lede={why}
       footer={
         screen.fix &&
-        (declined || failure) && (
-          <div className="row">
-            <button type="button" disabled={fixing} onClick={() => fix()}>
-              Try again
-            </button>
-          </div>
-        )
+        (declined || failure) &&
+        (regular ? (
+          <div className="row">{tryAgain}</div>
+        ) : (
+          <EarlierVersion>{tryAgain}</EarlierVersion>
+        ))
       }
     >
       {screen.fix ? (
@@ -290,11 +310,14 @@ export function WindowsBlocker({
       ) : (
         <>
           {steps}
-          <p className="footnote">
-            {blocker === "nested-virtualization-unavailable"
-              ? "Windows on a Mac with Apple silicon cannot do this in any virtual machine app. Use a Windows PC, or an x64 cloud virtual machine whose size supports nested virtualization."
-              : "In a virtual machine, turn on nested virtualization for it in the host's settings instead."}
-          </p>
+          {blocker !== "macos-too-old" && (
+            <p className="footnote">
+              {blocker === "nested-virtualization-unavailable"
+                ? "Windows on a Mac with Apple silicon cannot do this in any virtual machine app. Use a Windows PC, or an x64 cloud virtual machine whose size supports nested virtualization."
+                : "In a virtual machine, turn on nested virtualization for it in the host's settings instead."}
+            </p>
+          )}
+          {!regular && <EarlierVersion />}
         </>
       )}
     </SetupPage>

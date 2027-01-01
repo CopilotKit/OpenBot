@@ -353,6 +353,8 @@ impl Runtime {
         if !NATIVE_HOST {
             return Err(invalid_package("This native package requires Apple Silicon.").into());
         }
+        // Not damage: it is kept for a newer macOS.
+        crate::mac_runtime::supported().map_err(Fault::Unreadable)?;
         let metadata = fs::symlink_metadata(directory).map_err(read_fault)?;
         if !metadata.is_dir() || !owned_like(directory, directory) {
             return Err(invalid_package(

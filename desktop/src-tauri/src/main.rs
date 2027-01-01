@@ -22,6 +22,7 @@ mod first_paint;
 mod intelligence_bridge;
 mod key_menu;
 mod local_openbot;
+mod mac_runtime;
 #[cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),
     all(target_os = "windows", target_arch = "x86_64")
@@ -2689,7 +2690,7 @@ fn windows_blocker_here(tell: &dyn Fn(win::Heard)) -> Result<Option<win::Blocker
     // Native Self-Contained runs no WSL, Docker or Podman: its Computer is QEMU on WHPX, so it
     // asks for Windows Hypervisor Platform instead (`win::native_blocker`).
     if cfg!(openbot_native) {
-        return win::native_blocker(tell);
+        return native_blocker_here(tell);
     }
     win::blocker(tell).map(|found| {
         found.or_else(|| {
@@ -2711,6 +2712,15 @@ fn windows_blocker_here(tell: &dyn Fn(win::Heard)) -> Result<Option<win::Blocker
                 .flatten()
         })
     })
+}
+
+/// What keeps native Self-Contained from running here: on a Mac, a macOS older than its runtime
+/// needs (`mac_runtime`); on Windows, `win::native_blocker`.
+fn native_blocker_here(tell: &dyn Fn(win::Heard)) -> Result<Option<win::Blocker>, Problem> {
+    if mac_runtime::too_old() {
+        return Ok(Some(win::Blocker::MacosTooOld));
+    }
+    win::native_blocker(tell)
 }
 
 /// The Windows check, given what to tell while it runs (`win::Heard`).
@@ -2793,7 +2803,8 @@ fn windows_stage_event(
                 B::WslAbsent
                 | B::WslNoKernel
                 | B::VirtualMachinePlatformDisabled
-                | B::NotAdministrator,
+                | B::NotAdministrator
+                | B::MacosTooOld,
             )) => return None,
             Err(_) => Outcome::CheckFailed,
         };
@@ -2808,7 +2819,7 @@ fn windows_stage_event(
         Ok(Some(B::VirtualizationDisabled)) => Outcome::VirtualizationDisabled,
         Ok(Some(B::NestedVirtualizationUnavailable)) => Outcome::NestedVirtualizationUnavailable,
         Ok(Some(B::NotAdministrator)) => Outcome::NotAdministrator,
-        Ok(Some(B::HypervisorPlatformDisabled)) => return None,
+        Ok(Some(B::HypervisorPlatformDisabled | B::MacosTooOld)) => return None,
         Err(_) => Outcome::CheckFailed,
     };
     Some(telemetry::EventData::WindowsStage { outcome })
@@ -4822,13 +4833,17 @@ written out. A download that fails still leaves everything as it was.
 
 Nothing here decides whether the download is genuine: the updater refuses an archive whose
 minisign signature does not match the public key compiled into this build.
+
+`regular`: the regular app's feeds, for Use the earlier version (`desktop_scv1_move::earlier_version`).
+That app is installed the same way, whatever its version.
 */
 async fn install_app_update_now<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
+    regular: Option<Vec<reqwest::Url>>,
 ) -> Result<(), Problem> {
     log::info!("[app update] asked to install the update");
     // Returns only when it failed: on success the app has restarted.
-    let installed = install_app_update_steps(app).await;
+    let installed = install_app_update_steps(app, regular).await;
     if let Err(problem) = &installed {
         log::error!(
             "[app update] install failed: {}",
@@ -4838,8 +4853,13 @@ async fn install_app_update_now<R: tauri::Runtime>(
     installed
 }
 
+/// Said when the regular app couldn't be downloaded, or wasn't the one that was signed.
+const EARLIER_NOT_DOWNLOADED: &str = "OpenBot couldn't download the earlier version. Nothing was \
+     changed. Check your internet connection, then try again.";
+
 async fn install_app_update_steps<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
+    regular: Option<Vec<reqwest::Url>>,
 ) -> Result<(), Problem> {
     // The one condition the updater plugin is registered on (see `setup`).
     if !app.config().plugins.0.contains_key("updater") {
@@ -4848,7 +4868,11 @@ async fn install_app_update_steps<R: tauri::Runtime>(
     let _update = RuntimeUpdateGuard::begin(&app)?;
     let stopped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     // What was offered is what installs (`install_feeds`).
-    let (feeds, offered_from) = install_feeds(&app);
+    let earlier = regular.is_some();
+    let (feeds, offered_from) = match regular {
+        Some(feeds) => (feeds, None),
+        None => install_feeds(&app),
+    };
     // Usage data: started as the download begins, failed here when this version sees it fail. A
     // successful install is completed by the version it restarts into.
     let attempt = desktop_telemetry::AppUpdate::default();
@@ -4856,9 +4880,15 @@ async fn install_app_update_steps<R: tauri::Runtime>(
         let (update, bytes) = download_app_update_recorded(&app, &attempt, &feeds, |feed| {
             let handle = app.clone();
             let stopped_by_installer = stopped.clone();
+            let read = match feed.or_else(|| offered_from.clone()) {
+                Some(feed) => vec![feed],
+                None if earlier => feeds.clone(),
+                None => Vec::new(),
+            };
             app_updater(
                 &app,
-                feed.or_else(|| offered_from.clone()),
+                read,
+                earlier,
                 // Runs on Windows only, in place of the updater's own cleanup, which this
                 // ends with.
                 move || {
@@ -4867,7 +4897,16 @@ async fn install_app_update_steps<R: tauri::Runtime>(
                 },
             )
         })
-        .await?;
+        .await
+        .map_err(|problem| {
+            if !earlier {
+                return problem;
+            }
+            Problem::with(
+                EARLIER_NOT_DOWNLOADED,
+                problem.detail.unwrap_or(problem.said),
+            )
+        })?;
         if app
             .state::<Shell>()
             .update_cancelled
@@ -4940,18 +4979,23 @@ fn install_feeds<R: tauri::Runtime>(
     (feeds, offered_from)
 }
 
-/// The updater an install checks and downloads with: reading `feed` alone when there is one, and
-/// otherwise the feeds in its configuration. The signature is checked against the key compiled
-/// into this build either way.
+/// The updater an install checks and downloads with: reading `feeds` alone when there are any, and
+/// otherwise the feeds in its configuration. `any_version`: what they name is taken whatever its
+/// version, not only when it is newer. The signature is checked against the key compiled into this
+/// build either way.
 fn app_updater<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
-    feed: Option<reqwest::Url>,
+    feeds: Vec<reqwest::Url>,
+    any_version: bool,
     on_before_exit: impl Fn() + Send + Sync + 'static,
 ) -> tauri_plugin_updater::Result<tauri_plugin_updater::Updater> {
     use tauri_plugin_updater::UpdaterExt;
     let mut builder = app.updater_builder().on_before_exit(on_before_exit);
-    if let Some(feed) = feed {
-        builder = builder.endpoints(vec![feed])?;
+    if !feeds.is_empty() {
+        builder = builder.endpoints(feeds)?;
+    }
+    if any_version {
+        builder = builder.version_comparator(|_, _| true);
     }
     builder.build()
 }
@@ -5261,19 +5305,29 @@ fn offer_move_at_launch(app: &tauri::AppHandle) {
 
 /**
 Every Update and restart: the banner and Settings > This computer in OpenBot's page, the gate for
-an OpenBot that needs a newer app, the setup window, and Check for Updates…. The one way to
-`install_app_update_now`.
+an OpenBot that needs a newer app, the setup window, and Check for Updates….
+*/
+async fn update_or_move<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), Problem> {
+    update_or_move_to(app, None).await
+}
+
+/**
+`update_or_move`, or with `regular` (the regular app's feeds) Use the earlier version. The one way
+to `install_app_update_now`.
 
 Where OpenBot can't install (`this_app_place`), it asks to move to Applications first
 (`offer_move_for_update`) and downloads nothing: from a disk image the download only ever ended in
 "Read-only file system". Everywhere else, the update installs as it always has.
 */
-async fn update_or_move<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), Problem> {
+async fn update_or_move_to<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    regular: Option<Vec<reqwest::Url>>,
+) -> Result<(), Problem> {
     let place = this_app_place(&app);
     if place.needs_move() {
         return offer_move_for_update(app, place).await;
     }
-    install_app_update_now(app).await
+    install_app_update_now(app, regular).await
 }
 
 /// Update and restart while OpenBot can't install where it is: the offer to move first, in a
@@ -20295,6 +20349,8 @@ fn main() {
             // The move from the OpenBot installed before (scv1) into this one. See
             // `desktop_scv1_move`.
             desktop_scv1_move::scv1_move_pending,
+            desktop_scv1_move::earlier_version::scv1_can_go_back,
+            desktop_scv1_move::earlier_version::scv1_use_earlier,
             desktop_scv1_move::scv1_found,
             desktop_scv1_move::scv1_moved_to_cloud,
             desktop_scv1_move::scv1_leftovers,

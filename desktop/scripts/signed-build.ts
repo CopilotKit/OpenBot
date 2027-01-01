@@ -93,7 +93,6 @@ export const CLI_OVERLAY = "src-tauri/tauri.bundled-cli.conf.json";
 export const HELPER_OVERLAY = "src-tauri/tauri.onepassword-helper.conf.json";
 export const PINNED_OVERLAY = "src-tauri/tauri.signed-pinned.conf.json";
 const BUILD_VERSION_OVERLAY = "src-tauri/tauri.build-version.conf.json";
-const NATIVE_MAC_OVERLAY = "src-tauri/tauri.native-vnext-macos.conf.json";
 const NATIVE_WINDOWS_OVERLAY = "src-tauri/tauri.native-vnext-windows.conf.json";
 /** The parts policy a native build compiles in (build.rs `native_parts_policy`), and its pin. */
 const NATIVE_POLICY = "OPENBOT_NATIVE_PARTS_POLICY";
@@ -571,9 +570,10 @@ export function planSignedBuild(options: {
   }
   if (native) {
     plan.configs.push(
-      native.target === NATIVE_WINDOWS_TARGET
-        ? NATIVE_WINDOWS_OVERLAY
-        : NATIVE_MAC_OVERLAY,
+      ...(native.target === NATIVE_WINDOWS_TARGET
+        ? [NATIVE_WINDOWS_OVERLAY]
+        : []),
+      JSON.stringify({ identifier: NATIVE_IDENTIFIER }),
     );
   }
   return plan;
