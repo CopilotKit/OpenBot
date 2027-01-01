@@ -773,11 +773,12 @@
 
 :root[data-redesign]
   [data-slot="tabs-list"]:is([data-more-start], [data-more-end]) {
+  /* A mask reads only alpha: black is "fully shown", not a colour drawn. */
   --tab-fade: linear-gradient(
     to right,
     transparent,
-    #000 var(--fade-start),
-    #000 calc(100% - var(--fade-end)),
+    black var(--fade-start),
+    black calc(100% - var(--fade-end)),
     transparent
   );
   -webkit-mask-image: var(--tab-fade);
