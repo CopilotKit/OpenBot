@@ -1071,6 +1071,7 @@ export * from "./reaction";
 export * from "./reactionPage";
 export * from "./readComputerPageParams";
 export * from "./reconnectApp";
+export * from "./redirectTaskRequest";
 export * from "./refusedTurn";
 export * from "./refusedTurnMessage";
 export * from "./refusedTurnPage";

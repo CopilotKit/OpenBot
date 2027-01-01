@@ -2194,6 +2194,12 @@ components:
             step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a
             server older than it, where an app holds such a message until the
             turn ends and sends it then.
+        taskRedirect:
+          type: boolean
+          description: >-
+            Whether the person can tell a working task something more in their
+            own words (redirectTask). Absent from a server older than it, where
+            an app offers no Redirect on a task.
         eventWakeUps:
           type: boolean
           description: >-
