@@ -608,6 +608,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The button names the exact number. The capped pill must not become part of the title. */
+:is(#topicList, #phoneTopics) .mention-count::before {
+  content: attr(data-shown-count);
+}
+
 /* Options and Pin lie over the trailing status, so the row never shifts. */
 :is(#topicList, #phoneTopics) .row-tools {
   position: absolute;

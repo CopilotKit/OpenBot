@@ -439,9 +439,11 @@ export const SubthreadRowView = memo(function SubthreadRowView({
             {Mark ? <Mark /> : null}
             {flag ? <ListIcon.draft /> : null}
             {mentions ? (
-              <span className="mention-count" data-mentions={mentions}>
-                {countSaid(mentions)}
-              </span>
+              <span
+                className="mention-count"
+                data-mentions={mentions}
+                data-shown-count={countSaid(mentions)}
+              />
             ) : unread ? (
               <span className="unread-dot" />
             ) : null}

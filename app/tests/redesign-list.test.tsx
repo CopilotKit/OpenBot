@@ -905,10 +905,27 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
         await expectSettled(() =>
           count("bot_juno_c0").getAttribute("data-mentions"),
         ).toBe("3");
-        // The count is said as the pill says it: what's under test is the cap.
-        await expectSettled(() => count("bot_juno_c2").textContent()).toBe(
-          "99+",
-        );
+        // The exact count is spoken once. The visible 99+ pill must not run into the title.
+        await page
+          .getByRole("button", { name: /^Juno subthread 2, .*120 mentions/ })
+          .waitFor();
+        const labels = await page
+          .locator("#topicList button[data-topic] .mention-count")
+          .evaluateAll((badges) =>
+            badges.map((badge) => {
+              const row = badge.closest("button");
+              return {
+                titleOnly:
+                  row?.textContent ===
+                  row?.querySelector(".topic-title")?.textContent,
+                badge: getComputedStyle(badge, "::before").content,
+              };
+            }),
+          );
+        expect(labels).toEqual([
+          { titleOnly: true, badge: '"3"' },
+          { titleOnly: true, badge: '"99+"' },
+        ]);
 
         // Opened, it is read: the server is told, and its count goes; the other's stays.
         await page.locator('#topicList button[data-ref="bot_juno_c0"]').click();
