@@ -109,7 +109,7 @@ export function NotifyPrompt({ banner = false }: { banner?: boolean } = {}) {
   );
   return banner ? (
     <TopBanner
-      aria-label="Notifications"
+      aria-label="Notification preferences"
       className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2"
       data-notify-prompt=""
     >

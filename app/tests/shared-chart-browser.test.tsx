@@ -386,7 +386,6 @@ describe.skipIf(!asked)("A Bot's chart in a shared conversation", () => {
                 getComputedStyle(el).visibility === "visible",
             ).length === months.length,
           labels,
-          { timeout: 4000 },
         );
         expect((await readLabels()).fit).toBe(true);
         await page.evaluate(() => window.changeChartFinish("lilac"));

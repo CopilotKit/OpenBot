@@ -132,7 +132,7 @@ export function SkipLinks({ settings }: { settings: boolean }) {
   const links = linksFor(inbox ? "inbox" : settings ? "settings" : "app");
   if (links.length === 0) return null;
   return (
-    <div className="shell-skips">
+    <nav aria-label="Skip links" className="shell-skips">
       {links.map((link) => (
         <a
           className="shell-skip text-body"
@@ -148,6 +148,6 @@ export function SkipLinks({ settings }: { settings: boolean }) {
           {link.label}
         </a>
       ))}
-    </div>
+    </nav>
   );
 }

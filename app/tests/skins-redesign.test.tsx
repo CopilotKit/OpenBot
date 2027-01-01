@@ -845,18 +845,22 @@ describe.skipIf(!asked)("skins in the new design", () => {
             .waitFor({ state: "attached" });
           await styler({ settle: "still", heldReads: true })(page);
           await save(page, `reload-${size}-${engine}`);
-          expect(await page.locator('[data-slot="strip"]').count()).toBe(0);
-          const skeleton = page.locator("[data-frame-placeholder]");
-          expect(await skeleton.count()).toBe(1);
-          expect(await skeleton.getByRole("status").count()).toBe(1);
-          expect(
-            await skeleton.locator('[aria-busy="true"] [role=status]').count(),
+          await expectSettled(() =>
+            page.locator('[data-slot="strip"]').count(),
           ).toBe(0);
-          expect(
-            await skeleton.locator('[data-slot="skeleton"]').count(),
+          const skeleton = page.locator("[data-frame-placeholder]");
+          await expectSettled(() => skeleton.count()).toBe(1);
+          await expectSettled(() => skeleton.getByRole("status").count()).toBe(
+            1,
+          );
+          await expectSettled(() =>
+            skeleton.locator('[aria-busy="true"] [role=status]').count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            skeleton.locator('[data-slot="skeleton"]').count(),
           ).toBeGreaterThan(1);
-          expect(
-            await skeleton.locator("button, a[href], [tabindex]").count(),
+          await expectSettled(() =>
+            skeleton.locator("button, a[href], [tabindex]").count(),
           ).toBe(0);
           expect(
             await skeleton
@@ -870,7 +874,7 @@ describe.skipIf(!asked)("skins in the new design", () => {
           );
           await composer.waitFor();
           await style(page);
-          expect(await skeleton.count()).toBe(0);
+          await expectSettled(() => skeleton.count()).toBe(0);
           expect(loading).toEqual(await drawnBox(page.locator(".shell-main")));
         } finally {
           await page.close();
@@ -897,15 +901,15 @@ describe.skipIf(!asked)("skins in the new design", () => {
           await prompt.waitFor();
           await style(page);
           await save(page, `notification-${size}-${engine}`);
-          expect(await composer.locator("[data-notify-prompt]").count()).toBe(
-            0,
-          );
+          await expectSettled(() =>
+            composer.locator("[data-notify-prompt]").count(),
+          ).toBe(0);
           const banner = page
             .locator('[data-slot="banner-strip"] [data-slot="top-banner"]')
             .filter({
               has: page.getByRole("button", { name: "Enable notifications" }),
             });
-          expect(await banner.count()).toBe(1);
+          await expectSettled(() => banner.count()).toBe(1);
           const box = await drawnBox(banner);
           expect(box.y).toBe(0);
           expect(box.x + box.width).toBeLessThanOrEqual(SIZES[size].width);
@@ -919,11 +923,41 @@ describe.skipIf(!asked)("skins in the new design", () => {
           await page.reload();
           await composer.waitFor();
           await style(page);
-          expect(await prompt.count()).toBe(0);
+          await expectSettled(() => prompt.count()).toBe(0);
         } finally {
           await page.close();
         }
       }, 75_000);
+
+  for (const engine of engines)
+    for (const size of ["desktop", "phone"] as const)
+      test(`${engine}, ${size}: Home has distinct named regions for navigation, notices and undo`, async () => {
+        const page = await open(engine, "/", "light", size);
+        try {
+          await page.locator('[data-slot="composer"]').waitFor();
+          await style(page);
+          const regionLabels = await page
+            .locator('[data-slot="toast-viewport"]')
+            .evaluateAll((regions) =>
+              regions.map((region) => region.getAttribute("aria-label")),
+            );
+          expect(regionLabels).toHaveLength(2);
+          expect(regionLabels.every(Boolean)).toBe(true);
+          expect(new Set(regionLabels).size).toBe(2);
+          const controls = page.locator(".shell-skips a, .shell-home-billing");
+          const inNav = await controls.evaluateAll((items) =>
+            items
+              .filter(
+                (el) =>
+                  el.getClientRects().length && !el.closest("nav[aria-label]"),
+              )
+              .map((el) => el.getAttribute("href")),
+          );
+          expect(inNav).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 
   for (const engine of engines)
     test(`${engine}: Home shows a pointer over enabled tools, keeping the editing cursor for text`, async () => {
@@ -983,17 +1017,19 @@ describe.skipIf(!asked)("skins in the new design", () => {
           const appearance = page.getByRole("group", { name: "Appearance" });
           await appearance.waitFor();
           await style(page);
-          expect(
-            await appearance.getByRole("button", { pressed: true }).count(),
+          await expectSettled(() =>
+            appearance.getByRole("button", { pressed: true }).count(),
           ).toBe(1);
           for (const name of [
             "Skin",
             "Conversation list",
             "Message list emphasis",
           ])
-            expect(await page.getByRole("combobox", { name }).count()).toBe(0);
-          expect(
-            await page.locator('[aria-label="Message list preview"]').count(),
+            await expectSettled(() =>
+              page.getByRole("combobox", { name }).count(),
+            ).toBe(0);
+          await expectSettled(() =>
+            page.locator('[aria-label="Message list preview"]').count(),
           ).toBe(0);
           // A skin that carries the page's title in its own bar carries the one shown, never the
           // wide title and the phone's run together (OpenDuet once read "GeneralSettings").
