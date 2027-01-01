@@ -562,16 +562,22 @@ export const SUBTHREAD_PAGE = 50;
  * (`person`, `bot`, or every one), newest first with pins at the top, a page at a time. Sent only
  * where getDeployment says `personalOrder`. Kept under the Bot's own key, so the socket patches it as
  * it patches the Bots panel's list (`applyToBotLists`).
+ *
+ * With `withSubthreads` (only where getDeployment says `mainConversations`), the subthreads the
+ * person started from the Bot's main chat and the work the Bot handed out are on it too: the list a
+ * Bot's plain conversations make leaves every one of them out. FOUND ON STAGING (1.5, candidate 237):
+ * a task the Bot started and a subthread the person started never showed here, even after a reload.
  */
 export function subthreadsInfiniteQueryOptions(
   botId: string,
   driver: "person" | "bot" | undefined,
+  withSubthreads = false,
 ) {
   return infiniteQueryOptions({
     queryKey: [
       ...channelKeys.byBot(botId),
       "subthreads",
-      { driver: driver ?? null },
+      { driver: driver ?? null, withSubthreads },
     ] as const,
     staleTime: CONVERSATION_LIST_FRESH_MS,
     initialPageParam: "",
@@ -583,6 +589,7 @@ export function subthreadsInfiniteQueryOptions(
             botId,
             archived: false,
             ...(driver ? { driver } : {}),
+            ...(withSubthreads ? { withSubthreads: true } : {}),
             limit: SUBTHREAD_PAGE,
             ...(pageParam ? { cursor: pageParam as string } : {}),
           },

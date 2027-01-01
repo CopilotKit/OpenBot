@@ -268,7 +268,7 @@ describe.skipIf(!asked)("a Bot's main chat, above the message box", () => {
           const words = await edges(page, '[data-slot="send-scope"] .truncate');
           const typing = await edges(
             page,
-            '[contenteditable="true"][aria-label="Message"]',
+            '[contenteditable="true"][aria-label^="Message"]',
           );
           // The dock, then the box; inside the box, its scope line above the words typed.
           expect(docked.bottom).toBeLessThanOrEqual(frame.top + 0.5);

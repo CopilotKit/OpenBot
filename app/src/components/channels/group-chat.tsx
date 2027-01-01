@@ -141,9 +141,9 @@ import { PictureFileCard } from "./generated-image-card";
 import {
   answered,
   DayLabel,
-  dayLabelsFor,
   OwnToolsRow,
   ReplyToolsRow,
+  useDayLabels,
   useTapShowsTools,
 } from "./message-tools";
 import { firstUnreadLine, openOnRow, rowIn } from "./opening-place";
@@ -406,11 +406,12 @@ export function GroupChat({
    * under a Bot's finished answer; Copy your message beside the reader's own. Quote reply only while
    * the reader has a box to write in, so never for a read-only member or a locked box.
    */
-  const dayLabels = dayLabelsFor(
+  const dayLabels = useDayLabels(
     messages.filter(
       (message) => !message.event || (shared && membership.has(message.id)),
     ),
     redesign,
+    group.data !== undefined,
   );
   // Only the conversation's very first line is the one the label opens it with.
   const firstLine =

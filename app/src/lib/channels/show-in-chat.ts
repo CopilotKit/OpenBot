@@ -18,6 +18,8 @@ export type ChatPlace = {
   approvalId?: string;
   /** A tool call: the card a Bot drew for it (`data-tool-call-id`), such as a choice waiting on the person. */
   toolCallId?: string;
+  /** A canvas answer: its card in the conversation (`CanvasCard`'s `data-surface-id`). */
+  surfaceId?: string;
 };
 
 type Handler = (place: ChatPlace) => void;
@@ -134,6 +136,10 @@ export function findChatPlace(
   }
   if (place.toolCallId) {
     const card = by(`[data-tool-call-id="${CSS.escape(place.toolCallId)}"]`);
+    if (card) return card;
+  }
+  if (place.surfaceId) {
+    const card = by(`[data-surface-id="${CSS.escape(place.surfaceId)}"]`);
     if (card) return card;
   }
   if (place.attachmentId) {

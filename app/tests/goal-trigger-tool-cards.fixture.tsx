@@ -13,7 +13,7 @@ import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 
 /**
- * The Routines app's cards for what starts a person's goals (`update_trigger`,
+ * The Routines app's cards for what starts a person's goals (`update_trigger`, `run_trigger_sample`,
  * `list_github_event_sources`, `disconnect_github_events`), in every state a conversation draws them
  * in, as a page of its own for goal-trigger-tool-cards.test.tsx to bundle and load in a real browser.
  *
@@ -101,6 +101,47 @@ const WAITING = [
     },
   },
   {
+    id: "approval-trigger-sample",
+    action: {
+      botId: "bot-scout",
+      toolRef: "routines/run_trigger_sample",
+      effect: "write",
+      scope: "routines",
+      threadId: "thread-triggers",
+      toolCallId: "call-trigger-sample-waiting",
+      args: { goalId: GOAL.id, id: "trigger-github" },
+      target: {
+        serverId: "routines",
+        toolName: "run_trigger_sample",
+        effect: "write",
+        change: {
+          subject: { kind: "trigger", name: GOAL.title },
+          before: { trigger: "trigger-github" },
+          after: { trigger: "trigger-github", sample: "now" },
+          summary:
+            "Run a sample of the GitHub trigger now, for real. The goal starts as if the trigger had received this event, and its Bot can post and take actions.",
+          changes: [
+            {
+              label: "Sample event",
+              before: null,
+              after: "issues.opened",
+            },
+            {
+              label: "What it does",
+              before: null,
+              after: "Label each new issue and reply with next steps.",
+            },
+          ],
+        },
+      },
+      policy: {
+        behaviour: "ask",
+        source: "default",
+        reason: "You asked to review changes before they happen.",
+      },
+    },
+  },
+  {
     id: "approval-disconnect-github",
     action: {
       botId: "bot-scout",
@@ -178,6 +219,32 @@ const CALLS: {
     tool: "update_trigger",
     args: { goalId: "goal-theirs", id: "trigger-theirs" },
     result: "Refused. This goal could not be found.",
+  },
+  {
+    part: "sample-started",
+    tool: "run_trigger_sample",
+    args: { goalId: GOAL.id, id: "trigger-github" },
+    result: answered({
+      started: true,
+      runIds: ["run-sample-1"],
+      trigger: {
+        id: "trigger-github",
+        kind: "github",
+        enabled: true,
+        goal: GOAL,
+        listensFor: AFTER,
+      },
+      event: "issues.opened",
+      summary:
+        '"Triage new issues" has started with a sample GitHub event. Its reply appears in the goal\'s conversation.',
+    }),
+  },
+  {
+    part: "sample-refused",
+    tool: "run_trigger_sample",
+    args: { goalId: GOAL.id, id: "trigger-github" },
+    result:
+      "Refused. That trigger is paused, and a paused trigger never starts its goal. Turn it on first.",
   },
   {
     part: "repositories",

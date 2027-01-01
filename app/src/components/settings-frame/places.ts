@@ -165,6 +165,11 @@ const PARENTS: readonly { under: string; back: Back }[] = [
     under: "/settings/account-access",
     back: { label: "General", linkProps: { to: "/settings" } },
   },
+  // Switch organization, the end of General's list on a phone.
+  {
+    under: "/settings/organizations",
+    back: { label: "General", linkProps: { to: "/settings" } },
+  },
   // Setup: General's row for somebody running OpenBot alone; Admin settings' row for an admin.
   {
     under: "/settings/setup",

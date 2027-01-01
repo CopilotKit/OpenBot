@@ -27,11 +27,18 @@ export function subthreadPages({
   filter,
   archived,
   personalOrder,
+  withSubthreads = false,
 }: {
   botId: string | null;
   filter: DriverFilter;
   archived: boolean;
   personalOrder: boolean;
+  /**
+   * The subthreads the person started from a main chat and the work Bots handed out, on the list too,
+   * only where getDeployment says mainConversations: a plain list leaves every one of them out. Found
+   * on staging (1.5, candidate 237): a new task or subthread never showed in the list, even after a reload.
+   */
+  withSubthreads?: boolean;
 }): NewestLoad<ConversationSummary> {
   const driver = personalOrder ? driverParam(filter) : undefined;
   return {
@@ -41,6 +48,7 @@ export function subthreadPages({
       botId,
       "subthreads",
       personalOrder ? { driver: driver ?? "all", archived } : "every",
+      { withSubthreads },
     ],
     pageSize: SUBTHREAD_PAGE,
     idOf: (conversation) => conversation.id,
@@ -50,6 +58,7 @@ export function subthreadPages({
         ...(botId ? { botId } : {}),
         ...(personalOrder ? { archived } : {}),
         ...(driver ? { driver } : {}),
+        ...(withSubthreads ? { withSubthreads: true } : {}),
       });
       return { items: answer.conversations, nextCursor: answer.nextCursor };
     },

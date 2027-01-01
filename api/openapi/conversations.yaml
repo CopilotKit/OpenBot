@@ -556,6 +556,18 @@ paths:
             only where getDeployment says personalOrder.
           schema:
             $ref: '#/components/schemas/ConversationDriverFilter'
+        - name: withSubthreads
+          in: query
+          description: >-
+            true to list subthreads beside the caller's other conversations:
+            the ones they started from a main chat and the work Bots handed out
+            for them, which the list leaves out otherwise. With botId, that
+            Bot's; without, every Bot's. archived and driver narrow them as
+            they narrow the rest. Read only without q and subthreadsOf. Absent
+            or false, the list is as before. A client sends it only where
+            getDeployment says mainConversations.
+          schema:
+            type: boolean
         - name: unread
           in: query
           description: >-
