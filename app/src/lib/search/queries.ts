@@ -59,8 +59,23 @@ export type SearchFilters = {
   /** Only conversations this Bot takes part in; undefined for every Bot. */
   botId?: string;
   driver: SearchDriver;
+  /**
+   * Set once the person picked who leads. Until then `driver` is the design's default ("you"), which
+   * holds only while nothing is typed: words search every leader's conversations, as ChatGPT's and
+   * Gmail's search reach past the view they are typed from, and Slack's narrows only by filters the
+   * person adds.
+   */
+  driverPicked?: true;
   traits: readonly SearchTrait[];
 };
+
+/** Who leads the conversations shown for these words: none when the design's default gives way. */
+export function drivenBy(
+  filters: SearchFilters,
+  searching: boolean,
+): SearchDriver | undefined {
+  return searching && !filters.driverPicked ? undefined : filters.driver;
+}
 
 export const NO_FILTERS: SearchFilters = { driver: "you", traits: [] };
 
@@ -114,7 +129,14 @@ export function serverSearch(
    */
   const sidebar = searching ? serves.subthreadSearch : serves.subthreadList;
   const has = (trait: SearchTrait) => filters.traits.includes(trait);
-  const driver = serves.personalOrder ? driverParam(filters.driver) : undefined;
+  /*
+   * Before, with words typed, a thread its Bot leads, listed in the sidebar, was not
+   * found by its exact title: the design's default "Led by: You" narrowed every search. Words now
+   * search every leader; a Led by the person picked still narrows them.
+   */
+  const leader = drivenBy(filters, searching);
+  const driver =
+    serves.personalOrder && leader ? driverParam(leader) : undefined;
   // Archived only when asked for; words with no filter find archived ones too, marked as such.
   const archived = has("archived")
     ? true

@@ -180,7 +180,9 @@ has named yet is **New subthread**.
 The filter button beside the search box narrows the conversations, where your OpenBot offers it:
 
 - **All Bots**, or one Bot: only conversations with it.
-- **Led by**: **You** (the default), **Bot** (subthreads a Bot started for you), or **All**.
+- **Led by**: **You** (the default), **Bot** (subthreads a Bot started for you), or **All**. Once
+  you type, the words search every conversation whoever leads it, and no choice is marked; pick one
+  to narrow them.
 - **Unread**, **For review** (waiting on you), **Pinned**, **Shared** (with another person, or with
   more than one Bot) and **Archived**.
 

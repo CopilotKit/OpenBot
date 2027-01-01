@@ -117,6 +117,16 @@ const SUBTHREADS = [
     lastMessage: "Which day should I check the venues?",
   }),
   conversation("s-venues", "Compare the venues", "sales", { driver: "bot" }),
+  // Work the Growth Analyst handed out, and a thread its routine began: both its to drive.
+  conversation("s-rename", "Rename the launch planning channel", "growth", {
+    driver: "bot",
+  }),
+  conversation(
+    "s-routine",
+    "E2E routine psct9: summarise yesterday's leads",
+    "growth",
+    { driver: "bot" },
+  ),
 ];
 
 /**
@@ -154,8 +164,9 @@ function listed(
     ? [...CONVERSATIONS, ...SUBTHREADS, ...(q ? MAIN_CHATS : [])]
     : [...CONVERSATIONS, ...MAIN_CHATS];
   const holds = (text: string | null) =>
-    q !== undefined &&
-    q.split(/\s+/).every((word) => (text ?? "").toLowerCase().includes(word));
+    q
+      ?.split(/\s+/)
+      .every((word) => (text ?? "").toLowerCase().includes(word)) === true;
   return rows
     .filter((row) => {
       if (botId && !row.agentIds.includes(botId)) return false;

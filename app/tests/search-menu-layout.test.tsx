@@ -460,6 +460,93 @@ describe.skipIf(!asked)("the search finds what the sidebar lists", () => {
 });
 
 /*
+ * WORDS SEARCH EVERYTHING THE SIDEBAR LISTS, WHOEVER LEADS IT. The design opens its filters at "Led
+ * by: You", the sidebar's own default; typed words no longer keep it, as ChatGPT's and Gmail's
+ * search reach past the view they are typed from. Before, a thread its
+ * Bot leads, listed in the sidebar, was not found by its exact title. A Led by the person picks still
+ * narrows what the words find.
+ */
+describe.skipIf(!asked)("words find every leader's conversations", () => {
+  for (const engine of engines)
+    for (const size of [WIDE, PHONE])
+      test(`in ${engine}, ${size.width}px`, async () => {
+        const page = await open(engine, "light", size);
+        try {
+          await openSearch(page, "keys");
+          const box = page.locator("[data-search-menu] [role=combobox]");
+          /*
+           * Found end to end (1.5), typed exactly as the sidebar titles them: work a Bot handed out
+           * and a thread its routine began, both its to drive, said "No matches", with its chip or
+           * without.
+           */
+          const botDriven = [
+            "Rename the launch planning channel",
+            "E2E routine psct9: summarise yesterday's leads",
+          ];
+          for (const title of botDriven) {
+            await box.fill(title);
+            await expectSettled(() => conversationTitles(page)).toContain(
+              title,
+            );
+          }
+          await page
+            .getByRole("button", { name: "Filter conversations" })
+            .click();
+          const bot = page.getByRole("combobox", {
+            name: "Conversations with a Bot",
+          });
+          await bot.selectOption({ label: "Growth Analyst" });
+          for (const title of botDriven) {
+            await box.fill(title);
+            await expectSettled(() => conversationTitles(page)).toContain(
+              title,
+            );
+          }
+          await bot.selectOption({ label: "All Bots" });
+
+          await box.fill("venues");
+          // The thread its Bot leads, by its title, and one the person leads, by its last message.
+          await expectSettled(async () =>
+            (await conversationTitles(page)).sort(),
+          ).toEqual(["Compare the venues", "New subthread"]);
+          // Led by shows no choice: the default is not what the words searched.
+          const ledBy = page.getByRole("group", { name: "Led by" });
+          const leader = (name: string) =>
+            ledBy.getByRole("radio", { name, exact: true });
+          // at once: the filters are drawn with the words already settled above.
+          expect(
+            await Promise.all(
+              ["All", "You", "Bot"].map((name) => leader(name).isChecked()),
+            ),
+          ).toEqual([false, false, false]);
+          await still(page);
+          await holdsTheFrame(page, size === PHONE);
+          if (shots)
+            await page.screenshot({
+              path: join(
+                shots,
+                `searchEveryLeader-${engine}-${size.width}.png`,
+              ),
+            });
+
+          // The person picks who leads: the words find only those.
+          await leader("Bot").check();
+          await expectSettled(() => conversationTitles(page)).toEqual([
+            "Compare the venues",
+          ]);
+          await leader("You").check();
+          await expectSettled(() => conversationTitles(page)).toEqual([
+            "New subthread",
+          ]);
+          await expectSettled(() => leader("You").isChecked()).toBe(true);
+        } finally {
+          await page.close();
+        }
+        // Past a read's own minute, so a read that never holds fails with what it read.
+      }, 150_000);
+});
+
+/*
  * Back to the page a result was opened from brings its search back as it was left: the words, the
  * filters and the highlighted row. Opened from a Bot's conversation, the search starts narrowed to
  * that Bot, with its chip one press from every Bot. In the browser's own history, as a person's Back.

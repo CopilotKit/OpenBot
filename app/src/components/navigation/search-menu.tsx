@@ -53,6 +53,7 @@ import {
 } from "@/lib/search/match";
 import {
   conversationSearchQueryOptions,
+  drivenBy,
   fileSearchQueryOptions,
   isFiltered,
   NO_FILTERS,
@@ -131,6 +132,7 @@ type Tag = { key: string; text: string; without: SearchFilters };
 function tagsOf(
   filters: SearchFilters,
   botName: (id: string) => string | undefined,
+  searching: boolean,
 ): Tag[] {
   const tags: Tag[] = [];
   if (filters.botId)
@@ -139,12 +141,21 @@ function tagsOf(
       text: botName(filters.botId) ?? "One Bot",
       without: { ...filters, botId: undefined },
     });
-  if (filters.driver !== "you")
+  // The design's default is no chip; with words, a "You" the person picked narrows them, so shows.
+  const leader = drivenBy(filters, searching);
+  if (leader && (leader !== "you" || searching)) {
+    const { driverPicked: _picked, ...rest } = filters;
     tags.push({
       key: "driver",
-      text: filters.driver === "all" ? "All subthreads" : "Bot-led",
-      without: { ...filters, driver: "you" },
+      text:
+        leader === "all"
+          ? "All subthreads"
+          : leader === "bot"
+            ? "Bot-led"
+            : "Led by you",
+      without: { ...rest, driver: "you" },
     });
+  }
   for (const trait of filters.traits)
     tags.push({
       key: trait,
@@ -397,7 +408,9 @@ export function SearchMenuBody({
     filtersChosen.current = true;
     setFilters({ ...NO_FILTERS, botId: scopeBot });
   }, [scopeBot]);
-  const tags = serves.listFilters ? tagsOf(filters, botName) : [];
+  const tags = serves.listFilters ? tagsOf(filters, botName, enough) : [];
+  // Who leads what the words find: not set while the design's default gives way to words.
+  const leader = drivenBy(filters, enough);
 
   const shownActions = filtered
     ? []
@@ -782,12 +795,16 @@ export function SearchMenuBody({
                   ] as const
                 ).map(([value, label]) => (
                   <Choice
-                    checked={filters.driver === value}
+                    checked={leader === value}
                     key={value}
                     label={label}
                     name={`${id}-leader`}
                     onChange={() =>
-                      change({ ...filters, driver: value as SearchDriver })
+                      change({
+                        ...filters,
+                        driver: value as SearchDriver,
+                        driverPicked: true,
+                      })
                     }
                     type="radio"
                   />
