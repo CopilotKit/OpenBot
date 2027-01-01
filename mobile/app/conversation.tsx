@@ -59,6 +59,8 @@ import {
 } from "../src/api/generated/conversations/conversations";
 import type { Approval, Task } from "../src/api/generated/model";
 import { appPromptOf } from "../src/app-access";
+import { ApprovalLines } from "../src/approval-lines";
+import { ApprovalPictures } from "../src/approval-pictures";
 import {
   approvalCard,
   approvalChoices,
@@ -67,8 +69,6 @@ import {
   decisionLabel,
   type PhoneDecision,
 } from "../src/approval-words";
-import { ApprovalLines } from "../src/approval-lines";
-import { ApprovalPictures } from "../src/approval-pictures";
 import { authClient } from "../src/auth";
 import { type BrowserWait, waitStepsOf } from "../src/browser-wait";
 import { CarryOnGroup } from "../src/carry-on";
@@ -93,9 +93,9 @@ import {
   RefusalNotice,
   RunGuardNotice,
   Screen,
+  SkipApprovalsLine,
   StepsLine,
   Text,
-  SkipApprovalsLine,
 } from "../src/components";
 import {
   AppCardsContext,
@@ -153,8 +153,6 @@ import { conversationOf, showConversation } from "../src/on-screen";
 import { useLostConversation } from "../src/open-in-organization";
 import { measure, useOrbFlight, type ViewHandle } from "../src/orb-flight";
 import { suggestedItemOf } from "../src/proactivity";
-import { savedCards } from "../src/shared-conversation/line-draws";
-import { StepCard } from "../src/step-card";
 import { KINDS, queries } from "../src/queries";
 import { queryClient, readAgain } from "../src/query-client";
 import { unlessRefused, withRefusedTurns } from "../src/refused-turns";
@@ -171,11 +169,15 @@ import {
 } from "../src/run-steps";
 import { connectAiRouteFor } from "../src/setup";
 import { useShareDetails } from "../src/share-details";
+import { savedCards } from "../src/shared-conversation/line-draws";
+import { MessageFiles } from "../src/shared-conversation/message-files";
 import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
 import { SharedConversation } from "../src/shared-conversation/shared-conversation";
+import { filesOn } from "../src/shared-conversation/shared-files";
 import { readLiveCheckIn } from "../src/shared-copy/tool-name";
 import { shownMessages } from "../src/shown-messages";
 import { useSkipApprovals } from "../src/skip-approvals";
+import { StepCard } from "../src/step-card";
 import { originLine, sentFrom } from "../src/turn-origin-line";
 import { useBrowserWaits } from "../src/use-browser-wait";
 import { useLoad } from "../src/use-load";
@@ -1994,12 +1996,23 @@ const MessageLine = memo(function MessageLine({
         text="Looking across your connectors and Bots for what needs you."
       />
     );
-  if (message.role === "person")
-    return named ? (
+  if (message.role === "person") {
+    const said = named ? (
       <PersonHere message={message} />
     ) : (
       <Message from="person" text={message.text} />
     );
+    // The files the message carries, a file given in answer to a Bot's question included
+    // (MessageFiles); none on a server from before it served them.
+    const files = filesOn(message);
+    if (!files.length) return said;
+    return (
+      <View className="items-end" style={{ gap: 5 }}>
+        <MessageFiles files={files} />
+        {message.text ? said : null}
+      </View>
+    );
+  }
   // OpenBot's own note on a run it stopped: the app's notice, never more of what the Bot said, in a group too.
   if (message.role === "bot" && isRunGuardNotice(message.id))
     return message.text ? <StoppedNote message={message} /> : null;
