@@ -1329,6 +1329,12 @@ organization's name, **Organization**, **Billing**, **Usage** and, for an admin,
 On a phone, General is the whole list. **Admin settings** has a search at the top that finds a page
 by its name or by what it's about: "sso" finds Identity providers, "mcp" finds Connectors.
 
+**Usage** shows how many runs your Bots started over the last **7 days** or **30 days**: the total,
+a bar for each day (choose a bar, or move between days with the arrow keys, to read its count), and
+**Runs by Bot**, most first. A new request or a scheduled task starts a run; an approval inside a
+run doesn't count again. Days are in UTC. You see your own runs; an admin can also read the
+organization's, everybody's together.
+
 General starts with your own row: your name and email. Choose it to open **Your profile**, where you
 change your name and the standing instructions every Bot follows. **Help**, under Preferences, has
 **Report a bug**, **Get troubleshooting logs**, the keyboard shortcuts and which version of OpenBot
