@@ -350,9 +350,18 @@ of Bots without other people. It's offered where your OpenBot offers shared conv
 
 ### When a Bot needs you
 
+- A Bot's orb on the rail shows one mark. **Needs your input** comes first: a question, an approval
+  or a run paused at its limit that waits on you. Otherwise a dot means something unread from it in a
+  conversation you're driving: your chat with it, a conversation you started, or a subthread you took
+  over. Something you saved for **Later**, a routine's run, and work the Bot is driving on its own
+  add no mark. Inbox's number on the rail, and on a phone's **Inbox** tab, is the count **For review**
+  shows.
 - With notifications on, your computer shows a notice when a Bot starts needing you and OpenBot
   isn't in front. Click it to open the conversation that's waiting, or **Inbox** when nothing is
   waiting in one.
+- When several Bots need you at once, one speaks first: whatever waits on you comes before anything
+  unread, then whichever started first. The others wait as marks on their orbs, and the next one's
+  notice comes once you've dealt with it. A reply in a subthread a Bot is driving brings no notice.
 - What your Bots' checks found that can't wait comes as one notice, such as "3 things need you".
   Click it to open **Inbox**.
 
