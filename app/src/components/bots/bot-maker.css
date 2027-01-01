@@ -353,7 +353,9 @@
 .bot-maker .mk-switch[data-disabled]:hover {
   background: none;
 }
+/* `flex: none`: the switch's root is a span, which the row's words rule above would stretch. */
 .bot-maker .mk-switch .mk-switch-control {
+  flex: none;
   width: 32px;
   height: 19px;
   padding: 2px;

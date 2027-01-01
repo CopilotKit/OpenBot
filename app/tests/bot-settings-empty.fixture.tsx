@@ -2,7 +2,8 @@ import "./bot-settings-panel.fixture";
 
 /**
  * Bot settings in the new design's frame (bot-settings-panel.fixture.tsx) for a Bot with nothing
- * yet, for bot-settings-empty-layout.test.tsx to load in a real browser: no skills, no memories or
+ * yet, for bot-settings-empty-layout.test.tsx to load in a real browser: no skills (the Bot's or
+ * the person's), no memories or
  * memory sources, and
  * on Notifications each state a way can be in: Slack offered and not connected, a phone connected,
  * Microsoft Teams not offered on this OpenBot.
@@ -23,6 +24,8 @@ async function answer(
   if (method === "GET") {
     if (url.pathname === `${ORG}/bots/growth/grants`)
       return Response.json({ grants: [], nextCursor: null });
+    if (url.pathname === `${ORG}/skills`)
+      return Response.json({ skills: [], nextCursor: null });
     if (url.pathname === `${ORG}/people/me/memories`)
       return Response.json({ memories: [], nextCursor: null });
     if (url.pathname === `${ORG}/people/me/memory-sources`)

@@ -13,8 +13,8 @@ import { test } from "./renderer-crash";
 /**
  * A Bot with nothing yet, in a real Chromium and WebKit, light and dark, on a computer's screen and
  * a phone's:
- * - every empty state in Bot settings sits inside the panel's column, 10px in on each side as the
- *   rows' words are (Skills and Memory). Found on the staging walk: they ran 20px past the edge,
+ * - every empty state in Bot settings sits inside the panel's column, in from each side as far as
+ *   its section's title (Skills and Memory). Found on the staging walk: they ran 20px past the edge,
  *   shadcn's `w-full` Empty with the panel's 10px beside it;
  * - Notifications draws each way as a row under Continue a conversation, with no empty box;
  * - New Bot's Connectors & computer with no accounts links the Connectors page inside the dialog.
@@ -195,20 +195,25 @@ async function overflowing(page: Page): Promise<string[]> {
 }
 
 /**
- * Each empty state on the page, with how far in it sits from the page's column (`.bot-settings`)
- * on the left and on the right.
+ * Each empty state on the page: how far in it sits from the page's column (`.bot-settings`) on the
+ * left and on the right, and how far in its section's title starts (`words`).
  */
 async function emptyInsets(
   page: Page,
-): Promise<{ left: number; right: number }[]> {
+): Promise<{ left: number; right: number; words: number }[]> {
   return page.locator(".bot-settings").evaluate((column) => {
     const edge = column.getBoundingClientRect();
     return [...column.querySelectorAll<HTMLElement>('[data-slot="empty"]')].map(
       (empty) => {
         const box = empty.getBoundingClientRect();
+        const title = empty
+          .closest('[data-slot="page-section"]')
+          ?.querySelector('[data-slot="page-section-title"]')
+          ?.getBoundingClientRect();
         return {
           left: Math.round(box.left - edge.left),
           right: Math.round(edge.right - box.right),
+          words: Math.round((title?.left ?? Number.NaN) - edge.left),
         };
       },
     );
@@ -253,11 +258,19 @@ describe.skipIf(!asked)(
                   .first()
                   .waitFor();
                 await style(page);
-                expect(await overflowing(page)).toEqual([]);
-                // 10px in on each side, where the rows' words start.
-                for (const inset of await emptyInsets(page))
-                  expect(inset).toEqual({ left: 10, right: 10 });
                 await save(page, name(`bot-${page_}-empty`));
+                expect(await overflowing(page)).toEqual([]);
+                // In from each side as far as its section's title starts, never at the edge.
+                const insets = await emptyInsets(page);
+                expect(insets.length).toBeGreaterThan(0);
+                for (const inset of insets) {
+                  expect(inset.left).toBeGreaterThanOrEqual(10);
+                  expect(inset).toEqual({
+                    left: inset.words,
+                    right: inset.words,
+                    words: inset.words,
+                  });
+                }
                 await page.getByRole("button", { name: "Back" }).click();
               }
 
@@ -329,6 +342,14 @@ describe.skipIf(!asked)(
                 );
               });
               expect(inside).toBe(true);
+              // Isolated computer's switch keeps its 32px: its root is a span, and the row's
+              // rule for its words once stretched it across the row.
+              const isolated = await page
+                .locator("#botBuilder .mk-switch-control")
+                .evaluate((one) =>
+                  Math.round(one.getBoundingClientRect().width),
+                );
+              expect(isolated).toBe(32);
               await save(page, name("new-bot-connectors-none"));
             } finally {
               await page.close();
