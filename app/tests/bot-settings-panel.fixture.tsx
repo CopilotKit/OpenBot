@@ -113,14 +113,32 @@ async function answer(
       botBrowserSignIns: true,
       conversationFiles: true,
     });
-  // Its computer, for Computer settings: up and idle, its browser signed in to one site until it
-  // is signed out, and no saved copies (the design's frame of the page).
+  // Its computer, for Computer settings: up and idle, the person's own to pause, its browser signed
+  // in to one site until it is signed out, one login saved for it, and no saved copies (the design's
+  // frame of the page).
   const computer = `${org}/computers/${BOT.id}`;
   if (method === "GET" && path === computer)
     return Response.json({
       botId: BOT.id,
       state: "ready",
       activity: { state: "idle", since: null, conversation: null },
+      pausable: true,
+      paused: false,
+    });
+  if (method === "GET" && path === `${org}/people/me/saved-logins`)
+    return Response.json({
+      savedLogins: [
+        {
+          id: "login-1",
+          origin: "https://ledger.example",
+          username: "dana@acme.example",
+          createdAt: "2026-12-20T10:00:00Z",
+          updatedAt: "2026-12-20T10:00:00Z",
+          lastUsedAt: null,
+        },
+      ],
+      passwordManager: true,
+      nextCursor: null,
     });
   if (method === "GET" && path === `${computer}/browser/sign-ins`)
     return Response.json({ signIns });

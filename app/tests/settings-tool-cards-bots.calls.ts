@@ -43,6 +43,8 @@ export type Scene =
   | "templates"
   | "bugs"
   | "bot-page"
+  /** Pause computer and Resume computer, asked of a Bot: Computer settings' rows, in chat. */
+  | "computer-pause"
   | "model-gateway";
 
 export type Call = {
@@ -306,6 +308,17 @@ const RESTORE: Change = {
   bot: { id: SCOUT.id, name: SCOUT.name },
 };
 const scoutComputer = { label: "Computer", path: "/bots/bot_scout/computer" };
+
+/** Pausing Scout's computer for the person, as the server previews it. */
+const PAUSE_COMPUTER: Change = {
+  before: { paused: false },
+  after: { paused: true },
+  summary:
+    "Pause Scout's computer for you. Its browser closes, and Scout does nothing on it for you until you resume it. Its files and sign-ins stay.",
+  changes: [{ label: "Computer", before: "In use for you", after: "Paused" }],
+  affected: "Only yours. Other people's use of Scout carries on.",
+  bot: { id: SCOUT.id, name: SCOUT.name },
+};
 
 /** The words `report_a_bug` asks and refuses in (tools/bugs.ts). */
 const REPORT_ASKS =
@@ -864,6 +877,57 @@ export const CALLS: Call[] = [
     state: "refused",
     result:
       "Refused. Only an admin, or the person whose computer it is when they own the Bot, can do this.",
+  },
+  {
+    id: "call-pause-computer-waiting",
+    scene: "computer-pause",
+    ask: "Pause your computer for now.",
+    tool: "manage_bot",
+    args: { action: "pause_computer", botId: "Scout" },
+    change: PAUSE_COMPUTER,
+    asks: "Pausing a Bot's computer stops its work on it for you, so it asks you first.",
+    state: "waiting",
+  },
+  ran({
+    id: "call-pause-computer-done",
+    scene: "computer-pause",
+    ask: "Allowed.",
+    tool: "manage_bot",
+    args: { action: "pause_computer", botId: "Scout" },
+    change: PAUSE_COMPUTER,
+    output: {
+      kind: "bot",
+      action: "pause_computer",
+      bot: SCOUT,
+      state: { active: true, pinned: true, hidden: false },
+      computer: { paused: true, pausable: true },
+      screen: scoutComputer,
+    },
+  }),
+  ran({
+    id: "call-resume-computer-done",
+    scene: "computer-pause",
+    ask: "You can use your computer again.",
+    tool: "manage_bot",
+    args: { action: "resume_computer", botId: "Scout" },
+    output: {
+      kind: "bot",
+      action: "resume_computer",
+      bot: SCOUT,
+      state: { active: true, pinned: true, hidden: false },
+      computer: { paused: false, pausable: true },
+      screen: scoutComputer,
+    },
+  }),
+  {
+    id: "call-pause-computer-shared",
+    scene: "computer-pause",
+    ask: "Pause Ledger's computer.",
+    tool: "manage_bot",
+    args: { action: "pause_computer", botId: "Ledger" },
+    state: "refused",
+    result:
+      "Refused. Everyone who uses this Bot shares its computer, so one person can't pause it. An admin can stop it on the Computers page.",
   },
   {
     id: "call-bug-waiting",

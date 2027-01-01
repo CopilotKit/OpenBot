@@ -347,6 +347,12 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             await page
               .getByRole("button", { name: /^Open computer/ })
               .waitFor();
+            await page
+              .getByRole("button", { name: /^Pause computer/ })
+              .waitFor();
+            await page
+              .getByRole("button", { name: /^ledger\.example/ })
+              .waitFor();
             await style(page);
             const computerWant = geometry.computer[device];
             const computerTitle = await measure(page, "#side-panel-title");

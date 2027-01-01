@@ -36,7 +36,15 @@ export type ManageBotAction =
   | "from_template"
   | "stop_handed_work"
   | "saved_copies"
-  | "restore_computer";
+  | "restore_computer"
+  | "pause_computer"
+  | "resume_computer";
+
+/**
+ * The Bot's computer for the person after pause_computer or resume_computer, as Computer settings
+ * says it: paused, or free for the Bot to use again.
+ */
+export type ComputerPause = { paused: boolean };
 
 /** A task handed between two Bots, as its row on the Bot's Activity page names it. */
 export type HandedWork = {
@@ -120,6 +128,8 @@ export type ManageBotResult = {
   handedWork?: HandedWork;
   /** saved_copies and restore_computer: the computer's saved copies and its latest restore. */
   savedCopies?: SavedCopies;
+  /** pause_computer and resume_computer: the computer as it now stands for the person. */
+  computer?: ComputerPause;
   screen: { label: string; path: string };
   /** Empty on read_proactivity, which changes nothing. */
   summary: string;
@@ -245,6 +255,8 @@ const MANAGE_ACTIONS = new Set<string>([
   "stop_handed_work",
   "saved_copies",
   "restore_computer",
+  "pause_computer",
+  "resume_computer",
 ]);
 
 /** A handed task, as the server sent it, or undefined where it isn't one. */
@@ -406,6 +418,10 @@ export function manageBotResultOf(value: unknown): ManageBotResult | undefined {
   const template = templateOf(value.template);
   const handedWork = handedWorkOf(value.handedWork);
   const savedCopies = savedCopiesOf(value.savedCopies);
+  const computer =
+    isRecord(value.computer) && typeof value.computer.paused === "boolean"
+      ? { paused: value.computer.paused }
+      : undefined;
   const templates = Array.isArray(value.templates)
     ? value.templates.flatMap((one) => {
         const read = templateOf(one);
@@ -428,6 +444,7 @@ export function manageBotResultOf(value: unknown): ManageBotResult | undefined {
       : {}),
     ...(handedWork ? { handedWork } : {}),
     ...(savedCopies ? { savedCopies } : {}),
+    ...(computer ? { computer } : {}),
     screen: screenOf(value.screen),
     summary: text(value.summary) ?? "",
     changes: changeLinesOf(value.changes),
