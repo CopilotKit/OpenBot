@@ -125,6 +125,7 @@ async function open(
   const early = await stylesheet(
     [
       "src/components/channels/chat-transcript.tsx",
+      "src/components/channels/conversation-columns.tsx",
       "src/components/channels/message-tools.tsx",
       "src/components/ui/message-scroller.tsx",
       "src/components/ui/bubble.tsx",
@@ -262,6 +263,15 @@ describe.skipIf(!asked)("a conversation opened at a message", () => {
           return bubble ? getComputedStyle(bubble).outlineStyle : null;
         }),
       ).toBe("solid");
+      // Its focused row draws no ring of its own round the whole width: the bubble's mark is it.
+      await expectSettled(() =>
+        page.evaluate(() => {
+          const row = document.querySelector('[data-shown-in-chat=""]');
+          return row && row === document.activeElement
+            ? getComputedStyle(row).outlineStyle
+            : null;
+        }),
+      ).toBe("none");
       await shoot(page, "landed-own-1440-light");
     } finally {
       await page.close();

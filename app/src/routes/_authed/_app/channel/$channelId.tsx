@@ -82,10 +82,10 @@ import {
   detailFitsBeside,
 } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
-import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { ConversationOptions } from "@/components/main-chat/conversation-options";
 import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
 import { chatPlaceOf } from "@/components/main-chat/use-main-chat-view";
+import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { PlanHeadingButtons } from "@/components/planning/plan-heading";
 import {
   SMALL_SCREEN,

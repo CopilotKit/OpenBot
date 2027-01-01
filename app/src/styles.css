@@ -601,6 +601,21 @@
   background-color: color-mix(in srgb, var(--hero) 5%, transparent);
 }
 
+/*
+ * What a landing focuses (`landOn`: a row or card given tabindex -1 so a screen reader reads it)
+ * draws no focus ring of its own: the mark is what shows, as the design's focused headings draw none
+ * (`[tabindex="-1"]:focus{outline:none}`). Without it a person's own message showed the browser's
+ * ring round its whole row beside the mark on its bubble, and a landed row kept a ring after its mark
+ * went. A marked Bot reply's outline above is more specific, so it still draws.
+ */
+[tabindex="-1"]:is(
+  [data-message-id],
+  [data-shown-in-chat],
+  [data-slot="decision-card"]
+):focus {
+  outline: none;
+}
+
 @keyframes shown-in-chat-in {
   from {
     opacity: 0;
