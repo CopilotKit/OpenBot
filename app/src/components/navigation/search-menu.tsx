@@ -23,7 +23,11 @@ import {
   useScopeFromUrl,
   useMedia,
 } from "@/components/redesign-shell/shell-state";
-import { DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import {
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
 import { agentListQueryOptions } from "@/lib/agents/queries";
@@ -458,7 +462,10 @@ export function SearchMenuBody({
             id: "more-conversations",
             label: "Show more conversations",
             media: (
-              <ListIcon.choose aria-hidden="true" className="search-menu-icon" />
+              <ListIcon.choose
+                aria-hidden="true"
+                className="search-menu-icon"
+              />
             ),
             run: () => setLimit((shown) => shown + MORE),
           },
@@ -520,8 +527,7 @@ export function SearchMenuBody({
   const searchPending =
     listsConversations &&
     (settling || conversations.isPending || conversations.isFetching);
-  const searchFailed =
-    listsConversations && !settling && conversations.isError;
+  const searchFailed = listsConversations && !settling && conversations.isError;
   const answered =
     !settling &&
     conversations.isSuccess &&
@@ -762,11 +768,7 @@ export function SearchMenuBody({
       ) : null}
       {!facetsOpen && tags.length > 0 ? (
         // biome-ignore lint/a11y/useSemanticElements: the chips are buttons, grouped under one name.
-        <div
-          aria-label="Filters"
-          className="search-menu-applied"
-          role="group"
-        >
+        <div aria-label="Filters" className="search-menu-applied" role="group">
           {tags.map((tag) => (
             <button
               aria-label={`Remove filter, ${tag.text}`}
@@ -791,11 +793,7 @@ export function SearchMenuBody({
         <div aria-label="Results" id={`${id}-list`} role="listbox">
           {sections.map((section) => (
             // biome-ignore lint/a11y/useSemanticElements: a group of options inside a listbox, as ARIA spells it.
-            <div
-              aria-label={section.heading}
-              key={section.key}
-              role="group"
-            >
+            <div aria-label={section.heading} key={section.key} role="group">
               {section.heading ? (
                 <div className="search-menu-subhead" role="presentation">
                   {section.heading}
@@ -833,7 +831,9 @@ export function SearchMenuBody({
           ))}
         </div>
         <Notes
-          botsFailed={!filtered && enough && bots.error && !bots.bots ? bots.error : null}
+          botsFailed={
+            !filtered && enough && bots.error && !bots.bots ? bots.error : null
+          }
           botsMore={!filtered && enough && bots.hasMore}
           botsLoadingMore={bots.loadingMore}
           empty={empty ? emptyText : null}

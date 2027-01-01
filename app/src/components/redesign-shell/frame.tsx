@@ -70,7 +70,6 @@ export function RedesignFrame({
               <Shell list={list} />
             </UndoProvider>
             <SearchMenuBridge />
-
           </SidePanelProvider>
         </ShellProvider>
       </DuplicateBotProvider>

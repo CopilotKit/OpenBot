@@ -226,7 +226,7 @@
   pointer-events: none;
 }
 
-:root[data-redesign] .search-menu-traits {
+:root[data-redesign] .search-menu-facets fieldset.search-menu-traits {
   margin: 12px 0;
 }
 
@@ -321,8 +321,11 @@
   padding: 6px;
 }
 
+/* The design's section heading: a heading's 10px 12px 6px inside the subhead's own margin. */
 :root[data-redesign] .search-menu-subhead {
   margin: 14px 10px 4px;
+  padding: 10px 12px 6px;
+  line-height: 16px;
   font-size: var(--text-12);
   font-weight: 530;
   letter-spacing: 0;

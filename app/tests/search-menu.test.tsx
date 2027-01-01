@@ -25,7 +25,10 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { CommandMenu, openCommandMenu } from "@/components/navigation/command-menu";
+import {
+  CommandMenu,
+  openCommandMenu,
+} from "@/components/navigation/command-menu";
 import { authKeys } from "@/lib/auth/queries";
 import type { ChannelSummary } from "@/lib/channels/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
@@ -52,11 +55,7 @@ afterAll(async () => {
 
 const now = new Date().toISOString();
 type Row = ChannelSummary & { shared?: boolean };
-const row = (
-  id: string,
-  summary: string,
-  more: Partial<Row> = {},
-): Row => ({
+const row = (id: string, summary: string, more: Partial<Row> = {}): Row => ({
   id,
   name: "Helper",
   agentIds: ["helper"],
@@ -221,7 +220,9 @@ test("Shared lists only the conversations with somebody else, combines with a Bo
   await openSearch();
   await waitFor(() => expect(options("Recent")).toHaveLength(4));
 
-  fireEvent.click(screen().getByRole("button", { name: "Filter conversations" }));
+  fireEvent.click(
+    screen().getByRole("button", { name: "Filter conversations" }),
+  );
   const filters = screen().getByRole("group", { name: "Conversation filters" });
   fireEvent.click(within(filters).getByRole("checkbox", { name: "Shared" }));
 
@@ -234,7 +235,9 @@ test("Shared lists only the conversations with somebody else, combines with a Bo
   );
   expect(lastRead().get("shared")).toBe("true");
   // A filter shows conversations only: no actions beside them.
-  expect(screen().queryByRole("option", { name: /Global settings/ })).toBeNull();
+  expect(
+    screen().queryByRole("option", { name: /Global settings/ }),
+  ).toBeNull();
 
   // With a Bot and words too, in one request.
   fireEvent.change(
@@ -294,7 +297,9 @@ test("Escape closes the filters first, then the menu", async () => {
   fireEvent.keyDown(document.activeElement ?? document.body, {
     key: "Escape",
   });
-  await waitFor(() => expect(filter.getAttribute("aria-expanded")).toBe("false"));
+  await waitFor(() =>
+    expect(filter.getAttribute("aria-expanded")).toBe("false"),
+  );
   expect(screen().getByRole("dialog", { name: "Search" })).toBeTruthy();
   fireEvent.keyDown(box(), { key: "Escape" });
   await waitFor(() => expect(screen().queryByRole("dialog")).toBeNull());
