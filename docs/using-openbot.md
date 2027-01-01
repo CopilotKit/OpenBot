@@ -751,6 +751,18 @@ The card stays until you answer it, also after you leave the conversation and co
 answer it on your computer instead: answering in one place clears it everywhere. Once it's
 answered, one line under the step says what came of it.
 
+## When a Bot's computer is off
+
+A Bot's computer starts when the Bot next uses it. Looking at it never starts it: the Computer
+beside a conversation, its **Terminal** tab and a Bot's computer on your phone show a computer that
+is off as off, and it stays off.
+
+- To start it yourself, press **Turn on** in the Computer. It shows **Starting** while it comes up,
+  then its screen.
+- On your phone, the Bot's computer opens for you to watch. Press **Take control** to take it over,
+  which starts it if it's off. Going back hands control back to the Bot.
+- On **Teach a Bot**, your browser opens when you press **Open browser**, not when you arrive.
+
 ## Restore a Bot's computer from a saved copy
 
 Where your OpenBot keeps saved copies of computers, it saves each Bot computer's files and browser
@@ -1165,8 +1177,12 @@ along, your earlier OpenBot stays on this computer. The move's screen lists your
 didn't move by name, and gives only a number for any others. To remove your earlier OpenBot anyway,
 tick the box that removes it together with those skills, then choose **Remove earlier OpenBot**. This
 can't be undone. Without the tick, choose **Finish the move**: nothing of your earlier OpenBot is
-removed. If OpenBot can't check that everything came along, the screen says so, there is no box, and
-your earlier OpenBot stays. The screen also lists how many things of each kind didn't move, are here
+removed. Beside a skill this OpenBot didn't take, the list says why: this account can't have a shared
+space, this OpenBot already has a skill with the same name, the skill is too large or there is no
+room left for it, or this OpenBot can't read it. If a skill didn't arrive and OpenBot couldn't find
+out why, the move stops, names the skill, and offers **Retry**, and your earlier OpenBot stays. If
+OpenBot can't check that everything came along, the screen says so, there is no box, and your earlier
+OpenBot stays. The screen also lists how many things of each kind didn't move, are here
 without their latest changes, or are no longer here. Check-ins you paused stay paused. Your conversations themselves move. If parts of
 recent conversations or recordings never reached your earlier OpenBot's database, the app says so
 before it asks to remove it.

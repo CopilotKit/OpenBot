@@ -139,7 +139,7 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
   },
   "app/src/lib/copilot/bot-thread.ts": {
     calls: 1,
-    when: "once per Bot, its thread's id",
+    when: "a person sends the first message of a Bot's conversation: its thread's id",
   },
   "app/src/lib/copilot/carry-on-group.ts": {
     calls: 1,
