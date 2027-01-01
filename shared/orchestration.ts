@@ -320,6 +320,39 @@ export function readTaskReport(
   return { kind, taskId };
 }
 
+/*
+ * WHAT KIND OF REPORT A JOB'S MESSAGE IS, beyond its kind: the two moments of a Stop, and a result
+ * that came back only in part. Kept in the report id's last part (its `once`, after the kind and the
+ * task), the one field every reader keeps, so a reader that predates this reads the message as the
+ * failed or finished report it also is, and draws it as before.
+ *
+ * - `stop-received`: the job's Stop reached OpenBot. Said at once, before anything about what the job
+ *   had done; the outcome follows in its own message.
+ * - `stop`: what stopped and what already happened, with the changes that went out before it.
+ * - `partial`: a result with part of the work held back: a step waiting on the person's approval, or
+ *   an app the Bot can't reach yet.
+ */
+export type TaskReportShape = "stop-received" | "stop" | "partial";
+
+const REPORT_SHAPES: readonly TaskReportShape[] = [
+  // Longest first: "stop-received-" also starts with "stop-".
+  "stop-received",
+  "stop",
+  "partial",
+];
+
+/** The `once` of a report of this shape, from what makes it unique (`key`). */
+export function shapedReportOnce(shape: TaskReportShape, key: string): string {
+  return `${shape}-${key}`;
+}
+
+/** The shape a report's message id says, or null for any other message or report. */
+export function readReportShape(messageId: string): TaskReportShape | null {
+  if (!readTaskReport(messageId)) return null;
+  const once = messageId.slice(TASK_REPORT_PREFIX.length).split(":")[2] ?? "";
+  return REPORT_SHAPES.find((shape) => once.startsWith(`${shape}-`)) ?? null;
+}
+
 /**
  * The words in front of the brief, in the task thread's first message.
  *

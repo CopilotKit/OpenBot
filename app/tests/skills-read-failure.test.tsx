@@ -88,6 +88,8 @@ function failingQueryClient() {
 function answeredEmpty() {
   const client = failingQueryClient();
   client.setQueryData(skillKeys.list(), []);
+  // The organization has Learning: the server said so (`learning` on the deployment).
+  client.setQueryData(learningKeys.offered, true);
   // Nothing learned either: the person has no skills at all. Held, so only the skills read fails.
   client.setQueryDefaults(learningKeys.personal, { staleTime: Infinity });
   client.setQueryData(learningKeys.personal, {

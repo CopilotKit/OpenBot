@@ -37,6 +37,7 @@ import { useListWords } from "@/lib/inbox/design-words";
 import { type Failure, failureSaid } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
 import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
+import { helperSender } from "@/lib/tasks/opened-by";
 import {
   type BotTask,
   failureSentence,
@@ -842,8 +843,9 @@ export function SentFromBot({
 }
 
 /**
- * Which Bot sent a task, on the line that opens its thread: "Sent from" the Bot, the way back to the
- * conversation that asked for it, and the agent it went to when it went to one.
+ * Which Bot sent a task, on the line that opens its thread: "Sent from" the Bot and the way back to
+ * the conversation that asked for it. The Bot sent it to itself, so no receiver is named: which of its
+ * agents runs the work is said on the task's card (`agentLine`), never as another Bot (`openedBy`).
  *
  * A task's thread now opens with the app's own line for it (`shared/turn-origin.ts`), not the brief
  * in the person's name (David, 2026-12-08). The line keeps what the brief's label said and where it
@@ -857,7 +859,7 @@ export function TaskSentFrom({ taskId }: { taskId: string }) {
 /**
  * The request that opens a task's thread in the new design: the design's message "sent by {Bot}"
  * (`SentByBot`), with the Bot's orb in its saved finish. "sent by {Bot}" keeps the way back to the
- * conversation that asked for the task, and the agent it went to follows it, as `SentFromLabel` does.
+ * conversation that asked for the task, and names nobody else, as the design's line does.
  */
 export function TaskSentByBot({
   taskId,
@@ -878,9 +880,10 @@ function SentByTaskBot({
   text: string;
 }) {
   const { data: bots } = useQuery(agentListQueryOptions());
-  const bot = bots?.find((bot) => bot.id === task?.agentId);
+  // Sent by the Bot that handed the work out, which is the Bot doing it (`openedBy`).
+  const sender = helperSender(task);
+  const bot = bots?.find((bot) => bot.id === sender);
   const name = bot?.name ?? "your Bot";
-  const to = task?.agent?.name ? ` to ${task.agent.name}` : "";
   const sentBy = (
     <>
       sent by <bdi>{name}</bdi>
@@ -894,20 +897,17 @@ function SentByTaskBot({
         finish: bot?.finish ?? null,
       }}
       by={
-        <>
-          {task?.originChannelId ? (
-            <Link
-              className="rounded-md outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-              params={{ channelId: task.originChannelId }}
-              to="/channel/$channelId"
-            >
-              {sentBy}
-            </Link>
-          ) : (
-            sentBy
-          )}
-          {to ? <span data-slot="task-agent">{to}</span> : null}
-        </>
+        task?.originChannelId ? (
+          <Link
+            className="rounded-md outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            params={{ channelId: task.originChannelId }}
+            to="/channel/$channelId"
+          >
+            {sentBy}
+          </Link>
+        ) : (
+          sentBy
+        )
       }
     >
       {text}
@@ -917,10 +917,9 @@ function SentByTaskBot({
 
 function SentFromLabel({ task }: { task: BotTask | undefined }) {
   const { data: bots } = useQuery(agentListQueryOptions());
-  const name = bots?.find((bot) => bot.id === task?.agentId)?.name;
+  const sender = helperSender(task);
+  const name = bots?.find((bot) => bot.id === sender)?.name;
   const label = `Sent from ${name ?? "your Bot"}`;
-  // The agent the Bot handed it to, when it handed it to one: said after the link, as plain words.
-  const to = task?.agent?.name ? ` to ${task.agent.name}` : "";
   return (
     <>
       {/* The way back to the conversation that asked for the task. A check-in's task has none. */}
@@ -935,7 +934,6 @@ function SentFromLabel({ task }: { task: BotTask | undefined }) {
       ) : (
         label
       )}
-      {to ? <span data-slot="task-agent">{to}</span> : null}
     </>
   );
 }

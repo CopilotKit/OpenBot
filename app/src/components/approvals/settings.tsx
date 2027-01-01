@@ -36,7 +36,7 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
-import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { useCurrentOrganizationInWords } from "@/lib/organizations/queries";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { queryClient } from "@/query-client";
 import { AskBeforeRow } from "./ask-before-row";
@@ -252,7 +252,7 @@ export function ApprovalSettings() {
   const revoke = useMutation(revokeApprovalRuleMutationOptions(queryClient));
   const rowWrites = useRuleWrites();
   const drawn = useRedesignDrawn();
-  const organization = useCurrentOrganizationName();
+  const organization = useCurrentOrganizationInWords();
   const error =
     inbox.error ?? preferences.error ?? changeRule.error ?? revoke.error;
   if (inbox.isPending && !error) return null;
