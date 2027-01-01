@@ -213,29 +213,33 @@ const frame = (page: Page) =>
 /** The invitation's answers, the line and note under them, and what the page says above the row. */
 const receipt = (page: Page) =>
   page.evaluate(() => {
-    const rect = (selector: string) =>
-      document.querySelector(selector)?.getBoundingClientRect();
     const answers = [
       ...document.querySelectorAll(
         '.org-invite .org-actions [data-slot="button"]',
       ),
     ].map((control) => Math.round(control.getBoundingClientRect().height));
-    const actions = rect(".org-invite .org-actions");
+    // The design's 26 is from the receipt, whose answers keep their 4 under them (`.setActions`).
+    const row = [...document.querySelectorAll(".org-invite")].at(-1);
     const note = document.querySelector('[data-slot="invitation-note"]');
     const style = note ? getComputedStyle(note) : undefined;
     return {
       answers,
       intro: document.querySelectorAll('[data-slot="page-intro"]').length,
       noteBelow:
-        note && actions
-          ? Math.round(note.getBoundingClientRect().top - actions.bottom)
+        note && row
+          ? Math.round(
+              note.getBoundingClientRect().top -
+                row.getBoundingClientRect().bottom,
+            )
           : null,
       line: style
         ? [style.borderTopStyle, style.borderTopWidth, style.paddingTop]
         : null,
+      // The day as a person reads it: the shared date words keep month and day together.
       expiry: document
         .querySelector('.org-invite [data-slot="item-description"]')
-        ?.textContent?.match(/Expires [^.]+/)?.[0],
+        ?.textContent?.match(/Expires [^.]+/)?.[0]
+        ?.replaceAll(" ", " "),
     };
   });
 
@@ -270,7 +274,7 @@ describe.skipIf(!asked)("Settings' pages, wherever the app keeps them", () => {
 
   for (const engine of engines)
     test(`a page of the app's own stays in the chat's frame, ${engine}`, async () => {
-      const page = await open("/", engine, "light", WIDE, "main[aria-label]");
+      const page = await open("/", engine, "light", WIDE, ".redesign-shell");
       try {
         await expectSettled(() => page.locator(".settings-nav").count()).toBe(
           0,
