@@ -17,7 +17,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -709,6 +709,37 @@ test("Connectors says whose account a connector uses, and Routines keeps its hin
       .closest(".mk-switch")
       ?.querySelector("a"),
   ).toBeNull();
+});
+
+/*
+ * Found on the staging walk: with no accounts, Connectors & computer said "Add accounts in
+ * Connectors in the sidebar", and in the new design Connectors is in Settings. The sentence is the
+ * design's, and its Connectors is the page itself, one press away, closing New Bot so it shows.
+ */
+test("with no accounts, Connectors & computer links the Connectors page and closes New Bot to show it", async () => {
+  giveable = [];
+  let closed = 0;
+  const { view, user, router } = await draw(
+    <BotMaker onClose={() => closed++} onCreated={() => {}} open />,
+  );
+  await view.findByLabelText("Name");
+  await settle();
+  await user.click(
+    view.getByRole("button", { name: /^Connectors & computer/ }),
+  );
+  await view.findByRole("heading", { name: "Connectors & computer" });
+  expect(view.queryByRole("switch")).toBeNull();
+  const explanation = document.querySelector(".mk-explanation");
+  expect(explanation?.textContent).not.toMatch(/sidebar/i);
+  const link = within(explanation as HTMLElement).getByRole("link", {
+    name: "Connectors",
+  });
+  expect(link.getAttribute("href")).toBe("/connections");
+  await user.click(link);
+  expect(closed).toBe(1);
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/connections"),
+  );
 });
 
 test("Browse all searches the library, filters by category, shows a template's details and uses it", async () => {

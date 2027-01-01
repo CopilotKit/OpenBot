@@ -405,6 +405,16 @@
   color: var(--muted-foreground);
   text-wrap: pretty;
 }
+/* The Connectors page, linked in the line: in the text's own colour, so it reads as the way there. */
+.bot-maker .mk-explanation a {
+  color: var(--foreground);
+  border-radius: var(--radius-sm);
+  outline: none;
+}
+.bot-maker .mk-explanation a:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
 
 /*
  * What today's sheet said, kept in the dialog's own type: the muted 13px explanation, the 12px hint
