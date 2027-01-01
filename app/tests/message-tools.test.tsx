@@ -26,7 +26,7 @@ import {
   render,
   waitFor,
 } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { Composer } from "@/components/channels/composer/composer";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
@@ -35,7 +35,7 @@ import {
   deploymentKeys,
 } from "@/lib/deployment/queries";
 import { quoted } from "@/lib/hotkeys/type-to-focus";
-import { dayStarts } from "@/lib/message-time";
+import { dayStarts, withArrivalTimes } from "@/lib/message-time";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { type BotTask, taskListQueryOptions } from "@/lib/tasks/queries";
 import { queryClient } from "@/query-client";
@@ -438,6 +438,61 @@ describe("day labels", () => {
     const rowOf = (label: HTMLElement) =>
       label.closest("[data-message-id]")?.getAttribute("data-message-id");
     expect(labels.map(rowOf)).toEqual(["a", "c", "e"]);
+  });
+
+  test("a new one-Bot chat starts Today over its first message, sent while it is open, though nothing has a stored time yet", async () => {
+    /*
+     * FOUND ON STAGING (1.5, candidate 237): no "Today" over anything, even in a new one-Bot chat.
+     * What lands while the chat is open has no stored time until the store is read again, and the
+     * day label started no day before a row with one.
+     */
+    setSystemTime(NOW);
+    // The open chat: its messages arrive as the person sends and the Bot answers.
+    let arrive: (messages: Message[]) => void = () => {};
+    function OpenChat() {
+      const [messages, setMessages] = useState<Message[]>([]);
+      arrive = setMessages;
+      return <ChatTranscript messages={messages} threadId={THREAD} />;
+    }
+    const view = render(inApp(<OpenChat />));
+    await flush();
+    act(() =>
+      arrive([{ id: "first", role: "user", content: "Plan the offsite" }]),
+    );
+    await view.findByText("Plan the offsite");
+    act(() =>
+      arrive([
+        { id: "first", role: "user", content: "Plan the offsite" },
+        { id: "answer", role: "assistant", content: "Here is a plan." },
+      ]),
+    );
+    await view.findByText("Here is a plan.");
+    const labels = view.getAllByRole("separator");
+    expect(labels.map((label) => label.getAttribute("aria-label"))).toEqual([
+      "Today",
+    ]);
+    expect(
+      labels[0]?.closest("[data-message-id]")?.getAttribute("data-message-id"),
+    ).toBe("first");
+  });
+
+  test("a row that arrives at the end while open is timed now; one read in above, and history with no time, stay untimed", () => {
+    const opened = withArrivalTimes(
+      [{ id: "old" }, { id: "older" }],
+      null,
+      NOW,
+    );
+    const later = withArrivalTimes<{ id: string; createdAt?: string }>(
+      [{ id: "earlier-page" }, { id: "old" }, { id: "older" }, { id: "new" }],
+      opened.arrivals,
+      NOW,
+    );
+    expect(later.rows.map((row) => [row.id, row.createdAt])).toEqual([
+      ["earlier-page", undefined],
+      ["old", undefined],
+      ["older", undefined],
+      ["new", NOW.toISOString()],
+    ]);
   });
 
   test("a message with no time of its own after one with a time was written now; before any, it starts nothing", () => {
