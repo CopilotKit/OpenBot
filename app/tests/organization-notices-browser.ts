@@ -624,12 +624,17 @@ function sayIfLost(page: Page, what: string): void {
   });
 }
 
-/** The app opened at `path`, signed in, in a window of `look`'s size and theme. */
+/**
+ * The app opened at `path`, signed in, in a window of `look`'s size and theme. `beforeLoad` runs on
+ * the new page before the app loads: where a calling file pins the page's clock to a stated moment
+ * (browser-clock-pinned.test.ts says why, and reads it in the calling file).
+ */
 export async function open(
   engine: string,
   look: Look,
   server: FakeServer,
   path: string,
+  beforeLoad?: (page: Page) => Promise<void>,
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -638,6 +643,7 @@ export async function open(
     colorScheme: look.theme,
     reducedMotion: "reduce",
   });
+  await beforeLoad?.(page);
   sayIfLost(page, `${engine}, ${look.width}, ${look.theme}, opened at ${path}`);
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
