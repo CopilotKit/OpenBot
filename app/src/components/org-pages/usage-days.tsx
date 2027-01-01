@@ -1,10 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  type CSSProperties,
-  type KeyboardEvent,
-  useRef,
-  useState,
-} from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { IconChevronDown } from "@/components/icons";
 import { Segmented } from "@/components/ui/segmented";
@@ -26,19 +20,12 @@ import {
   share,
   type UsageRange,
 } from "@/lib/token-usage/view";
+import { DayBars } from "./day-bars";
 
 /**
- * USAGE, in the new design (the design's `usage`, prototype 17316): the range's total and its days
- * over a chart of one bar a period, the period being read named above it, and each group's share as
- * a row with a small bar.
- *
- * The chart is one group of buttons, a bar each, reached with one Tab: the arrow keys, Home and End
- * move between them (a roving tabindex, as the WAI-ARIA toolbar pattern moves), and focusing or
- * pointing at one names its period and count above the chart. Only the last one, or the one picked,
- * is in the tab order.
- *
- * The counts are tokens, the unit the server keeps for a person's own usage and an organization's:
- * the design counts runs, which no report serves yet.
+ * TOKENS, in the new design's parts (the design's `usage`, prototype 17316): the range's total and
+ * its days over a chart of one bar a period (`DayBars`), and each group's share as a row with a small
+ * bar. Usage's tokens page and Admin's Usage draw them; Usage itself counts runs (run-usage-page).
  */
 
 /** The ranges as the design's switch names them. */
@@ -59,13 +46,6 @@ const CHART_LABEL: Record<TokenUsageInterval, string> = {
   week: "Weekly tokens. Use the arrow keys to move between weeks.",
   month: "Monthly tokens. Use the arrow keys to move between months.",
 };
-
-/** A bar's height, as the design's `--height`, a share of the tallest. */
-function barHeight(
-  part: number,
-): CSSProperties & Record<`--${string}`, string> {
-  return { "--height": `${(part * 100).toFixed(2)}%` };
-}
 
 /** "1,204 tokens", "1 token". */
 function tokens(count: number): string {
@@ -113,85 +93,31 @@ export function UsageDays({
   report: TokenUsage;
 }) {
   const periods = report.periods;
-  const [picked, setPicked] = useState(periods.length - 1);
-  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
-  const max = Math.max(1, ...periods.map((one) => one.totals.totalTokens));
-  const at = Math.min(Math.max(0, picked), periods.length - 1);
-  const read = periods[at];
-  const label = (index: number) => {
-    const period = periods[index];
-    return period
-      ? `${periodName(period.start, interval)} · ${tokens(period.totals.totalTokens)}`
-      : "";
-  };
-  const move = (event: KeyboardEvent<HTMLDivElement>) => {
-    const keys = ["ArrowRight", "ArrowLeft", "Home", "End"];
-    if (!keys.includes(event.key)) return;
-    event.preventDefault();
-    const last = periods.length - 1;
-    const next =
-      event.key === "Home"
-        ? 0
-        : event.key === "End"
-          ? last
-          : Math.max(
-              0,
-              Math.min(last, at + (event.key === "ArrowRight" ? 1 : -1)),
-            );
-    setPicked(next);
-    buttons.current[next]?.focus();
-  };
   const first = periods[0];
   const last = periods.at(-1);
   return (
-    <>
-      <div className="org-chart-head">
+    <DayBars
+      bars={periods.map((period) => ({
+        key: period.start,
+        label: `${periodName(period.start, interval)} · ${tokens(period.totals.totalTokens)}`,
+        value: period.totals.totalTokens,
+      }))}
+      chartLabel={CHART_LABEL[interval]}
+      ends={[
+        first ? periodTick(first.start, interval) : "",
+        interval === "day" || !last
+          ? "Today"
+          : periodTick(last.start, interval),
+      ]}
+      head={
         <Segmented
           label="Interval"
           onValueChange={onInterval}
           options={INTERVAL_CHOICES}
           value={interval}
         />
-        <div className="org-chart-read" data-slot="usage-read">
-          {read ? label(at) : null}
-        </div>
-      </div>
-      {/* biome-ignore lint/a11y/useSemanticElements: a group of buttons, as the design's chart is, not a form's fieldset. */}
-      <div
-        aria-label={CHART_LABEL[interval]}
-        className="org-days"
-        data-slot="usage-days"
-        onKeyDown={move}
-        role="group"
-      >
-        {periods.map((period, index) => (
-          <button
-            aria-label={label(index)}
-            className="org-day"
-            data-picked={index === at ? "" : undefined}
-            key={period.start}
-            onFocus={() => setPicked(index)}
-            onPointerEnter={() => setPicked(index)}
-            ref={(node) => {
-              buttons.current[index] = node;
-            }}
-            style={barHeight(period.totals.totalTokens / max)}
-            tabIndex={index === at ? 0 : -1}
-            type="button"
-          >
-            <span />
-          </button>
-        ))}
-      </div>
-      <div aria-hidden className="org-range-ends">
-        <span>{first ? periodTick(first.start, interval) : null}</span>
-        <span>
-          {interval === "day" || !last
-            ? "Today"
-            : periodTick(last.start, interval)}
-        </span>
-      </div>
-    </>
+      }
+    />
   );
 }
 

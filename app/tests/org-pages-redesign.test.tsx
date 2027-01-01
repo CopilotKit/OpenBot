@@ -25,12 +25,16 @@ import {
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { RunPausedCard } from "@/components/decisions/run-paused-card";
+import { BillEstimatePage } from "@/components/org-pages/bill-estimate-page";
 import { BillingPage } from "@/components/org-pages/billing-page";
 import { MonthlySpendPage } from "@/components/org-pages/monthly-spend-page";
+import { RunUsagePage } from "@/components/org-pages/run-usage-page";
 import { UsageDays } from "@/components/org-pages/usage-days";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type {
   OrganizationPlan,
+  OrganizationSeatPrice,
+  RunUsage,
   TokenUsageReport,
 } from "@/lib/api/generated/model";
 import { authKeys } from "@/lib/auth/queries";
@@ -45,8 +49,9 @@ import { settleReactWork } from "./settle-react-work";
 /**
  * The organization's pages in the new design, as a person uses them: Billing's trial meter and the
  * plan's one action for an admin, who manages it for a member, and the page going to Organization
- * with the new design off; Usage's chart moved through with the keyboard; the "Keep going?" card's
- * radio group and the button named for the answer picked; Monthly spend's rows.
+ * with the new design off; Usage's runs, the whole organization's for an admin and a person's own
+ * for anyone else; the tokens chart moved through with the keyboard; the "Keep going?" card's radio
+ * group and the button named for the answer picked; Monthly spend's rows.
  *
  * The app's own components and its one query client, with the server's answers in the shapes the
  * spec gives them.
@@ -102,16 +107,33 @@ function seed() {
   keep(planKeys.current(), plan);
 }
 
+/** How the server answers the run counts: everybody's, or the caller's own (`person=me`). */
+let runUsageAnswer: (person: string | null, days: number) => Response;
+/** Every run-count read, as `everyone` or `me`. */
+const runUsageReads: string[] = [];
+
+/** The plan's price as the server answers it, in cents; null where it shows none. */
+let seatPrice: OrganizationSeatPrice | null = null;
+
 beforeEach(() => {
   queryClient.clear();
   role = "owner";
+  seatPrice = null;
+  runUsageReads.length = 0;
+  runUsageAnswer = () =>
+    Response.json({ detail: "Not found." }, { status: 404 });
   document.documentElement.setAttribute("data-redesign", "");
   setCurrentOrganization(ORG);
   global.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0]) => {
       const url = new URL(String(input), "http://openbot.invalid/");
       if (url.pathname.endsWith("/plan/price"))
-        return Response.json({ price: null });
+        return Response.json({ price: seatPrice });
+      if (url.pathname === `/api/v2/organizations/${ORG}/run-usage`) {
+        const person = url.searchParams.get("person");
+        runUsageReads.push(person === "me" ? "me" : "everyone");
+        return runUsageAnswer(person, Number(url.searchParams.get("days")));
+      }
       return Response.json({ members: [], bots: [], nextCursor: null });
     },
     { preconnect: originalFetch.preconnect },
@@ -232,6 +254,52 @@ test("Billing: with the new design off, the address goes to the Organization pag
   await waitFor(() =>
     expect(router.state.location.pathname).toBe("/settings/organization"),
   );
+});
+
+test("Estimate your bill: Billing opens it where the server prices the plan, and it shows the server's numbers as they are", async () => {
+  plan = trial;
+  seatPrice = { seats: 3, monthlyCents: 1500, nextSeatCents: 550 };
+  seed();
+  open(<BillingPage />);
+  const estimate = await page().findByRole("link", {
+    name: "Estimate your bill",
+  });
+  expect(estimate.getAttribute("href")).toBe("/settings/billing/estimate");
+  cleanup();
+
+  open(<BillEstimatePage />);
+  await waitFor(() =>
+    expect(
+      document.querySelector('[data-slot="price-breakdown"]'),
+    ).toBeTruthy(),
+  );
+  const breakdown = document.querySelector('[data-slot="price-breakdown"]');
+  const rows = [...(breakdown?.querySelectorAll(":scope > div") ?? [])].map(
+    (row) => [
+      row.querySelector("dt")?.textContent,
+      row.querySelector("dd")?.textContent,
+    ],
+  );
+  expect(rows).toEqual([
+    ["3 seats", "$15"],
+    ["One more seat", "+$5.50"],
+    ["Estimated monthly total", "$15"],
+  ]);
+  // No field to type a what-if into: only the server's price.
+  expect(page().queryByRole("textbox")).toBeNull();
+  expect(page().queryByRole("spinbutton")).toBeNull();
+});
+
+test("Estimate your bill: where the server shows no price, Billing offers the pricing page and the estimate says there is none", async () => {
+  plan = trial;
+  seed();
+  open(<BillingPage />);
+  expect(await page().findByRole("link", { name: /See pricing/ })).toBeTruthy();
+  expect(page().queryByRole("link", { name: "Estimate your bill" })).toBeNull();
+  cleanup();
+
+  open(<BillEstimatePage />);
+  expect(await page().findByText("No price to show")).toBeTruthy();
 });
 
 function day(start: string, totalTokens: number) {
@@ -383,4 +451,108 @@ test("Monthly spend: each Bot's spend this month against its limit, and At limit
   const support = page().getByRole("link", { name: /Support/ });
   expect(support.textContent).toContain("At limit");
   expect(support.getAttribute("href")).toBe("/bot-admin/b2");
+});
+
+/** A run count as the server answers it: `total` runs over `days`, all on the last day, one Bot. */
+function runCounts(days: number, total: number): RunUsage {
+  const perDay = Array.from({ length: days }, (_, index) => ({
+    date: `2026-12-${String(31 - days + 1 + index).padStart(2, "0")}`,
+    runs: index === days - 1 ? total : 0,
+  }));
+  return {
+    days: days === 30 ? 30 : 7,
+    from: perDay[0]?.date ?? "2026-12-25",
+    to: "2026-12-31",
+    total,
+    perDay,
+    byBot: total ? [{ botId: "b1", name: "Research", runs: total }] : [],
+  };
+}
+
+/** The server as it is: everybody's runs to an admin, a 403 to anyone else; anybody's own. */
+function serverFor(everyone: number, mine: number, admin = true) {
+  return (person: string | null, days: number) =>
+    person === "me"
+      ? Response.json(runCounts(days, mine))
+      : admin
+        ? Response.json(runCounts(days, everyone))
+        : Response.json(
+            { detail: "Only an administrator can do that." },
+            { status: 403 },
+          );
+}
+
+const total = () =>
+  document.querySelector('[data-slot="usage-top"] strong')?.textContent ?? "";
+
+test("Usage: an admin reads the whole organization's runs, and their own with Just me", async () => {
+  runUsageAnswer = serverFor(120, 7);
+  seed();
+  open(<RunUsagePage />);
+  const whose = await page().findByRole("group", { name: "Whose runs" });
+  await waitFor(() => expect(total()).toBe("120 runs"));
+  expect(
+    within(whose)
+      .getByRole("button", { name: "Everyone in Acme" })
+      .getAttribute("aria-pressed"),
+  ).toBe("true");
+  expect(runUsageReads).toEqual(["everyone"]);
+  // The day chart: one Tab stop, the last day, read out above it.
+  const chart = page().getByRole("group", { name: /Daily runs/ });
+  expect(chart.querySelectorAll('button[tabindex="0"]').length).toBe(1);
+  expect(page().getByText("Research")).toBeTruthy();
+
+  fireEvent.click(within(whose).getByRole("button", { name: "Just me" }));
+  await waitFor(() => expect(total()).toBe("7 runs"));
+  expect(runUsageReads).toEqual(["everyone", "me"]);
+
+  // 30 days reads the range again.
+  fireEvent.click(page().getByRole("button", { name: "30 days" }));
+  await waitFor(() => expect(page().getByText("Last 30 days")).toBeTruthy());
+  expect(
+    page()
+      .getByRole("group", { name: /Daily runs/ })
+      .querySelectorAll("button").length,
+  ).toBe(30);
+});
+
+test("Usage: a member reads only their own runs, and never asks for everybody's", async () => {
+  role = "member";
+  runUsageAnswer = serverFor(120, 7, false);
+  seed();
+  open(<RunUsagePage />);
+  await waitFor(() => expect(total()).toBe("7 runs"));
+  expect(page().queryByRole("group", { name: "Whose runs" })).toBeNull();
+  expect(runUsageReads).toEqual(["me"]);
+});
+
+test("Usage: with the switch on, a member reads the whole organization's runs", async () => {
+  role = "member";
+  runUsageAnswer = serverFor(120, 7);
+  seed();
+  open(<RunUsagePage orgUsageForMembers />);
+  await waitFor(() => expect(total()).toBe("120 runs"));
+  expect(page().getByRole("group", { name: "Whose runs" })).toBeTruthy();
+});
+
+test("Usage: where the server refuses everybody's runs, the page draws the person's own and says nothing of it", async () => {
+  role = "member";
+  runUsageAnswer = serverFor(120, 7, false);
+  seed();
+  open(<RunUsagePage orgUsageForMembers />);
+  await waitFor(() => expect(total()).toBe("7 runs"));
+  expect(page().queryByRole("group", { name: "Whose runs" })).toBeNull();
+  expect(page().queryByText(/administrator/)).toBeNull();
+  expect(runUsageReads).toEqual(["everyone", "me"]);
+});
+
+test("Usage: an OpenBot that doesn't count runs yet says so, and still opens the tokens", async () => {
+  seed();
+  open(<RunUsagePage />);
+  expect(await page().findByText("No run counts here yet")).toBeTruthy();
+  expect(
+    page()
+      .getByRole("link", { name: /Tokens/ })
+      .getAttribute("href"),
+  ).toBe("/settings/usage/tokens");
 });

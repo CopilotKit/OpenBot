@@ -146,6 +146,7 @@ import { Route as AuthedAdminSkillsNewRouteImport } from './routes/_authed/admin
 import { Route as AuthedAdminTeamsTeamIdRouteImport } from './routes/_authed/admin/teams_.$teamId'
 import { Route as AuthedAdminTeamsNewRouteImport } from './routes/_authed/admin/teams_.new'
 import { Route as AuthedSettingsPersonalActivityRouteImport } from './routes/_authed/settings/_personal/activity'
+import { Route as AuthedSettingsBillingEstimateRouteImport } from './routes/_authed/settings/billing_.estimate'
 import { Route as AuthedSettingsChiefOfStaffInstructionsRouteImport } from './routes/_authed/settings/chief-of-staff_.instructions'
 import { Route as AuthedSettingsComponentsGalleryIndexRouteImport } from './routes/_authed/settings/components-gallery/index'
 import { Route as AuthedSettingsComponentsGalleryNameRouteImport } from './routes/_authed/settings/components-gallery/$name'
@@ -165,6 +166,7 @@ import { Route as AuthedSettingsProvidersProviderRouteImport } from './routes/_a
 import { Route as AuthedSettingsProvidersNewRouteImport } from './routes/_authed/settings/providers_.new'
 import { Route as AuthedSettingsTeamsTeamIdRouteImport } from './routes/_authed/settings/teams_.$teamId'
 import { Route as AuthedSettingsTeamsNewRouteImport } from './routes/_authed/settings/teams_.new'
+import { Route as AuthedSettingsUsageTokensRouteImport } from './routes/_authed/settings/usage_.tokens'
 import { Route as AuthedAppBotAdminBotIdIndexRouteImport } from './routes/_authed/_app/bot-admin.$botId.index'
 import { Route as AuthedAppBotAdminBotIdActivityRouteImport } from './routes/_authed/_app/bot-admin.$botId.activity'
 import { Route as AuthedAppBotAdminBotIdConnectorsRouteImport } from './routes/_authed/_app/bot-admin.$botId.connectors'
@@ -953,6 +955,12 @@ const AuthedSettingsPersonalActivityRoute =
     path: '/activity',
     getParentRoute: () => AuthedSettingsPersonalRoute,
   } as any)
+const AuthedSettingsBillingEstimateRoute =
+  AuthedSettingsBillingEstimateRouteImport.update({
+    id: '/billing_/estimate',
+    path: '/billing/estimate',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
 const AuthedSettingsChiefOfStaffInstructionsRoute =
   AuthedSettingsChiefOfStaffInstructionsRouteImport.update({
     id: '/chief-of-staff_/instructions',
@@ -1066,6 +1074,12 @@ const AuthedSettingsTeamsNewRoute = AuthedSettingsTeamsNewRouteImport.update({
   path: '/teams/new',
   getParentRoute: () => AuthedSettingsRouteRoute,
 } as any)
+const AuthedSettingsUsageTokensRoute =
+  AuthedSettingsUsageTokensRouteImport.update({
+    id: '/usage_/tokens',
+    path: '/usage/tokens',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
 const AuthedAppBotAdminBotIdIndexRoute =
   AuthedAppBotAdminBotIdIndexRouteImport.update({
     id: '/',
@@ -1601,6 +1615,7 @@ export interface FileRoutesByFullPath {
   '/admin/teams/$teamId': typeof AuthedAdminTeamsTeamIdRoute
   '/admin/teams/new': typeof AuthedAdminTeamsNewRoute
   '/settings/activity': typeof AuthedSettingsPersonalActivityRoute
+  '/settings/billing/estimate': typeof AuthedSettingsBillingEstimateRoute
   '/settings/chief-of-staff/instructions': typeof AuthedSettingsChiefOfStaffInstructionsRoute
   '/settings/components-gallery/$name': typeof AuthedSettingsComponentsGalleryNameRoute
   '/settings/computer/coding-agents': typeof AuthedSettingsComputerCodingAgentsRoute
@@ -1618,6 +1633,7 @@ export interface FileRoutesByFullPath {
   '/settings/providers/new': typeof AuthedSettingsProvidersNewRoute
   '/settings/teams/$teamId': typeof AuthedSettingsTeamsTeamIdRoute
   '/settings/teams/new': typeof AuthedSettingsTeamsNewRoute
+  '/settings/usage/tokens': typeof AuthedSettingsUsageTokensRoute
   '/agents/': typeof AuthedAppAgentsIndexRoute
   '/bot-admin/': typeof AuthedAppBotAdminIndexRoute
   '/bots/': typeof AuthedAppBotsIndexRoute
@@ -1820,6 +1836,7 @@ export interface FileRoutesByTo {
   '/admin/teams/$teamId': typeof AuthedAdminTeamsTeamIdRoute
   '/admin/teams/new': typeof AuthedAdminTeamsNewRoute
   '/settings/activity': typeof AuthedSettingsPersonalActivityRoute
+  '/settings/billing/estimate': typeof AuthedSettingsBillingEstimateRoute
   '/settings/chief-of-staff/instructions': typeof AuthedSettingsChiefOfStaffInstructionsRoute
   '/settings/components-gallery/$name': typeof AuthedSettingsComponentsGalleryNameRoute
   '/settings/computer/coding-agents': typeof AuthedSettingsComputerCodingAgentsRoute
@@ -1837,6 +1854,7 @@ export interface FileRoutesByTo {
   '/settings/providers/new': typeof AuthedSettingsProvidersNewRoute
   '/settings/teams/$teamId': typeof AuthedSettingsTeamsTeamIdRoute
   '/settings/teams/new': typeof AuthedSettingsTeamsNewRoute
+  '/settings/usage/tokens': typeof AuthedSettingsUsageTokensRoute
   '/agents': typeof AuthedAppAgentsIndexRoute
   '/bot-admin': typeof AuthedAppBotAdminIndexRoute
   '/bots': typeof AuthedAppBotsIndexRoute
@@ -2047,6 +2065,7 @@ export interface FileRoutesById {
   '/_authed/admin/teams_/$teamId': typeof AuthedAdminTeamsTeamIdRoute
   '/_authed/admin/teams_/new': typeof AuthedAdminTeamsNewRoute
   '/_authed/settings/_personal/activity': typeof AuthedSettingsPersonalActivityRoute
+  '/_authed/settings/billing_/estimate': typeof AuthedSettingsBillingEstimateRoute
   '/_authed/settings/chief-of-staff_/instructions': typeof AuthedSettingsChiefOfStaffInstructionsRoute
   '/_authed/settings/components-gallery/$name': typeof AuthedSettingsComponentsGalleryNameRoute
   '/_authed/settings/computer_/coding-agents': typeof AuthedSettingsComputerCodingAgentsRoute
@@ -2064,6 +2083,7 @@ export interface FileRoutesById {
   '/_authed/settings/providers_/new': typeof AuthedSettingsProvidersNewRoute
   '/_authed/settings/teams_/$teamId': typeof AuthedSettingsTeamsTeamIdRoute
   '/_authed/settings/teams_/new': typeof AuthedSettingsTeamsNewRoute
+  '/_authed/settings/usage_/tokens': typeof AuthedSettingsUsageTokensRoute
   '/_authed/_app/agents/': typeof AuthedAppAgentsIndexRoute
   '/_authed/_app/bot-admin/': typeof AuthedAppBotAdminIndexRoute
   '/_authed/_app/bots/': typeof AuthedAppBotsIndexRoute
@@ -2272,6 +2292,7 @@ export interface FileRouteTypes {
     | '/admin/teams/$teamId'
     | '/admin/teams/new'
     | '/settings/activity'
+    | '/settings/billing/estimate'
     | '/settings/chief-of-staff/instructions'
     | '/settings/components-gallery/$name'
     | '/settings/computer/coding-agents'
@@ -2289,6 +2310,7 @@ export interface FileRouteTypes {
     | '/settings/providers/new'
     | '/settings/teams/$teamId'
     | '/settings/teams/new'
+    | '/settings/usage/tokens'
     | '/agents/'
     | '/bot-admin/'
     | '/bots/'
@@ -2491,6 +2513,7 @@ export interface FileRouteTypes {
     | '/admin/teams/$teamId'
     | '/admin/teams/new'
     | '/settings/activity'
+    | '/settings/billing/estimate'
     | '/settings/chief-of-staff/instructions'
     | '/settings/components-gallery/$name'
     | '/settings/computer/coding-agents'
@@ -2508,6 +2531,7 @@ export interface FileRouteTypes {
     | '/settings/providers/new'
     | '/settings/teams/$teamId'
     | '/settings/teams/new'
+    | '/settings/usage/tokens'
     | '/agents'
     | '/bot-admin'
     | '/bots'
@@ -2717,6 +2741,7 @@ export interface FileRouteTypes {
     | '/_authed/admin/teams_/$teamId'
     | '/_authed/admin/teams_/new'
     | '/_authed/settings/_personal/activity'
+    | '/_authed/settings/billing_/estimate'
     | '/_authed/settings/chief-of-staff_/instructions'
     | '/_authed/settings/components-gallery/$name'
     | '/_authed/settings/computer_/coding-agents'
@@ -2734,6 +2759,7 @@ export interface FileRouteTypes {
     | '/_authed/settings/providers_/new'
     | '/_authed/settings/teams_/$teamId'
     | '/_authed/settings/teams_/new'
+    | '/_authed/settings/usage_/tokens'
     | '/_authed/_app/agents/'
     | '/_authed/_app/bot-admin/'
     | '/_authed/_app/bots/'
@@ -3787,6 +3813,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsPersonalActivityRouteImport
       parentRoute: typeof AuthedSettingsPersonalRoute
     }
+    '/_authed/settings/billing_/estimate': {
+      id: '/_authed/settings/billing_/estimate'
+      path: '/billing/estimate'
+      fullPath: '/settings/billing/estimate'
+      preLoaderRoute: typeof AuthedSettingsBillingEstimateRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/settings/chief-of-staff_/instructions': {
       id: '/_authed/settings/chief-of-staff_/instructions'
       path: '/chief-of-staff/instructions'
@@ -3918,6 +3951,13 @@ declare module '@tanstack/react-router' {
       path: '/teams/new'
       fullPath: '/settings/teams/new'
       preLoaderRoute: typeof AuthedSettingsTeamsNewRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/usage_/tokens': {
+      id: '/_authed/settings/usage_/tokens'
+      path: '/usage/tokens'
+      fullPath: '/settings/usage/tokens'
+      preLoaderRoute: typeof AuthedSettingsUsageTokensRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
     '/_authed/_app/bot-admin/$botId/': {
@@ -4573,6 +4613,7 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsUsageRoute: typeof AuthedSettingsUsageRoute
   AuthedSettingsVaultRoute: typeof AuthedSettingsVaultRoute
   AuthedSettingsIndexRoute: typeof AuthedSettingsIndexRoute
+  AuthedSettingsBillingEstimateRoute: typeof AuthedSettingsBillingEstimateRoute
   AuthedSettingsChiefOfStaffInstructionsRoute: typeof AuthedSettingsChiefOfStaffInstructionsRoute
   AuthedSettingsComponentsGalleryNameRoute: typeof AuthedSettingsComponentsGalleryNameRoute
   AuthedSettingsComputerCodingAgentsRoute: typeof AuthedSettingsComputerCodingAgentsRoute
@@ -4590,6 +4631,7 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsProvidersNewRoute: typeof AuthedSettingsProvidersNewRoute
   AuthedSettingsTeamsTeamIdRoute: typeof AuthedSettingsTeamsTeamIdRoute
   AuthedSettingsTeamsNewRoute: typeof AuthedSettingsTeamsNewRoute
+  AuthedSettingsUsageTokensRoute: typeof AuthedSettingsUsageTokensRoute
   AuthedSettingsComponentsGalleryIndexRoute: typeof AuthedSettingsComponentsGalleryIndexRoute
   AuthedSettingsConnectedAccountsIndexRoute: typeof AuthedSettingsConnectedAccountsIndexRoute
   AuthedSettingsNotificationsChecksActivityRoute: typeof AuthedSettingsNotificationsChecksActivityRoute
@@ -4630,6 +4672,7 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsUsageRoute: AuthedSettingsUsageRoute,
   AuthedSettingsVaultRoute: AuthedSettingsVaultRoute,
   AuthedSettingsIndexRoute: AuthedSettingsIndexRoute,
+  AuthedSettingsBillingEstimateRoute: AuthedSettingsBillingEstimateRoute,
   AuthedSettingsChiefOfStaffInstructionsRoute:
     AuthedSettingsChiefOfStaffInstructionsRoute,
   AuthedSettingsComponentsGalleryNameRoute:
@@ -4654,6 +4697,7 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsProvidersNewRoute: AuthedSettingsProvidersNewRoute,
   AuthedSettingsTeamsTeamIdRoute: AuthedSettingsTeamsTeamIdRoute,
   AuthedSettingsTeamsNewRoute: AuthedSettingsTeamsNewRoute,
+  AuthedSettingsUsageTokensRoute: AuthedSettingsUsageTokensRoute,
   AuthedSettingsComponentsGalleryIndexRoute:
     AuthedSettingsComponentsGalleryIndexRoute,
   AuthedSettingsConnectedAccountsIndexRoute:

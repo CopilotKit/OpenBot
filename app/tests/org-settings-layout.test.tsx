@@ -49,7 +49,9 @@ const SCENES = {
   inviting: "/settings/organization/invite",
   teams: "/settings/teams",
   billing: "/settings/billing",
+  estimate: "/settings/billing/estimate",
   usage: "/settings/usage",
+  tokens: "/settings/usage/tokens",
   spend: "/admin/spend",
 } as const;
 type Scene = keyof typeof SCENES;
@@ -217,7 +219,9 @@ const READY: Record<Scene, string> = {
   inviting: "form, .org-form",
   teams: "[data-slot=page-body]",
   billing: ".org-bill-hero",
+  estimate: "[data-slot=price-breakdown]",
   usage: "[data-slot=usage-days]",
+  tokens: "[data-slot=usage-days]",
   spend: "[data-slot=page-rows] [data-slot=item]",
 };
 
@@ -325,7 +329,20 @@ describe.skipIf(!asked)("The organization group in the new design", () => {
                     .getAttribute("aria-valuenow"),
                 ).toBe("212");
               }
-              if (scene === "usage") {
+              if (scene === "estimate") {
+                // `.priceBreakdown`: the page's pale, 21px in; `.moneyLine.total` 14px.
+                const total = await box(
+                  page,
+                  "[data-slot=price-breakdown] > [data-total]",
+                );
+                expect(total.fontSize).toBe("14px");
+                expect(
+                  await page
+                    .locator("[data-slot=price-breakdown] > div")
+                    .count(),
+                ).toBe(3);
+              }
+              if (scene === "usage" || scene === "tokens") {
                 const chart = await box(page, "[data-slot=usage-days]");
                 expect(chart.height).toBe(116);
                 // One Tab stop in the chart: the last day.
@@ -335,6 +352,24 @@ describe.skipIf(!asked)("The organization group in the new design", () => {
                 await expectSettled(() =>
                   page.locator(".org-use-row").count(),
                 ).toBe(3);
+                // Every Bot's bar starts at one place, whatever its count's width.
+                const starts = await page
+                  .locator(".org-tiny-bar")
+                  .evaluateAll((bars) =>
+                    bars.map((bar) =>
+                      Math.round(bar.getBoundingClientRect().left),
+                    ),
+                  );
+                expect(new Set(starts).size).toBe(1);
+              }
+              if (scene === "usage") {
+                // The owner reads the whole organization's runs: seven days, one bar a day.
+                await expectSettled(() =>
+                  page
+                    .getByRole("button", { name: "Everyone in Northstar" })
+                    .getAttribute("aria-pressed"),
+                ).toBe("true");
+                expect(await page.locator(".org-day").count()).toBe(7);
               }
               if (scene === "spend") {
                 await expectSettled(() =>

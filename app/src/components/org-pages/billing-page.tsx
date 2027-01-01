@@ -4,6 +4,7 @@ import { useState } from "react";
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import {
   IconAnalytics,
+  IconCoins,
   IconCreditCard,
   IconExternalLink,
   IconOrganization,
@@ -55,6 +56,7 @@ import {
 } from "@/lib/plan/words";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { cn } from "@/lib/utils";
+import { estimateTitle } from "./bill-estimate-page";
 
 /**
  * BILLING, in the new design: where the organization stands on its plan, on a page of its own in
@@ -66,10 +68,11 @@ import { cn } from "@/lib/utils";
  * server says. The gauge beside it lights a ray for every eightieth of the allowance used.
  *
  * An owner or an admin then has the plan's one action (add or update the card, keep a canceled
- * plan, or cancel it), the pricing page, and the payment rows: the card, the billing address while it
- * is missing, and the invoices. Every payment step happens on the payment company's own page
- * (`billingUrl`, `addCardUrl`): OpenBot draws no card form. A member sees who manages the plan and
- * their own usage.
+ * plan, or cancel it), Estimate your bill where the server prices the plan (the pricing page where it
+ * doesn't), and the payment rows: the card, the billing address while it is missing, and the
+ * invoices. Every payment step happens on the payment company's own page (`billingUrl`,
+ * `addCardUrl`): OpenBot draws no card form. A member sees who manages the plan, their own usage,
+ * and the estimate where the server prices the plan for them.
  *
  * The new design only: with it off, the plan stays on the Organization page, and this address goes
  * there.
@@ -273,15 +276,22 @@ function AdminBilling({ plan }: { plan: PlanStatus }) {
           <span>{pricingRow(plan)}</span>
         </div>
         {action ? <div className="org-plan-action">{action}</div> : null}
-        <a
-          className="org-link"
-          href={PRICING_URL}
-          rel="noopener noreferrer"
-          target="_blank"
-        >
-          {SEE_PRICING}
-          <IconExternalLink aria-hidden className="size-3.5" />
-        </a>
+        {/* The design's `priceLink`: the server's price where it gives one, else the pricing page. */}
+        {price ? (
+          <Link className="org-link" to="/settings/billing/estimate">
+            {estimateTitle(plan)}
+          </Link>
+        ) : (
+          <a
+            className="org-link"
+            href={PRICING_URL}
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            {SEE_PRICING}
+            <IconExternalLink aria-hidden className="size-3.5" />
+          </a>
+        )}
       </div>
       {noPage ? (
         <p
@@ -397,6 +407,8 @@ function MemberBilling({
   plan: PlanStatus;
 }) {
   const ask = adminsToAsk(plan)[0];
+  // The design's "Estimate your bill" row, where the server prices the plan for a member too.
+  const price = useSeatPrice(plan);
   const usage =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.tokenUsage === true;
   return (
@@ -428,14 +440,24 @@ function MemberBilling({
           </Item>
         </PageRows>
       </PageSection>
-      {usage ? (
+      {usage || price ? (
         <PageSection>
           <PageRows>
-            <SettingsLinkRow
-              icon={IconAnalytics}
-              link={{ to: "/settings/usage" }}
-              title="Your usage"
-            />
+            {usage ? (
+              <SettingsLinkRow
+                icon={IconAnalytics}
+                link={{ to: "/settings/usage" }}
+                title="Your usage"
+              />
+            ) : null}
+            {usage && price ? <Separator /> : null}
+            {price ? (
+              <SettingsLinkRow
+                icon={IconCoins}
+                link={{ to: "/settings/billing/estimate" }}
+                title={estimateTitle(plan)}
+              />
+            ) : null}
           </PageRows>
         </PageSection>
       ) : null}

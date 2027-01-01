@@ -1383,14 +1383,23 @@ page too, with **Leave organization**. **Teams** and, for an admin, **Admin sett
 **Billing** shows where the organization stands on its plan. On the free trial it shows how many of
 your free Bot runs you've used, how many are left, and **View usage**. An owner or an admin then has
 the plan's one action (**Add a card** while Bots wait for one, **Keep plan** for a canceled plan, or
-**Cancel plan**), **See pricing**, and **Payment**: the card, the billing address while it's missing,
-and **Invoices**. Adding or changing the card happens on the payment company's own page. A member sees
-who manages the plan, and **Ask an admin** while their runs wait for a card.
+**Cancel plan**), **Estimate your bill** (**Price breakdown** once the plan has started), and
+**Payment**: the card, the billing address while it's missing, and **Invoices**. Adding or changing
+the card happens on the payment company's own page. A member sees who manages the plan, and **Ask an
+admin** while their runs wait for a card.
 
-**Usage** shows how many tokens your Bots used over the last 7, 30 or 90 days or 12 months, as one
-bar a day, week or month. Point at a bar, or Tab to the chart and use the arrow keys, Home and End,
-to read that day's count above it. Under the chart each Bot (or model) has its share. **Export CSV**
-saves the same days as a file.
+**Estimate your bill** shows what your plan costs each month as OpenBot prices it today: your seats
+(every member and every open invitation is one), what they cost a month, and what one more seat
+adds, in US dollars before tax. Looking at it changes nothing. Where there's no price to show, Billing
+offers **See pricing** instead.
+
+**Usage** shows how many runs were started over the last 7 or 30 days, one bar a day. A run is a new
+request or a scheduled task; approvals inside a run don't count again, and days start at midnight
+UTC. Point at a bar, or Tab to the chart and use the arrow keys, Home and End, to read that day's
+count above it. **Runs by Bot** lists each Bot's runs, most first. An owner or an admin sees the
+whole organization's runs, and their own with **Just me**; everyone else sees their own. **Tokens**,
+under the chart, opens how many tokens your Bots used over the last 7, 30 or 90 days or 12 months,
+by Bot or by model, with **Export CSV**.
 
 In **Admin settings**, **Monthly spend** (under Controls, where Bot admin is on) lists every Bot with
 its estimated spend this month against its limit, and **At limit** on a Bot that can't start anything

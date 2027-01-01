@@ -4,12 +4,10 @@ import type { GetRunUsageDays, RunUsage } from "@/lib/api/generated/model";
 import { ClientError } from "@/lib/client";
 
 /**
- * WHETHER A MEMBER WHO ISN'T AN ADMIN SEES THE WHOLE ORGANIZATION'S RUNS ON USAGE.
- *
- * An owner or an admin always does. For everyone else it is the redesign's open question Q1: until
- * it is answered, a member sees only their own runs, and the answer is this one line. The server
- * decides again either way: it refuses the organization's runs to anyone not an admin, and the page
- * then draws the person's own.
+ * WHETHER A MEMBER WHO ISN'T AN ADMIN SEES THE WHOLE ORGANIZATION'S RUNS ON USAGE: no. A member
+ * sees their own runs, and an owner or an admin the whole organization's too. The server decides
+ * again either way: it refuses the organization's runs to anyone not an admin, and the page then
+ * draws the person's own.
  */
 export const ORG_USAGE_FOR_MEMBERS = false;
 

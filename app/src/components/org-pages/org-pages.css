@@ -507,6 +507,69 @@
   font-size: 13px;
 }
 
+/* ---------- Estimate your bill ---------- */
+
+:root[data-redesign] .org-estimate-lead,
+:root[data-redesign] .org-estimate-note {
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* `.priceBreakdown` and `.moneyLine` (prototype 1880-1883). */
+:root[data-redesign] .org-price {
+  /* The page's body already spaces its parts; the design's 21px is that space. */
+  margin-block: 0;
+  padding: 15px 21px;
+  border-radius: var(--radius);
+  background: var(--page-pale);
+}
+
+:root[data-redesign] .org-price > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 5px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+:root[data-redesign] .org-price dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--foreground);
+  font-weight: 505;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+:root[data-redesign] .org-price > div[data-total] {
+  margin-top: 9px;
+  padding-top: 14px;
+  border-top: 1px solid var(--page-line);
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 535;
+}
+
+:root[data-redesign] .org-estimate-note {
+  margin-bottom: 12px;
+}
+
+/* Whose runs Usage counts, above its total. */
+:root[data-redesign] .org-usage-who {
+  margin-bottom: 18px;
+}
+
+/* `.hint` in Runs by Bot: no Bot ran in the range. */
+:root[data-redesign] .org-use-none {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
 /* A range keeps to one line ("12 months"), as the design's `.rangeTabs` do at a phone's width. */
 :root[data-redesign] .org-usage-top [data-slot="segmented-option"] {
   white-space: nowrap;

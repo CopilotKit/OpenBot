@@ -530,6 +530,10 @@
       "partOf": "organization",
       "why": "Billing in the new design: the organization's plan, its card, billing address and invoices, on a page of its own in Settings. The plan jobs on the Organization page walk through it."
     },
+    "_authed/settings/billing_.estimate.tsx": {
+      "partOf": "organization",
+      "why": "Estimate your bill in the new design: what the plan costs a month as the server prices it, its seats and what one more adds, opened from Billing."
+    },
     "_authed/settings/browsers.tsx": {
       "oldAddress": true
     },
@@ -694,6 +698,10 @@
     },
     "_authed/settings/usage.tsx": {
       "screen": "settings_usage"
+    },
+    "_authed/settings/usage_.tokens.tsx": {
+      "partOf": "settings_usage",
+      "why": "Usage's tokens in the new design: the tokens your Bots used, by Bot or model, with Export CSV, opened from Usage, whose runs come first there."
     },
     "_authed/settings/vault.tsx": {
       "screen": ["passwords", "vault"]

@@ -148,9 +148,18 @@ const PARENTS: readonly { under: string; back: Back }[] = [
   }),
   // The plan's pages, opened from Billing, before the organization's other pages.
   ...each(
-    ["/settings/organization/invoices", "/settings/organization/cancel-plan"],
+    [
+      "/settings/billing/",
+      "/settings/organization/invoices",
+      "/settings/organization/cancel-plan",
+    ],
     { label: "Billing", linkProps: { to: "/settings/billing" } },
   ),
+  // Usage's tokens, opened from Usage.
+  ...each(["/settings/usage/"], {
+    label: "Usage",
+    linkProps: { to: "/settings/usage" },
+  }),
   // The organization's pages: Invite a member, a member's page, and Teams.
   ...each(["/settings/organization/", "/settings/teams"], {
     label: "Organization",

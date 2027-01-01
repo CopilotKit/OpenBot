@@ -9,8 +9,10 @@ import {
 } from "@tanstack/react-router";
 import type React from "react";
 import { createRoot } from "react-dom/client";
+import { BillEstimatePage } from "@/components/org-pages/bill-estimate-page";
 import { BillingPage } from "@/components/org-pages/billing-page";
 import { MonthlySpendPage } from "@/components/org-pages/monthly-spend-page";
+import { RunUsagePage } from "@/components/org-pages/run-usage-page";
 import { InvitePage } from "@/components/organizations/invite-page";
 import { MemberPage } from "@/components/organizations/member-page";
 import { OrganizationSettingsPage } from "@/components/organizations/organization-settings-page";
@@ -27,7 +29,8 @@ import { queryClient } from "@/query-client";
 
 /**
  * The organization group's pages in the new design, for org-settings-layout.test.tsx to load in a
- * browser: Organization, a member's page, Invite a member, Teams, Billing, Usage and Monthly spend,
+ * browser: Organization, a member's page, Invite a member, Teams, Billing, Usage (runs) with its
+ * tokens, and Monthly spend,
  * each the app's own component inside Settings' frame. The server's answers are in the spec's
  * shapes, for an owner of Northstar on the free trial.
  */
@@ -159,6 +162,34 @@ function report(url: URL) {
   };
 }
 
+/** The runs of the last 7 or 30 days, the organization's or the person's own, by Bot. */
+function runs(url: URL) {
+  const days = url.searchParams.get("days") === "30" ? 30 : 7;
+  const mine = url.searchParams.get("person") === "me";
+  const weights = [6, 12, 4, 14, 9, 13, 8, 9, 5, 14, 18, 7, 8, 12, 15];
+  const perDay = Array.from({ length: days }, (_, index) => ({
+    date: new Date(Date.UTC(2026, 11, 31 - days + 1 + index))
+      .toISOString()
+      .slice(0, 10),
+    runs: (weights[index % weights.length] ?? 1) * (mine ? 1 : 4),
+  }));
+  const total = perDay.reduce((all, day) => all + day.runs, 0);
+  const research = Math.round(total * 0.55);
+  const inbox = Math.round(total * 0.3);
+  return {
+    days,
+    from: perDay[0]?.date,
+    to: "2026-12-31",
+    total,
+    perDay,
+    byBot: [
+      { botId: "b1", name: "Research", runs: research },
+      { botId: "b2", name: "Inbox helper", runs: inbox },
+      { botId: "b3", name: null, runs: total - research - inbox },
+    ],
+  };
+}
+
 function spend(botId: string) {
   const spent = { b1: 12.4, b2: 50.2, b3: 3 }[botId] ?? 0;
   return {
@@ -190,6 +221,7 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     });
   if (path.endsWith("/plan")) return Response.json(plan);
   if (path.endsWith("/token-usage")) return Response.json(report(url));
+  if (path.endsWith("/run-usage")) return Response.json(runs(url));
   const limit = path.match(/\/bots\/([^/]+)\/spend-limit$/);
   if (limit?.[1]) return Response.json(spend(limit[1]));
   if (path === `${ORGANIZATION}/members`)
@@ -239,7 +271,9 @@ const router = createRouter({
       )),
       page("/settings/teams", () => <TeamsPage />),
       page("/settings/billing", BillingPage),
-      page("/settings/usage", Usage),
+      page("/settings/billing/estimate", BillEstimatePage),
+      page("/settings/usage", () => <RunUsagePage />),
+      page("/settings/usage/tokens", Usage),
       page("/admin/spend", MonthlySpendPage),
       page("/settings"),
       page("/settings/notifications"),
