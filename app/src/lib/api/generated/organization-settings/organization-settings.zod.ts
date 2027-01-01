@@ -128,6 +128,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether search and lists can be narrowed on the server: listConversations takes q and botId together, the unread, needsInput, pinned and shared filters and order title-first, and listArtifacts takes botId, a Bot's own artifacts, with each artifact's source naming the message that made it. Absent from a server older than it, which refuses q with botId and lists every artifact for botId.",
       ),
+    artifactsFromDrawings: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an artifact keeps the drawing it was made from: its source's surfaceId, set by createArtifact and by a Bot's artifact_create, and listArtifacts narrowed by conversationId and surfaceId, so a canvas opens the artifact its drawing became. Absent from a server older than it, which keeps no drawing and lists every artifact for them.",
+      ),
     fileSearch: zod
       .boolean()
       .optional()

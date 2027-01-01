@@ -17,7 +17,7 @@ import { useInboxCount } from "@/lib/inbox/queries";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
 import { railSignalLabel, topUnits } from "@/lib/sidebar-layout/rail-order";
 import type { BotGroup } from "@/lib/sidebar-layout/types";
-import { useShell } from "../shell-state";
+import { useHomeChosen, useShell } from "../shell-state";
 import { useOpenBot, useRailArrange } from "./rail-arrange";
 import { RailFooter } from "./rail-footer";
 import { RailHint, RailHints } from "./rail-hint";
@@ -56,13 +56,16 @@ export function BotRail() {
     ungroup: ungroupRef,
   });
 
-  // Inbox is current on its list and on a finding's page under it.
-  const destination =
-    pathname === "/"
-      ? "home"
-      : pathname === "/inbox" || pathname.startsWith("/inbox/")
-        ? "inbox"
-        : null;
+  /*
+   * Home is current on Home and on what the person opened from its list (`useHomeChosen`): the
+   * design's rail marks the list in use. Inbox is current on its list and on a finding's page.
+   */
+  const homeChosen = useHomeChosen();
+  const destination = homeChosen
+    ? "home"
+    : pathname === "/inbox" || pathname.startsWith("/inbox/")
+      ? "inbox"
+      : null;
   const selectedBot = useOpenBot();
 
   const unfoldAndShow = (group: BotGroup) => {

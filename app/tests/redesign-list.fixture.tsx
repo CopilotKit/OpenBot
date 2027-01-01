@@ -17,7 +17,8 @@ import { router } from "@/router";
  * and load in a real browser, with the new design switched on and personal order kept. The server is
  * a stand-in that keeps two Bots' subthreads and answers what the subthread list reads and writes:
  * listConversations with its Bot, archived, driver, limit and cursor; updateConversation's pinned and
- * archived; and placePinnedConversation. Every write is kept in `window.writes`, every list read's
+ * archived; placePinnedConversation; and deleteConversation, which drops it from every list and
+ * keeps its Idempotency-Key as `key`. Every write is kept in `window.writes`, every list read's
  * query in `window.reads`, and anything it doesn't answer in `window.unanswered`.
  *
  * `?frame=phone` mounts the real frame around a page with one button, which opens the phone's
@@ -145,7 +146,7 @@ const waiting = [
 }));
 const dismissed = new Set<string>();
 
-type Seen = { method: string; path: string; body: unknown };
+type Seen = { method: string; path: string; body: unknown; key?: string };
 const writes: Seen[] = [];
 const reads: Record<string, string>[] = [];
 const unanswered: string[] = [];
@@ -370,6 +371,16 @@ async function answer(
     if (!row) return problem(404, "CONVERSATION_NOT_FOUND");
     if (method === "GET" && !one[2])
       return Response.json({ conversation: { ...row, members: [] } });
+    if (method === "DELETE" && !one[2]) {
+      const key =
+        new Headers(
+          init?.headers ??
+            (input instanceof Request ? input.headers : undefined),
+        ).get("Idempotency-Key") ?? "";
+      writes.push({ method, path, body, key });
+      conversations.splice(conversations.indexOf(row), 1);
+      return new Response(null, { status: 204 });
+    }
     if (method === "PATCH" && !one[2]) {
       writes.push({ method, path, body });
       if (typeof body?.pinned === "boolean") {

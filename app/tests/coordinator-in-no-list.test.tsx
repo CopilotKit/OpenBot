@@ -18,9 +18,11 @@ import {
   CommandMenu,
   openCommandMenu,
 } from "@/components/navigation/command-menu";
+import { AllRoutinesView } from "@/components/planning/all-routines-view";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
 import { SidePanelProvider } from "@/components/redesign-shell/side-panel/side-panel";
 import { SubthreadList } from "@/components/redesign-shell/subthread-list/subthread-list";
+import { ProactivityPointer } from "@/components/routines/proactivity-pointer";
 import type { TaskListEntry } from "@/lib/api/generated/model";
 import {
   currentOrganizationId,
@@ -30,6 +32,7 @@ import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { answerBotAttention, answerBotsList, attentionOf } from "./bots-api";
 import { ORGANIZATION_PATH, problem } from "./conversations-api";
+import { CHECK_INS_PATH, GOALS_PATH, ROUTINES_PATH } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -104,6 +107,52 @@ const CHIEF = {
   builtInBotId: COS,
 };
 
+/** A Bot's proactive check, as listCheckIns answers it: the coordinator looks, and so does Sales. */
+const checkIn = (botId: string) => ({
+  id: `check_${botId}`,
+  botId,
+  conversationId: `own_${botId}`,
+  subject: "",
+  focus: "",
+  sourceLink: null,
+  enabled: true,
+  intervalMinutes: 240,
+  followsChiefOfStaff: false,
+  nextRunAt: ago(-60),
+  lastRunAt: null,
+  lastStatus: "idle",
+  lastError: null,
+  lastRun: null,
+  createdAt: ago(3000),
+  updatedAt: ago(3000),
+});
+
+/** A routine, as listRoutines answers it: one the coordinator runs, one Sales runs. */
+const routine = (id: string, botId: string, title: string) => ({
+  id,
+  botId,
+  title,
+  schedule: "Every weekday at 8:30 AM",
+  cron: "30 8 * * 1-5",
+  timezone: "America/Los_Angeles",
+  instruction: title,
+  conversation: {
+    id: `conv_${id}`,
+    name: title,
+    title,
+    gone: false,
+    started: true,
+  },
+  enabled: true,
+  nextRunAt: ago(-600),
+  lastRun: null,
+  goalId: null,
+  createdAt: ago(3000),
+});
+
+/** Whether the server offers the new design; today's design keeps listing every Bot. */
+let redesign = true;
+
 function conversations(url: URL): Response {
   const botId = url.searchParams.get("botId");
   const q = url.searchParams.get("q")?.toLowerCase();
@@ -164,7 +213,7 @@ beforeAll(() => {
         return Response.json({
           edition: "team",
           sharedConversations: true,
-          redesign: true,
+          redesign,
           personalOrder: true,
         });
       if (url.pathname === ME_PATH)
@@ -181,6 +230,22 @@ beforeAll(() => {
       if (counts) return counts;
       if (url.pathname === `${ORGANIZATION_PATH}/tasks`)
         return Response.json({ tasks: [], nextCursor: null });
+      if (method === "GET" && url.pathname === CHECK_INS_PATH)
+        return Response.json({
+          checkIns: [checkIn(COS), checkIn(SALES)],
+          allowed: true,
+          nextCursor: null,
+        });
+      if (method === "GET" && url.pathname === ROUTINES_PATH)
+        return Response.json({
+          routines: [
+            routine("rt_cos", COS, "Morning review across Bots"),
+            routine("rt_sales", SALES, "Quarterly pipeline review"),
+          ],
+          nextCursor: null,
+        });
+      if (method === "GET" && url.pathname === GOALS_PATH)
+        return Response.json({ goals: [], nextCursor: null });
       if (
         method === "GET" &&
         url.pathname === `${ORGANIZATION_PATH}/conversations`
@@ -346,6 +411,17 @@ const LISTS: List[] = [
     draw: () => <InboxRows />,
     shows: "Sales pipeline review",
   },
+  {
+    // Each Bot's routines under its name, the sentence box's example, and each Bot's proactivity.
+    list: "Routines for all Bots",
+    path: "/",
+    draw: () => (
+      <Shell>
+        <AllRoutinesView chat={null} />
+      </Shell>
+    ),
+    shows: "Sales's proactivity",
+  },
 ];
 
 function drawAt(path: string, page: () => ReactNode) {
@@ -387,6 +463,27 @@ test.each(LISTS)(
     expect(opens.filter((to) => to.includes(COS))).toEqual([]);
   },
 );
+
+test("today's design still lists the coordinator's proactivity on Routines", async () => {
+  redesign = false;
+  try {
+    drawAt("/", () => <ProactivityPointer />);
+    await waitFor(
+      () => {
+        const text = document.body.textContent ?? "";
+        expect(text).toContain("Sales's proactivity");
+        expect(text).toContain("Chief of Staff's proactivity");
+      },
+      { timeout: 4000 },
+    );
+    const links = [...document.body.querySelectorAll("a")].map((a) =>
+      a.getAttribute("href"),
+    );
+    expect(links).toContain(`/bots/${COS}/proactivity`);
+  } finally {
+    redesign = true;
+  }
+});
 
 test("what the coordinator found is from Checks across Bots, and opens the finding", async () => {
   drawAt("/", () => <InboxRows />);
@@ -444,6 +541,9 @@ const READERS: [string, RegExp][] = [
   ["routes/_authed/_app/index.tsx", /useListedBots?\(/],
   ["routes/_authed/_app/channel/new.tsx", /useListedBots\(/],
   ["components/inbox/row.tsx", /useListedBot\(/],
+  ["components/planning/all-routines-view.tsx", /useListedBot\(/],
+  ["components/routines/proactivity-pointer.tsx", /useListedBot\(/],
+  ["components/routines/routine-box.tsx", /useListedBots\(/],
   // Pages, as the command menu and every frame list them: the Inbox, never the Chief of Staff.
   ["lib/navigation.ts", /newDesignNavigation\(/],
   ["components/inbox/finding-page.tsx", /useListedBot\(/],
