@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import geometry from "./bot-settings-geometry.json";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
@@ -421,8 +422,8 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               );
             expect(ticks).toEqual(["visible", "hidden"]);
             // Today's Published and Publish sections are not on the design's page.
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .locator('.bot-settings[data-page="sharing"]')
                 .getByRole("heading", { name: "Published" })
                 .count(),
@@ -439,7 +440,9 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               .getByRole("combobox", { name: "Level for everyone with access" })
               .waitFor();
             await style(page);
-            expect(await shareSwitch.getAttribute("aria-checked")).toBe("true");
+            await expectSettled(() =>
+              shareSwitch.getAttribute("aria-checked"),
+            ).toBe("true");
             const shareRow = await measure(
               page,
               '.bot-settings[data-page="sharing"] .bot-settings-row[role="switch"]',
@@ -487,8 +490,8 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             near(to.w, form.w);
             // The organization's teams load, offered to tick; nothing on the page failed.
             await page.getByRole("checkbox", { name: /Sales/ }).waitFor();
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .locator('.bot-settings[data-page="grants"] [role="alert"]')
                 .count(),
             ).toBe(0);
@@ -523,7 +526,7 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             const change = page.locator("[data-changes] li.bot-settings-row");
             await change.first().scrollIntoViewIfNeeded();
             await style(page);
-            expect(await change.count()).toBe(2);
+            await expectSettled(() => change.count()).toBe(2);
             const changeRow = await measure(
               page,
               "[data-changes] li.bot-settings-row",
@@ -551,8 +554,8 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             const usage = page.getByText("Monday signups digest");
             await usage.scrollIntoViewIfNeeded();
             await style(page);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .locator('.bot-settings[data-page="activity"] [role="alert"]')
                 .count(),
             ).toBe(0);
