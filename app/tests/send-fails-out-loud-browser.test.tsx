@@ -67,6 +67,10 @@ let stored: Said[] = [];
 let buttonRunEnds: Promise<void> = Promise.resolve();
 /** Whether the person's preferences offer the starter tasks in this conversation. */
 let tourHere = false;
+/** The thread's stored messages can't be read from here on: the store answers 500. */
+let threadUnreadable = false;
+/** How many reads of the thread the store refused so. */
+let unreadableReads = 0;
 
 /** What the person asks that the Bot answers with a button (`offer_next_step`, the fixture's). */
 const ASKS_FOR_STEP = "What should I do next?";
@@ -186,6 +190,10 @@ async function also(request: Request): Promise<Response | undefined> {
       { status: 503 },
     );
   }
+  if (threadUnreadable && /\/threads\/[^/]+\/messages$/.test(path)) {
+    unreadableReads += 1;
+    return Response.json({ detail: "The store failed." }, { status: 500 });
+  }
   if (path === `${ORGANIZATION}/bots/${BOT_ID}`)
     return Response.json({ bot: BOT });
   if (path === `${ORGANIZATION}/bots`)
@@ -249,6 +257,9 @@ afterAll(async () => {
 beforeEach(() => {
   server?.reset();
   server?.firstRunInCreate(false);
+  server?.holdsRuns(false);
+  threadUnreadable = false;
+  unreadableReads = 0;
   runsFail = false;
   failedIds = [];
   streamed = false;
@@ -470,5 +481,63 @@ describe.skipIf(!asked)("a message with no box of its own", () => {
       } finally {
         ends.resolve();
       }
+    });
+});
+
+/*
+ * A MESSAGE TYPED IN THE BOX IS SAID AS NOT SENT ONLY WHEN THE SERVER NEVER HAD IT. Once its run was
+ * asked for and the server took it, nothing after it makes it "not sent": a run that went quiet here,
+ * and a thread that then can't be read, leave the box empty and the message sent once. One the
+ * server never got is said once, keeps its words, and Try again sends it once, under its id.
+ */
+describe.skipIf(!asked)("a message typed in the box", () => {
+  const WORDS = "Check the Northwind renewal date.";
+
+  for (const engine of engines)
+    test(`which the server took, its run gone quiet here and the thread unreadable after it, is never said as not sent, and went once, in ${engine}`, async () => {
+      server.holdsRuns(true);
+      const page = await openPage(
+        engine,
+        `/channel/${CONVERSATION}?theme=light&quietMs=400`,
+      );
+      await send(page, WORDS);
+      await expectSettled(() => answeredWith(WORDS).length).toBe(1);
+      await page
+        .getByRole("log")
+        .getByText(ANSWER, { exact: true })
+        .waitFor({ timeout: 30_000 });
+      // The run ends on the server, and nothing more of it reaches this page; nor can the thread be read.
+      threadUnreadable = true;
+      const run = server.scene().current;
+      if (run) run.over = true;
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Stop the Bot" }).count(),
+      ).toBe(0);
+      // The turn went quiet here and was read back from the thread, which the store refused.
+      expect(unreadableReads).toBeGreaterThan(0);
+      await expectSettled(async () => (await typed(page)).trim()).toBe("");
+      // The sentence is what is under test: this one says the message never went.
+      await expectSettled(() =>
+        page.getByText("Your message wasn't sent", { exact: false }).count(),
+      ).toBe(0);
+      // at once: the turn is over (above), so anything it offers is drawn.
+      expect(
+        await page.getByRole("button", { name: "Try again" }).count(),
+      ).toBe(0);
+      expect(idsAnswered(WORDS)).toHaveLength(1);
+      expect(idsAnswered(WORDS)[0]).toBeString();
+    });
+
+  for (const engine of engines)
+    test(`which never reached the server, says so once, keeps its words, and Try again sends it once, in ${engine}`, async () => {
+      runsFail = true;
+      const page = await openConversation(engine);
+      await send(page, WORDS);
+      await tryAgain(page).waitFor({ timeout: 30_000 });
+      // at once: the notice and its Try again are drawn (above); said once, not twice.
+      expect(await page.getByRole("alert").count()).toBe(1);
+      await saidThenSentOnce(page, WORDS, `sendfail-typed-${engine}`);
+      // at once: sent (above), and the notice for the failed send is gone with it.
+      expect(await notice(page).getByRole("alert").count()).toBe(0);
     });
 });
