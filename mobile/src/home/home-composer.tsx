@@ -6,6 +6,7 @@ import { BotOrb, cn, Icon, Text } from "../components";
 import type { FinishPaint } from "../finishes";
 import { sendPaint } from "../home";
 import { IconArrowUp, IconChevronDown } from "../icons";
+import { MESSAGE_PROMPT } from "../shared-copy/message-box-words";
 import { useRedesignColors } from "../use-redesign-colors";
 
 /** A Bot Home can send to: its id, its name, and the seed its orb is drawn from. */
@@ -74,14 +75,15 @@ export function HomeComposer({
     >
       {draft}
       <TextInput
-        accessibilityLabel="Message"
+        // The design's words for Home's box (shared/message-box-words.ts).
+        accessibilityLabel={MESSAGE_PROMPT.label}
         multiline
         // The most a message can be, as the API takes it.
         maxLength={16000}
         value={value}
         onChangeText={onChangeText}
         editable={!disabled}
-        placeholder="Message…"
+        placeholder={MESSAGE_PROMPT.placeholder}
         placeholderTextColor={placeholderColor}
         className="mx-[13px] mt-[3px] mb-px max-h-[156px] min-h-9 py-1.5 font-normal text-[16px] text-field-foreground leading-6"
       />
