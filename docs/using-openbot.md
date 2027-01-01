@@ -299,6 +299,10 @@ on a phone). New Bot opens over the page you're on; close it and you're back whe
   you've scrolled to its end. On Home the list holds every Bot's subthreads: the ones you started
   from your chats with them, the work they handed out, and the conversations you share with people.
   Your chats with your Bots themselves, and archived subthreads, aren't in it.
+- A routine's own conversation (the one New routine makes for it, or the ones it starts as it runs)
+  is a subthread of your chat with its Bot, which the Bot drives: it's under **Bots are driving**,
+  headed with the Bot and the routine's name. **Take over** to write in it yourself. A conversation
+  you chose for a routine to post in stays yours.
 - The filter never hides what a Bot asks you. A subthread that waits on you (a question, an
   approval, a run paused at its limit) is under **For review** whichever choice you're on, even work a
   Bot is driving. Dismiss it, or save it for **Later**, and the filter decides again.
