@@ -1717,6 +1717,14 @@ In the new design the page is a card: where you belong to more than one organiza
 yours, with the one you're working in marked, and choosing one switches to it and goes home.
 **Go back** returns to the page you came from, where there is one.
 
+### Accept an invitation
+
+When somebody invites you to an organization, open **Invitations** (from **Your invitations** in your
+organization's settings) and press **Accept** or **Decline**. On OpenBot Cloud, Accept also works when
+you already had an account before you were invited: it checks you're signed in, adds you to the
+organization and opens it. Elsewhere you keep working where you are, and the invitation then offers
+the switch. You can also accept from the invitation's email.
+
 ## Report a bug
 
 Press your picture at the bottom of the sidebar, open **Help**, and choose **Report a bug**. Under
