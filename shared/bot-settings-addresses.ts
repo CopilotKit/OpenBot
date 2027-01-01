@@ -12,8 +12,9 @@
  * item in its side panel from one shared link ("deep link to a specific issue in the project to open
  * it in the item side-panel", github.blog changelog 2023-01-05), and a Slack thread's link is its
  * channel's with `?thread_ts=`, opening the thread beside the channel (docs.slack.dev,
- * chat.getPermalink). Read 31 Dec 2026. Unlike them, the new design's panel doesn't reopen on a
- * reload by itself, so the app takes the parameter off the address once the panel is open.
+ * chat.getPermalink). Read 31 Dec 2026. As theirs does, the new design's panel then stays in the
+ * address (`panel=bot-settings&panelView=<page>`, app/src/lib/sidebar-layout/panel-address.ts), so a
+ * reload, Back and Forward, and a copied link open the same page.
  *
  * ONE LIST, READ BY BOTH SIDES. The app opens each page from it, and redirects today's addresses to
  * it; the server writes every link to a Bot's page through it (the server's bot-page-links.ts). A page

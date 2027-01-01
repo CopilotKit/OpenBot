@@ -62,7 +62,7 @@ function FilesInPanel({
 }
 
 /** Open one file's page in `panel`, with Back to where it was opened from (the list). */
-function openFilePage(
+export function openFilePage(
   panel: Pick<SidePanel, "open">,
   {
     file,
