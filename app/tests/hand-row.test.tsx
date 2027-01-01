@@ -168,7 +168,9 @@ async function open(theme: Theme, width: number) {
       .waitFor({ timeout: 15_000 });
   // The finished task's link has gone; its result carries Inspect work instead.
   await page
-    .locator(`a[data-slot=quiet-thread][aria-label="Inspect work: ${TITLES.done}"]`)
+    .locator(
+      `a[data-slot=quiet-thread][aria-label="Inspect work: ${TITLES.done}"]`,
+    )
     .waitFor({ state: "attached", timeout: 15_000 });
   await page
     .locator(`[data-slot=artifact-card][data-artifact-id="${MADE.id}"]`)
@@ -276,8 +278,9 @@ describe.skipIf(!asked)("a Bot's hand-off in the new design", () => {
                   name: link.getAttribute("aria-label"),
                   href: link.getAttribute("href"),
                   inResult:
-                    link.closest("[data-slot=task-report][data-kind=result]") !==
-                    null,
+                    link.closest(
+                      "[data-slot=task-report][data-kind=result]",
+                    ) !== null,
                 })),
               ),
           ).toEqual([

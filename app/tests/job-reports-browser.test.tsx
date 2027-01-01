@@ -137,12 +137,14 @@ const report = (page: Page, task: string, shape?: string) =>
 /** Until the tools' row is drawn at this opacity: shown ("1") or hidden ("0"). */
 async function opacityIs(tray: Locator, value: "0" | "1") {
   const row = await tray.elementHandle();
-  await tray.page().waitForFunction(
-    ([element, wanted]) =>
-      element instanceof Element &&
-      getComputedStyle(element).opacity === wanted,
-    [row, value] as const,
-  );
+  await tray
+    .page()
+    .waitForFunction(
+      ([element, wanted]) =>
+        element instanceof Element &&
+        getComputedStyle(element).opacity === wanted,
+      [row, value] as const,
+    );
 }
 
 /** The region a report and its floating tray take, for its picture. */
@@ -222,7 +224,11 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
             expect(Math.abs(drawn.width - 103.5)).toBeLessThanOrEqual(3);
           } else {
             // Beside the bubble: the tools' 29px square, its label unseen.
-            expect(drawn).toMatchObject({ width: 29, height: 29, label: false });
+            expect(drawn).toMatchObject({
+              width: 29,
+              height: 29,
+              label: false,
+            });
           }
           await shootAround(page, result, `job-reports-result-tray-${at}`);
 
@@ -243,11 +249,13 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
           const outcome = report(page, STOPPED.id, "stop");
           await received.scrollIntoViewIfNeeded();
           await page.mouse.move(0, 0);
+          // at once: the history is fixed and every job was read before `open` returned.
           expect(
             await received
               .locator("[data-slot=stop-receipt]")
               .getAttribute("data-state"),
           ).toBe("received");
+          // at once: as above.
           expect(
             await outcome
               .locator("[data-slot=stop-receipt]")
@@ -261,19 +269,27 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
               .first(),
             `job-reports-stop-${at}`,
           );
-          const outcomeBubble = outcome.locator("[data-reply-bubble] p").first();
+          const outcomeBubble = outcome
+            .locator("[data-reply-bubble] p")
+            .first();
           if (touch) await outcomeBubble.tap();
           else await outcome.hover();
           await opacityIs(outcome.locator("[data-reply-actions]"), "1");
-          await shootAround(page, outcome, `job-reports-stop-outcome-tray-${at}`);
+          await shootAround(
+            page,
+            outcome,
+            `job-reports-stop-outcome-tray-${at}`,
+          );
 
           // A result that came back in part, in its bubble with its tools.
           const partial = report(page, PARTIAL.id, "partial");
           await partial.scrollIntoViewIfNeeded();
           await page.mouse.move(0, 0);
-          if (touch) await partial.locator("[data-reply-bubble] p").first().tap();
+          if (touch)
+            await partial.locator("[data-reply-bubble] p").first().tap();
           else await partial.hover();
           await opacityIs(partial.locator("[data-reply-actions]"), "1");
+          // at once: its tray is already shown, so its one bubble is drawn.
           expect(await partial.locator("[data-reply-bubble]").count()).toBe(1);
           await shootAround(page, partial, `job-reports-partial-${at}`);
         } finally {

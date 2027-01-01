@@ -258,83 +258,105 @@ const SETTLE_MS = 15_000;
 const TEST_MS = 30_000;
 
 describe("a job's report in the new design", () => {
-  test("each report is a reply in its bubble, with Inspect work first in its tools; a succeeded job's link goes, a failed or stopped one's stays", async () => {
-    draw(history());
-    await settled();
-    expect(drawn()).toEqual(EXPECTED);
-  }, TEST_MS);
+  test(
+    "each report is a reply in its bubble, with Inspect work first in its tools; a succeeded job's link goes, a failed or stopped one's stays",
+    async () => {
+      draw(history());
+      await settled();
+      expect(drawn()).toEqual(EXPECTED);
+    },
+    TEST_MS,
+  );
 
-  test("Inspect work is shown as the reply's other tools are: under the pointer, after a tap, and reached by the keyboard", async () => {
-    const { view } = draw(history());
-    await settled();
-    const inspect = await view.findByRole("link", {
-      name: `Inspect work: ${DONE.title}`,
-    });
-    const tray = inspect.closest("[data-reply-actions]");
-    if (!(tray instanceof HTMLElement)) throw new Error("no tray");
-    // The tray the reply's Copy, Quote and More live in, with their show and hide.
-    expect(tray.querySelector("button[aria-label='Copy reply']")).not.toBeNull();
-    for (const shown of REPLY_TOOLS_SHOWN.split(" "))
-      expect(tray.classList.contains(shown)).toBe(true);
-    // Reachable: in the tab order, not hidden from the keyboard or a screen reader.
-    expect(tray.hasAttribute("inert")).toBe(false);
-    expect(tray.getAttribute("aria-hidden")).toBeNull();
-    expect(inspect.tabIndex).toBeGreaterThanOrEqual(0);
-    act(() => inspect.focus());
-    expect(document.activeElement).toBe(inspect);
-    // Its visible name to a finger, and the glyph it shows beside the bubble.
-    expect(
-      inspect.querySelector("[data-slot=quiet-thread-label]")?.textContent,
-    ).toBe("Subthread");
-    expect(inspect.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
-      "true",
-    );
-  }, TEST_MS);
+  test(
+    "Inspect work is shown as the reply's other tools are: under the pointer, after a tap, and reached by the keyboard",
+    async () => {
+      const { view } = draw(history());
+      await settled();
+      const inspect = await view.findByRole("link", {
+        name: `Inspect work: ${DONE.title}`,
+      });
+      const tray = inspect.closest("[data-reply-actions]");
+      if (!(tray instanceof HTMLElement)) throw new Error("no tray");
+      // The tray the reply's Copy, Quote and More live in, with their show and hide.
+      expect(
+        tray.querySelector("button[aria-label='Copy reply']"),
+      ).not.toBeNull();
+      for (const shown of REPLY_TOOLS_SHOWN.split(" "))
+        expect(tray.classList.contains(shown)).toBe(true);
+      // Reachable: in the tab order, not hidden from the keyboard or a screen reader.
+      expect(tray.hasAttribute("inert")).toBe(false);
+      expect(tray.getAttribute("aria-hidden")).toBeNull();
+      expect(inspect.tabIndex).toBeGreaterThanOrEqual(0);
+      act(() => inspect.focus());
+      expect(document.activeElement).toBe(inspect);
+      // Its visible name to a finger, and the glyph it shows beside the bubble.
+      expect(
+        inspect.querySelector("[data-slot=quiet-thread-label]")?.textContent,
+      ).toBe("Subthread");
+      expect(inspect.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
+        "true",
+      );
+    },
+    TEST_MS,
+  );
 
-  test("the Stop receipt is named by its job, in both its states", async () => {
-    const { view } = draw(history());
-    await settled();
-    const receipts = await view.findAllByRole("group", {
-      name: STOPPED.title,
-    });
-    expect(
-      receipts.map((receipt) => receipt.getAttribute("data-state")),
-    ).toEqual(["received", "outcome"]);
-    for (const receipt of receipts)
-      expect(receipt.querySelector("[data-slot=stop-mark]")).not.toBeNull();
-  }, TEST_MS);
+  test(
+    "the Stop receipt is named by its job, in both its states",
+    async () => {
+      const { view } = draw(history());
+      await settled();
+      const receipts = await view.findAllByRole("group", {
+        name: STOPPED.title,
+      });
+      expect(
+        receipts.map((receipt) => receipt.getAttribute("data-state")),
+      ).toEqual(["received", "outcome"]);
+      for (const receipt of receipts)
+        expect(receipt.querySelector("[data-slot=stop-mark]")).not.toBeNull();
+    },
+    TEST_MS,
+  );
 
-  test("a reload draws the same, and a Stop's outcome corrected in place redraws its words", async () => {
-    draw(history());
-    await settled();
-    const before = drawn();
-    cleanup();
-    queryClient.clear();
-    await settleReactWork();
+  test(
+    "a reload draws the same, and a Stop's outcome corrected in place redraws its words",
+    async () => {
+      draw(history());
+      await settled();
+      const before = drawn();
+      cleanup();
+      queryClient.clear();
+      await settleReactWork();
 
-    // Opened again: drawn fresh from history, with nothing cached.
-    const { view, update } = draw(history());
-    await settled();
-    expect(drawn()).toEqual(before);
-    await view.findByText(OUTCOME_WORDS);
+      // Opened again: drawn fresh from history, with nothing cached.
+      const { view, update } = draw(history());
+      await settled();
+      expect(drawn()).toEqual(before);
+      await view.findByText(OUTCOME_WORDS);
 
-    // A later receipt corrects the outcome: the same message, new words.
-    update(history(CORRECTED_WORDS));
-    await view.findByText(CORRECTED_WORDS);
-    expect(view.queryByText(OUTCOME_WORDS)).toBeNull();
-    expect(
-      document.querySelectorAll(
-        `[data-message-id="${OUTCOME_ID}"] [data-slot=stop-receipt][data-state=outcome]`,
-      ).length,
-    ).toBe(1);
-  }, TEST_MS);
+      // A later receipt corrects the outcome: the same message, new words.
+      update(history(CORRECTED_WORDS));
+      await view.findByText(CORRECTED_WORDS);
+      expect(view.queryByText(OUTCOME_WORDS)).toBeNull();
+      expect(
+        document.querySelectorAll(
+          `[data-message-id="${OUTCOME_ID}"] [data-slot=stop-receipt][data-state=outcome]`,
+        ).length,
+      ).toBe(1);
+    },
+    TEST_MS,
+  );
 
-  test("with the new design off, today's reports are drawn as before: no Inspect work, no Stop receipt", async () => {
-    const { view } = draw(history(), false);
-    await view.findByText(OUTCOME_WORDS);
-    await settleReactWork();
-    expect(document.querySelector("[data-slot=quiet-thread]")).toBeNull();
-    expect(document.querySelector("[data-slot=stop-receipt]")).toBeNull();
-    expect(document.querySelector("[data-reply-bubble]")).toBeNull();
-  }, TEST_MS);
+  test(
+    "with the new design off, today's reports are drawn as before: no Inspect work, no Stop receipt",
+    async () => {
+      const { view } = draw(history(), false);
+      await view.findByText(OUTCOME_WORDS);
+      await settleReactWork();
+      expect(document.querySelector("[data-slot=quiet-thread]")).toBeNull();
+      expect(document.querySelector("[data-slot=stop-receipt]")).toBeNull();
+      expect(document.querySelector("[data-reply-bubble]")).toBeNull();
+    },
+    TEST_MS,
+  );
 });

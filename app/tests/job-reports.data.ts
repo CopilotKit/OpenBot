@@ -77,7 +77,6 @@ export function apiTask(job: Job) {
   };
 }
 
-
 /** The person's ask, and the Bot's acknowledgement handing the job out. */
 export function handedOut(job: Job, asked: string): Message[] {
   return [
@@ -160,4 +159,3 @@ export function history(outcome = OUTCOME_WORDS): Message[] {
     },
   ];
 }
-
