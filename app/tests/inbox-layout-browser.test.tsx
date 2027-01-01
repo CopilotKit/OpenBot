@@ -43,6 +43,9 @@ import { test } from "./renderer-crash";
  *   Chief of Staff page would start one (it has never looked).
  * - Work on it, with no card on file and the free trial used up, stops at the card check and sends
  *   nothing; with a card on file it sends one Work on it and opens the conversation it names.
+ * - On a phone, each tab's first screen (Home, the Inbox, Settings, the Subthreads and Bots lists)
+ *   ends where the 76px tab bar at its foot begins, and nothing of it scrolls on under the bar; a page
+ *   opened from one (a finding, a page of Settings) has no tab bar and the whole screen.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/inbox-layout-browser.test.tsx
  *
@@ -221,7 +224,12 @@ type Opened = { page: Page; asked: () => Promise<Asked[]> };
 async function open(
   engine: string,
   path: string,
-  { view, theme, world }: { view: View; theme: Theme; world: World },
+  {
+    view,
+    theme,
+    world,
+    ready = REGION,
+  }: { view: View; theme: Theme; world: World; ready?: string },
 ): Promise<Opened> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
   if (!browser) throw new Error(`no ${engine}`);
@@ -266,7 +274,7 @@ async function open(
     );
   };
   await page.goto(`${ORIGIN}${path}`);
-  await page.locator(REGION).waitFor();
+  await page.locator(ready).first().waitFor();
   await restyle(page);
   return {
     page,
@@ -291,11 +299,23 @@ async function measure(page: Page, selectors: Record<string, string>) {
         }
         const rect = element.getBoundingClientRect();
         const style = getComputedStyle(element);
+        // The design's #work holds the phone's tab bar at its foot (the prototype puts `.phoneRoutes`
+        // inside #work, in the flow, under the list); ours docks it under the page, beside it, the
+        // page ending where the bar begins. So on a screen with the tab bar, the design's #work is the
+        // page and its bar together. Where the page itself ends is held by the test of every phone
+        // page under the tab bar, below.
+        const dock = document
+          .querySelector("[data-phone-tabs-dock]")
+          ?.getBoundingClientRect();
+        const bottom =
+          key === "#work" && dock
+            ? Math.max(rect.bottom, dock.bottom)
+            : rect.bottom;
         out[key] = {
           x: rect.left - base.left,
           y: rect.top - base.top,
           w: rect.width,
-          h: rect.height,
+          h: bottom - rect.top,
           size: style.fontSize,
           weight: style.fontWeight,
           line: style.lineHeight,
@@ -319,6 +339,56 @@ async function measure(page: Page, selectors: Record<string, string>) {
     { selectors, region: REGION },
   );
 }
+
+/**
+ * The phone's tab bar under the page, if it shows (its box, rounded), where the page's own room ends
+ * (the frame's page column, less the room it keeps for the bar), and anything of the page that
+ * scrolls on below that.
+ */
+const placed = (page: Page) =>
+  page.evaluate(() => {
+    const round = (value: number) => Math.round(value);
+    const dock = document
+      .querySelector("[data-phone-tabs-dock]")
+      ?.getBoundingClientRect();
+    const main = document.querySelector<HTMLElement>(".shell-main");
+    if (!main) return { bar: null, end: null, under: ["no page"] };
+    const box = main.getBoundingClientRect();
+    const end =
+      box.bottom - Number.parseFloat(getComputedStyle(main).paddingBottom);
+    const under = [...main.querySelectorAll<HTMLElement>("*")]
+      .filter(
+        (one) =>
+          /auto|scroll/.test(getComputedStyle(one).overflowY) &&
+          one.getBoundingClientRect().bottom > end + 0.5,
+      )
+      .map((one) => one.className || one.tagName);
+    return {
+      bar: dock
+        ? { y: round(dock.top), h: round(dock.height), w: round(dock.width) }
+        : null,
+      end: round(end),
+      under,
+    };
+  });
+
+/** A phone list's own tab bar (its box, rounded) and where the list above it ends. */
+const listPlaced = (page: Page) =>
+  page.evaluate(() => {
+    const round = (value: number) => Math.round(value);
+    const bar = document
+      .querySelector(".side-panel-phone-footer [data-phone-tabs]")
+      ?.getBoundingClientRect();
+    const list = document
+      .querySelector(".side-panel[data-full-screen] .side-panel-body")
+      ?.getBoundingClientRect();
+    return {
+      bar: bar
+        ? { y: round(bar.top), h: round(bar.height), w: round(bar.width) }
+        : null,
+      end: list ? round(list.bottom) : null,
+    };
+  });
 
 /** A CSS colour as sRGB numbers, 0-255 and alpha 0-1, whatever syntax the engine wrote it in. */
 export function srgb(colour: string): [number, number, number, number] | null {
@@ -653,6 +723,54 @@ describe.skipIf(!asked)("the Inbox", () => {
         // The design's own alert, not the app's destructive red.
         expect(sameColour(destructive, alert)).toBe(false);
       }, 120_000);
+
+    test(`on a phone, each tab's first screen ends where the tab bar begins, and a page opened from one has the whole screen, in ${engine}`, async () => {
+      const { width, height } = WINDOWS.phone;
+      // The design's tab bar (`.phoneRoutes`, prototype 3915): the screen's width, 76px at its foot.
+      const bar = { y: height - 76, h: 76, w: width };
+      for (const [path, ready, tabs] of [
+        ["/", "[data-phone-tabs-dock]", true],
+        ["/inbox", REGION, true],
+        ["/settings", "[data-phone-tabs-dock]", true],
+        [`/inbox/findings/${FINDING_ID}`, REGION, false],
+        ["/settings/notifications", ".shell-main h1", false],
+      ] as const) {
+        const { page } = await open(engine, path, {
+          view: "phone",
+          theme: "light",
+          world: WORLD,
+          ready,
+        });
+        await expectSettled(() => placed(page)).toEqual({
+          bar: tabs ? bar : null,
+          // Where the page's own room ends: at the bar's top, or the screen's foot.
+          end: tabs ? bar.y : height,
+          // Nothing of the page scrolls on under the bar.
+          under: [],
+        });
+        await shoot(
+          page,
+          `tab-bar${path === "/" ? "-home" : path.replaceAll("/", "-")}`,
+        );
+        if (path !== "/inbox") continue;
+        // The Subthreads and Bots lists: full screen, their own bar at their foot, the list above it.
+        for (const name of ["Bots", "Subthreads"]) {
+          await page
+            .locator("[data-phone-tabs]")
+            .last()
+            .getByRole("button", { name, exact: true })
+            .click();
+          await page.locator(".side-panel[data-full-screen]").waitFor();
+          // The list's sheet brings classes the page had none of when it was styled.
+          await restyle(page);
+          await expectSettled(() => listPlaced(page)).toEqual({
+            bar,
+            end: bar.y,
+          });
+          await shoot(page, `tab-bar-${name.toLowerCase()}`);
+        }
+      }
+    }, 240_000);
 
     test(`opening it, every tab, a finding, a row by its address, a review and Back read only, in ${engine}`, async () => {
       const { page, asked: requests } = await open(engine, "/inbox", {
