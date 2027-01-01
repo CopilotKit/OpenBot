@@ -128,8 +128,9 @@ a routine, a goal or another Bot, because it lets the Bot look and raise things 
 
 Inbox is where you see everything that needs your attention, from every Bot. Open it from **Inbox**
 in the rail. Your **Inbox** is one list of everything your Bots bring you, from every Bot: what they raised, the
-approvals and questions waiting on you, and your tasks. Each row says which Bot it came from. It has
-three tabs:
+approvals and questions waiting on you, and your tasks. A row shows the Bot that brought it to you.
+A check covering several Bots says **Checks across Bots** in place of a single Bot's name and
+picture. A link to an item opens it in place, even far down the list. Inbox has three tabs.
 
 - **For review**: what waits on you, **Now** first, then **Today**, newest first by when each thing
   last changed, the time each row shows. Under it, **Later** keeps what you put off.

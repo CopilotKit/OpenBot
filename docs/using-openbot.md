@@ -78,8 +78,10 @@ outside a box, and your words go into the message box, from the first letter. Ke
 or Alt still do their own thing, and so do Tab, Enter, Space and the arrows, and anything typed in a
 dialog or a menu stays there.
 
-Once you send a message, the composer may offer notifications for when a Bot finishes or needs
-your approval. Press **Enable** to turn them on, or **Dismiss notifications** to close the offer.
+After you send a message, OpenBot may offer to tell you when a Bot finishes or needs your
+approval. In the new design the offer appears at the top of the screen. In the earlier design
+it appears in the message box. Press **Enable** to turn notifications on, or **Dismiss
+notifications** to close the offer. You can turn them on later in **Settings** → **Notifications**.
 
 After you sign in again to OpenBot Mobile on an iPhone that allows its notifications, Chats may show
 **Turn notifications on again** with a switch. Tap the switch to turn them on.
@@ -300,6 +302,11 @@ on a phone). New Bot opens over the page you're on; close it and you're back whe
 
 ### Pin, archive and filter subthreads
 
+If the list is empty, choose **New Subthread** to give a subject its own conversation. To see
+work your Bots are driving, open **Filter subthreads** and choose **Bots are driving**. Scroll
+down to see older work. When using the keyboard, press **Load older subthreads** at the end of
+the list to continue from the first new row.
+
 - Pinned subthreads stay at the top of the list. Drag a pin to change its place among your pins.
 - **Archive** takes a subthread out of the list without deleting it. **Undo** brings it straight
   back. Find it later in Search, under **Archived**, and unarchive it there. A routine that posts to
@@ -397,8 +404,9 @@ smaller window the panel opens over the conversation.
 
 ### Bot settings
 
-Press the sliders beside a conversation's Bot to open **Bot settings** in the side panel. At the
-top are the Bot's orb, its name and what it does. Under them:
+Press the gear at the top of the chat or the sliders beside the Bot in the list. Both open
+**Bot settings** beside your chat. On a phone, choose **Bot settings** in **Conversation options**.
+At the top are the Bot's orb, its name and what it does. Under them:
 
 - **Active** pauses the Bot's work for you, and starts it again. Nobody else's Bot is paused.
 - **Routines**, **Proactivity**, **Plugins**, **Artifacts**, **Memory**, **Skills** and
@@ -464,7 +472,9 @@ in a Bot's answer, a card, an email or a bookmark, opens it too: from inside Ope
 you're on, and from outside over Home. A link to the Templates page opens **New Bot** on its
 templates, with what the link searched for, and a link to one template opens its details there.
 
-**Pin Bot**, beside **Close panel**, keeps the Bot at the top of your Bots. Only your list changes.
+To keep a Bot at the top of your list, right-click it on the Bot rail or focus it and press
+Shift+F10. Choose **Pin Bot**. To put it back, choose **Unpin Bot** from the same menu. Only
+your list changes.
 
 **A link to a page of Bot settings.** Every page of Bot settings has a link of its own: a Bot's
 answer, a card in a conversation or an email can point straight at it, such as the Bot's Memory or
@@ -476,7 +486,8 @@ the Bot's Plugins and Sharing in Bot settings. Bot admin's other pages open as b
 
 **Choose a Bot's orb color.** If you may change the Bot, press its orb at the top of Bot settings.
 Sixteen finishes open under it: twelve colors, Marble, and three metals. Pick one and the Bot is
-drawn in it at once, for everybody who sees it. Only this Bot changes. If OpenBot can't save it, the
+drawn in it at once, for everybody who sees it. The accent in charts the Bot made changes too,
+including charts already in the conversation. Only this Bot changes. If OpenBot can't save it, the
 orb goes back to its color and the panel says why. Press the orb again, or Escape, to close the
 colors.
 
@@ -712,10 +723,15 @@ start. Choose the first to send it as your first message, **Work with another Bo
 A subthread opens on its name at the top, with **Back to** the Bot beside it, and then its messages.
 It never opens on the Bot's introduction, a subthread a Bot started for you included. One you
 started that has nothing in it yet opens as its draft does (see **Start a subthread** below).
+In your main chat, messages appear in bubbles. In a subthread, messages and charts share the
+width of the page. When you're reading older messages, press the down arrow (**Jump to the
+latest message**) above the message box to return to the newest reply.
 
 - **Send from Home.** Home's message box shows who your message goes to, in the box, with the Bot's
   orb and name. Press it to choose another Bot: **Send to** lists your Bots in your own order, and
-  **Search Bots** finds one by name or by what it does. What you typed stays. Send, and the message
+  **Search Bots** finds one by name or by what it does. Use the arrow keys and Enter to choose.
+  Escape returns to your draft. A Bot you tag with `@` appears as a name in your message.
+  What you typed stays. Send, and the message
   goes into your chat with that Bot, which opens: the same chat every time, not a new conversation.
   Home remembers the Bot you last sent to on this device. A link that names a Bot (`/?bot=`) picks
   it, and words that start with a Bot's name ("Chief of Staff, plan my week") pick that Bot unless
@@ -863,7 +879,8 @@ chat** on its card. This works the same for every Bot, yours or one you connecte
 **...** at the end of the bar at the top of a chat (**Conversation options**) opens its options.
 
 - **Chat options**, in your chat with a Bot: **New Subthread** (a new subthread with the Bot),
-  **Start a group** (where your OpenBot offers shared conversations), the Bot's **Tasks**,
+  **Start a group** (where your OpenBot offers shared conversations), **Pin** or **Unpin** for
+  the conversation, the Bot's **Tasks**,
   **Routines** and **Goals**, **Bot settings**, **Global settings** and **OpenBot home**. Your chat
   with a Bot can't be deleted or moved to another Bot: it is your one chat with it.
 - **Subthread options**, in a subthread: **Back to** the Bot, **Rename** (for a subthread you
@@ -2103,12 +2120,12 @@ sit under your facts. On **Skills**, the **Every Bot** list holds your skills, w
 **Upload skill** under them. Where your organization has Learning and OpenBot can run a browser for
 you, **Skills** starts with **Teach a Bot**, where you show a Bot a task once in your browser.
 
-**Skin**, under General's Preferences after Appearance, changes how OpenBot looks for you, on
-every device: **OpenBot**, **OpenDuet** (one phone-width column, a menu and a Chat and Tasks bar),
-**OpenDots** (a dot for each Bot down the side and a top bar with the Bot's pause and its computer)
-or **OpenFuse** (one Bot at the centre, with Chat, Activity, Ideas, Routines and Connectors along
-the bottom). Every skin keeps everything OpenBot does, each Bot keeps its colour, and the skin you
-chose before stays chosen.
+Choose **Light**, **Dark** or **System** under **Appearance** in **General**. **System** follows
+your device. In the new design, the Bot rail and the subthread list have their own controls.
+See [Your Bots and their subthreads](#your-bots-and-their-subthreads-the-new-design).
+
+In the earlier design, **Skin** changes the layout and **Conversation list** chooses between
+**Compact** and **Detailed**. Your saved choices are kept.
 
 **Account access**, under General's Preferences, holds your **Vault** (with how many logins it
 keeps), **Sessions** (where you're signed in) and **API keys**.
