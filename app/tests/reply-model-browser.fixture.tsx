@@ -100,7 +100,7 @@ const bot = (id: string, name: string, finish: string) => ({
   roleDescription: "Keeps the books.",
   avatarSeed: id,
   finish,
-  visibility: "private",
+  visibility: "private" as const,
   endpoint: null,
   builtIn: false,
   hasAuth: false,
