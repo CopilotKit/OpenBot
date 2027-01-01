@@ -51,34 +51,31 @@ pub const HEADING: &str = "Getting OpenBot ready";
 pub const LINE: &str = "This can take a minute.";
 
 /// The setup screens' colours, as RGB, from `desktop/src/styles.css`: the ground (`--surface-main`,
-/// which is `--sidebar`), the page (`--background`, the new design's canvas) and the edge a line
-/// takes (`--border`), the heading's ink (`--foreground`) and the line's (`--muted-foreground`).
+/// which is `--sidebar`), the page (`--background`, the new design's canvas, which draws no edge),
+/// the heading's ink (`--foreground`) and the line's (`--muted-foreground`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Palette {
     pub ground: (u8, u8, u8),
     pub card: (u8, u8, u8),
-    pub border: (u8, u8, u8),
     pub ink: (u8, u8, u8),
     pub soft: (u8, u8, u8),
 }
 
-/// Light: the new design's sidebar, canvas, border, foreground and muted-foreground, in sRGB.
+/// Light: the new design's sidebar, canvas, foreground and muted-foreground, in sRGB.
 pub const LIGHT: Palette = Palette {
-    // tokens/src/redesign.ts, light: ground=sidebar card=background border=border ink=foreground soft=muted-foreground (bun run tokens:generate)
+    // tokens/src/redesign.ts, light: ground=sidebar card=background ink=foreground soft=muted-foreground (bun run tokens:generate)
     ground: (0xef, 0xf0, 0xf3),
     card: (0xff, 0xff, 0xff),
-    border: (0xe7, 0xe7, 0xe7),
     ink: (0x10, 0x11, 0x16),
     soft: (0x56, 0x58, 0x5d),
     // end of tokens/src/redesign.ts
 };
 
-/// Dark: the same five, in sRGB.
+/// Dark: the same four, in sRGB.
 pub const DARK: Palette = Palette {
-    // tokens/src/redesign.ts, dark: ground=sidebar card=background border=border ink=foreground soft=muted-foreground (bun run tokens:generate)
+    // tokens/src/redesign.ts, dark: ground=sidebar card=background ink=foreground soft=muted-foreground (bun run tokens:generate)
     ground: (0x0b, 0x0b, 0x0e),
     card: (0x17, 0x17, 0x19),
-    border: (0x33, 0x33, 0x35),
     ink: (0xf2, 0xf2, 0xf4),
     soft: (0xb7, 0xb7, 0xbc),
     // end of tokens/src/redesign.ts
@@ -847,7 +844,7 @@ mod tests {
     #[test]
     fn the_cover_is_the_setup_pages_own_card_in_its_own_colours_and_words() {
         let styles = include_str!("../../src/styles.css");
-        // The five colours the palette mirrors come from the same place as styles.css's, light and
+        // The four colours the palette mirrors come from the same place as styles.css's, light and
         // dark: the new design's tokens, each written into both files by `bun run tokens:generate`
         // (tokens' own test holds the values to tokens/src/redesign.ts).
         let own = include_str!("first_paint.rs");
@@ -857,20 +854,14 @@ mod tests {
                 .lines()
                 .find(|line| line.contains(&region))
                 .unwrap_or_else(|| panic!("styles.css has no {mode} region of the new design"));
-            for name in [
-                "sidebar",
-                "background",
-                "border",
-                "foreground",
-                "muted-foreground",
-            ] {
+            for name in ["sidebar", "background", "foreground", "muted-foreground"] {
                 assert!(
                     line.split_whitespace().any(|word| word == name),
                     "styles.css's {mode} region no longer writes {name}"
                 );
             }
             assert!(own.contains(&format!(
-                "// tokens/src/redesign.ts, {mode}: ground=sidebar card=background border=border ink=foreground soft=muted-foreground (bun run tokens:generate)"
+                "// tokens/src/redesign.ts, {mode}: ground=sidebar card=background ink=foreground soft=muted-foreground (bun run tokens:generate)"
             )));
         }
         for token in [
