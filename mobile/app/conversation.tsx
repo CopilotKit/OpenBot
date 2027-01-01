@@ -200,13 +200,13 @@ const EVENT_ICONS = {
 } as const;
 
 /**
- * "Sent from" the Bot that sent a task, leading back to the conversation that asked for it, and the agent it went to
- * when it went to one, as the web app's line (`TaskSentFrom` in app/src/components/tasks/task-thread.tsx).
+ * "Sent from" the Bot that sent a task, leading back to the conversation that asked for it, as the web
+ * app's line (`TaskSentFrom` in app/src/components/tasks/task-thread.tsx).
  */
 function TaskSentFrom({ taskId }: { taskId: string }) {
   const task = useLoad(queries.task(taskId)).data;
   const bots = useLoad(queries.bots()).data;
-  const { label, to, conversationId } = sentFrom(task, bots);
+  const { label, conversationId } = sentFrom(task, bots);
   return (
     <>
       {conversationId ? (
@@ -230,7 +230,6 @@ function TaskSentFrom({ taskId }: { taskId: string }) {
       ) : (
         label
       )}
-      {to}
     </>
   );
 }
