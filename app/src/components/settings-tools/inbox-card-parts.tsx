@@ -99,11 +99,17 @@ export function usePlaceWords(): Record<Place, string> {
 }
 
 /** The screen the card opens at its foot: Inbox, on this entry's row when it has one. */
-export function useListScreen(entryId?: string, tab?: string): AdminScreen {
+export function useListScreen(
+  entryId?: string,
+  tab?: string,
+  /** The part of Inbox's history to open under Done today: done before today, or dismissed. */
+  history?: "done" | "dismissed",
+): AdminScreen {
   const redesign = useRedesign();
   if (!redesign) return { label: "Tasks", path: TASKS_TAB };
   const search = new URLSearchParams();
   if (tab) search.set("tab", tab);
+  if (tab === "done" && history) search.set("history", history);
   if (entryId) search.set("entry", entryId);
   const query = search.toString();
   return { label: "Inbox", path: query ? `/inbox?${query}` : "/inbox" };
@@ -581,7 +587,12 @@ export function HistoryReadCard({
 }) {
   const words = usePlaceWords();
   const dismissed = view === "dismissed";
-  const screen = useListScreen(undefined, dismissed ? undefined : "done");
+  // Inbox opens on the part of its history the card lists, under Done today.
+  const screen = useListScreen(
+    undefined,
+    "done",
+    dismissed ? "dismissed" : "done",
+  );
   // The server answers `{history: {view, entries, nextCursor, today}}`; a flat page is read the same.
   const page = isObject(output?.history) ? output.history : output;
   const entries = entriesNowOf(page?.entries);

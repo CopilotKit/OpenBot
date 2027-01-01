@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { ASK_WORDS } from "@/lib/inbox/words";
 import {
   couldNotFinish,
   failureSentence,
@@ -435,18 +436,6 @@ function TaskStanding({ task }: { task: TaskNow }) {
 /* ------------------------------------------------------------------------------------------------
  * The list
  * --------------------------------------------------------------------------------------------- */
-
-/** What an entry asks of the person, as the Tasks tab's badge says it. Unknown asks say nothing. */
-const ASK_WORDS: Record<string, string> = {
-  decision: "Decision",
-  action: "Action",
-  information: "For information",
-  approval: "Approve",
-  question: "Answer",
-  review: "Review",
-  input: "Give input",
-  retry: "Try again",
-};
 
 /** The mark on an entry's square, by what it is, as the Tasks tab draws it. */
 const KIND_ICONS: Record<string, IconLike> = {

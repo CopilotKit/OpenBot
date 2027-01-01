@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { BotRequest } from "../api/generated/model";
 import { queries } from "../queries";
 import { queryClient } from "../query-client";
+import { HISTORY_WORDS } from "../shared-copy/inbox-words";
 import { useLoad } from "../use-load";
 import {
   type InboxEntry,
@@ -306,9 +307,7 @@ export function useHistory(view: HistoryView, served: boolean, open: boolean) {
       if (query.hasNextPage && !query.isFetchingNextPage)
         void query.fetchNextPage();
     },
-    error: query.error
-      ? failureText(query.error, "Couldn't load what came before.")
-      : "",
+    error: query.error ? failureText(query.error, HISTORY_WORDS.failed) : "",
     refresh: () => query.refetch(),
   };
 }

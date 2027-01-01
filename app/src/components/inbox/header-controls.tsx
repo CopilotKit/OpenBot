@@ -1,3 +1,4 @@
+import { checkFound } from "@openbot/shared/inbox-words";
 import { QueryObserver, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -11,10 +12,12 @@ import {
 import {
   followLook,
   sayLookAnswer,
+  sayLookEnded,
   sayLookFailed,
   useLookFollowed,
 } from "@/components/proactivity/look-answer";
 import { Button } from "@/components/ui/button";
+import { toast } from "@/components/ui/toast";
 import {
   Dialog,
   DialogClose,
@@ -35,8 +38,11 @@ import {
   type ChiefOfStaffAnswer,
   chiefOfStaffQueryOptions,
 } from "@/lib/chief-of-staff/queries";
+import type { LastCheckIn } from "@/lib/api/generated/model";
+import { rowBot } from "@/lib/inbox/model";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
-import { lookRunning } from "@/lib/tasks-list/paused-run";
+import { lookRunning, lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
+import { tasksListQueryOptions } from "@/lib/tasks-list/queries";
 import { queryClient } from "@/query-client";
 
 /** Why a press of Check now ran nothing, said in a dialog with the way to change it. */
@@ -85,7 +91,14 @@ const STOPPED: Record<
  *
  * Its title says when it last checked, in the person's business-day time zone (`zone`).
  */
-export function CheckNow({ zone }: { zone: string | undefined }) {
+export function CheckNow({
+  zone,
+  inWords = false,
+}: {
+  zone: string | undefined;
+  /** Said in words, as a button of its own: For review's empty state, as the old list's Look now was. */
+  inWords?: boolean;
+}) {
   const navigate = useNavigate();
   // What is already known, never read for this: `enabled: false` only watches the cache.
   const known = useQuery({ ...chiefOfStaffQueryOptions(), enabled: false });
@@ -94,8 +107,11 @@ export function CheckNow({ zone }: { zone: string | undefined }) {
   const followed = useLookFollowed(chief?.checkInId);
   const [reading, setReading] = useState(false);
   const [stopped, setStopped] = useState<Stopped | null>(null);
+  /** What the last check pressed for here found, in the design's words, kept on the title. */
+  const [found, setFound] = useState<string | null>(null);
   const running = lookRunning(chief?.lastRun) || followed;
   const busy = reading || look.isPending || running;
+  // What it raised is For review: the first tab, where the design opens once a check finds something.
   const toInbox = () => void navigate({ to: "/inbox" });
 
   const press = async () => {
@@ -140,6 +156,7 @@ export function CheckNow({ zone }: { zone: string | undefined }) {
               select: (answered) => answered.chiefOfStaff?.lastRun ?? null,
             }),
             found: toInbox,
+            ended: (run, found) => sayCheckEnded(run, found, setFound),
           }),
         ),
       onError: sayLookFailed,
@@ -153,18 +170,21 @@ export function CheckNow({ zone }: { zone: string | undefined }) {
       <button
         aria-busy={busy}
         aria-label="Check now"
-        className="inbox-glyph"
-        data-check-now=""
+        className={inWords ? "inbox-act" : "inbox-glyph"}
+        {...(inWords ? { "data-empty-check": "" } : { "data-check-now": "" })}
         data-checking={running ? "" : undefined}
         onClick={() => void press()}
         title={
-          last
-            ? `Check now · Last checked ${clockTime(last, zone ? { zone } : {})}`
-            : "Check now"
+          found
+            ? `Check now · ${found}`
+            : last
+              ? `Check now · Last checked ${clockTime(last, zone ? { zone } : {})}`
+              : "Check now"
         }
         type="button"
       >
         <IconRefresh aria-hidden="true" />
+        {inWords ? <span>Check now</span> : null}
       </button>
       <Dialog
         onOpenChange={(open) => !open && setStopped(null)}
@@ -192,6 +212,78 @@ export function CheckNow({ zone }: { zone: string | undefined }) {
       </Dialog>
     </>
   );
+}
+
+/**
+ * What a check pressed for on Inbox found, once it ends, in the design's words: "One new finding from
+ * {Bot}" (the Bot whose finding it raised, read from the list as it now stands), or "No new findings".
+ * Said in a toast, with Open to For review when it found something, and kept on Check now's title. A
+ * check that waits on the person, couldn't look or was skipped says so as every look does.
+ */
+export function sayCheckEnded(
+  run: LastCheckIn,
+  found: () => void,
+  keep: (words: string) => void,
+): void {
+  if (
+    lookWaitsOnYou(run) ||
+    (run.outcome !== "raised" && run.outcome !== "quiet")
+  ) {
+    sayLookEnded(run, found);
+    return;
+  }
+  const tell = (words: string) => {
+    keep(words);
+    toast.add({
+      title: words,
+      type: "info",
+      ...(run.outcome === "raised"
+        ? { actionProps: { children: "Open", onClick: found } }
+        : {}),
+    });
+  };
+  if (run.outcome === "quiet") {
+    tell(checkFound(0));
+    return;
+  }
+  void newFindingsSince(run.startedAt).then(
+    (fresh) =>
+      tell(
+        checkFound(
+          Math.max(run.itemsRaised, fresh.count),
+          fresh.bots.length === 1 ? fresh.bots[0] : null,
+        ),
+      ),
+    () => tell(checkFound(Math.max(run.itemsRaised, 1))),
+  );
+}
+
+/** The findings raised since a check started, read from the list again, and the Bots they came from. */
+async function newFindingsSince(
+  startedAt: string,
+): Promise<{ count: number; bots: string[] }> {
+  const list = await queryClient.fetchQuery({
+    ...tasksListQueryOptions(),
+    staleTime: 0,
+  });
+  const since = Date.parse(startedAt);
+  const fresh = list.entries.filter(
+    (entry) =>
+      entry.kind === "item" &&
+      entry.state === "needs_you" &&
+      Date.parse(entry.raisedAt) >= since,
+  );
+  // Who found it: the Bot it came from, where another raised it (the checks across Bots), else its holder.
+  const bots = new Set(
+    fresh
+      .map(
+        (entry) =>
+          (entry.bots.find((bot) => bot.role === "origin") ?? rowBot(entry))
+            ?.name,
+      )
+      .filter((name): name is string => Boolean(name)),
+  );
+  return { count: fresh.length, bots: [...bots] };
 }
 
 /**
