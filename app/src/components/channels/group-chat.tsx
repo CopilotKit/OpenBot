@@ -129,6 +129,7 @@ import {
 import { newId } from "@/lib/new-id";
 import { isReplyDraftKey } from "@/lib/requests/dock-memory";
 import { waitingSaid } from "@/lib/requests/drawn-once";
+import { HeldForRequestError } from "@/lib/requests/held-for";
 import { requestKeys } from "@/lib/requests/queries";
 import { sentFilesOf } from "@/lib/shared-conversations/sent-files";
 import { labelledLines } from "@/lib/shared-conversations/speakers";
@@ -1059,7 +1060,9 @@ export function GroupChat({
           // The dock on the box's glass, drawn by its stack (`MessageBoxDock`).
           dock={readOnly ? null : requestDock.dock}
         >
-          {send.error && !readOnly ? (
+          {send.error &&
+          !(send.error instanceof HeldForRequestError) &&
+          !readOnly ? (
             <p className="pb-2 text-sm text-destructive" role="alert">
               {shared ? sharedFailureSaid(send.error) : failureSaid(send.error)}
             </p>
@@ -1273,10 +1276,20 @@ export function GroupChat({
                   return;
                 }
                 const files = takesFiles ? sentFilesOf(draft.attachments) : [];
-                await send.mutateAsync({
-                  ...sendInputOf(shared, newId(), draft),
-                  ...(files.length ? { files } : {}),
-                });
+                try {
+                  await send.mutateAsync({
+                    ...sendInputOf(shared, newId(), draft),
+                    ...(files.length ? { files } : {}),
+                  });
+                } catch (error) {
+                  /*
+                   * Held for a request (lib/requests/held-for.ts): the words go back in the box
+                   * (composer.tsx) and the request comes forward, said again to a screen reader.
+                   */
+                  if (error instanceof HeldForRequestError)
+                    requestDock.messageSent(error.held.requestId);
+                  throw error;
+                }
               }}
             />
           )}

@@ -4166,6 +4166,21 @@ export function ChannelChat({
      * conversation. It comes off the screen, and the throw parks it as queued to go again by itself
      * once the conversation is free (`conversation-view.tsx`). See `lockRefused`.
      */
+    /*
+     * HELD FOR A REQUEST: nothing ran and nothing was posted, so the message was never part of the
+     * conversation. It comes off the screen, and the throw puts the words back in the box while the
+     * request comes forward in the dock (`heldRun`).
+     */
+    if (heldRun.current) {
+      const held = heldRun.current;
+      heldRun.current = null;
+      awaitingReply.current = false;
+      turnFailure.current = null;
+      target.setMessages(
+        target.messages.filter((message) => existingMessageIds.has(message.id)),
+      );
+      throw new HeldForRequestError(held);
+    }
     if (lockRefused.current) {
       lockRefused.current = false;
       awaitingReply.current = false;
@@ -4708,6 +4723,12 @@ export function ChannelChat({
         // Seen failing here is read, though the roster never hears of it (mark-read.ts).
         runEndedIn(channel.id);
         runErrorSaid.current = true;
+        // Held for a request waiting on the person: nothing ran, nothing is said (`heldRun`).
+        const held = heldForRun(event);
+        if (held && awaitingReply.current) {
+          heldRun.current = held;
+          return;
+        }
         // Refused because a run was still going: the turn's message waits and goes again (`lockRefused`).
         if (threadBusy(event) && awaitingReply.current) {
           lockRefused.current = true;
@@ -4726,6 +4747,12 @@ export function ChannelChat({
         );
       },
       onRunFailed: ({ error }) => {
+        // The turn's first run held for a request waiting on the person: said nowhere (`heldRun`).
+        const held = heldForRun(error);
+        if (held && (awaitingReply.current || heldRun.current !== null)) {
+          heldRun.current = held;
+          return;
+        }
         // The turn's first run refused because a run was still going: said nowhere (`lockRefused`).
         if (
           threadBusy(error) &&
@@ -6047,6 +6074,15 @@ export function ChannelChat({
                   addsUnder = null;
                   await say(draft.text, draft.attachments);
                 } catch (error) {
+                  /*
+                   * HELD FOR A REQUEST, NOT FAILED (`heldRun`): nothing is said as a failure, the
+                   * words go back in the box (composer.tsx), and the request comes forward in the
+                   * dock, said again to a screen reader.
+                   */
+                  if (error instanceof HeldForRequestError) {
+                    requestDock.messageSent(error.held.requestId);
+                    throw error;
+                  }
                   // Every step of a send that fails says so, once (`sayUnsaid`), and the words go back
                   // in the box (composer.tsx), for Try again. The Bots it was for: the ones it tagged
                   // to add, else this conversation's.

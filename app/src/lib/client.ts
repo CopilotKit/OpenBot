@@ -19,6 +19,7 @@ import {
   CONVERSATION_WORK_TURN,
   capabilitiesValue,
   DATA_CHANGED,
+  REQUEST_HELD,
   SHARED_CONVERSATIONS,
 } from "@openbot/shared/client-capabilities";
 import { CLIENT_HEADER, clientToken } from "@openbot/shared/client-version";
@@ -78,6 +79,9 @@ export const CLIENT_NAME = clientToken("web");
  *   (lib/live/apply-hints.ts) instead of on a timer. No REST answer reads it.
  * - `shared-conversations`: shared conversations are listed and opened, on the group screen whatever
  *   their number of Bots (lib/channels/kind.ts), and the conversation events socket tells about them.
+ * - `request-held`: a message that only agrees, sent while a request waits on the person, is held for
+ *   it and never sent; the request comes forward in the dock and the words stay in the box
+ *   (lib/requests/held-for.ts).
  */
 export const PAGE_CAPABILITIES: readonly string[] = [
   COMPUTER_STEP_TAKEN,
@@ -85,6 +89,7 @@ export const PAGE_CAPABILITIES: readonly string[] = [
   ARTIFACT_ACTIVITY,
   DATA_CHANGED,
   SHARED_CONVERSATIONS,
+  REQUEST_HELD,
 ];
 
 /** {@link PAGE_CAPABILITIES} as the header and the conversation events socket carry it. */
