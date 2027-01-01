@@ -181,6 +181,12 @@ stays at the top of your list, for you alone. Deleting can't be undone. In a con
 people are in, deleting takes only you out, as leaving does: everyone else keeps it, with everything
 said in it, and is told you left.
 
+Where your OpenBot shows its new look, **Delete** is last in a subthread row's **...** (or a
+right-click on the row), and only on a subthread you own. A shared conversation you own has **Delete
+for everyone** instead, which first names everyone who loses it, then deletes it for all of them. One
+someone else owns has **Leave conversation** and no Delete. See [Leave or delete a shared
+conversation](#leave-or-delete-a-shared-conversation).
+
 Your main chat with a Bot has no **Delete**, and a Bot can't delete it for you either. Resetting the
 Bot, deleting your account or moving to another organization takes it, and the next time you open that
 Bot a new main chat starts.
@@ -612,7 +618,10 @@ start. Choose the first to send it as your first message, **Work with another Bo
   leaves nothing in your list. Send, and the subthread of your chat with that Bot is made with your
   message in it, and opens in the draft's place. You can choose another Bot in the box before you
   send, and **Open computer** at the top opens the Bot's computer. You drive a subthread, so **Take over** and **Hand back** work in it as in any subthread.
-  From the list of every Bot's subthreads, pick the Bot first. Or tag another Bot with `@` in your
+  On Home, **New Subthread** asks which Bot first, and the draft opens with that Bot in the box
+  while Home stays chosen with its list; the subthread stays in Home's list once you send. A
+  subthread you open from Home's list keeps Home chosen too, and one you open from a link opens in
+  its Bot's list. Or tag another Bot with `@` in your
   chat with a Bot, and the top line of the message box says **New Subthread with** that Bot. Send,
   and the message starts a subthread of its own, so your chat stays between you and the Bot. In a
   subthread, tagging a Bot that isn't there yet says **Add to this subthread**, and Send adds it.

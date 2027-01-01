@@ -23,6 +23,7 @@ import { SubthreadFirstView } from "@/components/main-chat/subthread-first-view"
 import { BACK_TYPE, HEADING_TYPE } from "@/components/main-chat/type";
 import { useBotsInOwnOrder } from "@/components/main-chat/use-home-main-chat";
 import { useMainChatSend } from "@/components/main-chat/use-main-chat-send";
+import { keepHomeList } from "@/components/redesign-shell/shell-state";
 import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
@@ -168,10 +169,12 @@ function NewSubthread() {
           skipApprovals: skipApprovals.choice,
         });
         // In the draft's place, as ChatGPT's new chat becomes the chat: Back goes where it came from.
+        // Started from Home's list, it stays there (`keepHomeList`).
         await navigate({
           to: "/channel/$channelId",
           params: { channelId: subthread.id },
           replace: true,
+          state: keepHomeList,
         });
       }
       forgetSavedDraft(DRAFT_KEY);
@@ -311,7 +314,11 @@ function NewSubthread() {
                 disabled={sent !== null}
                 inConversation
                 onChoose={(botId) =>
-                  void navigate({ replace: true, search: { agent: botId } })
+                  void navigate({
+                    replace: true,
+                    search: { agent: botId },
+                    state: keepHomeList,
+                  })
                 }
               />
               <ModelPicker
