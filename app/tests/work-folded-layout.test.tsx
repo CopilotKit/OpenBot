@@ -3,6 +3,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
+import { waitUntil } from "../../tests/support/wait-until";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
@@ -174,10 +175,10 @@ describe.skipIf(!asked)("a Bot's work in a conversation", () => {
           const card = page.getByRole("region", {
             name: "Waiting for your approval",
           });
-          const choice = card.getByRole("radio").last();
+          const choice = page.getByRole("radio", { name: "Deny" });
           const field = page.getByRole("textbox", { name: "Project name" });
           await work.click();
-          await choice.check({ force: true });
+          await card.locator("label", { has: choice }).click();
           await field.fill("June workshop");
           const formRow = await field.evaluate((el) =>
             el.closest("[data-message-id]")?.getAttribute("data-message-id"),
@@ -200,24 +201,43 @@ describe.skipIf(!asked)("a Bot's work in a conversation", () => {
           const viewport = page.locator(
             '[data-slot="message-scroller-viewport"]',
           );
-          await viewport.focus();
-          await viewport.hover();
-          await page.mouse.wheel(0, 100000);
           const last = page.locator('[data-message-id="later-199"]');
-          const visible = (locator: typeof last) =>
-            locator.evaluate((el) => {
-              const rect = el.getBoundingClientRect();
-              return rect.bottom > 0 && rect.top < innerHeight;
-            });
-          await expectSettled(() => visible(last)).toBe(true);
+          // On Linux WebKit a long wheel is split over frames. A size correction
+          // as rows come into view can stop it short. Keep scrolling as the reader
+          // would, then check the row is still visible after those measurements.
+          const readAt = async (edge: "start" | "end", row: typeof last) => {
+            await viewport.focus();
+            await viewport.hover();
+            await waitUntil(async () => {
+              const atEdge = await viewport.evaluate(
+                (el, edge) =>
+                  edge === "start"
+                    ? el.scrollTop <= 0
+                    : el.scrollHeight - el.clientHeight - el.scrollTop <= 1,
+                edge,
+              );
+              if (atEdge) return true;
+              await page.mouse.wheel(0, edge === "start" ? -2000 : 2000);
+              return false;
+            }, `the ${edge} of the conversation`);
+            await still(page, { heldReads: true });
+            await expectSettled(() =>
+              row.evaluate((el) => {
+                const rect = el.getBoundingClientRect();
+                const view = el
+                  .closest('[data-slot="message-scroller-viewport"]')
+                  ?.getBoundingClientRect();
+                return (
+                  !!view && rect.top >= view.top && rect.bottom <= view.bottom
+                );
+              }),
+            ).toBe(true);
+          };
+          await readAt("end", last);
           await expectSettled(async () => (await rows.count()) < 100).toBe(
             true,
           );
-          // Let the first wheel and the resulting measurements settle before reversing it.
-          await still(page, { heldReads: true });
-          await viewport.hover();
-          await page.mouse.wheel(0, -100000);
-          await expectSettled(() => visible(work)).toBe(true);
+          await readAt("start", work);
           await expectSettled(() =>
             work.evaluate((el) => el.closest("details")?.open),
           ).toBe(true);
@@ -229,10 +249,7 @@ describe.skipIf(!asked)("a Bot's work in a conversation", () => {
           await work.click();
           await page.getByRole("button", { name: "Submit answers" }).click();
           await expectSettled(() => field.count()).toBe(0);
-          await viewport.focus();
-          await viewport.hover();
-          await page.mouse.wheel(0, 100000);
-          await expectSettled(() => visible(last)).toBe(true);
+          await readAt("end", last);
           await expectSettled(() => work.count()).toBe(0);
           await expectSettled(() =>
             page.locator(`[data-message-id="${formRow}"]`).count(),
