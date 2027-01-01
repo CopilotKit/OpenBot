@@ -516,9 +516,20 @@ You can also ask a Bot to do these: "draw Scout in Gold" or "duplicate Scout". I
 changes anything.
 
 **A Bot's Plugins.** **Plugins** in Bot settings lists the connectors the Bot can use, under its
-name, each with the account it uses. Under **Add connector** are the rest, each with the step that
-gives it to this Bot: **Allow access**, **Connect account**, **Request access**, or **Requested**
-while an admin decides. Press one to open that connector. **All connectors** opens every connector.
+name, each with the account it uses; press one to open that connector. Under **Add connector** is
+every other connector your organization has, on or off, each with the step that gives it to this Bot
+and the button that takes it:
+
+- **Allow access**: you may give it, and your account is connected. Press **Allow** and the
+  connector moves up under the Bot's name.
+- **Connect account**: sign in with your own account first. **Connect and allow** opens the sign-in
+  and gives the Bot the connector once you're connected.
+- **Request access**: only an admin can turn it on or give it to this Bot, for example where your
+  organization allows only approved connectors. **Request access** asks your admins, with a note if
+  you like, and the row says **Requested** until they decide. **Withdraw** takes the request back.
+
+Where nobody can connect a connector on this OpenBot, the row says why and offers nothing to press.
+**All connectors** opens every connector.
 
 **A connector's page.** Once your account is connected, a connector's page shows **Your account**,
 then **Bot access** and **Tools**:
@@ -535,7 +546,9 @@ reach it. Nothing is added until you press **Add connector**; **Back** returns t
 you typed. You choose Bot access separately, on the connector's page.
 
 You can also ask a Bot: "add Figma's MCP server", "give Research my Notion" or "disconnect my
-Notion". It asks before it changes anything.
+Notion". It asks before it changes anything. For a connector only an admin can give, ask the Bot for
+it ("I need Linear here"): its card offers **Request access**. Signing in to a connector is yours
+to do: the card's **Connect** opens the sign-in.
 
 You can also ask a Bot: "show how my Bots are arranged", "move Atlas under Ledger", "group Scout and
 Atlas as Sales", "rename the Sales group to Revenue", "fold Sales", "archive this subthread",
