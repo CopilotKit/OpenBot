@@ -800,14 +800,29 @@
   font-weight: 560;
 }
 /*
- * A conversation's line under its title is its state, then when (ConversationStateLine): set as every
- * row's line (`.bot-settings-text em`, 12px on 1.5, the phone's 13px on 1.4), one line cut short,
- * with a state or without one (a server from before it).
+ * A conversation's line under its title is its state or decision, then when (ConversationStateLine),
+ * led by "Archived · " for an archived one: set as every row's line (`.bot-settings-text em`, 12px on
+ * 1.5, the phone's 13px on 1.4), one line cut short, with a state or without one (a server from
+ * before it).
  */
-:root[data-redesign] [data-conversations] .bot-settings-text em > span {
+:root[data-redesign] [data-conversations] .bot-settings-text em {
   display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root[data-redesign] [data-conversations] .bot-settings-text em > span {
+  display: inline;
   font-size: inherit;
   line-height: inherit;
+}
+/* Something unseen in it: the design's unread dot (`.unread-dot`), 7px, at the row's end. */
+:root[data-redesign] [data-conversations] .bot-settings-unread {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-inline: 4px;
+  border-radius: 50%;
 }
 :root[data-redesign] .bot-settings-group[data-changes] > .bot-settings-subhead {
   margin-inline: 0;

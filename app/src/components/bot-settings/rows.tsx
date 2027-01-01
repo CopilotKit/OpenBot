@@ -24,6 +24,7 @@ function RowBody({
   title,
   sub,
   value,
+  mark,
   chevron = true,
 }: {
   icon?: Glyph;
@@ -31,6 +32,8 @@ function RowBody({
   /** The line under the title: words, or a piece that draws them (a conversation's state line). */
   sub?: ReactNode;
   value?: string;
+  /** A small mark at the row's end, before its chevron (a conversation's unread dot). */
+  mark?: ReactNode;
   chevron?: boolean;
 }) {
   return (
@@ -43,6 +46,7 @@ function RowBody({
       {value !== undefined ? (
         <em className="bot-settings-value">{value}</em>
       ) : null}
+      {mark}
       {chevron ? (
         <IconChevronRight aria-hidden className="bot-settings-chevron" />
       ) : null}

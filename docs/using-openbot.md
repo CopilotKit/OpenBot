@@ -390,7 +390,10 @@ top are the Bot's orb, its name and what it does. Under them:
   people and teams, each at their own level.
 - **Activity** lists your conversations with the Bot, the latest first, each with where it stands
   and when: **Approval** (an approval waits for you), **Needs input** (a question waits for you),
-  **Working**, **Done** (the Bot said the last thing) or **Idle**. Press one to open it. For the organization's admins, where Bot Admin is on,
+  **Working**, **Done** (the Bot said the last thing) or **Idle**. Where you answered its latest
+  approval, it says **Approved** or **Declined** instead of Done or Idle. An archived conversation
+  starts its line with **Archived**, and a dot marks one with something you haven't read. Press one
+  to open it. For the organization's admins, where Bot Admin is on,
   **Changes** follows: who changed the Bot (its settings, sharing, roles, exports) and when, newest
   first. The Bot's work follows.
 - **Memory** lists what the Bot has learned about you, then **Add fact**. A fact you add is
