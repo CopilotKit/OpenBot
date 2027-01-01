@@ -1,7 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Glob } from "bun";
+
+// Reads the app's source tree, which a loaded machine can take past bun's default of 5 seconds.
+setDefaultTimeout(15_000);
 
 /**
  * THE LABEL "PERSONAL" NAMES A PLACE IN A LIST OR A HEADING, NEVER INSIDE A SENTENCE.

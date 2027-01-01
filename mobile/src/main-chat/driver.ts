@@ -108,28 +108,10 @@ export function reviewLabel(waiting: Waiting): string | null {
   }
 }
 
-/** What the Hand back dialog says will happen, after "{Bot} will report back in your chat." */
-export function handBackDetail({
-  waiting,
-  computerStep,
-  unsent,
-}: {
-  waiting: Waiting;
-  computerStep: boolean;
-  unsent: boolean;
-}): string {
-  const parts: string[] = [];
-  if (computerStep)
-    parts.push(
-      "This hands back the subthread only. Computer control stays the same.",
-    );
-  else if (waiting.kind === "approval")
-    parts.push("Your decision is still required.");
-  else if (waiting.kind === "question")
-    parts.push("The question will stay open.");
-  if (unsent) parts.push("Your draft stays here.");
-  return parts.join(" ");
-}
-
-/** The longest note a person can leave when handing back. */
-export const HAND_BACK_NOTE_MAX = 2000;
+// The Hand back sheet's words: the web app's, from shared/ (../shared-copy/hand-back-words.ts).
+export {
+  HAND_BACK_NOTE_MAX,
+  handBackDetail,
+  handBackSummary,
+  handBackTitle,
+} from "../shared-copy/hand-back-words";

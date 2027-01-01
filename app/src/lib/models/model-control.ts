@@ -13,7 +13,9 @@ import { usePickerCatalogue } from "./run-model";
  * FOUND IN THE END-TO-END RUN (1 Jan 2027): a conversation with the General Assistant had no model
  * control while Home showed one for it. In the new design the server reads a built-in Bot nobody set
  * as handing work out, and the conversation's box hid its control for such a Bot, while Home's asked
- * only whether the Bot runs on OpenBot's model. Each box had its own copy of the rule.
+ * only whether the Bot runs on OpenBot's model. Each box had its own copy of the rule. Then every
+ * main chat said Auto, held on, for a Bot that hands work out, because the server dropped the pick on
+ * the orchestrator's own turn; it uses it now, so such a Bot's box offers the picker.
  *
  * `bot`: the Bot the box's message goes to; null where it is picked when the message is sent; undefined
  * while it is still on its way.
@@ -24,10 +26,7 @@ export function useBoxModelControl(
 ) {
   const taking = useBotModelTaking(bot);
   const redesignDrawn = useRedesignDrawn();
-  const models = usePickerCatalogue(
-    picker,
-    taking === "pick" || taking === "handsOut",
-  );
+  const models = usePickerCatalogue(picker, taking === "pick");
   const control = modelControlFor(models.data, redesignDrawn, taking);
   return {
     taking,

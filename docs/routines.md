@@ -464,6 +464,15 @@ The conversation where it's waiting counts them on one line, such as "Skipped 2 
 on you." Answer there once, and the routine runs at its next time as usual. **Run now** still runs
 it, and a routine that starts when something happens in a connector still runs for each event.
 
+**Routines** says so too, so a routine that waits is never silent. Its row reads **Waiting for your
+decision**, with how many runs were skipped, such as "Waiting for your decision · 2 runs skipped",
+and **Review run** beside it opens the conversation where the question is. On the routine's own
+view, **Review run** takes the place of **Run now**. On the phone, the routine's row says the same,
+and **Review run** is on its screen.
+
+The question stays open until you answer it. It doesn't expire, and pausing or editing the routine
+leaves it open: the row keeps saying it waits, and you can still answer it.
+
 ### When a run is refused before it starts
 
 A run can be refused before it starts: an admin has turned off **Use Bots**, or the Bot's model isn't

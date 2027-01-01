@@ -33,7 +33,7 @@ setDefaultTimeout(180_000);
  *
  * The page hears a failure while the server has the message: the runtime stores the run and answers
  * 502, as a proxy cut off mid-request does; the page is then loaded again. The real conversation
- * (`ChannelChat`) against `conversation-browser-scene.ts`; the page is `send-leaves-with-page.fixture.tsx`.
+ * (`ChannelChat`) against `conversation-browser-scene.ts`; the page is `send-fails-no-box.fixture.tsx`.
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/send-leaves-with-page-browser.test.tsx
  */
@@ -194,7 +194,7 @@ beforeAll(async () => {
   if (!asked) return;
   server = await startConversationServer({
     answer: ANSWER,
-    fixture: "send-leaves-with-page.fixture.tsx",
+    fixture: "send-fails-no-box.fixture.tsx",
     also: mainChatServer,
     turn: offer,
   });
@@ -414,5 +414,85 @@ describe.skipIf(!asked)(
         );
         expect(takenIds).toHaveLength(1);
       });
+  },
+);
+
+/*
+ * A MESSAGE SENT FROM HOME, THE PAGE RELOADED AT ANY STEP OF ITS WAY INTO THE CONVERSATION, IS NEVER
+ * LOST. Found on staging: sent from Home, reloaded as the address became the conversation's, the
+ * message was nowhere (not in the chat, never at the server, the box empty, nothing said), in
+ * Chromium. The copy the browser keeps of it was written only once the page held its lock, a moment
+ * after the send, and a page reloaded in that moment never wrote it. Each step here reloads the page
+ * before the run reaches the server (the browser holds its request): the words come back in the box,
+ * it says the message wasn't sent, and Try again sends it once.
+ */
+describe.skipIf(!asked)(
+  "a message sent from Home, the page reloaded before it went",
+  () => {
+    const WORDS = "What meetings do I have today?";
+    const sentWith = () =>
+      server
+        .scene()
+        .posted.filter((run) =>
+          wordsOf(lastSaid(run as { messages?: Said[] })).startsWith(WORDS),
+        ).length;
+    const steps: {
+      name: string;
+      reached: (page: Page, runAsked: Promise<void>) => Promise<void>;
+    }[] = [
+      {
+        name: "the moment the address is the conversation's",
+        reached: (page) =>
+          page.waitForURL(`**/channel/${CONVERSATION}**`, {
+            waitUntil: "commit",
+          }),
+      },
+      {
+        name: "the moment its run is asked for",
+        reached: (_, runAsked) => runAsked,
+      },
+    ];
+    for (const engine of engines)
+      for (const step of steps)
+        test(`${step.name}: back in the box, said as not sent, and Try again sends it once, in ${engine}`, async () => {
+          const page = await open(engine, "/home");
+          /*
+           * Every run asked for until Try again is held, never answered: the reload takes one down with
+           * the page. A page that sent it again by itself would be held too, and counted below.
+           */
+          let letThrough = false;
+          let heldRuns = 0;
+          let asked: () => void = () => {};
+          const runAsked = new Promise<void>((resolve) => {
+            asked = resolve;
+          });
+          await page.route(
+            (url) => url.pathname.endsWith("/run"),
+            (route) => {
+              if (letThrough) return route.continue();
+              heldRuns += 1;
+              asked();
+            },
+          );
+          const reached = step.reached(page, runAsked);
+          await send(page, WORDS);
+          await reached;
+          await page.reload();
+          await box(page).waitFor({ timeout: 30_000 });
+          await expectSettled(async () =>
+            (await typed(page)).trim().startsWith(WORDS),
+          ).toBe(true);
+          const again = notice(page).getByRole("button", { name: "Try again" });
+          await again.waitFor({ timeout: 30_000 });
+          // at once: the notice is drawn (above); nothing reached the server, and no page sent it again.
+          expect(sentWith()).toBe(0);
+          expect(heldRuns).toBeLessThanOrEqual(1);
+          letThrough = true;
+          await again.click();
+          await expectSettled(sentWith).toBe(1);
+          await expectSettled(async () => (await typed(page)).trim()).toBe("");
+          // at once: the run was taken (above); one send, never two.
+          expect(sentWith()).toBe(1);
+        });
   },
 );

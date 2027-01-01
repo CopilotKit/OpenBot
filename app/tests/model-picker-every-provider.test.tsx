@@ -3,7 +3,6 @@ import {
   afterEach,
   beforeAll,
   expect,
-  mock,
   setDefaultTimeout,
   test,
 } from "bun:test";
@@ -16,13 +15,16 @@ import { AI_PROVIDERS } from "@/lib/ai-connection/providers";
 import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import type { CatalogueConnection, ModelCatalogue } from "@/lib/models/queries";
 import { queryClient } from "@/query-client";
+import { mockModuleForThisFile } from "./module-mock";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
 
 // It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
 
-mock.module("@/lib/marks", () => ({ markFor: vendoredMarkFor }));
+await mockModuleForThisFile("@/lib/marks", () => ({
+  markFor: vendoredMarkFor,
+}));
 const { ModelPicker } = await import(
   "@/components/channels/composer/model-picker"
 );

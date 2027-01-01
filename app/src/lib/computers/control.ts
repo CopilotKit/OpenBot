@@ -123,6 +123,8 @@ export const SIGNED_OUT = "signed-out";
 export async function readControlOrGone(
   computerId: string,
   signal?: AbortSignal,
+  /** Told why a read that answered nothing failed, so its reader can wait the right time (`failure-wait.ts`). */
+  failed?: (error: unknown) => void,
 ): Promise<ControlState | typeof BOT_GONE | typeof SIGNED_OUT | null> {
   let refusal: typeof BOT_GONE | typeof SIGNED_OUT | undefined;
   const control = await controlFrom(
@@ -135,6 +137,7 @@ export async function readControlOrGone(
       if (error instanceof ClientError && error.status === 404)
         refusal = BOT_GONE;
       else if (refusedAsSignedOut(error)) refusal = SIGNED_OUT;
+      else failed?.(error);
       throw error;
     }),
   );

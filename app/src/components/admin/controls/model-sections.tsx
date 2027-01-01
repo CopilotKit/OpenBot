@@ -21,6 +21,7 @@ import { AiConnectionRow } from "@/components/settings/ai-connection";
 import { ProviderTile } from "@/components/settings/ai-connection-chooser";
 import {
   AiConnectionRows,
+  ownAiNote,
   SEVERAL,
   SEVERAL_FOR_THE_ORGANIZATION,
 } from "@/components/settings/ai-connection-list";
@@ -62,6 +63,7 @@ import {
   desktopAiSupportQueryOptions,
   type PersonalAiConnection,
   personalAiConnectionQueryOptions,
+  useOwnAiConnections,
 } from "@/lib/ai-connection/queries";
 import {
   enterpriseOverviewQueryOptions,
@@ -191,9 +193,7 @@ export function ProviderSection() {
           </PageRows>
         )}
       </PageSection>
-      {cloud && personal.data ? (
-        <ViewerAiSection personal={personal.data} />
-      ) : null}
+      {cloud ? <ViewerAiSection /> : null}
     </>
   );
 }
@@ -254,56 +254,75 @@ function FixedConnectionRow({
 }
 
 /**
- * The viewer's own AI on OpenBot Cloud, which only they can change, in Settings → Your AI. Their
- * runs use it ahead of the organization's; with none of their own, the organization's.
+ * The viewer's own AI on OpenBot Cloud, which only they can change. Their runs use it ahead of the
+ * organization's; with none of their own, the organization's. Every connection of their own, one
+ * row each, read and drawn as Settings → AI providers draws them (`useOwnAiConnections`,
+ * `AiConnectionRows`), never only the one a run with no pick uses.
  */
-function ViewerAiSection({ personal }: { personal: PersonalAiConnection }) {
+function ViewerAiSection() {
+  const mine = useOwnAiConnections();
+  if (!mine) return null;
+  // The same sentence Settings adds: the organization's runs while they have none, or any of several.
+  const note = ownAiNote(mine.personal, mine.list);
+  return (
+    <PageSection
+      description={`Each person can connect their own AI. Bots use it when they work for them, ahead of the organization's.${note ? ` ${note}` : ""}`}
+      title="Your AI"
+    >
+      {mine.list ? (
+        <AiConnectionRows
+          list={mine.list}
+          organizationWide={false}
+          scope="personal"
+        />
+      ) : (
+        <ViewerAiRow personal={mine.personal} />
+      )}
+    </PageSection>
+  );
+}
+
+/** The one row from before, against an OpenBot older than several connections: it leads to Settings. */
+function ViewerAiRow({ personal }: { personal: PersonalAiConnection }) {
   const described =
     personal.uses === "personal"
       ? describeConnection(personal.connection)
       : null;
   return (
-    <PageSection
-      description="Each person can connect their own AI. Bots use it when they work for them, ahead of the organization's."
-      title="Your AI"
-    >
-      <PageRows>
-        <Item render={<Link to="/settings/providers" />} size="sm">
-          {described ? (
-            <ProviderTile
-              provider={providerById(personal.connection.provider)}
-            />
-          ) : (
-            <ItemMedia variant="icon">
-              {personal.uses === "organization" ? (
-                <IconBuilding />
-              ) : (
-                <IconSparkles />
-              )}
-            </ItemMedia>
-          )}
-          <ItemContent>
-            <ItemTitle>
-              {described
-                ? described.provider
-                : personal.uses === "organization"
-                  ? "Your organization's AI"
-                  : "Not connected"}
-            </ItemTitle>
-            <ItemDescription>
-              {described
-                ? `${described.summary} Only you use it. Change it in Settings.`
-                : personal.uses === "organization"
-                  ? "Bots use the organization's for you. Connect your own in Settings."
-                  : "Bots can't work for you yet. Connect your AI in Settings."}
-            </ItemDescription>
-          </ItemContent>
-          <ItemActions>
-            <IconChevronRight className="size-4 text-muted-foreground" />
-          </ItemActions>
-        </Item>
-      </PageRows>
-    </PageSection>
+    <PageRows>
+      <Item render={<Link to="/settings/providers" />} size="sm">
+        {described ? (
+          <ProviderTile provider={providerById(personal.connection.provider)} />
+        ) : (
+          <ItemMedia variant="icon">
+            {personal.uses === "organization" ? (
+              <IconBuilding />
+            ) : (
+              <IconSparkles />
+            )}
+          </ItemMedia>
+        )}
+        <ItemContent>
+          <ItemTitle>
+            {described
+              ? described.provider
+              : personal.uses === "organization"
+                ? "Your organization's AI"
+                : "Not connected"}
+          </ItemTitle>
+          <ItemDescription>
+            {described
+              ? `${described.summary} Only you use it. Change it in Settings.`
+              : personal.uses === "organization"
+                ? "Bots use the organization's for you. Connect your own in Settings."
+                : "Bots can't work for you yet. Connect your AI in Settings."}
+          </ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          <IconChevronRight className="size-4 text-muted-foreground" />
+        </ItemActions>
+      </Item>
+    </PageRows>
   );
 }
 

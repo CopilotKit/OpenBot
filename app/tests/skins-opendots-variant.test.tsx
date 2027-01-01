@@ -290,10 +290,10 @@ test("the computer toggle opens the Bot's computer in the new design's side pane
   await waitFor(() =>
     expect(view.getByTestId("opendots-crumb").textContent).toBe("Ledger"),
   );
-  const show = view.getByRole("button", { name: "Show computer" });
+  const show = view.getByRole("button", { name: "Open computer" });
   expect(show.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(show);
-  const hide = await view.findByRole("button", { name: "Hide computer" });
+  const hide = await view.findByRole("button", { name: "Close computer" });
   expect(hide.getAttribute("aria-expanded")).toBe("true");
   expect(hide.getAttribute("aria-controls")).toBe("side-panel");
   // The new design's own head buttons for that Bot's computer.
@@ -304,7 +304,7 @@ test("the computer toggle opens the Bot's computer in the new design's side pane
   await waitFor(() =>
     expect(
       view
-        .getByRole("button", { name: "Show computer" })
+        .getByRole("button", { name: "Open computer" })
         .getAttribute("aria-expanded"),
     ).toBe("false"),
   );

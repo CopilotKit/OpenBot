@@ -1,6 +1,3 @@
-import { catalogueBody, catalogueView } from "./models-api";
-import "./home-fallback-routing.fixture";
-
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -22,6 +19,10 @@ import {
 import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
+import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
+import { catalogueBody, catalogueView } from "./models-api";
+
+await drawHomeWithoutSidebarToggle();
 
 /**
  * THE NEW DESIGN'S MESSAGE BOX ALWAYS HAS ITS MODEL CONTROL, SAYING AUTO WHERE ONE MODEL IS ALL THERE

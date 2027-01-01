@@ -38,7 +38,10 @@ import { Route as Connector } from "@/routes/_authed/_app/connections.$key";
 import { Route as CodingAgents } from "@/routes/_authed/settings/computer_.coding-agents";
 import { Route as Import } from "@/routes/_authed/settings/import";
 import { Route as Vault } from "@/routes/_authed/settings/vault";
-import { answerConnectorPages, CONNECTOR_BOTS } from "./connector-pages-api";
+import {
+  answerConnectorPagesKeeping,
+  CONNECTOR_BOTS,
+} from "./connector-pages-api";
 
 /**
  * The personal group's connector pages in the new design, for connector-pages-layout.test.tsx to load
@@ -152,6 +155,9 @@ if (location.pathname.endsWith("/coding-agents")) {
 }
 
 const BOT = CONNECTOR_BOTS[0];
+// Avery's give and take back of Notion on Research stick across page loads in this tab, as the
+// server's do (bot-plugins-switch-browser.test.ts).
+const answerConnectorPages = answerConnectorPagesKeeping(sessionStorage);
 const original = window.fetch.bind(window);
 window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(

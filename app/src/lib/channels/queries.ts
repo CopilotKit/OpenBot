@@ -17,6 +17,7 @@ import type {
   Conversation,
   ConversationAudience,
   ConversationImportedFrom,
+  ConversationMatchedMessage,
   ConversationSummary,
   ListConversationsMatch,
   LostBot,
@@ -241,6 +242,13 @@ export type ChannelSummary = AgentChannel & {
   archivedAt?: string | null;
   /** Who drives it: "person" or "bot", and others the server may add. */
   driver?: string;
+  /**
+   * On a search's page: the message the words were found in, when they were in the first words or
+   * the last message and not in what it is called. Its id opens the conversation there
+   * (`conversationAt`), and its text is the line quoted under the result. Absent otherwise, and from
+   * a server that predates it, where the search guesses the line itself (`matchLine`).
+   */
+  matchedMessage?: ConversationMatchedMessage;
 };
 
 export const channelKeys = {
@@ -752,9 +760,22 @@ export function channelSearchInfiniteQueryOptions(
   });
 }
 
+/**
+ * How long a conversation's own read stands for every part of a screen that shows it: read once as
+ * a screen opens, not once by each of the dozen parts that mount. The socket keeps it current after
+ * that (`use-channel-events.ts`), a reconnect reads it again, and so does every change made here.
+ *
+ * FOUND ON STAGING (build 332, 1 Jan 2027): opening a conversation read it 14 to 16 times in its
+ * first three seconds, one read for each part that showed it, with no time set for it to stand.
+ * TanStack Query reads again each time a part mounts unless a time is set (its "important
+ * defaults"), and sets that time as the way to stop it.
+ */
+export const CONVERSATION_FRESH_MS = 30_000;
+
 export function channelQueryOptions(channelId: string) {
   return queryOptions({
     queryKey: channelKeys.detail(channelId),
+    staleTime: CONVERSATION_FRESH_MS,
     queryFn: async ({ signal }): Promise<AgentChannel> =>
       channelOf(
         (
@@ -806,7 +827,8 @@ export function listedChannel(
 
 /**
  * A conversation's row in any list the app already holds: every Bot's list (the Bots panel's, a
- * Bot's subthreads in each driver filter) and the roster (Home's). Nothing is asked. Where several
+ * Bot's subthreads in each driver filter), the new design's lists of subthreads, and the roster
+ * (Home's). Nothing is asked. Where several
  * hold it, a row with a title (`summary`) first, so a list the socket has named it in wins over one
  * read before it was named.
  *
@@ -825,6 +847,9 @@ export function heldRow(
     }),
     ...queryClient.getQueriesData<InfiniteData<ChannelPage>>({
       queryKey: channelKeys.byBots(),
+    }),
+    ...queryClient.getQueriesData<InfiniteData<ChannelPage>>({
+      queryKey: channelKeys.subthreadLists(),
     }),
   ].flatMap(([, data]) =>
     Array.isArray(data?.pages)

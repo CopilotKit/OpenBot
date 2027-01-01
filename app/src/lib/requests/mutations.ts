@@ -1,4 +1,5 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import { dismissQuestion } from "@/lib/api/generated/approvals/approvals";
 import type {
   AnswerBotRequestBody,
   BotRequestAnswer,
@@ -14,7 +15,13 @@ import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { uploadAttachment } from "@/lib/channels/upload";
 import { ClientError } from "@/lib/client";
 import { inBackground } from "@/lib/in-background";
+import {
+  forgetAnsweredHere,
+  noteAnsweredHere,
+  requestNames,
+} from "@/lib/requests/answered-here";
 import { type BotRequest, ME, requestKeys } from "@/lib/requests/queries";
+import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
 
 /**
  * Writes to a request: answer it, put it off until Later, bring it back. Each names the version the
@@ -48,6 +55,11 @@ function settle(queryClient: QueryClient, request: BotRequest) {
       ),
   );
   queryClient.setQueryData(requestKeys.one(request.id), request);
+  // And in a card drawn from what raised it (`which-job.ts`), so the chat says the answer at once.
+  queryClient.setQueriesData<BotRequest | null>(
+    { queryKey: ["requests", "source"] },
+    (held) => (held?.id === request.id ? request : held),
+  );
 }
 
 function readAgain(queryClient: QueryClient) {
@@ -92,6 +104,9 @@ export type RequestAnswer = Omit<AnswerBotRequestBody, "version">;
 /** Send one answer, under the request's and version's one key. */
 function sendAnswer(request: BotRequest, answer: RequestAnswer) {
   const { key } = keyFor("answer", request);
+  // Noted before it goes, so a hint that it closed, arriving before the answer's own reply, is known
+  // for this tab's own answer (`answered-here.ts`).
+  noteAnsweredHere(...requestNames(request));
   return answerRequest(
     organizationId(),
     ME,
@@ -120,6 +135,8 @@ function notAnswered(
   // A verdict from the server ends this write; a dropped connection keeps its key for the retry.
   if (lostOnTheWay(error)) return;
   keys.delete(keyFor("answer", request).name);
+  // Refused: whatever closed or changed it, it wasn't this tab's answer.
+  forgetAnsweredHere(...requestNames(request));
   const conflict = conflictOf(error);
   if (conflict?.request) settle(queryClient, conflict.request);
   if (conflict) readAgain(queryClient);
@@ -176,6 +193,37 @@ export const giveFileMutationOptions = (queryClient: QueryClient) =>
     onError: (error, { request }) => notAnswered(queryClient, request, error),
   });
 
+/**
+ * Put a question down unanswered (dismissQuestion, by the question behind the request): it closes
+ * withdrawn, with reason `dismissed`, and nothing is sent to any work. The Cancel of "Which task?".
+ */
+export const dismissQuestionRequestMutationOptions = (
+  queryClient: QueryClient,
+) =>
+  mutationOptions({
+    mutationFn: ({
+      request,
+    }: {
+      request: BotRequest;
+      /** The person's words the question kept, for the caller to put back where they were. */
+      words: string;
+    }) =>
+      dismissQuestion(
+        organizationId(),
+        ME,
+        request.source.id,
+        { "Idempotency-Key": keyFor("dismiss", request).key },
+        { fallback: "Couldn't cancel that. Try again." },
+      ),
+    onSettled: (_answer, error, { request }) => {
+      if (!lostOnTheWay(error)) keys.delete(keyFor("dismiss", request).name);
+      readAgain(queryClient);
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: requestKeys.all }),
+      );
+    },
+  });
+
 /** Put a request off until Later, at the version the person saw. Nothing is decided. */
 export const deferRequestMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
@@ -216,3 +264,22 @@ export const bringBackRequestMutationOptions = (queryClient: QueryClient) =>
       readAgain(queryClient);
     },
   });
+
+/**
+ * STOP THE WORK A REQUEST BELONGS TO: its job, through the job's own stop (`stopTask`), whatever the
+ * job is doing. Found on staging (1 Jan 2027): the dock's Stop beside a question stopped this
+ * conversation's turn instead, and while the work waited on the person there was no turn to stop,
+ * so the press did nothing. The server ends the job, closes what it waited on as stopped (the
+ * question, the approval, a paused run) and says so in the chat; the dock reads the requests again,
+ * and what the work waited on leaves it.
+ */
+export function stopRequestWorkMutationOptions(queryClient: QueryClient) {
+  const stop = stopTaskMutationOptions(queryClient);
+  return mutationOptions({
+    ...stop,
+    onSuccess: (...answer: Parameters<NonNullable<typeof stop.onSuccess>>) => {
+      void stop.onSuccess?.(...answer);
+      readAgain(queryClient);
+    },
+  });
+}

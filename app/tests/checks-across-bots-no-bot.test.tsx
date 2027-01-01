@@ -1,4 +1,11 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -31,6 +38,9 @@ import { approvalInboxResponse } from "./approvals-api";
 import { answerBotAttention, answerBotsList } from "./bots-api";
 import { CHECK_IN_ITEMS_PATH, CHECK_INS_PATH, pathOf } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
+
+// It reads a directory tree: 5x its slowest test, at least 15 s, not bun's default 5 s (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /**
  * In the new design the Chief of Staff is not a Bot: its work is Checks across Bots, a background

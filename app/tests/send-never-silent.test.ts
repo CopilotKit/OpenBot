@@ -1,6 +1,9 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+
+// It reads every file under three folders of the app: past bun's 5 s on a loaded machine.
+setDefaultTimeout(15_000);
 
 /**
  * NO SEND PATH SWALLOWS ITS FAILURE.
