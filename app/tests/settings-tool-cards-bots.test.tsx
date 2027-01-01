@@ -503,6 +503,49 @@ test("stopping a delegated task and restoring a computer wait with what changes,
   ).toBeTruthy();
 });
 
+/*
+ * A Bot turning its computer on for the person, as the Computer's Turn on does: the card waits with
+ * Off to Starting, then says where the computer is, as the Computer says it. Live and after a reload.
+ */
+test("turning a Bot's computer on waits with Off to Starting, then says where the computer is", async () => {
+  const view = draw("computer");
+  const waiting = within(
+    await view.findByRole("region", { name: "Waiting for your approval" }),
+  );
+  expect(waiting.getByText("Turn on Scout's computer")).toBeTruthy();
+  expect(
+    waiting.getByText(/^Turn on Scout's computer\. It takes about a minute/),
+  ).toBeTruthy();
+  expect(waiting.getByText("Off")).toBeTruthy();
+  expect(waiting.getByText("Starting")).toBeTruthy();
+
+  await view.findAllByText("Open Computer");
+  const cards = cardsOf(view.container);
+  expect(cards.map((card) => card.dataset.state)).toEqual([
+    "done",
+    "done",
+    "refused",
+  ]);
+  const [starting, failed, already] = cards.map((card) => within(card));
+  expect(cards[0]?.querySelector("figcaption")?.textContent).toContain(
+    "Starting",
+  );
+  expect(
+    starting?.getByText("Starting. It's ready in about a minute."),
+  ).toBeTruthy();
+  expect(starting?.getByText("Open Computer")).toBeTruthy();
+  expect(cards[1]?.querySelector("figcaption")?.textContent).toContain(
+    "Couldn't start",
+  );
+  expect(
+    failed?.getByText(
+      "There's no room to start it right now. Try again in a few minutes.",
+    ),
+  ).toBeTruthy();
+  expect(failed?.getByText("Its computer didn't turn on.")).toBeTruthy();
+  expect(already?.getByText("Scout's computer is already on.")).toBeTruthy();
+});
+
 test("an approval for either tool is titled with what it does to the Bot, by its name", () => {
   const asks = (tool: string, args: unknown, name?: string) =>
     approvalPhrase({

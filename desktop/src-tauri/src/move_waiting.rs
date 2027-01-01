@@ -239,7 +239,7 @@ const NOT_NEEDED: &str = "not-needed";
 
 impl Accounted {
     /// Every item is in one of the numbers, and every one left out has a reason.
-    fn adds_up(&self) -> bool {
+    pub(crate) fn adds_up(&self) -> bool {
         let became = [
             self.imported,
             self.already_there,
