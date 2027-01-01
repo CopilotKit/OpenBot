@@ -716,10 +716,16 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   On Home, **New Subthread** asks which Bot first, and the draft opens with that Bot in the box
   while Home stays chosen with its list; the subthread stays in Home's list once you send. A
   subthread you open from Home's list keeps Home chosen too, and one you open from a link opens in
-  its Bot's list. Or tag another Bot with `@` in your
-  chat with a Bot, and the top line of the message box says **New Subthread with** that Bot. Send,
-  and the message starts a subthread of its own, so your chat stays between you and the Bot. In a
-  subthread, tagging a Bot that isn't there yet says **Add to this subthread**, and Send adds it.
+  its Bot's list. In a subthread, tagging a Bot that isn't there yet says **Add to this subthread**,
+  and Send adds it.
+- **Working with another Bot.** In your chat with a Bot, tag another Bot with `@` (the list's
+  heading reads **Work with another Bot**), as in "Work with @Knowledge to check the pipeline", and
+  the top line of the message box says **Work with** that Bot. Send, and you stay in your chat: the
+  Bot says in a line that it will check with the other Bot and report back, and hands the work to it
+  as a piece of work of its own, shown in your chat with both Bots and a short title of the Bot's
+  own. The other Bot's answer comes back in your chat when it is ready, and the link opens the work
+  to follow it. To start a subthread with other Bots yourself, use **New Subthread** and tag them
+  there.
   From anywhere, ⌘N or Ctrl+N in OpenBot Desktop (**File → New Subthread** in a Mac's menu bar), or
   ⌘K or Ctrl+K and **New Subthread** in a browser, starts one where you choose the Bot.
 - **Work the Bot does for you.** When a Bot works on something you asked, it says so in your chat and
@@ -2989,9 +2995,9 @@ Tasks was, and its badge counts what's for review (99+ past 99). Every link and 
 opens the same tab under its new name. Each tab's header starts with **Home**: OpenBot's orb and one message box, with
 the Bot it goes to inside it. Tap the Bot to pick another; Send takes that Bot's colour, and your message goes to your
 chat with it. Home remembers the Bot you last sent to. Beside the Bot, **+** adds photos from your library or files,
-and **@** tags other Bots: the line at the top of the box says what Send will do, such as "New Subthread with Sales and
-Finance", and Send starts a subthread from your chat with the Bot, with the Bots you tagged, and opens it. Your files
-go with your message, wherever it goes. On a narrow phone, such as an iPhone SE, **@** is in the **+** menu as **Tag a
+and **@** tags other Bots: the line at the top of the box says what Send will do, such as "Work with Sales and
+Finance", and Send puts your message in your chat with the Bot, which works with the Bots you tagged and reports back
+there. Your files go with your message. On a narrow phone, such as an iPhone SE, **@** is in the **+** menu as **Tag a
 Bot**. Where your OpenBot doesn't keep a chat per Bot, Home has no **@**, and **+** only where your OpenBot sends files
 with a message. Home lists your Bots, for the Bot and for **@**, in the same order as the Bots tab, and until you pick
 one it sends to the first. Everywhere you pick a Bot on the phone (Home, **@** in a chat, New chat, a new routine, and
@@ -3055,9 +3061,9 @@ Bot works from the Instructions you write there; left empty, it works from what 
 5,000, counted as OpenBot counts them, so a Bot written on the web saves from the phone whole.
 
 **A Bot's chat.** Each Bot has one chat with you, the same on every device; tap its name at the top to open the Bot.
-To bring other Bots in, tap **@** in the message box and pick them: the line above the box says what Send will do,
-such as "New Subthread with Sales and Finance", and Send starts a subthread with them. In a subthread, tagging a Bot
-adds it. A subthread a Bot started for you shows "Research is driving" in place of the message box; tap **Take over**
+To have it work with other Bots, tap **@** in the message box and pick them: the line above the box says what Send will
+do, such as "Work with Sales and Finance", and Send goes to the Bot, which hands the work to them and reports back in
+its chat while you stay there. In a subthread, tagging a Bot adds it. A subthread a Bot started for you shows "Research is driving" in place of the message box; tap **Take over**
 to write in it yourself, and **+**, then **Hand back to Research**, to give it back, with what it should do next if
 you like. Taking over answers nothing: an approval or a question stays open on its own card. When you come back, a
 line marks what's new.

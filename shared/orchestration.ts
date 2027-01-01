@@ -123,6 +123,12 @@ export type DelegateResult = {
   /** The task's own conversation, where the work runs. */
   channelId: string;
   title: string;
+  /**
+   * Another of the person's Bots the task asked, when the person asked the Bot to work with it
+   * ("Work with @Knowledge to ..."): the task is still this Bot's, and that Bot's answer is its
+   * result. Absent for work the Bot does itself, and from a server that doesn't hand work on so.
+   */
+  with?: { id: string; name: string };
   /** For the model: what happens next, so it neither waits nor does the work itself. */
   next: string;
 };
@@ -198,7 +204,17 @@ export function readDelegateResult(text: unknown): DelegateResult | null {
     typeof result.title !== "string"
   )
     return null;
-  return result as DelegateResult;
+  const partner = result.with as { id?: unknown; name?: unknown } | undefined;
+  const { with: _dropped, ...rest } = result;
+  // Another Bot only when it is named whole; anything else reads as work the Bot does itself.
+  return (
+    partner &&
+    typeof partner === "object" &&
+    typeof partner.id === "string" &&
+    typeof partner.name === "string"
+      ? { ...rest, with: { id: partner.id, name: partner.name } }
+      : rest
+  ) as DelegateResult;
 }
 
 /** The threads, read back from a `link_to_thread` result, or null for anything else. */
