@@ -140,6 +140,45 @@ function problem(status: number, code: string): Response {
   });
 }
 
+/** The Bot's INSTRUCTIONS.md and its one skill, as getBotDetermined answers. */
+const BOT_FILES = {
+  botId: BOT.id,
+  instructions: {
+    path: "INSTRUCTIONS.md",
+    supported: true,
+    text: "# Growth Analyst\n\nYou answer questions about signups, activation and retention.\n\n- Compare equal periods.\n- Lead with the number, then what moved it.\n",
+    edited: true,
+    editedBy: { id: "maya", name: "Maya Chen" },
+    editedAt: "2026-12-29T15:30:00Z",
+    maxLength: 32000,
+  },
+  skills: [
+    {
+      slug: "weekly-report",
+      title: "Weekly report",
+      summary: "When someone asks for the weekly signups report",
+      ownBot: true,
+      otherBots: 0,
+      files: [
+        {
+          path: "SKILL.md",
+          bytes: 312,
+          mediaType: "text/markdown",
+          text: true,
+        },
+        {
+          path: "channels.csv",
+          bytes: 44,
+          mediaType: "text/csv",
+          text: true,
+        },
+      ],
+      editedBy: { id: "dana", name: "Dana Fresh" },
+      editedAt: "2026-12-20T09:12:00Z",
+    },
+  ],
+};
+
 /** The sites the Bot's browser is signed in to. */
 let signIns = [
   { site: "https://folio.example", signedInAt: new Date().toISOString() },
@@ -347,6 +386,17 @@ async function answer(
       })),
       nextCursor: null,
     });
+  // The Bot's files, for Setup's files group (Bot Admin's determined/ folder): its INSTRUCTIONS.md,
+  // edited, and one skill with SKILL.md and a reference file.
+  const determined = `${org}/bots/${BOT.id}/determined`;
+  if (method === "GET" && path === determined) return Response.json(BOT_FILES);
+  if (method === "GET" && path === `${determined}/skills/weekly-report/file`)
+    return new Response(
+      url.searchParams.get("path") === "SKILL.md"
+        ? "---\nname: Weekly report\ndescription: When someone asks for the weekly signups report\n---\n# Weekly report\n\nCount signups by channel for the last seven days, then compare them with the seven before.\n\n- Lead with the total.\n- Flag any channel that moved more than 20%.\n"
+        : "channel,signups\nsearch,120\nreferral,48\n",
+      { headers: { "content-type": "text/plain" } },
+    );
   // The person's Bots, for Explore Bots: three in their list, one pinned, and one they hid.
   // Asked by section, as Explore Bots asks, each Bot is in the one section the server puts it in.
   if (method === "GET" && path === `${org}/bots`) {

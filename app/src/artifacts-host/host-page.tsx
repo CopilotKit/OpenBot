@@ -14,6 +14,7 @@ import {
 } from "@/components/artifacts/viewer/artifact-viewer";
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import { IconLock, IconSparkles } from "@/components/icons";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -343,13 +344,11 @@ function HostFrame({
         <span className="font-[615] text-sm tracking-tight">OpenBot</span>
         {outside ? (
           <div className="ml-auto flex items-center gap-2">
-            <span
-              className="inline-flex items-center gap-1 rounded-sm bg-card px-2 py-0.5 font-[495] text-muted-foreground text-xs"
-              data-slot="made-by-a-bot"
-            >
-              <IconSparkles aria-hidden className="size-3.5" />
+            {/* The design's small state chip (`.miniState`: round, the pale fill, muted 12px words). */}
+            <Badge data-made-by-a-bot="" variant="muted">
+              <IconSparkles aria-hidden />
               Made by a Bot
-            </span>
+            </Badge>
             {signIn === "hand-off" ? (
               <Button
                 nativeButton={false}

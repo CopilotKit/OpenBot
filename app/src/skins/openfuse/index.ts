@@ -3,6 +3,7 @@ import { OpenFuseFrame } from "./frame";
 import { ActivityScreen } from "./screens/activity";
 import { GoalsScreen } from "./screens/goals";
 import { IdeasScreen } from "./screens/ideas";
+import { openfuseVariant } from "./variant";
 
 /**
  * OpenFuse's look: one Bot at the centre of a single phone-shaped column and five tabs in a floating
@@ -23,4 +24,5 @@ export const openfuse: Skin = {
     ideas: IdeasScreen,
     goals: GoalsScreen,
   },
+  variant: openfuseVariant,
 };

@@ -355,6 +355,8 @@ answer, a card in a conversation or an email can point straight at it, such as t
 its Default model. Opened, it takes you to your chat with the Bot with that page open in the panel,
 and **Back** walks up to Bot settings. Reloading the page then shows the chat alone. A link or
 bookmark to one of a Bot's pages from before still works: it opens the same page in Bot settings.
+So do links to a Bot's Connectors and Sharing in Bot admin, and to its Add connector: they open
+the Bot's Plugins and Sharing in Bot settings. Bot admin's other pages open as before.
 
 **Choose a Bot's orb color.** If you may change the Bot, press its orb at the top of Bot settings.
 Sixteen finishes open under it: twelve colors, Marble, and three metals. Pick one and the Bot is
@@ -377,6 +379,28 @@ everybody who uses it shares that computer's files and sign-ins. Edit setup, the
 connected agent and Sharing each open in the panel too, and Back returns to Setup. A new default
 model is saved with **Save**, and Setup comes back. Where a Bot can't have a computer of its own
 (OpenBot Cloud, and the personal edition), Setup says so, with a link to OpenBot for Business.
+
+#### A Bot's files: INSTRUCTIONS.md and its skills
+
+Where your organization has Bot admin, Setup lists the Bot's files under its instructions, for
+whoever sets the Bot up (its owner, its Bot admins and your organization's admins): **INSTRUCTIONS.md**,
+each skill its Bot admins wrote for it, and **New skill**. Nobody else sees them, and the personal
+edition doesn't have them. They are the files of Bot admin's Instructions & skills tab, which opens
+here instead in the new design, as does a link to it.
+
+- **INSTRUCTIONS.md** opens its own page: what the Bot follows in every conversation, and who edited
+  it last. **Edit** opens the text in place, with how much of the limit it takes; **Save** sends it
+  whole, and the Bot follows it from its next conversation. A Bot that keeps its instructions on its
+  own screen, such as the Chief of Staff, links there instead.
+- A **skill** opens a page of its files, SKILL.md first. A file opens on its own page: text reads
+  rendered, with **Edit**; a PDF shows its pages and a picture shows, each with **Download**; a
+  reference file can be removed with **Delete file**, which asks first. SKILL.md can't be deleted.
+  Saving a skill other Bots also have says first that this Bot gets its own copy (**Save a copy**).
+- **New skill** asks its name, when to use it, its instructions and any reference files, and
+  **Add skill** gives it to this Bot alone.
+
+A link to the file page is `/bots/<id>?settings=instructionsFile`. You can also ask your Bot to read
+or change INSTRUCTIONS.md or a skill's file; it shows the change on a card first.
 A Bot that comes with OpenBot says **System owned** under its instructions.
 
 At the top of Bot settings, under the Bot's name, a team's OpenBot says whose the Bot is: **Your
@@ -1641,6 +1665,13 @@ providers**, **Routines**, **Memory** (the facts every Bot shares), **Skills**, 
 **Explore Bots**, with how many you have. **Memory** and **Skills** end with **By Bot**: each Bot
 that keeps facts or skills of its own, opening that Bot's page.
 
+**Skin**, under General's Preferences after Appearance, changes how OpenBot looks for you, on
+every device: **OpenBot**, **OpenDuet** (one phone-width column, a menu and a Chat and Tasks bar),
+**OpenDots** (a dot for each Bot down the side and a top bar with the Bot's pause and its computer)
+or **OpenFuse** (one Bot at the centre, with Chat, Activity, Ideas, Routines and Connectors along
+the bottom). Every skin keeps everything OpenBot does, each Bot keeps its colour, and the skin you
+chose before stays chosen.
+
 **Account access**, under General's Preferences, holds your **Vault** (with how many logins it
 keeps), **Sessions** (where you're signed in) and **API keys**.
 
@@ -1737,11 +1768,12 @@ yours, with the one you're working in marked, and choosing one switches to it an
 
 ### Accept an invitation
 
-When somebody invites you to an organization, open **Invitations** (from **Your invitations** in your
-organization's settings) and press **Accept** or **Decline**. On OpenBot Cloud, Accept also works when
-you already had an account before you were invited: it checks you're signed in, adds you to the
-organization and opens it. Elsewhere you keep working where you are, and the invitation then offers
-the switch. You can also accept from the invitation's email.
+When somebody invites you to an organization, **Invitations** shows in the menu under your name.
+Choose it (in the new design, **Your invitations** in your organization's settings), then press
+**Accept** or **Decline**. On OpenBot Cloud, Accept also works when you already had an account
+before you were invited: it checks you're signed in, adds you to the organization and opens it.
+Elsewhere you keep working where you are, and the invitation then offers the switch. You can also
+accept from the invitation's email.
 
 ## Report a bug
 
@@ -2393,7 +2425,9 @@ you, it says "you": "Set up by you", "Result for you", "Morgan Reyes (you)" in a
   **Manage**.
 - **Instructions & skills**: its INSTRUCTIONS.md and its skills, as files in a tree beside the open
   one, and what it learned, in **learned/**. See "Instructions & skills" in
-  [How OpenBot works](how-openbot-works.md).
+  [How OpenBot works](how-openbot-works.md). In the new design these files are in the Bot's
+  settings, under Setup (see "A Bot's files: INSTRUCTIONS.md and its skills" above), and this tab
+  opens there.
 - **Routines & triggers**: everything that runs the Bot on its own, whoever set it up. See "A Bot's
   routines and triggers, in Bot Admin" in [Routines](routines.md).
 - **Connectors**: its connectors, each action's level (Allowed, Ask first or Off), and the connectors people
@@ -2696,7 +2730,14 @@ or discarded, and is never sent to the changed request.
 order: sort them with the grip, or **Move up** and **Move down** in a row's menu (up to 50 pins). Swipe a row left to
 show **Pin**, then tap it. **Archive**, in the row's menu, takes it off the list with **Undo** for a few seconds;
 search finds archived ones under **Archived**. A subthread that waits on you carries a small solid mark in its Bot's
-colour at the row's end: a shield when a Bot needs your approval, a speech bubble when it asked you a question. The
+colour at the row's end: a shield when a Bot needs your approval, a speech bubble when it asked you a question, an
+"i" when its work couldn't finish, a pause when a run paused at its limit. Hover the row, or hold it on a phone, to
+read what it asks. **For review** lists those subthreads, approvals first, then questions, then what couldn't finish,
+then paused runs, newest first within each; what you saved for **Later** stays out of it. **Dismiss from review** (the
+cross at the row's end, or in its menu) takes a subthread off **For review** for you alone, with **Undo** for a few
+seconds: it answers nothing and stops nothing, the same as dismissing it in **Inbox**, so it leaves both. It comes back
+by itself when its Bot asks anything new, and **Restore to review** in its menu brings it back sooner. A working row
+says what it is on when you hover it: **Waiting on** the Bot it asked, or **Running a routine**. The
 title turns heavier only while there is something you haven't read. With two or more pins, each pinned row has a grip
 at its start. On an iPad, the subthread open beside the list is filled in its Bot's colour.
 

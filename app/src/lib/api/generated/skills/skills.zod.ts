@@ -92,6 +92,12 @@ export const ListSkillsResponse = zod.object({
             .describe(
               "Whether the caller may put it on a Bot they own: it is their own, or it is granted to a team they are in. A Bot's Skills page offers these.",
             ),
+          switchedOffOn: zod
+            .array(zod.string())
+            .optional()
+            .describe(
+              "For the caller's own skill, the Bots of theirs it was switched off for (deleteBotGrant), by id: it is not offered there, in their own conversations either, and is never given back by itself. Their own skill reaches every other Bot of theirs in their own conversations, in botIds or not. Empty for any other skill, and absent from a server older than skillsReachEveryBot in getDeployment.",
+            ),
           files: zod
             .array(
               zod.object({
@@ -196,6 +202,12 @@ export const GetSkillResponse = zod
       .boolean()
       .describe(
         "Whether the caller may put it on a Bot they own: it is their own, or it is granted to a team they are in. A Bot's Skills page offers these.",
+      ),
+    switchedOffOn: zod
+      .array(zod.string())
+      .optional()
+      .describe(
+        "For the caller's own skill, the Bots of theirs it was switched off for (deleteBotGrant), by id: it is not offered there, in their own conversations either, and is never given back by itself. Their own skill reaches every other Bot of theirs in their own conversations, in botIds or not. Empty for any other skill, and absent from a server older than skillsReachEveryBot in getDeployment.",
       ),
     files: zod
       .array(
@@ -344,6 +356,12 @@ export const ReplaceSkillResponse = zod
       .boolean()
       .describe(
         "Whether the caller may put it on a Bot they own: it is their own, or it is granted to a team they are in. A Bot's Skills page offers these.",
+      ),
+    switchedOffOn: zod
+      .array(zod.string())
+      .optional()
+      .describe(
+        "For the caller's own skill, the Bots of theirs it was switched off for (deleteBotGrant), by id: it is not offered there, in their own conversations either, and is never given back by itself. Their own skill reaches every other Bot of theirs in their own conversations, in botIds or not. Empty for any other skill, and absent from a server older than skillsReachEveryBot in getDeployment.",
       ),
     files: zod
       .array(
@@ -510,6 +528,12 @@ export const UpdateSkillResponse = zod
       .boolean()
       .describe(
         "Whether the caller may put it on a Bot they own: it is their own, or it is granted to a team they are in. A Bot's Skills page offers these.",
+      ),
+    switchedOffOn: zod
+      .array(zod.string())
+      .optional()
+      .describe(
+        "For the caller's own skill, the Bots of theirs it was switched off for (deleteBotGrant), by id: it is not offered there, in their own conversations either, and is never given back by itself. Their own skill reaches every other Bot of theirs in their own conversations, in botIds or not. Empty for any other skill, and absent from a server older than skillsReachEveryBot in getDeployment.",
       ),
     files: zod
       .array(

@@ -1,5 +1,6 @@
 import { extname, resolve } from "node:path";
 import type { BrowserContext, Route } from "playwright-core";
+import { marksPlugin } from "./marks-plugin";
 import { onEveryContext } from "./renderer-crash";
 
 /*
@@ -241,7 +242,15 @@ export async function browserBuild(
      * "Multiple files share the same output path" (as settings-tool-card-bundles.test.ts found).
      */
     naming: { chunk: "chunk-[name]-[hash].[ext]", ...naming },
-    plugins: [notingEntryUrl(config.entrypoints), ...(config.plugins ?? [])],
+    // The app's brand marks come from Vite's `import.meta.glob`, which Bun.build doesn't know: every
+    // bundle gets them, so a screen that starts drawing a mark never breaks a test that left them out.
+    plugins: [
+      notingEntryUrl(config.entrypoints),
+      marksPlugin,
+      ...(config.plugins ?? []).filter(
+        (plugin) => plugin.name !== marksPlugin.name,
+      ),
+    ],
   });
   if (!built.success) return built;
   for (const output of built.outputs) {

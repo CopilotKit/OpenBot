@@ -47,7 +47,10 @@ import {
 import { SHARED_BOT_APPS } from "@/lib/app-access/restriction";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useRedesign,
+} from "@/lib/deployment/queries";
 import { failureSaid, isHeld, loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { withAdmins } from "@/lib/organizations/admin-names";
@@ -58,7 +61,7 @@ import {
   type GrantedPlugins,
 } from "@/lib/plugins/queries";
 import { toolName } from "@/lib/plugins/tool-words";
-import { skillListQueryOptions } from "@/lib/skills/queries";
+import { type Skill, skillListQueryOptions } from "@/lib/skills/queries";
 import { queryClient } from "@/query-client";
 
 /**
@@ -336,16 +339,35 @@ function AppSwitch({
 function YourSkills({ agentId }: { agentId: string }) {
   const page = useQuery(skillListQueryOptions());
   const held = useQuery(agentPluginsQueryOptions(agentId));
+  const me = useQuery(currentUserQueryOptions()).data;
+  /*
+   * THE NEW DESIGN, ON A SERVER WHERE YOUR SKILLS REACH YOUR BOTS (`skillsReachEveryBot`): a skill of
+   * your own is on for this Bot unless it was switched off here, granted or not, since your own
+   * conversations with it offer it either way (the server's run, `switchedOffOn`). Switching it off is
+   * a real off, for you too. Today's design, and an older server, draw the Bot's grants as before.
+   */
+  const redesign = useRedesign();
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  const reach = redesign && capabilities.data?.skillsReachEveryBot === true;
   // The last switch the server refused, said once for the section. Each switch writes on its own.
   const [error, setError] = useState<Error | null>(null);
   const skills = (page.data ?? []).filter((skill) => skill.usableOnYourBots);
   const carried = new Set((held.data?.skills ?? []).map((skill) => skill.slug));
+  const reaches = (skill: Skill) =>
+    reach &&
+    me !== undefined &&
+    skill.ownerUserId === me?.id &&
+    !(skill.switchedOffOn ?? []).includes(agentId);
   // The section below reads what it holds too, and says once that OpenBot is holding off.
   if (held.data === undefined && isHeld(held.error)) return null;
   return (
     <PageSection
       count={page.data && held.data ? skills.length : undefined}
-      description="Turn on a skill to use it with this Bot. Type / in a conversation to run it."
+      description={
+        reach
+          ? "Your skills reach every Bot of yours. Switch one off to keep it off this Bot, in your own conversations too. Type / in a conversation to run one."
+          : "Turn on a skill to use it with this Bot. Type / in a conversation to run it."
+      }
       title="Your skills"
     >
       {error ? (
@@ -391,7 +413,7 @@ function YourSkills({ agentId }: { agentId: string }) {
                 <ItemActions>
                   <SkillSwitch
                     agentId={agentId}
-                    carried={carried.has(skill.slug)}
+                    carried={carried.has(skill.slug) || reaches(skill)}
                     label={skill.title}
                     onPress={() => setError(null)}
                     onRefused={setError}
@@ -486,6 +508,9 @@ function Granted({
   const me = useQuery(currentUserQueryOptions()).data;
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   const edition = capabilities.data?.edition ?? "team";
+  // Your own skills reach your Bots (YourSkills above): said so beside what the Bot has.
+  const reach =
+    useRedesign() && capabilities.data?.skillsReachEveryBot === true;
   const plugins = useQuery(agentPluginsQueryOptions(agentId));
   // Only on the Apps page: the Skills page draws no app, and this read can wait on the app
   // directory, so the skills waited for it for nothing. A query that is not enabled stays pending.
@@ -563,7 +588,9 @@ function Granted({
     <PageSection
       description={
         kind !== "apps"
-          ? "These are the skills this Bot can use. It can't use skills outside this list."
+          ? reach && mine
+            ? "These are the skills it has for everyone who uses it. In your own conversations it also has your skills above that are on."
+            : "These are the skills this Bot can use. It can't use skills outside this list."
           : saysShared
             ? /*
                * A Bot nobody owns, to a member: whose it is and why only an admin gives it apps,
