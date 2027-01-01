@@ -260,7 +260,7 @@ describe.skipIf(!asked)("a shared conversation in the new design", () => {
                 .locator('[data-slot="message-scroller-viewport"]')
                 .evaluate((el) => ({
                   width: el.clientWidth,
-                  outer: el.offsetWidth,
+                  outer: el.getBoundingClientRect().width,
                 }));
               if (phone) {
                 expect(viewport.outer).toBe(size.width);
