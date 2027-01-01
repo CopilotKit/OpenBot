@@ -381,12 +381,16 @@ async function scrollBack(page: Page, by: number) {
     middle.y + middle.height / 3,
   );
   await page.mouse.wheel(0, -by);
-  await still(page);
-  expect(
-    await viewport.evaluate(
+  // Playwright's mouse.wheel returns before scrolling finishes. Layout can stay still throughout
+  // the gesture, as it did in Linux WebKit when still(page) returned after only 85 of 120 px.
+  const back = () =>
+    viewport.evaluate(
       (one) => one.scrollHeight - one.clientHeight - one.scrollTop,
-    ),
-  ).toBeGreaterThanOrEqual(by - 1);
+    );
+  await expectSettled(back).toBeGreaterThanOrEqual(by - 1);
+  await still(page);
+  // The scroller must also hold the reader there instead of following the end again.
+  expect(await back()).toBeGreaterThanOrEqual(by - 1);
 }
 
 /** Every control of the box past its edge or over its neighbour, in words: nothing when whole. */
