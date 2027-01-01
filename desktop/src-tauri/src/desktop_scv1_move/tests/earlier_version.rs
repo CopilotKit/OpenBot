@@ -97,6 +97,9 @@ fn going_back_waits_until_the_earlier_openbot_is_whole() {
         &mut regular.clone(),
         |_| false,
     );
-    assert_eq!(refused.err().map(|problem| problem.said).as_deref(), Some(PLATFORM_HELD));
+    assert_eq!(
+        refused.err().map(|problem| problem.said).as_deref(),
+        Some(PLATFORM_HELD)
+    );
     std::fs::remove_dir_all(base).unwrap();
 }
