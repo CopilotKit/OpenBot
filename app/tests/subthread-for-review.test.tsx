@@ -470,7 +470,11 @@ test("Home's For review and Inbox's count read the same list: every waiting subt
     const counted = waiting.filter((one) => !one.later);
     // Every wait Inbox counts on a subthread the list holds is a For review row...
     for (const one of counted)
-      if (one.kind !== "item" && one.conversationId && listed.has(one.conversationId))
+      if (
+        one.kind !== "item" &&
+        one.conversationId &&
+        listed.has(one.conversationId)
+      )
         expect(reviewed.has(one.conversationId)).toBe(true);
     // ...and what else it counts has no row here: a main chat's, one in no conversation, a find.
     const elsewhere = counted.filter(
@@ -486,7 +490,8 @@ test("Home's For review and Inbox's count read the same list: every waiting subt
     expect(count.now).toBe(counted.length);
     expect(
       counted.filter(
-        (one) => !elsewhere.includes(one) && !reviewed.has(one.conversationId ?? ""),
+        (one) =>
+          !elsewhere.includes(one) && !reviewed.has(one.conversationId ?? ""),
       ),
     ).toEqual([]);
   } finally {

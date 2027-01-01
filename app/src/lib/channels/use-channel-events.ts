@@ -31,6 +31,7 @@ import {
   retimeReads,
 } from "@/lib/live/apply-hints";
 import { deliverSharedLive, parseSharedLive } from "@/lib/live/shared-live";
+import { mainChatKeys } from "@/lib/main-chat/queries";
 import { nudgeMoment } from "@/lib/notices";
 import {
   isBotReply,
@@ -38,7 +39,6 @@ import {
 } from "@/lib/notifications/reply-notice";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { apiSocketPath, socketUrl as buildSocketUrl } from "@/lib/socket-url";
-import { mainChatKeys } from "@/lib/main-chat/queries";
 import { type BotTask, taskKeys } from "@/lib/tasks/queries";
 import { forgetHeardBusy, noteBusyHeard, withOwnTurnHeld } from "./held-busy";
 import { watchConversationView } from "./on-screen";
@@ -847,7 +847,8 @@ export function applyToSubthreadLists(
     );
     // Said something past the first page: it comes to the top, which only a read puts it at.
     if (holding > 0 && saidSomething(activity)) readAgain(queryClient, query);
-    else if (patched !== data) queryClient.setQueryData(query.queryKey, patched);
+    else if (patched !== data)
+      queryClient.setQueryData(query.queryKey, patched);
   }
 }
 

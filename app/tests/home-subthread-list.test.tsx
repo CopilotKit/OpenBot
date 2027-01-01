@@ -330,7 +330,12 @@ test("Home lists every Bot's subthreads from the server's list of them, handed-o
   const { container } = home();
   // "You're driving" first: the person's own, across both Bots, newest first.
   await waitFor(
-    () => expect(shownIds(container).slice(0, 3)).toEqual(["sub_1", "sub_2", "sub_3"]),
+    () =>
+      expect(shownIds(container).slice(0, 3)).toEqual([
+        "sub_1",
+        "sub_2",
+        "sub_3",
+      ]),
     { timeout: 3000 },
   );
   // Read from the list of subthreads, not from the conversation list, which holds none of them.

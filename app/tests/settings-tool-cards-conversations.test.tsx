@@ -375,7 +375,10 @@ test("archiving shows the conversation where it went, unarchiving shows it back,
 
 test("a Bot taking over a subthread, and handing it back, shows who drives it now with the subthread's row", async () => {
   // In the new design, whose rows say each conversation's state.
-  queryClient.setQueryData(deploymentKeys.redesign(currentOrganizationId()), true);
+  queryClient.setQueryData(
+    deploymentKeys.redesign(currentOrganizationId()),
+    true,
+  );
   const view = draw("conversations-driver");
   await view.findByText('Took over "Pricing page draft" from Ledger');
   const [driven, takenOver, handedBack] = cardsOf(view.container);

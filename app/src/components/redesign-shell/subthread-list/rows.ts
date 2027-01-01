@@ -2,10 +2,10 @@ import {
   conversationState,
   waitsOnPerson,
 } from "@openbot/shared/conversation-state";
+import type { TaskListEntry } from "@/lib/api/generated/model";
 import { subthreadTitle } from "@/lib/channels/label";
 import type { ChannelSummary } from "@/lib/channels/queries";
 import { finishAttributes } from "@/lib/finish";
-import type { TaskListEntry } from "@/lib/api/generated/model";
 import type { RowWait } from "@/lib/sidebar-layout/review-waits";
 import type { SubthreadRow } from "@/lib/sidebar-layout/subthread-sections";
 

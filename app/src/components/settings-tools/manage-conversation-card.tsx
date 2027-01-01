@@ -2,8 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
-import { ConversationStateLine } from "@/components/channels/conversation-state";
 import { ChannelItemContent } from "@/components/app-sidebar/channel-item-content";
+import { ConversationStateLine } from "@/components/channels/conversation-state";
 import { Badge } from "@/components/gallery/frame";
 import {
   IconArchive,
@@ -580,7 +580,13 @@ function FilterChips({ filters }: { filters: ListFilters }) {
       const value = filters[flag];
       return value === undefined
         ? []
-        : [{ flag, value: String(value), words: FLAG_WORDS[flag][value ? 0 : 1] }];
+        : [
+            {
+              flag,
+              value: String(value),
+              words: FLAG_WORDS[flag][value ? 0 : 1],
+            },
+          ];
     }),
   ];
   if (used.length === 0) return null;

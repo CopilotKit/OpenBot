@@ -244,7 +244,8 @@ export function listRow(
 ): ListRow {
   const at = Date.parse(conversation.lastMessageAt ?? conversation.createdAt);
   const state = conversationState(conversation.state);
-  const said = waits ??
+  const said =
+    waits ??
     (waitsOnPerson(state)
       ? {
           attention: (state === "approval" ? "approval" : "input") as Attention,

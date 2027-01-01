@@ -34,9 +34,7 @@ function drawn(state: unknown, when: string | null) {
 }
 
 test("each state the server says reads in the design's words, before the row's time", () => {
-  expect(
-    CONVERSATION_STATES.map((state) => drawn(state, "10:48 AM")),
-  ).toEqual([
+  expect(CONVERSATION_STATES.map((state) => drawn(state, "10:48 AM"))).toEqual([
     { state: "approval", text: "Approval · 10:48 AM" },
     { state: "input", text: "Needs input · 10:48 AM" },
     { state: "working", text: "Working · 10:48 AM" },

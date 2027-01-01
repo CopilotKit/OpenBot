@@ -269,9 +269,9 @@ test("a task the Bot starts and a subthread the person starts show in the list w
   // The list asks for the Bot's subthreads with its conversations.
   await waitFor(
     () =>
-      expect(
-        asked.some((query) => query.includes("withSubthreads=true")),
-      ).toBe(true),
+      expect(asked.some((query) => query.includes("withSubthreads=true"))).toBe(
+        true,
+      ),
     { timeout: 4000 },
   );
   /*

@@ -3,9 +3,10 @@
  * driver filter works across all three, pins keep the person's own order across every Bot, and the phone puts every
  * subthread in the same section and place as the web app does.
  */
+
+import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "bun:test";
 import type { ConversationSummary } from "../src/api/generated/model";
 import {
   DRIVER_FILTERS,

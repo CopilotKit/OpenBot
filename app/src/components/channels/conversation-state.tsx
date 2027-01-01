@@ -32,7 +32,10 @@ export function ConversationStateLine({
   if (!line) return null;
   return (
     <span
-      className={cn("min-w-0 truncate text-muted-foreground text-xs", className)}
+      className={cn(
+        "min-w-0 truncate text-muted-foreground text-xs",
+        className,
+      )}
       data-conversation-state={known ?? undefined}
     >
       {line}
