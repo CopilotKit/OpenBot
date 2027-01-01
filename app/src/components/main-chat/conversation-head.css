@@ -258,6 +258,30 @@
   }
 }
 
+/*
+ * A phone (the `phone:` layout, PHONE in tokens): Call is its handset alone, sized for a finger, and
+ * not drawn while it can't start (the design's phone head, prototype #startCall in its phone rules).
+ */
+@media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
+  :root[data-redesign] .head-call {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+    padding-inline: 6px;
+    gap: 4px;
+  }
+  :root[data-redesign] .head-call > svg {
+    width: 20px;
+    height: 20px;
+  }
+  :root[data-redesign] .head-call > span {
+    display: none;
+  }
+  :root[data-redesign] .head-call:disabled {
+    display: none;
+  }
+}
+
 /* The narrowest phones: Call moves into the conversation's options. */
 @media (max-width: 379px) {
   :root[data-redesign] .head-call {

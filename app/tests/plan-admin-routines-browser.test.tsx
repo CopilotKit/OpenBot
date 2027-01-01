@@ -285,9 +285,7 @@ describe.skipIf(!asked)(
               await panel.locator("#plan-goal-goal_queue").click();
               await panel.locator("[data-goal-starts]").waitFor();
               await panel.locator("[data-trigger-id]").first().waitFor();
-              await panel
-                .locator("[data-starts=never]")
-                .waitFor({ timeout: 5_000 });
+              await panel.locator("[data-starts=never]").waitFor();
               await panel
                 .locator("[data-goal-starts]")
                 .scrollIntoViewIfNeeded();

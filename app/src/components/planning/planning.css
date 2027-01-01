@@ -480,6 +480,18 @@
   overflow-wrap: anywhere;
 }
 
+/* A Bot's page in the panel, headed by the Bot: its orb beside its name (the design's `pIdentity`). */
+:root[data-redesign] .plan-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 16px;
+}
+
+:root[data-redesign] .plan-identity > .plan-title {
+  margin: 0;
+}
+
 :root[data-redesign] .plan-intro {
   margin: 4px 10px 12px;
   font-size: 13px;
@@ -637,6 +649,17 @@
  */
 :root[data-redesign] .plan-routine-box {
   margin: 4px 10px 20px;
+}
+
+/* The empty box's examples, stacked one under another in the narrow panel, each a full-width row. */
+:root[data-redesign] .plan-routine-box [data-slot="routine-examples"] {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+:root[data-redesign] .plan-routine-box [data-slot="routine-examples"] > * {
+  justify-content: flex-start;
+  max-width: none;
 }
 
 :root[data-redesign] .plan-routine-box [data-slot="composer"] {

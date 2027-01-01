@@ -1,14 +1,16 @@
 import { Outlet, useRouterState } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
+import { BotsAddressesOpenHere } from "@/components/bot-settings/bots-address";
 import {
   DuplicateBotProvider,
   openDuplicateInMaker,
 } from "@/components/bot-settings/duplicate-bot";
+import { BotMakerHost } from "@/components/bots/bot-maker-host";
 import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
 import { ItemDialog } from "@/components/items/item-page";
-import { SearchMenuBridge } from "@/components/navigation/search-menu-bridge";
 import { PageArrival } from "@/components/layout/page-arrival";
 import { TopBanners } from "@/components/layout/top-banners";
+import { SearchMenuBridge } from "@/components/navigation/search-menu-bridge";
 import {
   PhoneRowPreview,
   PhoneSheetItem,
@@ -17,6 +19,7 @@ import {
   pinSwipeAction,
   SwipeRow,
 } from "@/components/redesign-phone";
+import { useInputModality } from "@/lib/input-modality";
 import { KeptStateProvider } from "@/lib/kept-state";
 import { useFollowTheKeyboard } from "@/lib/visible-screen";
 import { useActiveSkin } from "@/skins/registry";
@@ -24,7 +27,11 @@ import { BotRail } from "./bot-rail/bot-rail";
 import { RailsToggle, useShellHotkeys } from "./rails-toggle";
 import { HiddenRailOpeners } from "./settings-openers";
 import { LIST_ID, RAILS_ID, ShellProvider, useShell } from "./shell-state";
-import { useOpenPhoneList } from "./side-panel/phone-list";
+import { PANEL_ADDRESSES } from "./side-panel/panel-addresses";
+import {
+  sharePhoneListOpener,
+  useOpenPhoneList,
+} from "./side-panel/phone-list";
 import {
   SidePanelHost,
   SidePanelProvider,
@@ -46,6 +53,8 @@ export function RedesignFrame({
   /** What the second column holds in place of the subthread list: Settings' navigation. */
   list?: ReactNode;
 } = {}) {
+  // A heading focused as it lands shows its mark only for the keyboard.
+  useInputModality();
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.redesign = "";
@@ -64,12 +73,20 @@ export function RedesignFrame({
     <KeptStateProvider>
       <DuplicateBotProvider open={openDuplicateInMaker}>
         <ShellProvider>
-          <SidePanelProvider>
+          {/* The panel shown lives in the address (panel-addresses.tsx). */}
+          <SidePanelProvider addresses={PANEL_ADDRESSES}>
             {/* One Undo for the list and a conversation's own options. */}
             <UndoProvider>
               <Shell list={list} />
             </UndoProvider>
             <SearchMenuBridge />
+            {/*
+             * New Bot, opened from anywhere (`openBotMaker`): in every frame of the new design, Settings'
+             * and Bot admin's too, so the rail's + and Explore Bots' New Bot open it wherever they are.
+             */}
+            <BotMakerHost />
+            {/* A link to today's Bots pages opens Explore Bots or New Bot here (bots-address.tsx). */}
+            <BotsAddressesOpenHere />
           </SidePanelProvider>
         </ShellProvider>
       </DuplicateBotProvider>
@@ -217,7 +234,7 @@ function Shell({ list }: { list?: ReactNode }) {
       {overlay ? (
         <button
           aria-label="Close navigation"
-          className="fixed inset-0 z-39 bg-black/10 supports-backdrop-filter:backdrop-blur-xs"
+          className="fixed inset-0 z-39 bg-backdrop supports-backdrop-filter:backdrop-blur-xs"
           onClick={() => shell.setRailsOpen(false)}
           tabIndex={-1}
           type="button"
@@ -254,6 +271,7 @@ function Shell({ list }: { list?: ReactNode }) {
         <PhoneShell
           tabs={!variant?.ownsPhoneTabs}
           closeList={() => panel.close()}
+          shareListOpener={sharePhoneListOpener}
           listShown={
             panel.current?.name === "chats" || panel.current?.name === "bots"
               ? panel.current.name

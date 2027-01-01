@@ -1,6 +1,8 @@
 import type * as React from "react";
 import {
+  createContext,
   type ReactNode,
+  useContext,
   useLayoutEffect,
   useRef,
   useState,
@@ -46,6 +48,26 @@ export type MessageBoxMenuRow = {
   onSelect: () => void;
 };
 
+const StackDock = createContext<ReactNode>(null);
+
+/**
+ * THE DECISION DOCK ON THE BOX'S GLASS (the design's `#composeStack` with `#requestDock` in it). A
+ * conversation hands its dock to whichever stack it draws, the message box or the driver bar in its
+ * place, and the stack draws it first, on its one glass: one blur over the dock and the box together,
+ * the transcript running on under both. Drawn above the stack instead, the dock was a second opaque
+ * surface, and anything above the box switches the overlap off, so the messages stopped at a hard
+ * edge over it.
+ */
+export function MessageBoxDock({
+  dock,
+  children,
+}: {
+  dock: ReactNode;
+  children: ReactNode;
+}) {
+  return <StackDock.Provider value={dock}>{children}</StackDock.Provider>;
+}
+
 /**
  * The stack: the glass, then what sits on it. In a conversation it also makes the transcript run on
  * under it (`useUnderlap`): the last message stays readable over a spacer as tall as the overlap.
@@ -65,6 +87,10 @@ export function MessageBoxStack({
 }) {
   const stack = useRef<HTMLDivElement>(null);
   useUnderlap(stack, place === "conversation");
+  const handed = useContext(StackDock);
+  // The conversation's dock, first, then the box's own question: one surface over them all.
+  const dock = place === "conversation" ? handed : null;
+  const top = dock || question;
   return (
     <div
       // The corner the glass and the box take (message-box.css), a phone's on a phone.
@@ -75,11 +101,12 @@ export function MessageBoxStack({
         className,
       )}
       data-place={place}
-      data-question={question ? "" : undefined}
+      data-question={top ? "" : undefined}
       data-slot="message-box-stack"
       ref={stack}
     >
       <div aria-hidden="true" data-slot="message-box-glass" />
+      {dock}
       {question}
       {children}
     </div>

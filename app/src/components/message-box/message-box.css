@@ -242,10 +242,11 @@
 }
 
 /*
- * A NARROW HOME (the design's `@container (max-width:588px)` on its box): the pill takes the row, and
- * the model and approvals leave it for the message options (+), which open them (index.tsx
- * `narrowRows`). Their buttons stay in the box, unseen and out of the row, at the + end, so the menus
- * they open rise from there. `data-narrow` is set from the same measure (use-narrow-home-box.ts).
+ * A NARROW BOX, Home's and a new subthread draft's (the design's `@container
+ * (max-width:588px)` on its box): the model and approvals leave the row for the message options (+),
+ * which open them (`useNarrowBox`). Their buttons stay in the box, unseen and out of the row, at the +
+ * end, so the menus they open rise from there. `data-narrow` is set from the same measure
+ * (use-narrow-home-box.ts).
  */
 :root:where([data-redesign]:not([data-skin]))
   [data-slot="home-pickers"][data-narrow] {
@@ -837,6 +838,17 @@
       ),
       color-mix(in srgb, var(--composer-face) 58%, transparent);
   }
+  /*
+   * The conversation's decision dock on that surface (`MessageBoxDock`): its rim and shadow stay, its
+   * fill is the glass's, so the transcript shows through it blurred. With anything above the stack
+   * (no overlap), it keeps its own fill, as the design's does.
+   */
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="conversation"]:not([data-underlap="off"])
+    [data-slot="message-box-stack"]
+    [data-slot="request-dock"]::before {
+    background: none;
+  }
 
   /* A fine rim, light at its top left. */
   @supports (mask-composite: exclude) {
@@ -975,6 +987,13 @@
   }
   :root:where([data-redesign]) [data-slot="composer"][data-glass]::before {
     display: none;
+  }
+  /* The dock's own opaque fill back, as wide as the glass took it. */
+  :root:where([data-redesign])
+    [data-slot="conversation"]:not([data-underlap="off"])
+    [data-slot="message-box-stack"]
+    [data-slot="request-dock"]::before {
+    background: var(--rd-fill);
   }
   :root:where([data-redesign]) [data-slot="conversation"][data-underlap] {
     --underlap: 0px;

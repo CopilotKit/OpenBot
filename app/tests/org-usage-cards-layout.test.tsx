@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { ADDED } from "@openbot/tokens/redesign";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { hexToRgb } from "../../tokens/src/color";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
@@ -150,7 +152,10 @@ async function open(theme: "light" | "dark", design: Design): Promise<Page> {
 function partsOf(page: Page, scope: string) {
   return page.evaluate((scope) => {
     const at = document.querySelector(scope);
-    const style = (selector: string, props: string[]) => {
+    const style = (
+      selector: string,
+      props: string[],
+    ): Record<string, string | number> | null => {
       const element = at?.querySelector(selector);
       if (!element) return null;
       const computed = getComputedStyle(element);
@@ -164,6 +169,10 @@ function partsOf(page: Page, scope: string) {
     return {
       total: style(".org-usage-top strong", ["font-size", "font-weight"]),
       days: style(".org-days", ["display"]),
+      day_bar: style(".org-day:not([data-picked]) > span", [
+        "background-image",
+      ]),
+      picked_bar: style(".org-day[data-picked] > span", ["background-image"]),
       row: style(".org-use-row", ["display", "font-size", "gap"]),
       bar: style(".org-tiny-bar", ["border-radius"]),
       price: style(".org-price", [
@@ -203,6 +212,15 @@ function read(page: Page) {
       width: innerWidth,
     };
   });
+}
+
+/** A day bar's gradient as the browser gives it back, from the design's own values. */
+function gradient(angle: number, from: string, to: string): string {
+  const rgb = (token: string) => {
+    const { r, g, b } = hexToRgb(ADDED[token]?.light ?? "");
+    return `rgb(${r}, ${g}, ${b})`;
+  };
+  return `linear-gradient(${angle}deg, ${rgb(from)}, ${rgb(to)})`;
 }
 
 /** The layout of the pages' parts in the new design, which each card is held to. */
@@ -251,18 +269,30 @@ describe.skipIf(!asked)("get_run_usage's and get_plan_price's cards", () => {
           const card = {
             total: runs.total,
             days: runs.days,
+            day_bar: runs.day_bar,
+            picked_bar: runs.picked_bar,
             row: runs.row,
             bar: runs.bar,
             price: price.price,
             total_line: price.total_line,
           };
           for (const part of Object.values(card)) expect(part).not.toBeNull();
+          // The day bars are the design's violet in either design, light and dark: with the switch
+          // off too, never the scheme's stand-in for the day-column tokens.
+          expect(card.day_bar?.["background-image"]).toBe(
+            gradient(163, "day-column", "day-column-end"),
+          );
+          expect(card.picked_bar?.["background-image"]).toBe(
+            gradient(170, "day-column-picked", "day-column-picked-end"),
+          );
           if (design === "redesign") {
             const usage = await partsOf(page, '[data-page-part="usage"]');
             const estimate = await partsOf(page, '[data-page-part="estimate"]');
             const pagePart = {
               total: usage.total,
               days: usage.days,
+              day_bar: usage.day_bar,
+              picked_bar: usage.picked_bar,
               row: usage.row,
               bar: usage.bar,
               price: estimate.price,

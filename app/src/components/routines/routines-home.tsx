@@ -17,8 +17,11 @@ import { routinesByBot } from "@/lib/routines/by-bot";
 import { mergeRoutines } from "@/lib/routines/merged";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 
-/** What a page with nothing on it offers to fill the box with: pressing one only types it. */
-const EXAMPLES = [
+/**
+ * What a page with nothing on it offers to fill the box with: pressing one only types it. The new
+ * design's Routines for all Bots offers the same ones.
+ */
+export const ROUTINE_EXAMPLES = [
   "Every weekday at 9, send me yesterday's new leads",
   "Every Friday at 4, summarize what changed in my projects this week",
   "Keep an eye on my inbox and tell me when a customer writes",
@@ -92,7 +95,7 @@ export function RoutinesHome() {
     >
       <RoutineBox
         bots={shownBots.data}
-        examples={empty ? EXAMPLES : undefined}
+        examples={empty ? ROUTINE_EXAMPLES : undefined}
       />
 
       <div className="mt-8">

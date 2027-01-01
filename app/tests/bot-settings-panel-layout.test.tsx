@@ -178,6 +178,22 @@ async function open(
 /** The moment the page's clock is pinned to: midday the day after the fixture's newest change. */
 const NOW = new Date("2026-12-31T12:00:00Z");
 
+/**
+ * Activity's conversations, newest first, as the fixture's server gives them: one in each state
+ * (approval, input, working, done, idle), as the design's activity scene lists them; then how the
+ * person answered an approval in two (approved, declined), one of them archived; and one unread. Each
+ * row: its address, its state, the decision it shows, archived, unread.
+ */
+const CONVERSATION_ROWS = [
+  ["/channel/enterprise", "working", null, false, false],
+  ["/channel/signups", "input", null, false, false],
+  ["/channel/activation", "approval", null, false, false],
+  ["/channel/trial", "idle", null, false, false],
+  ["/channel/funnel", "done", null, false, true],
+  ["/channel/pricing", "done", "approved", false, false],
+  ["/channel/churn", "done", "declined", true, false],
+];
+
 const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 
@@ -474,6 +490,121 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               `bot-share-conversations-${device}-${theme}-${engine}`,
             );
 
+            // Shared with, its owner and Check someone's access (Bot Admin), in the panel's width:
+            // every control keeps today's place on the page, in one row pattern. Each starts at the
+            // edge the choices' glyphs start at, the owner's role and Change owner go under the
+            // owner's name so the name keeps the row's width, and nothing runs past the panel.
+            const sharingPage = page.locator(
+              '.bot-settings[data-page="sharing"]',
+            );
+            const checkHeading = sharingPage.getByRole("heading", {
+              name: "Check someone's access",
+            });
+            await checkHeading.scrollIntoViewIfNeeded();
+            await sharingPage
+              .getByRole("button", { name: "Change owner" })
+              .waitFor();
+            await style(page);
+            for (const control of [
+              sharingPage.getByRole("heading", { name: "Shared with" }),
+              sharingPage.getByRole("combobox", {
+                name: "Add people or teams",
+              }),
+              sharingPage.getByRole("combobox", { name: "Share as" }),
+              checkHeading,
+              sharingPage.getByRole("combobox", { name: "Name or email" }),
+            ])
+              await expectSettled(() => control.count()).toBe(1);
+            const shared = await sharingPage.evaluate((root) => {
+              const at = (element: Element | null | undefined) =>
+                element ? element.getBoundingClientRect() : null;
+              const field = (name: string) =>
+                at(
+                  root
+                    .querySelector(`[role="combobox"][aria-label="${name}"]`)
+                    ?.closest('[data-slot="input-group"]'),
+                );
+              const heading = (name: string) =>
+                at(
+                  [...root.querySelectorAll("h2")].find(
+                    (one) => one.textContent === name,
+                  ),
+                );
+              const owner = root.querySelector('[data-row="owner"]');
+              const title = owner?.querySelector('[data-slot="item-title"]');
+              const body = at(root.closest("#side-panel-body"));
+              return {
+                lefts: {
+                  choice: at(root.querySelector("[data-choice] > svg"))?.x,
+                  copy: at(root.querySelector(":scope > .bot-settings-copy"))
+                    ?.x,
+                  shareConversations: at(
+                    root.querySelector(
+                      '[data-conversation-sharing] [role="switch"] .bot-settings-text',
+                    ),
+                  )?.x,
+                  sharedWith: heading("Shared with")?.x,
+                  addPeople: field("Add people or teams")?.x,
+                  owner: at(owner?.querySelector('[data-slot="item-media"]'))
+                    ?.x,
+                  checkAccess: heading("Check someone's access")?.x,
+                  checkField: field("Name or email")?.x,
+                },
+                ownerWords: at(
+                  owner?.querySelector('[data-slot="item-content"]'),
+                ),
+                ownerActions: at(
+                  owner?.querySelector('[data-slot="item-actions"]'),
+                ),
+                ownerLines: title
+                  ? Math.round(
+                      title.getBoundingClientRect().height /
+                        Number.parseFloat(getComputedStyle(title).lineHeight),
+                    )
+                  : 0,
+                body: body ? { left: body.left, right: body.right } : null,
+                overflowing: body
+                  ? [...root.querySelectorAll("*")]
+                      .map((one) => ({
+                        one,
+                        box: one.getBoundingClientRect(),
+                      }))
+                      // What is drawn: not a picker's hidden form input or a screen reader's
+                      // line, which are clipped to nothing wherever their box sits.
+                      .filter(
+                        ({ one, box }) =>
+                          box.width > 0 &&
+                          getComputedStyle(one).clipPath === "none" &&
+                          getComputedStyle(one).clip === "auto" &&
+                          (box.left < body.left - 1 ||
+                            box.right > body.right + 1),
+                      )
+                      .map(({ one }) => one.outerHTML.slice(0, 120))
+                  : ["no panel body"],
+              };
+            });
+            const edge = shared.lefts.choice ?? Number.NaN;
+            for (const [name, left] of Object.entries(shared.lefts))
+              expect({
+                name,
+                off: Math.abs((left ?? Number.NaN) - edge) < 1,
+              }).toEqual({
+                name,
+                off: true,
+              });
+            // The owner's name on at most two lines, its role and Change owner under it, from where
+            // its words start.
+            expect(shared.ownerLines).toBeGreaterThan(0);
+            expect(shared.ownerLines).toBeLessThanOrEqual(2);
+            if (!shared.ownerWords || !shared.ownerActions)
+              throw new Error("the owner's row has no words or no actions");
+            near(shared.ownerActions.x, shared.ownerWords.x);
+            expect(shared.ownerActions.top).toBeGreaterThanOrEqual(
+              shared.ownerWords.bottom - 1,
+            );
+            expect(shared.overflowing).toEqual([]);
+            await save(page, `bot-shared-with-${device}-${theme}-${engine}`);
+
             // People and teams: who it is published to, the menu at the form's width.
             await page
               .getByRole("button", { name: /^People and teams/ })
@@ -523,6 +654,74 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
                 .w,
               22,
             );
+            // Each row, found by what carries it on the row that opens it: where it stands
+            // (`data-conversation-state`, the server's `state`), the decision it shows in its place
+            // (`data-conversation-decision`), its archived mark (`data-archived`) and its unread dot
+            // (`data-unread`, named Unread to a screen reader).
+            const rows = await page
+              .locator("[data-conversations] .bot-settings-row")
+              .evaluateAll((found) =>
+                found.map((row) => [
+                  row.getAttribute("href"),
+                  row
+                    .querySelector("[data-conversation-state]")
+                    ?.getAttribute("data-conversation-state") ?? null,
+                  row
+                    .querySelector("[data-conversation-decision]")
+                    ?.getAttribute("data-conversation-decision") ?? null,
+                  row.querySelector("[data-archived]") !== null,
+                  row.querySelector('[data-unread][role="img"][aria-label]') !==
+                    null,
+                ]),
+              );
+            expect(rows).toEqual(CONVERSATION_ROWS);
+            // Every row's line is the row's own line under its title (the activity scene's `.wRow
+            // em`: 12px, 13px on a phone), 2px under it, one line inside the row, nothing spilling
+            // out; the unread dot sits inside the row, the design's 7px.
+            const lines = await page
+              .locator("[data-conversations] .bot-settings-row")
+              .evaluateAll((found) =>
+                found.map((row) => {
+                  const line = row.querySelector(".bot-settings-text em");
+                  const words = line?.querySelector(
+                    "[data-conversation-state]",
+                  );
+                  const title = row.querySelector(".bot-settings-text b");
+                  const dot = row.querySelector("[data-unread]");
+                  if (!line || !words || !title) return null;
+                  const box = line.getBoundingClientRect();
+                  const rowBox = row.getBoundingClientRect();
+                  const css = getComputedStyle(line);
+                  return {
+                    size: Number.parseFloat(getComputedStyle(words).fontSize),
+                    gap: box.top - title.getBoundingClientRect().bottom,
+                    inside:
+                      box.left >= rowBox.left && box.right <= rowBox.right,
+                    oneLine:
+                      box.height < Number.parseFloat(css.lineHeight) * 1.5,
+                    spills: line.scrollWidth > line.clientWidth,
+                    dot: dot
+                      ? {
+                          w: dot.getBoundingClientRect().width,
+                          inside:
+                            dot.getBoundingClientRect().right <= rowBox.right,
+                        }
+                      : null,
+                  };
+                }),
+              );
+            for (const line of lines) {
+              expect(line).not.toBeNull();
+              near(line?.size ?? 0, device === "desktop" ? 12 : 13);
+              near(line?.gap ?? -1, 2);
+              expect(line?.inside).toBe(true);
+              expect(line?.oneLine).toBe(true);
+              expect(line?.spills).toBe(false);
+              if (line?.dot) {
+                near(line.dot.w, 7);
+                expect(line.dot.inside).toBe(true);
+              }
+            }
             await save(page, `bot-activity-${device}-${theme}-${engine}`);
 
             // Changes, from the audit log: each a row of two lines, padded and cornered as every
@@ -743,7 +942,13 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             await page
               .getByRole("button", { name: /^Files and links/ })
               .click();
-            await page.getByText("No files or links yet").waitFor();
+            // Empty, read by role, not by its words: once the list has loaded, its rows after the
+            // list (All artifacts) are drawn, and the panel lists nothing.
+            const files = page.locator("#side-panel-body");
+            await files.getByRole("link", { name: "All artifacts" }).waitFor();
+            await expectSettled(() => files.getByRole("listitem").count()).toBe(
+              0,
+            );
             await style(page);
             await save(page, `computer-files-${device}-${theme}-${engine}`);
             await page.getByRole("button", { name: "Back" }).click();

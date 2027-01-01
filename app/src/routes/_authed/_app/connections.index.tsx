@@ -604,24 +604,33 @@ function RouteComponent() {
     <PluginsPage
       active="apps"
       add={mayAdd ? <AddCustomMcpItem /> : undefined}
+      /*
+       * The new design's one Add connector: a row right under the title, over the search and the
+       * accounts, as the design's connectors scene has it; not tabs or a toolbar button. It opens
+       * the directory (where a custom MCP connector is added too), or, with nothing to browse,
+       * adding one by its address for whoever may add. The tabs stay while browsing, the way back
+       * to the accounts.
+       */
+      before={
+        drawn && !browsing && (canBrowse || mayAdd) ? (
+          <PageSection>
+            <PageRows>
+              <SettingsLinkRow
+                icon={IconPlus}
+                link={
+                  canBrowse
+                    ? browseAppsLink(directoryAvailable ? provider : null)
+                    : { to: "/connections/new" }
+                }
+                title="Add connector"
+              />
+            </PageRows>
+          </PageSection>
+        ) : undefined
+      }
       onSearch={setSearch}
       search={search}
     >
-      {/*
-       * The new design opens the directory from an Add connector row over the accounts, not from
-       * tabs; the tabs stay while browsing, the way back to the accounts.
-       */}
-      {drawn && canBrowse && !browsing ? (
-        <PageSection>
-          <PageRows>
-            <SettingsLinkRow
-              icon={IconPlus}
-              link={browseAppsLink(directoryAvailable ? provider : null)}
-              title="Add connector"
-            />
-          </PageRows>
-        </PageSection>
-      ) : null}
       {canBrowse && (!drawn || browsing) && (
         <AppsNavigation
           provider={directoryAvailable ? provider : null}

@@ -10,6 +10,7 @@ import type {
   MorningBrief,
   MorningBriefSettings,
   PausedRunAnswer,
+  RedirectTaskRequest,
   TaskListEntry,
   TaskListHistoryPage,
   TaskListPage,
@@ -243,6 +244,26 @@ export const stopTask = async (
   return apiRequest<TaskResponse>(getStopTaskUrl(organizationId, taskId), {
     ...options,
     method: "POST",
+  });
+};
+
+export const getRedirectTaskUrl = (organizationId: string, taskId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/tasks/${encodeURIComponent(String(taskId))}/redirect`;
+};
+
+/**
+ * Send the caller's own words to a task that is working, without stopping it, as Cursor's follow-up reaches a running agent. The task reads them as the caller's message in its conversation once any turn under way ends, and carries on with them under the same approvals. Its card in the conversation that asked for it says what it was told, and that conversation's Bot is told of it too. Only a task that is working can be redirected (409 otherwise): one waiting on the caller is answered instead, and in a subthread the caller took over they write there themselves. The same Idempotency-Key sends it once. The answer is the task as it stands now.
+ * @summary Tell a working task something more
+ */
+export const redirectTask = async (
+  organizationId: string,
+  taskId: string,
+  redirectTaskRequest: RedirectTaskRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<TaskResponse> => {
+  return apiRequest<TaskResponse>(getRedirectTaskUrl(organizationId, taskId), {
+    ...options,
+    ...jsonRequestOptions("POST", redirectTaskRequest, options?.headers),
   });
 };
 

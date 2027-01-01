@@ -37,12 +37,15 @@ import { WorkingNow } from "@/components/channels/working-now";
 import { BusinessLink } from "@/components/edition/business-link";
 import { HomeDots } from "@/components/home/home-dots";
 import { HomeField, useHomeIntro } from "@/components/home/home-field";
-import { IconChip, IconShieldCheck } from "@/components/icons";
 import { SidebarToggleBar } from "@/components/layout/sidebar-toggle";
 import { HeadSearchButton } from "@/components/navigation/head-search-button";
+import { WorkspaceButton } from "@/components/workspace/workspace";
 import { HomeRecipient } from "@/components/main-chat/home-recipient";
 import { useHomeMainChat } from "@/components/main-chat/use-home-main-chat";
-import { useNarrowHomeBox } from "@/components/main-chat/use-narrow-home-box";
+import {
+  BoxPickers,
+  useNarrowBox,
+} from "@/components/main-chat/use-narrow-home-box";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
 import { buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
@@ -83,7 +86,7 @@ import {
   loadFailure,
   unavailableSaid,
 } from "@/lib/load-failure";
-import { canChoose } from "@/lib/models/connections";
+import { offersModelControl } from "@/lib/models/connections";
 import { usePickedBotModel, usePickerCatalogue } from "@/lib/models/run-model";
 import { newId } from "@/lib/new-id";
 import {
@@ -93,6 +96,7 @@ import {
 } from "@/lib/onboarding/first-task";
 import { takeInvitationLink } from "@/lib/organizations/invitation-link";
 import { useAnyBotSkillCommands } from "@/lib/plugins/skill-commands";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { loadFirstScreen } from "@/lib/route-data";
 import { cn } from "@/lib/utils";
 
@@ -304,13 +308,14 @@ function RouteComponent() {
   const goesTo = (addressed ?? fallback)?.id;
   /*
    * A narrow Home's model and approvals, opened from the message options (+): each press asks its
-   * picker to open (`openRequest`), since their own buttons have left the row (`useNarrowHomeBox`).
+   * picker to open (`openRequest`), since their own buttons have left the row (`useNarrowBox`, the
+   * one rule Home and a new subthread's draft share).
    */
-  const [optionOpens, setOptionOpens] = useState({ model: 0, approvals: 0 });
+  const narrowBox = useNarrowBox(main.on);
   const skipApprovals = useDraftSkipApprovals(
     goesTo ? [goesTo] : [],
     kept("skipApprovals"),
-    optionOpens.approvals,
+    narrowBox.opens.approvals,
   );
   // The box's message is kept in its draft until its conversation has it; a suggestion has no draft.
   const typedStart = useStartChannel(draftKey, skipApprovals.choice);
@@ -397,41 +402,15 @@ function RouteComponent() {
    * `@container (max-width:588px)`). Their buttons stay in the box, unseen, for their menus to open
    * from (message-box.css `home-pickers`).
    */
-  const narrow = useNarrowHomeBox(area, main.on);
+  const redesignDrawn = useRedesignDrawn();
+  // The picker's own rule (`offersModelControl`): in the new design, Auto where one model is all there is.
   const modelOffered =
     addressed?.runsOnOpenBotModel !== false &&
-    models.data !== undefined &&
-    canChoose(models.data);
-  const openPicker = (picker: "model" | "approvals") =>
-    // After the options menu has closed and handed focus back, so the picker's menu keeps it.
-    window.setTimeout(() =>
-      setOptionOpens((opens) => ({ ...opens, [picker]: opens[picker] + 1 })),
-    );
-  const narrowRows: ComposerMenuRow[] =
-    main.on && narrow
-      ? [
-          ...(modelOffered
-            ? [
-                {
-                  id: "model",
-                  label: "Model",
-                  icon: <IconChip />,
-                  onSelect: () => openPicker("model"),
-                },
-              ]
-            : []),
-          ...(skipApprovals.picker
-            ? [
-                {
-                  id: "approvals",
-                  label: "Approvals",
-                  icon: <IconShieldCheck />,
-                  onSelect: () => openPicker("approvals"),
-                },
-              ]
-            : []),
-        ]
-      : [];
+    offersModelControl(models.data, redesignDrawn);
+  const narrowRows: ComposerMenuRow[] = narrowBox.rows({
+    model: modelOffered,
+    approvals: Boolean(skipApprovals.picker),
+  });
 
   /**
    * Pick the Bot and make the channel behind the placeholder `pendingId`.
@@ -545,6 +524,8 @@ function RouteComponent() {
           draft,
           { pickFor, skipApprovals: skipApprovals.choice },
           firstTaskRun,
+          // Onboarding's first task names its Bot; the box's own sends go where the pill says.
+          firstTaskRun ? (draft.agentId ?? undefined) : undefined,
         );
         if (starter) spendDraftPicks(draftKey);
       } catch (caught) {
@@ -577,25 +558,35 @@ function RouteComponent() {
 
   /*
    * The words onboarding's last step handed over in router state (`useFirstTaskHandOff`): sent once,
-   * to the Bot the starter tasks are offered for, as words typed in the box are. So a start that
-   * fails puts them back in the box with the reason, as the spec has it, where a starter task's
-   * failure puts back only its reason.
+   * to the Bot the step showed for them, as words typed in the box are. So a start that fails puts
+   * them back in the box with the reason, as the spec has it, where a starter task's failure puts
+   * back only its reason.
+   *
+   * Only to a Bot home offers (`offered`: in the new design never the coordinator), and only once it
+   * is known which those are: a Bot the person can no longer use, or none handed over (a step from
+   * before this was carried), goes to the Bot the starter tasks are offered for instead.
    */
   const starterBot = main.on ? main.recipient : (lockedBot ?? fallback);
-  useFirstTaskHandOff((text, run) => {
-    if (!starterBot) return;
-    void send(
-      {
-        text,
-        commandIds: [],
-        attachments: [],
-        agentId: starterBot.id,
-        isEmpty: false,
-      },
-      false,
-      run,
-    );
-  }, starterBot !== undefined);
+  useFirstTaskHandOff(
+    (text, run, picked) => {
+      const to =
+        (picked ? offered?.find((agent) => agent.id === picked) : undefined) ??
+        starterBot;
+      if (!to) return;
+      void send(
+        {
+          text,
+          commandIds: [],
+          attachments: [],
+          agentId: to.id,
+          isEmpty: false,
+        },
+        false,
+        run,
+      );
+    },
+    starterBot !== undefined && offered !== undefined,
+  );
 
   return (
     // All of Home takes a dropped file, as the box does (`dropArea`).
@@ -621,7 +612,11 @@ function RouteComponent() {
         <SidebarToggleBar>
           {/* In the new design OpenBot for Business is in the account menu (rail-footer.tsx). */}
           {main.on ? null : <BusinessLink />}
-          {/* The new design's corner Search (`#homeSearch`); nothing in today's design. */}
+          {/*
+           * The new design's Workspace (`#workspaceButton`) and corner Search (`#homeSearch`);
+           * nothing in today's design.
+           */}
+          <WorkspaceButton />
           <HeadSearchButton />
         </SidebarToggleBar>
       </div>
@@ -811,11 +806,7 @@ function RouteComponent() {
                 {...(lockedBot ? {} : { addressedByWords: namedByWords })}
                 modelPicker={
                   // Unseen on a narrow Home, where the message options open them (`narrowRows`).
-                  <span
-                    className="contents"
-                    data-narrow={narrow ? "" : undefined}
-                    data-slot="home-pickers"
-                  >
+                  <BoxPickers box={narrowBox}>
                     <ModelPicker
                       // A Bot connected from outside OpenBot picks its own model: nothing to pick here.
                       catalogue={
@@ -827,11 +818,11 @@ function RouteComponent() {
                       defaultPick={draftModel.defaultPick}
                       disabled={!fallback}
                       onChange={draftModel.choose}
-                      openRequest={optionOpens.model}
+                      openRequest={narrowBox.opens.model}
                       value={draftModel.value}
                     />
                     {skipApprovals.picker}
-                  </span>
+                  </BoxPickers>
                 }
                 {...(restored
                   ? {

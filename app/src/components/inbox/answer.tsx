@@ -1,24 +1,36 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { QuestionParts } from "@/components/approvals/question-notice";
 import {
   ApprovalDetails,
-  QuestionAnswers,
   RequestAnswers,
   useWaitingById,
 } from "@/components/approvals/waiting";
 import { IconArrowUpRight, IconCopy } from "@/components/icons";
 import { ReconnectAction } from "@/components/inbox/reconnect-action";
+import { ReplyPiece } from "@/components/inbox/reply-piece";
 import { copyText } from "@/components/settings/linked-accounts";
 import { originWords } from "@/components/suggestions/origin-bots";
 import { PausedRunAnswer } from "@/components/tasks-list/paused-run-answer";
 import { PlaceLink } from "@/components/tasks-list/place-link";
-import type { TaskListEntry, TaskListResult } from "@/lib/api/generated/model";
+import type {
+  BotRequest,
+  TaskListEntry,
+  TaskListResult,
+} from "@/lib/api/generated/model";
+import { answerPersonQuestionMutationOptions } from "@/lib/approvals";
 import { inBackground } from "@/lib/in-background";
-import { copyWords, resultToCopy } from "@/lib/inbox/model";
+import { copyWords, resultToCopy, rowBot } from "@/lib/inbox/model";
+import { inboxKeys } from "@/lib/inbox/queries";
 import { ASK_WORDS } from "@/lib/inbox/words";
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { sourceSite } from "@/lib/proactive";
+import {
+  answerRequestMutationOptions,
+  conflictOf,
+} from "@/lib/requests/mutations";
 import {
   resolveTaskMutationOptions,
   tryTaskAgainMutationOptions,
@@ -40,7 +52,10 @@ import { tasksListKeys } from "@/lib/tasks-list/queries";
 import { queryClient } from "@/query-client";
 
 const settle = () =>
-  inBackground(queryClient.invalidateQueries({ queryKey: tasksListKeys.all }));
+  inBackground(
+    queryClient.invalidateQueries({ queryKey: tasksListKeys.all }),
+    queryClient.invalidateQueries({ queryKey: inboxKeys.open }),
+  );
 
 /**
  * WHAT OPENS UNDER A ROW, by what it is: the same answers every other screen gives it, so Inbox is
@@ -56,11 +71,20 @@ const settle = () =>
  * Its first words take focus when the keyboard opened it (`.inbox-answer-focus`), so the next key
  * reads them, not Allow. The row's title opens where it is worked on, so there is no Open here.
  */
-export function InboxAnswer({ entry }: { entry: TaskListEntry }) {
+export function InboxAnswer({
+  entry,
+  request,
+}: {
+  entry: TaskListEntry;
+  /** The request behind the row, where the server serves requests: a question is answered by it. */
+  request?: BotRequest | undefined;
+}) {
   const paused = entry.state === "needs_you" ? pausedEntry(entry) : null;
   const body = paused ? (
     <PausedBody entry={paused} />
-  ) : entry.kind === "approval" || entry.kind === "question" ? (
+  ) : entry.kind === "question" ? (
+    <QuestionBody entry={entry} request={request} />
+  ) : entry.kind === "approval" ? (
     <WaitBody entry={entry} />
   ) : (
     <TaskBody entry={entry} />
@@ -159,11 +183,7 @@ function PausedBody({
 
 function WaitBody({ entry }: { entry: TaskListEntry }) {
   const waiting = useWaitingById();
-  const request =
-    entry.kind === "approval" ? waiting.request(entry.sourceId) : undefined;
-  const question =
-    entry.kind === "question" ? waiting.question(entry.sourceId) : undefined;
-  const place = entryPlace(entry);
+  const request = waiting.request(entry.sourceId);
   return (
     <>
       <Heading>{entry.detail || entry.title}</Heading>
@@ -180,31 +200,155 @@ function WaitBody({ entry }: { entry: TaskListEntry }) {
           </div>
         </>
       ) : null}
-      {question ? (
-        <>
-          <p className="inbox-answer-summary">{question.question}</p>
-          <div className="inbox-answer-actions">
-            <QuestionAnswers
-              label={`Answer · ${entry.title}`}
-              onAnswered={settle}
-              question={question}
-              variant="outline"
-            />
-          </div>
-        </>
+      {!request && !waiting.loading ? (
+        <AnsweredElsewhere entry={entry} />
       ) : null}
-      {!request && !question && !waiting.loading ? (
-        <div className="inbox-answer-actions">
-          {place?.kind === "conversation" ? (
-            <PlaceLink className="inbox-act" place={place}>
-              Open the conversation
-            </PlaceLink>
-          ) : (
-            <p className="inbox-answer-summary">
-              This was answered somewhere else.
-            </p>
-          )}
-        </div>
+    </>
+  );
+}
+
+/** Nothing to answer here any more: its conversation, where it was asked, or that it was answered. */
+function AnsweredElsewhere({ entry }: { entry: TaskListEntry }) {
+  const place = entryPlace(entry);
+  return (
+    <div className="inbox-answer-actions">
+      {place?.kind === "conversation" ? (
+        <PlaceLink className="inbox-act" place={place}>
+          Open the conversation
+        </PlaceLink>
+      ) : (
+        <p className="inbox-answer-summary">
+          This was answered somewhere else.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A QUESTION, ANSWERED IN PLACE, as the design's Inbox row opens one: the question said once (the
+ * row's title is right above, so a question the title already says isn't said again), the answers it
+ * offers as chips, and a box to write your own, with Send (`ReplyPiece`, the finding page's too).
+ *
+ * It is answered the way the dock answers it: by the request's id, at the version shown
+ * (answerRequest), where the server serves requests; else by the question's id, as before. A question
+ * in several parts takes each part's answer on the card the dock draws for it (`QuestionParts`).
+ * Once the server has the answer, the list reads itself again and the row leaves For review. Later is
+ * the dock's alone; dismissing it is the row's own (Dismiss from review).
+ */
+function QuestionBody({
+  entry,
+  request,
+}: {
+  entry: TaskListEntry;
+  request: BotRequest | undefined;
+}) {
+  const waiting = useWaitingById();
+  // With a request to answer, the old queue's copy of the question is never read for it.
+  const question = request ? undefined : waiting.question(entry.sourceId);
+  const viaRequest = useMutation({
+    ...answerRequestMutationOptions(queryClient),
+    onSettled: settle,
+  });
+  const viaQuestion = useMutation({
+    ...answerPersonQuestionMutationOptions(queryClient),
+    onSettled: settle,
+  });
+  const sending = viaRequest.isPending || viaQuestion.isPending;
+  const error = viaRequest.error ?? viaQuestion.error;
+  const conflict = conflictOf(viaRequest.error);
+  // What was written stays in the box when it wasn't taken; a chip's or a part's answer isn't words.
+  const written =
+    viaRequest.variables?.answer.response ?? viaQuestion.variables?.response;
+  const kept = error && typeof written === "string" ? written : undefined;
+
+  const answerable = request
+    ? request.state === "open" &&
+      request.canAnswer &&
+      request.answeredIn === "here"
+    : question !== undefined;
+  const parts = request ? request.question?.parts : question?.parts;
+  const asked = request
+    ? request.message?.trim() || request.subject
+    : (question?.question ?? entry.detail ?? "");
+  const choices = request?.options?.length
+    ? request.options
+    : parts?.length === 1
+      ? parts[0]?.options
+      : undefined;
+  const botName = rowBot(entry)?.name ?? "your Bot";
+
+  const send = (text: string) => {
+    if (sending) return;
+    // An answer sends the Bot on with its work, which a read-only licence can't.
+    if (stopIfReadOnly()) return;
+    if (request) viaRequest.mutate({ request, answer: { response: text } });
+    else if (question) viaQuestion.mutate({ id: question.id, response: text });
+  };
+
+  // The row's title is right above: the question takes the keyboard's focus where it adds to it, and a
+  // heading for a screen reader where the title already says it.
+  const said = asked && asked.trim() !== entry.title.trim() ? asked : null;
+  return (
+    <>
+      {said ? (
+        <p
+          className="inbox-answer-asked inbox-answer-focus"
+          data-slot="question-asked"
+          tabIndex={-1}
+        >
+          {said}
+        </p>
+      ) : (
+        <h3 className="sr-only inbox-answer-focus" tabIndex={-1}>
+          {entry.title}
+        </h3>
+      )}
+      {!request && waiting.failure ? (
+        <p className="inbox-answer-error" role="alert">
+          {failureSaid(waiting.failure.error)}
+        </p>
+      ) : null}
+      {!answerable ? (
+        request || !waiting.loading ? (
+          <AnsweredElsewhere entry={entry} />
+        ) : null
+      ) : parts && parts.length > 1 ? (
+        <QuestionParts
+          disabled={sending}
+          onAnswered={async (text) => {
+            if (stopIfReadOnly()) return;
+            if (request)
+              await viaRequest.mutateAsync({
+                request,
+                answer: { response: text },
+              });
+            else if (question)
+              await viaQuestion.mutateAsync({
+                id: question.id,
+                response: text,
+              });
+          }}
+          parts={parts}
+        />
+      ) : (
+        <ReplyPiece
+          botName={botName}
+          choices={choices}
+          disabled={sending}
+          kept={kept}
+          onSend={send}
+          placeholder="Write a reply…"
+        />
+      )}
+      {conflict?.code === "REQUEST_CHANGED" ? (
+        <p className="inbox-answer-error" role="alert">
+          This request changed. Review it again.
+        </p>
+      ) : error && !conflict ? (
+        <p className="inbox-answer-error" role="alert">
+          {failureSaid(error)}
+        </p>
       ) : null}
     </>
   );
