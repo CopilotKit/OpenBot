@@ -1,25 +1,14 @@
 import {
   type ReactNode,
   useLayoutEffect,
-  useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
-import { BotOrb } from "@/components/agents/bot-orb";
 import { useStartSubthread } from "@/components/main-chat/use-start-subthread";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import type { AgentProfile } from "@/lib/agents/queries";
-import { arranged } from "@/lib/sidebar-layout/rail-order";
-import { useRailModel } from "../bot-rail/rail-model";
 import type { ShellScope } from "../shell-state";
 import { useSidePanel } from "../side-panel/side-panel";
+import { BotChoices, useBotsInRailOrder } from "./bot-choices";
 import { ListIcon } from "./icons";
 import type { WrapRow } from "./row";
 import { ScopedList } from "./subthread-list";
@@ -54,18 +43,6 @@ const useShownBot = () =>
   );
 
 /**
- * The person's Bots in their own order, groups flattened, as the rail draws them (the design's
- * pickers list `botOrder.ids()`). Where OpenBot keeps no personal order, the rail's order is today's.
- */
-function useBots(): AgentProfile[] {
-  const { order, profiles } = useRailModel();
-  return useMemo(
-    () => arranged(order).flatMap((id) => profiles.get(id) ?? []),
-    [order, profiles],
-  );
-}
-
-/**
  * The phone's Subthreads. `botId` is the Bot it starts on (none: All Bots); the title chooses
  * another. `wrapRow` draws something around each row, such as a swipe that pins.
  */
@@ -96,7 +73,7 @@ export function PhoneSubthreadList({
 export function PhoneSubthreadTitle() {
   const chosen = useShownBot();
   const [choosing, setChoosing] = useState(false);
-  const bots = useBots();
+  const bots = useBotsInRailOrder();
   const name = bots.find((bot) => bot.id === chosen)?.name ?? "";
   return (
     <>
@@ -135,10 +112,10 @@ export function phoneSubthreadListActions(): ReactNode {
   return <NewSubthreadAction />;
 }
 
-/** New Subthread at All Bots: choose the Bot, then write to it. */
+/** New Subthread at All Bots: choose the Bot, then write to it, still in the list of every Bot. */
 function NewSubthreadAction() {
   const botId = useShownBot();
-  const bots = useBots();
+  const bots = useBotsInRailOrder();
   const newSubthread = useStartSubthread();
   const panel = useSidePanel();
   const [choosing, setChoosing] = useState(false);
@@ -164,88 +141,11 @@ function NewSubthreadAction() {
         pick={(agent) => {
           setChoosing(false);
           // A subthread of that Bot's main chat, where OpenBot keeps them; New chat otherwise.
-          void newSubthread.start(agent);
+          void newSubthread.start(agent, { fromHome: true });
           panel.close({ focus: false });
         }}
         title="New Subthread"
       />
     </>
-  );
-}
-
-/** A dialog of the person's Bots to pick one from, with All Bots first when `everyBot`. */
-function BotChoices({
-  title,
-  bots,
-  chosen,
-  everyBot = false,
-  open,
-  onOpenChange,
-  pick,
-}: {
-  title: string;
-  bots: {
-    id: string;
-    name: string;
-    avatarSeed?: string | null;
-    finish?: string | null;
-  }[];
-  /** The one shown now, marked; undefined is All Bots. */
-  chosen?: string;
-  everyBot?: boolean;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  pick: (botId: string | undefined) => void;
-}) {
-  const marked = (id: string | undefined) =>
-    everyBot && id === chosen ? "true" : undefined;
-  return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className="bot-choices">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-        </DialogHeader>
-        <DialogBody className="bot-choice-list">
-          {everyBot ? (
-            <button
-              aria-current={marked(undefined)}
-              className="bot-choice"
-              data-bot-choice=""
-              onClick={() => pick(undefined)}
-              type="button"
-            >
-              <span aria-hidden="true" className="choice-mark">
-                <ListIcon.everyBot />
-              </span>
-              <span className="choice-name">All Bots</span>
-              {marked(undefined) ? <ListIcon.check aria-hidden="true" /> : null}
-            </button>
-          ) : null}
-          {bots.map((bot) => (
-            <button
-              aria-current={marked(bot.id)}
-              className="bot-choice"
-              data-bot-choice={bot.id}
-              key={bot.id}
-              onClick={() => pick(bot.id)}
-              type="button"
-            >
-              <span aria-hidden="true" className="choice-mark">
-                <BotOrb
-                  name={bot.name}
-                  seed={bot.avatarSeed || null}
-                  finish={bot.finish}
-                  size={24}
-                />
-              </span>
-              <span className="choice-name" dir="auto">
-                {bot.name}
-              </span>
-              {marked(bot.id) ? <ListIcon.check aria-hidden="true" /> : null}
-            </button>
-          ))}
-        </DialogBody>
-      </DialogContent>
-    </Dialog>
   );
 }
