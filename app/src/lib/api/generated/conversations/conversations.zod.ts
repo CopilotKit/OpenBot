@@ -162,7 +162,7 @@ export const CreateConversationJoinTokenResponse = zod
   );
 
 /**
- * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order; where getDeployment says listFilters, q and botId go together, for a search of one Bot's conversations. unread, needsInput, pinned and shared narrow the page the same way, with q, botId or neither, where getDeployment says listFilters; order title-first puts the conversations whose own name holds q first. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. archived and driver narrow the page in the same order, with q, botId or neither; left out, every conversation is listed as before, archived ones included. Pins keep this order too: pinRank says the order the caller put their pins in. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order; where getDeployment says listFilters, q and botId go together, for a search of one Bot's conversations. unread, needsInput, pinned and shared narrow the page the same way, with q, botId or neither, where getDeployment says listFilters; order title-first puts the conversations whose own name holds q first. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. archived and driver narrow the page in the same order, with q, botId or neither; left out, every conversation is listed as before, archived ones included. Pins keep this order too: pinRank says the order the caller put their pins in. A missing cursor starts at the first page and nextCursor null ends the list. With subthreads true the page is the new design's list of subthreads: the caller's conversations as listed otherwise, with the subthreads of their main chats and the work their Bots handed out added, and without their main chats or the conversations of their built-in checks across Bots. Its first page also says how many conversations that list holds for each driver (driverCounts), counted before driver narrows it.
  * @summary List conversations
  */
 export const listConversationsPathOrganizationIdMin = 1;
@@ -228,6 +228,12 @@ export const ListConversationsQueryParams = zod.object({
     .optional()
     .describe(
       "Only the subthreads of this main chat (openMainConversation): the ones the caller started from it and the work its Bot handed out from it, most recently used first, including those the list leaves out otherwise. A conversation that is not the caller's main chat answers an empty page. Cannot be combined with q or botId. A client sends it only where getDeployment says mainConversations.",
+    ),
+  subthreads: zod
+    .boolean()
+    .optional()
+    .describe(
+      "true for the new design's list of subthreads, one Bot's with botId or every Bot's without it: every conversation listed otherwise, with each subthread of the caller's main chats (the ones they started and the work their Bots handed out, driver bot until taken over) and each other piece of work a Bot handed out to them, less the main chats themselves and the conversations whose only Bot is the caller's built-in checks across Bots (getChiefOfStaff), unless they are shared. Goes with botId, archived, driver, unread, needsInput, pinned and shared; a server that has it refuses it with q or subthreadsOf. The first page of it carries driverCounts. Absent or false, the list is as before. A client sends it only where getDeployment says subthreadList.",
     ),
   archived: zod
     .boolean()
@@ -303,6 +309,11 @@ export const listConversationsResponseNextCursorMax = 4096;
 export const listConversationsResponseNextCursorRegExp = new RegExp(
   "^[A-Za-z0-9_-]+$",
 );
+export const listConversationsResponseDriverCountsPersonMin = 0;
+
+export const listConversationsResponseDriverCountsBotMin = 0;
+
+export const listConversationsResponseDriverCountsAllMin = 0;
 
 export const ListConversationsResponse = zod.object({
   conversations: zod.array(
@@ -555,6 +566,27 @@ export const ListConversationsResponse = zod.object({
     .nullable()
     .describe(
       "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+    ),
+  driverCounts: zod
+    .object({
+      person: zod
+        .int()
+        .min(listConversationsResponseDriverCountsPersonMin)
+        .describe("The conversations a person drives (driver person)."),
+      bot: zod
+        .int()
+        .min(listConversationsResponseDriverCountsBotMin)
+        .describe("The conversations a Bot drives (driver bot)."),
+      all: zod
+        .int()
+        .min(listConversationsResponseDriverCountsAllMin)
+        .describe(
+          "Every conversation the list holds, person and bot together.",
+        ),
+    })
+    .optional()
+    .describe(
+      "On the first page of listConversations with subthreads true (no cursor): how many conversations that list holds for each choice of its driver filter, counted with every other narrowing the request asked for (botId, archived, unread, needsInput, pinned, shared) and before driver and paging, so each choice can say its count before the list is read to its end. Absent from every other page and from a server older than it.",
     ),
 });
 

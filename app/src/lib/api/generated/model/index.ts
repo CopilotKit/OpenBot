@@ -1153,6 +1153,7 @@ export * from "./conversationBusy";
 export * from "./conversationConflictResponse";
 export * from "./conversationDriver";
 export * from "./conversationDriverChange";
+export * from "./conversationDriverCounts";
 export * from "./conversationDriverFilter";
 export * from "./conversationDriverPerson";
 export * from "./conversationFileItem";

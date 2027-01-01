@@ -116,6 +116,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether a person can arrange their own sidebar on the server, the same on every app they use: their Bot order and Bot groups (getBotOrder), the order of their pinned conversations (placePinnedConversation), archiving a conversation (archived on updateConversation), listConversations' archived and driver filters, and bringing back an entry they took off their Tasks list (restoreTaskListEntry). Absent from a server older than it, which serves none of them.",
       ),
+    subthreadList: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether listConversations takes subthreads, the new design's list of subthreads for Home or one Bot (every Bot's subthreads with the work they handed out, less main chats), with its first page's driverCounts. Absent from a server older than it, which ignores subthreads and lists those subthreads nowhere but under their main chat (subthreadsOf).",
+      ),
     inbox: zod
       .boolean()
       .optional()
