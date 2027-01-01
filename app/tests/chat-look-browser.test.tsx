@@ -467,14 +467,14 @@ describe.skipIf(!asked)("a conversation's look in the new design", () => {
             return Math.max(...lightness) - Math.min(...lightness);
           };
           // The glass as drawn.
-          expect(await spread()).toBeLessThan(12);
-          // The blur skipped.
+          expect(await spread()).toBeLessThan(8);
+          // The blur skipped: at 6% under the glass, a ghost of the row still read here (~10).
           await page.addStyleTag({
             content:
               "[data-slot=message-box-glass]{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}",
           });
           await still(page);
-          expect(await spread()).toBeLessThan(12);
+          expect(await spread()).toBeLessThan(8);
           // The transcript's fade taken off too: the row shows, so the strip has words under it.
           await page.addStyleTag({
             content:
