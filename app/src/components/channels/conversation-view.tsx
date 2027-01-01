@@ -1224,6 +1224,35 @@ export function ConversationView({
 }
 
 /**
+ * WORDS SENT WHILE THE BOT IS STILL WORKING, BY SOMETHING WITH NO BOX OF ITS OWN (a button a Bot
+ * drew), WAIT AS QUEUED, as a message typed then does: parked in the conversation's own queue
+ * (`queueKey`), drawn as queued with Remove, and sent by the view showing the conversation once the
+ * turn is over. Claude Code queues a message sent while Claude works and sends it when the turn ends
+ * (code.claude.com/docs/en/interactive-mode, "Queue messages while Claude works"). Said as not sent,
+ * with the words in the box, it read as a failure while nothing had failed. Pressed again while the
+ * same words wait, nothing changes, as Continue's press (`sendCarryOn`).
+ */
+export function queueBehindTurn(key: string, text: string): void {
+  if (queuedIn(key).some((message) => message.text === text)) return;
+  applyToQueue(
+    key,
+    {
+      busy: true,
+      draft: {
+        agentId: null,
+        attachments: [],
+        commandIds: [],
+        isEmpty: false,
+        text,
+      },
+      id: newId(),
+      type: "submit",
+    },
+    true,
+  );
+}
+
+/**
  * One change to a conversation's queue: the store written, and whatever it let go of released.
  * `keep` writes the queue where a reload finds it (`queue-store.ts`).
  */
