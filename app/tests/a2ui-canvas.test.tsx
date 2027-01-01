@@ -1030,12 +1030,21 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
           for (const visit of [1, 2]) {
             const shown = `${size.width} wide, ${query || "nothing waiting"}, visit ${visit}`;
             const page = await open(engine, { seed: history, size, query });
+            // Nothing thrown or logged as an error on the way, and the address never names the canvas.
+            const errors: string[] = [];
+            page.on("pageerror", (error) => errors.push(error.message));
+            page.on("console", (message) => {
+              if (message.type() === "error" && !/Failed to load resource/.test(message.text()))
+                errors.push(message.text());
+            });
             try {
               await cards(page).first().waitFor();
               await settle(page);
               await expectSettled(
                 async () => `${shown}: ${await canvas(page).count()}`,
               ).toBe(`${shown}: 0`);
+              expect(`${shown}: ${errors.join(" | ")}`).toBe(`${shown}: `);
+              expect(new URL(page.url()).searchParams.get("panel")).toBeNull();
             } finally {
               await page.close();
             }
