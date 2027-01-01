@@ -12,8 +12,8 @@ import {
   SearchField,
   Text,
 } from "../components";
-import { headerActions } from "../header";
 import { searchable } from "../conversation-search";
+import { headerActions } from "../header";
 import { IconSearch } from "../icons";
 import { useRedesign } from "../use-redesign";
 import { holderOf, type InboxEntry, rowMeta } from "./inbox-model";

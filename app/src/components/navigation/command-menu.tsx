@@ -32,8 +32,8 @@ import {
   isChannelSearchable,
   newestRosterRows,
 } from "@/lib/channels/queries";
-import { useRedesign } from "@/lib/deployment/queries";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
+import { useRedesign } from "@/lib/deployment/queries";
 import {
   formatHotkey,
   getHotkey,
