@@ -149,6 +149,16 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+/*
+ * Computer settings' confirm names what it acts on in bold. It sits here, with the other plain `b`
+ * rule, so every `b` rule comes before the more specific one in a conversations list below
+ * (Biome's noDescendingSpecificity); the two never meet on one element.
+ */
+:root[data-redesign] .computer-settings-confirm > b {
+  display: block;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
 :root[data-redesign] .bot-settings-text em {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -666,11 +676,6 @@
 :root[data-redesign].dark .computer-settings-confirm {
   background: color-mix(in srgb, white 4.4%, var(--background));
 }
-:root[data-redesign] .computer-settings-confirm > b {
-  display: block;
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
 :root[data-redesign] .computer-settings-confirm:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
@@ -746,4 +751,30 @@
 :root[data-redesign] .computer-settings-restore {
   margin: 0 10px 6px;
   font-size: 13px;
+}
+
+/*
+ * The design's sizes on the Activity, Usage and Setup pages, kept here rather than as hand-sized
+ * utilities in the components (ui-look-guard.test.ts).
+ */
+/* A run's totals under its head: 12.5px. */
+:root[data-redesign] .bot-run-totals {
+  font-size: 12.5px;
+}
+/* A Usage tile's figure: 15px. */
+:root[data-redesign] .bot-usage-figure {
+  font-size: 15px;
+}
+/* Most active: a person's initials at 10px in their 22px mark. */
+:root[data-redesign] .org-use-mark [data-slot="avatar-fallback"] {
+  font-size: 10px;
+}
+/* A file's text (`.sampleFile`): 13px on the inset fill with the design's 3px corner. */
+:root[data-redesign] .bot-file-text {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--foreground) 3.2%, var(--background));
+  font-size: 13px;
+}
+:root[data-redesign].dark .bot-file-text {
+  background: color-mix(in srgb, black 25%, var(--background));
 }

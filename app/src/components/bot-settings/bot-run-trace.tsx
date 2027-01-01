@@ -111,7 +111,7 @@ function TraceBody({ botId, trace }: { botId: string; trace: BotRunTrace }) {
       </div>
       <ul
         aria-label="Totals"
-        className="flex flex-wrap gap-x-3 gap-y-1 px-2.5 text-[12.5px] text-muted-foreground tabular-nums"
+        className="bot-run-totals flex flex-wrap gap-x-3 gap-y-1 px-2.5 text-muted-foreground tabular-nums"
       >
         {traceChips(trace).map((chip) => (
           <li key={chip}>{chip}</li>

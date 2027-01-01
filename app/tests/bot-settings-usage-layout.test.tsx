@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -224,8 +225,8 @@ describe.skipIf(!asked)("Usage, Changes and a trace in Bot settings", () => {
             await style(page);
             expect(await overflowing(page)).toEqual([]);
             // A bar for each day the period has, and one for each of the most active.
-            expect(
-              await page.locator(".org-days .org-day").count(),
+            await expectSettled(() =>
+              page.locator(".org-days .org-day").count(),
             ).toBeGreaterThan(0);
             const bar = await page
               .locator(".org-tiny-bar > span")

@@ -29,6 +29,7 @@
   --enabled: var(--primary);
   --alert: var(--destructive);
   --page-danger: var(--destructive);
+  --near-limit: var(--warning);
   --composer-face: var(--card);
   --dock-fill: var(--card);
   --dock-edge: var(--border);
@@ -85,6 +86,7 @@
   --hero: #DB6745;
   --alert: oklch(0.477 0.143 44);
   --page-danger: #B22636;
+  --near-limit: #D28D35;
   --composer-face: #FFFFFF;
   --dock-fill: color-mix(in srgb, #FFFFFF 97%, #101116 3%);
   --dock-edge: color-mix(in srgb, #101116 11%, transparent);
@@ -145,6 +147,7 @@
   --hero: #DB6745;
   --alert: oklch(0.783 0.156 60.7);
   --page-danger: #FF98A4;
+  --near-limit: #D28D35;
   --composer-face: #262626;
   --dock-fill: color-mix(in srgb, #171719 94%, #F2F2F4 6%);
   --dock-edge: color-mix(in srgb, #F2F2F4 11%, transparent);
@@ -872,6 +875,7 @@
   --color-hero: var(--hero);
   --color-alert: var(--alert);
   --color-page-danger: var(--page-danger);
+  --color-near-limit: var(--near-limit);
   --color-composer-face: var(--composer-face);
   --color-dock-fill: var(--dock-fill);
   --color-dock-edge: var(--dock-edge);

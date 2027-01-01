@@ -125,6 +125,7 @@ export function redesignStylesheet() {
   --enabled: var(--primary);
   --alert: var(--destructive);
   --page-danger: var(--destructive);
+  --near-limit: var(--warning);
   --composer-face: var(--card);
   --dock-fill: var(--card);
   --dock-edge: var(--border);

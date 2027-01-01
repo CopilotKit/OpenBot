@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { HandoffPanel } from "@/components/agents/handoff-panel";
 import { BotApprovalRules } from "@/components/approvals/bot-rules";
 import { allowedModelsSummary } from "@/components/bot-admin/allowed-models";
-import { AppsSections, SkillsSections } from "@/components/bot-profile/access";
+import { SkillsSections } from "@/components/bot-profile/access";
 import { BotActivitySections } from "@/components/bot-profile/activity";
 import {
   DefaultModelFields,

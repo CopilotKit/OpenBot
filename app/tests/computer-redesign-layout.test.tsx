@@ -333,6 +333,16 @@ describe.skipIf(!asked)("the computer in the new design", () => {
                 await expect(
                   page.locator(".computer-request-meta").textContent(),
                 ).resolves.toContain("folio.example");
+                // The card's View the computer opens the computer panel (expand-controls-guard.test.ts).
+                if (scene === "computer") {
+                  await page
+                    .locator(".computer-request")
+                    .getByRole("button", { name: "View the computer" })
+                    .click();
+                  await page
+                    .getByRole("complementary", { name: "Computer" })
+                    .waitFor();
+                }
               }
 
               if ((scene === "computerView" || scene === "term") && !phone) {
@@ -369,6 +379,20 @@ describe.skipIf(!asked)("the computer in the new design", () => {
               }
 
               if (scene === "computerView") {
+                // The panel's Expand computer opens the Bot's screen full size, and its Close closes it
+                // (expand-controls-guard.test.ts).
+                await page
+                  .getByRole("complementary", { name: "Computer" })
+                  .getByRole("button", { name: "Expand computer" })
+                  .click();
+                const screen = page.getByRole("dialog", {
+                  name: "The Bot's screen",
+                });
+                await screen.waitFor();
+                await page
+                  .getByRole("button", { name: "Close the Bot's screen" })
+                  .click();
+                await screen.waitFor({ state: "detached" });
                 // `#openComputer`: expanded while the panel shows the computer, and a second press closes it.
                 const opener = page.locator(".computer-heading-button");
                 await expect(
