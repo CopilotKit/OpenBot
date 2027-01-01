@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect } from "bun:test";
 import type { Browser, Page } from "playwright-core";
+import { steadyBox } from "../../tests/support/steady-box";
 import { atTestEnd } from "../../tests/support/wait-until";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -14,6 +15,7 @@ import {
   styleConversation,
 } from "./conversation-browser-scene";
 import { still } from "./page-still";
+import { pngPixels } from "./png-pixels";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
 setDefaultTimeout(90_000);
@@ -168,12 +170,26 @@ async function conversation(
   });
   await box(page).click();
   await page.keyboard.type("Plan the launch week.");
-  await page.keyboard.press("Enter");
+  // Send, as a person does on either: on a touch keyboard Return adds a line.
+  await page.locator("[data-slot=composer-send]").click();
   await page.getByText("Step 12.").waitFor();
   await styleConversation(page);
   await page.locator("[data-slot=conversation][data-underlap]").waitFor();
   await still(page);
   return page;
+}
+
+/** The transcript `by` pixels back from its end, by the wheel as a person scrolls, held there. */
+async function scrollBack(page: Page, by: number) {
+  const viewport = page.locator("[data-slot=message-scroller-viewport]");
+  const middle = await steadyBox(viewport);
+  if (!middle) throw new Error("no transcript");
+  await page.mouse.move(
+    middle.x + middle.width / 2,
+    middle.y + middle.height / 3,
+  );
+  await page.mouse.wheel(0, -by);
+  await still(page);
 }
 
 /** What the page draws: the reply's bubble, the glass over the dock and the box, the transcript under them. */
@@ -289,5 +305,39 @@ describe.skipIf(!asked)("a conversation's look in the new design", () => {
           expect(drawn.under).toBeGreaterThan(0);
           expect(drawn.mask).toContain("linear-gradient");
           await shoot(page, shots, `chat-look-${engine}-${theme}-${place}`);
+          if (phone) return;
+          /*
+           * The blur skipped, as WebKit can skip it: under the dock, as under the box, the words all
+           * but vanish there (the transcript is lowered to 6% under the whole glass). Chromium, where
+           * nothing needs the guard, shows them, which proves the strip has words under it.
+           */
+          await scrollBack(page, 240);
+          await page.addStyleTag({
+            content:
+              "[data-slot=message-box-glass]{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}",
+          });
+          await still(page);
+          const dock = await steadyBox(
+            page.locator("[data-slot=request-dock]"),
+          );
+          if (!dock) throw new Error("no dock");
+          // The dock's empty middle: right of its answers, left of its fold.
+          const strip = pngPixels(
+            await page.screenshot({
+              clip: {
+                x: dock.x + 260,
+                y: dock.y + 8,
+                width: 300,
+                height: dock.height - 16,
+              },
+            }),
+          );
+          const lightness: number[] = [];
+          for (let y = 0; y < strip.height; y++)
+            for (let x = 0; x < strip.width; x++)
+              lightness.push(strip.lightness(x, y));
+          const spread = Math.max(...lightness) - Math.min(...lightness);
+          if (engine === "webkit") expect(spread).toBeLessThan(12);
+          else expect(spread).toBeGreaterThan(30);
         });
 });
