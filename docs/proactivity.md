@@ -66,12 +66,14 @@ has:
   read, so Test says how to send one. An event that doesn't match costs nothing.
 - **What it raised**: what it raised for you, with **Work on it**, **Useful**, **Not useful** and
   dismiss. Say Useful or Not useful and it learns what is worth raising. What your checks across Bots
-  held back of it is listed after.
+  held back of it is listed after, each with why and **Raise anyway**, which puts it in your Inbox
+  under **For review**.
 - **What it has learned**: what this Bot has learned is and isn't worth raising for you, one point a
   line, on a screen of its own. It reads this every time it looks. Change anything that's wrong, or
   write your own ("Only raise invoices over $1,000"), and press **Save**.
 - **Recent looks**: its last few looks, newest first: what woke each, what it read and how it ended,
-  with connector events it checked and didn't wake for.
+  with connector events it checked and didn't wake for. A look of your checks across Bots that weighed
+  what it raised is listed too.
 - **Proactivity is paused**, when nothing it raised got an answer for a while and it stopped looking.
   Press **Turn back on** to start it again.
 
@@ -81,7 +83,7 @@ In the new design, a Bot's **Proactivity** (in its **Bot settings**) lists what 
 **Findings**: everything it found for you, newest first, each with where it stands (**For review**,
 **Opened** once you opened it, or **Dismissed**) and the app it was found in. Press one to open it in
 Inbox, where you work on it, dismiss it or say whether it was useful. **Show more** lists older ones.
-What your checks across Bots held back of it is listed after. Ask the Bot "what have you found for
+What your checks across Bots held back of it is listed after, each with why and **Raise anyway**. Ask the Bot "what have you found for
 me?" and it reads the same list back, with the lines it read in each source.
 
 ## Wake a Bot when something happens
@@ -318,6 +320,12 @@ choose another, the Bots they cover look, what doesn't need you is dropped, and 
 your Inbox, under **For review**. Between those, they also look when a Bot that reports to them
 raised something, with no more than one extra look in an hour. One look asks up to 8 Bots; the rest
 wait for the next.
+
+What a Bot that reports to them finds is in your Inbox, under **For review**, from the moment it is
+found. Their look only decides whether it stays there: they raise it to you, or hold it back with a
+reason you can read, and **Raise anyway** brings it back. Something a look neither raised nor held
+back, because the look stopped early or didn't decide, stays in **For review**. Only a hold, with its
+reason, takes a finding out of your Inbox.
 
 How often the Chief of Staff looked is now the checks' **Frequency**: how often they look, every 4
 hours unless you choose another. Their schedule is the one schedule for every Bot that reports to

@@ -17,6 +17,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { raiseHeldBackItem } from "@/lib/api/generated/proactivity-activity/proactivity-activity";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { botProactivityKeys } from "@/lib/bot-proactivity/queries";
 import { channelKeys } from "@/lib/channels/queries";
 import { inBackground } from "@/lib/in-background";
 import {
@@ -258,7 +259,8 @@ export const lookNowMutationOptions = (queryClient: QueryClient) =>
 /**
  * Raise anyway: an item the Chief of Staff weighed and held back comes to the person after all, as
  * one of its own naming the Bot it came from, and the Chief of Staff learns they wanted it. Raising
- * one already raised changes nothing. Activity and the Tasks list are read again behind the screen.
+ * one already raised changes nothing. Activity, what it closed, each Bot's looks and the Tasks list
+ * are read again behind the screen, so every list that showed it held back says it was raised.
  */
 export const raiseHeldBackMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
@@ -271,6 +273,8 @@ export const raiseHeldBackMutationOptions = (queryClient: QueryClient) =>
         queryClient.invalidateQueries({
           queryKey: chiefOfStaffKeys.activityAll,
         }),
+        queryClient.invalidateQueries({ queryKey: chiefOfStaffKeys.closedAll }),
+        queryClient.invalidateQueries({ queryKey: botProactivityKeys.all }),
         queryClient.invalidateQueries({ queryKey: tasksListKeys.all }),
       ),
   });
