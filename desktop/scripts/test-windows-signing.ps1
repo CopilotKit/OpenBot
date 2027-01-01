@@ -34,7 +34,7 @@ foreach ($name in $environmentNames) { $originalEnvironment[$name] = [Environmen
 # exercise exactly that boundary, including a successful command with empty output.
 $global:SigningTestState = @{
     azExit = 0; signExit = 0; verifyExit = 0; token = 'synthetic-test-token'
-    signCalls = 0; signArguments = @(); verifyCalls = @(); status = 'Valid'
+    signCalls = 0; signFailures = 0; signArguments = @(); verifyCalls = @(); status = 'Valid'
     publisher = 'Tawkit, Inc.'; timestamp = $true; invalidFile = ''
     productVersion = '0.0.10-internal.gabcdef012345'; fileVersion = '0.0.10-internal.gabcdef012345'; wrongVersionFile = ''
     # The 1Password helper is a Go binary: like the real one, it has no version resource.
@@ -64,8 +64,11 @@ function global:az {
 function global:AzureSignTool.exe {
     $global:SigningTestState.signCalls++
     $global:SigningTestState.signArguments = $args
-    $global:LASTEXITCODE = $global:SigningTestState.signExit
+    $failing = $global:SigningTestState.signFailures -gt 0
+    if ($failing) { $global:SigningTestState.signFailures-- }
+    $global:LASTEXITCODE = if ($failing) { -2147024809 } else { $global:SigningTestState.signExit }
 }
+function global:Start-Sleep { param([int]$Seconds) }
 function global:Test-SignTool {
     $global:SigningTestState.verifyCalls += ,$args
     $global:LASTEXITCODE = $global:SigningTestState.verifyExit
@@ -113,7 +116,14 @@ try {
     $global:SigningTestState.signExit = 1
     Assert-Throws { & $sign -Path $app } 'AzureSignTool failed'
     Assert-True ([string]::IsNullOrEmpty($env:AZURE_ACCESS_TOKEN)) 'Token survived signer failure.'
+    Assert-True ($global:SigningTestState.signCalls -eq 5) 'A file that never signs was not given up after five tries.'
     $global:SigningTestState.signExit = 0
+    # A signing or timestamp request that fails once doesn't stop the build.
+    $global:SigningTestState.signCalls = 0
+    $global:SigningTestState.signFailures = 1
+    & $sign -Path $app 6>&1 | Out-Null
+    Assert-True ($global:SigningTestState.signCalls -eq 2) 'A failed signing request was not tried again.'
+    Assert-True ([string]::IsNullOrEmpty($env:AZURE_ACCESS_TOKEN)) 'Token survived a repeated signing.'
     $signOutput = & $sign -Path $app 6>&1 | Out-String
     Assert-True ($signOutput.Contains('::add-mask::synthetic-test-token')) 'Token was not registered for masking.'
     Assert-True ($global:SigningTestState.signArguments[-1] -eq $app) 'Path with spaces was split.'
@@ -222,7 +232,7 @@ try {
     Write-Host "Passed $passed Windows signing regression cases."
 } finally {
     foreach ($name in $environmentNames) { [Environment]::SetEnvironmentVariable($name, $originalEnvironment[$name]) }
-    Remove-Item Function:az, Function:AzureSignTool.exe, Function:Test-SignTool, Function:Get-AuthenticodeSignature, Function:Get-Item
+    Remove-Item Function:az, Function:AzureSignTool.exe, Function:Test-SignTool, Function:Get-AuthenticodeSignature, Function:Get-Item, Function:Start-Sleep
     Remove-Variable SigningTestState -Scope Global
     Remove-Item -LiteralPath $directory -Recurse -Force
 }

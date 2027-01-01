@@ -28,11 +28,18 @@ try {
         throw 'Could not obtain an Azure Key Vault access token.'
     }
     Write-Host "::add-mask::$env:AZURE_ACCESS_TOKEN"
-    & AzureSignTool.exe sign -fd sha256 -tr http://timestamp.digicert.com -td sha256 `
-        -kvu $env:AZURE_KEY_VAULT_URL -kvc $env:CODE_SIGNING_CERT_NAME `
-        -kva $env:AZURE_ACCESS_TOKEN -d OpenBot $file
-    if ($LASTEXITCODE -ne 0) {
-        throw "AzureSignTool failed for $file (exit $LASTEXITCODE)."
+    # One build signs many files, each with a request to Key Vault and one to the timestamp server.
+    # A request that fails once must not cost the whole build. The job checks every signature after.
+    for ($attempt = 1; ; $attempt++) {
+        & AzureSignTool.exe sign -fd sha256 -tr http://timestamp.digicert.com -td sha256 `
+            -kvu $env:AZURE_KEY_VAULT_URL -kvc $env:CODE_SIGNING_CERT_NAME `
+            -kva $env:AZURE_ACCESS_TOKEN -d OpenBot $file
+        if ($LASTEXITCODE -eq 0) { break }
+        if ($attempt -ge 5) {
+            throw "AzureSignTool failed for $file (exit $LASTEXITCODE)."
+        }
+        Write-Host "AzureSignTool failed for $file (exit $LASTEXITCODE, try $attempt of 5)."
+        Start-Sleep -Seconds (5 * $attempt)
     }
 } finally {
     Remove-Item Env:AZURE_ACCESS_TOKEN -ErrorAction SilentlyContinue
