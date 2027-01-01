@@ -705,6 +705,20 @@ it has run, with **Show captions**, **Mute** and **End voice call**. Call waits 
 ("Finish dictation to call"), and the message box's microphone waits while you're on a call ("End
 the call to dictate a message").
 
+### Dictate a message
+
+Press the microphone in the message box (**Dictate a message**) and talk. While you talk, the box
+shows a line with the time, and either your sound or the words heard so far, and three ways out:
+
+- **Cancel dictation** (the cross) stops and drops what was said. The box is left as it was.
+- **Stop and transcribe** (the tick) stops and adds the words to the box where your caret was, so
+  you can read and change them before you send. Nothing is sent.
+- **Transcribe and send** (the arrow) stops, waits for the last words, and sends the message, once.
+
+If something goes wrong (the microphone is blocked, nothing was heard, or the recording couldn't be
+turned into text), the line says so inside the message box. **Retry** tries the same recording
+again, **Record again** starts a new one, and the cross closes it with your draft as it was.
+
 ## Write to a Bot while it works
 
 You don't have to wait for a Bot to finish. Type your message and send it while it works. It shows
