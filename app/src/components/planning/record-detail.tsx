@@ -43,6 +43,7 @@ import {
   recordOn,
   recordRunning,
   recordTitle,
+  recordWaiting,
 } from "@/lib/planning/records";
 import { relativeTime } from "@/lib/relative-time";
 import {
@@ -68,7 +69,7 @@ import {
   GoalTriggerStarts,
   useGoalOtherStarts,
 } from "./goal-starts-slot";
-import { usePlanRecords } from "./records-view";
+import { ReviewRun, usePlanRecords } from "./records-view";
 import { EditGoalDialog, EditRoutineDialog } from "./routine-dialogs";
 import {
   AfterList,
@@ -259,15 +260,21 @@ function RoutineActions({
   const on = recordOn(record);
   const failed = setEnabled.error ?? runNow.error;
   const [editing, setEditing] = useState(edit);
+  // A run that waits on the person: Review run opens its question, in place of Run now (the design's).
+  const waits = recordWaiting(record);
   return (
     <>
       <div className="plan-buttons">
-        <RunNow
-          on={on}
-          onRun={() => runNow.mutate(routine.id)}
-          pending={runNow.isPending}
-          running={recordRunning(record)}
-        />
+        {waits?.conversationId ? (
+          <ReviewRun channelId={waits.conversationId} name={title} />
+        ) : (
+          <RunNow
+            on={on}
+            onRun={() => runNow.mutate(routine.id)}
+            pending={runNow.isPending}
+            running={recordRunning(record)}
+          />
+        )}
         <Button
           className="plan-act"
           onClick={() => setEditing(true)}
