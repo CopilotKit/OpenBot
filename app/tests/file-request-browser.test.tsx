@@ -279,7 +279,10 @@ async function askedForFile(page: Page) {
   await box(page).click();
   await page.keyboard.insertText("Summarise the Q3 board deck");
   await sendable(page);
-  await page.keyboard.press("Enter");
+  // Return on a phone inserts a line break. Press the actual Send control on touch screens.
+  if (page.viewportSize()?.width === PHONE.width)
+    await page.locator('[data-slot="composer-send"]').tap();
+  else await page.keyboard.press("Enter");
   await dock(page).waitFor({ timeout: 20_000 });
   await card(page).waitFor({ timeout: 20_000 });
   await styleConversation(page);
