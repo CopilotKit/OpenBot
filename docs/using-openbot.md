@@ -2268,6 +2268,19 @@ sees it, and changing it changes nothing about a Bot, its chats or who can use i
 - A Bot you make with **New Bot**, or copy with **Duplicate**, starts with none of your connected apps, as on the
   web. Give it the apps it needs on its page; it keeps them until you take them back.
 
+**New Bot** asks what it asks on the web: the Bot's orb, **Name** (up to 80 characters, one none of your Bots has) and
+**Instructions**, which are optional and are what the Bot works from (up to 5,000 characters). Leave them empty and it
+is told to keep answers concise and to ask you before making changes or sharing anything. The orb starts in a colour
+none of your Bots has; tap it to pick from the sixteen finishes, and tap the one it has to close them. **Create Bot**
+is drawn in the colour you picked. The new Bot shows "Powered by OpenBot" under its name.
+
+**A Bot's colour.** On a Bot's page, if you may change the Bot (you own it, or you're an admin for a Bot everyone can
+use), its orb has a small arrow: tap it for the sixteen finishes. Picking one saves it at once, for everybody who sees
+the Bot; tap the one it has to close them. Anyone else sees the orb alone.
+
+**Setup** takes the same lengths as the web: a name up to 80 characters, a title up to 120, and what it does up to
+5,000, counted as OpenBot counts them, so a Bot written on the web saves from the phone whole.
+
 **A Bot's chat.** Each Bot has one chat with you, the same on every device; tap its name at the top to open the Bot.
 To bring other Bots in, tap **@** in the message box and pick them: the line above the box says what Send will do,
 such as "New Subthread with Sales and Finance", and Send starts a subthread with them. In a subthread, tagging a Bot

@@ -59,6 +59,10 @@
  *   ("You added Grace and Lin", "Lin left", "Ada made Grace the owner", "Ada took over this conversation") read on
  *   the phone as they do in the web app.
  *   Each app kept its own copy of these words, and the two drifted.
+ * - new-bot.ts: shared/new-bot.ts, word for word, so a Bot made on the phone is made as one made on the web: the
+ *   subtitle "Powered by OpenBot", OpenBot's own engine, the default instructions when none are written, and the
+ *   Name field's words. The phone's New Bot copied What it does into the subtitle and sent its Instructions where the
+ *   server keeps them only for the starter Bot.
  * - new-conversation-words.ts: shared/new-conversation-words.ts, word for word, so New chat's note on a shared
  *   conversation and its started-from line read on the phone as in the web app. The phone kept its own copy of the
  *   note, which went stale the day the web's changed.
@@ -103,6 +107,7 @@ export const COPIED = [
   "feature-gates.ts",
   "inbox-words.ts",
   "membership-words.ts",
+  "new-bot.ts",
   "new-conversation-words.ts",
   "old-design-words.ts",
   "outside-steps.ts",
