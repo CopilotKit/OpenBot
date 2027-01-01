@@ -434,18 +434,14 @@ test("a plain group opens the same People panel, with today's rules: no owner to
 test("Find someone that finds nobody says so, in the design's words", async () => {
   const view = await openPanel(PRIYA, [PRIYA, MARCUS]);
   fireEvent.click(view.getByRole("button", { name: "Add someone" }));
-  await userEvent.type(
-    await dialog().findByRole("searchbox", { name: "Find someone" }),
-    "zelda",
-  );
-  const said = await dialog().findByText("No matches. Try a different name.");
-  expect(said.getAttribute("role")).toBe("status");
-  // Someone found again takes the line away.
-  const find = dialog().getByRole("searchbox", { name: "Find someone" });
-  await userEvent.clear(find);
+  const find = await dialog().findByRole("searchbox", { name: "Find someone" });
+  // Someone found: no such line.
   await userEvent.type(find, "sam");
   await dialog().findByRole("checkbox", { name: "Sam" });
   expect(dialog().queryByText("No matches. Try a different name.")).toBeNull();
+  await userEvent.type(find, "{Escape}zelda");
+  const said = await dialog().findByText("No matches. Try a different name.");
+  expect(said.getAttribute("role")).toBe("status");
 });
 
 test("the owner can't leave while others are in it, and is told to make someone else the owner", async () => {
