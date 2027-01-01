@@ -33339,7 +33339,8 @@ fn main() {
 
         // Left running by the update's stop that failed: stopped, then this OpenBot's own Start.
         let stopped = (full(&app_with(None)), down.exists());
-        // It can't be stopped.
+        // It can't be stopped. What this OpenBot's own Starts above began is gone first.
+        let _ = std::fs::remove_dir_all(&native);
         let _ = std::fs::remove_file(&down);
         std::fs::write(scv1.join(".fixture-down-fails"), "").unwrap();
         let app = app_with(None);
@@ -33357,6 +33358,8 @@ fn main() {
             full(&app_with(Some(silent(Engine::Docker, None)))),
             asked().contains(" down"),
         );
+        let begun =
+            native.exists() || openbot_desktop_lib::scv1_move::Journal::folder(&native).exists();
         // OpenBot's own machine is off: nothing in it runs.
         let off = (
             full(&app_with(Some(silent(Engine::Podman, Some(false))))),
@@ -33367,8 +33370,6 @@ fn main() {
              {cant_tell:?}\noff: {off:?}"
         );
         let kept = scv1.join("docker-compose.yml").is_file();
-        let begun = native.exists()
-            || openbot_desktop_lib::scv1_move::Journal::folder(&native).exists();
         let _ = std::fs::remove_dir_all(&home);
         assert_eq!(stopped, (own.clone(), true));
         assert_eq!(stuck, (STILL_RUNS.to_owned(), STILL_RUNS.to_owned(), false));
