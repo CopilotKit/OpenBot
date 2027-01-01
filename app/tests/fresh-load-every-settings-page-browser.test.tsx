@@ -4,7 +4,13 @@ import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
-import { inSettings, sectionOf } from "../src/components/settings-frame/places";
+import {
+  inSettings,
+  SETTINGS_SECTIONS,
+  sectionOf,
+  settingsOwnParent,
+  settingsParent,
+} from "../src/components/settings-frame/places";
 import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -172,6 +178,13 @@ const SHOWN = [
   "/settings/usage/tokens",
 ];
 
+/** Billing and the pages opened from it, which the design puts under Billing (Billing, Payment, Invoices). */
+const BILLING_PAGES = [
+  "/settings/billing",
+  "/settings/billing/estimate",
+  "/settings/organization/invoices",
+];
+
 /** Every page staging found sent away: each must stay at its address and draw its title. */
 const STAGING = [
   ...SHOWN,
@@ -247,7 +260,10 @@ afterAll(async () => {
 }, BROWSER_TEARDOWN_MS);
 
 /** A tab on the app, as a person's browser is: every address is the app, answered by the stand-in. */
-async function tab(deployment?: World["deployment"]): Promise<Page> {
+async function tab(
+  deployment?: World["deployment"],
+  more: Partial<World> = {},
+): Promise<Page> {
   const browser = browsers[0]?.[1];
   if (!browser) throw new Error("no chromium");
   const page = await browser.newPage({
@@ -272,6 +288,7 @@ async function tab(deployment?: World["deployment"]): Promise<Page> {
       organizationInstructions: true,
     },
     ...(deployment ? { deployment } : {}),
+    ...more,
   };
   await page.addInitScript((given) => {
     (window as unknown as { inboxWorld: unknown }).inboxWorld = given;
@@ -347,8 +364,44 @@ function standing(page: Page) {
           '.settings-nav [aria-current="page"]',
         ),
       ].map((item) => item.dataset.section ?? ""),
+      // The page's Back in Settings' bar: where it goes, and what it says.
+      back: (() => {
+        const link =
+          document.querySelector<HTMLAnchorElement>("a.settings-back");
+        return link
+          ? {
+              to: new URL(link.href).pathname,
+              label: link.textContent?.trim() ?? "",
+            }
+          : null;
+      })(),
     };
   });
+}
+
+/** The section address `sectionOf` is asked about: one with no parameter, or the section's own. */
+const SECTION_ADDRESSES = new Map(
+  SETTINGS_SECTIONS.flatMap((section) =>
+    section.to.filter(exists).map((to) => [to, section.id] as const),
+  ),
+);
+
+/**
+ * The section the design lights for a page, read from Settings' tables as the design's prototype
+ * reads its own (`activeSection`: follow the page's parents up to a section): a section's own
+ * address is that section; any other page is its parent's (`settingsParent`, the PARENTS table);
+ * a page with no parent listed, the section whose address is the longest prefix of its own.
+ */
+function designSection(address: string): string {
+  const own = SECTION_ADDRESSES.get(address);
+  if (own) return own;
+  const parent = settingsParent(address)?.linkProps.to;
+  if (typeof parent === "string" && parent !== address)
+    return designSection(parent);
+  const prefix = [...SECTION_ADDRESSES.keys()]
+    .filter((to) => to !== "/settings" && address.startsWith(`${to}/`))
+    .sort((a, b) => b.length - a.length)[0];
+  return prefix ? (SECTION_ADDRESSES.get(prefix) as string) : "(no section)";
 }
 
 describe.skipIf(!asked)(
@@ -426,6 +479,16 @@ describe.skipIf(!asked)(
         // at once: the page is still; everything it drew on the way is kept.
         const reloaded = await drawnTrail(page);
         expect(last(reloaded)).toBe(last(trail));
+        // Billing's pages, by name (seen landing on Organization): they light Billing, and go back to it.
+        if (BILLING_PAGES.includes(address)) {
+          expect(loaded.current).toEqual(["billing"]);
+          // Billing itself is a section's own page: its Back leaves Settings.
+          if (address !== "/settings/billing")
+            expect(loaded.back).toEqual({
+              to: "/settings/billing",
+              label: "Billing",
+            });
+        }
         // Wherever it lands that Settings claims, it is in Settings' frame, its section current.
         if (
           inSettings(loaded.address) ||
@@ -436,8 +499,23 @@ describe.skipIf(!asked)(
             current: loaded.current,
           }).toEqual({
             settingsFrame: true,
-            current: [sectionOf(loaded.address, exists)?.id ?? "(no section)"],
+            // As the design lights it: the section its parents lead up to.
+            current: [designSection(loaded.address)],
           });
+        /*
+         * Its Back goes to the parent Settings names for it (the PARENTS table), with the parent's
+         * name: always when the table names the page itself (Invoices, Estimate), and whenever the
+         * page goes back to that parent.
+         */
+        const parent = settingsParent(loaded.address);
+        if (loaded.address === address && parent) {
+          const to = parent.linkProps.to as string;
+          const back = loaded.back;
+          if (settingsOwnParent(address) || back?.to === to)
+            expect(back).toEqual({ to, label: parent.label });
+          // Else its own Back: a nearer page, or where it was opened from (`usePageBack`).
+          else expect(back).not.toBeNull();
+        }
         if (shots && SHOWN.includes(address)) {
           mkdirSync(shots, { recursive: true });
           await restyle(page);
@@ -493,5 +571,45 @@ describe.skipIf(!asked)(
           });
         }
       }, 120_000);
+
+    /*
+     * An organization no card pays for (no plan yet): Invoices, opened by its address, stays on
+     * Invoices under Billing with nothing billed yet, as the design has it. Today's design has no
+     * such screen and sends it to the Organization page; the new one must not.
+     */
+    test("Invoices, for an organization with no plan, opens on its own empty page under Billing", async () => {
+      const page = await tab(undefined, { usedUp: true });
+      await page.goto(`${ORIGIN}/settings/organization/invoices`);
+      await still(page);
+      await expectSettled(async () => {
+        const { address, current, back } = await standing(page);
+        return {
+          address,
+          current,
+          back,
+          title: await page
+            .getByRole("heading", { name: "Invoices", level: 1 })
+            .isVisible(),
+          // The page's empty state (shadcn's Empty), and what it says: nothing billed yet.
+          empty: await page
+            .locator('[data-slot="empty-title"]')
+            .allTextContents(),
+        };
+      }).toEqual({
+        address: "/settings/organization/invoices",
+        current: ["billing"],
+        back: { to: "/settings/billing", label: "Billing" },
+        title: true,
+        empty: ["No invoices yet"],
+      });
+      if (shots) {
+        mkdirSync(shots, { recursive: true });
+        await restyle(page);
+        await page.screenshot({
+          path: join(shots, "fresh-load-invoices-no-plan.png"),
+          animations: "disabled",
+        });
+      }
+    }, 120_000);
   },
 );
