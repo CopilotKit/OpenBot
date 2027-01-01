@@ -1696,6 +1696,18 @@ organization to work in; the one you're in is checked) and **Sign out**.
 are, **Connectors** how many requests are waiting, and **Setup**, under Controls, how many things
 still need setting up. **Billing** and **Usage** are under Organization.
 
+Admin settings' **Connectors** starts with **Requests** when somebody has asked for a connector:
+each row names the connector, who asked and for which Bot, and **Urgent** where they said so.
+Choose one to open it. Its page shows their reason, says approving makes the connector available
+to everyone in the organization, and, for a Bot, that the Bot will ask before making changes: every
+action of it that changes something starts at **Ask first**, which a Bot admin can change later on
+the Bot's Connectors. Press **Approve** or **Decline**; either goes back to Connectors. Asking a Bot
+to approve it shows the same **Ask first** on its card before you allow it. Below the requests is
+every connector, with a search, each saying **Available to everyone** or **Off**, then **Other
+services**: **Add custom MCP connector** and the wider directory. On a connector's page,
+**Offer** turns it on or off for everyone; turning it off opens a page that says what ends
+(everyone's connection to it and every Bot's access to its tools) before you press **Turn off**.
+
 On OpenBot Cloud, while you're on your free runs, the plan entry at the foot of the Bot rail is a
 ring that fills as you use them. Point at it to see how many you've used, such as "212 / 500 runs".
 It turns red when 50 or fewer are left. Choose it to open Billing.

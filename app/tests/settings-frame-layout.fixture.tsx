@@ -56,12 +56,12 @@ import {
 } from "@/lib/organizations/queries";
 import { type PlanStatus, planKeys } from "@/lib/plan/queries";
 import { useSettingsLauncher } from "@/lib/settings-launcher";
-import { usageSearch } from "@/lib/token-usage/view";
 import {
   type SetupChecklist,
   type SetupRow,
   setupKeys,
 } from "@/lib/setup/queries";
+import { usageSearch } from "@/lib/token-usage/view";
 import { queryClient } from "@/query-client";
 import { Route as Help } from "@/routes/_authed/settings/help";
 
