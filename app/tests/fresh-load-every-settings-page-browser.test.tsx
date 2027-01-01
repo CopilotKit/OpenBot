@@ -14,7 +14,7 @@ import {
 import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { NOON, type World } from "./inbox-scene";
+import { type Asked, NOON, type World } from "./inbox-scene";
 import { still } from "./page-still";
 import { styler } from "./page-style";
 import { setDefaultTimeout, test } from "./renderer-crash";
@@ -479,6 +479,34 @@ describe.skipIf(!asked)(
         // at once: the page is still; everything it drew on the way is kept.
         const reloaded = await drawnTrail(page);
         expect(last(reloaded)).toBe(last(trail));
+        // The server here refuses app-setup. The directory must still have its
+        // own heading and a way back, without loading an unconfirmed provider.
+        const directory =
+          /^\/(connections\/browse|admin\/plugins)\/(arcade|composio)$/.test(
+            address,
+          );
+        if (directory) {
+          expect(loaded.address).toBe(address);
+          expect(loaded.titled).toBe(true);
+          expect(loaded.back).toEqual({
+            to: address.startsWith("/connections/")
+              ? "/connections"
+              : "/admin/plugins",
+            label: "Connectors",
+          });
+          await expectSettled(() =>
+            page.locator(".redesign-page").getByRole("alert").count(),
+          ).toBe(1);
+          const reads = await page.evaluate(() =>
+            (window as unknown as { inboxAsked: Asked[] }).inboxAsked.map(
+              ({ path }) => path,
+            ),
+          );
+          expect(reads.some((path) => path.endsWith("/app-setup"))).toBe(true);
+          expect(reads.some((path) => path.endsWith("/app-directory"))).toBe(
+            false,
+          );
+        }
         // Billing's pages, by name (seen landing on Organization): they light Billing, and go back to it.
         if (BILLING_PAGES.includes(address)) {
           expect(loaded.current).toEqual(["billing"]);
@@ -516,7 +544,7 @@ describe.skipIf(!asked)(
           // Else its own Back: a nearer page, or where it was opened from (`usePageBack`).
           else expect(back).not.toBeNull();
         }
-        if (shots && SHOWN.includes(address)) {
+        if (shots && (SHOWN.includes(address) || directory)) {
           mkdirSync(shots, { recursive: true });
           await restyle(page);
           await page.screenshot({
