@@ -2418,8 +2418,9 @@ pub fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 /**
 A debug build run by an end-to-end test of the real app (`OPENBOT_DESKTOP_TEST_CONNECT`): at
 launch, the app connects to that address as Connect does, with no setup page to press it (a debug
-build has none of its own), or, signed in already, shows it as a launch does. A release binary never
-reads the variable.
+build has none of its own), or, signed in already, shows it as a launch does, or at the app's page
+`OPENBOT_DESKTOP_TEST_PRESSED` names as one app's Reconnect after a move opens it. A release binary
+never reads either variable.
 */
 #[cfg(debug_assertions)]
 pub fn connect_at_launch_for_test<R: tauri::Runtime>(app: &tauri::AppHandle<R>, address: String) {
@@ -2433,7 +2434,14 @@ pub fn connect_at_launch_for_test<R: tauri::Runtime>(app: &tauri::AppHandle<R>, 
                 .connected_to()
                 .is_some_and(|at| store(&app).get(at).is_ok_and(|kept| kept.is_some()));
         log::info!("[connect] a test launch, signed in already: {signed_in}");
-        let shown = if signed_in {
+        // Signed in, and the test presses one app's Reconnect as the move's last screen does
+        // (`OPENBOT_DESKTOP_TEST_PRESSED`, the app's page): shown at that page, pressed.
+        let pressed = std::env::var("OPENBOT_DESKTOP_TEST_PRESSED")
+            .ok()
+            .filter(|to| !to.is_empty());
+        let shown = if let (true, Some(to)) = (signed_in, pressed) {
+            show_connected_at(&app, &to, true)
+        } else if signed_in {
             show_connected_now(&app)
         } else {
             connect_now(
