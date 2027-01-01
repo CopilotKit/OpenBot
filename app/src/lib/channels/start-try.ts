@@ -77,10 +77,14 @@ export function startTry(box: string, of: unknown): StartTry {
 
 /**
  * Whether a request that failed may have been carried out: no answer came (a dropped connection, a
- * timeout), the server failed part way (5xx), or the first request with the key is still being
- * answered. A refusal it answered (a 4xx) was not.
+ * timeout, a 408), the server failed part way (5xx), or the first request with the key is still being
+ * answered. A refusal it answered (any other 4xx) was not.
  */
 export function outcomeUnknown(error: unknown): boolean {
   if (!(error instanceof ClientError)) return true;
-  return error.status >= 500 || error.code === "IDEMPOTENCY_IN_PROGRESS";
+  return (
+    error.status >= 500 ||
+    error.status === 408 ||
+    error.code === "IDEMPOTENCY_IN_PROGRESS"
+  );
 }
