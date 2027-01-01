@@ -136,7 +136,8 @@ class Server extends FakeServer {
           contentType: "application/problem+json",
           headers: { "Retry-After": "2400" },
         };
-      return { status: 202, json: null };
+      // No body at all, as the server answers (JSON.stringify(undefined) sends none).
+      return { status: 202, json: undefined };
     }
     if (path.endsWith("/join-requests") && method === "GET")
       this.asked.push(path);
@@ -196,7 +197,7 @@ class Server extends FakeServer {
               },
             },
           }
-        : { status: 204, json: null };
+        : { status: 204, json: undefined };
     }
     return super.answer(request);
   }

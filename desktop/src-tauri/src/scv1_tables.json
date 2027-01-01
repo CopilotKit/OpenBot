@@ -701,6 +701,10 @@
       "class": "history",
       "why": "The deployment's own bookkeeping, not anything a person made. This OpenBot keeps its own."
     },
+    "organization_join_requests": {
+      "class": "history",
+      "why": "Other people and how the organization is run: requests to join. The move runs only when the earlier OpenBot has one person (scv1_tables::others), and this OpenBot has its own organization."
+    },
     "organization_moves": {
       "class": "history",
       "why": "The deployment's own bookkeeping, not anything a person made. This OpenBot keeps its own."

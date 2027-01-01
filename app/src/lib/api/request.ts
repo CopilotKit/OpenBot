@@ -181,10 +181,24 @@ export async function apiRequest<T>(
   if (TEXT_ANSWERS.some((answer) => type.startsWith(answer))) {
     return (await response.text()) as T;
   }
+  // A success with no body at all answers nothing, whatever its status: a 202 the spec declares
+  // without content (requestToJoinOrganization) read as JSON used to fail every ask that the server
+  // had taken (found building request access, 2026-12-31).
+  const text = await response.text();
+  if (text === "") return undefined as T;
   // A success that is not JSON is a failed request, as `client` treats it.
-  const body = (await response.json().catch(() => null)) as unknown;
+  const body = jsonOf(text);
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     throw new Error(fallback ?? "That request failed.");
   }
   return body as T;
+}
+
+/** The JSON in `text`, or null when it is not JSON. */
+function jsonOf(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
 }

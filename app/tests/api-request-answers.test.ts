@@ -4,6 +4,7 @@ import {
   listAuditEvents,
 } from "../src/lib/api/generated/audit-events/audit-events";
 import { exportBotRunTrace } from "../src/lib/api/generated/bot-admin-audit/bot-admin-audit";
+import { requestToJoinOrganization } from "../src/lib/api/generated/organizations/organizations";
 import { organizationId } from "../src/lib/api/request";
 import { auditExport } from "./audit-api";
 
@@ -56,6 +57,23 @@ test("a page answering a JSON operation is a failed request, with the caller's w
       fallback: "Could not load audit events",
     }),
   ).rejects.toThrow("Could not load audit events");
+});
+
+/*
+ * A success the spec declares without content is taken, whatever its status. Asking to join an
+ * organization answers 202 with no body; read as JSON, every ask the server had taken read as "That
+ * request failed." (found building request access, 2026-12-31).
+ */
+test("a success with no body answers nothing, and is not a failure", async () => {
+  answer(() => new Response(null, { status: 202 }));
+
+  expect(
+    await requestToJoinOrganization(
+      { organizationId: "org_elsewhere" },
+      { "Idempotency-Key": "ask-1" },
+      { fallback: "Couldn't send your request" },
+    ),
+  ).toBeUndefined();
 });
 
 /*

@@ -17,7 +17,9 @@ paths:
         happens to the organization itself is on its trail too:
         organization.created, organization.renamed,
         organization.member_invited, organization.invitation_canceled,
-        organization.member_joined, organization.member_removed,
+        organization.member_joined, organization.join_requested,
+        organization.join_request_approved,
+        organization.join_request_declined, organization.member_removed,
         organization.member_role_changed, organization.plan_canceled,
         organization.plan_kept and organization.deleted, and its teams:
         team.created, team.updated, team.deleted, team.member_added,

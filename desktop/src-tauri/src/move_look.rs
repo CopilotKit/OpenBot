@@ -397,6 +397,7 @@ pub const NOT_CARRIED: &[&str] = &[
     "oauth_resources",
     "organization_changes",
     "organization_intelligence",
+    "organization_join_requests",
     "organization_moves",
     "organization_shards",
     "organizations",
