@@ -96,7 +96,12 @@ async function open(
   engine: string,
   theme: (typeof THEMES)[number],
   window: { width: number; height: number },
-  scene: "answered" | "failed" | "refused" | "helper" | "itemfailed" = "answered",
+  scene:
+    | "answered"
+    | "failed"
+    | "refused"
+    | "helper"
+    | "itemfailed" = "answered",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
