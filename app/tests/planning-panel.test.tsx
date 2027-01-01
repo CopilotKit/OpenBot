@@ -9,9 +9,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { styler } from "./page-style";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
-import { test, setDefaultTimeout } from "./renderer-crash";
-
-setDefaultTimeout(30_000);
+import { test } from "./renderer-crash";
 
 const style = styler({ settle: "still" });
 

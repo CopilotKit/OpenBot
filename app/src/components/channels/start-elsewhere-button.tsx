@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { useStartChannel } from "@/lib/channels/start";
 import { failureToastType, loadFailureText } from "@/lib/load-failure";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
 
 /**
  * THE WAY ON FROM A CONVERSATION THAT CAN'T TAKE A MESSAGE: a new conversation with the Bots the
@@ -39,6 +40,9 @@ export function StartElsewhereButton({
       onClick={() => {
         const [first] = botIds;
         if (!first) return;
+        // A new conversation's first message is a run the person pays for: while Bots can't run,
+        // the dialog says why instead, as the box it came from does.
+        if (stopIfNeedsCard()) return;
         setStarting(true);
         const started =
           botIds.length > 1
