@@ -366,7 +366,9 @@ describe.skipIf(!asked)(
               await sheet.waitFor({ state: "detached" });
 
               // Add trigger, GitHub: Source picked, then every field typed.
-              await panel.getByRole("button", { name: "Trigger" }).click();
+              await panel
+                .getByRole("button", { name: "Trigger", exact: true })
+                .click();
               const adding = page.locator("[data-trigger-form=add]");
               await adding.waitFor();
               await adding.getByLabel("Source").click();
@@ -417,7 +419,9 @@ describe.skipIf(!asked)(
                 .click();
 
               // Add trigger, Slack: its team, When, phrases and channels, typed.
-              await panel.getByRole("button", { name: "Trigger" }).click();
+              await panel
+                .getByRole("button", { name: "Trigger", exact: true })
+                .click();
               const slack = page.locator("[data-trigger-form=add]");
               await slack.waitFor();
               await slack.getByLabel("Source").click();
