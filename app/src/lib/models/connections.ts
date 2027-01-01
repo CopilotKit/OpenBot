@@ -57,10 +57,9 @@ export function autoAlone(catalogue: ModelCatalogue | undefined): boolean {
 
 /**
  * How a Bot's conversation takes its model (lib/bot-agents/queries.ts `BotModelTaking`): the person
- * picks; it hands work out and answers on its own default; it runs a model of its own; or that is
- * still on its way.
+ * picks, a Bot that hands work out included; it runs a model of its own; or that is still on its way.
  */
-export type ModelTaking = "pick" | "handsOut" | "own" | "pending";
+export type ModelTaking = "pick" | "own" | "pending";
 
 /**
  * What a message box's model control is: the person's picker, or Auto alone, held on, with nothing
@@ -74,13 +73,11 @@ export type ModelControl = "pick" | "auto";
  * `useBoxModelControl` (lib/models/model-control.ts). Null: no control.
  *
  * - A Bot on a model of its own (`own`): none, in either design. Nothing here would reach it.
- * - A Bot that picks (`pick`), or one not chosen yet: the picker where there is something to pick.
- *   With nothing to pick, today's design draws none and the new design Auto alone (`autoAlone`), as
- *   the prototype's `#models` is in every bar, its menu opening on the Auto switch.
- * - A Bot that hands work out (`handsOut`, the new design's General Assistant unless somebody set it
- *   otherwise): Auto alone in the new design, since it answers on its own default and the server
- *   uses no pick for it (the design's `returnChat` draws "Auto" in its box). Today's design never
- *   reads a Bot so (`workingMode`).
+ * - A Bot that picks (`pick`), one that hands work out among them (the new design's General
+ *   Assistant in its main chat), or one not chosen yet: the picker where there is something to pick,
+ *   opening on Auto in the new design (the design's `returnChat` draws "Auto" in its box). With
+ *   nothing to pick, today's design draws none and the new design Auto alone (`autoAlone`), as the
+ *   prototype's `#models` is in every bar, its menu opening on the Auto switch.
  * - Still on its way (`pending`): none yet, so no control shows for a moment and goes.
  */
 export function modelControlFor(
@@ -90,7 +87,6 @@ export function modelControlFor(
 ): ModelControl | null {
   if (taking === "own" || taking === "pending" || catalogue === undefined)
     return null;
-  if (taking === "handsOut") return redesign ? "auto" : null;
   if (canChoose(catalogue)) return "pick";
   return redesign && autoAlone(catalogue) ? "auto" : null;
 }
