@@ -230,6 +230,32 @@ test("with several models the menu lists Auto and the models", async () => {
   ]);
 });
 
+/*
+ * With nothing chosen, the new design starts on Auto, as the design's `preferences()` opens, and
+ * today's on Simplified. A person who chose keeps it (model-picker-mode-account.test.tsx).
+ */
+test("with several models and no way chosen yet, the new design's box starts on Auto", async () => {
+  serve([SONNET, OPUS]);
+  renderHome(true);
+  await waitFor(() =>
+    expect(control()?.getAttribute("aria-label")).toBe("Model: Auto"),
+  );
+  expect(localStorage.getItem(PICKER_MODE_STORAGE_KEY)).toBeNull();
+});
+
+test("with several models and no way chosen yet, today's box starts on Simplified", async () => {
+  serve([SONNET, OPUS]);
+  renderHome(false);
+  await waitFor(() => expect(control()).not.toBeNull());
+  const trigger = control();
+  if (!trigger) throw new Error("no model control");
+  expect(trigger.getAttribute("aria-label")).not.toBe("Model: Auto");
+  // Simplified's trigger is a size, not a model or Auto.
+  expect(trigger.getAttribute("aria-label")).toMatch(
+    /^Model: (Extra small|Small|Medium|Large|Extra large)/,
+  );
+});
+
 test("with the switch off, one model draws no control, as today", async () => {
   serve([SONNET]);
   const view = renderHome(false);

@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect } from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import {
+  PICKER_MODE_STORAGE_KEY,
+  type PickerMode,
+} from "@/lib/models/picker-mode";
 import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
 import { approvalInboxResponse, SkipApprovalsServer } from "./approvals-api";
@@ -21,6 +25,7 @@ import {
   catalogueView,
   modelChoiceConversation,
 } from "./models-api";
+import { answerNewDesignReads } from "./new-design-api";
 import { test } from "./renderer-crash";
 
 /**
@@ -91,10 +96,17 @@ const LISTED = {
 /** An iPhone upright, and the narrowest phone (under the design's 359px step). */
 const PHONE = { width: 390, height: 844 };
 const NARROW = { width: 320, height: 640 };
+/** A laptop, for the one-model Auto state beside the phone's. */
+const DESKTOP = { width: 1280, height: 800 };
 
 let server: ConversationServer;
 const browsers: [string, Browser][] = [];
 let skip = new SkipApprovalsServer(() => BOT.id);
+/**
+ * Whether the one model is answered as the server answers it, with nothing to pick: the box then
+ * says Auto. Off, it is listed as choosable, so the pill carries a model's name to measure.
+ */
+let oneModelAsServed = false;
 
 async function also(request: Request): Promise<Response | undefined> {
   const { method } = request;
@@ -125,8 +137,12 @@ async function also(request: Request): Promise<Response | undefined> {
         exposure: "all",
         default: MODEL.id,
         models: [MODEL],
+        // As the server answers one model (`choosable` only with two or more), where a test asks.
+        ...(oneModelAsServed ? { choosable: false } : {}),
       }),
     );
+  const newDesign = answerNewDesignReads(url, false);
+  if (newDesign) return newDesign;
   if (path === `${ORGANIZATION_PATH}/deployment`)
     return Response.json({
       generativeUi: true,
@@ -198,14 +214,21 @@ afterAll(async () => {
 beforeEach(() => {
   server?.reset();
   skip = new SkipApprovalsServer(() => BOT.id);
+  oneModelAsServed = false;
 });
 
 type Theme = "light" | "dark";
 
-async function conversation(
+/**
+ * A page of the app at `size`. The person chose Simplified, so the pill carries a name to cut, unless
+ * `chose` is null: nobody chose, and the new design starts on Auto (lib/models/picker-mode.ts).
+ */
+async function open(
   engine: string,
   size: { width: number; height: number },
-  theme: Theme = "light",
+  theme: Theme,
+  path: string,
+  chose: PickerMode | null,
 ): Promise<Page> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
   if (!browser) throw new Error(`no ${engine}`);
@@ -213,12 +236,33 @@ async function conversation(
     viewport: size,
     colorScheme: theme,
     reducedMotion: "reduce",
-    hasTouch: true,
-    isMobile: engine === "chromium",
+    hasTouch: size.width < 768,
+    isMobile: engine === "chromium" && size.width < 768,
   });
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
-  await page.goto(`${server.origin}/channel/${CONVERSATION}?theme=${theme}`);
+  if (chose)
+    await page.addInitScript(
+      ([key, mode]) => window.localStorage.setItem(key, mode),
+      [PICKER_MODE_STORAGE_KEY, chose] as const,
+    );
+  await page.goto(`${server.origin}${path}?theme=${theme}`);
+  return page;
+}
+
+async function conversation(
+  engine: string,
+  size: { width: number; height: number },
+  theme: Theme = "light",
+  chose: PickerMode | null = "simplified",
+): Promise<Page> {
+  const page = await open(
+    engine,
+    size,
+    theme,
+    `/channel/${CONVERSATION}`,
+    chose,
+  );
   await box(page).waitFor();
   await page.locator("[data-slot=composer][data-glass]").waitFor();
   await page.locator("[data-slot=composer-model]").waitFor();
@@ -348,6 +392,48 @@ describe.skipIf(!asked)("the message box's pickers on a phone", () => {
       expect(await crowded(page)).toEqual([]);
     }, 60_000);
   }
+
+  /*
+   * NOBODY CHOSE, ONE MODEL, AS THE SERVER ANSWERS IT: the control says Auto, the design's `#models`
+   * reading "Auto" (its `preferences()` opens on Auto), in a conversation and on Home, on a phone and
+   * on a desktop.
+   */
+  for (const engine of engines)
+    test(`with one model and nothing chosen, the control says Auto in a conversation and on Home, in ${engine}`, async () => {
+      oneModelAsServed = true;
+      for (const size of [PHONE, DESKTOP]) {
+        const page = await conversation(engine, size, "light", null);
+        const model = page.locator(
+          "[data-slot=composer][data-glass] [data-slot=composer-model]",
+        );
+        await expectSettled(() => model.getAttribute("aria-label")).toBe(
+          "Model: Auto",
+        );
+        expect(await crowded(page)).toEqual([]);
+        if (shots && engine === "chromium")
+          await shoot(page, shots, `auto-conversation-${size.width}-light`);
+        await page.close();
+
+        const home = await open(engine, size, "light", "/", null);
+        const homeModel = home.locator(
+          "[data-slot=composer][data-glass] [data-slot=composer-model]",
+        );
+        await homeModel.waitFor({ state: "attached" });
+        await expectSettled(() => homeModel.getAttribute("aria-label")).toBe(
+          "Model: Auto",
+        );
+        if (shots && engine === "chromium")
+          await shoot(home, shots, `auto-home-${size.width}-light`);
+        if (size === PHONE) {
+          // A narrow Home moves the model into the message options, as the design's narrow box does.
+          await home.getByRole("button", { name: "Message options" }).click();
+          await home.getByRole("menuitem", { name: "Model" }).waitFor();
+          if (shots && engine === "chromium")
+            await shoot(home, shots, `auto-home-${size.width}-options-light`);
+        }
+        await home.close();
+      }
+    }, 120_000);
 
   test.if(!!shots && engines.includes("chromium"))(
     "screenshots: the box at 390 and 320 wide, light and dark",

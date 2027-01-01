@@ -983,12 +983,14 @@ on the same way.
 ## Choosing the model
 
 The model button in the message box, beside **Approvals**, says which model your next message runs
-on. Its menu opens on **Auto**: on, OpenBot picks the model, the Bot's default. Turn Auto off to
-choose one yourself, from the whole list or by size. In the new design the button is in every
-message box, on Home, in a conversation and in a new subthread, even where there is only one model
-you can use: it then says **Auto**, and Auto stays on, because there is nothing else to pick. On a
-narrow window, Home's **+** opens it under **Model**. A Bot connected from outside OpenBot runs its
-own model, so its box has no model button.
+on. Its menu starts with **Auto**: on, OpenBot picks the model, the Bot's default. Turn Auto off to
+choose one yourself, from the whole list (**All models**) or by size (**Simplified**). Until you
+choose, the new design starts on Auto and today's design on Simplified. Once you choose, OpenBot
+keeps your choice on your account, so it's the same on every device. In the new design the button
+is in every message box, on Home, in a conversation and in a new subthread, even where there is
+only one model you can use: it then says **Auto**, and Auto stays on, because there is nothing else
+to pick. On a narrow window, Home's **+** opens it under **Model**. A Bot connected from outside
+OpenBot runs its own model, so its box has no model button.
 
 ## When the model declines to answer
 
