@@ -16,9 +16,11 @@ import {
 } from "@/components/settings/settings-link-row";
 import { Separator } from "@/components/ui/separator";
 import { apiKeyListQueryOptions } from "@/lib/api-keys/queries";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useRedesignAnswer,
+} from "@/lib/deployment/queries";
 import { savedLoginsQueryOptions } from "@/lib/passwords/queries";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { SESSIONS_PATH } from "@/lib/sessions/paths";
 import { sessionListQueryOptions } from "@/lib/sessions/queries";
 
@@ -32,19 +34,22 @@ export const Route = createFileRoute("/_authed/settings/account-access")({
  * API keys. Only the new design has this page; today's Settings lists the three in its sidebar.
  */
 function AccountAccessPage() {
-  const drawn = useRedesignDrawn();
+  const redesign = useRedesignAnswer();
+  const here = redesign === true;
   const edition = useQuery(deploymentCapabilitiesQueryOptions()).data?.edition;
   // The personal edition signs nobody in, so it has no sessions to list.
   const signsIn = edition === "team";
-  const logins = useQuery({ ...savedLoginsQueryOptions(), enabled: drawn }).data
+  const logins = useQuery({ ...savedLoginsQueryOptions(), enabled: here }).data
     ?.logins;
   const sessions = useQuery({
     ...sessionListQueryOptions(),
-    enabled: drawn && signsIn,
+    enabled: here && signsIn,
   }).data;
-  const keys = useQuery({ ...apiKeyListQueryOptions(), enabled: drawn }).data;
+  const keys = useQuery({ ...apiKeyListQueryOptions(), enabled: here }).data;
 
-  if (!drawn) return <Navigate replace to="/settings" />;
+  // Decided on the server's answer, never before it is in (`useRedesignAnswer`).
+  if (redesign === undefined) return null;
+  if (!redesign) return <Navigate replace to="/settings" />;
 
   return (
     <PageShell phoneTitle="Account access" title="Account access">

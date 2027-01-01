@@ -701,6 +701,13 @@ export type World = {
   usedUp: boolean;
   /** Redesign offered to this person (getDeployment's `redesign`). */
   redesign: boolean;
+  /**
+   * getDeployment as an older server answers it (`older`: no `redesign` field at all), or failing
+   * (`fails`: a 500 every time). Answered in full by default.
+   */
+  deployment?: "older" | "fails";
+  /** More the deployment offers, by getDeployment's own field (`botAdmin`, `tokenUsage`...). */
+  offers?: Record<string, boolean>;
   /** The checks across Bots: on (the default), proactivity off for the person, or paused. */
   checks?: "on" | "off" | "paused" | "admin-off";
   /** Bots the person can no longer use, as the first page names them (`unavailable`). None by default. */
@@ -933,6 +940,24 @@ export function answerFrame(
     return Response.json({ added: [] });
   // No chat runtime here: the frame's chat says so and goes on.
   if (path.startsWith("/api/copilotkit")) return problem(404, "NOT_FOUND");
+  // A read of what OpenBot offers that fails outright (not a hold: a 503 is "Back in a moment").
+  if (path === `${ORGANIZATION}/deployment` && world.deployment === "fails")
+    return problem(500, "INTERNAL_ERROR");
+  if (path === `${ORGANIZATION}/deployment` && world.deployment === "older") {
+    const { redesign: _none, ...older } = {
+      ...getGetDeploymentResponseMock(),
+      edition: "team" as const,
+      authProviders: ["google" as const],
+      hostedSignIn: false,
+      licenceStatus: false,
+      ssoConfigured: false,
+      ssoRequired: false,
+      selfHostBanner: false,
+      localEvaluation: false,
+      redesign: false,
+    };
+    return Response.json(older);
+  }
   if (path === `${ORGANIZATION}/deployment`)
     return Response.json({
       ...getGetDeploymentResponseMock(),
@@ -945,6 +970,7 @@ export function answerFrame(
       selfHostBanner: false,
       localEvaluation: false,
       redesign: world.redesign,
+      ...world.offers,
       // The server serves the Inbox, requests (Later) and a personal order: all of the page.
       inbox: true,
       requests: true,

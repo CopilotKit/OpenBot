@@ -19,7 +19,10 @@ import { openNewOrganization } from "@/components/organizations/new-organization
 import { useSwitchOrganization } from "@/components/organizations/use-switch-organization";
 import { Item, ItemContent, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useRedesignAnswer,
+} from "@/lib/deployment/queries";
 import { embedConfig } from "@/lib/embed/config";
 import { organizationLabel } from "@/lib/organizations/label";
 import {
@@ -27,7 +30,6 @@ import {
   useCurrentOrganizationName,
   useOrganizationChoices,
 } from "@/lib/organizations/queries";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { InvitationCount } from "./invitation-count";
 
 /**
@@ -43,7 +45,7 @@ import { InvitationCount } from "./invitation-count";
  * the personal edition and an embedded OpenBot (its sign-in pinned to one) go back to General.
  */
 export function SwitchOrganizationPage() {
-  const drawn = useRedesignDrawn();
+  const redesign = useRedesignAnswer();
   const edition = useQuery(deploymentCapabilitiesQueryOptions()).data?.edition;
   const choices = useOrganizationChoices();
   const organizationName = useCurrentOrganizationName();
@@ -51,7 +53,9 @@ export function SwitchOrganizationPage() {
   const switching = useSwitchOrganization({ saysRefusal: true });
   const embedded = embedConfig() !== undefined;
 
-  if (!drawn || embedded || (edition !== undefined && edition !== "team"))
+  // Decided on the server's answer, never before it is in (`useRedesignAnswer`).
+  if (redesign === undefined && !embedded) return null;
+  if (!redesign || embedded || (edition !== undefined && edition !== "team"))
     return <Navigate replace to="/settings" />;
 
   const current = choices?.organizations.find(

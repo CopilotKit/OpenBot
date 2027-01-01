@@ -577,6 +577,326 @@ export const useDecideApproval = <
 > => {
   return useMutation(getDecideApprovalMutationOptions(options), queryClient);
 };
+export const getGetApprovalPictureUrl = (
+  organizationId: string,
+  personId: string,
+  approvalId: string,
+  pictureId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/approvals/${encodeURIComponent(String(approvalId))}/pictures/${encodeURIComponent(String(pictureId))}`;
+};
+
+/**
+ * Return one picture the action would send, as the picture's own bytes: exactly what goes out if the person allows it. An approval lists its pictures in action.pictures. A picture is kept only until the approval is over (sent, denied or closed), and is not found after that. Only the person the approval waits on may see it: an administrator can't, nor can another member of a shared conversation.
+ * @summary See a picture an approval would send
+ */
+export const getApprovalPicture = async (
+  organizationId: string,
+  personId: string,
+  approvalId: string,
+  pictureId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<Blob> => {
+  return apiRequest<Blob>(
+    getGetApprovalPictureUrl(organizationId, personId, approvalId, pictureId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetApprovalPictureQueryKey = (
+  organizationId: string,
+  personId: string,
+  approvalId: string,
+  pictureId: string,
+) => {
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/people/${personId}/approvals/${approvalId}/pictures/${pictureId}`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getApprovalPicture>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | ApprovalNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
+};
+
+export const getGetApprovalPictureQueryOptions = <
+  TData = Awaited<ReturnType<typeof getApprovalPicture>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | ApprovalNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  approvalId: string,
+  pictureId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getApprovalPicture>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetApprovalPictureQueryKey(
+      organizationId,
+      personId,
+      approvalId,
+      pictureId,
+    );
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getApprovalPicture>>
+  > = ({ signal }) =>
+    getApprovalPicture(organizationId, personId, approvalId, pictureId, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      personId !== null &&
+      personId !== undefined &&
+      approvalId !== null &&
+      approvalId !== undefined &&
+      pictureId !== null &&
+      pictureId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getApprovalPicture>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getApprovalPicture>>,
+      TError
+    >;
+  };
+};
+
+export type GetApprovalPictureQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getApprovalPicture>>
+>;
+export type GetApprovalPictureQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ApprovalsOwnOnlyResponse
+  | ApprovalNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+/**
+ * Return one picture the action would send, as the picture's own bytes: exactly what goes out if the person allows it. An approval lists its pictures in action.pictures. A picture is kept only until the approval is over (sent, denied or closed), and is not found after that. Only the person the approval waits on may see it: an administrator can't, nor can another member of a shared conversation.
+ * @summary See a picture an approval would send
+ */
+export function useGetApprovalPicture<
+  TData = Awaited<ReturnType<typeof getApprovalPicture>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | ApprovalNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  approvalId: string,
+  pictureId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getApprovalPicture>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApprovalPicture>>,
+          TError,
+          Awaited<ReturnType<typeof getApprovalPicture>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getApprovalPicture>>,
+    TError
+  >;
+};
+/**
+ * Return one picture the action would send, as the picture's own bytes: exactly what goes out if the person allows it. An approval lists its pictures in action.pictures. A picture is kept only until the approval is over (sent, denied or closed), and is not found after that. Only the person the approval waits on may see it: an administrator can't, nor can another member of a shared conversation.
+ * @summary See a picture an approval would send
+ */
+export function useGetApprovalPicture<
+  TData = Awaited<ReturnType<typeof getApprovalPicture>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | ApprovalNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  approvalId: string,
+  pictureId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getApprovalPicture>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApprovalPicture>>,
+          TError,
+          Awaited<ReturnType<typeof getApprovalPicture>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getApprovalPicture>>,
+    TError
+  >;
+};
+/**
+ * Return one picture the action would send, as the picture's own bytes: exactly what goes out if the person allows it. An approval lists its pictures in action.pictures. A picture is kept only until the approval is over (sent, denied or closed), and is not found after that. Only the person the approval waits on may see it: an administrator can't, nor can another member of a shared conversation.
+ * @summary See a picture an approval would send
+ */
+export function useGetApprovalPicture<
+  TData = Awaited<ReturnType<typeof getApprovalPicture>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | ApprovalNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  approvalId: string,
+  pictureId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getApprovalPicture>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getApprovalPicture>>,
+    TError
+  >;
+};
+/**
+ * Return one picture the action would send, as the picture's own bytes: exactly what goes out if the person allows it. An approval lists its pictures in action.pictures. A picture is kept only until the approval is over (sent, denied or closed), and is not found after that. Only the person the approval waits on may see it: an administrator can't, nor can another member of a shared conversation.
+ * @summary See a picture an approval would send
+ */
+export function useGetApprovalPicture<
+  TData = Awaited<ReturnType<typeof getApprovalPicture>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | ApprovalNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  approvalId: string,
+  pictureId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getApprovalPicture>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getApprovalPicture>>,
+    TError
+  >;
+} {
+  const queryOptions = getGetApprovalPictureQueryOptions(
+    organizationId,
+    personId,
+    approvalId,
+    pictureId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getApprovalPicture>>,
+      TError
+    >;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getListQuestionsUrl = (
   organizationId: string,
   personId: string,

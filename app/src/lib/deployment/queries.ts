@@ -368,6 +368,13 @@ export type DeploymentCapabilities = {
    */
   appsLockDownPreview?: boolean;
   /**
+   * Whether this OpenBot says, before every other narrowing of who may give an app, how many Bots
+   * would lose which apps (`appsNarrowingPreview`, previewAppsNarrowing): an app kept to admins,
+   * teams taken off an app, and a team deleted. False from a server that doesn't say: there those
+   * changes ask for no count.
+   */
+  appsNarrowingPreview?: boolean;
+  /**
    * The event sources whose events this OpenBot matches to a goal's subscriptions
    * (`goalEventSources`): all New routine offers under "When something happens", and the ones a
    * goal's Events say start it. A server that doesn't say matches GitHub's alone, as every server
@@ -732,6 +739,28 @@ export function useRedesign(): boolean {
   );
 }
 
+/**
+ * THE SERVER'S ANSWER ON THE NEW DESIGN, OR UNDEFINED WHILE IT ISN'T IN YET. For a page that goes
+ * somewhere else in one design (a page only the new design has, sent to its place in today's): it
+ * decides where to go on this, never on `useRedesign` or `useRedesignDrawn`, which both say "no"
+ * while the answer is on its way, so a page opened from a link or a reload sent itself away before
+ * the answer came. Undefined until the server answers, so the page waits (draws nothing) rather than
+ * leave; a read that failed, or none to make (no organization, no query client), is no, as
+ * `useRedesign` has it, so the page never waits for ever. The signed-in gate reads it before the
+ * first page draws (routes/_authed.tsx), so a page under it has the answer from its first draw.
+ */
+export function useRedesignAnswer(): boolean | undefined {
+  const client = useContext(QueryClientContext);
+  const options = redesignQueryOptions();
+  const query = useQuery(
+    { ...options, enabled: client !== undefined && options.enabled },
+    client ?? NO_CLIENT,
+  );
+  if (query.data !== undefined) return query.data;
+  // Asked and not answered yet (its retries after a failure, or waiting for the network): not decided.
+  return query.fetchStatus === "idle" ? false : undefined;
+}
+
 /** For a component drawn with no query client around it: it asks nothing. */
 const NO_CLIENT = new QueryClient();
 
@@ -1054,6 +1083,7 @@ export function deploymentCapabilitiesQueryOptions() {
         conversationSearchWords: body.conversationSearchWords === true,
         conversationFiles: body.conversationFiles === true,
         appsLockDownPreview: body.appsLockDownPreview === true,
+        appsNarrowingPreview: body.appsNarrowingPreview === true,
         goalEventSources: Array.isArray(body.goalEventSources)
           ? body.goalEventSources.filter(
               (source): source is string => typeof source === "string",
@@ -1240,6 +1270,17 @@ export function useOffersAppsLockDownPreview(): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   if (capabilities.isPending) return undefined;
   return capabilities.data?.appsLockDownPreview === true;
+}
+
+/**
+ * Whether keeping an app to admins, taking teams off an app, or deleting a team says first how many
+ * Bots lose which apps (`appsNarrowingPreview`): true once the server has said so, false from a
+ * server that doesn't, and `undefined` while the answer is on its way.
+ */
+export function useOffersAppsNarrowingPreview(): boolean | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isPending) return undefined;
+  return capabilities.data?.appsNarrowingPreview === true;
 }
 
 export function useConversationSearchWords(): boolean {
