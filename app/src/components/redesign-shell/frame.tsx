@@ -24,6 +24,7 @@ import { KeptStateProvider } from "@/lib/kept-state";
 import { useFollowTheKeyboard } from "@/lib/visible-screen";
 import { useActiveSkin } from "@/skins/registry";
 import { BotRail } from "./bot-rail/bot-rail";
+import { HeadSlotProvider } from "./head-slot";
 import { RailsToggle, useShellHotkeys } from "./rails-toggle";
 import { HiddenRailOpeners } from "./settings-openers";
 import { LIST_ID, RAILS_ID, ShellProvider, useShell } from "./shell-state";
@@ -204,88 +205,91 @@ function Shell({ list }: { list?: ReactNode }) {
     : undefined;
   const { Top, Bottom } = variant ?? {};
   return (
-    <div
-      className="redesign-shell"
-      data-names-open={shell.namesOpen ? "" : undefined}
-      data-rails={rails}
-      data-focus-mode={shell.focusMode ? "" : undefined}
-      data-small={shell.small ? "" : undefined}
-      data-skin-variant={variant ? skin.id : undefined}
-      data-skin-column={column}
-      data-skin-top={Top ? "" : undefined}
-      data-skin-names={variant?.names}
-      data-rails-hidden={railsHidden ? "" : undefined}
-    >
-      <SkipLinks settings={list !== undefined} />
+    // One head slot for the page's head and the skin's bar (head-slot.tsx).
+    <HeadSlotProvider names={Top ? variant?.names : undefined}>
       <div
-        className="shell-rails"
-        data-overlay={overlay ? "" : undefined}
-        id={RAILS_ID}
+        className="redesign-shell"
+        data-names-open={shell.namesOpen ? "" : undefined}
+        data-rails={rails}
+        data-focus-mode={shell.focusMode ? "" : undefined}
+        data-small={shell.small ? "" : undefined}
+        data-skin-variant={variant ? skin.id : undefined}
+        data-skin-column={column}
+        data-skin-top={Top ? "" : undefined}
+        data-skin-names={variant?.names}
+        data-rails-hidden={railsHidden ? "" : undefined}
       >
-        {botsHidden ? null : <BotRail />}
+        <SkipLinks settings={list !== undefined} />
         <div
-          className="shell-list"
-          hidden={rails === "list-closed" || atInbox}
-          id={LIST_ID}
+          className="shell-rails"
+          data-overlay={overlay ? "" : undefined}
+          id={RAILS_ID}
         >
-          {list ?? <SubthreadList />}
-        </div>
-      </div>
-      {overlay ? (
-        <button
-          aria-label="Close navigation"
-          className="fixed inset-0 z-39 bg-backdrop supports-backdrop-filter:backdrop-blur-xs"
-          onClick={() => shell.setRailsOpen(false)}
-          tabIndex={-1}
-          type="button"
-        />
-      ) : null}
-      <div className="shell-main" inert={overlay}>
-        {/* A skin's own chrome over the page (skins/types.ts `SkinVariant.Top`), above the banners. */}
-        {Top ? <Top /> : null}
-        {/* Every top banner, in one strip above the lane (components/layout/top-banners.tsx). */}
-        <TopBanners />
-        {/* The content lane: the rails toggle and the page, under the strip, so no banner is under the toggle. */}
-        <div className="shell-lane">
-          {railsHidden ? null : (
-            <>
-              {/* The page's head draws it in its own row where it has one (`SidebarToggle`). */}
-              {shell.toggleInHead ? null : <RailsToggle />}
-              <HiddenRailOpeners />
-            </>
-          )}
-          <div className="flex min-h-0 flex-1">
-            {/*
-             * The page's one main landmark: the content column only. The rails, the Needs you panel and
-             * the side panel beside it are not the page's main content, and no page draws its own.
-             */}
-            <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-              <PageArrival>
-                <Outlet />
-              </PageArrival>
-            </main>
-            <NeedsYouPanel />
-            <ItemDialog />
+          {botsHidden ? null : <BotRail />}
+          <div
+            className="shell-list"
+            hidden={rails === "list-closed" || atInbox}
+            id={LIST_ID}
+          >
+            {list ?? <SubthreadList />}
           </div>
         </div>
-        {Bottom ? <Bottom /> : null}
+        {overlay ? (
+          <button
+            aria-label="Close navigation"
+            className="fixed inset-0 z-39 bg-backdrop supports-backdrop-filter:backdrop-blur-xs"
+            onClick={() => shell.setRailsOpen(false)}
+            tabIndex={-1}
+            type="button"
+          />
+        ) : null}
+        <div className="shell-main" inert={overlay}>
+          {/* A skin's own chrome over the page (skins/types.ts `SkinVariant.Top`), above the banners. */}
+          {Top ? <Top /> : null}
+          {/* Every top banner, in one strip above the lane (components/layout/top-banners.tsx). */}
+          <TopBanners />
+          {/* The content lane: the rails toggle and the page, under the strip, so no banner is under the toggle. */}
+          <div className="shell-lane">
+            {railsHidden ? null : (
+              <>
+                {/* The page's head draws it in its own row where it has one (`SidebarToggle`). */}
+                {shell.toggleInHead ? null : <RailsToggle />}
+                <HiddenRailOpeners />
+              </>
+            )}
+            <div className="flex min-h-0 flex-1">
+              {/*
+               * The page's one main landmark: the content column only. The rails, the Needs you panel and
+               * the side panel beside it are not the page's main content, and no page draws its own.
+               */}
+              <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+                <PageArrival>
+                  <Outlet />
+                </PageArrival>
+              </main>
+              <NeedsYouPanel />
+              <ItemDialog />
+            </div>
+          </div>
+          {Bottom ? <Bottom /> : null}
+        </div>
+        <SidePanelHost />
+        {shell.small ? (
+          <PhoneShell
+            tabs={!variant?.ownsPhoneTabs}
+            closeList={() => panel.close()}
+            shareListOpener={sharePhoneListOpener}
+            listShown={
+              panel.current?.name === "chats" || panel.current?.name === "bots"
+                ? panel.current.name
+                : null
+            }
+            openList={(kind, options) =>
+              openPhoneList(kind, { ...options, wrapRow: swipeToPin })
+            }
+          />
+        ) : null}
       </div>
-      <SidePanelHost />
-      {shell.small ? (
-        <PhoneShell
-          tabs={!variant?.ownsPhoneTabs}
-          closeList={() => panel.close()}
-          shareListOpener={sharePhoneListOpener}
-          listShown={
-            panel.current?.name === "chats" || panel.current?.name === "bots"
-              ? panel.current.name
-              : null
-          }
-          openList={(kind, options) =>
-            openPhoneList(kind, { ...options, wrapRow: swipeToPin })
-          }
-        />
-      ) : null}
-    </div>
+    </HeadSlotProvider>
   );
 }
