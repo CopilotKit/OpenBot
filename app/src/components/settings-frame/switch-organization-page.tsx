@@ -5,6 +5,7 @@ import {
   IconCheck,
   IconChevronRight,
   IconMail,
+  IconPlus,
   IconUserCircle,
   IconUserPlus,
   IconUsersGroup,
@@ -14,11 +15,16 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { openNewOrganization } from "@/components/organizations/new-organization-dialog";
 import { organizationLabel } from "@/components/organizations/organization-menu";
+import { useSwitchRefusal } from "@/components/organizations/switch-guard";
 import { useSwitchOrganization } from "@/components/organizations/use-switch-organization";
 import { Item, ItemContent, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useRedesignRefused,
+} from "@/lib/deployment/queries";
 import { embedConfig } from "@/lib/embed/config";
 import {
   type OrganizationSummary,
@@ -29,12 +35,14 @@ import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { InvitationCount } from "./invitation-count";
 
 /**
- * SWITCH ORGANIZATION, in the new design (the design's `organizations` page, under General): on a
- * phone, where there is no rail and so no account menu, the person's organizations, the one they work
+ * SWITCH ORGANIZATION, in the new design (the design's `organizations` page, under General): opened
+ * from the rail's account menu, and on a phone, where there is no rail, from the end of General's
+ * list. The person's organizations, the one they work
  * in ticked and the others a row each that works in it, with the same call the rail's menu makes
  * (`useSwitchOrganization`: the server switches, then home in the other one). Under the current
  * organization's name, Organization settings, Invite members for an owner or an admin of a shared
- * one, and Your invitations with how many wait.
+ * one, and Your invitations with how many wait. Under the list, New organization where the person
+ * may make one, and the switch's warning when the switch's rule (switch-guard.ts) holds a switch.
  *
  * Only in the new design, and only where OpenBot lists organizations to switch in: today's design,
  * the personal edition and an embedded OpenBot (its sign-in pinned to one) go back to General.
@@ -44,11 +52,17 @@ export function SwitchOrganizationPage() {
   const edition = useQuery(deploymentCapabilitiesQueryOptions()).data?.edition;
   const choices = useOrganizationChoices();
   const organizationName = useCurrentOrganizationName();
-  const switching = useSwitchOrganization();
+  // A switch the rule holds (switch-guard.ts) is said here, under the list, as the design says it.
+  const switching = useSwitchOrganization({ saysRefusal: true });
+  const holding = useSwitchRefusal();
+  const refused = holding === undefined ? undefined : switching.refused;
+  const notOffered = useRedesignRefused();
   const embedded = embedConfig() !== undefined;
 
-  if (!drawn || embedded || (edition !== undefined && edition !== "team"))
+  if (notOffered || embedded || (edition !== undefined && edition !== "team"))
     return <Navigate replace to="/settings" />;
+  // Opened afresh, the page waits for the frame to draw rather than leaving (useRedesignRefused).
+  if (!drawn) return null;
 
   const current = choices?.organizations.find(
     (one) => one.id === choices.currentId,
@@ -70,9 +84,39 @@ export function SwitchOrganizationPage() {
                 organization={organization}
               />
             ))}
+            {/* Today's account menu offers a new organization under its list; so does this one. */}
+            {choices.canCreate ? (
+              <Item
+                data-pref="new-organization"
+                onClick={openNewOrganization}
+                render={<button type="button" />}
+                size="sm"
+              >
+                <ItemMedia variant="icon">
+                  <IconPlus />
+                </ItemMedia>
+                <ItemContent>
+                  <ItemTitle>New organization</ItemTitle>
+                </ItemContent>
+              </Item>
+            ) : null}
           </PageRows>
         </PageSection>
       ) : null}
+      {/*
+       * The design's switch warning (`railSwitchWarning`, a settings hint): its words when the rule
+       * holds a switch, read at once, gone once the files are sent or removed and the call has ended.
+       * Between the two groups, the page's own spacing puts it 24px under the list.
+       */}
+      <p
+        className="[overflow-wrap:anywhere]"
+        data-page-hint=""
+        data-slot="organization-switch-refused"
+        hidden={!refused}
+        role="alert"
+      >
+        {refused}
+      </p>
       <PageSection title={organizationName ?? "Organization"}>
         <PageRows>
           <Item

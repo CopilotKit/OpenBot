@@ -666,7 +666,7 @@
     },
     "_authed/settings/organizations.tsx": {
       "partOf": "organization",
-      "why": "Switch organization in the new design, opened from the end of General's list on a phone: the person's organizations, the current one ticked, where the switch organization job is done."
+      "why": "Switch organization in the new design, opened from the account menu's organization row and from the end of General's list on a phone: the person's organizations, the current one ticked, New organization, and why a switch waits (unsent files or a call), where the switch organization job is done."
     },
     "_authed/settings/passwords.tsx": {
       "oldAddress": true

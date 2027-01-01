@@ -695,6 +695,22 @@ export function useRedesign(): boolean {
   );
 }
 
+/**
+ * Whether the server has said it doesn't offer the new design (or couldn't say). A page only the new
+ * design has sends the person away on this, never on `useRedesign()` or the frame's mark alone:
+ * opened afresh, both are still false for a moment while the answer comes and the frame draws, and a
+ * page that left on that would bounce a reload, a bookmark or a link to it.
+ */
+export function useRedesignRefused(): boolean {
+  const client = useContext(QueryClientContext);
+  const options = redesignQueryOptions();
+  const asked = useQuery(
+    { ...options, enabled: client !== undefined && options.enabled },
+    client ?? NO_CLIENT,
+  );
+  return client === undefined || asked.data === false || asked.isError;
+}
+
 /** For a component drawn with no query client around it: it asks nothing. */
 const NO_CLIENT = new QueryClient();
 

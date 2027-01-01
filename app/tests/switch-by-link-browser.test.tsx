@@ -255,6 +255,10 @@ const keptWithFile = (page: Page) =>
     }),
   );
 
+/** A call started from the conversation's head, where the new design puts Call (header-call.tsx). */
+const startCall = (page: Page) =>
+  page.getByRole("button", { name: "Call", exact: true }).click();
+
 const heldPage = (page: Page) => page.locator('[data-slot="switch-held"]');
 
 describe.skipIf(!asked)("a link that switches organization", () => {
@@ -298,7 +302,7 @@ describe.skipIf(!asked)("a link that switches organization", () => {
     test(`followed during a call, it says to end the call first and keeps the call, in ${engine}`, async () => {
       const page = await open(engine, `/channel/${CONVERSATION}`, PHONE);
       await box(page).waitFor();
-      await page.getByRole("button", { name: "Start voice call" }).click();
+      await startCall(page);
       const end = page.getByRole("button", { name: "End voice call" }).first();
       await end.waitFor();
 

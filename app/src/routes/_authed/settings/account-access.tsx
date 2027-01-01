@@ -16,7 +16,10 @@ import {
 } from "@/components/settings/settings-link-row";
 import { Separator } from "@/components/ui/separator";
 import { apiKeyListQueryOptions } from "@/lib/api-keys/queries";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useRedesignRefused,
+} from "@/lib/deployment/queries";
 import { savedLoginsQueryOptions } from "@/lib/passwords/queries";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { SESSIONS_PATH } from "@/lib/sessions/paths";
@@ -43,8 +46,11 @@ function AccountAccessPage() {
     enabled: drawn && signsIn,
   }).data;
   const keys = useQuery({ ...apiKeyListQueryOptions(), enabled: drawn }).data;
+  const notOffered = useRedesignRefused();
 
-  if (!drawn) return <Navigate replace to="/settings" />;
+  // Opened afresh, the page waits for the frame to draw rather than leaving (useRedesignRefused).
+  if (notOffered) return <Navigate replace to="/settings" />;
+  if (!drawn) return null;
 
   return (
     <PageShell phoneTitle="Account access" title="Account access">

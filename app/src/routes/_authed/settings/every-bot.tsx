@@ -28,6 +28,7 @@ import { approvalSettingsOptions } from "@/lib/approvals";
 import {
   deploymentCapabilitiesQueryOptions,
   useOffersMemory,
+  useRedesignRefused,
 } from "@/lib/deployment/queries";
 import { memoriesQueryOptions } from "@/lib/memory";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
@@ -56,8 +57,11 @@ function EveryBotPage() {
     enabled: drawn,
   }).data;
   const bots = useQuery({ ...agentListQueryOptions(), enabled: drawn }).data;
+  const notOffered = useRedesignRefused();
 
-  if (!drawn) return <Navigate replace to="/settings" />;
+  // Opened afresh, the page waits for the frame to draw rather than leaving (useRedesignRefused).
+  if (notOffered) return <Navigate replace to="/settings" />;
+  if (!drawn) return null;
 
   // Facts with no Bot of their own are the ones every Bot recalls.
   const everyBotFacts = memories?.filter(

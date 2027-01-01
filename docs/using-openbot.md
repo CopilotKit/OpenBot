@@ -1768,9 +1768,15 @@ from an organization you're no longer in opens nothing: the app stays where you 
 organization". If the app can't check (you're offline, say), it says "Couldn't open that notification", with **Try
 again**. It never opens a notification in an organization it didn't come from.
 
-In the new design, OpenBot doesn't switch while a message box still holds attached files you haven't
-sent, or while you're on a voice call. The menu says why under the list: send or remove the files,
-or end the call, then switch. Your words and files stay where they were, and the words you leave
+In the new design, the menu under your name shows the organization you're working in over **Switch
+organization**. Choose it to open **Settings → Switch organization**: your organizations, the one
+you're in ticked. Press another to switch. **New organization** (where you can make one) is under
+the list. On a phone it's the end of Settings' first page.
+
+OpenBot doesn't switch while a message box still holds attached files you haven't sent, or while
+you're on a voice call. Switch organization says why under the list: send or remove the files, or
+end the call, then switch. During a call, the menu under your name says so itself rather than
+opening Settings, so your call goes on. Your words and files stay where they were, and the words you leave
 unsent in each organization are kept for when you come back.
 
 The same holds for a link that would move you to another of your organizations: a notification, a

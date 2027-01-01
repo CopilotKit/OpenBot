@@ -32,9 +32,11 @@ setDefaultTimeout(90_000);
  *   target without writing a fragment into the address (WCAG 2.2, 2.4.1 Bypass Blocks, technique G1;
  *   the design's keyboard map): Home to the message box; a conversation to its messages, then its
  *   requests, then its message box; Settings and Inbox to their heading.
- * - Switching organization from the account menu while a message box holds a file says why it can't,
- *   under the list, with the menu open, the draft and its file untouched and nothing asked of the
- *   server; once the file is removed the same switch goes through. During a live call it says so too.
+ * - Switching organization from Settings' Switch organization page (the account menu's organization
+ *   row opens it) while a message box holds a file says why it can't, under the list, with the draft
+ *   and its file untouched and nothing asked of the server; once the file is removed the same switch
+ *   goes through. During a live call the account menu's row says so in place, as Settings would end
+ *   the call, and the call stays.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/skip-switch-browser.test.tsx
  *
@@ -292,12 +294,15 @@ async function follow(page: Page, index: number) {
   expect(new URL(page.url()).hash).toBe("");
 }
 
-/** The account menu's list of organizations, open, and `name` chosen in it by the keyboard. */
+/**
+ * The account menu's organization row, which opens Settings' Switch organization page, as the design's
+ * account panel does, and `name` pressed there by the keyboard.
+ */
 async function chooseOrganization(page: Page, name: string) {
   await page.locator("#railAccount").press("Enter");
-  await page.locator('[data-slot="organization-switcher"]').press("ArrowRight");
+  await page.locator('[data-slot="organization-switcher"]').press("Enter");
   await page
-    .locator('[role="menuitemradio"]')
+    .locator('[data-slot="page-body"] button[data-organization-id]')
     .filter({ hasText: name })
     .press("Enter");
 }
@@ -401,21 +406,20 @@ describe.skipIf(!asked)(
           await expectSettled(() => refusal(page).innerText()).toBe(
             SWITCH_REFUSED.files,
           );
-          // The menu stays open, with the words under its list, and nothing was asked of the server.
-          await expectSettled(() =>
-            page.locator('[role="menuitemradio"]').count(),
-          ).toBe(2);
+          // Still on Switch organization, with the words under its list, and nothing asked of the server.
+          await expectSettled(() => new URL(page.url()).pathname).toBe(
+            "/settings/organizations",
+          );
           await styleConversation(page);
           await shoot(
             page,
             shots,
             `switch-refused-files-1440-${theme}-${engine}`,
           );
-          expect(switched).toEqual([]);
+          await expectSettled(() => switched).toEqual([]);
 
-          // Cancelled: the draft and its file are where they were.
-          await page.keyboard.press("Escape");
-          await page.keyboard.press("Escape");
+          // Back home: the draft and its file are where they were.
+          await page.goBack();
           await expectSettled(() => remove.isVisible()).toBe(true);
           await expectSettled(async () =>
             (await box(page).innerText()).trim(),
@@ -432,18 +436,40 @@ describe.skipIf(!asked)(
         }
       });
 
-      test(`during a call the switch says to end the call first, in ${engine}`, async () => {
+      test(`during a call the account menu says to end the call first, and the call stays, in ${engine}`, async () => {
         const page = await open(engine, `/channel/${CONVERSATION}`);
         await box(page).waitFor();
-        await page.getByRole("button", { name: "Start voice call" }).click();
-        await chooseOrganization(page, "Personal");
+        // Call is in the conversation's head in the new design (header-call.tsx).
+        await page.getByRole("button", { name: "Call", exact: true }).click();
+        const end = page
+          .getByRole("button", { name: "End voice call" })
+          .first();
+        await end.waitFor();
+        // Settings would end the call, so the organization row says the words where it is.
+        await page.locator("#railAccount").press("Enter");
+        await page
+          .locator('[data-slot="organization-switcher"]')
+          .press("Enter");
         await refusal(page).waitFor();
         await expectSettled(() => refusal(page).innerText()).toBe(
           SWITCH_REFUSED.call,
         );
+        await expectSettled(() => new URL(page.url()).pathname).toBe(
+          `/channel/${CONVERSATION}`,
+        );
         await styleConversation(page);
         await shoot(page, shots, `switch-refused-call-1440-light-${engine}`);
-        expect(switched).toEqual([]);
+        await expectSettled(() => switched).toEqual([]);
+        // Ended, the row opens Switch organization.
+        await page.keyboard.press("Escape");
+        await end.click();
+        await page.locator("#railAccount").press("Enter");
+        await page
+          .locator('[data-slot="organization-switcher"]')
+          .press("Enter");
+        await expectSettled(() => new URL(page.url()).pathname).toBe(
+          "/settings/organizations",
+        );
       });
     }
   },

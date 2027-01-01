@@ -74,6 +74,15 @@ export function switchRefusal(): string | undefined {
   return undefined;
 }
 
+/**
+ * Whether a call is live. Settings, where the switch is made in the new design, is a page of its own
+ * and opening it ends the call, so the account menu asks this before it goes there
+ * (redesign-shell/bot-rail/rail-footer.tsx): during a call it says the rule's words in place.
+ */
+export function callIsLive(): boolean {
+  return liveCalls.size > 0;
+}
+
 /** The refusal, drawn again whenever a box's files or a call change. */
 export function useSwitchRefusal(): string | undefined {
   useSyncExternalStore(

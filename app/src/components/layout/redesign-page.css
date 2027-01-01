@@ -156,9 +156,10 @@
   min-height: 100%;
 }
 
-/* The page's description, the design's hint. */
+/* The page's description, the design's hint; and a hint between a page's groups (`setHint`). */
 .redesign-page [data-slot="page-intro"],
-.redesign-page [data-slot="page-intro"] p {
+.redesign-page [data-slot="page-intro"] p,
+.redesign-page [data-page-hint] {
   font-size: 13px;
   line-height: 1.55;
   letter-spacing: -0.011em;

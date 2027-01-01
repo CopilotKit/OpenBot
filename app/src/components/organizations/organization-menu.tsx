@@ -17,7 +17,6 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useAnythingCut } from "@/hooks/use-anything-cut";
-import { useRedesign } from "@/lib/deployment/queries";
 import { embedConfig } from "@/lib/embed/config";
 import type {
   OrganizationSummary,
@@ -25,7 +24,6 @@ import type {
 } from "@/lib/organizations/queries";
 import { cn } from "@/lib/utils";
 import { OrganizationAvatar } from "./organization-avatar";
-import { useSwitchRefusal } from "./switch-guard";
 
 /**
  * The names a person's own organization is given before anybody names it: OpenBot's ("Ada’s
@@ -85,23 +83,11 @@ export function OrganizationMenuItems({
    * `useSwitchOrganization()` from whatever draws the menu. The menu closes on a choice and takes
    * these rows with it, so the switch is held by something that is still there when it ends.
    */
-  switching: {
-    pending: boolean;
-    run: (organizationId: string) => void;
-    /**
-     * Why the last switch was refused (switch-guard.ts), said under the list as the design's
-     * account panel says it, with the menu left open. Only a switcher made with `saysRefusal` has it.
-     */
-    refused?: string;
-  };
+  switching: { pending: boolean; run: (organizationId: string) => void };
 }) {
   const current = choices.organizations.find(
     (organization) => organization.id === choices.currentId,
   );
-  // A switch that would be refused keeps the menu open, so its words are read where it was pressed.
-  const redesign = useRedesign();
-  const refusal = useSwitchRefusal();
-  const refusing = redesign && refusal !== undefined;
   const showInvitations = invitationsWaiting === null || invitationsWaiting > 0;
   const embedded = embedConfig() !== undefined;
   return (
@@ -150,22 +136,12 @@ export function OrganizationMenuItems({
                 {choices.organizations.map((organization) => (
                   <OrganizationRow
                     className={itemClassName}
-                    closeOnClick={!refusing}
                     disabled={switching.pending}
                     key={organization.id}
                     organization={organization}
                   />
                 ))}
               </DropdownMenuRadioGroup>
-              {/* The design's switch warning (`railSwitchWarning`): a settings hint, read at once. */}
-              <p
-                className="max-w-64 px-2 pt-1.5 pb-1 text-13 text-muted-foreground leading-[1.55] tracking-[-0.011em]"
-                data-slot="organization-switch-refused"
-                hidden={!switching.refused || !refusing}
-                role="alert"
-              >
-                {switching.refused}
-              </p>
               {showInvitations || choices.canCreate ? (
                 <DropdownMenuSeparator />
               ) : null}
@@ -227,12 +203,10 @@ function InvitationsCount({ count, said }: { count: number; said: string }) {
  */
 function OrganizationRow({
   className,
-  closeOnClick,
   disabled,
   organization,
 }: {
   className: string;
-  closeOnClick: boolean;
   disabled: boolean;
   organization: OrganizationSummary;
 }) {
@@ -246,7 +220,7 @@ function OrganizationRow({
           <DropdownMenuRadioItem
             // Room on the right for the check, which the menu's item spacing would take back.
             className={cn(className, "pr-8")}
-            closeOnClick={closeOnClick}
+            closeOnClick
             // Which organization the row is, whatever it is called on screen: the person's own one
             // reads "Personal", not its name (organizationLabel), so a row is found by its id.
             data-organization-id={organization.id}

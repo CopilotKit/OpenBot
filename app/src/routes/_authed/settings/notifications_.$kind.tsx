@@ -9,6 +9,7 @@ import {
   UpdateKindChannels,
 } from "@/components/settings/update-routing";
 import type { UpdateKind } from "@/lib/bot-lifecycle/queries";
+import { useRedesignRefused } from "@/lib/deployment/queries";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
 
 export const Route = createFileRoute("/_authed/settings/notifications_/$kind")({
@@ -23,7 +24,10 @@ export const Route = createFileRoute("/_authed/settings/notifications_/$kind")({
 function UpdateKindPage() {
   const { kind } = Route.useParams();
   const drawn = useRedesignDrawn();
-  if (!drawn) return <Navigate replace to="/settings/notifications" />;
+  const notOffered = useRedesignRefused();
+  // Opened afresh, the page waits for the frame to draw rather than leaving (useRedesignRefused).
+  if (notOffered) return <Navigate replace to="/settings/notifications" />;
+  if (!drawn) return null;
   if (kind === CONNECTOR_REQUESTS)
     return (
       <PageShell

@@ -18,7 +18,8 @@ import { SWITCH_TOAST, switchRefusal } from "./switch-guard";
  *
  * In the new design, a switch waits while a message box holds files or a call is live
  * (switch-guard.ts): nothing is asked of the server, and `refused` says why. A caller that draws
- * the words where the switch was pressed, as the account menu does under its list, passes
+ * the words where the switch was pressed, as Settings' Switch organization page does under its
+ * list (routes/_authed/settings/organizations.tsx), passes
  * `{ saysRefusal: true }`; for every other caller they come as a toast.
  */
 export function useSwitchOrganization({
@@ -38,8 +39,6 @@ export function useSwitchOrganization({
   return {
     pending: switching.isPending,
     refused,
-    /** The words are let go, as the menu that said them closes. */
-    forgetRefusal: () => setRefused(undefined),
     run: (organizationId: string) => {
       if (switching.isPending || organizationId === current) return;
       const refusal = redesign ? switchRefusal() : undefined;
