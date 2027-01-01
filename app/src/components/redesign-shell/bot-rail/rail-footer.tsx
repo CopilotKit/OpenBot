@@ -1,17 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
-import { AccountRow } from "@/components/app-sidebar/account-label";
+import { useAccountRowWords } from "@/components/app-sidebar/account-label";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import { openTeamFeatures } from "@/components/edition/team-features-dialog";
-import { IconLogout, IconSettings, IconShieldLock } from "@/components/icons";
-import { openNewOrganization } from "@/components/organizations/new-organization-dialog";
 import {
-  OrganizationMenuItems,
-  organizationLabel,
-} from "@/components/organizations/organization-menu";
-import { useSwitchOrganization } from "@/components/organizations/use-switch-organization";
+  IconBuilding,
+  IconChevronRight,
+  IconLogout,
+  IconPencil,
+  IconSettings,
+  IconShieldLock,
+} from "@/components/icons";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,9 +22,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
+import { embedConfig } from "@/lib/embed/config";
 import { formatHotkey } from "@/lib/hotkeys/hotkeys";
 import { useNavigationItems } from "@/lib/navigation";
 import {
+  useCurrentOrganizationName,
   useOrganizationChoices,
   useWaitingInvitationCount,
 } from "@/lib/organizations/queries";
@@ -81,27 +84,23 @@ function initialsOf(name: string): string {
 
 function RailAccount() {
   const person = useQuery(currentUserQueryOptions()).data;
+  const row = useAccountRowWords();
   const choices = useOrganizationChoices();
   const invitationsWaiting = useWaitingInvitationCount();
-  // A refused switch is said under the menu's list of organizations (organization-menu.tsx).
-  const switching = useSwitchOrganization({ saysRefusal: true });
   const signOut = useSignOut();
   const signOutOffered = useSignOutOffered();
   const [open, setOpen] = useState(false);
   const business = useNavigationItems().find(
     (item) => item.id === "team-features",
   );
-  const openChange = (next: boolean) => {
-    setOpen(next);
-    if (!next) switching.forgetRefusal();
-  };
   const organization = choices?.organizations.find(
     (one) => one.id === choices.currentId,
   );
   const who = person?.name || person?.email || "";
-  const where = organization ? organizationLabel(organization) : undefined;
+  // The one name Settings shows too (lib/organizations/label.ts).
+  const where = useCurrentOrganizationName();
   return (
-    <DropdownMenu modal={false} onOpenChange={openChange} open={open}>
+    <DropdownMenu modal={false} onOpenChange={setOpen} open={open}>
       <RailHint label={where ? `${who}, ${where}` : who}>
         <DropdownMenuTrigger
           aria-label={where ? `${who}, ${where}` : who}
@@ -117,28 +116,72 @@ function RailAccount() {
           </span>
         </DropdownMenuTrigger>
       </RailHint>
+      {/*
+       * The design's account panel (`accountPanel`): 264px, the profile, the organization with
+       * Switch organization under its name, Account access, Settings, then Sign out. Its rows and
+       * type are in rail.css (`.rail-account-menu`).
+       */}
       <DropdownMenuContent
         align="end"
-        className="rail-account-menu"
+        // The design's panel width, not the trigger's or its longest row's; never past the window.
+        className="rail-account-menu w-[min(264px,calc(100vw-16px))]"
         side="right"
         sideOffset={14}
       >
-        <DropdownMenuItem className="p-0" render={<Link to="/settings" />}>
-          <span className="sr-only">Edit profile </span>
-          <AccountRow />
+        <DropdownMenuItem
+          data-row="profile"
+          render={<Link to="/settings/profile" />}
+        >
+          <i aria-hidden="true" className="rail-account-initials">
+            {row.initials}
+          </i>
+          <span className="rail-account-words">
+            <b>
+              <span className="sr-only">Edit profile </span>
+              <bdi>{row.person}</bdi>
+            </b>
+            {row.under ? <em>{row.under}</em> : null}
+          </span>
+          <IconPencil aria-hidden="true" />
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        {choices ? (
-          <OrganizationMenuItems
-            choices={choices}
-            invitationsWaiting={invitationsWaiting}
-            itemClassName="gap-2 px-2 py-1.5"
-            onNew={openNewOrganization}
-            switching={switching}
-          />
+        {choices && organization ? (
+          <DropdownMenuItem
+            data-row="organization"
+            // Embedded, the sign-in is pinned to one organization: its settings, no switching.
+            render={
+              <Link
+                to={
+                  embedConfig() === undefined
+                    ? "/settings/organizations"
+                    : "/settings/organization"
+                }
+              />
+            }
+          >
+            <IconBuilding aria-hidden="true" />
+            <span className="rail-account-words">
+              <b>{where}</b>
+              {embedConfig() === undefined ? (
+                <em>Switch organization</em>
+              ) : null}
+            </span>
+            {invitationsWaiting ? (
+              <span className="rail-account-count">
+                <span aria-hidden="true">{invitationsWaiting}</span>
+                <span className="sr-only">
+                  , {invitationsWaiting} invitations waiting
+                </span>
+              </span>
+            ) : null}
+            <IconChevronRight aria-hidden="true" />
+          </DropdownMenuItem>
         ) : null}
-        <DropdownMenuItem render={<Link to="/settings/sessions" />}>
-          <IconShieldLock />
+        <DropdownMenuItem
+          data-row="account-access"
+          render={<Link to="/settings/account-access" />}
+        >
+          <IconShieldLock aria-hidden="true" />
           Account access
         </DropdownMenuItem>
         {/*
@@ -146,20 +189,27 @@ function RailAccount() {
          * Cloud (`navigationFor`). In the new design it is here, not on Home.
          */}
         {business ? (
-          <DropdownMenuItem onClick={() => openTeamFeatures("account_menu")}>
+          <DropdownMenuItem
+            data-row="business"
+            onClick={() => openTeamFeatures("account_menu")}
+          >
             <OpenBotLogo />
             {business.label}
           </DropdownMenuItem>
         ) : null}
-        <DropdownMenuItem render={<Link to="/settings" />}>
-          <IconSettings />
+        <DropdownMenuItem data-row="settings" render={<Link to="/settings" />}>
+          <IconSettings aria-hidden="true" />
           Settings
         </DropdownMenuItem>
         {signOutOffered ? (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem disabled={signOut.pending} onClick={signOut.run}>
-              <IconLogout />
+            <DropdownMenuItem
+              data-row="sign-out"
+              disabled={signOut.pending}
+              onClick={signOut.run}
+            >
+              <IconLogout aria-hidden="true" />
               Sign out
             </DropdownMenuItem>
           </>

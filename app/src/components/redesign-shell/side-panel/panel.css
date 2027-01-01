@@ -293,9 +293,15 @@
   padding: 0 8px;
 }
 
+/*
+ * A button in the phone's head is a finger's 44px at least, as the design's `.wHead button`: an icon
+ * button grows to it, and a button with words in it (the Subthreads title, which chooses the Bot)
+ * keeps the width of its words. A fixed 44px squeezed that title to "All Bc" and dropped its
+ * chevron to a second line.
+ */
 :root[data-redesign] .side-panel[data-phone] .side-panel-head button {
-  width: 44px;
-  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   color: var(--foreground);
 }
 
@@ -311,6 +317,41 @@
   font-size: var(--text-18);
   line-height: 1.25;
   letter-spacing: -0.03em;
+}
+
+/*
+ * The phone's two lists, Subthreads and Bots: the design's one 54px bar (Home or Back, the title, its
+ * controls), below the phone's own top area, and the larger title.
+ */
+:root[data-redesign]
+  .side-panel[data-phone]:is([data-panel="chats"], [data-panel="bots"])
+  .side-panel-head {
+  box-sizing: content-box;
+  height: 54px;
+  min-height: 54px;
+  padding-top: var(--phone-top-area, 0px);
+  padding-inline: 4px 8px;
+}
+
+:root[data-redesign]
+  .side-panel[data-phone][data-panel="chats"]
+  .side-panel-title {
+  margin-inline-start: 0;
+}
+
+:root[data-redesign]
+  .side-panel[data-phone][data-panel="bots"]
+  .side-panel-title {
+  margin-inline-start: 5px;
+}
+
+:root[data-redesign]
+  .side-panel[data-phone]:is([data-panel="chats"], [data-panel="bots"])
+  .side-panel-title {
+  font-size: var(--text-20);
+  font-weight: 615;
+  line-height: 1.18;
+  letter-spacing: -0.034em;
 }
 
 :root[data-redesign] .side-panel[data-phone] .side-panel-body {

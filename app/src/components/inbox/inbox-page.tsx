@@ -14,6 +14,7 @@ import { InboxOrigin } from "@/components/planning/inbox-origin";
 import { useProactivityOff } from "@/components/suggestions/proactive-panel";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { TaskListEntry } from "@/lib/api/generated/model";
+import { openBotMaker } from "@/lib/bot-maker";
 import { showInChat } from "@/lib/channels/show-in-chat";
 import { HISTORY_VIEWS, type HistoryView } from "@/lib/inbox/history";
 import {
@@ -30,7 +31,6 @@ import {
   bringBackMutationOptions,
   dismissEntry,
   dismissEntryMutationOptions,
-  laterMutationOptions,
   restoreEntryMutationOptions,
 } from "@/lib/inbox/mutations";
 import { useInbox } from "@/lib/inbox/queries";
@@ -84,7 +84,6 @@ export function InboxPage({
   const [held, setHeld] = useState<ReadonlySet<string>>(new Set());
   const dismiss = useMutation(dismissEntryMutationOptions(queryClient));
   const restore = useMutation(restoreEntryMutationOptions(queryClient));
-  const later = useMutation(laterMutationOptions(queryClient));
   const bringBack = useMutation(bringBackMutationOptions(queryClient));
   const undo = useUndo<TaskListEntry>();
   const page = useRef<HTMLElement>(null);
@@ -255,20 +254,7 @@ export function InboxPage({
     });
   };
 
-  /** Later, for a row with a request behind it: saved at the version the person saw. */
-  const saveForLater = (entry: TaskListEntry) => {
-    const request = inbox.requestOf.get(entry.id);
-    if (!request || request.later) return undefined;
-    return () => {
-      const after = new Set(keys.filter((key) => key !== entry.id));
-      focusNext.current = { key: nextFocus(keys, entry.id, after) };
-      setExpanded(null);
-      later.mutate(request);
-    };
-  };
-
   const drawRow = (entry: TaskListEntry, inReview: boolean) => {
-    const onLater = inReview ? saveForLater(entry) : undefined;
     const lane = taskAct(entry);
     return (
       <InboxRow
@@ -282,7 +268,7 @@ export function InboxPage({
         {...(inReview && dismissable(entry, inbox.offers.inbox)
           ? { onDismiss: () => take(entry) }
           : {})}
-        {...(onLater ? { onLater } : {})}
+        request={inbox.requestOf.get(entry.id)}
         onToggle={(byKey) => toggle(entry, byKey)}
       />
     );
@@ -295,8 +281,7 @@ export function InboxPage({
     !failed &&
     rows.length === 0 &&
     !(tab === "review" && laterRows.length > 0);
-  const actionError =
-    dismiss.error ?? restore.error ?? later.error ?? bringBack.error;
+  const actionError = dismiss.error ?? restore.error ?? bringBack.error;
 
   return (
     <main
@@ -401,9 +386,18 @@ export function InboxPage({
                 Make a Bot, or start using one shared with you, and it joins
                 here.
               </p>
-              <Link className="inbox-act" search={{ new: true }} to="/bots">
+              {/* New Bot opens over the Inbox, as from every other place the new design draws it
+                  (new-bot-entry-points.test.ts); focus comes back here when it closes. */}
+              <button
+                className="inbox-act"
+                data-new-bot=""
+                onClick={(event) =>
+                  openBotMaker({ opener: event.currentTarget })
+                }
+                type="button"
+              >
                 New Bot
-              </Link>
+              </button>
             </div>
           ) : tab === "review" ? (
             <div className="inbox-empty" data-empty="caught-up">

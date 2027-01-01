@@ -21,6 +21,7 @@ export function BotMakerHost() {
       onCreated={goToNewBot}
       open={request !== null}
       opener={request?.opener}
+      startOn={request?.startOn}
       template={request?.template}
     />
   );

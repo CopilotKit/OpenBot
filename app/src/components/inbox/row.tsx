@@ -13,7 +13,11 @@ import {
   IconX,
 } from "@/components/icons";
 import { PlaceLink } from "@/components/tasks-list/place-link";
-import type { TaskListDay, TaskListEntry } from "@/lib/api/generated/model";
+import type {
+  BotRequest,
+  TaskListDay,
+  TaskListEntry,
+} from "@/lib/api/generated/model";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { finishAttributes } from "@/lib/finish";
 import { pressedKey } from "@/lib/hotkeys/hotkeys";
@@ -69,11 +73,13 @@ export function InboxRow({
   onToggle,
   onDismiss,
   onCollapse,
-  onLater,
+  request,
   frame,
   day,
   act,
 }: {
+  /** The request behind the row, where the server serves requests: what a question is answered by. */
+  request?: BotRequest | undefined;
   /**
    * What the row takes on its own line, in place of its button: Reopen on a task done, Stop on one
    * worked on, Bring back to review on one dismissed. Its title still opens where it is worked on.
@@ -81,8 +87,6 @@ export function InboxRow({
   act?: ReactNode;
   /** The person's business day, from the list: what "today" means on the row's second line. */
   day?: TaskListDay | null | undefined;
-  /** Later, where a request stands behind the row: saved at the version the person saw. */
-  onLater?: () => void;
   entry: TaskListEntry;
   expanded: boolean;
   /** Review or Answer pressed: open or close it in place. `byKey` when the keyboard pressed it. */
@@ -278,20 +282,8 @@ export function InboxRow({
           }}
           role="group"
         >
-          <InboxAnswer entry={entry} />
-          {onLater ? (
-            <div className="inbox-answer-actions">
-              <button
-                aria-label={`Later · ${entry.title}`}
-                className="inbox-act"
-                data-quiet=""
-                onClick={onLater}
-                type="button"
-              >
-                Later
-              </button>
-            </div>
-          ) : null}
+          {/* Later is the dock's alone (settled): here a request is answered or dismissed. */}
+          <InboxAnswer entry={entry} request={request} />
         </div>
       ) : null}
       {onDismiss ? (

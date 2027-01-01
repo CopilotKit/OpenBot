@@ -9,6 +9,7 @@ import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import { useRailModel } from "@/components/redesign-shell/bot-rail/rail-model";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { orderBots } from "@/lib/bots/order";
+import { useListedBots } from "@/lib/chief-of-staff/coordinator";
 import { useMainChats } from "@/lib/deployment/queries";
 import { carryHomePicks, sendToMainChat } from "@/lib/main-chat/home-send";
 import { openMainChatNow } from "@/lib/main-chat/mutations";
@@ -30,20 +31,28 @@ const idOrNothing = (stored: unknown) =>
 /**
  * The person's Bots in their own order, as every Bot picker offers them: the rail's, or today's order
  * while it is read. Home's pill and a new subthread's draft offer them so.
+ *
+ * Only the Bots a list shows (`useListedBots`, lib/chief-of-staff/coordinator.ts): in the new design
+ * never the coordinator, and none at all until it is known which Bot that is. FOUND ON STAGING (first
+ * run, 31 Dec 2026): this read the whole roster, so before the coordinator's state was in, Home's
+ * default fell through to the first Bot in today's order, the Chief of Staff (the newest), and
+ * onboarding's first task and Home's pill went to it. Nothing that picks from these can reach it now.
  */
 export function useBotsInOwnOrder(
   agents: readonly AgentProfile[] | undefined,
 ): AgentProfile[] {
   const rail = useRailModel();
+  const listed = useListedBots(agents);
   return useMemo(() => {
-    const byId = new Map((agents ?? []).map((bot) => [bot.id, bot]));
+    const shown = listed ?? [];
+    const byId = new Map(shown.map((bot) => [bot.id, bot]));
     const inRail = arranged(rail.order).flatMap((id) => {
       const bot = byId.get(id);
       return bot ? [bot] : [];
     });
-    const rest = orderBots(agents ?? []).filter((bot) => !inRail.includes(bot));
+    const rest = orderBots(shown).filter((bot) => !inRail.includes(bot));
     return [...inRail, ...rest];
-  }, [agents, rail.order]);
+  }, [listed, rail.order]);
 }
 
 /**
@@ -104,11 +113,24 @@ export function useHomeMainChat({
 
   // Words that name a Bot pick it; a Bot's `@` chip is a tag, not the recipient.
   const byWords = addressed && !tagged.includes(addressed) ? addressed : null;
+  /*
+   * Only what the person named themselves reaches a Bot no list shows (the coordinator, in the new
+   * design): a link's `?bot=` or words that speak to it by name, as emails already sent rely on.
+   * Nothing picks it for them: not the pill's list, not this device's memory of the last recipient,
+   * not the default.
+   */
+  const named = (agents ?? []).filter(
+    (bot) =>
+      (bot.id === linked?.id || bot.id === byWords) &&
+      !bots.some((shown) => shown.id === bot.id),
+  );
   const recipient =
-    homeRecipient(bots, {
+    homeRecipient([...bots, ...named], {
       linked: linked?.id,
       chosen: chosen ?? byWords,
-      remembered,
+      remembered: named.some((bot) => bot.id === remembered)
+        ? null
+        : remembered,
       fallback: fallback?.id,
     }) ?? undefined;
 
@@ -116,7 +138,7 @@ export function useHomeMainChat({
     ? sendScope({ kind: "main", lead: recipient.id }, tagged)
     : null;
   const nameOf = new Map(
-    bots.map((bot) => [
+    [...bots, ...named].map((bot) => [
       bot.id,
       {
         id: bot.id,
@@ -146,9 +168,14 @@ export function useHomeMainChat({
       skipApprovals: boolean | null;
     },
     firstTaskRun?: FirstTaskRun,
+    /**
+     * A Bot chosen before Home was open: onboarding's first task goes to the Bot its step showed
+     * (`useFirstTaskHandOff`). Only one of the Bots offered here; otherwise the pill's.
+     */
+    botId?: string,
   ) => {
     const { pickFor, skipApprovals } = picked;
-    const to = recipient;
+    const to = (botId && bots.find((bot) => bot.id === botId)) || recipient;
     if (!to) return;
     setSending(true);
     try {

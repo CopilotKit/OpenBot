@@ -837,6 +837,17 @@
       ),
       color-mix(in srgb, var(--composer-face) 58%, transparent);
   }
+  /*
+   * The conversation's decision dock on that surface (`MessageBoxDock`): its rim and shadow stay, its
+   * fill is the glass's, so the transcript shows through it blurred. With anything above the stack
+   * (no overlap), it keeps its own fill, as the design's does.
+   */
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="conversation"]:not([data-underlap="off"])
+    [data-slot="message-box-stack"]
+    [data-slot="request-dock"]::before {
+    background: none;
+  }
 
   /* A fine rim, light at its top left. */
   @supports (mask-composite: exclude) {
@@ -975,6 +986,13 @@
   }
   :root:where([data-redesign]) [data-slot="composer"][data-glass]::before {
     display: none;
+  }
+  /* The dock's own opaque fill back, as wide as the glass took it. */
+  :root:where([data-redesign])
+    [data-slot="conversation"]:not([data-underlap="off"])
+    [data-slot="message-box-stack"]
+    [data-slot="request-dock"]::before {
+    background: var(--rd-fill);
   }
   :root:where([data-redesign]) [data-slot="conversation"][data-underlap] {
     --underlap: 0px;

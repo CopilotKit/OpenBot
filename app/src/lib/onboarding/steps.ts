@@ -129,6 +129,14 @@ export function stepForNumber(step: number | undefined): StepId | null {
   return STEP_ORDER.find((id) => STEP_NUMBER[id] === step) ?? null;
 }
 
+/**
+ * Where the terms page stands in setup's dashes: the first, of the steps onboarding will have after
+ * it, plus itself, so the count the person sees there is the count they see on every step after.
+ */
+export function termsProgress(facts: OnboardingFacts) {
+  return setupProgress(["welcome", ...stepsFor(facts)], "welcome", false);
+}
+
 /** The agreement lives on its own route but accounts for Welcome in the progress dashes. */
 export function setupProgress(
   ids: readonly StepId[],
