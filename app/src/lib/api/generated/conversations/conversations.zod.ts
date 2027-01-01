@@ -5992,7 +5992,7 @@ export const GetConversationRunResponse = zod.object({
 });
 
 /**
- * Return one page of a Bot's runs in the caller's thread of the conversation, newest first, each with the model that wrote its reply. The model is the one the run answered on, as the run recorded it: with Auto, the model Auto chose, and after a fallback, the model the run moved to. A Bot's answer to another Bot's ask, put into the conversation that asked, names the model of the Bot that answered. A run whose model nobody named (a connected Bot that doesn't say it) is left out. A client finds a reply's run by lastMessageId, else by askedMessageId. In a shared conversation, botId names the Bot whose thread to read; without it a shared conversation answers CONVERSATION_NOT_JOINABLE, as a group does. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * Return one page of a Bot's runs in the caller's thread of the conversation, newest first, each with the model that wrote its reply. The model is the one the run answered on, as the run recorded it: with Auto, the model Auto chose, and after a fallback, the model the run moved to. A Bot's answer to another Bot's ask, put into the conversation that asked, names the model of the Bot that answered. A run whose model nobody named (a connected Bot that doesn't say it) is left out. A client finds a reply's run by lastMessageId, else by askedMessageId. A missing cursor starts at the newest page and nextCursor null ends the list.
  * @summary See which model wrote each of a Bot's replies
  */
 export const listConversationReplyModelsPathOrganizationIdMin = 1;
