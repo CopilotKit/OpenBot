@@ -419,7 +419,6 @@ pub const NOT_CARRIED: &[&str] = &[
     "responsibility_events",
     "responsibility_runs",
     "revoked_access",
-    "routine_conversations",
     "routine_runs",
     "routine_sweeps",
     "routine_tests",

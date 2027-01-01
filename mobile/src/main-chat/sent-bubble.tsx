@@ -1,6 +1,7 @@
 import { createContext, memo, useContext } from "react";
 import { View } from "react-native";
 import { cn } from "../components/cn";
+import { MentionWords } from "../components/mention-words";
 import { Message } from "../components/message";
 import { Text } from "../components/text";
 import type { ChatPaint } from "./paint";
@@ -8,7 +9,8 @@ import type { ChatPaint } from "./paint";
 /**
  * What the person sent, in the new design: the design's `.outgoing` at a phone's size, a 24px-round bubble in the
  * Bot's sent colour (its finish's `message`), 11px by 16px inside, as wide as 92% of the column, in 16px words on a
- * 1.55 line. Without the Bot's paint yet, the scheme's quiet fill.
+ * 1.55 line. Without the Bot's paint yet, the scheme's quiet fill. Every Bot it tags is the design's chip
+ * (../components/mention-words.tsx).
  */
 export const SentBubble = memo(function SentBubble({
   text,
@@ -29,7 +31,7 @@ export const SentBubble = memo(function SentBubble({
       style={paint ? { backgroundColor: paint.message } : undefined}
     >
       <Text selectable className="text-[16px] leading-[24.8px]">
-        {text}
+        <MentionWords text={text} />
       </Text>
     </View>
   );

@@ -34,7 +34,8 @@ import { settleReactWork } from "./settle-react-work";
  * app; nobody gets anybody else's connection state, because the read answers for the asker alone.
  */
 
-beforeAll(() => GlobalRegistrator.register());
+// An origin, as the app has: at about:blank a shipped mark's path can't resolve, and fails to load.
+beforeAll(() => GlobalRegistrator.register({ url: "http://openbot.test/" }));
 afterEach(cleanup);
 afterAll(async () => {
   await settleReactWork();
@@ -184,6 +185,21 @@ test("each app is named by its own name and says it is ready, with its tools", a
   expect(gmail.getByText("2 tools")).toBeTruthy();
   expect(view.queryByText(/Composio Gmail/)).toBeNull();
   expect(gmail.queryByRole("button")).toBeNull();
+});
+
+/*
+ * A PLUG WHERE GMAIL'S MARK BELONGED. The server keeps no logo for this app, and the row handed
+ * PluginLogo the logo alone, with no key or name, so the mark the app ships for Gmail was never
+ * found. Each row finds it by the app's key.
+ */
+test("an app the server has no logo for shows the mark the app ships for it", async () => {
+  serving({ apps: [appAccess()] });
+  const view = draw();
+  await row(view, "composio-gmail");
+  const mark = view.container.querySelector(
+    '[data-app="composio-gmail"] [data-slot=item-media] img',
+  );
+  expect(mark?.getAttribute("src")).toEndWith("/brands/gmail.svg");
 });
 
 test("an app this person has not connected says so and offers Connect", async () => {

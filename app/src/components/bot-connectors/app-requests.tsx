@@ -143,7 +143,7 @@ export function RequestRows({
 function AppTile({ group }: { group: BotAppRequestGroup }) {
   return (
     <ItemMedia variant="icon">
-      <PluginLogo logo={group.logo} name={group.appTitle} />
+      <PluginLogo appId={group.appId} logo={group.logo} name={group.appTitle} />
     </ItemMedia>
   );
 }

@@ -355,6 +355,17 @@ export type DeploymentCapabilities = {
    */
   conversationSearchWords?: boolean;
   /**
+   * Whether the server lists the new design's subthreads itself (`subthreads` on listConversations),
+   * the list the sidebar reads. False from a server that doesn't say.
+   */
+  subthreadList?: boolean;
+  /**
+   * Whether a search (`q`) may go with `subthreads`: everything the sidebar lists, main chats
+   * included, matched by the sidebar's own titles. False from a server that doesn't say, which
+   * refuses the two together: there search reads the conversations it always did.
+   */
+  subthreadSearch?: boolean;
+  /**
    * Whether this OpenBot lists a conversation's files, artifacts, links and the sites its Bots read
    * (`conversationFiles`, listConversationFiles), so the conversation's header offers Files and
    * links. False from a server that doesn't say: there the button isn't drawn.
@@ -374,6 +385,18 @@ export type DeploymentCapabilities = {
    * changes ask for no count.
    */
   appsNarrowingPreview?: boolean;
+  /**
+   * Whether it also says so for the rest of the narrowings an app's settings make
+   * (`appsNarrowingPreviewAllChanges`): an app set back to the default, Every Bot turned off, and a
+   * server made just the caller's. False from a server that doesn't say: there those ask nothing new.
+   */
+  appsNarrowingPreviewAllChanges?: boolean;
+  /**
+   * Whether taking teams off a skill, and deleting a team, say first how many Bots lose which skills
+   * (`skillsNarrowingPreview`). False from a server that doesn't say: there taking teams off a skill
+   * asks for no count.
+   */
+  skillsNarrowingPreview?: boolean;
   /**
    * The event sources whose events this OpenBot matches to a goal's subscriptions
    * (`goalEventSources`): all New routine offers under "When something happens", and the ones a
@@ -1082,9 +1105,14 @@ export function deploymentCapabilitiesQueryOptions() {
         partialComponentDraftChanges:
           body.partialComponentDraftChanges === true,
         conversationSearchWords: body.conversationSearchWords === true,
+        subthreadList: body.subthreadList === true,
+        subthreadSearch: body.subthreadSearch === true,
         conversationFiles: body.conversationFiles === true,
         appsLockDownPreview: body.appsLockDownPreview === true,
         appsNarrowingPreview: body.appsNarrowingPreview === true,
+        appsNarrowingPreviewAllChanges:
+          body.appsNarrowingPreviewAllChanges === true,
+        skillsNarrowingPreview: body.skillsNarrowingPreview === true,
         goalEventSources: Array.isArray(body.goalEventSources)
           ? body.goalEventSources.filter(
               (source): source is string => typeof source === "string",
@@ -1276,12 +1304,36 @@ export function useOffersAppsLockDownPreview(): boolean | undefined {
 /**
  * Whether keeping an app to admins, taking teams off an app, or deleting a team says first how many
  * Bots lose which apps (`appsNarrowingPreview`): true once the server has said so, false from a
- * server that doesn't, and `undefined` while the answer is on its way.
+ * server that doesn't, and `undefined` while the answer is on its way. Whether a change asks is
+ * `asksFirst` (components/plugins/bots-lose-access.tsx), never `=== true`: loading isn't "no".
  */
 export function useOffersAppsNarrowingPreview(): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   if (capabilities.isPending) return undefined;
   return capabilities.data?.appsNarrowingPreview === true;
+}
+
+/**
+ * Whether turning Every Bot off, or making a server just yours, says first how many Bots lose it
+ * (`appsNarrowingPreviewAllChanges`): true once the server has said so, false from a server that
+ * doesn't, and `undefined` while the answer is on its way. Whether a change asks is `asksFirst`
+ * (components/plugins/bots-lose-access.tsx), never `=== true`: loading isn't "no".
+ */
+export function useOffersAppsNarrowingPreviewAllChanges(): boolean | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isPending) return undefined;
+  return capabilities.data?.appsNarrowingPreviewAllChanges === true;
+}
+
+/**
+ * Whether taking teams off a skill says first how many Bots lose it (`skillsNarrowingPreview`): true
+ * once the server has said so, false from a server that doesn't, and `undefined` while the answer is
+ * on its way.
+ */
+export function useOffersSkillsNarrowingPreview(): boolean | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isPending) return undefined;
+  return capabilities.data?.skillsNarrowingPreview === true;
 }
 
 export function useConversationSearchWords(): boolean {

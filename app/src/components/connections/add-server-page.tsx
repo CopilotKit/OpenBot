@@ -61,7 +61,7 @@ import { submitForm } from "@/lib/form-submit";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { type AdminName, withAdmins } from "@/lib/organizations/admin-names";
 import {
-  useCurrentOrganizationName,
+  useCurrentOrganizationInWords,
   useOrganizationAdmins,
 } from "@/lib/organizations/queries";
 import { useConsentTab } from "@/lib/plugins/consent-tab";
@@ -160,7 +160,8 @@ export function AddServerPage({
    */
   const offersEveryone = !personal && isOrganizationAdmin(me?.role);
   const [audience, setAudience] = useState<AddedServerAudience>("private");
-  const organizationName = useCurrentOrganizationName();
+  // Said as "Everyone in …", so the organization as a sentence says it, never the label "Personal".
+  const organizationName = useCurrentOrganizationInWords();
   const visibility: AppVisibility | undefined = addedServerVisibility({
     personal,
     offersEveryone,

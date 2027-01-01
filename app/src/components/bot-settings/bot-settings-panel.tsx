@@ -16,13 +16,11 @@ import {
 } from "@/components/bot-profile/setup";
 import { hasConnection } from "@/components/bot-profile/setup-fields";
 import { useBot, useBotPlugins } from "@/components/bot-profile/use-bot-reads";
-import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
-import { SharedAppNotice } from "@/components/plugins/shared-app-notice";
-import { toast } from "@/components/ui/toast";
 import {
   FinishPicker,
   FinishPickerTrigger,
 } from "@/components/bots/finish-picker";
+import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
 import {
   IconActivity,
   IconAdjustments,
@@ -50,10 +48,9 @@ import {
   IconUsers,
 } from "@/components/icons";
 import { usePlanPanel } from "@/components/planning/openers";
-import {
-  type SidePanel,
-  useSidePanel,
-} from "@/components/redesign-shell/side-panel/side-panel";
+import { SharedAppNotice } from "@/components/plugins/shared-app-notice";
+import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
+import { toast } from "@/components/ui/toast";
 import { setupSummary } from "@/lib/agents/bot-summaries";
 import { botChange } from "@/lib/agents/form";
 import {
@@ -66,8 +63,8 @@ import {
   type AgentProfile,
   agentHandoffQueryOptions,
 } from "@/lib/agents/queries";
-import { useWhoseBot } from "@/lib/agents/whose";
 import { shownSubtitle } from "@/lib/agents/subtitle";
+import { useWhoseBot } from "@/lib/agents/whose";
 import { approvalSettingsOptions, botSkipQueryOptions } from "@/lib/approvals";
 import { useBotInstructionsText } from "@/lib/bot-determined/instructions-text";
 import { setBotPausedMutationOptions } from "@/lib/bot-lifecycle/mutations";
@@ -93,15 +90,17 @@ import { routinesQueryOptions } from "@/lib/routines/queries";
 import { instructionsQueryOptions } from "@/lib/settings/queries";
 import { queryClient } from "@/query-client";
 import { useSharingWords } from "./bot-page-lists";
-import {
-  BOT_PAGE_TITLES,
-  type BotPageScreen,
-  BotSectionPage,
-} from "./bot-pages";
+import { type BotPageScreen, BotSectionPage } from "./bot-pages";
 import { ComputerSettingsPage } from "./computer-settings";
 import { useDuplicateBot } from "./duplicate-bot";
-import { ExploreBots, ExploreBotsActions } from "./explore-bots";
 import { InstructionsFiles } from "./instructions-files";
+import {
+  BOT_SETTINGS_PANEL,
+  type BotAt,
+  openBotPage,
+  openBotSettings,
+  openComputerSettings,
+} from "./open-bot-settings";
 import { ButtonRow, LinkRow, SwitchRow, useFollow } from "./rows";
 
 /*
@@ -118,60 +117,17 @@ import { ButtonRow, LinkRow, SwitchRow, useFollow } from "./rows";
  * Proactivity open the Bot's plan panel (`usePlanPanel`), with Back to here.
  */
 
-/** The panel's name, for the side panel's Back and for whoever asks which panel is shown. */
-export const BOT_SETTINGS_PANEL = "bot-settings";
-
-/** Open Bot settings for the Bot `botId`, from the conversation `chatId` (null: from its rail). */
-export function openBotSettings(
-  panel: SidePanel,
-  { botId, chatId }: { botId: string; chatId: string | null },
-) {
-  panel.open(
-    { name: BOT_SETTINGS_PANEL, view: null, chat: chatId, bot: botId },
-    "Bot settings",
-    <BotSettingsPanel botId={botId} chatId={chatId} />,
-    { actions: <BotPinToggle botId={botId} /> },
-  );
-}
-
-/** Which Bot the panel is about, and the conversation it was opened from. */
-export type BotAt = { botId: string; chatId: string | null };
-
-/**
- * Open a page of Bot settings (`BOT_PAGE_TITLES`) in the panel, titled as the design titles it, with
- * Back to the page it was opened from. Every row that the design opens as a page of the panel goes
- * through here, so none leaves for today's Bot page, and so does an address that names the page
- * (from-address.tsx).
- */
-export function openBotPage(
-  panel: SidePanel,
-  at: BotAt,
-  screen: BotPageScreen,
-) {
-  panel.open(
-    {
-      name: BOT_SETTINGS_PANEL,
-      view: { screen },
-      chat: at.chatId,
-      bot: at.botId,
-    },
-    BOT_PAGE_TITLES[screen],
-    screen === "bots" ? <ExploreBots /> : <BotPage at={at} screen={screen} />,
-    screen === "bots" ? { actions: <ExploreBotsActions /> } : undefined,
-  );
-}
-
-/**
- * Open the Bot's Computer settings in the panel, as a page of Bot settings: from its Computer rows,
- * and from the computer panel's own settings button, so every way in is the same page, with Back to
- * where it was opened from.
- */
-export function openComputerSettings(panel: SidePanel, at: BotAt) {
-  openBotPage(panel, at, "computer");
-}
+// The openers load without these views (open-bot-settings.tsx); kept here for whoever draws the views.
+export {
+  BOT_SETTINGS_PANEL,
+  type BotAt,
+  openBotPage,
+  openBotSettings,
+  openComputerSettings,
+};
 
 /** A page of Bot settings, for the Bot as it is read now. */
-function BotPage({
+export function BotPage({
   at,
   screen,
 }: {

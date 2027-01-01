@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { ComputerViewPanel } from "@/components/computer/computer-panel";
 import {
   COMPUTER_PANEL,
   ComputerPanelActions,
@@ -21,6 +20,13 @@ import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { groupRoster } from "@/lib/agents/roster";
 import { orderBots } from "@/lib/bots/order";
 import { loadFailure } from "@/lib/load-failure";
+import { lazyPanelView } from "@/components/redesign-shell/side-panel/lazy-view";
+
+// The computer's screen loads when the panel may be opened, not with the top bar (lazy-view.ts).
+const ComputerViewPanel = lazyPanelView(
+  () => import("@/components/computer/computer-panel"),
+  "ComputerViewPanel",
+);
 
 /**
  * OPENDOTS' COMPUTER IN THE NEW DESIGN: the top bar's computer toggle opens a Bot's computer in the
