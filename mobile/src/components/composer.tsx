@@ -145,6 +145,7 @@ export function Composer({
   onSpeak,
   stop,
   placeholder = "Message",
+  label,
   disabled,
   sending,
   autoFocus,
@@ -174,6 +175,11 @@ export function Composer({
   onSpeak?: () => void;
   stop?: ComposerStop;
   placeholder?: string;
+  /**
+   * What a screen reader calls the box, where it differs from what the empty box shows: the new design's
+   * "Message {Bot}…" is named "Message {Bot}" (shared/message-box-words.ts). Absent, the placeholder.
+   */
+  label?: string;
   disabled?: boolean;
   sending?: boolean;
   autoFocus?: boolean;
@@ -205,6 +211,7 @@ export function Composer({
         onSpeak={onSpeak}
         stop={showStop ? stop : undefined}
         placeholder={placeholder}
+        label={label ?? placeholder}
         disabled={disabled}
         sending={sending}
         autoFocus={autoFocus}
@@ -276,7 +283,7 @@ export function Composer({
         </ScrollView>
       ) : null}
       <TextInput
-        accessibilityLabel={placeholder}
+        accessibilityLabel={label ?? placeholder}
         multiline
         // The most a message can be, as the API takes it.
         maxLength={16000}
@@ -370,6 +377,7 @@ function NewComposer({
   onSpeak,
   stop,
   placeholder,
+  label,
   disabled,
   sending,
   autoFocus,
@@ -393,6 +401,8 @@ function NewComposer({
   /** Offered in place of Send now. */
   stop?: ComposerStop;
   placeholder: string;
+  /** What a screen reader calls the box. */
+  label: string;
   disabled?: boolean;
   sending?: boolean;
   autoFocus?: boolean;
@@ -454,7 +464,7 @@ function NewComposer({
           />
           <TextInput
             ref={input}
-            accessibilityLabel={reply?.label ?? placeholder}
+            accessibilityLabel={reply?.label ?? label}
             multiline
             maxLength={16000}
             autoFocus={autoFocus}

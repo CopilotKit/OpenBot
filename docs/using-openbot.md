@@ -161,7 +161,8 @@ opening when you press it.
 
 ### Search everything, and filter your conversations
 
-From OpenBot 1.5, ⌘K or Ctrl+K (or the search button at the top right) opens **Search**. Before you
+From OpenBot 1.5, ⌘K or Ctrl+K (or the search button at the top right of Home, a conversation,
+Inbox or Settings, on a phone too) opens **Search**. Before you
 type, it lists your four most recent conversations and the places you go most: a chat with the Bot
 you're looking at, **New Subthread**, **Inbox**, **All routines**, **Explore Bots**, **Global
 settings**, and that Bot's tasks and routines. Type two characters or more and it finds Bots, your

@@ -58,6 +58,7 @@ import {
   mediaTypeOf,
   shouldClaimPaste,
 } from "@/lib/channels/attachments";
+import { MESSAGE_PROMPT } from "@/lib/channels/message-box-words";
 import { cancelUpload, wasCancelled } from "@/lib/channels/upload-progress";
 import { attachmentLimitsNow } from "@/lib/deployment/attachment-limits-now";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
@@ -165,6 +166,9 @@ const NO_MENU_ROWS: readonly ComposerMenuRow[] = [];
 
 /** Send was pressed while live dictation listened, it heard nothing, and the box had nothing else. */
 const NOTHING_HEARD = "No words were heard, so nothing was sent. Try again.";
+
+/** What an empty box says in today's design, where a screen asks nothing else of it. */
+const OLD_DESIGN_PLACEHOLDER = "Ask anything";
 
 /**
  * The SDK's upload failure, derived rather than imported for the reason `attachments.ts` records
@@ -529,7 +533,10 @@ export type ComposerProps = {
    * nothing, as before.
    */
   draftKey?: string;
-  /** What the empty box says. "Ask anything" unless a screen asks something else of it. */
+  /**
+   * What the empty box says. Unless a screen asks something else of it, the new design's "Message…"
+   * (shared/message-box-words.ts), and today's design's "Ask anything".
+   */
   placeholder?: string;
   /**
    * What a screen reader calls the box. "Message" unless a screen asks something else of it, and
@@ -715,8 +722,8 @@ export function Composer({
 
 function MessageBox({
   outOfSight = false,
-  placeholder: emptyPlaceholder = "Ask anything",
-  label = "Message",
+  placeholder: askedPlaceholder,
+  label = MESSAGE_PROMPT.label,
   dictates = true,
   spinsWhileSending = false,
   oneLine = false,
@@ -874,6 +881,10 @@ function MessageBox({
   /** Drawn as the new design's box, on its glass: see the branch that draws it, below. */
   const redesign = useRedesign();
   const onGlass = redesign && glass !== undefined;
+  // The design's "Message…" (shared/message-box-words.ts), unless the screen says who it goes to.
+  const emptyPlaceholder =
+    askedPlaceholder ??
+    (redesign ? MESSAGE_PROMPT.placeholder : OLD_DESIGN_PLACEHOLDER);
   /**
    * What live dictation has heard so far, drawn in the new design's dictation line where a recording
    * draws its waveform: the recognizer gives no sound to draw, and the words are what it heard.
