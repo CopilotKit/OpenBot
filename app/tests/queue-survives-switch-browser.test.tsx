@@ -1,20 +1,20 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Server } from "bun";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import type { ApprovalQueueData, ApprovalSettingsData } from "@/lib/approvals";
+import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * A message queued while the Bot works stays queued when the person looks at another Bot and comes
@@ -53,10 +53,6 @@ const APP = join(import.meta.dir, "..");
 const ORGANIZATION = "/api/v2/organizations/default";
 const LAUNCH = "launch-conversation";
 const RESEARCH = "research-conversation";
-const THREADS: Record<string, string> = {
-  [LAUNCH]: "launch-thread",
-  [RESEARCH]: "research-thread",
-};
 
 const ASKED = "Draft the launch plan for the spring release.";
 const WORKING = "Working through the launch plan";
@@ -286,21 +282,12 @@ async function answer(request: Request): Promise<Response | undefined> {
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
     return json({ refusedTurns: [], nextCursor: null });
   if (/\/conversations\/[^/]+\/work$/.test(path)) return json({ work: [] });
-  const token = path.match(
-    new RegExp(`^${ORGANIZATION}/conversations/([^/]+)/join-tokens$`),
+  const status = path.match(
+    new RegExp(`^${ORGANIZATION}/conversations/([^/]+)/run-status$`),
   );
-  if (token) {
-    const conversation = decodeURIComponent(token[1] ?? "");
-    return json(
-      {
-        joinToken: "jt",
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        threadId: THREADS[conversation],
-        runId: conversation === LAUNCH ? scene.going : null,
-        realtime: { clientUrl: "ws://127.0.0.1/client", topic: "thread" },
-      },
-      201,
-    );
+  if (status && request.method === "GET") {
+    const conversation = decodeURIComponent(status[1] ?? "");
+    return json({ runId: conversation === LAUNCH ? scene.going : null });
   }
   const ran = path.match(
     new RegExp(`^${ORGANIZATION}/conversations/[^/]+/runs/([^/]+)$`),
@@ -359,40 +346,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let server: Server<undefined> | undefined;
 let origin = "";
@@ -441,12 +394,7 @@ afterAll(async () => {
 }, BROWSER_TEARDOWN_MS);
 
 async function shoot(page: Page, name: string) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await style(page);
   await still(page);
   if (!shots) return;
   mkdirSync(shots, { recursive: true });

@@ -179,10 +179,15 @@ export function openSignedOutPage(
  *
  * Embedded, the page belongs to the host app, so it is never sent to the hosted sign-out: the person
  * stays on the host's page and is shown that they are signed out (`openSignedOutPage`).
+ *
+ * `returnTo`, an address on this OpenBot, is where the hosted sign-out comes back to instead of the
+ * sign-in screen: an invitation's link, signing out to accept it as the account it was sent to.
  */
 export function signOutMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (): Promise<SignedOut> => {
+    mutationFn: async (
+      then: { returnTo?: string } | undefined = undefined,
+    ): Promise<SignedOut> => {
       // Forgotten before any branch, so the desktop and hosted paths forget too and the next visit shows no app frame to a visitor.
       forgetSignedIn();
       // And the lists kept in this browser for them (lib/persisted-reads.ts): nothing of theirs stays behind.
@@ -210,7 +215,9 @@ export function signOutMutationOptions(queryClient: QueryClient) {
       }
       if (!hosted) return { leaving: false };
       window.location.assign(
-        hostedSignOutAddress(`${window.location.origin}/sign`),
+        hostedSignOutAddress(
+          then?.returnTo ?? `${window.location.origin}/sign`,
+        ),
       );
       return { leaving: true };
     },

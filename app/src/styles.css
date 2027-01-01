@@ -9,6 +9,8 @@
 @import "./redesign.css";
 /* The glass face every glass surface draws with, and the dim behind a dialog or a sheet. */
 @import "./components/ui/glass.css";
+/* A row's actions under its words when the row is narrow, under data-redesign only (components/ui/item.css). */
+@import "./components/ui/item.css";
 /* The new design's message box and its glass, under data-redesign only (components/message-box). */
 @import "./components/message-box/message-box.css";
 @import "./lib/generated/tenant-theme.css";
@@ -26,6 +28,8 @@
 @import "./components/redesign-shell/shell.css";
 /* The new design's decision dock above the message box, drawn only where it is offered. */
 @import "./components/channels/requests/request-dock.css";
+/* The new design's reply tools on the bubble's line: beside it with a mouse, over it to a finger. */
+@import "./components/channels/reply-line.css";
 /* A work item's Manage button, beside its title in the chat (its menu is conversation-head.css). */
 @import "./components/tasks/work-item-menu.css";
 @import "./components/tasks/hand-row.css";

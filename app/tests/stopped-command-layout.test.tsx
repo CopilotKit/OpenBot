@@ -1,17 +1,17 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Server } from "bun";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * A command the person stopped reads as stopped, not running, then and after the conversation is
@@ -48,7 +48,6 @@ const APP = join(import.meta.dir, "..");
 const ORGANIZATION = "/api/v2/organizations/default";
 const BOT_ID = "general-assistant";
 const CONVERSATION = "launch-conversation";
-const THREAD = "launch-thread";
 const BOT_PATH = `${ORGANIZATION}/bots/${BOT_ID}`;
 
 const ASKED = "Build the report and tell me when it's done.";
@@ -237,17 +236,11 @@ async function answer(request: Request): Promise<Response | undefined> {
     return json({ sessions: [], nextCursor: null });
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
     return json({ refusedTurns: [], nextCursor: null });
-  if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
-    return json(
-      {
-        joinToken: "jt",
-        expiresAt: "2026-11-30T18:20:30.000Z",
-        threadId: THREAD,
-        runId: null,
-        realtime: { clientUrl: "ws://127.0.0.1/client", topic: "thread" },
-      },
-      201,
-    );
+  if (
+    request.method === "GET" &&
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
+  )
+    return json({ runId: null });
   if (/\/threads\/[^/]+\/messages$/.test(path))
     return json({ messages: stored });
   return undefined;
@@ -289,40 +282,6 @@ function packageDir(name: string): string {
   ].find(existsSync);
   if (!dir) throw new Error(`no package ${name}`);
   return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 const browsers = new Map<string, Browser>();
@@ -372,16 +331,6 @@ afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
 }, BROWSER_TEARDOWN_MS);
-
-/** Styled for everything now on the page. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-}
 
 async function shoot(page: Page, name: string) {
   await style(page);

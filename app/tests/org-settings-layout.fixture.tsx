@@ -26,6 +26,7 @@ import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { organizationKeys } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
+import { THREE_SEATS, THREE_SEATS_NO_LIST } from "./seat-price-list";
 
 /**
  * The organization group's pages in the new design, for org-settings-layout.test.tsx to load in a
@@ -97,7 +98,10 @@ queryClient.setQueryData(
 );
 
 /** `?no-runs-count` on the page's address: a server that sends the free runs' share but no count. */
-const counted = !new URLSearchParams(location.search).has("no-runs-count");
+const asked = new URLSearchParams(location.search);
+const counted = !asked.has("no-runs-count");
+/** `?no-rates`: a server that predates the price list, which sends the plan's three numbers alone. */
+const listed = !asked.has("no-rates");
 
 const plan = {
   required: true,
@@ -109,6 +113,8 @@ const plan = {
   addCardUrl: null,
   billingUrl: "https://pay.example/session",
   cardOnFile: false,
+  // `?address-needed`: the billing address is missing, so sales tax can't be worked out.
+  ...(asked.has("address-needed") ? { billingAddressNeeded: true } : {}),
 };
 
 function counts(totalTokens: number) {
@@ -218,9 +224,7 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const path = url.pathname;
   if (!path.startsWith("/api/")) return original(input, init);
   if (path.endsWith("/plan/price"))
-    return Response.json({
-      price: { seats: 3, monthlyCents: 1500, nextSeatCents: 500 },
-    });
+    return Response.json(listed ? THREE_SEATS : THREE_SEATS_NO_LIST);
   if (path.endsWith("/plan")) return Response.json(plan);
   if (path.endsWith("/token-usage")) return Response.json(report(url));
   if (path.endsWith("/run-usage")) return Response.json(runs(url));

@@ -1,11 +1,11 @@
 import { afterAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -136,40 +136,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 /**
  * The page's script and the browser, ready before any test starts. This waits for the bundle to be
  * built and for Chromium to say it has started (Playwright's own launch timeout bounds that), not
@@ -189,7 +155,6 @@ async function ready(): Promise<{ script: string; browser: Browser }> {
 let browser: Browser;
 let script: string;
 /** The classes every state's banner wears, gathered once so one stylesheet styles them all. */
-let css: string;
 if (asked) ({ script, browser } = await ready());
 
 afterAll(async () => {
@@ -223,31 +188,8 @@ async function open(
   });
   await page.goto(`${ORIGIN}/?width=${width}`);
   await page.locator("[data-below]").waitFor();
-  if (!css) {
-    // Every state once, so the stylesheet has each one's classes.
-    const classes = new Set<string>();
-    for (const state of [
-      ...states(RELEASE),
-      ...states(INTERNAL),
-      { offer: CANDIDATE, says: DOWNLOAD_SAYS, bar: DOWNLOAD_BAR },
-    ]) {
-      await show(
-        page,
-        state.offer,
-        state.says,
-        "bar" in state ? state.bar : undefined,
-      );
-      for (const name of await page.evaluate(() =>
-        [...document.querySelectorAll("[class]")].flatMap((element) => [
-          ...element.classList,
-        ]),
-      ))
-        classes.add(name);
-    }
-    css = await stylesheet([...classes]);
-  }
-  await page.addStyleTag({ content: css });
-  await page.evaluate(() => document.fonts.ready);
+  // The app's whole stylesheet: every state's classes, before any is shown.
+  await style(page);
   return page;
 }
 

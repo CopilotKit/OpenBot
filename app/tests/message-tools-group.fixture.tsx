@@ -30,8 +30,9 @@ import {
 /**
  * A shared conversation in the new design, as the group screen draws it, for
  * message-tools-group.test.tsx to load in a browser: lines over two days, a Bot's finished answer,
- * and the reader's own message. Two scenes: `member`, where the reader may write, and `reader`, where
- * Bot Admin lets them only read, so no message box takes a quote.
+ * and the reader's own message. Scenes: `member`, where the reader may write, and `reader`, where
+ * Bot Admin lets them only read, so no message box takes a quote; and `group`, the same lines in a
+ * group (for chat-look-browser.test.tsx, whose reply tools sit where every transcript's do).
  *
  * The days are written off the page's clock at noon, so "Yesterday" and "Today" hold on any day.
  */
@@ -108,6 +109,12 @@ const SCENES: Record<string, GroupFixture> = {
     people: [{ ...MORGAN, access: "read" }, INES],
     messages: MESSAGES,
   },
+  // The same lines in a group rather than a shared conversation (`GroupChat` without `shared`).
+  group: {
+    bots: BOTS,
+    people: [{ ...MORGAN, access: "read_reply" }, INES],
+    messages: MESSAGES,
+  },
 };
 
 const CHANNEL = "shared-tools";
@@ -150,7 +157,7 @@ function Conversation() {
       className="flex h-svh flex-col bg-background text-foreground"
       data-slot="conversation"
     >
-      <GroupChat channelId={CHANNEL} key={scene} shared />
+      <GroupChat channelId={CHANNEL} key={scene} shared={scene !== "group"} />
     </div>
   );
 }

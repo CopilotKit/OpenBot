@@ -974,6 +974,31 @@
   }
 }
 
+/*
+ * WITH THE DECISION DOCK ON THE GLASS, NOTHING IS READ THROUGH IT. The dock's words sit on the
+ * glass, so what scrolls under it must not compete with them: at 93% and blurred, a short line of the
+ * transcript (a hand-off row, a step) still read through the dock and ran into "Write a reply". So
+ * under the whole sheet the transcript is lowered to 3% (`glass-under-dock`; at WebKit's 6%, a
+ * skipped blur still left a ghost of the row), after a short fade at the sheet's top edge (the dock's own top padding), and WebKit's lens does not boost it back
+ * there. The glass keeps its blur and tint; the transcript still runs on under it, softly.
+ */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="conversation"][data-underlap="on"]:has(
+      [data-slot="message-box-stack"] [data-slot="request-dock"]
+    ) {
+    --fade-under:
+      var(--glass-under-dock) calc(var(--sheet-start) + 12px),
+      var(--glass-under-dock) calc(100% - 14px);
+  }
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="message-box-stack"][data-place="conversation"]:has(
+      [data-slot="request-dock"]
+    ) {
+    --lens: blur(16px) saturate(144%);
+  }
+}
+
 /* 3. Reduced transparency, increased contrast, forced colours: opaque, and no overlap. */
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more),

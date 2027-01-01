@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { stylesheet } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -92,40 +92,6 @@ function packageDir(name: string): string {
   ].find(existsSync);
   if (!dir) throw new Error(`no package ${name}`);
   return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 /** Every class the app's source could draw, as the app's build scans it. */
@@ -289,7 +255,7 @@ async function holdsTheDesign(page: Page, phone: boolean) {
   const rows = await page.evaluate(() =>
     [
       ...document.querySelectorAll(
-        "#by-bot [data-slot=item], [data-row=teach]",
+        "#by-bot [data-slot=item], [data-row=teach], [data-row=add-fact], [data-row=import-facts], [data-row=new-skill], [data-row=upload-skill], [data-row=fact], [data-row=skill]",
       ),
     ].map((row) => {
       const value = row.querySelector("[data-slot=item-value]");
@@ -306,6 +272,169 @@ async function holdsTheDesign(page: Page, phone: boolean) {
     if (row.valueSize !== null) expect(row.valueSize).toBe(VALUE_SIZE);
   }
   for (const row of await byBot(page)) expect(row.orb).toBe(ORB);
+}
+
+/**
+ * The page's rows in order, by what each is (`data-row`, By Bot's folded to one), and its sections'
+ * titles in order.
+ */
+async function outline(page: Page) {
+  return page.evaluate(() => {
+    const body = document.querySelector(".redesign-page [data-slot=page-body]");
+    const rows = [...(body?.querySelectorAll("[data-row]") ?? [])]
+      .map((row) => row.getAttribute("data-row") ?? "")
+      .map((row) => (row.startsWith("by-bot-") ? "by-bot" : row))
+      .filter((row, index, all) => row !== all[index - 1]);
+    const sections = [
+      ...(body?.querySelectorAll("[data-slot=page-section-title]") ?? []),
+    ].map((title) => title.textContent?.trim() ?? "");
+    return { rows, sections };
+  });
+}
+
+/** Whether two rows are drawn in one card: the second's list follows straight on from the first's. */
+async function oneCard(page: Page, first: string, second: string) {
+  return page.evaluate(
+    ([a, b]) => {
+      const card = (row: string) =>
+        document
+          .querySelector(`[data-row=${row}]`)
+          ?.closest("[data-slot=page-rows]");
+      const one = card(a);
+      const two = card(b);
+      return !!one && !!two && (one === two || one.nextElementSibling === two);
+    },
+    [first, second],
+  );
+}
+
+/** How far a pixel moved, per row of a picture: the largest change of any channel in the row. */
+async function rowChanges(
+  page: Page,
+  before: Buffer,
+  after: Buffer,
+): Promise<number[]> {
+  return page.evaluate(
+    async ([a, b]) => {
+      const pixels = async (data: string) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("no canvas");
+        context.drawImage(image, 0, 0);
+        return context.getImageData(0, 0, image.width, image.height);
+      };
+      const one = await pixels(a);
+      const two = await pixels(b);
+      const rows: number[] = [];
+      for (let y = 0; y < one.height; y++) {
+        let most = 0;
+        for (let x = 0; x < one.width; x++)
+          for (let channel = 0; channel < 3; channel++) {
+            const at = (y * one.width + x) * 4 + channel;
+            most = Math.max(most, Math.abs(one.data[at] - two.data[at]));
+          }
+        rows.push(most);
+      }
+      return rows;
+    },
+    [before.toString("base64"), after.toString("base64")],
+  );
+}
+
+/**
+ * The page's sticky search, once a line of the list has scrolled half under it (the report: the
+ * line behind the search read through at its foot). The line's top few pixels go under the bar,
+ * the rest sits at its foot. The same strip is pictured with the line and with the line hidden, so
+ * what changes is the line alone, whatever the face is drawn in:
+ *
+ * - `inBar`: the most the line changes any row of the bar (none: it doesn't read through);
+ * - `atFoot`: the most it changes the first 3 rows under the bar (a cut line is at full strength
+ *   there; the design fades what passes under an edge in over 12px, as its reading panel does);
+ * - `below`: the most it changes rows 8 to 12 under the bar, where the line is drawn, so the check
+ *   knows the line is really there.
+ *
+ * A short window, so the page always scrolls.
+ */
+async function underTheSearch(page: Page, size: Size) {
+  await page.setViewportSize({ width: size.width, height: 480 });
+  // Teach a Bot's line, near the top, so the page can always scroll it up to the bar.
+  const line = page.getByText("Show a Bot a task once in your browser.", {
+    exact: true,
+  });
+  const scroll = (by: number) =>
+    page.evaluate((top) => {
+      const scroller = document.querySelector(
+        ".redesign-page [data-slot=page-scroll]",
+      );
+      if (scroller) scroller.scrollTop = top;
+    }, by);
+  const where = () =>
+    page.evaluate(() => {
+      const scroller = document.querySelector(
+        ".redesign-page [data-slot=page-scroll]",
+      );
+      const head = document.querySelector("[data-sticky-head]");
+      const text = [...document.querySelectorAll("p, div, span")].find(
+        (element) =>
+          element.childElementCount === 0 &&
+          element.textContent === "Show a Bot a task once in your browser.",
+      );
+      if (!scroller || !head || !text) return null;
+      const view = scroller.getBoundingClientRect();
+      const bar = head.getBoundingClientRect();
+      return {
+        scrollTop: scroller.scrollTop,
+        stuck: Math.abs(bar.top - view.top) < 1,
+        bar: {
+          left: bar.left,
+          top: bar.top,
+          width: bar.width,
+          bottom: bar.bottom,
+        },
+        line: text.getBoundingClientRect().top,
+      };
+    });
+  // Stick the bar, then put the line's top 4px under its foot.
+  await scroll(40);
+  await still(page);
+  const first = await where();
+  if (!first) return null;
+  await scroll(first.scrollTop + first.line - (first.bar.bottom - 4));
+  await still(page);
+  const placed = await where();
+  if (!placed) return null;
+  const clip = {
+    x: Math.round(placed.bar.left),
+    y: Math.round(placed.bar.top),
+    width: Math.round(placed.bar.width),
+    height: Math.round(placed.bar.bottom - placed.bar.top) + 16,
+  };
+  const withLine = await page.screenshot({ clip });
+  await line.evaluate((element: HTMLElement) => {
+    element.style.visibility = "hidden";
+  });
+  await still(page);
+  const without = await page.screenshot({ clip });
+  await line.evaluate((element: HTMLElement) => {
+    element.style.visibility = "";
+  });
+  const rows = await rowChanges(page, withLine, without);
+  const foot = Math.round(placed.bar.bottom - placed.bar.top);
+  const most = (from: number, to: number) =>
+    Math.max(0, ...rows.slice(from, to));
+  return {
+    stuck: placed.stuck,
+    // Where the line's top ended up against the bar's foot: about -4 when placed as asked.
+    placed: Math.round(placed.line - placed.bar.bottom),
+    inBar: most(0, foot),
+    atFoot: most(foot, foot + 3),
+    below: most(foot + 8, foot + 13),
+  };
 }
 
 /** Settings, then Every Bot: the rail's gear and the navigation, or the Account tab and its list. */
@@ -338,7 +467,8 @@ describe.skipIf(!asked)("Every Bot's Memory and Skills in Settings", () => {
           await page.waitForURL(`${ORIGIN}/memory`);
           await inEveryBot(page, "Memory", phone);
           // Every Bot, with the facts it holds of its own that count: Research's waiting and
-          // paused ones are left out, as Research's own Memory page leaves them out.
+          // paused ones are left out, as Research's own Memory page leaves them out. Not the Chief
+          // of Staff, whose work is in the Inbox.
           await expectSettled(() =>
             byBot(page).then((rows) => rows.length),
           ).toBe(2);
@@ -379,7 +509,8 @@ describe.skipIf(!asked)("Every Bot's Memory and Skills in Settings", () => {
             .click();
           await page.waitForURL(`${ORIGIN}/skills`);
           await inEveryBot(page, "Skills", phone);
-          // Every Bot with the skills it has, the organization's and Tyler's alike.
+          // Every Bot with the skills it has, the organization's and Tyler's alike. Not the Chief of
+          // Staff.
           await expectSettled(() =>
             byBot(page).then((rows) =>
               rows.map(({ bot, href, value }) => ({ bot, href, value })),
@@ -420,6 +551,163 @@ describe.skipIf(!asked)("Every Bot's Memory and Skills in Settings", () => {
         }
       }, 120_000);
 
+      for (const theme of THEMES) {
+        test(`Memory adds and imports facts from rows under the facts, in ${engine}, ${theme}, ${size.width}px`, async () => {
+          const page = await open(engine, size, theme, "/memory");
+          try {
+            await inEveryBot(page, "Memory", phone);
+            // The design's order: the facts, Add fact and Import facts under them in the same card,
+            // then By Bot. Today's search stays above the facts.
+            await expectSettled(() => outline(page)).toEqual({
+              rows: ["fact", "add-fact", "import-facts", "by-bot"],
+              sections: ["By Bot"],
+            });
+            expect(await oneCard(page, "fact", "add-fact")).toBe(true);
+            await expectSettled(() =>
+              page.locator("[data-row=fact]").count(),
+            ).toBe(6);
+            await expectSettled(() =>
+              page.getByRole("searchbox", { name: "Search memories" }).count(),
+            ).toBe(1);
+            // The header's Add fact button is gone: the one Add fact is the row.
+            const add = page.getByRole("button", {
+              name: "Add fact",
+              exact: true,
+            });
+            await expectSettled(() => add.count()).toBe(1);
+            await expectSettled(() => add.getAttribute("data-row")).toBe(
+              "add-fact",
+            );
+            const importFacts = page.getByRole("link", {
+              name: "Import facts",
+              exact: true,
+            });
+            await expectSettled(() =>
+              importFacts.getAttribute("data-row"),
+            ).toBe("import-facts");
+            await still(page);
+            await holdsTheDesign(page, phone);
+            await picture(page, `memory-rows-${engine}-${theme}-${size.width}`);
+
+            // Add fact opens today's form.
+            await add.click();
+            const form = page.getByRole("dialog", { name: "Add fact" });
+            await expectSettled(() => form.count()).toBe(1);
+            await expectSettled(() =>
+              form
+                .getByRole("textbox", {
+                  name: "Something you want your Bots to know",
+                })
+                .count(),
+            ).toBe(1);
+            await page.keyboard.press("Escape");
+            await expectSettled(() => form.count()).toBe(0);
+
+            // Import facts opens today's import page.
+            await importFacts.click();
+            await page.waitForURL(`${ORIGIN}/memory/import`);
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+
+        test(`Skills lists Every Bot with New skill and Upload skill rows, in ${engine}, ${theme}, ${size.width}px`, async () => {
+          const page = await open(engine, size, theme, "/skills");
+          try {
+            await inEveryBot(page, "Skills", phone);
+            // The design's order: Teach a Bot, Every Bot (Tyler's skills, then New skill and
+            // Upload skill in the same card), today's Learning (what OpenBot proposes, kept), the
+            // organization's skills, then By Bot.
+            await expectSettled(() => outline(page)).toEqual({
+              rows: [
+                "teach",
+                "skill",
+                "new-skill",
+                "upload-skill",
+                "skill",
+                "by-bot",
+              ],
+              sections: [
+                "Every Bot",
+                "Learning",
+                "Organization skills",
+                "By Bot",
+              ],
+            });
+            expect(await oneCard(page, "skill", "new-skill")).toBe(true);
+            await expectSettled(() =>
+              page.locator("[data-row=skill]").count(),
+            ).toBe(3);
+            await expectSettled(() =>
+              page.getByRole("searchbox", { name: "Search skills" }).count(),
+            ).toBe(1);
+            // The toolbar's Add skill menu is gone: its two choices are the rows.
+            await expectSettled(() =>
+              page.getByRole("button", { name: /Add skill/ }).count(),
+            ).toBe(0);
+            const newSkill = page.getByRole("link", {
+              name: "New skill",
+              exact: true,
+            });
+            await expectSettled(() => newSkill.getAttribute("data-row")).toBe(
+              "new-skill",
+            );
+            const upload = page.getByRole("button", {
+              name: "Upload skill",
+              exact: true,
+            });
+            await expectSettled(() => upload.getAttribute("data-row")).toBe(
+              "upload-skill",
+            );
+            await still(page);
+            await holdsTheDesign(page, phone);
+            await picture(page, `skills-rows-${engine}-${theme}-${size.width}`);
+
+            // Scrolled with a line half under it, the search stays at the top, the line doesn't
+            // read through it, and the line fades in under its foot rather than being cut there.
+            const under = await underTheSearch(page, size);
+            console.log(`under the search, ${theme} ${size.width}:`, under);
+            expect(under?.stuck).toBe(true);
+            // Placed as asked, give or take WebKit's rounding of the scroll to whole pixels.
+            expect(Math.abs((under?.placed ?? 0) + 4)).toBeLessThanOrEqual(1);
+            expect(under?.below).toBeGreaterThanOrEqual(60);
+            expect(under?.inBar).toBeLessThanOrEqual(10);
+            expect(under?.atFoot).toBeLessThanOrEqual(72);
+            if (shots)
+              await page.screenshot({
+                path: join(
+                  shots,
+                  `skills-scrolled-${engine}-${theme}-${size.width}.png`,
+                ),
+              });
+            await page.setViewportSize(size);
+            await page.evaluate(() => {
+              const scroller = document.querySelector(
+                ".redesign-page [data-slot=page-scroll]",
+              );
+              if (scroller) scroller.scrollTop = 0;
+            });
+            await still(page);
+
+            // Upload skill opens today's file picker.
+            const chooser = page.waitForEvent("filechooser");
+            await upload.click();
+            expect((await chooser).isMultiple()).toBe(false);
+
+            // New skill opens today's form, over the list.
+            await newSkill.click();
+            await expectSettled(() => new URL(page.url()).search).toBe(
+              "?new=true",
+            );
+            await expectSettled(() =>
+              page.getByRole("heading", { name: "New skill" }).count(),
+            ).not.toBe(0);
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+      }
+
       for (const scene of ["memory", "skills"] as const)
         test(`${scene} holds the design in the dark, in ${engine}, ${size.width}px`, async () => {
           const page = await open(engine, size, "dark", `/${scene}`);
@@ -434,6 +722,11 @@ describe.skipIf(!asked)("Every Bot's Memory and Skills in Settings", () => {
                 rows.every((row) => row.value !== null),
               ),
             ).toBe(true);
+            // The Chief of Staff is in the Inbox, not By Bot.
+            expect((await byBot(page)).map((row) => row.bot)).toEqual([
+              "by-bot-research",
+              "by-bot-inbox",
+            ]);
             await still(page);
             await holdsTheDesign(page, phone);
             await picture(page, `${scene}-${engine}-dark-${size.width}`);

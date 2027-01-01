@@ -54,7 +54,7 @@ export type TasksList = {
 export const tasksListQueryOptions = () =>
   queryOptions({
     queryKey: tasksListKeys.list,
-    queryFn: async (): Promise<TasksList> => {
+    queryFn: async ({ signal }): Promise<TasksList> => {
       const entries: TaskListEntry[] = [];
       const seen = new Set<string>();
       let counts: TaskListCounts = {
@@ -72,7 +72,7 @@ export const tasksListQueryOptions = () =>
           organizationId(),
           ME,
           { limit: 100, ...(cursor ? { cursor } : {}) },
-          { fallback: "Couldn't load your tasks" },
+          { signal, fallback: "Couldn't load your tasks" },
         );
         entries.push(...page.entries);
         counts = page.counts;
@@ -104,13 +104,13 @@ export const dismissedTaskListQueryOptions = (served: boolean) =>
   queryOptions({
     queryKey: tasksListKeys.dismissed,
     enabled: served,
-    queryFn: async (): Promise<TaskListEntry[]> =>
+    queryFn: async ({ signal }): Promise<TaskListEntry[]> =>
       (
         await listTaskListHistory(
           organizationId(),
           ME,
           { view: "dismissed", limit: DISMISSED_PAGE },
-          { fallback: "Couldn't load what you dismissed" },
+          { signal, fallback: "Couldn't load what you dismissed" },
         )
       ).entries,
     ...hinted("needsYou"),
@@ -120,8 +120,9 @@ export const dismissedTaskListQueryOptions = (served: boolean) =>
 export const morningBriefSettingsQueryOptions = () =>
   queryOptions({
     queryKey: tasksListKeys.briefSettings,
-    queryFn: (): Promise<MorningBriefSettings> =>
+    queryFn: ({ signal }): Promise<MorningBriefSettings> =>
       getMorningBriefSettings(organizationId(), ME, {
+        signal,
         fallback: "Couldn't load your morning brief",
       }),
   });
@@ -137,9 +138,10 @@ export const morningBriefSettingsQueryOptions = () =>
 export const morningBriefQueryOptions = (id: string) =>
   queryOptions({
     queryKey: tasksListKeys.brief(id),
-    queryFn: async (): Promise<MorningBrief | null> => {
+    queryFn: async ({ signal }): Promise<MorningBrief | null> => {
       try {
         return await getMorningBrief(organizationId(), ME, id, {
+          signal,
           fallback: "Couldn't load this morning brief",
         });
       } catch (error) {
