@@ -841,7 +841,10 @@ function membersChanged(queryClient: QueryClient, channelId: string) {
 }
 
 /** Start a group; the Bots answer in the order given. */
-export function createGroupMutationOptions(queryClient: QueryClient) {
+export function createGroupMutationOptions(
+  queryClient: QueryClient,
+  signal = organizationSignal(),
+) {
   return mutationOptions({
     mutationFn: async (
       variables: string[] | { agentIds: string[]; key?: string },
@@ -850,12 +853,14 @@ export function createGroupMutationOptions(queryClient: QueryClient) {
       const { agentIds, key } = Array.isArray(variables)
         ? { agentIds: variables, key: undefined }
         : variables;
+      signal.throwIfAborted();
       const made = await createConversation(
         organizationId(),
         { botIds: agentIds, group: true },
         key ? { "Idempotency-Key": key } : once(),
-        { fallback: "The group could not be started." },
+        { signal, fallback: "The group could not be started." },
       );
+      signal.throwIfAborted();
       return channelOf(made.conversation);
     },
     /*
@@ -865,6 +870,7 @@ export function createGroupMutationOptions(queryClient: QueryClient) {
      * starting. The lists catch up beside the send.
      */
     onSuccess: (made) => {
+      if (signal.aborted) return;
       queryClient.setQueryData(channelKeys.detail(made.id), made);
       inBackground(
         queryClient.invalidateQueries({ queryKey: channelKeys.all }),
@@ -1086,6 +1092,7 @@ export function removeGroupMemberMutationOptions(
  */
 export function createSharedConversationMutationOptions(
   queryClient: QueryClient,
+  signal = organizationSignal(),
 ) {
   return mutationOptions({
     mutationFn: async (input: {
@@ -1095,6 +1102,7 @@ export function createSharedConversationMutationOptions(
       /** The write's own key, where a try again must get the conversation the first try made. */
       key?: string;
     }): Promise<AgentChannel> => {
+      signal.throwIfAborted();
       const made = await createConversation(
         organizationId(),
         {
@@ -1104,14 +1112,19 @@ export function createSharedConversationMutationOptions(
           ...(input.startedFrom ? { startedFrom: input.startedFrom } : {}),
         },
         input.key ? { "Idempotency-Key": input.key } : once(),
-        { fallback: "The shared conversation could not be started." },
+        { signal, fallback: "The shared conversation could not be started." },
       );
+      signal.throwIfAborted();
       return channelOf(made.conversation);
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+    onSuccess: () => {
+      if (!signal.aborted)
+        return queryClient.invalidateQueries({ queryKey: channelKeys.all });
+    },
     // Refused as not offered: the person's offer is read again, so the screens stop offering it.
-    onError: (error) => noteSharedRefusal(queryClient, error),
+    onError: (error) => {
+      if (!signal.aborted) noteSharedRefusal(queryClient, error);
+    },
   });
 }
 

@@ -24,6 +24,7 @@ import { drawnCardsHeaders } from "@/lib/copilot/drawn-cards";
 import { forgetKeptConversation } from "@/lib/copilot/kept-transcripts";
 import { inBackground } from "@/lib/in-background";
 import { modelKeys } from "@/lib/models/queries";
+import { organizationSignal } from "@/lib/organizations/current";
 import { settingsKeys } from "@/lib/settings/queries";
 import { noteBusyHere } from "./held-busy";
 import {
@@ -82,7 +83,10 @@ export function patchRows(
  *
  * Deliberately not idempotent: every call creates a channel with its own thread.
  */
-export function createChannelMutationOptions(queryClient: QueryClient) {
+export function createChannelMutationOptions(
+  queryClient: QueryClient,
+  signal = organizationSignal(),
+) {
   return mutationOptions({
     mutationFn: async (
       variables:
@@ -101,17 +105,20 @@ export function createChannelMutationOptions(queryClient: QueryClient) {
       const { agentIds, run, key } = Array.isArray(variables)
         ? { agentIds: variables, run: undefined, key: undefined }
         : variables;
+      signal.throwIfAborted();
       const made = await createConversation(
         organizationId(),
         { botIds: agentIds, ...(run ? { run } : {}) },
         key ? { "Idempotency-Key": key } : once(),
-        { fallback: "Couldn't start a conversation." },
+        { signal, fallback: "Couldn't start a conversation." },
       );
+      signal.throwIfAborted();
       const channel = channelOf(made.conversation);
       return made.run ? { ...channel, firstRun: made.run } : channel;
     },
     // The conversation as the server made it, so its screen opens on it without asking again.
     onSuccess: ({ firstRun: _heldForItsScreen, ...channel }) => {
+      if (signal.aborted) return;
       queryClient.setQueryData(channelKeys.detail(channel.id), channel);
       inBackground(
         // The new conversation is at the top: the roster's first page is read, not every page.
@@ -501,9 +508,11 @@ export function deleteChannelMutationOptions(
   queryClient: QueryClient,
   discardFailedStart = false,
   forEveryone = false,
+  signal = organizationSignal(),
 ) {
   return mutationOptions({
     mutationFn: async (channelId: string) => {
+      signal.throwIfAborted();
       const params = {
         ...(discardFailedStart ? { discardFailedStart: true } : {}),
         ...(forEveryone ? { forEveryone: true } : {}),
@@ -514,6 +523,7 @@ export function deleteChannelMutationOptions(
         once(),
         Object.keys(params).length > 0 ? params : undefined,
         {
+          signal,
           fallback: forEveryone
             ? "Couldn't delete this conversation for everyone."
             : "Couldn't delete this conversation.",
@@ -525,6 +535,7 @@ export function deleteChannelMutationOptions(
     // and the navigation happens with nothing to complain about. The Bots list too: its
     // `lastConversationAt` orders the Bots panel and may have been this conversation's.
     onSuccess: (_done, channelId) => {
+      if (signal.aborted) return;
       patchRows(queryClient, channelId, null);
       // Nothing of it is drawn again from what was kept, here or on this device.
       forgetKeptConversation(channelId);
