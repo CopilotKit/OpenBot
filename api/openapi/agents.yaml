@@ -424,8 +424,9 @@ paths:
         Bot is shared with, and to anybody else it is named Private agent,
         with its description withheld. An agent that was deleted, or that the
         Bot's owner can no longer use, is listed with available false, and
-        the Bot hands it nothing. modeChosen is false until a person chooses
-        the mode, and again once it is put back to the default.
+        the Bot hands it nothing. A read answers modeChosen false until a
+        person chooses the mode, and again once it is put back to the
+        default.
       security:
         - webSession: []
         - appOAuth: [bots:read]
