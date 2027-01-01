@@ -1337,6 +1337,11 @@ they won't move, and removing your earlier OpenBot deletes them. The screen that
 it says so above its button. You can keep your earlier OpenBot for now, and copy what you need from
 it. If OpenBot can't tell whether anything is missing, the move stops before anything is sent.
 
+When the move is done, the last screen lists the apps to sign in to again, each with
+**Reconnect**. Pressing it opens that app's sign-in in OpenBot Cloud straight away, once, so you
+don't press Reconnect again there. A link to the same page, opened or pasted on its own, only
+shows the page with its **Reconnect** ready.
+
 ## When your company's OpenBot license ends
 
 An OpenBot your company runs itself works under a license with an end date, a trial or a paid one.
