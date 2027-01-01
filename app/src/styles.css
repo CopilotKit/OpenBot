@@ -71,6 +71,44 @@
 /* The new design's Home field: two sparse rings of dots round the box, drawn only on its Home. */
 @import "./components/home/home-dots.css";
 
+/* Buttons and other actions use the same pointer as links throughout the new design,
+ * including portals. The base layer lets drag handles, splitters and editors keep their cursors. */
+@layer base {
+  :root[data-redesign]
+    :where(
+      button,
+      summary,
+      select,
+      input:is(
+        [type="checkbox"],
+        [type="radio"],
+        [type="button"],
+        [type="submit"]
+      ),
+      [role="button"],
+      [role="link"],
+      [role="switch"],
+      [role="tab"],
+      [role="checkbox"],
+      [role="radio"]
+    ):not(:disabled, [aria-disabled="true"], [data-disabled]) {
+    cursor: pointer;
+  }
+}
+
+/* The shared menus explicitly set cursor-default. Match the buttons that open them. */
+@layer utilities {
+  :root[data-redesign]
+    :is(
+      [role="menuitem"],
+      [role="menuitemradio"],
+      [role="menuitemcheckbox"],
+      [role="option"]
+    ):not(:disabled, [aria-disabled="true"], [data-disabled]) {
+    cursor: pointer;
+  }
+}
+
 /*
  * Streamdown draws a Bot's prose, and Tailwind only ships classes it can see used. Its markup lives
  * in a dependency, so without this the transcript renders unstyled markdown — correct HTML with none

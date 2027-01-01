@@ -11,6 +11,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { createPortal } from "react-dom";
 import { useBotLook } from "@/components/agents/bot-look";
 import {
   ChatTranscript,
@@ -18,7 +19,6 @@ import {
   type OlderMessages,
   skillLabels,
 } from "@/components/channels/chat-transcript";
-import { BotMentionable } from "@/components/shared-chat/mention-text";
 import {
   type AgentOption,
   type CommandOption,
@@ -41,10 +41,12 @@ import {
 } from "@/components/channels/composer/queue-store";
 import { ComposerColumn } from "@/components/channels/conversation-columns";
 import type { ComposerCall } from "@/components/channels/voice-call-slot";
+import { BannerStrip } from "@/components/layout/top-banner";
 import {
   NotifyPrompt,
   notifyPromptAnswered,
 } from "@/components/notifications/notify-prompt";
+import { BotMentionable } from "@/components/shared-chat/mention-text";
 import { StarPrompt } from "@/components/star-prompt/star-prompt";
 import { Card } from "@/components/ui/card";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
@@ -1113,6 +1115,16 @@ export function ConversationView({
     [channelId],
   );
 
+  // Offer once the person has sent a message. A question, custom header or replacement
+  // for the composer still takes priority. The new frame owns the space for the offer.
+  const strip = useContext(BannerStrip);
+  const offerNotifications =
+    inPlaceOfComposer == null &&
+    composerHeader == null &&
+    !attached &&
+    !answerPrompt &&
+    messages.some((message) => message.role === "user");
+
   return (
     // The whole conversation takes a dropped file, as the box does (`dropArea`).
     <div
@@ -1193,6 +1205,9 @@ export function ConversationView({
         </SendAsPersonContext.Provider>
       </div>
       {/* The composer's column, shared with a group conversation; see `ComposerColumn`. */}
+      {strip && offerNotifications
+        ? createPortal(<NotifyPrompt banner />, strip)
+        : null}
       <ComposerColumn dock={dock}>
         {notice}
         {/*
@@ -1237,12 +1252,9 @@ export function ConversationView({
         {inPlaceOfComposer ?? (
           <Composer
             answerPrompt={answerPrompt}
-            // Offer notifications after a first message, and give a pending question priority.
             header={
               composerHeader ??
-              (!attached &&
-              !answerPrompt &&
-              messages.some((message) => message.role === "user") ? (
+              (strip === undefined && offerNotifications ? (
                 <NotifyPrompt />
               ) : undefined)
             }

@@ -194,6 +194,10 @@
     grid-template-columns: minmax(0, 1fr) auto auto;
     column-gap: 4px;
   }
+  /* Checks across Bots has no avatar. Line up the title and any answer with the heading. */
+  & .inbox-row:not(:has(.inbox-orb)) {
+    --task-indent: var(--row-inset);
+  }
   & .inbox-row[data-expanded] {
     background: color-mix(in srgb, var(--accent) 62%, transparent);
   }

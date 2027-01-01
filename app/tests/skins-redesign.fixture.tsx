@@ -96,12 +96,15 @@ async function answer(
         ? {}
         : { redesign: true, personalOrder: true, mainConversations: true }),
     });
-  if (path === "/api/v2/people/me/organizations")
+  if (path === "/api/v2/people/me/organizations") {
+    await (window as Window & { organizationsPending?: Promise<void> })
+      .organizationsPending;
     return Response.json({
       organizations: [{ ...ORG, role: "owner", active: true }],
       canCreate: true,
       nextCursor: null,
     });
+  }
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });
   const org = `/api/v2/organizations/${ORG.id}`;

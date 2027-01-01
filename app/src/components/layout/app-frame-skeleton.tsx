@@ -1,5 +1,6 @@
 import { useRouterState } from "@tanstack/react-router";
-import { type JSX, type ReactNode, useLayoutEffect } from "react";
+import type { JSX, ReactNode } from "react";
+import { RedesignPlaceholder } from "@/components/layout/redesign-placeholder";
 import { SectionPanel } from "@/components/layout/section-panel";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { Strip } from "@/components/layout/strip";
@@ -13,7 +14,6 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { wasSignedIn } from "@/lib/auth/was-signed-in";
 import { useDesignToDraw } from "@/lib/deployment/queries";
-import { markForPlaceholder } from "@/lib/deployment/redesign-root";
 import {
   beforeCapabilities,
   navigationFor,
@@ -144,60 +144,24 @@ export function AppFrameSkeleton({
   if (design === undefined) return <NeutralPending>{line}</NeutralPending>;
   if (design)
     return (
-      <NewDesignSkeleton list={!isInboxPath(pathname)}>
-        {line}
-      </NewDesignSkeleton>
+      <RedesignPlaceholder pathname={pathname}>{line}</RedesignPlaceholder>
     );
   // A page no section owns opens on Conversations, as `SectionProvider` does on a first page.
   const section = sectionForPath(pathname, SECTION_ROUTES) ?? CONVERSATIONS;
   return <FrameSkeleton section={section}>{line}</FrameSkeleton>;
 }
 
-function isInboxPath(pathname: string): boolean {
-  return pathname === "/inbox" || pathname.startsWith("/inbox/");
-}
-
-/**
- * WHILE THE DESIGN ISN'T KNOWN: the page's own background and nothing of either design's frame, so
- * whichever comes replaces a blank page, never the other design. The connection line is drawn in it.
- */
+/** Neither design is known yet. Retain the connection line, without guessing a frame. */
 function NeutralPending({ children }: { children?: ReactNode }) {
   return (
-    <div aria-busy="true" className="min-h-svh" data-slot="frame-pending">
-      {children}
-    </div>
-  );
-}
-
-/**
- * THE NEW DESIGN'S FRAME WITH NOTHING IN IT, for a returning person in the new design while the
- * sign-in checks run: the Bot rail's column and the subthread list's (none beside Inbox, as the frame
- * draws it), from the frame's own classes (shell.css, rail.css), so when the frame takes its place
- * nothing moves. The phone's frame has no rails. Not the frame (`data-frame-placeholder`): a screen
- * reader hears only that the page is busy.
- */
-function NewDesignSkeleton({
-  list,
-  children,
-}: {
-  list: boolean;
-  children?: ReactNode;
-}) {
-  // The new design's tokens, on <html> before the first paint (redesign-root.tsx).
-  useLayoutEffect(() => markForPlaceholder(), []);
-  return (
-    <div className="redesign-shell" data-frame-placeholder="">
-      {/* Important: shell.css lays the rails out with a stronger selector than a variant's. */}
-      <div aria-hidden="true" className="shell-rails phone:hidden!">
-        <div className="bot-rail" />
-        {list ? (
-          <div className="h-full w-(--shell-list) flex-none bg-(--rail)" />
-        ) : null}
-      </div>
-      <div aria-busy="true" className="shell-main">
+    <>
+      <span role="status" className="sr-only">
+        Loading OpenBot
+      </span>
+      <div aria-busy="true" className="min-h-svh" data-slot="frame-pending">
         {children}
       </div>
-    </div>
+    </>
   );
 }
 

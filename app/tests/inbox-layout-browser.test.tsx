@@ -541,6 +541,30 @@ describe.skipIf(!asked)("the Inbox", () => {
       for (const theme of ["light", "dark"] as const) {
         const key = `${view}-${theme}`;
 
+        test(`a finding from Checks across Bots starts at the section edge, without a missing avatar, ${key}, in ${engine}`, async () => {
+          const { page } = await open(engine, "/inbox", {
+            view,
+            theme,
+            world: { ...WORLD, acrossBots: true },
+          });
+          await rowsDrawn(page);
+          const finding = page.locator(
+            `[data-entry-key="${FINDING_ENTRY}"] .inbox-row-words`,
+          );
+          await finding.getByText(/Checks across Bots/).waitFor();
+          await restyle(page);
+          await shoot(page, `inbox-checks-${key}${suffix}`);
+          const heading = await drawnBox(
+            page.locator(".inbox-subhead[data-now]"),
+          );
+          const nextOrb = await drawnBox(
+            page.locator(".inbox-orb:not(:empty)").first(),
+          );
+          const words = await drawnBox(finding);
+          expect(words.x).toBeCloseTo(heading.x, 0);
+          expect(words.x).toBeCloseTo(nextOrb.x, 0);
+        }, 120_000);
+
         test(`the list measures as the design does, ${key}, in ${engine}`, async () => {
           const { page } = await open(engine, "/inbox", {
             view,

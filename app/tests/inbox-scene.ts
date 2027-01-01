@@ -291,7 +291,10 @@ const DONE: TaskListEntry[] = [
 export function taskListPage(
   scene: Scene,
   url: URL,
-  world?: Pick<World, "more" | "restored" | "reopened" | "served" | "answered">,
+  world?: Pick<
+    World,
+    "acrossBots" | "more" | "restored" | "reopened" | "served" | "answered"
+  >,
 ): TaskListPage {
   // What was brought back from Dismissed, or reopened, stands for review again.
   const back = [
@@ -312,6 +315,11 @@ export function taskListPage(
     ...(world?.served ? [OFFLINE] : []),
     ...back,
   ];
+  const finding = open.find((one) => one.id === FINDING_ENTRY);
+  if (finding && world?.acrossBots)
+    finding.bots = [
+      { id: "cos", name: "Chief of Staff", avatarSeed: "cos", role: "holder" },
+    ];
   const done = DONE.filter((one) => !world?.reopened?.includes(one.sourceId));
   const handled = [...HANDLED, ...(world?.served ? [RETRYING] : [])];
   const all = [...open, ...handled, ...done];
@@ -785,6 +793,8 @@ export type World = {
   checks?: "on" | "off" | "paused" | "admin-off";
   /** Bots the person can no longer use, as the first page names them (`unavailable`). None by default. */
   unavailable?: LostBotItems[];
+  /** The Now finding is from Checks across Bots, which has no visible Bot. */
+  acrossBots?: boolean;
   /** The other kinds after the design's six (`MORE`): a stalled hand-off, a task stopped, one that can't run again. */
   more?: boolean;
   /** Entries brought back from Dismissed (restoreTaskListEntry), by entry id: for review again. */

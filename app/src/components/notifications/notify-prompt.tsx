@@ -1,6 +1,7 @@
 import { localStore } from "@openbot/shared/browser-storage";
 import { useState } from "react";
 import { IconBell, IconX } from "@/components/icons";
+import { TopBanner } from "@/components/layout/top-banner";
 import { Button } from "@/components/ui/button";
 import { failureSaid } from "@/lib/load-failure";
 import { NOT_ALLOWED } from "@/lib/web-push/mutations";
@@ -43,17 +44,14 @@ export function markNotifyPromptAnswered() {
  * afterwards. On an iPhone or iPad, where a button can't work yet, it says what to do first, with
  * Dismiss beside it.
  */
-export function NotifyPrompt() {
+export function NotifyPrompt({ banner = false }: { banner?: boolean } = {}) {
   const { offer, turnOn, pending, error } = useNotificationsOffer();
   const [dismissed, setDismissed] = useState(notifyPromptAnswered);
   if (offer === null || dismissed) return null;
   // A prompt closed or refused is an answer, said by hiding the offer, not as a failure.
   const failed = error && error.message !== NOT_ALLOWED ? error : null;
-  return (
-    <div
-      className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 rounded-t-xl border-border border-b bg-muted/35 px-3 py-1.5"
-      data-notify-prompt=""
-    >
+  const contents = (
+    <>
       <IconBell aria-hidden className="size-4 text-muted-foreground" />
       <div className="min-w-0 text-sm">
         <p className="text-pretty text-muted-foreground leading-snug">
@@ -107,6 +105,22 @@ export function NotifyPrompt() {
           {failureSaid(failed)}
         </p>
       ) : null}
+    </>
+  );
+  return banner ? (
+    <TopBanner
+      aria-label="Notifications"
+      className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2"
+      data-notify-prompt=""
+    >
+      {contents}
+    </TopBanner>
+  ) : (
+    <div
+      className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 rounded-t-xl border-border border-b bg-muted/35 px-3 py-1.5"
+      data-notify-prompt=""
+    >
+      {contents}
     </div>
   );
 }
