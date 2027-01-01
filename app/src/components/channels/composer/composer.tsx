@@ -392,6 +392,11 @@ export type ComposerProps = {
    */
   channelId?: string;
   /**
+   * The conversation whose Try again presses this box's Send (`sendBoxAgain`), for a box that has no
+   * `channelId` because it takes no files: a group's. Defaults to `channelId`.
+   */
+  sendAgainKey?: string;
+  /**
    * For a screen whose conversation is created by its first message: `/channel/new` and the home
    * screen. Picked, pasted and dropped files are held in this tab and shown on the strip exactly as
    * in a conversation, and `onSubmit` receives them on the draft with nothing uploaded yet. The
@@ -693,6 +698,7 @@ function MessageBox({
   pending = false,
   autoFocus = false,
   channelId,
+  sendAgainKey = channelId,
   holdsFilesUntilSent = false,
   startsConversation: startsConversationAsked = false,
   dropArea,
@@ -2486,9 +2492,9 @@ function MessageBox({
     return true;
   };
   useEffect(() => {
-    if (channelId === undefined) return;
-    return listenForSendAgain(channelId, () => sendAgainRef.current());
-  }, [channelId]);
+    if (sendAgainKey === undefined) return;
+    return listenForSendAgain(sendAgainKey, () => sendAgainRef.current());
+  }, [sendAgainKey]);
 
   /**
    * SEND WHILE LIVE DICTATION LISTENS STOPS IT AND SENDS, IN ONE PRESS.
