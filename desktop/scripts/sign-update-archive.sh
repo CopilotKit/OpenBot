@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Signs a native Desktop updater archive (the Mac .app.tar.gz, the Windows -setup.exe) with its
+# Signs a Desktop updater archive, native or regular (the Mac .app.tar.gz, the Windows -setup.exe), with its
 # version under the signature, and writes <archive>.sig as the updater reads it.
 #
 #   desktop/scripts/sign-update-archive.sh ARCHIVE VERSION OVERLAY
@@ -7,7 +7,8 @@
 # latest.json is not signed: with no version under the signature, whoever serves the feed could
 # announce any version over an older signed archive. The native Desktop is built with
 # `requireSignedVersion` (signed-build.ts, withNativeUpdater), so it refuses a signature that names
-# no version or another one, and publish-native-desktop-update.rb refuses to publish one. `tauri
+# no version or another one, also when the update is the regular app (desktop/release-app.json). A
+# regular app takes a signature with or without one, and refuses another version's. `tauri
 # signer sign` writes no version, so this signs with minisign itself, with the same updater key
 # (TAURI_SIGNING_PRIVATE_KEY, the key or a file holding it, and TAURI_SIGNING_PRIVATE_KEY_PASSWORD),
 # in the trusted comment the Tauri CLI writes: timestamp, file and version, tab separated.
