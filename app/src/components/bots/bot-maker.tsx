@@ -1749,7 +1749,9 @@ function birth(commit: () => void) {
   const start = (
     document as Document & {
       startViewTransition?: (update: () => Promise<void> | void) => {
+        ready: Promise<void>;
         finished: Promise<void>;
+        skipTransition: () => void;
       };
     }
   ).startViewTransition?.bind(document);
@@ -1757,36 +1759,74 @@ function birth(commit: () => void) {
     commit();
     return;
   }
-  if (!start) {
+  const arrive = () => {
     root.dataset.birth = "arrive";
-    commit();
     window.setTimeout(() => {
       if (root.dataset.birth === "arrive") delete root.dataset.birth;
-    }, 600);
+    }, ARRIVE_WITHIN_MS);
+  };
+  if (!start) {
+    arrive();
+    commit();
     return;
   }
   root.dataset.birth = "from";
+  let skip = () => {};
   const transition = start(async () => {
     flushSync(commit);
-    root.dataset.birth = "to";
-    await greetingDrawn();
+    if (await greetingDrawn()) {
+      root.dataset.birth = "to";
+      return;
+    }
+    // Its first view isn't there yet (its chat still opening): no orb to carry, so none is; its
+    // orb rises when the view comes, as where view transitions aren't there.
+    arrive();
+    skip();
   });
+  skip = () => transition.skipTransition();
+  // A transition skipped for a first view still to come says so on `ready`; nothing else waits on it.
+  transition.ready.catch(() => undefined);
   void transition.finished.finally(() => {
-    delete root.dataset.birth;
+    if (root.dataset.birth !== "arrive") delete root.dataset.birth;
   });
 }
 
-/** Waits a few frames for the first view's greeting to be drawn, never long. */
-function greetingDrawn(): Promise<void> {
+/** How long a first view that arrives after the change has to rise, as where view transitions aren't. */
+const ARRIVE_WITHIN_MS = 600;
+
+/**
+ * How long the change waits for the new Bot's first view before the orb's flight is given up: about
+ * the dozen frames it always meant to wait, never long enough to be seen as a pause.
+ */
+const FIRST_VIEW_WAIT_MS = 200;
+
+/**
+ * Whether the first view's greeting is in the page within {@link FIRST_VIEW_WAIT_MS}.
+ *
+ * COUNTED IN TIME AND WATCHED WITH A MutationObserver, NEVER IN ANIMATION FRAMES. This runs inside
+ * the view transition's update, while the browser draws nothing and so runs no
+ * requestAnimationFrame callback (the spec's rendering is paused until the update is done). A wait
+ * of "12 frames" there never ended: Chrome gave up on the transition after its own limit (four
+ * seconds) with a TimeoutError ("DOM update timed out"). Until then the page's clock stood still, so
+ * the new chat's arrival fade (`page-arrival`) and its greeting's rise sat part-way, and the whole
+ * chat, heading, rows, top bar and box, read as greyed out (FOUND 1 Jan 2027, in the new design's
+ * end-to-end run and then in redesign-new-bot-browser.test.tsx). Timers and observers do run, so
+ * this always answers in time.
+ */
+function greetingDrawn(): Promise<boolean> {
   return new Promise((resolve) => {
-    let frames = 0;
-    const look = () => {
-      if (document.querySelector(".first-greeting") || frames > 12)
-        return resolve();
-      frames += 1;
-      window.requestAnimationFrame(look);
+    const there = () => document.querySelector(".first-greeting") !== null;
+    if (there()) return resolve(true);
+    const done = (drawn: boolean) => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+      resolve(drawn);
     };
-    look();
+    const observer = new MutationObserver(() => {
+      if (there()) done(true);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    const timer = window.setTimeout(() => done(there()), FIRST_VIEW_WAIT_MS);
   });
 }
 

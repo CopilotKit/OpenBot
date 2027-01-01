@@ -14,17 +14,18 @@ import { test } from "./renderer-crash";
  * A Bot just made, in the whole app against a stand-in server (redesign-new-bot.fixture.tsx) that
  * offers the new design and keeps the person's own order, in a real Chromium:
  *
- * - made with New Bot, it is in the rail at once, after the Bots the person placed and before the
+ * - made with New Bot, it is in the rail at once, after the Bots the person placed and ahead of the
  *   older ones nobody placed (the server's order), with no reload;
  * - made by a Bot tool, which the app hears of only as the server's `bots` hint on the socket, it is
  *   in the rail too, in the same place;
- * - its first chat, once the orb's arrival is over, stays in its resting look: the heading and the
- *   rows keep their full colour, and the rows can be pressed.
+ * - its first chat arrives without the page standing still on New Bot (a view transition the browser
+ *   gave up on, with a TimeoutError), and five seconds on, where it used to turn grey, the heading and
+ *   the rows keep their resting colour at full opacity, and the rows can be pressed.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/redesign-new-bot-browser.test.tsx
  *
- * With OPENBOT_APP_SHOTS=<dir> it also saves the moment after Create Bot and five seconds later,
- * light and dark, on a desktop and a phone.
+ * With OPENBOT_APP_SHOTS=<dir> it also saves the moment the first chat is drawn and five seconds
+ * later, light and dark, on a desktop and a phone.
  */
 const asked = ownBrowsersAsked();
 const shots = process.env.OPENBOT_APP_SHOTS;
@@ -116,19 +117,16 @@ afterAll(async () => {
 }, BROWSER_TEARDOWN_MS);
 
 type Theme = "light" | "dark";
+type Opened = { page: Page; errors: string[] };
 
-async function open(theme: Theme, width = 1440): Promise<Page> {
+const PHONE = { width: 390, height: 844 };
+const DESKTOP = { width: 1440, height: 900 };
+
+async function open(theme: Theme): Promise<Opened> {
   if (!browser) throw new Error("no browser");
-  const page = await browser.newPage({
-    viewport: { width, height: width < 768 ? 844 : 900 },
-    colorScheme: theme,
-  });
+  const page = await browser.newPage({ viewport: DESKTOP, colorScheme: theme });
   const errors: string[] = [];
-  Object.assign(page, { errors });
-  page.on("pageerror", (error) => {
-    errors.push(String(error));
-    console.error(error);
-  });
+  page.on("pageerror", (error) => errors.push(String(error)));
   await page.route(`${ORIGIN}/**`, (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/app.js")
@@ -141,7 +139,12 @@ async function open(theme: Theme, width = 1440): Promise<Page> {
     });
   });
   await page.goto(`${ORIGIN}/`, { waitUntil: "domcontentloaded" });
-  return page;
+  // The person's three Bots, in their own order.
+  await page.waitForFunction(
+    () => document.querySelectorAll("[data-bot-row]").length === 3,
+  );
+  await styled(page);
+  return { page, errors };
 }
 
 /** Style the page for every class drawn so far. */
@@ -167,73 +170,139 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `${name}.png`) });
 }
 
-/** What the first view looks like now: the heading's and rows' colour and the opacity they show at. */
-function resting(page: Page) {
+/**
+ * How the first view's heading and first row show now: their colour beside the colour they rest in
+ * (`--foreground`, the design's ink), and the opacity and filter every box around them adds up to.
+ */
+function looks(page: Page) {
   return page.evaluate(() => {
-    const shown = (element: Element | null) => {
+    const view = document.querySelector(".first-greeting");
+    const ink = document.createElement("span");
+    ink.style.color = "var(--foreground)";
+    view?.append(ink);
+    const resting = getComputedStyle(ink).color;
+    ink.remove();
+    const shown = (element: Element | null | undefined) => {
       if (!element) return null;
       let opacity = 1;
-      let filter = "none";
-      for (
-        let at: Element | null = element;
-        at;
-        at = at.parentElement
-      ) {
+      const filters: string[] = [];
+      for (let at: Element | null = element; at; at = at.parentElement) {
         const style = getComputedStyle(at);
         opacity *= Number(style.opacity);
-        if (style.filter !== "none") filter = style.filter;
+        if (style.filter !== "none") filters.push(style.filter);
       }
       return {
-        color: getComputedStyle(element).color,
+        inResting: getComputedStyle(element).color === resting,
         opacity: Math.round(opacity * 100) / 100,
-        filter,
+        filters,
       };
     };
-    const view = document.querySelector(".first-greeting");
     return {
-      heading: shown(view?.querySelector("h2") ?? null),
-      row: shown(view?.querySelector(".first-greeting-rows > button") ?? null),
+      heading: shown(view?.querySelector("h2")),
+      row: shown(view?.querySelector(".first-greeting-rows > button > span")),
       birth: document.documentElement.dataset.birth ?? null,
     };
   });
 }
 
+const AT_REST = { inResting: true, opacity: 1, filters: [] };
+
+/**
+ * Five seconds past the first chat being drawn: where it used to turn grey, a second after Chrome
+ * gave up on the orb's flight (its limit is four). The time itself is what is tested.
+ */
+const fiveSecondsOn = (page: Page) => page.waitForTimeout(5_000);
+
+/** New Bot from the rail: name it Quill and make it. */
+async function makeQuill(page: Page, phone = false) {
+  await page.locator("#addBot").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("textbox", { name: "Name" }).fill("Quill");
+  if (phone) await page.setViewportSize(PHONE);
+  await styled(page);
+  await dialog.getByRole("button", { name: "Create Bot" }).click();
+  await page.locator(".first-greeting").waitFor();
+  await styled(page);
+}
+
 describe.skipIf(!asked)("a Bot just made", () => {
-  test("DIAGNOSE", async () => {
-    const page = await open("light");
+  test("made with New Bot, it is in the rail at once and its first chat keeps its resting look", async () => {
+    const { page, errors } = await open("light");
     try {
-      await page.waitForFunction(
-        () => document.querySelectorAll("[data-bot-row]").length === 3,
-      );
-      await styled(page);
-      console.log("rail before", await railBots(page));
-      await page.locator("#addBot").click();
-      const dialog = page.getByRole("dialog");
-      await dialog.getByRole("textbox", { name: "Name" }).fill("Quill");
-      await styled(page);
-      await dialog.getByRole("button", { name: "Create Bot" }).click();
-      for (const at of [300, 1500, 3000, 4500, 6000]) {
-        await page.waitForTimeout(at === 300 ? 300 : 1500);
-        await styled(page);
-        console.log(
-          at,
-          page.url(),
-          JSON.stringify(await railBots(page)),
-          JSON.stringify(await resting(page)),
-        );
-        await shoot(page, `diag-${at}`);
-      }
-      console.log(
-        "unanswered",
-        await page.evaluate(() => (window as unknown as { unanswered: string[] }).unanswered),
-      );
-      console.log("errors", (page as unknown as { errors: string[] }).errors);
+      await makeQuill(page);
+      // After the Bots the person placed, ahead of the older one nobody placed: no reload.
+      await expectSettled(() => railBots(page)).toEqual([
+        "atlas",
+        "juniper",
+        "quill",
+        "ledger",
+      ]);
+      await page.waitForURL(`${ORIGIN}/channel/main-quill`);
+      await still(page);
+      await shoot(page, "made-desktop-light");
+      await fiveSecondsOn(page);
+      await shoot(page, "made-5s-desktop-light");
+      await expectSettled(() => looks(page)).toEqual({
+        heading: AT_REST,
+        row: AT_REST,
+        birth: null,
+      });
+      // The rows are there to be pressed.
+      const rows = page.locator(".first-greeting-rows > button");
+      await expectSettled(() => rows.count()).toBeGreaterThan(0);
+      await expectSettled(() =>
+        page.locator(".first-greeting-rows > button:disabled").count(),
+      ).toBe(0);
+      // Nothing went wrong on the way: no transition the browser had to give up on.
+      expect(errors).toEqual([]);
     } finally {
       await page.close();
     }
   }, 120_000);
-});
 
-void expectSettled;
-void still;
-void expect;
+  test("made by a Bot tool, it is in the rail in the same place, with no reload", async () => {
+    const { page, errors } = await open("light");
+    try {
+      // The server makes it and says `bots` on the person's socket; nothing else tells the app.
+      await page.evaluate(() =>
+        (window as unknown as { toolMakes(name: string): string }).toolMakes(
+          "Harbor",
+        ),
+      );
+      await expectSettled(() => railBots(page)).toEqual([
+        "atlas",
+        "juniper",
+        "harbor",
+        "ledger",
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 120_000);
+
+  if (shots)
+    for (const [theme, phone] of [
+      ["dark", false],
+      ["light", true],
+      ["dark", true],
+    ] as const)
+      test(`shots: made, and five seconds on, ${theme}${phone ? " on a phone" : ""}`, async () => {
+        const { page } = await open(theme);
+        const name = `${phone ? "phone" : "desktop"}-${theme}`;
+        try {
+          await makeQuill(page, phone);
+          await still(page);
+          await shoot(page, `made-${name}`);
+          await fiveSecondsOn(page);
+          await shoot(page, `made-5s-${name}`);
+          await expectSettled(() => looks(page)).toEqual({
+            heading: AT_REST,
+            row: AT_REST,
+            birth: null,
+          });
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+});

@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import type { BotOrder, Conversation } from "@/lib/api/generated/model";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
+import { storedPage } from "./stored-thread";
 
 /**
  * The whole app as main.tsx mounts it, on the real route tree, for redesign-new-bot-browser.test.tsx
@@ -80,7 +81,11 @@ function order(): BotOrder {
 function make(name: string, finish: string | null = null): Bot {
   made += 1;
   const one = {
-    ...bot(name, new Date(Date.UTC(2026, 11, 31, 12, made)).toISOString(), false),
+    ...bot(
+      name,
+      new Date(Date.UTC(2026, 11, 31, 12, made)).toISOString(),
+      false,
+    ),
     finish,
   };
   bots.push(one);
@@ -140,6 +145,7 @@ async function answer(
       redesign: true,
       personalOrder: true,
       builtInBots: true,
+      mainConversations: true,
       dataChanged: ["bots"],
     });
   if (path === "/api/v2/people/me/organizations")
@@ -196,7 +202,16 @@ async function answer(
     });
   const opened = path.match(/\/conversations\/main-([^/]+)$/);
   if (method === "GET" && opened)
-    return Response.json(mainChat(decodeURIComponent(opened[1] ?? "")));
+    return Response.json({
+      conversation: mainChat(decodeURIComponent(opened[1] ?? "")),
+    });
+  // A new Bot's main chat has nothing said in it yet.
+  if (method === "GET" && /\/threads\/[^/]+\/messages$/.test(path))
+    return Response.json(storedPage([], url.searchParams));
+  if (method === "GET" && /\/conversations\/[^/]+\/voice-sessions$/.test(path))
+    return Response.json({ sessions: [], nextCursor: null });
+  if (method === "GET" && /\/conversations\/[^/]+\/refused-turns$/.test(path))
+    return Response.json({ refusedTurns: [], nextCursor: null });
   unanswered.push(`${method} ${path}`);
   return problem(404, "NOT_FOUND");
 }
