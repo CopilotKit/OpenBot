@@ -421,6 +421,7 @@ describe.skipIf(!asked)("a task started, checked again, or told more", () => {
             "follow-up-next-step",
             "follow-up-after-answer",
             "follow-up-withdrawn",
+            "follow-up-answered",
             "follow-up-new-turn",
             "follow-up-already-sent",
           ]);

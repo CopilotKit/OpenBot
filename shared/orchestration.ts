@@ -190,14 +190,18 @@ export type TaskActionResult = {
   /**
    * For `follow_up`: when the job reads it. `next_step`: a turn of the job is under way and reads it
    * before its next step. `after_answer`: the job waits on the person's answer to a request
-   * (`waitsOn`), which the message never answers or closes; the job reads it once they answer in the
-   * dock. `new_turn`: nothing is under way, so it starts the job's next turn. Absent from a server
-   * before 1.5, which always waited for the turn under way to end.
+   * (`waitsOn`), which this message doesn't answer; the job reads it once that request is answered.
+   * `answered`: the person's own message, word for word (`message`), answered the question the job
+   * asked them (`waitsOn`), through that question's own answer, as the dock, its card and the phone
+   * answer it; the request closes as answered and the job carries on with the answer. Never an
+   * approval. `new_turn`: nothing is under way, so it starts the job's next turn. Absent from a
+   * server before 1.5, which always waited for the turn under way to end.
    */
   delivery?: FollowUpDelivery;
   /**
-   * For `after_answer`: the request the job waits on, which stays open for the person: its record's
-   * kind and id, as a request's `source` names them (`BotRequest.source`), and what it asks.
+   * For `after_answer`: the request the job waits on, which stays open for the person. For
+   * `answered`: the question the person's message answered, now closed. Its record's kind and id, as
+   * a request's `source` names them (`BotRequest.source`), and what it asks.
    */
   waitsOn?: { kind: string; id: string; asks: string };
   /**
@@ -220,7 +224,11 @@ export type TaskActionResult = {
 };
 
 /** When a job reads what `follow_up` passed on. See {@link TaskActionResult.delivery}. */
-export type FollowUpDelivery = "next_step" | "after_answer" | "new_turn";
+export type FollowUpDelivery =
+  | "next_step"
+  | "after_answer"
+  | "answered"
+  | "new_turn";
 
 /** What the person chooses a job for, in `ask_which_job`. */
 export type WhichJobAction = "pass_on" | "stop";

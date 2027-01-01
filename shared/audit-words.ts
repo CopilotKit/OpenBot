@@ -532,6 +532,8 @@ export const TASK_REFUSAL_WORDS: Readonly<Record<string, string>> = {
     "More than one of the person's Bots has the name they tagged, so the Bot asked which one.",
   reply_target:
     "The person was replying to a different task, so the Bot asked which they meant.",
+  not_a_question:
+    "The task wasn't waiting on a question the person's message could answer, so nothing changed.",
 };
 
 /** A refused task action's reason in words, or nothing for a code this has no words for. */

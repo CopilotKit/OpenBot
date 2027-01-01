@@ -186,6 +186,24 @@ const MESSAGES: Record<Scene, Message[]> = {
         next: "It reads it after the person answers.",
       },
     ),
+    // The person answered the task's question in the main chat: their own words, as the dock gives them.
+    ...turn(
+      "answered",
+      "For signup, count drafts",
+      FOLLOW_UP_TOOL,
+      { taskId: signup.taskId, message: "Count drafts", answers: true },
+      {
+        ...signup,
+        message: "For signup, count drafts",
+        delivery: "answered",
+        waitsOn: {
+          kind: "question",
+          id: "q-drafts",
+          asks: "Should drafts count?",
+        },
+        next: "Answered.",
+      },
+    ),
     ...turn(
       "turn",
       "And add a chart",

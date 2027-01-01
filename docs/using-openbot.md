@@ -976,14 +976,27 @@ Nothing changes for any task until you choose.
 - **Cancel** puts your words back in the message box, so you can change them. Nothing is sent.
 - If you write something else instead, the question closes and your words aren't sent.
 
+### Answer a task's question in the chat
+
+When a task asks you something, like "Which Alpha Hall do you mean?", you can answer it right in
+your chat with the Bot: "For Alpha Hall, use Seattle." The Bot gives the task your own words as your
+answer, the same as answering the question above the message box, or on the task's card, or on your
+phone. The question closes as answered, and the task carries on with your answer. The card in the
+chat says **Answered its question:** with the question and your words.
+
+- If more than one task is waiting on a question and your answer could be for either, the Bot asks
+  which task you mean first.
+- A message never approves anything. If a task is waiting for your approval, approve it on the
+  request itself.
+
 ### When a change waits for your answer
 
 When you tell a task more while it works, its card says when the task reads it:
 
 - **Read at the step it was on**, or **It reads this before its next step**, while the task is
   working.
-- **Waits for your answer to:** and the question, when the task is waiting on you. Your message
-  doesn't answer that question, which stays open above the message box. Select **Answer it** to go
+- **Waits for your answer to:** and the question, when the task is waiting on you and your message
+  isn't your answer to it. The question stays open above the message box. Select **Answer it** to go
   to it. The task reads your message once you answer.
 - **Started its next turn with this**, when the task wasn't working.
 - **Already passed on. Nothing was sent twice.**, when the same message was passed on before.

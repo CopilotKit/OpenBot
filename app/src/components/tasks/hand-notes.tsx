@@ -26,9 +26,9 @@ import { useWorkDock } from "@/lib/requests/drawn-once";
  * - "Check again with today's data" is a new task linked to the old result: "Checks again: <title>",
  *   a way into the earlier task's thread;
  * - a follow-up says when the task reads it: at the step under way, before its next step, once the
- *   person answers the question it waits on (which stays open, in the dock), or as its next turn; and
- *   what it withdrew: approvals of the task that the change replaced, and a retry that sent nothing
- *   again.
+ *   person answers the question it waits on (which stays open, in the dock), or as its next turn; that
+ *   the person's own message answered the question it waited on, with their words; and what it
+ *   withdrew: approvals of the task that the change replaced, and a retry that sent nothing again.
  */
 
 /** One quiet line under a row: an icon, the words, and at most one thing to do. */
@@ -144,6 +144,21 @@ export function FollowUpNotes({ reached }: { reached: TaskActionResult }) {
         >
           Waits for your answer to:{" "}
           <span className="font-[505] text-foreground">{waitsOn.asks}</span>
+        </HandNote>
+      ) : reached.delivery === "answered" && waitsOn ? (
+        /*
+         * The person's message answered the question the task asked them, as an answer in the dock
+         * does: never silently, so the card says which question and the words it was given.
+         */
+        <HandNote icon={<IconCheck aria-hidden />} slot="follow-up-answered">
+          Answered its question:{" "}
+          <span className="font-[505] text-foreground">{waitsOn.asks}</span>
+          {reached.message ? (
+            <>
+              {" "}
+              <q className="text-foreground">{reached.message}</q>
+            </>
+          ) : null}
         </HandNote>
       ) : reached.delivery === "new_turn" ? (
         <HandNote
