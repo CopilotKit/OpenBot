@@ -163,15 +163,18 @@ export function personalAiConnectionQueryOptions() {
  *
  * FOUND 1 JAN 2027: Admin → AI providers drew that one connection, so a person with a Claude plan
  * and a ChatGPT plan saw only the Claude plan there while Settings listed both.
+ *
+ * A missing connection is none: the API always sends one (provider null when there is none), but
+ * a released app meets whatever an older server sends, and a read here throwing blanks every
+ * screen above (onboarding's AI step lost its buttons that way).
  */
 export function ownAiConnections(
   personal: PersonalAiConnection | null | undefined,
   list: AiConnections | null | undefined,
 ): (AiConnectionEntry | AiConnection)[] {
-  const named = (entry: AiConnectionEntry | AiConnection) =>
-    entry.provider !== null;
-  if (list) return list.connections.filter(named);
-  return personal ? [personal.connection].filter(named) : [];
+  if (list) return list.connections.filter((entry) => entry?.provider != null);
+  const one = personal?.connection;
+  return one?.provider != null ? [one] : [];
 }
 
 /** What `useOwnAiConnections` answers once both reads are in. */

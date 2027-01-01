@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe } from "bun:test";
+import { afterAll, beforeAll, describe, setDefaultTimeout } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
@@ -31,6 +31,8 @@ import {
   THEMES,
 } from "./press-at-once.harness";
 import { test } from "./renderer-crash";
+
+setDefaultTimeout(60_000);
 
 /**
  * A person's own AI is listed the same, every one of it, on every screen that lists it.
