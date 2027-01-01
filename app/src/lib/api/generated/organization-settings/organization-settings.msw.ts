@@ -153,6 +153,7 @@ export const getGetAppsSettingResponseMock = (): AppsSetting => ({
 
 export const getUpdateAppsSettingResponseMock = (): AppsSetting => ({
   lockedDown: true,
+  takenBack: { bots: 2, apps: [{ id: "github", name: "GitHub", bots: 2 }] },
 });
 
 export const getPreviewAppsLockDownResponseMock = (): AppsLockDownPreview => ({
