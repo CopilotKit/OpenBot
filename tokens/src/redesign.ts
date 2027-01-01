@@ -82,6 +82,8 @@ export const ADDED: Record<string, Pair> = {
   "glass-light": { light: "#FFFFFFDE", dark: "#FFFFFF19" },
   /** Glass's fine edge. */
   "glass-edge": { light: "#2022370B", dark: "#FFFFFF08" },
+  /** New Bot's face: white at 96.4% in light, #1D1D1F at 96% in dark, over its blur (the design's `--mkFace`). */
+  "maker-face": { light: "#FFFFFFF6", dark: "#1D1D1FF5" },
   /** The message box's edge. */
   "draft-edge": { light: "#25273726", dark: "#FFFFFF19" },
   /** A floating tile's fill and rim. */
