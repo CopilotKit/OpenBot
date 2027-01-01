@@ -1682,7 +1682,8 @@ passkey. The Bot can also ask you to take over itself. Either way the conversati
 2. Do what the card asks, such as passing the check.
 3. Press **Hand back**. The Bot carries on.
 
-Press **Cancel request** if you don't want to. The Bot is told nobody took over.
+Press **Cancel request** if you don't want to. The Bot is told you cancelled, and it carries on
+without it.
 
 If a site's check keeps coming back, press **Hand back** anyway. Some sites don't let the Bot's
 browser in, whoever does the check. The Bot sees the check is still there and doesn't ask you to do
@@ -1709,7 +1710,11 @@ offers one, such as a password or a code.
 The card stays in the conversation until you answer it, on a phone too, and after you leave and come
 back. The Computer beside the conversation shows the same request: answer it in either place and
 both are cleared. Once it's answered, the card shrinks to one line that says what the Bot asked for
-and what came of it.
+and what came of it: handed back, cancelled, nobody took over in time, or the computer stopped.
+
+A Bot's computer takes one request at a time. If a Bot in another conversation asks for the same
+computer while this card waits, the new request replaces it. This card then says **Replaced by
+another conversation's request**, the Bot here is told, and it carries on without it.
 
 ### The Bot's computer in the new design
 
