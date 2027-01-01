@@ -131,6 +131,55 @@ function useMainChatOpen(botId: string): boolean {
   );
 }
 
+/** Whether a new subthread's draft for this Bot is the page open (`/new-subthread`). */
+function useDraftOpen(botId: string | undefined): boolean {
+  return useRouterState({
+    select: (state) =>
+      botId !== undefined &&
+      state.location.pathname === "/new-subthread" &&
+      (state.location.search as { agent?: unknown }).agent === botId,
+  });
+}
+
+/**
+ * THE DRAFT'S ROW, as the design lists a new subthread while it is open: "New Subthread", selected,
+ * at the top of Subthreads. It is drawn from the page alone, not from the server, which has nothing
+ * until the first send: leave the draft and the row is gone. Pressing it puts the caret in the draft.
+ */
+function DraftRow({
+  seed,
+  finish,
+}: {
+  seed: string | undefined;
+  finish: string | null | undefined;
+}) {
+  return (
+    <div
+      className="railItem"
+      data-chat-key="new-subthread"
+      data-draft=""
+      data-group="rest"
+      {...rowFinish(seed, finish)}
+    >
+      <button
+        aria-current="page"
+        data-topic=""
+        onClick={() =>
+          document
+            .querySelector<HTMLElement>(
+              "[data-slot='composer'] [contenteditable]",
+            )
+            ?.focus()
+        }
+        title="New Subthread"
+        type="button"
+      >
+        <span className="topic-title">New Subthread</span>
+      </button>
+    </div>
+  );
+}
+
 /** The subthread on screen, if any. */
 function useOpenSubthread(): string | undefined {
   return useParams({
@@ -249,6 +298,9 @@ export function ScopedList({
   const { personalOrder } = subthreads;
   const shownFilter: DriverFilter = personalOrder ? filter : "all";
   const openId = useOpenSubthread();
+  const draftOpen = useDraftOpen(
+    scope.kind === "bot" ? scope.botId : undefined,
+  );
   const delegating =
     useQuery(delegatingConversationsQueryOptions()).data ?? NONE_DELEGATING;
   const list = useRef<HTMLDivElement>(null);
@@ -631,6 +683,9 @@ export function ScopedList({
         section="recent"
         title="Subthreads"
       >
+        {draftOpen ? (
+          <DraftRow finish={bot?.finish} seed={bot?.avatarSeed} />
+        ) : null}
         {sections.rest.length > 0 ? (
           <VirtualRows
             loadingMore={subthreads.loadingMore}
@@ -640,7 +695,7 @@ export function ScopedList({
           >
             {(row, i) => rowFor(row, "rest", i)}
           </VirtualRows>
-        ) : (
+        ) : draftOpen ? null : (
           nothing
         )}
       </Section>

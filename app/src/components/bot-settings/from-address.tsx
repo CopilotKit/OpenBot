@@ -6,10 +6,12 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useBot } from "@/components/bot-profile/use-bot-reads";
+import { openAdminRoutines } from "@/components/plan-admin/admin-routines";
 import { usePlanPanel } from "@/components/planning/openers";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import { botDeterminedQueryOptions } from "@/lib/bot-determined/queries";
 import type { BotPageScreen } from "./bot-pages";
+import { openRunTrace } from "./bot-run-trace";
 import { type BotAt, openBotPage, openBotSettings } from "./bot-settings-panel";
 import { openSkill, openSkillFile } from "./instructions-files";
 
@@ -39,19 +41,24 @@ export function BotSettingsFromAddress({
   at,
   page,
   file,
+  item,
   onOpened,
 }: {
   at: BotAt;
   page: BotSettingsPage;
   /** On the Bot's files' page, a skill's file to open, by its path in Bot admin's tree. */
   file?: string;
+  /** The one thing the page shows, where it shows one: a run's trace names its run. */
+  item?: string;
   /** The page is open: take it off the address. */
   onOpened: () => void;
 }) {
   const panel = useSidePanel();
   const plan = usePlanPanel();
-  // Routines and Proactivity are the plan panel's, titled with the Bot's name.
-  const needsName = page === "routines" || page === "proactivity";
+  // Routines and Proactivity are the plan panel's, titled with the Bot's name; so is Bot Admin's
+  // Routines & triggers, opened under Routines.
+  const needsName =
+    page === "routines" || page === "proactivity" || page === "adminRoutines";
   const bot = useBot(at.botId);
   const name = bot.data?.name;
   const skillFile =
@@ -65,7 +72,7 @@ export function BotSettingsFromAddress({
     ? folder.data?.skills.find((one) => one.slug === skillFile.slug)?.title
     : undefined;
   const done = useRef<string | null>(null);
-  const key = `${at.botId}:${at.chatId}:${page}:${file ?? ""}`;
+  const key = `${at.botId}:${at.chatId}:${page}:${file ?? ""}:${item ?? ""}`;
 
   useEffect(() => {
     if (done.current === key) return;
@@ -80,6 +87,17 @@ export function BotSettingsFromAddress({
         const opener =
           step === "routines" ? plan.openRoutines : plan.openProactivity;
         opener({ id: at.botId, name }, { chat: at.chatId });
+      } else if (step === "trace") {
+        // A run's trace is of one run: without it, Activity, where each run's trace opens.
+        if (item)
+          openRunTrace(panel, {
+            botId: at.botId,
+            runId: item,
+            chat: at.chatId,
+          });
+      } else if (step === "adminRoutines") {
+        if (name === undefined) break;
+        openAdminRoutines(panel, { id: at.botId, name }, { chat: at.chatId });
       } else openBotPage(panel, at, step);
     }
     if (skillFile) {
@@ -94,6 +112,7 @@ export function BotSettingsFromAddress({
     name,
     bot.error,
     page,
+    item,
     skillFile,
     skillTitle,
     folder.isPending,
