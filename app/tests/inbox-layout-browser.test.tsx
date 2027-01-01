@@ -616,7 +616,9 @@ describe.skipIf(!asked)("the Inbox", () => {
             name: "Google Drive preview",
           });
           await preview.waitFor();
-          await preview.getByRole("link", { name: /Open in Google Drive/ }).waitFor();
+          await preview
+            .getByRole("link", { name: /Open in Google Drive/ })
+            .waitFor();
           await restyle(page);
           // The whole preview is inside the window, on a phone too.
           const box = await preview.boundingBox();

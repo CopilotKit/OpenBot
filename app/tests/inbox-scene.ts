@@ -504,7 +504,10 @@ const MORE: TaskListEntry[] = [
 export const FINDING_EXCERPT =
   "Subject: Launch day: try OpenBot free\n\nStart your 14-day trial today: openbot.example/pricing-preview\n\nQuestions? Reply to this email and the team will help.";
 export const OFFLINE_TASK = "task:sheet";
-export const OFFLINE_APP = { appId: "composio-googlesheets", name: "Google Sheets" };
+export const OFFLINE_APP = {
+  appId: "composio-googlesheets",
+  name: "Google Sheets",
+};
 export const RETRYING_TASK = "task:digest";
 const OFFLINE: TaskListEntry = entry(
   {
