@@ -199,7 +199,8 @@ function ConfirmLockDown({
             {botsLose(preview.data.bots)} access to connectors their owners can
             no longer give:{" "}
             {preview.data.apps
-              .map((app) => `${app.name} (${app.bots})`)
+              // A connector's count never wraps away from its name.
+              .map((app) => `${app.name}\u00a0(${app.bots})`)
               .join(", ")}
             .
           </p>

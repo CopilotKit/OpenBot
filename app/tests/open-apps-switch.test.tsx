@@ -226,6 +226,11 @@ test("apps are open by default, and locking them down asks first and takes back 
 
 const NOTHING_BACK = "Turning automatic access back on won't give it back.";
 
+/** What an element says, a no-break space read as a space. */
+function said(element: Element): string {
+  return (element.textContent ?? "").replaceAll("\u00a0", " ");
+}
+
 async function openDialog() {
   const drawn = await draw();
   await drawn.person.click(
@@ -260,15 +265,15 @@ test("locking down says how many Bots lose which connectors, waits for the count
   // Asked, and Require approval waits while the count is on its way.
   await waitFor(() => expect(previewAsks).toHaveLength(1));
   expect(confirmButton(view).disabled).toBe(true);
-  expect(dialog.textContent).not.toContain("Bots lose");
+  expect(said(dialog)).not.toContain("Bots lose");
 
   release();
   await waitFor(() =>
-    expect(dialog.textContent).toContain(
+    expect(said(dialog)).toContain(
       "3 Bots lose access to connectors their owners can no longer give: GitHub (2), Notion (1).",
     ),
   );
-  expect(dialog.textContent).toContain(NOTHING_BACK);
+  expect(said(dialog)).toContain(NOTHING_BACK);
   await waitFor(() => expect(confirmButton(view).disabled).toBe(false));
   expect(writes).toEqual([]);
 
@@ -289,11 +294,11 @@ test("locking down says how many Bots lose which connectors, waits for the count
   })();
   await waitFor(() => expect(previewAsks).toHaveLength(2));
   await waitFor(() =>
-    expect(again.textContent).toContain(
+    expect(said(again)).toContain(
       "1 Bot loses access to connectors their owners can no longer give: GitHub (1).",
     ),
   );
-  expect(again.textContent).not.toContain("3 Bots lose");
+  expect(said(again)).not.toContain("3 Bots lose");
 
   await person.click(confirmButton(view));
   await waitFor(() => expect(writes).toHaveLength(1));
@@ -306,8 +311,8 @@ test("when no Bot loses a connector, the dialog says nothing more", async () => 
   const { view, dialog } = await openDialog();
   await waitFor(() => expect(previewAsks).toHaveLength(1));
   await waitFor(() => expect(confirmButton(view).disabled).toBe(false));
-  expect(dialog.textContent).not.toMatch(/Bots? loses? access/);
-  expect(dialog.textContent).not.toContain(NOTHING_BACK);
+  expect(said(dialog)).not.toMatch(/Bots? loses? access/);
+  expect(said(dialog)).not.toContain(NOTHING_BACK);
   expect(view.queryByRole("alert")).toBeNull();
 });
 
@@ -317,7 +322,7 @@ test("when the count can't be loaded, the dialog says so and still lets the admi
   const { view, person, dialog } = await openDialog();
   const alert = await view.findByRole("alert", {}, { timeout: 8_000 });
   expect(dialog.contains(alert)).toBe(true);
-  expect(dialog.textContent).toContain(NOTHING_BACK);
+  expect(said(dialog)).toContain(NOTHING_BACK);
   await waitFor(() => expect(confirmButton(view).disabled).toBe(false));
   await person.click(confirmButton(view));
   await waitFor(() => expect(writes).toHaveLength(1));
@@ -330,5 +335,5 @@ test("a server that doesn't say appsLockDownPreview is never asked for a count, 
   expect(confirmButton(view).disabled).toBe(false);
   await settleReactWork();
   expect(previewAsks).toEqual([]);
-  expect(dialog.textContent).not.toContain(NOTHING_BACK);
+  expect(said(dialog)).not.toContain(NOTHING_BACK);
 });

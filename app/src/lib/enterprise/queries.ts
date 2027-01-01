@@ -181,8 +181,7 @@ export const enterpriseKeys = {
     ["enterprise", "network-replay", candidate] as const,
   computerMode: () => ["enterprise", "computer-mode"] as const,
   appsSetting: () => ["enterprise", "apps-setting"] as const,
-  appsLockDownPreview: () =>
-    ["enterprise", "apps-lock-down-preview"] as const,
+  appsLockDownPreview: () => ["enterprise", "apps-lock-down-preview"] as const,
   windowsAllowlist: () => ["enterprise", "windows-allowlist"] as const,
 };
 
