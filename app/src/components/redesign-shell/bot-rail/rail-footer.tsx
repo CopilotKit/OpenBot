@@ -3,11 +3,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
 import { AccountRow } from "@/components/app-sidebar/account-label";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
-import {
-  IconLogout,
-  IconSettings,
-  IconShieldLock,
-} from "@/components/icons";
+import { IconLogout, IconSettings, IconShieldLock } from "@/components/icons";
 import { openNewOrganization } from "@/components/organizations/new-organization-dialog";
 import {
   OrganizationMenuItems,
@@ -28,7 +24,7 @@ import {
   useOrganizationChoices,
   useWaitingInvitationCount,
 } from "@/lib/organizations/queries";
-import { BillingEntry } from "../settings-openers";
+import { BillingEntry, BillingHint } from "../settings-openers";
 import { RailHint } from "./rail-hint";
 
 /**
@@ -43,8 +39,11 @@ export function RailFooter() {
   const settingsKeys = formatHotkey({ key: ",", mod: true }).join("");
   return (
     <div className="rail-bottom">
-      {/* The plan entry opens Settings at Billing, as the design's does (data-do="billing"). */}
-      <RailHint label="Billing">
+      {/*
+       * The plan entry opens Settings at Billing, as the design's does (data-do="billing"); on the
+       * free runs its hover card says how many are used.
+       */}
+      <RailHint label={<BillingHint />}>
         <BillingEntry className="rail-usage" labelClassName="rail-label" />
       </RailHint>
       <RailHint label={`Global settings  ${settingsKeys}`}>

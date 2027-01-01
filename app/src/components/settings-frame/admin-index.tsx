@@ -62,33 +62,43 @@ const GROUPS: readonly { title: string | null; keys: readonly string[] }[] = [
  * checklist, today's Settings → Setup) and Billing (the organization's plan, once its page is in
  * this app). Each only where its page would open.
  */
-function useExtraEntries(): AdminEntry[] {
+function useExtraEntries(): IndexEntry[] {
   const router = useRouter();
   const facts = useSectionFacts();
   const setup = useSetup();
-  return [
-    ...(setup.mayOpen
-      ? [
-          {
-            title: "Setup",
-            description: "What this OpenBot has, and what it still needs.",
-            icon: IconListCheck,
-            linkOptions: { to: "/settings/setup" },
-          },
-        ]
-      : []),
-    ...(facts.inOrganization && routeExists(router, "/settings/billing")
-      ? [
-          {
-            title: "Billing",
-            description: "The organization's plan, payment and invoices.",
-            icon: IconCreditCard,
-            linkOptions: { to: "/settings/billing" },
-          },
-        ]
-      : []),
-  ];
+  const entries: IndexEntry[] = [];
+  if (setup.mayOpen)
+    entries.push({
+      title: "Setup",
+      description: "What this OpenBot has, and what it still needs.",
+      icon: IconListCheck,
+      to: "/settings/setup",
+    });
+  if (facts.inOrganization && routeExists(router, BILLING_PATH))
+    entries.push({
+      title: "Billing",
+      description: "The organization's plan, payment and invoices.",
+      icon: IconCreditCard,
+      to: BILLING_PATH,
+    });
+  return entries;
 }
+
+/** Billing's own page, the organization builder's; its row shows once this app has it. */
+const BILLING_PATH = "/settings/billing";
+
+/**
+ * A row of the list: one of Admin's pages, or one of the new design's own rows, which may go to a
+ * page this app adds later, so it names its address as a plain path.
+ */
+type IndexEntry =
+  | AdminEntry
+  | (Omit<AdminEntry, "linkOptions"> & { to: string });
+
+const addressOf = (entry: IndexEntry): string =>
+  "to" in entry
+    ? entry.to
+    : ((entry.linkOptions as { to?: string }).to ?? "");
 
 /**
  * What a row counts at its end, by its key, as the design's rows do: how many Bots there are, how
@@ -101,7 +111,7 @@ function useCounts(keys: ReadonlySet<string>): Record<string, string> {
   const bots = useQuery({
     ...botAdminSummaryQueryOptions(),
     enabled: keys.has("bot-admin"),
-  }).data?.bots.length;
+  }).data?.totals.bots;
   const requests = useQuery(
     appAccessInboxQueryOptions(facts.admin && keys.has("plugins")),
   ).data?.counts.total;
@@ -114,8 +124,8 @@ function useCounts(keys: ReadonlySet<string>): Record<string, string> {
 }
 
 /** A page's key: the last part of its address ("/admin/people" is "people"). */
-function keyOf(entry: AdminEntry): string {
-  const to = (entry.linkOptions as { to?: string }).to ?? "";
+function keyOf(entry: IndexEntry): string {
+  const to = addressOf(entry);
   return to.split("/").filter(Boolean).pop() ?? to;
 }
 
@@ -205,7 +215,13 @@ export function AdminSettingsIndex({
               <Fragment key={item.title}>
                 <Item
                   data-pref={keyOf(item)}
-                  render={(props) => <Link {...item.linkOptions} {...props} />}
+                  render={(props) =>
+                    "to" in item ? (
+                      <Link to={item.to} {...props} />
+                    ) : (
+                      <Link {...item.linkOptions} {...props} />
+                    )
+                  }
                   size="sm"
                 >
                   <ItemMedia variant="icon">

@@ -1322,15 +1322,25 @@ organization's.
 Where your organization has the new design, Settings opens beside the Bot rail with its own list:
 **General**, **Notifications**, **Every Bot** and **Connectors** for you, then, under your
 organization's name, **Organization**, **Billing**, **Usage** and, for an admin, **Admin settings**.
-On a phone, General is the whole list. **Admin settings** has a search at the top that finds a page
-by its name or by what it's about: "sso" finds Identity providers, "mcp" finds Connectors.
+A section you can't open isn't listed: in the personal edition there's no Organization or Billing,
+and Usage shows only where OpenBot keeps token counts. On a phone, General is the whole list.
+**Admin settings** has a search at the top that finds a page by its name or by what it's about:
+"sso" finds Identity providers, "mcp" finds Connectors. **Bots** there shows how many Bots there
+are, **Connectors** how many requests are waiting, and **Setup**, under Controls, how many things
+still need setting up. **Billing** and **Usage** are under Organization.
+
+On OpenBot Cloud, while you're on your free runs, the plan entry at the foot of the Bot rail is a
+ring that fills as you use them. Point at it to see how many you've used, such as "212 / 500 runs".
+It turns red when 50 or fewer are left. Choose it to open Billing.
 
 General starts with your own row: your name and email. Choose it to open **Your profile**, where you
 change your name and the standing instructions every Bot follows. **Help**, under Preferences, has
-**Report a bug**, **Get troubleshooting logs**, the keyboard shortcuts and which version of OpenBot
-you're on. ⌘/ or Ctrl+/ opens it at the shortcuts. When someone invites you to another
-organization, a number beside **Organization** shows how many invitations are waiting for your
-answer.
+**Report a bug**, **Get troubleshooting logs**, the **Components gallery** (what a Bot can show you
+in a conversation), the keyboard shortcuts and which version of OpenBot you're on. ⌘/ or Ctrl+/
+opens it at the shortcuts. When someone invites you to another organization, a number beside
+**Organization** shows how many invitations are waiting for your answer. If you run OpenBot on
+your own computer and aren't an admin, **Setup** is under Preferences too, with how many things
+still need setting up.
 
 **Every Bot** lists what you set once for all your Bots, each with what it holds now: **AI
 providers**, **Routines**, **Memory** (the facts every Bot shares), **Skills**, **Connectors**,
@@ -1341,8 +1351,9 @@ that keeps facts or skills of its own, opening that Bot's page.
 **Account access**, under General's Preferences, holds your **Vault** (with how many logins it
 keeps), **Sessions** (where you're signed in) and **API keys**.
 
-**Notifications** starts with **Proactivity**, **Morning brief** and **Checks across Bots**, each
-saying where it stands and opening your Chief of Staff's settings, where you change them. Under
+**Notifications** starts with **Proactivity**, a switch that turns your Bots' looking for work that
+needs you on or off for all of them. **Morning brief** says which days and when, and
+**Checks across Bots** opens its schedule, connectors and recent checks; each opens its own page. Under
 **Where updates go**, each kind of update (Progress, Decisions, Questions, Something needs you) says
 the channels it goes to, or "OpenBot only". Open one to switch each channel on or off for it. An
 admin also has **Connector requests** there.
