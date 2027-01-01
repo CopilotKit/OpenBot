@@ -43,6 +43,20 @@ const TASK_LIST = {
   task: { padTop: 2, padBottom: 9, aboveRow: 212 - 210 },
 };
 
+/**
+ * Routines for all Bots' sentence box, scene `routines` (geometry.js measures only the frame, so
+ * prototype.html's CSS): `.pRoutineBox` 1px edge and 5px padding round a 34px row (`.pPage
+ * .pRoutineBox textarea` min-height 34px, Send `.pPage .iconBtn` min-height 34px), 46px; on a phone
+ * (`#chatApp`) the words are 16px with 10px above and below, a 44px row, 56px, and Send 44px.
+ * `margin: 4px 10px 20px` puts it 10px in from the rows under it. Its example (`.pExample`) is one
+ * line, `white-space: nowrap; text-overflow: ellipsis`.
+ */
+const ROUTINE_BOX = {
+  desktop: { h: 46, send: 34 },
+  phone: { h: 56, send: 44 },
+  inset: 10,
+};
+
 /** geometry.js, scene `goals`, desktop-light: a goal's row with its progress strip, 75.3px tall. */
 const GOALS_ROW_H = 75.3;
 
@@ -942,6 +956,69 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
             }
           },
         );
+
+  for (const engine of engines)
+    for (const [size, viewport] of [
+      ["desktop", DESKTOP],
+      ["phone", PHONE],
+    ] as const)
+      test(`Routines for all Bots: the sentence box is one row and its example one line, cut with an ellipsis, on a ${size}, in ${engine}`, async () => {
+        const page = await open(engine, "light", viewport);
+        try {
+          await page.locator("#open-all").click();
+          const view = page.locator('[data-plan-view="all-routines"]');
+          await view.locator("#plan-all-growth").waitFor();
+          await style(page);
+          const box = await measure(
+            page,
+            '[data-plan-view="all-routines"] [data-slot="composer"]',
+          );
+          const send = await measure(
+            page,
+            '[data-plan-view="all-routines"] [data-slot="composer-send"]',
+          );
+          const group = await measure(page, "#plan-all-growth");
+          const example = await view
+            .locator(
+              '[data-slot="composer-input"] .prompt-area-editor ~ div[aria-hidden="true"]',
+            )
+            .last()
+            .evaluate((element) => {
+              const row = element.parentElement
+                ?.querySelector(".prompt-area-editor")
+                ?.getBoundingClientRect();
+              const drawn = element.getBoundingClientRect();
+              const words = document.createRange();
+              words.selectNodeContents(element);
+              const lines = new Set(
+                [...words.getClientRects()].map((line) => Math.round(line.top)),
+              );
+              return {
+                text: element.textContent ?? "",
+                lines: lines.size,
+                inside: row ? drawn.right <= row.right + 0.5 : false,
+                cut: element.scrollWidth > element.clientWidth + 0.5,
+                ellipsis: getComputedStyle(element).textOverflow,
+              };
+            });
+          const spec =
+            size === "desktop" ? ROUTINE_BOX.desktop : ROUTINE_BOX.phone;
+          near(box.h, spec.h);
+          near(send.w, spec.send);
+          near(send.h, spec.send);
+          // 10px in from the rows under it: .pRoutineBox's margin inside .pPage.
+          near(box.x - group.x, ROUTINE_BOX.inset);
+          // The example names the Bot and is longer than the row: one line, cut, inside the box.
+          expect(example.text).toContain("@Growth Analyst");
+          expect(example.lines).toBe(1);
+          expect(example.inside).toBe(true);
+          expect(example.cut).toBe(true);
+          expect(example.ellipsis).toBe("ellipsis");
+          await save(page, `all-routines-box-${size}-light-${engine}`);
+        } finally {
+          await page.close();
+        }
+      });
 
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)
