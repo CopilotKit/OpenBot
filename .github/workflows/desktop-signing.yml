@@ -659,14 +659,6 @@ jobs:
             echo "signed=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.updater.outputs.signed == 'true'
-        uses: $/.github/actions/setup-bun
-        with:
-          cache: "false"
-      # The Tauri CLI the build used, from the lockfile, to sign as `tauri build` signs.
-      - if: steps.updater.outputs.signed == 'true'
-        run: bun install --frozen-lockfile
-        working-directory: desktop
-      - if: steps.updater.outputs.signed == 'true'
         name: Install minisign
         # The updater key goes to it: the pinned, hash-checked upstream release, not apt's.
         run: bash scripts/install-minisign.sh
@@ -674,8 +666,6 @@ jobs:
         name: Sign and verify against the app's public key
         env:
           ARTIFACTS: artifacts
-          # A native installer is signed with its version under the signature (requireSignedVersion).
-          NATIVE: ${{ inputs.native == true }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: desktop/scripts/sign-windows-update.sh

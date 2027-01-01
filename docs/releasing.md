@@ -544,8 +544,8 @@ carries the regular app.
    (cd v1.5.0 && shasum -a 256 -c ../v1.5.0.sums)
    ```
 
-   An installed release reads only the public feeds, so its own in-app update to these files is seen
-   for real first in a [staged rollout](#staged-rollout).
+   Test the in-app update too, before publishing, on a test machine that is pointed at the draft's
+   files.
 6. **Publish the tested files.** From the release's tag, with the sums you saved:
 
    ```sh
@@ -565,7 +565,8 @@ gh workflow run release-signing.yml -R CopilotKit/OpenBot --ref v1.5.0 -f versio
 
 **To ship the regular app to everybody again**, set `appleSiliconAndWindows` to `regular` in
 `desktop/release-app.json` in a pull request and cut the next version. It is signed at the cut and
-published like any release without the native app. A draft that carries the native app can stay where
+published like any release without the native app. An installed native app takes it as an update,
+because every updater file is signed with its version. A draft that carries the native app can stay where
 it is: a newer release does not touch it. While a rollout is running, put its percent to `0` first.
 
 Native part publish's separate Desktop feed (part `desktop`) is no longer how the native app
@@ -580,8 +581,10 @@ of [Desktop Windows signing](windows-signing.md#updates). The updater key lives 
 `macos-signing` environment, so that job runs there. It needs no other job, so its
 `macos-signing` approval is asked for at the start of the run, beside the `windows-signing` one for
 the build, and one review approves both; approved, it waits for the build
-([`scripts/wait-for-job.sh`](../scripts/wait-for-job.sh)). The job signs with `tauri signer sign`, the same signing `tauri build` does for the Mac
-archives, checks the signature against `plugins.updater.pubkey` with minisign, and the attach job
+([`scripts/wait-for-job.sh`](../scripts/wait-for-job.sh)). The job signs
+with minisign and the release's version under the signature, as the Mac archives are signed
+([`desktop/scripts/sign-update-archive.sh`](../desktop/scripts/sign-update-archive.sh)), checks the
+signature against `plugins.updater.pubkey`, and the attach job
 uploads `OpenBot_<version>_x64-setup.exe.sig` and lists the installer in `latest.json`.
 
 The Windows app installs per user, so the update needs no administrator prompt. It runs the

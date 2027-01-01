@@ -1048,8 +1048,8 @@ test("Desktop Windows signing builds a native installer with the Windows CI poli
  * Windows apps never got a Desktop update.
  *
  * So this runs the chain from the workflows' own text: the signing job's artifact as
- * download-artifact gives it back, sign-windows-update.sh (with the Tauri CLI's signer and
- * minisign's self-check standing in), `sign-update`'s native collect step and upload, then
+ * download-artifact gives it back, sign-windows-update.sh (with a stand-in for
+ * minisign), `sign-update`'s native collect step and upload, then
  * desktop-feed's download step (GitHub's API answering from local files) and its feed writer.
  */
 test("a native Windows release run leaves the artifact the native Desktop feed publishes", () => {
@@ -1127,7 +1127,7 @@ test("a native Windows release run leaves the artifact the native Desktop feed p
     );
   }
 
-  // A native installer is signed by sign-update-archive.sh with minisign itself, the version in the
+  // The installer is signed by sign-update-archive.sh with minisign itself, the version in the
   // trusted comment (requireSignedVersion), and its .sig is base64 of the minisign signature
   // (prehashed Ed25519). Here minisign writes this one, signed with a throwaway key.
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
@@ -1158,11 +1158,10 @@ test("a native Windows release run leaves the artifact the native Desktop feed p
   const step = signing.jobs["sign-update"]?.steps?.find(
     (entry) => entry.name === "Sign and verify against the app's public key",
   );
-  expect(step?.env?.NATIVE).toBe(expression("inputs.native == true"));
+  expect(step?.run).toBe("desktop/scripts/sign-windows-update.sh");
   const env = {
     PATH: `${stubs}:${process.env.PATH ?? ""}`,
     TAURI_SIGNING_PRIVATE_KEY: Buffer.from("fixture key").toString("base64"),
-    NATIVE: "true",
     RUNNER_TEMP: dir,
   };
   const signed = bash(
