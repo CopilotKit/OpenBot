@@ -197,8 +197,7 @@ function holders(): string[] {
   for (const store of [localStore(), sessionStore()])
     for (let index = 0; index < store.length; index++) {
       const key = store.key(index);
-      if (key && (store.getItem(key) ?? "").includes(QUESTION))
-        found.push(key);
+      if (key && (store.getItem(key) ?? "").includes(QUESTION)) found.push(key);
     }
   return found;
 }

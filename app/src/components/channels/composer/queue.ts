@@ -652,8 +652,6 @@ export function noteKeptForTheNextPage(error: unknown): void {
 /** Whether the send that failed with `error` left its message kept for the next page. */
 export function isKeptForTheNextPage(error: unknown): boolean {
   return (
-    typeof error === "object" &&
-    error !== null &&
-    keptForTheNextPage.has(error)
+    typeof error === "object" && error !== null && keptForTheNextPage.has(error)
   );
 }
