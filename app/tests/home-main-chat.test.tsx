@@ -51,7 +51,6 @@ import {
   deploymentKeys,
 } from "@/lib/deployment/queries";
 import { mainChatKeys } from "@/lib/main-chat/queries";
-import { deferred } from "@/lib/older-browsers";
 import {
   currentOrganizationId,
   setCurrentOrganization,
@@ -60,7 +59,7 @@ import { cardNeededShown, hideCardNeeded } from "@/lib/plan/card-needed";
 import { queryClient as appClient } from "@/query-client";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { Route as NewSubthreadRoute } from "@/routes/_authed/_app/new-subthread";
-import { ORGANIZATION_PATH } from "./conversations-api";
+import { delayedBody, ORGANIZATION_PATH, problem } from "./conversations-api";
 import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
 
 await drawHomeWithoutSidebarToggle();
@@ -179,7 +178,6 @@ type Write = {
   path: string;
   body: Record<string, unknown>;
   key: string | null;
-  signal?: AbortSignal | null;
 };
 
 /**
@@ -195,7 +193,7 @@ function installServer(
     holdMain,
   }: {
     loseFirstSubthread?: boolean;
-    holdMain?: Promise<Response | undefined>;
+    holdMain?: ReturnType<typeof delayedBody>["hold"];
   } = {},
 ) {
   const mains = new Set<string>();
@@ -218,22 +216,19 @@ function installServer(
       const key = new Headers(init?.headers).get("Idempotency-Key");
       // Writes to the API; the chat runtime's own start-up probe is not one.
       if (init?.method === "POST" && path.startsWith("/api/v2/"))
-        writes.push({ path, body, key, signal: init.signal });
+        writes.push({ path, body, key });
       const main = path.match(/\/bots\/([^/]+)\/main-conversation$/);
       if (main && init?.method === "POST") {
         const botId = main[1] ?? "";
         const created = !mains.has(botId);
-        if (holdMain) {
-          const waiting = holdMain;
-          holdMain = undefined;
-          const refusal = await waiting;
-          if (refusal) return refusal;
-        }
-        mains.add(botId);
-        return Response.json({
+        const opened = Response.json({
           conversation: conversation(`main-${botId}`, [botId], { main: true }),
           created,
         });
+        const reply = holdMain ? await holdMain(opened, init.signal) : opened;
+        holdMain = undefined;
+        if (reply.ok) mains.add(botId);
+        return reply;
       }
       const sub = path.match(/\/conversations\/(main-([^/]+))\/subthreads$/);
       if (sub && init?.method === "POST") {
@@ -368,42 +363,42 @@ async function attach(view: ReturnType<typeof renderHome>, name: string) {
   await view.findByRole("button", { name: `Remove ${name}` });
 }
 
-async function delayedHome(file?: string) {
-  const first = deferred<Response | undefined>();
-  const writes: Write[] = [];
-  installServer(writes, { holdMain: first.promise });
+async function delayedHome({
+  file,
+  refuse,
+}: {
+  file?: string;
+  refuse?: boolean;
+} = {}) {
+  const first = delayedBody();
+  installServer([], {
+    holdMain: (opened, signal) =>
+      first.hold(
+        refuse ? problem(402, "A card is needed.", "PLAN_REQUIRED") : opened,
+        signal,
+      ),
+  });
   signedInHome("default");
   const view = renderHome(appClient);
   if (file) await attach(view, file);
   await send(view, "draft for my first visit");
-  const opening = () =>
-    writes.find((write) => write.path.endsWith("/main-conversation"));
-  await waitFor(() => expect(opening()).toBeDefined());
+  const signal = await first.reading;
   expect(hasUnsentDraft("home")).toBeTrue();
   const read = async () =>
     (await view.findByRole("textbox", { name: "Message" })).textContent;
-  const settle = (refuse: boolean) =>
-    act(async () => {
-      first.resolve(
-        refuse
-          ? Response.json(
-              { code: "PLAN_REQUIRED", detail: "A card is needed." },
-              { status: 402 },
-            )
-          : undefined,
-      );
-      await first.promise;
-    });
-  return { view, signal: opening()?.signal, read, settle };
+  const settle = () => act(async () => first.finish());
+  return { view, signal, read, settle };
 }
 
 test.each(["success", "refusal"])(
   "Home still owns a delayed reply when the same organization is confirmed (%s)",
   async (answer) => {
-    const { view, signal, read, settle } = await delayedHome();
+    const { view, signal, read, settle } = await delayedHome({
+      refuse: answer === "refusal",
+    });
     setCurrentOrganization("default");
     expect(signal?.aborted).toBeFalse();
-    await settle(answer === "refusal");
+    await settle();
     if (answer === "refusal") {
       expect(cardNeededShown()).toBeTrue();
       expect(view.router.state.location.pathname).toBe("/");
@@ -429,7 +424,9 @@ test.each(["success", "refusal"])(
 test.each(["switch", "switch back", "late refusal", "open another chat"])(
   "Home's delayed reply leaves the new page, its draft and its cache alone (%s)",
   async (move) => {
-    const { view, signal, read, settle } = await delayedHome();
+    const { view, signal, read, settle } = await delayedHome({
+      refuse: move === "late refusal",
+    });
     const user = userEvent.setup({ document: view.container.ownerDocument });
     await user.type(
       view.getByRole("textbox", { name: "Message" }),
@@ -466,7 +463,7 @@ test.each(["switch", "switch back", "late refusal", "open another chat"])(
     }
     // Even an answer too late to cancel must never land in a different visit.
     const abandoned = signal?.aborted;
-    await settle(move === "late refusal");
+    await settle();
     expect(cardNeededShown()).toBeFalse();
     expect(view.router.state.location.pathname).toBe(
       move === "open another chat" ? "/channel/other" : "/",
@@ -497,10 +494,10 @@ test.each(["switch", "switch back", "late refusal", "open another chat"])(
 );
 
 test("both files stay in the original organization when a Home send is interrupted", async () => {
-  const { view, settle } = await delayedHome("first.txt");
+  const { view, settle } = await delayedHome({ file: "first.txt" });
   await attach(view, "later.txt");
   await act(async () => signedInHome("other"));
-  await settle(false);
+  await settle();
   expect(view.queryAllByRole("button", { name: /^Remove / })).toHaveLength(0);
   await act(async () => signedInHome("default"));
   await view.findByRole("button", { name: "Remove first.txt" });
@@ -516,7 +513,7 @@ test("the main chat gets only what was sent, and later words stay unsent on Home
     "still writing",
   );
   expect(hasUnsentDraft(followUpDraftKey("home"))).toBeTrue();
-  await settle(false);
+  await settle();
   expect(view.router.state.location.pathname).toBe("/channel/main-general");
   expect(takeFirstMessage("main-general")?.text).toBe(
     "draft for my first visit",
