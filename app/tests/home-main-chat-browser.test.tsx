@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import type { Browser, Page } from "playwright-core";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Browser, Locator, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import type { ModelCatalogue } from "@/lib/models/queries";
 import { expectSettled } from "../../tests/support/settled-read";
@@ -326,6 +328,39 @@ const ran = (text: string) =>
     ).length;
 
 /**
+ * Press a Bot in New Subthread's chooser. A press that can't land (seen once on a loaded machine: the
+ * button "outside of the viewport" for the whole wait) fails with what tells layout from load: the
+ * viewport, the chooser's and the button's boxes, and the screen, saved as `<name>.png`.
+ */
+async function pickInChooser(
+  page: Page,
+  chooser: Locator,
+  bot: string,
+  name: string,
+) {
+  const button = chooser.getByRole("button", { name: bot });
+  try {
+    await button.click({ timeout: 30_000 });
+  } catch (error) {
+    const measured = {
+      viewport: page.viewportSize(),
+      chooser: await chooser.boundingBox().catch(() => null),
+      button: await button.boundingBox().catch(() => null),
+      scrolled: await page.evaluate(() => ({ x: scrollX, y: scrollY })),
+    };
+    await page
+      .screenshot({
+        path: join(shots ?? tmpdir(), `${name}.png`),
+      })
+      .catch(() => {});
+    throw new Error(
+      `${bot} in the chooser couldn't be pressed: ${JSON.stringify(measured)}; screen at ${join(shots ?? tmpdir(), `${name}.png`)}`,
+      { cause: error },
+    );
+  }
+}
+
+/**
  * Each scene starts from a runtime that has run nothing: a run one scene sent is stored in the one
  * thread the runtime plays, and a main chat opened after it was not empty, so it never greeted.
  */
@@ -472,7 +507,12 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
           const chooser = page.getByRole("dialog", { name: "New Subthread" });
           await chooser.getByRole("button", { name: "Sales" }).waitFor();
           await shoot(page, shots, `home-new-subthread-${theme}-${engine}`);
-          await chooser.getByRole("button", { name: "Sales" }).click();
+          await pickInChooser(
+            page,
+            chooser,
+            "Sales",
+            `home-new-subthread-unclickable-${theme}-${engine}`,
+          );
           await page.waitForURL(/\/new-subthread\?agent=sales/);
           await page
             .getByRole("combobox", { name: "Send to Sales, choose a Bot" })

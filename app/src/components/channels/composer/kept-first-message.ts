@@ -131,13 +131,29 @@ export function keepUnsent(
   });
 }
 
-/**
- * The server has the message (its run started), or the words are back in the box, which keeps them
- * itself: nothing is left to put back.
- */
+/** A kept message whose words this page handed back to the box, not yet said as not sent elsewhere. */
+function handedBackKey(channelId: string): string | undefined {
+  return savedDraftKey(`unsent-back:${channelId}`);
+}
+
+/** The server has the message (its run started), or it waits in the queue, which keeps it itself. */
 export function forgetUnsent(channelId: string): void {
+  for (const key of [unsentKey(channelId), handedBackKey(channelId)])
+    if (key) writeSavedDraft(key, undefined);
+}
+
+/**
+ * The send failed and its words went back in the box, which keeps them. Kept a little longer as
+ * handed back: a page gone before it could say so (reloaded while the run's request was on its way)
+ * leaves the next one to say the message wasn't sent, if the words are still in the box.
+ */
+export function handBackUnsent(channelId: string): void {
   const key = unsentKey(channelId);
-  if (key) writeSavedDraft(key, undefined);
+  const back = handedBackKey(channelId);
+  if (!key || !back) return;
+  const kept = readSavedDraft(key);
+  writeSavedDraft(key, undefined);
+  writeSavedDraft(back, kept);
 }
 
 /** The words a kept message carries. */
@@ -154,30 +170,37 @@ function wordsKept(kept: { segments: { type: string; text?: string }[] }) {
  * Settle a message an earlier page kept and never saw leave, once the conversation's thread has been
  * read. `said`: the words of the person's messages in the thread. A message whose words are there
  * reached the server, and the kept copy is let go. Otherwise its words go back in the conversation's
- * box, ahead of anything the person has typed there since. Answers whether they were put back, so the
- * box reads them and the conversation says the message wasn't sent.
+ * box, ahead of anything the person has typed there since. Answers "put back" when they were, so the
+ * box reads them; "in the box" when they are there already (handed back by the page before); either
+ * way the conversation says the message wasn't sent. Null when there is nothing to say.
  */
 export function putBackUnsent(
   channelId: string,
   said: readonly string[],
-): boolean {
-  if (sendingHere.has(channelId)) return false;
+): "put back" | "in the box" | null {
+  if (sendingHere.has(channelId)) return null;
   const key = unsentKey(channelId);
+  const back = handedBackKey(channelId);
   const draftKey = draftKeyOf(channelId);
-  if (!key || !draftKey) return false;
+  if (!key || !back || !draftKey) return null;
   const kept = readSavedDraft(key);
-  if (!kept) return false;
+  const handedBack = readSavedDraft(back);
   writeSavedDraft(key, undefined);
-  const words = wordsKept(kept);
+  writeSavedDraft(back, undefined);
+  const message = kept ?? handedBack;
+  if (!message) return null;
+  const words = wordsKept(message);
   if (
     words &&
     said.some((text) => text.trim() === words || text.includes(words))
   )
-    return false;
-  if (!words && kept.staged.length === 0) return false;
+    return null;
+  if (!words && message.staged.length === 0) return null;
   const typed = readSavedDraft(draftKey);
   // Already back in the box (a send refused, or a box that held a draft took them unsent).
-  if (typed && words && wordsKept(typed).includes(words)) return false;
+  if (typed && words && wordsKept(typed).includes(words)) return "in the box";
+  // Handed back, then taken out of the box by the person: theirs to drop, never brought back.
+  if (!kept) return null;
   writeSavedDraft(
     draftKey,
     typed
@@ -195,7 +218,7 @@ export function putBackUnsent(
         }
       : { ...kept, savedAt: Date.now() },
   );
-  return true;
+  return "put back";
 }
 
 /** For a test: forget which first messages this page is sending, as a new page would. */

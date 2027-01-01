@@ -56,6 +56,13 @@ const CONVERSATION: AgentChannel = {
   lastMessageAt: "2026-12-08T18:00:00.000Z",
 };
 
+/*
+ * `?busy=1`: the roster says the conversation is working, as it does once the server echoes back the
+ * working signal this page's own send raised (on staging, within 200 ms of Send, before the join's
+ * deadline). No run is going on the server: its join token names none.
+ */
+const rosterBusy = new URLSearchParams(location.search).get("busy") === "1";
+
 queryClient.setQueryDefaults(channelKeys.list(), { staleTime: Infinity });
 queryClient.setQueryData<InfiniteData<ChannelPage>>(channelKeys.list(), {
   pages: [
@@ -69,6 +76,7 @@ queryClient.setQueryData<InfiniteData<ChannelPage>>(channelKeys.list(), {
           createdAt: "2026-12-08T18:00:00.000Z",
           pinned: false,
           lastReadAt: "2026-12-08T18:00:00.000Z",
+          ...(rosterBusy ? { busy: true } : {}),
         },
       ],
       nextCursor: null,

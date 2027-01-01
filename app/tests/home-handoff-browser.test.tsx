@@ -182,6 +182,8 @@ const PHONE = { width: 390, height: 844 };
 async function openHome(
   engine: string,
   window: { width: number; height: number },
+  /** The roster says the conversation is working (the fixture's `busy`). */
+  rosterBusy = false,
 ): Promise<Page> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
   if (!browser) throw new Error(`no ${engine}`);
@@ -193,7 +195,9 @@ async function openHome(
   });
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
-  await page.goto(`${server.origin}/home?theme=light`);
+  await page.goto(
+    `${server.origin}/home?theme=light${rosterBusy ? "&busy=1" : ""}`,
+  );
   await page.evaluate(() =>
     document.documentElement.setAttribute("data-redesign", ""),
   );
@@ -308,7 +312,8 @@ describe.skipIf(!asked)("a message sent from Home into a Bot's chat", () => {
       server.scene().current = { id: "earlier", events: [], over: true };
       const release = server.holdReplay();
       atTestEnd(release);
-      const page = await openHome(engine, LAPTOP);
+      // The roster echoes the page's own working signal; the server says no run is going.
+      const page = await openHome(engine, LAPTOP, true);
       const text = "Outline the launch plan.";
       await sendFromHome(page, text);
       // Sent, with the replay still held: nothing waited for it.

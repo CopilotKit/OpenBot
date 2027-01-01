@@ -54,6 +54,7 @@ import {
 import {
   forgetFirstMessage,
   forgetUnsent,
+  handBackUnsent,
   keepUnsent,
   putBackFirstMessage,
   putBackUnsent,
@@ -263,6 +264,7 @@ import {
   runErrorCode,
   runErrorDetails,
   runRefusalKind,
+  SENDS_AGAIN,
   stoppedReason,
   THREAD_BUSY,
   TURN_CUT_OFF,
@@ -1890,11 +1892,10 @@ export function ChannelChat({
           const said = [...stored.messages, ...agent.messages]
             .filter((message) => message.role === "user")
             .map((message) => wordsOf(message as Message));
-          if (putBackUnsent(channel.id, said)) {
-            setComposerOpenings((count) => count + 1);
-            if (turnsRef.current === 0)
-              setRunError((shown) => shown ?? { message: NOT_SENT });
-          }
+          const unsent = putBackUnsent(channel.id, said);
+          if (unsent === "put back") setComposerOpenings((count) => count + 1);
+          if (unsent !== null && turnsRef.current === 0)
+            setRunError((shown) => shown ?? { message: NOT_SENT });
         }
       } finally {
         // Cleared on failure too: placeholders over an empty transcript promise messages that are
@@ -4261,8 +4262,9 @@ export function ChannelChat({
       try {
         reply = await deliver(trimmed, attachments, message, firstTaskRun);
       } catch (error) {
-        // Handed back (to the box, or to the queue) or kept by the server: nothing to put back.
-        forgetUnsent(channel.id);
+        // Queued, it waits in the queue, which keeps it; otherwise its words go back in the box.
+        if (error instanceof StillWorkingError) forgetUnsent(channel.id);
+        else handBackUnsent(channel.id);
         throw error;
       }
       // The turn ran: the server has the message.
@@ -5943,7 +5945,8 @@ export function ChannelChat({
                * words are back in the box: Try again sends them from there, once (`sendBoxAgain`).
                */
               {...(shownEnding !== null &&
-              (shownEnding.message === NOT_SENT || unsentTurn !== null)
+              (shownEnding.message === NOT_SENT ||
+                (unsentTurn !== null && SENDS_AGAIN.has(shownEnding.message)))
                 ? { onSendUnsent: sendUnsentAgain }
                 : {})}
               carryOn={
