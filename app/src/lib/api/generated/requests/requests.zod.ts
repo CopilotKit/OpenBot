@@ -106,6 +106,20 @@ export const listRequestsResponseRequestsItemQuestionIdMin = 1;
 
 export const listRequestsResponseRequestsItemApprovalIdMin = 1;
 
+export const listRequestsResponseRequestsItemApprovalActionPicturesItemIdMin = 1;
+
+export const listRequestsResponseRequestsItemApprovalActionPicturesItemNameMin = 1;
+
+export const listRequestsResponseRequestsItemApprovalActionPicturesItemMimeTypeMin = 1;
+
+export const listRequestsResponseRequestsItemApprovalActionPicturesItemSizeBytesMin = 1;
+
+export const listRequestsResponseRequestsItemApprovalActionPicturesItemWidthMin = 1;
+
+export const listRequestsResponseRequestsItemApprovalActionPicturesItemHeightMin = 1;
+
+export const listRequestsResponseRequestsItemApprovalActionPicturesMax = 10;
+
 export const listRequestsResponseRequestsItemApprovalActionPolicySourceMin = 1;
 
 export const listRequestsResponseRequestsItemApprovalActionPolicySiteMin = 1;
@@ -567,6 +581,56 @@ export const ListRequestsResponse = zod.object({
                     .describe(
                       "Which of the person's accounts at the app, where they hold several.",
                     ),
+                  pictures: zod
+                    .array(
+                      zod
+                        .object({
+                          id: zod
+                            .string()
+                            .min(
+                              listRequestsResponseRequestsItemApprovalActionPicturesItemIdMin,
+                            ),
+                          name: zod
+                            .string()
+                            .min(
+                              listRequestsResponseRequestsItemApprovalActionPicturesItemNameMin,
+                            )
+                            .describe("The file name it is sent under."),
+                          mimeType: zod
+                            .string()
+                            .min(
+                              listRequestsResponseRequestsItemApprovalActionPicturesItemMimeTypeMin,
+                            )
+                            .describe("image/jpeg or image/png."),
+                          sizeBytes: zod
+                            .int()
+                            .min(
+                              listRequestsResponseRequestsItemApprovalActionPicturesItemSizeBytesMin,
+                            ),
+                          width: zod
+                            .int()
+                            .min(
+                              listRequestsResponseRequestsItemApprovalActionPicturesItemWidthMin,
+                            )
+                            .describe("In pixels."),
+                          height: zod
+                            .int()
+                            .min(
+                              listRequestsResponseRequestsItemApprovalActionPicturesItemHeightMin,
+                            )
+                            .describe("In pixels."),
+                        })
+                        .describe(
+                          "A screenshot a Bot took that an action would send. Read with getApprovalPicture while the approval waits.",
+                        ),
+                    )
+                    .max(
+                      listRequestsResponseRequestsItemApprovalActionPicturesMax,
+                    )
+                    .optional()
+                    .describe(
+                      "The screenshots the action would send, in the order it names them. Still listed once the approval is over, when the pictures themselves are gone. Absent when it sends none.",
+                    ),
                   policy: zod
                     .object({
                       behaviour: zod.enum(["allow", "ask", "hand_off", "deny"]),
@@ -789,6 +853,20 @@ export const getRequestResponseReceiptOneVersionMin = 1;
 export const getRequestResponseQuestionIdMin = 1;
 
 export const getRequestResponseApprovalIdMin = 1;
+
+export const getRequestResponseApprovalActionPicturesItemIdMin = 1;
+
+export const getRequestResponseApprovalActionPicturesItemNameMin = 1;
+
+export const getRequestResponseApprovalActionPicturesItemMimeTypeMin = 1;
+
+export const getRequestResponseApprovalActionPicturesItemSizeBytesMin = 1;
+
+export const getRequestResponseApprovalActionPicturesItemWidthMin = 1;
+
+export const getRequestResponseApprovalActionPicturesItemHeightMin = 1;
+
+export const getRequestResponseApprovalActionPicturesMax = 10;
 
 export const getRequestResponseApprovalActionPolicySourceMin = 1;
 
@@ -1216,6 +1294,48 @@ export const GetRequestResponse = zod
               .describe(
                 "Which of the person's accounts at the app, where they hold several.",
               ),
+            pictures: zod
+              .array(
+                zod
+                  .object({
+                    id: zod
+                      .string()
+                      .min(getRequestResponseApprovalActionPicturesItemIdMin),
+                    name: zod
+                      .string()
+                      .min(getRequestResponseApprovalActionPicturesItemNameMin)
+                      .describe("The file name it is sent under."),
+                    mimeType: zod
+                      .string()
+                      .min(
+                        getRequestResponseApprovalActionPicturesItemMimeTypeMin,
+                      )
+                      .describe("image/jpeg or image/png."),
+                    sizeBytes: zod
+                      .int()
+                      .min(
+                        getRequestResponseApprovalActionPicturesItemSizeBytesMin,
+                      ),
+                    width: zod
+                      .int()
+                      .min(getRequestResponseApprovalActionPicturesItemWidthMin)
+                      .describe("In pixels."),
+                    height: zod
+                      .int()
+                      .min(
+                        getRequestResponseApprovalActionPicturesItemHeightMin,
+                      )
+                      .describe("In pixels."),
+                  })
+                  .describe(
+                    "A screenshot a Bot took that an action would send. Read with getApprovalPicture while the approval waits.",
+                  ),
+              )
+              .max(getRequestResponseApprovalActionPicturesMax)
+              .optional()
+              .describe(
+                "The screenshots the action would send, in the order it names them. Still listed once the approval is over, when the pictures themselves are gone. Absent when it sends none.",
+              ),
             policy: zod
               .object({
                 behaviour: zod.enum(["allow", "ask", "hand_off", "deny"]),
@@ -1453,6 +1573,20 @@ export const answerRequestResponseReceiptOneVersionMin = 1;
 export const answerRequestResponseQuestionIdMin = 1;
 
 export const answerRequestResponseApprovalIdMin = 1;
+
+export const answerRequestResponseApprovalActionPicturesItemIdMin = 1;
+
+export const answerRequestResponseApprovalActionPicturesItemNameMin = 1;
+
+export const answerRequestResponseApprovalActionPicturesItemMimeTypeMin = 1;
+
+export const answerRequestResponseApprovalActionPicturesItemSizeBytesMin = 1;
+
+export const answerRequestResponseApprovalActionPicturesItemWidthMin = 1;
+
+export const answerRequestResponseApprovalActionPicturesItemHeightMin = 1;
+
+export const answerRequestResponseApprovalActionPicturesMax = 10;
 
 export const answerRequestResponseApprovalActionPolicySourceMin = 1;
 
@@ -1882,6 +2016,54 @@ export const AnswerRequestResponse = zod
               .describe(
                 "Which of the person's accounts at the app, where they hold several.",
               ),
+            pictures: zod
+              .array(
+                zod
+                  .object({
+                    id: zod
+                      .string()
+                      .min(
+                        answerRequestResponseApprovalActionPicturesItemIdMin,
+                      ),
+                    name: zod
+                      .string()
+                      .min(
+                        answerRequestResponseApprovalActionPicturesItemNameMin,
+                      )
+                      .describe("The file name it is sent under."),
+                    mimeType: zod
+                      .string()
+                      .min(
+                        answerRequestResponseApprovalActionPicturesItemMimeTypeMin,
+                      )
+                      .describe("image/jpeg or image/png."),
+                    sizeBytes: zod
+                      .int()
+                      .min(
+                        answerRequestResponseApprovalActionPicturesItemSizeBytesMin,
+                      ),
+                    width: zod
+                      .int()
+                      .min(
+                        answerRequestResponseApprovalActionPicturesItemWidthMin,
+                      )
+                      .describe("In pixels."),
+                    height: zod
+                      .int()
+                      .min(
+                        answerRequestResponseApprovalActionPicturesItemHeightMin,
+                      )
+                      .describe("In pixels."),
+                  })
+                  .describe(
+                    "A screenshot a Bot took that an action would send. Read with getApprovalPicture while the approval waits.",
+                  ),
+              )
+              .max(answerRequestResponseApprovalActionPicturesMax)
+              .optional()
+              .describe(
+                "The screenshots the action would send, in the order it names them. Still listed once the approval is over, when the pictures themselves are gone. Absent when it sends none.",
+              ),
             policy: zod
               .object({
                 behaviour: zod.enum(["allow", "ask", "hand_off", "deny"]),
@@ -2091,6 +2273,20 @@ export const deferRequestResponseReceiptOneVersionMin = 1;
 export const deferRequestResponseQuestionIdMin = 1;
 
 export const deferRequestResponseApprovalIdMin = 1;
+
+export const deferRequestResponseApprovalActionPicturesItemIdMin = 1;
+
+export const deferRequestResponseApprovalActionPicturesItemNameMin = 1;
+
+export const deferRequestResponseApprovalActionPicturesItemMimeTypeMin = 1;
+
+export const deferRequestResponseApprovalActionPicturesItemSizeBytesMin = 1;
+
+export const deferRequestResponseApprovalActionPicturesItemWidthMin = 1;
+
+export const deferRequestResponseApprovalActionPicturesItemHeightMin = 1;
+
+export const deferRequestResponseApprovalActionPicturesMax = 10;
 
 export const deferRequestResponseApprovalActionPolicySourceMin = 1;
 
@@ -2520,6 +2716,52 @@ export const DeferRequestResponse = zod
               .describe(
                 "Which of the person's accounts at the app, where they hold several.",
               ),
+            pictures: zod
+              .array(
+                zod
+                  .object({
+                    id: zod
+                      .string()
+                      .min(deferRequestResponseApprovalActionPicturesItemIdMin),
+                    name: zod
+                      .string()
+                      .min(
+                        deferRequestResponseApprovalActionPicturesItemNameMin,
+                      )
+                      .describe("The file name it is sent under."),
+                    mimeType: zod
+                      .string()
+                      .min(
+                        deferRequestResponseApprovalActionPicturesItemMimeTypeMin,
+                      )
+                      .describe("image/jpeg or image/png."),
+                    sizeBytes: zod
+                      .int()
+                      .min(
+                        deferRequestResponseApprovalActionPicturesItemSizeBytesMin,
+                      ),
+                    width: zod
+                      .int()
+                      .min(
+                        deferRequestResponseApprovalActionPicturesItemWidthMin,
+                      )
+                      .describe("In pixels."),
+                    height: zod
+                      .int()
+                      .min(
+                        deferRequestResponseApprovalActionPicturesItemHeightMin,
+                      )
+                      .describe("In pixels."),
+                  })
+                  .describe(
+                    "A screenshot a Bot took that an action would send. Read with getApprovalPicture while the approval waits.",
+                  ),
+              )
+              .max(deferRequestResponseApprovalActionPicturesMax)
+              .optional()
+              .describe(
+                "The screenshots the action would send, in the order it names them. Still listed once the approval is over, when the pictures themselves are gone. Absent when it sends none.",
+              ),
             policy: zod
               .object({
                 behaviour: zod.enum(["allow", "ask", "hand_off", "deny"]),
@@ -2722,6 +2964,20 @@ export const bringBackRequestResponseReceiptOneVersionMin = 1;
 export const bringBackRequestResponseQuestionIdMin = 1;
 
 export const bringBackRequestResponseApprovalIdMin = 1;
+
+export const bringBackRequestResponseApprovalActionPicturesItemIdMin = 1;
+
+export const bringBackRequestResponseApprovalActionPicturesItemNameMin = 1;
+
+export const bringBackRequestResponseApprovalActionPicturesItemMimeTypeMin = 1;
+
+export const bringBackRequestResponseApprovalActionPicturesItemSizeBytesMin = 1;
+
+export const bringBackRequestResponseApprovalActionPicturesItemWidthMin = 1;
+
+export const bringBackRequestResponseApprovalActionPicturesItemHeightMin = 1;
+
+export const bringBackRequestResponseApprovalActionPicturesMax = 10;
 
 export const bringBackRequestResponseApprovalActionPolicySourceMin = 1;
 
@@ -3150,6 +3406,54 @@ export const BringBackRequestResponse = zod
               .optional()
               .describe(
                 "Which of the person's accounts at the app, where they hold several.",
+              ),
+            pictures: zod
+              .array(
+                zod
+                  .object({
+                    id: zod
+                      .string()
+                      .min(
+                        bringBackRequestResponseApprovalActionPicturesItemIdMin,
+                      ),
+                    name: zod
+                      .string()
+                      .min(
+                        bringBackRequestResponseApprovalActionPicturesItemNameMin,
+                      )
+                      .describe("The file name it is sent under."),
+                    mimeType: zod
+                      .string()
+                      .min(
+                        bringBackRequestResponseApprovalActionPicturesItemMimeTypeMin,
+                      )
+                      .describe("image/jpeg or image/png."),
+                    sizeBytes: zod
+                      .int()
+                      .min(
+                        bringBackRequestResponseApprovalActionPicturesItemSizeBytesMin,
+                      ),
+                    width: zod
+                      .int()
+                      .min(
+                        bringBackRequestResponseApprovalActionPicturesItemWidthMin,
+                      )
+                      .describe("In pixels."),
+                    height: zod
+                      .int()
+                      .min(
+                        bringBackRequestResponseApprovalActionPicturesItemHeightMin,
+                      )
+                      .describe("In pixels."),
+                  })
+                  .describe(
+                    "A screenshot a Bot took that an action would send. Read with getApprovalPicture while the approval waits.",
+                  ),
+              )
+              .max(bringBackRequestResponseApprovalActionPicturesMax)
+              .optional()
+              .describe(
+                "The screenshots the action would send, in the order it names them. Still listed once the approval is over, when the pictures themselves are gone. Absent when it sends none.",
               ),
             policy: zod
               .object({

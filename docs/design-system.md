@@ -164,12 +164,14 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   that is on), `alert` (Delete and other destructive actions in a menu or row, and a field's error;
   the design's orange-red, read as `destructive` outside it), `page-danger` (a settings page's
   filled Delete button and its fields' errors), the glass (`glass-base`, `glass-light`, `glass-edge`, `draft-edge`,
-  `composer-face`, `float-tint`, `float-rim`, `saturation`), a Bot's reply bubble (`reply-bubble`, the
+  `composer-face`, `float-tint`, `float-rim`, `saturation`, and `glass-under-dock`, how much of the
+  transcript shows under the decision dock's glass), a Bot's reply bubble (`reply-bubble`, the
   neutral fill its words sit in), a settings page's fills (`page-active`
   for the chosen row, `page-pale`, `page-line` between rows, `page-field` for a field's edge), a
   switch's thumb (`switch-thumb`), the dimming behind the side panel and the search menu
   (`backdrop`), the shadows `shadow-glaze`, `shadow-draft`, `shadow-dialog`, `shadow-desk`,
-  `shadow-dock` and `shadow-thumb`, the type steps `text-body`,
+  `shadow-dock`, `shadow-thumb`, and `shadow-reply-tools` and `shadow-reply-tray` (a reply's tools
+  floating over its bubble, on paper and on glass), the type steps `text-body`,
   `text-conversation`, `text-bubble` and `text-input`, the curved corners (below) and a finish's
   roles ([Bot finishes](#bot-finishes)). Each has a light and a dark value where it is a color, and
   outside the new design each reads the scheme's token that means the same, so a stock shadcn theme
@@ -421,6 +423,7 @@ A change to a token or a primitive changes every screen, so it lands differently
 | [`app/tests/checkbox-contrast.test.tsx`](../app/tests/checkbox-contrast.test.tsx) | A checkbox's edge can be seen. |
 | [`tokens/tests/status-fill.test.ts`](../tokens/tests/status-fill.test.ts), [`app/tests/status-fill-paint.test.tsx`](../app/tests/status-fill-paint.test.tsx) | A destructive or warning fill reads as its color in light and dark, and its words read on it ([Status fills](#status-fills)). |
 | [`app/tests/status-tint-guard.test.ts`](../app/tests/status-tint-guard.test.ts) | No screen draws a destructive or warning tint of its own, in the web app, OpenBot Mobile or OpenBot Desktop. |
+| [`app/tests/page-style-guard.test.ts`](../app/tests/page-style-guard.test.ts) | A browser test styles its page with the app's whole stylesheet from [`app/tests/page-style.ts`](../app/tests/page-style.ts), never one built from the classes on the page or a list of its own, and reads a box with `drawnBox`, which throws on an empty one. |
 
 ## Before you ask for a review
 

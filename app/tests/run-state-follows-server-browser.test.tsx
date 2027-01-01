@@ -1,10 +1,8 @@
-import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { RUN_ENDED_UNHEARD } from "@/lib/copilot/quiet-run";
 import { RECONNECTING_LINE } from "@/lib/copilot/reconnecting";
@@ -12,10 +10,12 @@ import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { style } from "./page-style";
+import { isPhoenixFrame } from "./phoenix-frame";
 import { test } from "./renderer-crash";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * THE PAGE'S RUN STATE FOLLOWS THE SERVER'S, WHEN A RUN'S EVENTS STALL OR COME LATE.
@@ -87,7 +87,7 @@ type Scene = {
   runs: { runId: string; last: unknown }[];
   current: Run | null;
   listeners: Set<Send>;
-  /** The run going on the server, as a join token names it. */
+  /** The run going on the server, as a join token and the conversation's run status name it. */
   going: string | null;
   /** The gateway is stalled: it keeps the run's events and sends none, replay included. */
   stalled: boolean;
@@ -268,7 +268,7 @@ const json = (body: unknown, status = 200) =>
     headers: { "cache-control": "private, no-store" },
   });
 
-/** The last run as a join token says it (`lastRun`). */
+/** The last run as the conversation's run status says it (`lastRun`). */
 const lastRun = () => {
   const run = scene.current;
   if (!run) return null;
@@ -367,16 +367,11 @@ async function answer(request: Request): Promise<Response | undefined> {
       202,
     );
   }
-  if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
-    return json(
-      {
-        ...credentials(),
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        runId: scene.going,
-        lastRun: lastRun(),
-      },
-      201,
-    );
+  if (
+    request.method === "GET" &&
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
+  )
+    return json({ runId: scene.going, lastRun: lastRun() });
   const ran = path.match(
     new RegExp(`^${ORGANIZATION}/conversations/${CONVERSATION}/runs/([^/]+)$`),
   );
@@ -431,38 +426,6 @@ function packageDir(name: string): string {
   ].find(existsSync);
   if (!dir) throw new Error(`no package ${name}`);
   return dir;
-}
-
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 const browsers = new Map<string, Browser>();
@@ -547,15 +510,6 @@ afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
 }, BROWSER_TEARDOWN_MS);
-
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-}
 
 async function shoot(page: Page, name: string) {
   await style(page);

@@ -258,11 +258,15 @@ function Shell({ list }: { list?: ReactNode }) {
               </>
             )}
             <div className="flex min-h-0 flex-1">
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              {/*
+               * The page's one main landmark: the content column only. The rails, the Needs you panel and
+               * the side panel beside it are not the page's main content, and no page draws its own.
+               */}
+              <main className="flex min-h-0 min-w-0 flex-1 flex-col">
                 <PageArrival>
                   <Outlet />
                 </PageArrival>
-              </div>
+              </main>
               <NeedsYouPanel />
               <ItemDialog />
             </div>

@@ -1,19 +1,18 @@
-import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { expectSettled } from "../../tests/support/settled-read";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { style } from "./page-style";
+import { isPhoenixFrame } from "./phoenix-frame";
 import { test } from "./renderer-crash";
-import { addStyle } from "./page-style";
-import { endWaitsAfterAll } from "../../tests/support/wait-until";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * An unsent reply, and the files attached to it, stay with their conversation, in a real browser.
@@ -191,24 +190,11 @@ async function answer(
       },
     });
   }
-  const joinToken = path.match(/\/conversations\/([^/]+)\/join-tokens$/);
-  if (joinToken) {
-    const threadId =
-      joinToken[1] === "design-conversation" ? "design-thread" : "notes-thread";
-    return json(
-      {
-        joinToken: "join-token",
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        threadId,
-        runId: null,
-        realtime: {
-          clientUrl: `ws://127.0.0.1:${port}/client`,
-          topic: `thread:${threadId}`,
-        },
-      },
-      201,
-    );
-  }
+  if (
+    request.method === "GET" &&
+    /\/conversations\/[^/]+\/run-status$/.test(path)
+  )
+    return json({ runId: null });
   const bot = path.match(/\/bots\/([^/]+)$/);
   if (bot) return json({ bot: bot[1] === "notes-bot" ? NOTES_BOT : BOT });
   if (path === `${ORGANIZATION}/bots`)
@@ -303,39 +289,6 @@ function packageDir(name: string): string {
   ].find(existsSync);
   if (!dir) throw new Error(`no package ${name}`);
   return dir;
-}
-
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 const browsers = new Map<string, Browser>();
@@ -445,12 +398,7 @@ afterAll(async () => {
 async function shoot(page: Page, step: string, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await addStyle(page, await stylesheet([...new Set(classes)]));
+  await style(page);
   // The stylesheet lands after the page drew: the strip opens and the fonts load, then it is still.
   await still(page);
   await page.screenshot({

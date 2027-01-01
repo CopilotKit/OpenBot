@@ -3909,8 +3909,11 @@ paths:
       description: >-
         Send the caller's own words to a task that is working, without
         stopping it, as Cursor's follow-up reaches a running agent. The task
-        reads them as the caller's message in its conversation once any turn
-        under way ends, and carries on with them under the same approvals. Its
+        reads them as the caller's message at its next step, after the results
+        of the step under way, and carries on with them under the same
+        approvals. When its turn ends before another step, they run as a turn
+        of their own once it has ended. Several sent during one step arrive in
+        the order they were sent. Its
         card in the conversation that asked for it says what it was told, and
         that conversation's Bot is told of it too. Only a task that is working
         can be redirected (409 otherwise): one waiting on the caller is
@@ -5113,8 +5116,10 @@ components:
       type: string
       description: >-
         For a subthread: the main chat it was started from, or that its Bot
-        handed the work out from. Absent for a conversation that is no
-        subthread.
+        handed the work out from. For a check-in's task, and for a routine's
+        own conversation (the one made with the routine, or one it begins as
+        it runs), the caller's main chat with that Bot, once they have one.
+        Absent for a conversation that is no subthread.
     ConversationDriverFilter:
       type: string
       enum: [person, bot]

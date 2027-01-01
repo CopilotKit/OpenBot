@@ -32,10 +32,11 @@ import { ChatReportAction } from "./chat-report-action";
 
 /**
  * One tool: a 26px icon button in the softest text colour with a 15px glyph, 44px where a finger
- * presses it. Its name is its tooltip and what a screen reader says.
+ * presses it. Its name is its tooltip and what a screen reader says. A row may set its glyph larger
+ * (`--tool-glyph`: the reply's, 17px to a finger, reply-line.css).
  */
 export const MESSAGE_TOOL =
-  "size-[26px] min-w-[26px] rounded-md p-0 font-normal text-soft hover:bg-muted hover:text-foreground aria-expanded:text-foreground tap:size-11 tap:min-w-11 [&_svg]:size-[15px]!";
+  "size-[26px] min-w-[26px] rounded-md p-0 font-normal text-soft hover:bg-muted hover:text-foreground aria-expanded:text-foreground tap:size-11 tap:min-w-11 [&_svg]:size-[var(--tool-glyph,15px)]!";
 
 /*
  * WHEN THE TOOLS SHOW, as the design shows them. Hidden, and out of a finger's reach, until one of:
@@ -87,25 +88,33 @@ export const REPLY_BUBBLE = {
  * places them. Today's design draws the words bare across the column, as before. Words not yet
  * arrived draw no bubble, so a reply about to stream is never an empty pill, and words framed by a
  * card of their own (a task's report) keep that card's layout.
+ *
+ * THE REPLY'S TOOLS (`tools`, its `ReplyToolsRow`), where the design puts them in a conversation: on
+ * the bubble's line (the design's `.replyLine`), beside it with a mouse, floating over it on a touch
+ * screen (the design's `.replyContext`, reply-line.css). Under it, as before, where there is no
+ * bubble to sit beside.
  */
 export function ReplyBubble({
   children,
   bare = false,
   contentClassName,
+  tools,
   ...props
 }: Omit<ComponentProps<typeof Bubble>, "align" | "variant" | "className"> & {
   /** Draw the words without the bubble: nothing in them yet, or a frame of their own. */
   bare?: boolean;
   /** The words' own classes (size, leading), under the bubble's. */
   contentClassName?: string;
+  /** The reply's tools: beside the bubble, or under the words where they have none. */
+  tools?: ReactNode;
 }) {
   const surface = useRedesign() && !bare;
-  return (
+  const bubble = (
     <Bubble
       align="start"
       // The bubble draws its own surface; today's ghost draws none, across the column.
       variant={surface ? null : "ghost"}
-      className={surface ? REPLY_BUBBLE.wrap : "w-full"}
+      className={surface ? cn(REPLY_BUBBLE.wrap, "shrink") : "w-full"}
       {...props}
     >
       <BubbleContent
@@ -119,12 +128,60 @@ export function ReplyBubble({
       </BubbleContent>
     </Bubble>
   );
+  if (!tools) return bubble;
+  if (!surface)
+    return (
+      <>
+        {bubble}
+        {tools}
+      </>
+    );
+  return (
+    <div data-slot="reply-line">
+      {bubble}
+      {tools}
+    </div>
+  );
 }
 
 const OPEN = "data-tools-open";
+const BELOW = "data-tools-below";
 /** A message that has tools: the `group/message` the tools' visibility reads. */
 const TOOLS = "[data-reply-actions], [data-slot=own-message-copy]";
 const TOOLS_ROW = `.group\\/message:has(${TOOLS})`;
+
+/**
+ * WHERE A REPLY'S FLOATING TOOLS GO, as the design's `place` puts them: over the bubble, or under it
+ * (`data-tools-below`, reply-line.css) when the bubble's top sits too near the top of what the
+ * transcript shows for them to fit above, 8px to spare. That top is the transcript's own, below its
+ * fade (`--fade-start`) and below a header drawn over it (a phone's, `data-phone-header`), so the
+ * tools are never cut off by the transcript's edge nor hidden under the header.
+ */
+function placeTools(row: Element, transcript: HTMLElement) {
+  const line = row.querySelector("[data-slot=reply-line]");
+  const tray = line?.querySelector(":scope > [data-reply-actions]");
+  if (!line || !(tray instanceof HTMLElement)) {
+    row.removeAttribute(BELOW);
+    return;
+  }
+  const shown = transcript.getBoundingClientRect();
+  const fade =
+    Number.parseFloat(
+      getComputedStyle(transcript).getPropertyValue("--fade-start"),
+    ) || 0;
+  const header = transcript
+    .closest("[data-phone-reading-layer]")
+    ?.querySelector("[data-phone-header]")
+    ?.getBoundingClientRect();
+  const top = Math.max(
+    shown.top + fade,
+    header && header.bottom > shown.top ? header.bottom : shown.top,
+  );
+  row.toggleAttribute(
+    BELOW,
+    line.getBoundingClientRect().top < top + tray.offsetHeight + 8,
+  );
+}
 
 /**
  * On a touch screen, a tap on a message stands in for the mouse over it, as the design's does: it
@@ -161,11 +218,29 @@ export function useTapShowsTools(
         return;
       const row = target.closest(TOOLS_ROW);
       if (!row || row === open || !within.contains(row)) return;
+      placeTools(row, within);
       row.setAttribute(OPEN, "");
       row.querySelector(TOOLS)?.scrollIntoView({ block: "nearest" });
     };
+    /*
+     * The keyboard reaching a reply's tools shows them too (`:focus-visible`), and so does a mouse
+     * over a reply in a narrow column, where they float over the bubble's top as well: placed the
+     * same way, as each message is reached.
+     */
+    const onReach = (event: Event) => {
+      const within = root.current;
+      const target = event.target instanceof Element ? event.target : null;
+      const row = target?.closest(TOOLS_ROW);
+      if (within && row && within.contains(row)) placeTools(row, within);
+    };
     document.addEventListener("click", onClick);
-    return () => document.removeEventListener("click", onClick);
+    document.addEventListener("focusin", onReach);
+    document.addEventListener("pointerover", onReach);
+    return () => {
+      document.removeEventListener("click", onClick);
+      document.removeEventListener("focusin", onReach);
+      document.removeEventListener("pointerover", onReach);
+    };
   }, [root, enabled]);
 }
 

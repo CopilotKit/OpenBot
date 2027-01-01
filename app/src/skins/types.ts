@@ -94,3 +94,21 @@ export type SkinVariant = {
 export function skinDrawsOwnFrame(id: SkinId): boolean {
   return id !== "openbot";
 }
+
+/*
+ * WHAT A SCREEN READS OF A SKIN WITHOUT DRAWING IT. The registry (registry.ts) brings every skin's
+ * frame, screens and variant, and through them approvals, Markdown and the rest, so a part drawn on
+ * every page that imported it to ask one fact (the rails toggle, the signed-in layout) put all of it
+ * into Settings' and Admin's first load. These answer from the id alone, as `skinDrawsOwnFrame` does;
+ * skins.test.ts holds each to the registry.
+ */
+
+/** Whether the skin's variant draws its own bar over the page (`SkinVariant.Top`). */
+export function skinDrawsTopBar(id: SkinId): boolean {
+  return id !== "openbot";
+}
+
+/** How the skin draws a Bot (`Skin.botLook`): OpenBot's own look as its orb, the others a face. */
+export function skinBotLook(id: SkinId): "orb" | "face" {
+  return id === "openbot" ? "orb" : "face";
+}

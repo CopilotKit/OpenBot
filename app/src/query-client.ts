@@ -34,7 +34,7 @@ import {
   queryRetryDelayMs,
   retryWhileConnectionLost,
 } from "@/lib/desktop/connection-lost";
-import { withCancellationNoted } from "@/lib/cancelled-reads";
+import { cancelledRead, withCancellationNoted } from "@/lib/cancelled-reads";
 import { askAgainAfterMs, tooManyRequests } from "@/lib/load-failure";
 import {
   currentOrganizationId,
@@ -250,6 +250,45 @@ class OpenBotQueryClient extends QueryClient {
         ? undefined
         : (cache.get(queryHash) as AnyQuery | undefined);
     const queryFn = resolved.queryFn;
+    const retries = retryWhileConnectionLost<TError>(
+      this,
+      (failureCount, error) => {
+        if (tooManyRequests(error)) {
+          const query = read();
+          if (!query) return false;
+          const { since } = refusedTooMany(query, error);
+          return (
+            query.state.data !== undefined ||
+            Date.now() - since < QUIET_WHILE_BUSY_MS
+          );
+        }
+        if (
+          inNoOrganization(error) ||
+          heldOutBySso(error) ||
+          suspendedHere(error) ||
+          beingDeletedRefusal(error) ||
+          refusedInOrganization(error) ||
+          askAgainAfterMs(error) !== undefined
+        )
+          return false;
+        if (typeof retry === "function") return retry(failureCount, error);
+        if (typeof retry === "number") return failureCount < retry;
+        return retry;
+      },
+      (failureCount, error) => {
+        if (tooManyRequests(error)) {
+          const query = read();
+          return query
+            ? refusedTooMany(query, error).waitMs
+            : busyWaitMs(error.retryAfterMs, 1);
+        }
+        if (typeof retryDelay === "function")
+          return retryDelay(failureCount, error);
+        if (typeof retryDelay === "number") return retryDelay;
+        // Query's own default, drawn at random up to its ceiling.
+        return queryRetryDelayMs(failureCount);
+      },
+    );
     return {
       ...resolved,
       // A read cancelled on purpose is never reported as an error (`lib/cancelled-reads.ts`).
@@ -259,45 +298,14 @@ class OpenBotQueryClient extends QueryClient {
               queryFn(withCancellationNoted(context)),
           }
         : {}),
-      ...retryWhileConnectionLost<TError>(
-        this,
-        (failureCount, error) => {
-          if (tooManyRequests(error)) {
-            const query = read();
-            if (!query) return false;
-            const { since } = refusedTooMany(query, error);
-            return (
-              query.state.data !== undefined ||
-              Date.now() - since < QUIET_WHILE_BUSY_MS
-            );
-          }
-          if (
-            inNoOrganization(error) ||
-            heldOutBySso(error) ||
-            suspendedHere(error) ||
-            beingDeletedRefusal(error) ||
-            refusedInOrganization(error) ||
-            askAgainAfterMs(error) !== undefined
-          )
-            return false;
-          if (typeof retry === "function") return retry(failureCount, error);
-          if (typeof retry === "number") return failureCount < retry;
-          return retry;
-        },
-        (failureCount, error) => {
-          if (tooManyRequests(error)) {
-            const query = read();
-            return query
-              ? refusedTooMany(query, error).waitMs
-              : busyWaitMs(error.retryAfterMs, 1);
-          }
-          if (typeof retryDelay === "function")
-            return retryDelay(failureCount, error);
-          if (typeof retryDelay === "number") return retryDelay;
-          // Query's own default, drawn at random up to its ceiling.
-          return queryRetryDelayMs(failureCount);
-        },
-      ),
+      /*
+       * Nor asked again: a read given up (its screen closed, the page leaving) has nobody waiting for
+       * it, and a request sent as the page goes fails at once (`lib/cancelled-reads.ts`). Before the
+       * connection-lost rule, which would otherwise hold it for an OpenBot that never stopped answering.
+       */
+      retry: (failureCount: number, error: TError) =>
+        !cancelledRead(error) && retries.retry(failureCount, error),
+      retryDelay: retries.retryDelay,
       ...(interval === undefined || interval === false
         ? {}
         : {
@@ -466,6 +474,8 @@ function askAgainWhetherBotAdminWhenRefused(
 export const queryClient = new OpenBotQueryClient({
   queryCache: new QueryCache({
     onError: (error, query) => {
+      // A read given up (the page leaving) was refused nothing.
+      if (cancelledRead(error)) return;
       // A hold is the organization's that refused: another one's leaves the app open in this one.
       if (!askedElsewhere(query.meta, currentOrganizationId()))
         holdOutWhenRefusedForIt(error);
@@ -481,6 +491,7 @@ export const queryClient = new OpenBotQueryClient({
   }),
   mutationCache: new MutationCache({
     onError: (error) => {
+      if (cancelledRead(error)) return;
       holdOutWhenRefusedForIt(error);
       showBeingDeletedWhenRefusedForIt(error);
       askWhetherStillMemberWhenRefused(error, undefined);

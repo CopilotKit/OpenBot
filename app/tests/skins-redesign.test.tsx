@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { SKINS } from "../src/skins/registry";
 import { SKIN_IDS, type SkinId } from "../src/skins/types";
@@ -10,8 +9,11 @@ import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { drawnBox, styler } from "./page-style";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
 import { test } from "./renderer-crash";
+
+const style = styler({ settle: "still" });
 
 /**
  * Each skin in the new design, in the whole app in a real browser, light and dark, desktop and
@@ -39,7 +41,6 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
   | "webkit"
 )[];
 
-const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 
 async function bundle(): Promise<string> {
@@ -73,41 +74,6 @@ async function bundle(): Promise<string> {
   const script = built.outputs.find((output) => output.kind === "entry-point");
   if (!script) throw new Error("bundle has no entry point");
   return script.text();
-}
-
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = [
-    join(APP, "node_modules", name as string),
-    join(APP, "..", "node_modules", name as string),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const entry = pkg.exports?.[`.${id.slice((name as string).length)}`];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 let script: string;
@@ -172,17 +138,6 @@ async function open(
   return page;
 }
 
-/** Style the page for every class it has drawn so far. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await still(page);
-}
-
 async function save(page: Page, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
@@ -243,10 +198,9 @@ describe.skipIf(!asked)("skins in the new design", () => {
                 // A skin with its own bar keeps the toggle in that bar's row, never in a page's
                 // head below it (OpenDots' bar is 64px).
                 if (variant?.Top && variant.rails !== "hidden") {
-                  const box = await page
-                    .locator(".shell-rails-toggle:visible")
-                    .first()
-                    .boundingBox();
+                  const box = await drawnBox(
+                    page.locator(".shell-rails-toggle:visible").first(),
+                  );
                   expect(
                     (box?.y ?? 999) + (box?.height ?? 0),
                   ).toBeLessThanOrEqual(64);

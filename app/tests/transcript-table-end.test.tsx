@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { still } from "./page-still";
-import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { still } from "./page-still";
+import { stylesheet as appStylesheet } from "./page-style";
+import { test } from "./renderer-crash";
 
 /**
  * A CONVERSATION ENDS AT ITS NEWEST TURN, HOWEVER LONG THE TABLES ABOVE IT.
@@ -45,8 +45,6 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
   | "chromium"
   | "webkit"
 )[];
-
-const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 /** The transcript column's padding under its last row (`py-6`). */
 const COLUMN_END = 24;
@@ -85,47 +83,9 @@ async function bundle(): Promise<string> {
   return script.text();
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package for ${id}`);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let script: string;
-/** Built once, from every class the conversation draws, and served in the page so it lays out styled. */
+/** The app's whole stylesheet, built once and served in the page so it lays out styled. */
 let css = "";
 
 beforeAll(async () => {
@@ -140,23 +100,7 @@ beforeAll(async () => {
         : // The CI job installs full Chromium without the headless shell.
           await playwright.chromium.launch({ channel: "chromium" }),
     );
-  // A first pass, to know which classes the stylesheet needs.
-  const first = browsers.get(engines[0] ?? "chromium");
-  if (!first) throw new Error("no browser");
-  const page = await open(first, "light", SIZES[0]);
-  try {
-    css = await stylesheet(
-      await page.evaluate(() => [
-        ...new Set(
-          [...document.querySelectorAll("[class]")].flatMap((element) => [
-            ...element.classList,
-          ]),
-        ),
-      ]),
-    );
-  } finally {
-    await page.close();
-  }
+  css = await appStylesheet();
 }, 120_000);
 
 afterAll(async () => {

@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { marksPlugin } from "./marks-plugin";
-import { test } from "./renderer-crash";
 import { steadyBox } from "../../tests/support/steady-box";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { marksPlugin } from "./marks-plugin";
+import { stylesheet as appStylesheet, style } from "./page-style";
+import { test } from "./renderer-crash";
 
 /**
  * The cards over a conversation's composer never cover the conversation, and nothing stray is drawn
@@ -84,40 +84,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let script: string;
 
@@ -154,16 +120,6 @@ async function still(page: Page) {
   );
 }
 
-/** Styles the classes the page draws now. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-}
-
 /** Two frames, so whatever a resize or a scroll set off has been laid out and painted. */
 async function frames(page: Page) {
   await page.evaluate(
@@ -175,8 +131,7 @@ async function frames(page: Page) {
 }
 
 /**
- * The stylesheet a live page carries from its first paint: built from the classes the finished
- * conversation draws, read once from the page opened from its history. A live page styled only once
+ * The stylesheet a live page carries from its first paint: the app's. A live page styled only once
  * its turn was over would lay itself out unstyled while it ran, and that is not what the app does.
  */
 let sheet: string | null = null;
@@ -187,16 +142,7 @@ async function open(
   window: { width: number; height: number },
   live: Live = null,
 ): Promise<Page> {
-  if (live && sheet === null) {
-    const first = await open(engine, theme, window);
-    const classes = await first.evaluate(() =>
-      [...document.querySelectorAll("[class]")].flatMap((element) => [
-        ...element.classList,
-      ]),
-    );
-    await first.close();
-    sheet = await stylesheet([...new Set(classes)]);
-  }
+  if (live && sheet === null) sheet = await appStylesheet();
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({
