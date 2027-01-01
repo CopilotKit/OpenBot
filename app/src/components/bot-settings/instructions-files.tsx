@@ -285,6 +285,24 @@ function FileBody({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * A text file that isn't markdown (a CSV, a script, a template), as the design shows a file's text
+ * (`.sampleFile`): monospaced 13px on 1.6, wrapped, padded 14px on the inset fill with the design's
+ * corner, scrolling within 60% of the screen's height.
+ */
+function FileText({ text }: { text: string }) {
+  if (text.trim() === "")
+    return <p className="text-muted-foreground text-sm">This file is empty.</p>;
+  return (
+    <pre
+      className="m-0 max-h-[60dvh] overflow-auto whitespace-pre-wrap break-words rounded-[3px] bg-[color-mix(in_srgb,var(--foreground)_3.2%,var(--background))] p-[14px] font-mono text-[13px] text-foreground leading-[1.6] dark:bg-[color-mix(in_srgb,black_25%,var(--background))]"
+      data-file-text=""
+    >
+      {text}
+    </pre>
+  );
+}
+
 /** Said to somebody who opened a page of the Bot's files and may not see them. */
 function NotYours() {
   return (
@@ -658,7 +676,11 @@ function SkillFileView({
             {failureSaid(content.error)}
           </p>
         ) : text !== null ? (
-          <TextBody path={file.path} text={text} />
+          isMarkdown(file.path) ? (
+            <TextBody path={file.path} text={text} />
+          ) : (
+            <FileText text={text} />
+          )
         ) : bytes && shape === "pdf" && !unreadable ? (
           <PdfPages
             bytes={bytes}
