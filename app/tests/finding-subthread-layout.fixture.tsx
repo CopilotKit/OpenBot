@@ -34,9 +34,12 @@ const TITLE = "Fix the trial length in the launch analysis";
 /**
  * `?scene=failed`: the same subthread whose turn never named the finding and couldn't finish (staging,
  * E2E 277): nothing said in it, headed by the finding from its task's link, with Try again.
+ * `?scene=refused`: the turn named the finding, then couldn't finish (the AI provider's 400, staging
+ * E2E 297): the finding heads it as usual, and Couldn't finish, with Try again, sits over the box.
  */
 const scene = new URLSearchParams(location.search).get("scene");
 const failedScene = scene === "failed";
+const refusedScene = scene === "refused";
 
 /**
  * `?scene=helper`: a helper's thread, as staging drew it (candidate 290): a task General Assistant
@@ -76,6 +79,10 @@ const said: Message[] = [
   } as Message,
 ];
 const messages: Message[] = helperScene ? helperSaid : failedScene ? [] : said;
+// The Bot answered, in the default scene; in the others its turn couldn't finish.
+const ended = failedScene || refusedScene;
+const refusal =
+  "your AI provider refused the request: messages.0.content: text content blocks must be non-empty";
 
 const queryClient = new WatchedQueryClient({
   defaultOptions: { queries: { retry: false } },
@@ -191,9 +198,13 @@ queryClient.setQueryData(taskKeys.list, [
     sourceApp: "Google Docs",
     sourceLink: null,
     originChannelId: null,
-    status: "failed",
-    failure: "the AI provider didn't answer in time",
-    failedAt: "2026-12-30T09:05:00.000Z",
+    status: ended ? "failed" : "ready_for_review",
+    failure: failedScene
+      ? "the AI provider didn't answer in time"
+      : refusedScene
+        ? refusal
+        : null,
+    failedAt: ended ? "2026-12-30T09:05:00.000Z" : null,
     canTryAgain: true,
     next: null,
     resolvedAt: null,
@@ -204,9 +215,9 @@ queryClient.setQueryData(taskKeys.list, [
 document.documentElement.dataset.redesign = "";
 
 function Conversation() {
-  // As the conversation heads a finding's subthread whose turn never named it (channel-chat.tsx).
+  // As the conversation heads a finding's subthread, and says its failure over the box (channel-chat.tsx).
   // The helper's conversation is its own, with no finding to head it.
-  const head = useFindingHead(
+  const { head, failure } = useFindingHead(
     helperScene ? "sub_doors" : "sub_trial",
     messages,
     true,
@@ -234,6 +245,7 @@ function Conversation() {
         />
       </div>
       <div className="mx-auto w-full max-w-3xl px-4 pb-4">
+        {failure}
         <Composer onSubmit={async () => {}} takesPageTyping />
       </div>
     </div>

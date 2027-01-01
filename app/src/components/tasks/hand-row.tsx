@@ -34,6 +34,8 @@ import { useRedesign } from "@/lib/deployment/queries";
 import { useNow } from "@/lib/elapsed";
 import {
   type BotTask,
+  successLimitLabel,
+  successLine,
   TASK_STOPPED_LABEL,
   taskQueryOptions,
   taskStateLabel,
@@ -56,7 +58,8 @@ import { cn } from "@/lib/utils";
  * - a finished task's result carries what it made, as the app's artifact card (`MadeByTask`);
  * - the title leads into the task's thread, and its state is said where the design says it: the dots,
  *   the row's description, and the hint beside it (the design's `threadHint`: who works on it, and
- *   where it stands, with how long it has worked and when it last did something);
+ *   where it stands, with how long it has worked and when it last did something; and the goal it
+ *   was handed out with, and the limit OpenBot holds it to, where the server kept one);
  * - stopped work is a quiet citation (16px orbs, 12.5px muted words, →), and so is a finished task
  *   in a Bot's list of threads; a hand-off's own row goes once its work succeeded, and the result's
  *   reply carries Inspect work in its tools instead (`retireOnSuccess`, `InspectWork`).
@@ -235,7 +238,11 @@ export function HandRow({
       : state === "stopped_short" && data
         ? (taskStateLabel(data) ?? TASK_STOPPED_LABEL)
         : labelOf(state);
-  const described = names ? `${names} · ${caption}` : caption;
+  // What the job was handed out to achieve, and the limit OpenBot holds it to.
+  const goal = refusal ? null : successLine(data);
+  // A safety limit is never only in a hover: the row says it too, as its quiet meta words.
+  const limit = refusal ? null : successLimitLabel(data);
+  const described = [names, caption, goal].filter(Boolean).join(" · ");
   // Open work carries its menu (`WorkItemMenu`: Review request, Write a reply, Later, Take over,
   // Open subthread, Stop); finished work is a citation and has none.
   const menu = live && Boolean(taskId) && Boolean(to);
@@ -256,6 +263,16 @@ export function HandRow({
       >
         {title}
       </span>
+      {limit ? (
+        // Said once to a screen reader, in the row's description (`goal`).
+        <span
+          aria-hidden="true"
+          className="shrink-0 whitespace-nowrap font-[485] text-driver-name leading-[18px]"
+          data-slot="hand-row-limit"
+        >
+          {limit}
+        </span>
+      ) : null}
       {state === "working" && live ? <WorkingDots /> : null}
       {menu ? null : (
         <IconChevronRight
@@ -315,8 +332,18 @@ export function HandRow({
             {names ? <span>{names}</span> : null}
             <strong className="font-[535]">{caption}</strong>
             {data ? (
-              <span className="text-background/80 text-xs">
+              // Its lines take the hint's own colour: the card's muted grey is unreadable on its fill.
+              <span className="text-background/80 text-xs *:text-inherit">
                 <TaskTimes now={now} state={state} task={data} />
+              </span>
+            ) : null}
+            {goal ? (
+              <span
+                className="line-clamp-2 text-background/80 text-xs"
+                data-slot="hand-row-goal"
+                dir="auto"
+              >
+                {goal}
               </span>
             ) : null}
             {brief && state === "working" ? (

@@ -22,8 +22,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   buildTestGraph,
+  dependenciesOf,
   entryModules,
   readTsconfig,
+  resolver,
   testHarness,
   undeclaredComputedReads,
 } from "./ci-affected";
@@ -231,13 +233,37 @@ describe("a pull request's fast path, on real pull requests' files", () => {
     // FOUND REPLAYING #3510 and #3522 (11 December 2026): app/src/lib/trusted-types.ts says in a
     // comment that `main.tsx` imports it first. Read as a path, every module the app loads reached
     // 940 of 1,685 test files through it, and a one-file change to the app ran the whole suite.
+    //
+    // So the check is on that pair. The comment is no edge: trusted-types.ts's dependencies leave
+    // main.tsx out, and main.tsx is reached by a small part of the tests that import trusted-types.ts,
+    // where the comment read as a path made it reached by every one of them. Until 1 January 2027 it
+    // was a ceiling of 400 tests on app/src/lib/routines/events.ts, a module main.tsx loads, standing
+    // in for this. On redesign-1.5 every conversation reaches the routines' views in code, through the
+    // side panel's openers (dynamic imports, which Bun's, Jest's and Vite's graphs all follow), and
+    // events.ts reached 690 tests with no comment in the way: the ceiling measured how the app is
+    // built, not this bug.
     const graph = realGraph();
-    const reached = graph.testsReaching("app/src/lib/routines/events.ts");
-    expect(reached.length).toBeLessThan(400);
-    expect(reached).toEqual(
-      expect.arrayContaining(
-        graph.testsReachingByImports("app/src/lib/routines/events.ts"),
-      ),
+    const commented = "app/src/lib/trusted-types.ts";
+    const named = "app/src/main.tsx";
+    const text = read(commented) ?? "";
+    // The comment that misled it is still there, so this still tests something.
+    expect(text).toContain("`main.tsx` imports this");
+    const { added, imports } = dependenciesOf(
+      commented,
+      text,
+      resolver(ROOT),
+      ROOT,
+    );
+    expect([...added, ...imports]).not.toContain(named);
+    const importers = graph.testsReachingByImports(commented);
+    expect(importers.length).toBeGreaterThan(100);
+    expect(graph.testsReaching(named).length).toBeLessThan(
+      importers.length / 4,
+    );
+    // And a module the app loads is still reached by every test that imports it.
+    const events = "app/src/lib/routines/events.ts";
+    expect(graph.testsReaching(events)).toEqual(
+      expect.arrayContaining(graph.testsReachingByImports(events)),
     );
   });
 

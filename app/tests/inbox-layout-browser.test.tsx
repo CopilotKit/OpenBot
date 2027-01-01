@@ -22,6 +22,7 @@ import {
   RESULT_ENTRY,
   RETRYING_TASK,
   type Scene,
+  WORK_TASK,
   type World,
   writesIn,
 } from "./inbox-scene";
@@ -1030,5 +1031,142 @@ describe.skipIf(!asked)("the Inbox", () => {
         `POST /api/v2/organizations/default/check-in-items/${FINDING_ID}/work-on (workOnCheckInItem: starts a paid run)`,
       ]);
     }, 120_000);
+
+    /*
+     * FOUND ON STAGING (1.5, E2E 297): with task threads on, Work on it answers the task, and the page
+     * stayed on the finding saying "This is done." with no way to the Bot's work, and said so again
+     * once the run failed. Work on it opens the task's subthread, listed under its Bot; the finding
+     * then says where its work stands, read from the task, and leads there.
+     */
+    for (const view of ["desktop", "phone"] as const)
+      for (const theme of ["light", "dark"] as const) {
+        const name = `${view}-${theme}${suffix}`;
+        test(`Work on it from the Inbox opens the task's subthread, and the finding leads there, ${name}`, async () => {
+          // As staging's server answers (E2E 310): the started item names no task; the task list does.
+          const { page, asked: requests } = await open(engine, "/inbox", {
+            view,
+            theme,
+            world: { ...WORLD, work: "working", unnamed: true },
+          });
+          await rowsDrawn(page);
+          await page
+            .locator(
+              `${REGION} article.inbox-row[data-entry-key="${FINDING_ENTRY}"] .inbox-row-main`,
+            )
+            .click();
+          await page.waitForURL(`${ORIGIN}/inbox/findings/${FINDING_ID}`);
+          await page.getByRole("button", { name: "Work on it" }).click();
+          // Straight into the conversation where the Bot works, in place of the finding.
+          await page.waitForURL(
+            `${ORIGIN}/channel/${WORK_TASK.conversationId}`,
+          );
+          await still(page);
+          await shoot(page, `work-on-subthread-${name}`);
+          // Listed under its Bot, where the driver rule puts a Bot's own subthread.
+          if (view === "desktop")
+            await expectSettled(() =>
+              page
+                .locator(`a[href="/channel/${WORK_TASK.conversationId}"]`)
+                .count(),
+            ).not.toBe(0);
+          expect(writesIn(await requests())).toEqual([
+            `POST /api/v2/organizations/default/check-in-items/${FINDING_ID}/work-on (workOnCheckInItem: starts a paid run)`,
+          ]);
+          // The finding, opened again, says its Bot is on it and leads to the conversation.
+          await page.goBack();
+          await page.waitForURL(/\/inbox(\?.*)?$/);
+          await rowsDrawn(page);
+          await page
+            .locator(
+              `${REGION} article.inbox-row[data-entry-key="${FINDING_ENTRY}"] .inbox-row-main`,
+            )
+            .click();
+          const work = page.locator(`${REGION} [data-finding-work]`);
+          await expectSettled(() =>
+            work.getAttribute("data-finding-work"),
+          ).toBe("working");
+          const link = work.getByRole("link", { name: "Open conversation" });
+          expect(await link.getAttribute("href")).toBe(
+            `/channel/${WORK_TASK.conversationId}`,
+          );
+          expect(await page.getByText("This is done.").count()).toBe(0);
+          await still(page);
+          /*
+           * FOUND ON STAGING (1.5, E2E 309): the shell's rails toggle sat over the finding's Back, so
+           * the page had no way back, and its bar had no Search. Back and Search are what a press at
+           * their middle reaches, Search ends the bar and the gear the heading, as the design's
+           * finding page draws them.
+           */
+          const head = await page.evaluate(() => {
+            const reached = (selector: string) => {
+              const one = document.querySelector(selector);
+              const box = one?.getBoundingClientRect();
+              const hit = box
+                ? document.elementFromPoint(
+                    box.x + box.width / 2,
+                    box.y + box.height / 2,
+                  )
+                : null;
+              return !!one && !!hit && one.contains(hit);
+            };
+            const edge = (selector: string) =>
+              document.querySelector(selector)?.getBoundingClientRect().right ??
+              Number.NaN;
+            return {
+              back: reached('[aria-label="Back to Inbox"]'),
+              search: reached('.inbox-bar [aria-label="Search OpenBot"]'),
+              gearGap:
+                edge(".inbox-heading") -
+                edge('.inbox-heading [aria-label="Proactive checks"]'),
+              searchGap:
+                document.documentElement.clientWidth -
+                edge('.inbox-bar [aria-label="Search OpenBot"]'),
+            };
+          });
+          expect(head.back).toBe(true);
+          expect(head.search).toBe(true);
+          expect(head.gearGap).toBeLessThan(12);
+          expect(head.searchGap).toBeLessThan(40);
+          await shoot(page, `work-on-finding-working-${name}`);
+          await link.click();
+          await page.waitForURL(
+            `${ORIGIN}/channel/${WORK_TASK.conversationId}`,
+          );
+        }, 120_000);
+
+        test(`a finding whose run couldn't finish says so, with Try again, never done, ${name}`, async () => {
+          const { page, asked: requests } = await open(
+            engine,
+            `/inbox/findings/${FINDING_ID}`,
+            { view, theme, world: { ...WORLD, work: "failed", worked: true } },
+          );
+          const work = page.locator(`${REGION} [data-finding-work]`);
+          await expectSettled(() =>
+            work.getAttribute("data-finding-work"),
+          ).toBe("failed");
+          const alert = work.locator('[data-slot="finding-turn-failed"]');
+          await alert.waitFor();
+          expect(await alert.getByText("Couldn't finish").count()).toBe(1);
+          expect(await alert.textContent()).toContain(
+            "Your AI provider refused the request",
+          );
+          expect(await page.getByText("This is done.").count()).toBe(0);
+          expect(
+            await work
+              .getByRole("link", { name: "Open conversation" })
+              .getAttribute("href"),
+          ).toBe(`/channel/${WORK_TASK.conversationId}`);
+          await still(page);
+          await shoot(page, `work-on-finding-failed-${name}`);
+          // Try again runs it once more, and the finding says it is working again.
+          await alert.getByRole("button", { name: "Try again" }).click();
+          await expectSettled(() =>
+            work.getAttribute("data-finding-work"),
+          ).toBe("working");
+          expect(writesIn(await requests())).toEqual([
+            `POST /api/v2/organizations/default/tasks/${WORK_TASK.id}/retry`,
+          ]);
+        }, 120_000);
+      }
   }
 });

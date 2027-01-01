@@ -4,7 +4,6 @@ import {
   beforeAll,
   beforeEach,
   expect,
-  mock,
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -37,13 +36,14 @@ import {
   botPath,
   botResponse,
 } from "./bots-api";
+import { mockModuleForThisFile } from "./module-mock";
 import { settleReactWork } from "./settle-react-work";
 
 /*
  * `import.meta.glob` is Vite's, and `bun test` has no Vite: a brand with a vendored mark resolves to
  * something drawable, one without to null, as the sheet's tests stub it.
  */
-mock.module("@/lib/marks", () => ({
+await mockModuleForThisFile("@/lib/marks", () => ({
   markFor: (id: string | null | undefined) =>
     id ? `data:image/svg+xml,${id}` : null,
 }));
