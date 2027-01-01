@@ -121,6 +121,7 @@ export function ConversationView({
   refusals,
   stoppedNotice,
   carryOn,
+  onSendUnsent,
   onStopResume,
   continueStopped,
   stoppedDismissed,
@@ -266,6 +267,8 @@ export function ConversationView({
    * parked, drawn as queued, and sent once that turn is over.
    */
   carryOn?: string;
+  /** Try again beside `stopped`, for a message that never reached the server (the transcript's). */
+  onSendUnsent?: () => void;
   /**
    * Stops a turn that goes on by itself at a usage limit's reset, before it does (the transcript's
    * `onStopResume`), given when it would have.
@@ -1154,6 +1157,9 @@ export function ConversationView({
               : {})}
             {...(stopped && pressCarryOn && !disabled
               ? { onCarryOn: pressCarryOn }
+              : {})}
+            {...(stopped && onSendUnsent && !disabled && !readOnly
+              ? { onSendUnsent }
               : {})}
             {...(pressContinueStopped && !disabled && !readOnly
               ? { onContinueStopped: pressContinueStopped }
