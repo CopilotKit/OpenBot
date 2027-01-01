@@ -3365,6 +3365,7 @@ function MessageBox({
       <form
         aria-busy={isBusy}
         className={cn("overflow-hidden", MESSAGE_BOX_FRAME)}
+        data-one-line={oneLine ? "" : undefined}
         data-slot="composer"
         data-typing={draft.isEmpty ? undefined : ""}
         onSubmit={handleFormSubmit}
