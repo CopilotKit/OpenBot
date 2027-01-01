@@ -56,15 +56,8 @@ buttons are at its foot. On a tablet the card keeps a readable width in the midd
 
 ## Home
 
-Home is where you start a new conversation. To start one, press OpenBot's orb at the top of the
-sidebar, or press
-**New conversation** beside Conversations (in OpenBot Desktop, ⌘N on a Mac or Ctrl+N on Windows
-too, or File → New Subthread in the Mac's menu bar). In a browser, ⌘K or Ctrl+K and then
-**New conversation** does it from the keyboard. Home greets you and holds the message box.
-Write what you want and send it: your default Bot answers, and the line above the box names it.
-Your default Bot is your own General Assistant (when OpenBot runs on your own computer, the Bot you
-picked at setup), whichever Bot you talked to last. If you don't have one, it's the Bot you last
-talked to.
+Home greets you and holds the message box. It's where you start a new conversation: see [Start a new
+conversation](#start-a-new-conversation) below.
 
 You don't have to click the message box first. On Home and in a conversation, start typing anywhere
 outside a box, and your words go into the message box, from the first letter. Keys held with ⌘, Ctrl
@@ -81,10 +74,27 @@ In the team edition, **Explore Bots** under the box shows up to four Bots shared
 to start a conversation with it. **All Bots** opens the Bots page, with the rest.
 
 In the new design, Home is OpenBot's name and the message box, whose button at the bottom names the
-Bot it goes to (see "Send from Home" below). If you have no Bots yet, **Explore Bots** under the box
-opens the Bots page. The greeting and a Bot's starter tasks are in your chat with that Bot while it is
-empty. **OpenBot for Business** is in your account menu, at the bottom of the left edge, and what is
-working now shows as a dot on the Bot's button at the left edge and in the Inbox.
+Bot it goes to (see **Send from Home** in [Your chat with a Bot, and its
+subthreads](#your-chat-with-a-bot-and-its-subthreads)). If you have no Bots yet, **Explore Bots**
+under the box opens the Bots page. The greeting and a Bot's starter tasks are in your chat with that
+Bot while it is empty. **OpenBot for Business** is in your account menu, at the bottom of the left
+edge, and what is working now shows as a dot on the Bot's button at the left edge and in the Inbox.
+
+### Start a new conversation
+
+Press OpenBot's orb at the top of the sidebar, or press **New conversation** beside Conversations (in
+OpenBot Desktop, ⌘N on a Mac or Ctrl+N on Windows too, or File → New Subthread in the Mac's menu
+bar). In a browser, ⌘K or Ctrl+K and then **New conversation** does it from the keyboard. Home opens.
+Write what you want and send it: your default Bot answers, and the line above the box names it.
+Your default Bot is your own General Assistant (when OpenBot runs on your own computer, the Bot you
+picked at setup), whichever Bot you talked to last. If you don't have one, it's the Bot you last
+talked to.
+
+In the new design, each Bot has one chat with you, so sending from Home goes into your chat with the
+Bot in the box rather than a new conversation. For a new thread of work with a Bot, start a subthread:
+press **New Subthread** in the Bot's list of subthreads, or ⌘N or Ctrl+N in OpenBot Desktop, or ⌘K or
+Ctrl+K and **New Subthread** in a browser (see **Start a subthread** in [Your chat with a Bot, and its
+subthreads](#your-chat-with-a-bot-and-its-subthreads)).
 
 ### Choose which Bot answers
 
