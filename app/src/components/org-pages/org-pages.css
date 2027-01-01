@@ -447,7 +447,7 @@
   height: var(--height);
   min-height: 1px;
   border-radius: 2px 2px 0 0;
-  background: linear-gradient(163deg, #9b97fc, #686dd2);
+  background: linear-gradient(163deg, var(--day-column), var(--day-column-end));
   opacity: 0.72;
 }
 
@@ -582,19 +582,24 @@
   padding: 24px 31px 24px 26px;
   overflow: hidden;
   border-radius: var(--radius);
-  /* prototype 1835-1836: no token carries these. */
+  /* prototype 1835-1840: the `bill-hero-*` tokens, light and dark. */
   background:
-    radial-gradient(ellipse 56% 150% at 105% -6%, #a7edfb63, transparent 78%),
-    radial-gradient(ellipse 63% 122% at 69% 105%, #d8c7ff86, transparent 80%),
-    linear-gradient(105deg, #f3f5ff, #ebefff 75%, #eef6ff);
-}
-
-/* prototype 1839-1840. */
-:root[data-redesign].dark .org-bill-hero {
-  background:
-    radial-gradient(ellipse 56% 150% at 105% -6%, #3098bc37, transparent 78%),
-    radial-gradient(ellipse 63% 122% at 69% 105%, #8a61dc36, transparent 80%),
-    linear-gradient(105deg, #23232e, #25283e 75%, #232a3f);
+    radial-gradient(
+      ellipse 56% 150% at 105% -6%,
+      var(--bill-hero-cyan),
+      transparent 78%
+    ),
+    radial-gradient(
+      ellipse 63% 122% at 69% 105%,
+      var(--bill-hero-violet),
+      transparent 80%
+    ),
+    linear-gradient(
+      105deg,
+      var(--bill-hero-from),
+      var(--bill-hero-mid) 75%,
+      var(--bill-hero-to)
+    );
 }
 
 /* The dot texture, fading in to the right (prototype 1842). */
@@ -632,18 +637,14 @@
 
 /* A ray not reached yet: `--meterEmpty` (prototype 1721, 1725). */
 :root[data-redesign] .org-gauge [data-lit="false"] {
-  stroke: #1418361a;
-}
-
-:root[data-redesign].dark .org-gauge [data-lit="false"] {
-  stroke: #d9deff29;
+  stroke: var(--meter-empty);
 }
 
 :root[data-redesign] .org-gauge > span {
   display: block;
   width: 48%;
   /* prototype 1851. */
-  filter: drop-shadow(0 4px 12px #7644ea21);
+  filter: drop-shadow(0 4px 12px var(--run-gauge-glow));
 }
 
 :root[data-redesign] .org-gauge > span svg {
@@ -714,14 +715,10 @@
   align-items: center;
   gap: 4px;
   min-height: 24px;
-  color: #5155be;
+  color: var(--page-accent);
   font-size: 12.8px;
   font-weight: 540;
   text-decoration: none;
-}
-
-:root[data-redesign].dark .org-link {
-  color: #b9beff;
 }
 
 :root[data-redesign] .org-link:hover {
@@ -895,7 +892,11 @@
 /* Usage: the picked day's bar, and the one under the pointer. */
 :is(:root[data-redesign], [data-org-card]) .org-day[data-picked] > span,
 :is(:root[data-redesign], [data-org-card]) .org-day:hover > span {
-  background: linear-gradient(170deg, #8d84ff, #5158d3);
+  background: linear-gradient(
+    170deg,
+    var(--day-column-picked),
+    var(--day-column-picked-end)
+  );
   opacity: 1;
 }
 
