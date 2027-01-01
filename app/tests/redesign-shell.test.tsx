@@ -552,6 +552,40 @@ describe.skipIf(!asked)("the new design's frame", () => {
           expect(found).toEqual([]);
         }, 240_000);
 
+  /*
+   * One main landmark on every page, in both designs: the content column, never nested, never the
+   * rails, a panel or the phone's tab bar. The new design's frame drew none, so a screen reader's
+   * "main" jump found nothing (WCAG 1.3.1, ARIA landmarks: one main per page).
+   */
+  for (const redesign of [true, false])
+    for (const size of [HEAD_SIZES[0], PHONE])
+      test(`every page has exactly one main landmark, ${redesign ? "new design" : "today's design"}, at ${size.width}px, in chromium`, async () => {
+        const found: string[] = [];
+        for (const path of [...HEADS.map((head) => head.path), "/admin"]) {
+          const page = await open(
+            "chromium",
+            `${path}${path.includes("?") ? "&" : "?"}frame=app${redesign ? "" : "&redesign=0"}`,
+            "light",
+            size,
+          );
+          try {
+            // The app's frame, either design's, then the page in it once every read is answered:
+            // a page's own main, nested, is drawn by then.
+            await page
+              .locator(".redesign-shell, [data-slot=sidebar-wrapper]")
+              .first()
+              .waitFor();
+            await still(page);
+            // at once: the page is still, and the count is the finding, with its page named.
+            const count = await page.getByRole("main").count();
+            if (count !== 1) found.push(`${path}: ${count}`);
+          } finally {
+            await page.close();
+          }
+        }
+        expect(found).toEqual([]);
+      }, 600_000);
+
   for (const engine of ["chromium", "webkit"] as const)
     test(`the switch: without the new design the app draws today's frame and lists no focus mode; with it, the new frame, in ${engine}`, async () => {
       const off = await open(
