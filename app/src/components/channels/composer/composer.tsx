@@ -105,6 +105,7 @@ import {
   toDraft,
 } from "./draft";
 import { CONTROLS_ROW, MESSAGE_BOX_FRAME } from "./frame";
+import { type PutBack, recordPutBack, sentUnderOf } from "./kept-first-message";
 import { keepLinesAsTyped } from "./line-breaks";
 import { type ComposerMenuRow, MessageOptions } from "./message-options";
 import { setOutgoingIn } from "./outgoing";
@@ -1617,6 +1618,14 @@ function MessageBox({
   /** Where what was typed during a Send that makes a conversation was kept, until that Send is over. */
   const wroteFollowUp = useRef<string | undefined>(undefined);
   const followUpHeld = useRef(0);
+  /**
+   * A failed Send's words and files, put back in the box (`submitDraft`) under the id the message
+   * went under: recorded with the draft they are saved in, so a next page can take them out again if
+   * the server had the message after all (`recordPutBack`, kept-first-message.ts).
+   */
+  const putBackPending = useRef<Omit<PutBack, "whole" | "between"> | null>(
+    null,
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: `draftRestored` is the trigger to save once the saved files are back.
   useEffect(() => {
     if (!savedKey) {
@@ -1691,6 +1700,16 @@ function MessageBox({
         : held.length,
       savedAt: Date.now(),
     });
+    // The first save after a failed Send put its words back: the box as the put-back left it.
+    const putBack = putBackPending.current;
+    if (putBack && !isSubmitting) {
+      putBackPending.current = null;
+      recordPutBack(savedKey, {
+        ...putBack,
+        between: " ",
+        whole: segmentsToPlainText(value),
+      });
+    }
     const before = savedHeld.current;
     if (
       holdsFilesUntilSent &&
@@ -2485,6 +2504,25 @@ function MessageBox({
          * screen shows, and on the strip it would only be refused again by the next Send.
          */
         for (const id of refusedHeldAttachments(error)) removeAttachment(id);
+        /*
+         * RECORDED UNDER THE MESSAGE'S ID, WHEN IT GOT ONE (`sentUnderOf`). A page going away sees its
+         * Send fail though the server may have the message; the next page takes these words out of
+         * the box again if the thread has it, and the box is as this left it (`takeBackDelivered`).
+         */
+        const sentAs = sentUnderOf(error);
+        const refused = new Set(refusedHeldAttachments(error));
+        putBackPending.current = sentAs
+          ? {
+              id: sentAs,
+              words: segmentsToPlainText(segments),
+              files: submitted.attachments.flatMap((attachment) => {
+                const rowId = stagedRowId(attachment);
+                return rowId === undefined || refused.has(attachment.id)
+                  ? []
+                  : [rowId];
+              }),
+            }
+          : null;
         /*
          * THE WORDS COME BACK IN FRONT OF WHATEVER ARRIVED WHILE THE SEND WAS OUT, NOT OVER IT.
          *

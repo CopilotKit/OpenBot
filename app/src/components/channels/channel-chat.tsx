@@ -56,9 +56,11 @@ import {
   forgetUnsent,
   handBackUnsent,
   keepUnsent,
+  noteSentUnder,
   putBackFirstMessage,
   putBackUnsent,
   putInBox,
+  sentUnderOf,
   takeBackDelivered,
 } from "@/components/channels/composer/kept-first-message";
 import { sendBoxAgain } from "@/components/channels/composer/send-on-open";
@@ -450,13 +452,6 @@ function markSaid<T>(error: T): T {
   if (typeof error === "object" && error !== null) saidOnScreen.add(error);
   return error;
 }
-
-/**
- * The id a failed send went under, beside its error (`say`), so what a send with no box of its own
- * puts in the box is recorded under it (`putInBox`): a page gone before it heard the server had the
- * message leaves the next page to take the words out again (`takeBackDelivered`).
- */
-const sentUnder = new WeakMap<object, string>();
 
 /**
  * The longest a message drawn as sent waits for its conversation to join its thread before it is
@@ -4305,8 +4300,8 @@ export function ChannelChat({
         // Queued, it waits in the queue, which keeps it; otherwise its words go back in the box.
         if (error instanceof StillWorkingError) forgetUnsent(channel.id);
         else handBackUnsent(channel.id);
-        if (typeof error === "object" && error !== null)
-          sentUnder.set(error, message.id);
+        // Whatever puts its words back in the box records them under this id (`recordPutBack`).
+        noteSentUnder(error, message.id);
         throw error;
       }
       // The turn ran: the server has the message.
@@ -4374,14 +4369,7 @@ export function ChannelChat({
     if (error instanceof StillWorkingError && !noBox) return;
     if (
       noBox &&
-      putInBox(
-        channel.id,
-        noBox.text,
-        noBox.attachments,
-        typeof error === "object" && error !== null
-          ? sentUnder.get(error)
-          : undefined,
-      )
+      putInBox(channel.id, noBox.text, noBox.attachments, sentUnderOf(error))
     )
       setComposerOpenings((count) => count + 1);
     if (typeof error === "object" && error !== null && saidOnScreen.has(error))
@@ -5951,6 +5939,9 @@ export function ChannelChat({
                   // Every step of a send that fails says so, once (`sayUnsaid`), and the words go back
                   // in the box (composer.tsx), for Try again.
                   sayUnsaid(error, { id: addsUnder });
+                  // The box records what it puts back under the id the message went under
+                  // (`recordPutBack`): `say`'s own, or, where it never got that far, this one.
+                  if (addsUnder) noteSentUnder(error, addsUnder);
                   throw error;
                 } finally {
                   // Try again's id is for this one send, whichever way it went.
