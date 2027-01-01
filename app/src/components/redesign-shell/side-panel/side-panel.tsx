@@ -94,7 +94,7 @@ export type PanelOptions = {
   actions?: ReactNode;
   /** Fill the screen (the phone's Subthreads and Bots tabs). */
   fullScreen?: boolean;
-  /** Drawn above the panel's head (the phone's Home button). */
+  /** Drawn first in the panel's head, where Back would be (the phone's Home button). */
   phoneHeader?: ReactNode;
   /** Drawn below the panel's body (the phone's tab bar). */
   phoneFooter?: ReactNode;
@@ -343,7 +343,6 @@ export function SidePanelHost() {
           showCloseButton={false}
           side="right"
         >
-          {host.shown.phoneHeader}
           <PanelHead compact />
           <PanelBody />
           <PhoneFooter />
@@ -365,6 +364,16 @@ function WidePanel() {
       id={PANEL_ID}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
+        // A dialog, menu or list opened from the panel is drawn elsewhere, but React still passes its
+        // keys up through here; and just after it opens, focus can still be in the panel. Either way
+        // its Escape closes it, never the panel under it (as the Inbox's Escape does, inbox-origin.tsx).
+        if (!event.currentTarget.contains(event.target as Node)) return;
+        if (
+          document.querySelector(
+            "[role=dialog], [role=alertdialog], [role=menu], [role=listbox]",
+          )
+        )
+          return;
         event.preventDefault();
         host.close();
       }}
@@ -374,7 +383,6 @@ function WidePanel() {
       style={host.width === null ? undefined : { width: host.width }}
     >
       <ResizeGrip />
-      {host.shown?.phoneHeader}
       <PanelHead />
       <PanelBody />
       <PhoneFooter />
@@ -394,6 +402,11 @@ function PanelHead({ compact = false }: { compact?: boolean }) {
   };
   return (
     <div className="side-panel-head">
+      {/*
+       * The phone's head control (Home, on the Subthreads and Bots lists) starts the head's own row,
+       * where Back would be: the design puts Home in the head only when there is no Back.
+       */}
+      {host.backLabel ? null : host.shown.phoneHeader}
       {host.backLabel ? (
         <Tooltip>
           <TooltipTrigger

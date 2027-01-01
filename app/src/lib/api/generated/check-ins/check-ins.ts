@@ -2254,7 +2254,7 @@ export const getListBotCheckInItemsQueryKey = (
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
-    | OrganizationNotFoundResponse
+    | CheckInBotNotFoundResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse
@@ -2267,7 +2267,7 @@ export const getListBotCheckInItemsQueryOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
-    | OrganizationNotFoundResponse
+    | CheckInBotNotFoundResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
@@ -2329,7 +2329,7 @@ export type ListBotCheckInItemsQueryError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | ForbiddenResponse
-  | OrganizationNotFoundResponse
+  | CheckInBotNotFoundResponse
   | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
@@ -2344,7 +2344,7 @@ export function useListBotCheckInItems<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
-    | OrganizationNotFoundResponse
+    | CheckInBotNotFoundResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
@@ -2388,7 +2388,7 @@ export function useListBotCheckInItems<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
-    | OrganizationNotFoundResponse
+    | CheckInBotNotFoundResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
@@ -2432,7 +2432,7 @@ export function useListBotCheckInItems<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
-    | OrganizationNotFoundResponse
+    | CheckInBotNotFoundResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
@@ -2468,7 +2468,7 @@ export function useListBotCheckInItems<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
-    | OrganizationNotFoundResponse
+    | CheckInBotNotFoundResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,

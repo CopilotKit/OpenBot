@@ -658,8 +658,11 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
           {options.onStop && (selected.job?.canStop || stopping) ? (
             <button
               aria-busy={stopping || undefined}
+              aria-label={stopping ? "Stopping…" : "Stop"}
+              className="rd-stop"
               disabled={stopping}
               onClick={() => options.onStop?.(selected)}
+              title={stopping ? "Stopping…" : "Stop"}
               type="button"
             >
               <IconPlayerStop aria-hidden />

@@ -36,6 +36,7 @@ import {
   useCurrentOrganizationId,
 } from "./current";
 import { InNoOrganization } from "./in-no-organization";
+import { organizationLabel } from "./label";
 import { noteLeftOrganization } from "./left";
 
 /** One of the person's organizations, with the server's verdicts: their role in it, and `active`. */
@@ -341,17 +342,37 @@ export async function ensureCurrentOrganization(
 }
 
 /**
- * The name of the organization the person is working in, for a page that says whose something is.
- * Undefined until the list has answered, and where OpenBot keeps one organization and lists none.
+ * The organization the person is working in, as listed. Undefined until the list has answered, and
+ * where OpenBot keeps one organization and lists none.
  */
-export function useCurrentOrganizationName(): string | undefined {
+function useCurrentOrganization(): OrganizationSummary | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   const mine = useQuery({
     ...ownOrganizationsQueryOptions(),
     enabled: capabilities.data?.edition === "team",
   });
-  return mine.data?.organizations.find((one) => one.id === mine.data?.currentId)
-    ?.name;
+  return mine.data?.organizations.find(
+    (one) => one.id === mine.data?.currentId,
+  );
+}
+
+/**
+ * The name of the organization the person is working in, as every screen shows it: the account
+ * menu, Settings and any page that says whose something is read this one name (`organizationLabel`:
+ * the person's own one is "Personal"). Undefined until the list has answered, and where OpenBot
+ * keeps one organization and lists none.
+ */
+export function useCurrentOrganizationName(): string | undefined {
+  const current = useCurrentOrganization();
+  return current ? organizationLabel(current) : undefined;
+}
+
+/**
+ * The name the organization is stored under, for a box that renames it (onboarding's About you),
+ * never for a label: a label reads `useCurrentOrganizationName`.
+ */
+export function useCurrentOrganizationStoredName(): string | undefined {
+  return useCurrentOrganization()?.name;
 }
 
 /**

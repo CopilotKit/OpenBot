@@ -845,15 +845,46 @@
   width: 100%;
 }
 
-/* The filter's choices. */
+/*
+ * The list's menus, a row's options and the filter's choices, at the design's popover width: 244px,
+ * less on a narrow screen. The filter's choices each sit on one line with their count, then the check.
+ */
+:is(.driver-choices, .row-menu) {
+  width: min(244px, 94vw);
+  padding: 5px;
+}
+
+.driver-choices [data-slot="dropdown-menu-radio-item"] {
+  gap: 12px;
+  min-height: 38px;
+  padding-block: 9px;
+  padding-inline-start: 12px;
+  font-size: var(--text-13\.5);
+  line-height: 1.5;
+}
+
 .driver-choices .driver-label {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 510;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .driver-choices .driver-count {
+  flex: none;
   color: var(--soft);
+  font-size: var(--text-12);
   font-style: normal;
+  font-weight: 420;
   font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 820px), (pointer: coarse) {
+  .driver-choices [data-slot="dropdown-menu-radio-item"] {
+    min-height: 44px;
+  }
 }
 
 /* The undo offer, beside the list. */
@@ -979,7 +1010,13 @@
   padding: 0 0 20px;
 }
 
+/*
+ * The title that chooses the Bot: its name and chevron on one line, as wide as they are, the name
+ * cut short with an ellipsis before the chevron ever leaves the line.
+ */
 .side-panel-title .byBot {
+  display: inline-flex;
+  align-items: center;
   justify-content: flex-start;
   gap: 8px;
   max-width: 100%;
@@ -987,20 +1024,21 @@
   height: 44px;
   padding-inline: 5px;
   color: var(--foreground);
-  font-size: var(--text-16);
-  font-weight: 590;
-  line-height: 1.2;
-  letter-spacing: -0.023em;
+  font: inherit;
+  letter-spacing: inherit;
   text-align: start;
+  vertical-align: middle;
 }
 
 .side-panel-title .byBot > span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .side-panel-title .byBot > .icon {
+  flex: none;
   width: 14px;
   height: 14px;
   color: var(--list-muted);

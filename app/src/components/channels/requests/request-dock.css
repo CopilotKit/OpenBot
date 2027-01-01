@@ -352,12 +352,17 @@
   min-height: 34px;
 }
 
-/* Write a reply is a plain button, so it takes the quick replies' type by hand. */
+/* Write a reply is a plain button, so it takes the quick replies' type by hand, with its pencil. */
 .request-dock [data-kind="question"] .rd-choices .rd-ask-other {
   font-size: 13px;
   font-weight: 550;
   color: var(--rd-muted);
   padding-inline: 10px;
+}
+
+.request-dock .rd-choices .rd-ask-other svg {
+  width: 16px;
+  height: 16px;
 }
 
 .request-dock .rd-choices button[aria-busy="true"] {
@@ -667,12 +672,23 @@
     font-size: 13px;
     text-wrap: balance;
   }
-  .request-dock [data-kind="question"] .rd-choices .rd-ask-other {
+  /*
+   * Beside quick replies, Write a reply steps down to its pencil, as the design's does. On its own
+   * (a question that takes words only) it keeps its words: a lone pencil would say nothing.
+   */
+  .request-dock
+    [data-kind="question"]
+    .rd-choices:has(> :not(.rd-ask-other))
+    .rd-ask-other {
     padding: 0;
     width: 44px;
     flex-shrink: 0;
   }
-  .request-dock [data-kind="question"] .rd-choices .rd-ask-other span {
+  .request-dock
+    [data-kind="question"]
+    .rd-choices:has(> :not(.rd-ask-other))
+    .rd-ask-other
+    span {
     display: none;
   }
   .request-dock [data-kind="approval"] .rd-choices button {
@@ -696,9 +712,14 @@
 }
 
 @container (max-width: 465px) {
+  /*
+   * With the pager beside them, Take over steps down to its icon, as the design's does, and so does
+   * Stop, which the design keeps in the work's own menu and this dock keeps in its row: both keep
+   * their names, and the row keeps clear of the column's edge.
+   */
   .request-dock[data-count]:not([data-count="1"])
     .rd-manage
-    .rd-take-over
+    :is(.rd-take-over, .rd-stop)
     span {
     display: none;
   }

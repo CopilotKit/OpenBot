@@ -29,7 +29,7 @@ import {
 } from "@/lib/ai-connection/queries";
 import { currentUserQueryOptions, needsOnboarding } from "@/lib/auth/queries";
 import { useRedesign } from "@/lib/deployment/queries";
-import { loadFailure } from "@/lib/load-failure";
+import { failureOf, loadFailure } from "@/lib/load-failure";
 import {
   closeOnboardingAttempt,
   currentOnboardingAttempt,
@@ -381,6 +381,31 @@ function OnboardingSteps({
       () => undefined,
     );
 
+  /*
+   * THE CARD'S CLOSE (the new design's X, "Close setup"). As the design's close leaves its setup for
+   * the app on any step, it finishes setup here, with what the steps before have already saved, and
+   * goes where the person was headed, or home: on the first task that is skipping it, nothing sent.
+   * Setup is never left half-done, so the next load never sends the person back to it. Not offered
+   * while OpenBot Cloud holds the person for an AI (`holdsBack`): the gate would only bring them
+   * back, and Sign out is their way out. Once: a second press, or one while Start task finishes,
+   * does nothing. A completion that fails says so in the card and the close is usable again.
+   */
+  const [closeError, setCloseError] = React.useState<string | null>(null);
+  const closing = React.useRef(false);
+  const close = () => {
+    if (closing.current || complete.isPending || leaving) return;
+    closing.current = true;
+    setCloseError(null);
+    finish(() => void navigate({ href: afterOnboarding(next) })).catch(
+      (thrown: unknown) => {
+        closing.current = false;
+        setCloseError(
+          failureOf(thrown, "Couldn't finish setting up. Try again.").message,
+        );
+      },
+    );
+  };
+
   const at = ids.indexOf(current);
   const props: StepProps = {
     next:
@@ -444,6 +469,9 @@ function OnboardingSteps({
             rows: activity.rows,
             progress,
             confirmNotifications: () => setNotificationsConfirmed(true),
+            ...(holdsBack ? {} : { close }),
+            closing: complete.isPending || leaving,
+            closeError,
           }}
         >
           {/* Swap screens with the URL. Motion inside the new step can play without holding focus or Back on the previous step. */}

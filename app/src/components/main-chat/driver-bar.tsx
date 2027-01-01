@@ -52,8 +52,8 @@ export function DriverBar({
   return (
     /*
      * In the message box's own frame and glass, as the design draws it (its `#driverBar` sits inside
-     * `#composer`, the fields hidden): the decision dock above tucks under it as it does under the
-     * box, and the transcript runs on under it. Its own container, so it narrows with its column.
+     * `#composer`, the fields hidden): the stack draws the conversation's decision dock on the same
+     * glass, as the box's does (`MessageBoxDock`), and the transcript runs on under both. Its own container, so it narrows with its column.
      */
     <MessageBoxStack place="conversation">
       <div

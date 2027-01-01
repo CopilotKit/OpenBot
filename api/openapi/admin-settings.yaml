@@ -2058,6 +2058,15 @@ components:
             filters, and bringing back an entry they took off their Tasks list
             (restoreTaskListEntry). Absent from a server older than it, which
             serves none of them.
+        subthreadList:
+          type: boolean
+          description: >-
+            Whether listConversations takes subthreads, the new design's list
+            of subthreads for Home or one Bot (every Bot's subthreads with the
+            work they handed out, less main chats), with its first page's
+            driverCounts. Absent from a server older than it, which ignores
+            subthreads and lists those subthreads nowhere but under their main
+            chat (subthreadsOf).
         inbox:
           type: boolean
           description: >-
