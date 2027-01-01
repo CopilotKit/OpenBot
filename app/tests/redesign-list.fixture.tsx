@@ -49,7 +49,7 @@ type Wire = {
   lastReadAt: string | null;
   canRename: boolean;
   task: boolean;
-  state?: "approval";
+  state?: "approval" | "input";
   work: never[];
 };
 
@@ -111,7 +111,9 @@ for (const [index, mentions] of [
 const pages = new URLSearchParams(location.search).get("pages");
 if (pages) {
   conversations.length = 0;
-  for (let index = 0; index < (pages === "hidden" ? 101 : 51); index++) {
+  // The organization allows 50 pins. Every subsequent row can still need the person's attention.
+  const count = pages === "full" ? 1000 : pages === "hidden" ? 101 : 51;
+  for (let index = 0; index < count; index++) {
     const first = index < 50;
     const pin = first && !["review", "hidden", "held"].includes(pages);
     add("bot_atlas", index, pin ? String(index + 10) : null);
@@ -119,6 +121,9 @@ if (pages) {
     if (!row) continue;
     row.driver = pages === "hidden" && index < 100 ? "bot" : "person";
     if (first && pages === "review") row.state = "approval";
+    // The next page of approvals sorts ahead of the first page of questions.
+    if (pages === "full" && (!first || index === 19))
+      row.state = index >= 100 && index < 150 ? "approval" : "input";
   }
 }
 
@@ -147,6 +152,9 @@ const reviewScene = new URLSearchParams(location.search).has("review");
  * as on a real server, where they are a main chat's.
  */
 const servedScene = new URLSearchParams(location.search).has("served");
+// In the reopen scene Juno has both For review and an ordinary subthread. Its two other
+// person-driven rows are the waiting requests below.
+if (servedScene && reviewScene && !pages) add("bot_juno", 4, null);
 const waiting = [
   {
     id: "question:juno_plan",
@@ -451,6 +459,12 @@ async function answer(
     if (method === "PATCH" && !one[2]) {
       writes.push({ method, path, body });
       if (typeof body?.pinned === "boolean") {
+        if (
+          body.pinned &&
+          !row.pinned &&
+          conversations.filter((one) => one.pinned).length >= 50
+        )
+          return problem(409, "PIN_LIMIT_REACHED");
         row.pinned = body.pinned;
         row.pinRank = body.pinned
           ? String.fromCharCode(

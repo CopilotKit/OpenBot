@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { type Range, useVirtualizer } from "@tanstack/react-virtual";
 import { segmentsToPlainText } from "prompt-area/helpers";
 import {
   Fragment,
@@ -52,7 +52,11 @@ import { opensAsGroup } from "@/lib/channels/kind";
 import { maySubthreadMove } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import { ownsConversation } from "@/lib/channels/owner";
-import { channelKeys, channelQueryOptions } from "@/lib/channels/queries";
+import {
+  channelKeys,
+  channelQueryOptions,
+  SUBTHREAD_PAGE,
+} from "@/lib/channels/queries";
 import { isUnread, mentionCount } from "@/lib/channels/unread";
 import {
   useChangesConversationBots,
@@ -424,8 +428,11 @@ export function ScopedList({
     instead?: string;
     until: number;
   } | null>(null);
+  // Unpin can put a question in the middle of a long review. Draw its new button to receive focus.
+  const [focusTarget, setFocusTarget] = useState<string>();
   const focusAfter = useCallback((id: string, instead?: string) => {
     refocus.current = { id, instead, until: performance.now() + 1500 };
+    setFocusTarget(id);
   }, []);
   // The pager can disappear with its last page. Leave the keyboard at the first new row.
   const beforePage = useRef<Set<string> | null>(null);
@@ -436,7 +443,10 @@ export function ScopedList({
   // The next press is the person's own move: focus is theirs again.
   useEffect(() => {
     const free = () => {
-      refocus.current = null;
+      if (refocus.current) {
+        refocus.current = null;
+        setFocusTarget(undefined);
+      }
       beforePage.current = null;
     };
     window.addEventListener("keydown", free, true);
@@ -460,6 +470,7 @@ export function ScopedList({
     if (!wanted || !root) return;
     if (performance.now() > wanted.until) {
       refocus.current = null;
+      setFocusTarget(undefined);
       return;
     }
     const place = () => {
@@ -630,6 +641,8 @@ export function ScopedList({
   const seedOf = (row: ListRow) => botOf(row)?.avatarSeed;
   const finishOf = (row: ListRow) => botOf(row)?.finish;
 
+  // On a phone, All Bots shows a second line. The list measures each row once drawn.
+  const estimate = phone ? (home ? 56 : 44) : ROW;
   const rowFor = (row: ListRow, group: Group, index: number) => {
     const view = (
       <SubthreadRowView
@@ -801,7 +814,16 @@ export function ScopedList({
           section="review"
           title={INBOX_WORDS.review}
         >
-          {sections.review.map((row, i) => rowFor(row, "review", i))}
+          <VirtualRows
+            rows={sections.review}
+            current={openId}
+            focusTarget={focusTarget}
+            estimate={estimate}
+            more={subthreads.hasMore}
+            windowAfter={SUBTHREAD_PAGE}
+          >
+            {(row, i) => rowFor(row, "review", i)}
+          </VirtualRows>
         </Section>
       ) : null}
       <Section
@@ -826,7 +848,13 @@ export function ScopedList({
           <DraftRow finish={draftBot?.finish} seed={draftBot?.avatarSeed} />
         ) : null}
         {sections.rest.length > 0 ? (
-          <VirtualRows rows={sections.rest}>
+          <VirtualRows
+            rows={sections.rest}
+            current={openId}
+            focusTarget={focusTarget}
+            estimate={estimate}
+            more={subthreads.hasMore}
+          >
             {(row, i) => rowFor(row, "rest", i)}
           </VirtualRows>
         ) : draftOpen ? null : (
@@ -1112,7 +1140,8 @@ function PhoneBotTools({
 }
 
 /**
- * Pinned, in the person's own order, every row drawn. With two or more pins a row can be dragged or
+ * Pinned, in the person's own order. The organization allows 50 pins per person, so the drag can
+ * measure every row (api/openapi/conversations.yaml). With two or more pins a row can be dragged or
  * moved with Alt+Up/Down. While a row is held the section keeps the rows it had, so nothing moves
  * under the pointer; once let go, the list draws the new order and the rows settle into it.
  */
@@ -1212,7 +1241,7 @@ function PinnedSection({
 }
 
 /**
- * A page can end entirely in Pinned or For review, without any virtual rows. Observe one end for
+ * A page can end entirely in Pinned or For review, without any ordinary subthreads. Observe one end for
  * the list. Keep observing across reads: if a filter hides a whole page the end stays in view,
  * so the observer doesn't fire again and the button leaves the next read to the person.
  */
@@ -1260,15 +1289,26 @@ function OlderSubthreads({
   );
 }
 
-/** Subthreads, the long section: only the rows in sight and around the one with focus are drawn. */
+/** For review and Subthreads share the list's scroll. A short review keeps its ordinary flow. */
 function VirtualRows({
   rows,
+  current,
+  focusTarget,
+  estimate,
+  more,
+  windowAfter = 0,
   children,
 }: {
   rows: ListRow[];
+  current: string | undefined;
+  focusTarget: string | undefined;
+  estimate: number;
+  more: boolean;
+  windowAfter?: number;
   children: (row: ListRow, index: number) => ReactNode;
 }) {
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLOListElement>(null);
+  const windowed = rows.length > windowAfter;
   /*
    * What the list scrolls in (the column's list, the phone's full-screen list), found from these
    * rows themselves: from the list's own ref it was not there yet when the list opened with its rows
@@ -1276,46 +1316,89 @@ function VirtualRows({
    */
   const scroller = useScrollParent(box);
   // Where these rows start in the list's scroll, under the sections above them.
-  const scrollMargin = useOffsetIn(box, scroller);
-  const { rangeExtractor, focusProps } = useFocusBand(OVERSCAN);
+  const scrollMargin = useOffsetIn(box, windowed ? scroller : null);
+  const {
+    focused,
+    rangeExtractor: aroundFocus,
+    focusProps,
+  } = useFocusBand(OVERSCAN, rows);
+  const retained = useMemo(() => {
+    const indexes = new Set<number>();
+    for (const id of [current, focusTarget]) {
+      if (!id) continue;
+      const index = rows.findIndex((row) => row.id === id);
+      if (index >= 0) indexes.add(index);
+    }
+    return indexes;
+  }, [rows, current, focusTarget]);
+  // Tab and Shift+Tab can enter from either end after scrolling away. Keep aria-current in the page.
+  const rangeExtractor = useCallback(
+    (range: Range) => {
+      const indexes = new Set(aroundFocus(range));
+      indexes.add(0);
+      indexes.add(range.count - 1);
+      for (const index of retained) indexes.add(index);
+      return [...indexes].sort((a, b) => a - b);
+    },
+    [aroundFocus, retained],
+  );
+  const getItemKey = useCallback(
+    (index: number) => rows[index]?.id ?? index,
+    [rows],
+  );
 
   const virtualizer = useVirtualizer({
+    enabled: windowed,
     count: rows.length,
     getScrollElement: () => scroller,
     initialOffset: () => scroller?.scrollTop ?? 0,
-    estimateSize: () => ROW,
-    getItemKey: (index) => rows[index]?.id ?? index,
+    estimateSize: () => estimate,
+    getItemKey,
     overscan: OVERSCAN,
     gap: ROW_GAP,
     scrollMargin,
     rangeExtractor,
     useAnimationFrameWithResizeObserver: true,
   });
-  const drawn = virtualizer.getVirtualItems();
-
+  const drawn = windowed ? virtualizer.getVirtualItems() : [];
+  const line = (index: number, top?: number) => {
+    const row = rows[index];
+    if (!row) return null;
+    return (
+      <li
+        aria-posinset={index + 1}
+        aria-setsize={more ? -1 : rows.length}
+        className={top === undefined ? undefined : "virtual-line"}
+        data-index={index}
+        key={row.id}
+        ref={top === undefined ? undefined : virtualizer.measureElement}
+        style={
+          top === undefined ? undefined : { transform: `translateY(${top}px)` }
+        }
+      >
+        {children(row, index)}
+      </li>
+    );
+  };
+  // The first measure after a short review grows can have no visible range yet. Keep the same
+  // focused button even if the new page of approvals sorts before the question it belongs to.
+  const content = !windowed
+    ? rows.map((_, index) => line(index))
+    : drawn.length
+      ? drawn.map((item) => line(item.index, item.start - scrollMargin))
+      : [
+          ...Array.from(retained, (index) => line(index)),
+          focused !== null && !retained.has(focused) ? line(focused) : null,
+        ];
   return (
-    <div
-      className="virtual-rows"
+    <ol
+      aria-busy={windowed && !drawn.length ? true : undefined}
+      className={drawn.length ? "virtual-rows" : "space-y-0.5"}
       ref={box}
-      style={{ height: virtualizer.getTotalSize() }}
+      style={drawn.length ? { height: virtualizer.getTotalSize() } : undefined}
       {...focusProps}
     >
-      {drawn.map((one) => {
-        const row = rows[one.index];
-        if (!row) return null;
-        return (
-          <div
-            className="virtual-line"
-            data-index={one.index}
-            key={one.key}
-            // Measured, not assumed: a row is 36px, or a finger's 44px where the design's `tap` holds.
-            ref={virtualizer.measureElement}
-            style={{ transform: `translateY(${one.start - scrollMargin}px)` }}
-          >
-            {children(row, one.index)}
-          </div>
-        );
-      })}
-    </div>
+      {content}
+    </ol>
   );
 }
