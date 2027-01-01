@@ -15,6 +15,7 @@ import type {
   CreateCheckInParams,
   CreateCheckInRequest,
   GetCheckInUsageParams,
+  ListBotCheckInItemsParams,
   ListCheckInItemsParams,
   ListCheckInsParams,
   StartedCheckInItem,
@@ -353,6 +354,31 @@ export const dismissCheckInItem = async (
   );
 };
 
+export const getMarkCheckInItemOpenedUrl = (
+  organizationId: string,
+  checkInItemId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/check-in-items/${encodeURIComponent(String(checkInItemId))}/opened`;
+};
+
+/**
+ * Record that the caller opened one of their items, as an app does when it shows the item's page. Only the first opening is kept: opening it again answers the same openedAt, so it is safe to retry. It changes nothing else about the item. Somebody else's item is not found.
+ * @summary Record that an item was opened
+ */
+export const markCheckInItemOpened = async (
+  organizationId: string,
+  checkInItemId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<CheckInItemResponse> => {
+  return apiRequest<CheckInItemResponse>(
+    getMarkCheckInItemOpenedUrl(organizationId, checkInItemId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
 export const getGiveCheckInItemFeedbackUrl = (
   organizationId: string,
   checkInItemId: string,
@@ -379,6 +405,45 @@ export const giveCheckInItemFeedback = async (
         checkInItemFeedbackRequest,
         options?.headers,
       ),
+    },
+  );
+};
+
+export const getListBotCheckInItemsUrl = (
+  organizationId: string,
+  botId: string,
+  params?: ListBotCheckInItemsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/check-in-items?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/check-in-items`;
+};
+
+/**
+ * Return one page of the items one Bot raised for the caller in its check-ins, open, dismissed or started, newest first, each with its status and openedAt: the Bot's Findings list. An item a later check-in cleared as no longer needed is left out. Only the caller's own items are listed. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what one Bot raised for the caller
+ */
+export const listBotCheckInItems = async (
+  organizationId: string,
+  botId: string,
+  params?: ListBotCheckInItemsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<CheckInItemPage> => {
+  return apiRequest<CheckInItemPage>(
+    getListBotCheckInItemsUrl(organizationId, botId, params),
+    {
+      ...options,
+      method: "GET",
     },
   );
 };

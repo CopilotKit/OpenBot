@@ -949,6 +949,38 @@ components:
             every other kind, on a task whose turns have not finished with
             words yet, and on a task whose last turn ended before servers kept
             it. Absent from a server that predates it. Absent or null: no Copy.
+        reconnect:
+          oneOf:
+            - $ref: '#/components/schemas/TaskReconnect'
+            - type: 'null'
+          description: >-
+            On a task that stopped for the person because its Bot found their
+            account for an app signed out, that app, for Reconnect. Null on
+            every other entry, and once the person reconnects the app. Absent
+            from a server that predates it.
+        tryingAgainAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: >-
+            On a task in progress that waits to try its turn again after a
+            failure that passes (a rate limit, a service that did not answer),
+            when it will next try, as the task's own tryingAgainAt says. Null
+            on every other entry. Absent from a server that predates it.
+    TaskReconnect:
+      type: object
+      description: >-
+        An app a task's Bot found the person's account signed out of, which
+        the person reconnects for the task to carry on.
+      required: [appId, name]
+      properties:
+        appId:
+          type: string
+          description: The app's id, as the connectors pages and app access name it.
+        name:
+          type: string
+          description: The app's name, as the person knows it.
     TaskListResult:
       type: object
       description: >-

@@ -7,6 +7,7 @@ import {
   useWaitingById,
 } from "@/components/approvals/waiting";
 import { IconArrowUpRight, IconCopy } from "@/components/icons";
+import { ReconnectAction } from "@/components/inbox/reconnect-action";
 import { copyText } from "@/components/settings/linked-accounts";
 import { originWords } from "@/components/suggestions/origin-bots";
 import { PausedRunAnswer } from "@/components/tasks-list/paused-run-answer";
@@ -248,6 +249,8 @@ function CopyResult({ result }: { result: TaskListResult }) {
  * - `continue`: the person stopped it; Continue runs it again from where it stopped (retryTask).
  * - `reply`: OpenBot stopped it at a limit; it carries on from a reply in its conversation.
  * - `again`: it couldn't finish and can run again: Try again (retryTask).
+ * - `reconnect`: it waits on an app whose account is signed out, as the server says (`reconnect`):
+ *   the app's own Reconnect, in place of Try again; the task carries on once it is connected.
  * - null: it can't run again (nothing to retry, or the server says no), or it is not stopped short.
  *
  * Until the task is read (or on a server that doesn't answer for it), a row the list says couldn't
@@ -256,9 +259,10 @@ function CopyResult({ result }: { result: TaskListResult }) {
 function carryOn(
   entry: TaskListEntry,
   task: BotTask | null | undefined,
-): "continue" | "reply" | "again" | null {
+): "continue" | "reply" | "again" | "reconnect" | null {
   if (entry.kind !== "task" || entry.state !== "needs_you" || entry.looksDone)
     return null;
+  if (entry.reconnect) return "reconnect";
   if (!task) return entry.ask === "retry" ? "again" : null;
   if (stoppedByYou(task)) return "continue";
   if (stoppedByOpenBot(task)) return entry.conversationId ? "reply" : null;
@@ -300,6 +304,7 @@ function TaskBody({ entry }: { entry: TaskListEntry }) {
           {entry.title}
         </h3>
       )}
+      {next === "reconnect" ? <ReconnectAction entry={entry} /> : null}
       <div className="inbox-answer-actions">
         {copy ? <CopyResult result={copy} /> : null}
         {next === "continue" || next === "again" ? (

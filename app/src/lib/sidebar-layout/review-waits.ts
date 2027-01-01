@@ -22,14 +22,17 @@ export const ATTENTION_WORDS: Record<Attention, string> = {
 
 /**
  * What an entry waits on, by what it asks: a run paused at its limit is paused, an approval (or an
- * approval card) needs approval, work that couldn't finish is an error, and anything else asked of
- * the person (a question, input, a review) needs a reply. Nothing on the list says a Bot is offline.
+ * approval card) needs approval, a task stopped on an app whose account is signed out is offline
+ * (`reconnect`, which the server sets from the account's state, never from words), work that
+ * couldn't finish is an error, and anything else asked of the person (a question, input, a review)
+ * needs a reply.
  */
 export function attentionOf(
-  entry: Pick<TaskListEntry, "kind" | "ask" | "pausedRun">,
+  entry: Pick<TaskListEntry, "kind" | "ask" | "pausedRun" | "reconnect">,
 ): Attention {
   if (entry.pausedRun) return "paused";
   if (entry.kind === "approval" || entry.ask === "approval") return "approval";
+  if (entry.reconnect) return "offline";
   if (entry.ask === "retry") return "error";
   return "input";
 }

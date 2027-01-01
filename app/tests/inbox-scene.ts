@@ -8,6 +8,8 @@ import type {
 } from "@/lib/api/generated/model";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { getGetTaskResponseMock } from "@/lib/api/generated/tasks/tasks.msw";
+import { appAccess } from "./app-access-fixture";
+import { botAppBody, botAppPath } from "./bot-grants-api";
 import { answerBotAttention, answerBotsList } from "./bots-api";
 
 /**
@@ -288,7 +290,7 @@ const DONE: TaskListEntry[] = [
 export function taskListPage(
   scene: Scene,
   url: URL,
-  world?: Pick<World, "more" | "restored" | "reopened">,
+  world?: Pick<World, "more" | "restored" | "reopened" | "served">,
 ): TaskListPage {
   // What was brought back from Dismissed, or reopened, stands for review again.
   const back = [
@@ -303,9 +305,15 @@ export function taskListPage(
     dismissedAt: null,
     day: null,
   }));
-  const open = [...needsYou(scene), ...(world?.more ? MORE : []), ...back];
+  const open = [
+    ...needsYou(scene),
+    ...(world?.more ? MORE : []),
+    ...(world?.served ? [OFFLINE] : []),
+    ...back,
+  ];
   const done = DONE.filter((one) => !world?.reopened?.includes(one.sourceId));
-  const all = [...open, ...HANDLED, ...done];
+  const handled = [...HANDLED, ...(world?.served ? [RETRYING] : [])];
+  const all = [...open, ...handled, ...done];
   const states = url.searchParams.getAll("state");
   const entries = states.length
     ? all.filter((one) => states.includes(one.state))
@@ -315,7 +323,7 @@ export function taskListPage(
     entries: entries.map((one) => ({ ...one, later: null })),
     counts: {
       needsYou: open.length,
-      beingHandled: HANDLED.length,
+      beingHandled: handled.length,
       done: done.length,
       now: open.filter((one) => one.speed === "now").length,
       later: 0,
@@ -487,6 +495,48 @@ const MORE: TaskListEntry[] = [
     42,
   ),
 ];
+
+/**
+ * What the server says of a finding and of tasks (`world.served`): what the Bot read in the finding's
+ * source (`excerpt`), a task stopped on an app whose account is signed out (`reconnect`), and one in
+ * progress waiting out a failure that passes (`tryingAgainAt`).
+ */
+export const FINDING_EXCERPT =
+  "Subject: Launch day: try OpenBot free\n\nStart your 14-day trial today: openbot.example/pricing-preview\n\nQuestions? Reply to this email and the team will help.";
+export const OFFLINE_TASK = "task:sheet";
+export const OFFLINE_APP = {
+  appId: "composio-googlesheets",
+  name: "Google Sheets",
+};
+export const RETRYING_TASK = "task:digest";
+const OFFLINE: TaskListEntry = entry(
+  {
+    id: OFFLINE_TASK,
+    title: "Update the launch tracker",
+    ask: "input",
+    taskId: "sheet",
+    conversationId: "conv_sheet",
+    reconnect: OFFLINE_APP,
+  },
+  "operations",
+  "09:30",
+  30,
+);
+const RETRYING: TaskListEntry = entry(
+  {
+    id: RETRYING_TASK,
+    title: "Summarize this week's signups",
+    state: "being_handled",
+    ask: "working",
+    waitingOn: "working",
+    taskId: "digest",
+    conversationId: "conv_digest",
+    tryingAgainAt: at("12:05"),
+  },
+  "growth",
+  "11:50",
+  31,
+);
 
 /** A task as getTask answers it, for the ones the Inbox reads on opening a task that stopped short. */
 function taskOf(id: string) {
@@ -661,6 +711,11 @@ export type World = {
   restored?: string[];
   /** Tasks reopened (reopenTask), by task id: for review again, off Done. */
   reopened?: string[];
+  /**
+   * What the server says of a finding and tasks: the finding's excerpt, a task stopped on a
+   * signed-out app (Reconnect), and one in progress trying again at a set time.
+   */
+  served?: boolean;
 };
 
 const problem = (status: number, code: string) =>
@@ -731,7 +786,34 @@ export function answerInbox(
     path === `${ORGANIZATION}/check-in-items/${FINDING_ID}` &&
     method === "GET"
   )
-    return Response.json({ checkInItem: FINDING });
+    return Response.json({
+      checkInItem: world.served
+        ? { ...FINDING, excerpt: FINDING_EXCERPT, openedAt: null }
+        : FINDING,
+    });
+  // The finding's page says it was opened (markCheckInItemOpened): once, kept by the server.
+  if (
+    path === `${ORGANIZATION}/check-in-items/${FINDING_ID}/opened` &&
+    method === "POST"
+  )
+    return Response.json({
+      checkInItem: { ...FINDING, excerpt: FINDING_EXCERPT, openedAt: NOON },
+    });
+  // The app the offline task stopped on, as the Bot's Apps row reads it: signed out, Reconnect.
+  if (
+    world.served &&
+    path === botAppPath(BOT.operations.id, OFFLINE_APP.appId) &&
+    method === "GET"
+  )
+    return Response.json(
+      botAppBody(
+        appAccess({
+          key: OFFLINE_APP.appId,
+          displayName: OFFLINE_APP.name,
+          state: "reconnect",
+        }),
+      ),
+    );
   if (
     path === `${ORGANIZATION}/check-in-items/${FINDING_ID}/work-on` &&
     method === "POST"

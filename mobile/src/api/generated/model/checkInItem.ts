@@ -75,4 +75,15 @@ export interface CheckInItem {
   replyBotId?: string;
   /** What found it, in words an app shows beside it: Watching {subject} for a check-in that watches something named, Chief of Staff's look for a Chief of Staff's item. Absent when neither, and from a server from before. */
   foundBy?: string;
+  /**
+   * What the Bot read in its source when it raised the item, quoted as it saw it, for a preview beside the source: at most 1000 characters, with anything that looks like a secret taken out. Null when the Bot quoted nothing. Absent from a server from before.
+   * @maxLength 1000
+   * @nullable
+   */
+  excerpt?: string | null;
+  /**
+   * When the caller first opened the item (markCheckInItemOpened), or null until they do. Absent from a server from before.
+   * @nullable
+   */
+  openedAt?: string | null;
 }
