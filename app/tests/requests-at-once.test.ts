@@ -74,11 +74,11 @@ test("50 requests asked at once go out a few at a time, never more than the page
   // Only the page's places went out; the rest wait.
   expect(server.held).toHaveLength(REQUESTS_AT_ONCE);
   /*
-   * Half of the 12 a person may have in flight on one OpenBot Cloud server, so one page alone is
-   * never refused and a second tab still fits. At 12 (half of a server of your own's 24) two tabs
-   * were refused on staging (build 332, 1 Jan 2027).
+   * A third of the 12 a person may have in flight on one OpenBot Cloud server, so two tabs together
+   * stay well inside it. At 12 two tabs were refused on staging (builds 332 to 340, 1 Jan 2027);
+   * at 6 two tabs would meet the 12 exactly.
    */
-  expect(REQUESTS_AT_ONCE).toBeLessThanOrEqual(6);
+  expect(REQUESTS_AT_ONCE * 2).toBeLessThan(12);
 
   for (
     let round = 0;
