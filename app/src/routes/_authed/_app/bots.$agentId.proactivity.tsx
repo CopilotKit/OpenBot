@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { ProactivityTab } from "@/components/bot-proactivity/proactivity-tab";
 import { BotPage } from "@/components/bot-profile/bot-tabs";
 import { openInBotAdmin } from "@/lib/bot-admin/redirect";
+import { toBotSettings } from "./-bot-settings-address";
 
 /**
  * A Bot's Proactivity tab: everything about how it watches and tells you. The address is the one
@@ -10,12 +11,14 @@ import { openInBotAdmin } from "@/lib/bot-admin/redirect";
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/proactivity")(
   {
     // In Bot Admin, proactivity is on the Routines & triggers tab.
-    beforeLoad: ({ context, params }) =>
-      openInBotAdmin(
+    beforeLoad: async ({ context, params }) => {
+      await openInBotAdmin(
         context.queryClient,
         params.agentId,
         "/bot-admin/$botId/routines",
-      ),
+      );
+      await toBotSettings(context.queryClient, params.agentId, "/proactivity");
+    },
     component: BotProactivityPage,
   },
 );

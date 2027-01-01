@@ -87,7 +87,8 @@ test("a change of search alone keeps the page where it was", async () => {
     router.navigate({
       to: "/bots/$agentId",
       params: { agentId: "original" },
-      search: { sheet: "new" },
+      // This test's own route, not the app's: typed against the app's routes, its search is another's.
+      search: { sheet: "new" } as never,
     }),
   );
   expect(scroller().scrollTop).toBe(640);

@@ -114,14 +114,19 @@ export function openBotSettings(
 }
 
 /** Which Bot the panel is about, and the conversation it was opened from. */
-type BotAt = { botId: string; chatId: string | null };
+export type BotAt = { botId: string; chatId: string | null };
 
 /**
  * Open a page of Bot settings (`BOT_PAGE_TITLES`) in the panel, titled as the design titles it, with
  * Back to the page it was opened from. Every row that the design opens as a page of the panel goes
- * through here, so none leaves for today's Bot page.
+ * through here, so none leaves for today's Bot page, and so does an address that names the page
+ * (from-address.tsx).
  */
-function openBotPage(panel: SidePanel, at: BotAt, screen: BotPageScreen) {
+export function openBotPage(
+  panel: SidePanel,
+  at: BotAt,
+  screen: BotPageScreen,
+) {
   panel.open(
     {
       name: BOT_SETTINGS_PANEL,

@@ -4,6 +4,7 @@ import { InstructionsSkillsTab } from "@/components/bot-admin/instructions-skill
 import { useLearnedRoot } from "@/components/bot-admin/learned-tree";
 import { BotPage } from "@/components/bot-profile/bot-tabs";
 import { openInBotAdmin } from "@/lib/bot-admin/redirect";
+import { toBotSettings } from "./-bot-settings-address";
 import { searchTextEntry } from "@/lib/search-text";
 
 /**
@@ -17,13 +18,15 @@ import { searchTextEntry } from "@/lib/search-text";
 export const Route = createFileRoute(
   "/_authed/_app/bots/$agentId/instructions",
 )({
-  beforeLoad: ({ context, params, search }) =>
-    openInBotAdmin(
+  beforeLoad: async ({ context, params, search }) => {
+    await openInBotAdmin(
       context.queryClient,
       params.agentId,
       "/bot-admin/$botId/skills",
       search.file ? { file: search.file } : undefined,
-    ),
+    );
+    await toBotSettings(context.queryClient, params.agentId, "/instructions");
+  },
   component: BotInstructionsPage,
   validateSearch: (search: Record<string, unknown>): { file?: string } => ({
     ...searchTextEntry("file", search.file),
