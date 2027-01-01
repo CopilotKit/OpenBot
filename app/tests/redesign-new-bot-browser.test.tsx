@@ -6,7 +6,6 @@ import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { style } from "./page-style";
 import { still } from "./page-still";
 import { style as styled } from "./page-style";
 import { test } from "./renderer-crash";
@@ -106,7 +105,7 @@ async function open(theme: Theme): Promise<Opened> {
   await page.waitForFunction(
     () => document.querySelectorAll("[data-bot-row]").length === 3,
   );
-  await style(page);
+  await styled(page);
   return { page, errors };
 }
 
@@ -172,10 +171,10 @@ async function makeQuill(page: Page, phone = false) {
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("textbox", { name: "Name" }).fill("Quill");
   if (phone) await page.setViewportSize(PHONE);
-  await style(page);
+  await styled(page);
   await dialog.getByRole("button", { name: "Create Bot" }).click();
   await page.locator(".first-greeting").waitFor();
-  await style(page);
+  await styled(page);
 }
 
 describe.skipIf(!asked)("a Bot just made", () => {
