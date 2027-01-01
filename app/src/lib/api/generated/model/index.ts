@@ -1190,6 +1190,7 @@ export * from "./conversationNotFoundResponse";
 export * from "./conversationNotJoinableResponse";
 export * from "./conversationNotWorkingResponse";
 export * from "./conversationOrigin";
+export * from "./conversationOwnedByCaller";
 export * from "./conversationOwner";
 export * from "./conversationPage";
 export * from "./conversationPresencePage";

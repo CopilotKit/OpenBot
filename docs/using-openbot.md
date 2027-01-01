@@ -175,7 +175,8 @@ conversations with Research".
 ## Rename, pin, delete or share a conversation
 
 A conversation's menu (its **⋯** in the sidebar, or the menu at the top of the conversation) renames,
-pins and deletes it. Only the person who started a conversation can rename it. A pinned conversation
+pins and deletes it. Only a conversation's owner can rename it: the person who started it, until they
+make someone else the owner. A pinned conversation
 stays at the top of your list, for you alone. Deleting can't be undone. In a conversation other
 people are in, deleting takes only you out, as leaving does: everyone else keeps it, with everything
 said in it, and is told you left.
@@ -280,13 +281,15 @@ on a phone). New Bot opens over the page you're on; close it and you're back whe
 
 ### Leave or delete a shared conversation
 
-- A shared conversation someone else started has **Archive** and **Leave conversation** in its
-  menu, and no Rename or Delete. **Leave conversation** asks first; everyone else keeps it, with
-  everything said in it, and it goes from your list.
-- A shared conversation you started has **Delete for everyone** instead. It first names everyone
+- A shared conversation someone else owns has **Archive** and **Leave conversation** in its menu,
+  and no Rename or Delete. That includes one you started and then made someone else the owner of.
+  **Leave conversation** asks first; everyone else keeps it, with everything said in it, and it goes
+  from your list.
+- A shared conversation you own, whether you started it or were made its owner, has **Rename**,
+  **Leave conversation** and **Delete for everyone**. **Delete for everyone** first names everyone
   who loses it with you, then deletes it and all its messages for all of them. You can't undo it.
-  To leave one you own instead, make someone else the owner in **People in this conversation**
-  first.
+  **Leave conversation** asks first, and while others are in it, tells you to make someone else the
+  owner in **People in this conversation** first.
 
 ### Start a group
 

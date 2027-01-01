@@ -1144,8 +1144,9 @@ paths:
       description: >-
         Change what the conversation is called, whether the caller has it
         pinned, whether they archived it, which Bot carries it on, or any of
-        them. Only the person who started a conversation may rename it or
-        change its Bot; title null, or blank, gives the name back to OpenBot
+        them. Only the conversation's owner (owner: the person who started
+        it, until somebody else is made its owner) may rename it or change its
+        Bot; title null, or blank, gives the name back to OpenBot
         to write. A pin is the caller's own and moves nothing for anybody
         else. A new pin goes at the end of the caller's pins (see pinRank and
         placePinnedConversation), and a person keeps at most 50 pins in an
@@ -4828,6 +4829,26 @@ components:
           format: date-time
           description: When something was last said in it. Null for a conversation
             nobody has used.
+        summary:
+          type: [string, 'null']
+          description: >-
+            What the conversation is called, as its row in the list says it (the
+            name its owner gave it, or the few words OpenBot wrote), so a screen
+            opened on it alone is named the same. Null until it has one. Present
+            when the conversation is read by its id; absent from a server that
+            predates it, where an app names it from its row in the list.
+        opening:
+          type: [string, 'null']
+          description: >-
+            The person's first words in it, which name it until it has a summary,
+            as its row in the list says them. Present when the conversation is
+            read by its id; absent from a server that predates it.
+        lastMessage:
+          type: [string, 'null']
+          description: >-
+            The last thing said in it, as its row in the list says it. Present
+            when the conversation is read by its id; absent from a server that
+            predates it.
         work:
           type: array
           description: What a Bot is still working on in the conversation. Present
@@ -4868,6 +4889,8 @@ components:
           $ref: '#/components/schemas/ConversationRunNumber'
         unread:
           $ref: '#/components/schemas/ConversationUnread'
+        owner:
+          $ref: '#/components/schemas/ConversationOwnedByCaller'
         archivedAt:
           type: [string, 'null']
           format: date-time
@@ -4910,6 +4933,17 @@ components:
         shared, where the person driving it is the caller, and from a server
         that predates it, where an app reads the caller as driving whatever
         driver says a person drives.
+    ConversationOwnedByCaller:
+      type: boolean
+      description: >-
+        Whether the caller owns the conversation: the person who started it,
+        until somebody else is made its owner (setConversationOwner), and from
+        then the one made the owner last. The same owner listConversationMembers
+        marks creator. Its owner alone renames it, changes its Bot, takes
+        others out, and deletes a shared conversation for everyone in it
+        (deleteConversation forEveryone); anybody else in it archives it or
+        leaves it. Absent from a server that predates it, which an app reads as
+        canRename, where the list has it.
     ConversationTookOver:
       type: boolean
       description: >-
@@ -5144,7 +5178,11 @@ components:
             reads null and absence alike, and opens as it did before.
         canRename:
           type: boolean
-          description: Whether the caller started it, and so may rename it.
+          description: >-
+            Whether the caller may rename it: whether they own it (owner), the
+            person who started it until somebody else is made its owner.
+        owner:
+          $ref: '#/components/schemas/ConversationOwnedByCaller'
         task:
           type: boolean
           description: Whether it is a task's own conversation, which holds one piece

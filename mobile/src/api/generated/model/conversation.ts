@@ -8,6 +8,7 @@ import type { ConversationImportedFrom } from "./conversationImportedFrom";
 import type { ConversationMain } from "./conversationMain";
 import type { ConversationMemberAccess } from "./conversationMemberAccess";
 import type { ConversationOrigin } from "./conversationOrigin";
+import type { ConversationOwnedByCaller } from "./conversationOwnedByCaller";
 import type { ConversationRunNumber } from "./conversationRunNumber";
 import type { ConversationTookOver } from "./conversationTookOver";
 import type { ConversationUnread } from "./conversationUnread";
@@ -33,6 +34,21 @@ export interface Conversation {
    * @nullable
    */
   lastMessageAt: string | null;
+  /**
+   * What the conversation is called, as its row in the list says it (the name its owner gave it, or the few words OpenBot wrote), so a screen opened on it alone is named the same. Null until it has one. Present when the conversation is read by its id; absent from a server that predates it, where an app names it from its row in the list.
+   * @nullable
+   */
+  summary?: string | null;
+  /**
+   * The person's first words in it, which name it until it has a summary, as its row in the list says them. Present when the conversation is read by its id; absent from a server that predates it.
+   * @nullable
+   */
+  opening?: string | null;
+  /**
+   * The last thing said in it, as its row in the list says it. Present when the conversation is read by its id; absent from a server that predates it.
+   * @nullable
+   */
+  lastMessage?: string | null;
   /** What a Bot is still working on in the conversation. Present when the conversation is read by its id. */
   work?: ConversationWork[];
   importedFrom?: ConversationImportedFrom;
@@ -49,6 +65,7 @@ export interface Conversation {
   tookOver?: ConversationTookOver;
   run?: ConversationRunNumber;
   unread?: ConversationUnread;
+  owner?: ConversationOwnedByCaller;
   /**
    * When the caller archived it, or null when they haven't. Absent from a server that predates it. An app reads null and absence alike: as not archived.
    * @nullable
