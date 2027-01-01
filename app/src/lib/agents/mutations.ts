@@ -24,7 +24,10 @@ import type {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botAgentKeys } from "@/lib/bot-agents/queries";
 import { channelKeys } from "@/lib/channels/queries";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentAnswerOnce,
+  deploymentCapabilitiesQueryOptions,
+} from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
 import { optimistically } from "@/lib/optimistic";
 import { grantPlugin, revokePlugin } from "@/lib/plugins/mutations";
@@ -205,16 +208,12 @@ export function createAgentMutationOptions(queryClient: QueryClient) {
 async function partialBotChanges(
   queryClient: QueryClient,
 ): Promise<boolean | undefined> {
-  const options = deploymentCapabilitiesQueryOptions();
-  const held = queryClient.getQueryData(options.queryKey);
-  if (held) return held.partialBotChanges;
-  if ((queryClient.getQueryState(options.queryKey)?.fetchFailureCount ?? 0) > 0)
-    return undefined;
   // Read now, if no screen has: once, as a save does not wait out a retry either.
   return (
-    await queryClient
-      .ensureQueryData({ ...options, retry: false })
-      .catch(() => undefined)
+    await deploymentAnswerOnce(
+      queryClient,
+      deploymentCapabilitiesQueryOptions(),
+    )
   )?.partialBotChanges;
 }
 

@@ -2,7 +2,7 @@ import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import type { GetPersonResponse } from "@/lib/api/generated/model";
 import { getPerson } from "@/lib/api/generated/people/people";
 import { ClientError } from "@/lib/client";
-import { readDeployment } from "@/lib/deployment/queries";
+import { askDeployment, type DeploymentAsker } from "@/lib/deployment/queries";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { ensureCurrentOrganization } from "@/lib/organizations/queries";
 import { KEPT_WHILE_OPEN } from "@/lib/route-data";
@@ -92,9 +92,9 @@ export type SignInOptions = {
   ssoRequired: boolean;
 };
 
-async function signInOptions(): Promise<SignInOptions> {
+async function signInOptions(asker: DeploymentAsker): Promise<SignInOptions> {
   // The API's `deployment`, which answers before anybody has signed in, and after in their own.
-  const body = await readDeployment({ fallback: "Could not load sign-in" });
+  const body = await askDeployment(asker, "Could not load sign-in");
   return {
     providers: body.authProviders.filter(drawnProvider),
     hosted: body.hostedSignIn === true,
@@ -115,6 +115,8 @@ export function authProvidersQueryOptions() {
     queryFn: signInOptions,
     // Configuration, not data. It cannot change without the process restarting.
     staleTime: Number.POSITIVE_INFINITY,
+    // The shared read retries, once for every answer taken from the deployment (`askDeployment`).
+    retry: false,
   });
 }
 

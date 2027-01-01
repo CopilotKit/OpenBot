@@ -9,7 +9,10 @@ import {
   readThreadMessages,
   type StoredThread,
 } from "@/lib/copilot/thread-messages";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentAnswerOnce,
+  deploymentCapabilitiesQueryOptions,
+} from "@/lib/deployment/queries";
 
 /**
  * A subagent's steps, read from its own thread through the same route a conversation's history is.
@@ -110,9 +113,10 @@ async function subagentPageSize(
   client: QueryClient,
 ): Promise<number | undefined> {
   // Asked once if no screen has yet; a failure is not waited out, the thread is read as before.
-  const capabilities = await client
-    .ensureQueryData({ ...deploymentCapabilitiesQueryOptions(), retry: false })
-    .catch(() => undefined);
+  const capabilities = await deploymentAnswerOnce(
+    client,
+    deploymentCapabilitiesQueryOptions(),
+  );
   return capabilities?.runHistoryByReference === true
     ? HISTORY_PAGE
     : undefined;

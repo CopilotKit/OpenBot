@@ -119,14 +119,10 @@ beforeEach(() => freeEveryPlace());
  */
 const { queryClient } = await import("../src/query-client");
 /*
- * And no read of the deployment on its way is joined: every reader of it joins one already asked
- * (lib/deployment/queries.ts), so one a fake server never answered would hold the next test's too.
+ * Clearing it also drops any read of the deployment on its way: every answer taken from the
+ * deployment reads it through one query of this client (lib/deployment/queries.ts).
  */
-const { forgetDeploymentReads } = await import("../src/lib/deployment/queries");
-beforeEach(() => {
-  queryClient.clear();
-  forgetDeploymentReads();
-});
+beforeEach(() => queryClient.clear());
 
 /*
  * EVERY TEST STARTS WITH A BROWSER THAT HOLDS NOTHING: no cookies, nothing in local or session
