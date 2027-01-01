@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { afterAll, beforeAll, describe } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
@@ -235,60 +235,63 @@ function ownProviders(page: Page, screen: string) {
 
 const SCREENS = ["/settings/providers", "/admin/providers"] as const;
 
-describe.skipIf(!asked)("a person's own AI, on every screen that lists it", () => {
-  for (const engine of engines) {
-    test(`Settings and Admin → AI providers both list the Claude plan and the ChatGPT plan, in ${engine}`, async () => {
-      for (const screen of SCREENS) {
-        const server = new Server();
-        const page = await openScreen({
-          browser: browserFor(engine),
-          script,
-          server,
-          path: screen,
-          ready: "Your AI",
-        });
-        try {
-          await expectSettled(() => ownProviders(page, screen)).toEqual([
-            "anthropic",
-            "openai",
-          ]);
-        } finally {
-          server.releaseAll();
-          await page.close();
-        }
-      }
-    }, 60_000);
-
-    test.skipIf(!process.env.OPENBOT_APP_SHOTS)(
-      `screenshots of both screens, light and dark, desktop and phone, in ${engine}`,
-      async () => {
-        for (const theme of THEMES)
-          for (const screen of SCREENS) {
-            const server = new Server();
-            const page = await openScreen({
-              browser: browserFor(engine),
-              script,
-              server,
-              path: screen,
-              ready: "Your AI",
-              theme,
-            });
-            const name = `own-ai-${screen.split("/")[1]}-${engine}-${theme}`;
-            try {
-              await expectSettled(() => ownProviders(page, screen)).toEqual([
-                "anthropic",
-                "openai",
-              ]);
-              await shoot(page, `${name}-desktop`);
-              await page.setViewportSize({ width: 390, height: 844 });
-              await shoot(page, `${name}-phone`);
-            } finally {
-              server.releaseAll();
-              await page.close();
-            }
+describe.skipIf(!asked)(
+  "a person's own AI, on every screen that lists it",
+  () => {
+    for (const engine of engines) {
+      test(`Settings and Admin → AI providers both list the Claude plan and the ChatGPT plan, in ${engine}`, async () => {
+        for (const screen of SCREENS) {
+          const server = new Server();
+          const page = await openScreen({
+            browser: browserFor(engine),
+            script,
+            server,
+            path: screen,
+            ready: "Your AI",
+          });
+          try {
+            await expectSettled(() => ownProviders(page, screen)).toEqual([
+              "anthropic",
+              "openai",
+            ]);
+          } finally {
+            server.releaseAll();
+            await page.close();
           }
-      },
-      120_000,
-    );
-  }
-});
+        }
+      }, 60_000);
+
+      test.skipIf(!process.env.OPENBOT_APP_SHOTS)(
+        `screenshots of both screens, light and dark, desktop and phone, in ${engine}`,
+        async () => {
+          for (const theme of THEMES)
+            for (const screen of SCREENS) {
+              const server = new Server();
+              const page = await openScreen({
+                browser: browserFor(engine),
+                script,
+                server,
+                path: screen,
+                ready: "Your AI",
+                theme,
+              });
+              const name = `own-ai-${screen.split("/")[1]}-${engine}-${theme}`;
+              try {
+                await expectSettled(() => ownProviders(page, screen)).toEqual([
+                  "anthropic",
+                  "openai",
+                ]);
+                await shoot(page, `${name}-desktop`);
+                await page.setViewportSize({ width: 390, height: 844 });
+                await shoot(page, `${name}-phone`);
+              } finally {
+                server.releaseAll();
+                await page.close();
+              }
+            }
+        },
+        120_000,
+      );
+    }
+  },
+);
