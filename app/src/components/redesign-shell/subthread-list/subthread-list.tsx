@@ -42,6 +42,7 @@ import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { maySubthreadMove } from "@/lib/channels/move";
+import { ownsConversation } from "@/lib/channels/owner";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import { channelQueryOptions } from "@/lib/channels/queries";
 import { isUnread, mentionCount } from "@/lib/channels/unread";
@@ -407,7 +408,7 @@ export function ScopedList({
       maySubthreadMove({
         offered: movesBots,
         botCount: row.channel.agentIds.length,
-        startedByYou: row.channel.canRename,
+        startedByYou: ownsConversation(row.channel),
         task: row.channel.task,
         main: row.channel.main,
         shared: row.channel.shared,

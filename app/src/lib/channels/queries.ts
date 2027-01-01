@@ -191,6 +191,11 @@ export type ChannelSummary = AgentChannel & {
    */
   canRename?: boolean;
   /**
+   * Whether this member owns it: who started it until somebody else is made its owner. The one field
+   * every menu reads for owner and starter, through `ownsConversation` (lib/channels/owner.ts).
+   */
+  owner?: boolean;
+  /**
    * Whether a turn is running in this channel right now.
    *
    * Mostly socket-only and transient: a person's own run is announced and never stored, so the

@@ -34,6 +34,7 @@ import {
 import { toast } from "@/components/ui/toast";
 import { conversationTitle } from "@/lib/channels/label";
 import { mayDeleteConversation } from "@/lib/channels/delete";
+import { ownsConversation } from "@/lib/channels/owner";
 import { maySubthreadMove } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import type { AgentChannel, ChannelSummary } from "@/lib/channels/queries";
@@ -211,7 +212,7 @@ export function ConversationOptions({
   const movable = maySubthreadMove({
     offered: movesBots,
     botCount: channel.agentIds.length,
-    startedByYou: summary?.canRename,
+    startedByYou: ownsConversation(summary),
     task: summary?.task,
     main: channel.main,
     shared: group,
@@ -349,7 +350,7 @@ export function ConversationOptions({
         },
         ...people,
         ...toolRows,
-        ...(summary?.canRename === true
+        ...(ownsConversation(summary) === true
           ? [
               {
                 key: "rename",
