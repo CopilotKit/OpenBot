@@ -305,11 +305,11 @@ export function Scv1Carry({
       {problem ? (
         <>
           <InlineFailure problem={problem} />
-          <div className="row">
+          <EarlierVersion>
             <button type="button" onClick={carry}>
               Retry
             </button>
-          </div>
+          </EarlierVersion>
         </>
       ) : (
         <StatusLine working>
