@@ -224,6 +224,19 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       canCreate: false,
       nextCursor: null,
     });
+  /*
+   * What OpenBot offers, in whichever organization the person works in, as the server answers it:
+   * the new design too. Read again after a switch, so the new design stays drawn in the other one.
+   */
+  if (/^\/api\/v2\/organizations\/[^/]+\/deployment$/.test(url.pathname))
+    return Response.json({
+      generativeUi: true,
+      selfHostBanner: false,
+      localEvaluation: as === "alone",
+      edition: as === "personal" ? "personal" : "team",
+      tokenUsage: as !== "no-tokens",
+      redesign: true,
+    });
   return Response.json({ detail: "Not found." }, { status: 404 });
 }) as typeof fetch;
 
