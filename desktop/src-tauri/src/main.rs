@@ -33289,7 +33289,7 @@ fn main() {
         std::env::set_var("LOCALAPPDATA", &local);
         let record = home.join("commands.log");
         let _engine = fake_engine(&record);
-        let native =native_vnext::testing::host("embedded-postgres")
+        let native = native_vnext::testing::host("embedded-postgres")
             .root(None)
             .unwrap();
         let app_with = |seen: Option<desktop_move::EngineSeen>| {
