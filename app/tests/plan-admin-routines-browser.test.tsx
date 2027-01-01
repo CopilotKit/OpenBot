@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -230,9 +231,14 @@ describe.skipIf(!asked)(
               });
               expect(band).toBeLessThan(16);
               // Each item has its switch beside it.
-              expect(
-                await panel.locator("[data-item-kind] [role=switch]").count(),
-              ).toBe(await panel.locator("[data-item-kind]").count());
+              await expectSettled(() =>
+                page.evaluate(
+                  () =>
+                    [...document.querySelectorAll("[data-item-kind]")].filter(
+                      (item) => !item.querySelector("[role=switch]"),
+                    ).length,
+                ),
+              ).toBe(0);
               await save(page, `admin-routines-${size}-${theme}-${engine}`);
 
               await panel.locator("[data-plan-admin-item]").first().click();
