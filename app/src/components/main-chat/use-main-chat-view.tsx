@@ -1,6 +1,10 @@
 import type { Message } from "@ag-ui/core";
 import type { AbstractAgent } from "@copilotkit/react-core/v2";
 import {
+  type TranscriptHead,
+  transcriptHead,
+} from "@openbot/shared/transcript-head";
+import {
   type ReactNode,
   useCallback,
   useEffect,
@@ -98,10 +102,12 @@ export type MainChatView = {
   /** The transcript's name: "Chat with {Bot}" or "Subthread, {title}". */
   transcriptLabel?: string;
   /**
-   * A main chat with nothing said in it yet: the Bot's first view goes at the top (`FirstGreeting`),
-   * as the design's `mainHistory` draws `firstView` for a chat with no turns.
+   * What heads the transcript, by the one rule every app keeps (`transcriptHead`): an empty main
+   * chat's first view (`FirstGreeting`), an empty subthread the person started's (`SubthreadFirstView`),
+   * the Bot's introduction, or nothing, as in every subthread with something said in it and every one
+   * a Bot started.
    */
-  greets?: boolean;
+  head?: TranscriptHead;
 };
 
 const OFF: MainChatView = {};
@@ -138,11 +144,11 @@ export function mainChatProps({
   scope: _readBySend,
   onSent: _calledOnSend,
   taggable: _readByThePicker,
-  greets: _drawnByTheScreen,
+  head: _drawnByTheScreen,
   ...props
 }: MainChatView): Omit<
   MainChatView,
-  "scope" | "onSent" | "taggable" | "greets"
+  "scope" | "onSent" | "taggable" | "head"
 > {
   return props;
 }
@@ -297,7 +303,7 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
         : finishAttributes(lead.seed, lead.finish)["data-finish"],
     transcriptLabel:
       place.kind === "main" ? `Chat with ${lead.name}` : `Subthread, ${title}`,
-    greets: place.kind === "main" && entries.length === 0,
+    head: transcriptHead(input.channel, entries.length === 0),
     hiddenMessages: hidden,
     ...(divider && dividerAt
       ? { divider: { at: dividerAt, label: divider.label } }
