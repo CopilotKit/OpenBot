@@ -260,7 +260,9 @@
 
 /*
  * A BOT'S TABS: the design's settings tabs (`.setTabs`), a pale track 3px in with the current tab
- * on the page's paper, 29px, 12.5px at 540, the others muted. They scroll sideways on a phone.
+ * on the page's paper, 29px, 12.5px at 540, the others muted. They scroll sideways on a phone. Flat,
+ * with no shadow: Settings' frame draws its tabs' pressed pill without one (prototype line 5176),
+ * where the Bot settings panel lifts it (`--elevation-set-tabs`, bot-settings.css).
  */
 .redesign-page .bot-admin-tabs {
   margin-inline: 0;

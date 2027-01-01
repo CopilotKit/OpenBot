@@ -91,7 +91,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     id: "admin",
     title: "Admin settings",
-    to: ["/admin"],
+    /*
+     * Bot admin is opened from its Bots row, so its pages are Admin settings' in the navigation. It
+     * isn't a parent for Bot admin's Back: somebody who looks after Bots without being an admin opens
+     * it too, and a Bot's page closes with its X.
+     */
+    to: ["/admin", "/bot-admin"],
     organization: true,
     admin: true,
   },
@@ -128,13 +133,6 @@ export function sectionOf(
     }
   }
   if (best) return best.section;
-  /*
-   * Bot admin is opened from Admin settings' Bots row, so the navigation marks Admin settings. Not a
-   * parent for its Back: somebody who looks after Bots without being an admin opens it too, and a
-   * Bot's page closes with its X rather than going back.
-   */
-  if (/^\/bot-admin(?:\/|$)/.test(pathname))
-    return SETTINGS_SECTIONS.find((section) => section.id === "admin");
   const parent = settingsParent(pathname)?.linkProps.to;
   return typeof parent === "string" && parent !== pathname
     ? sectionOf(parent, exists)
@@ -238,12 +236,9 @@ export function settingsParent(pathname: string): Back | undefined {
   )?.back;
 }
 
-/**
- * Settings, Admin and Bot admin: the pages the new design draws in Settings' frame, each with the
- * frame's search, and the screens "Back to app" leaves (`isOutsideApp` in lib/history-trail.ts).
- */
+/** Settings and Admin: the pages the new design draws in Settings' frame. */
 export function inSettings(pathname: string): boolean {
-  return /^\/(?:settings|admin|bot-admin)(?:\/|$)/.test(pathname);
+  return /^\/(?:settings|admin)(?:\/|$)/.test(pathname);
 }
 
 /**

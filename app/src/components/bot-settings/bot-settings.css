@@ -778,3 +778,11 @@
   width: calc(100% + 20px);
   margin-inline: -10px;
 }
+
+/*
+ * The settings tabs' pressed pill, lifted off its track (`.setTabs .setBtn[aria-pressed=true]`,
+ * prototype line 1767). Settings' own frame draws it flat (line 5176), so only the panel's tabs take it.
+ */
+:root[data-redesign] .bot-settings [data-slot="segmented"]::before {
+  box-shadow: var(--elevation-set-tabs);
+}

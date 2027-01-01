@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -211,6 +212,24 @@ describe.skipIf(!asked)("Usage, Changes and a trace in Bot settings", () => {
             await page.getByRole("button", { name: /^Usage/ }).waitFor();
             await style(page);
             expect(await overflowing(page)).toEqual([]);
+            // Changes' tabs: the pressed pill lifts off its track, as the design's settings tabs
+            // draw it in a Bot's settings (prototype line 1767, `--elevation-set-tabs`).
+            expect(
+              await changes
+                .locator("[data-slot=segmented]")
+                .evaluate((tabs) => {
+                  const lift = getComputedStyle(tabs).getPropertyValue(
+                    "--elevation-set-tabs",
+                  );
+                  return {
+                    token: lift.trim() !== "",
+                    drawn: getComputedStyle(tabs, "::before").boxShadow,
+                  };
+                }),
+            ).toEqual({
+              token: true,
+              drawn: expect.stringContaining("1px 4px"),
+            });
             await save(page, name("activity"));
             // Changes and Usage, further down the page.
             await page
@@ -224,9 +243,10 @@ describe.skipIf(!asked)("Usage, Changes and a trace in Bot settings", () => {
             await style(page);
             expect(await overflowing(page)).toEqual([]);
             // A bar for each day the period has, and one for each of the most active.
-            expect(
-              await page.locator(".org-days .org-day").count(),
-            ).toBeGreaterThan(0);
+            await expectSettled(
+              async () =>
+                (await page.locator(".org-days .org-day").count()) > 0,
+            ).toBe(true);
             const bar = await page
               .locator(".org-tiny-bar > span")
               .first()
