@@ -17,6 +17,8 @@ import {
   type EventWakeUp,
 } from "@/lib/bot-proactivity/queries";
 import { useEventWakeUps } from "@/lib/deployment/queries";
+import { useReadOnly } from "@/lib/licence/read-only";
+import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid } from "@/lib/load-failure";
 import type { ProactiveSetting } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
@@ -80,8 +82,9 @@ export function WakesWhenRows({
 
 function WakeUpRow({ wakeUp }: { wakeUp: EventWakeUp }) {
   const remove = useMutation(removeEventMutationOptions(queryClient));
+  const readOnly = useReadOnly();
   const status = [
-    wakeUp.enabled ? null : "Off",
+    wakeUp.enabled ? (readOnly ? OFF_WHILE_READ_ONLY : null) : "Off",
     wakeUp.waitingForSecret ? "Waiting for its signing secret" : null,
     wakeUp.lastWokeAt
       ? `Last woke it ${relativeTime(wakeUp.lastWokeAt)}`

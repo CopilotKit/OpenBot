@@ -1,3 +1,4 @@
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -8,6 +9,10 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  ConversationApprovals,
+  SkipApprovalsLine,
+} from "@/components/approvals/skip-approvals";
 import {
   ANSWER_PROMPT,
   QuestionNotice,
@@ -114,9 +119,12 @@ const LINE_INSET_PX = 24;
 
 export function GroupChat({
   channelId,
+  threadId,
   shared = false,
 }: {
   channelId: string;
+  /** The person's own thread in it, which their approvals name. Undefined while it is read. */
+  threadId?: string;
   /** A shared conversation offered to this person: its Bots work for it, its turns stream live. */
   shared?: boolean;
 }) {
@@ -272,6 +280,7 @@ export function GroupChat({
     respondSharedQuestionMutationOptions(queryClient, channelId),
   );
   const answerTo = async (text: string, asked: WaitingQuestion) => {
+    if (stopIfReadOnly()) return;
     if (shared)
       await answerShared.mutateAsync({ questionId: asked.id, response: text });
     else await answer.mutateAsync({ id: asked.id, response: text });
@@ -703,6 +712,7 @@ export function GroupChat({
             />
           </div>
         ) : null}
+        {threadId && !shared ? <SkipApprovalsLine threadId={threadId} /> : null}
         {/* The same drawer a conversation with one Bot draws its question in. */}
         {questionNotice && !inlineQuestion ? (
           <Card className="mb-2 rounded-xl" data-slot="composer-drawer">
@@ -743,6 +753,12 @@ export function GroupChat({
             // Typing anywhere in the conversation writes here, as ChatGPT's does.
             takesPageTyping
             draftKey={`conversation:${channelId}`}
+            // A shared conversation's Bots work for everybody in it, so there they always ask.
+            modelPicker={
+              threadId && !shared ? (
+                <ConversationApprovals threadId={threadId} />
+              ) : undefined
+            }
             // While it waits, what is sent next answers it (below), and the box says so.
             {...(question ? ANSWER_PROMPT : {})}
             severalAgents={shared}

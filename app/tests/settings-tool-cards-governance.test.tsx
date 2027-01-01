@@ -323,6 +323,37 @@ test("what you allowed for a conversation reads as the lines above its composer,
   ).toEqual([`/channel/${ALLOW_ELSEWHERE.conversation.channelId}`]);
 });
 
+test("Skip approvals asked for in words waits on one card that says what it means before anything else, and turning it off leaves a card that opens the Bot's Approvals", async () => {
+  const view = draw("skip");
+  const region = await view.findByRole("region", {
+    name: "Waiting for your approval",
+  });
+  const asked = within(region);
+  expect(asked.getByText("Turn on Skip approvals")).toBeTruthy();
+  const body = region.querySelector("[data-governance-change]");
+  expect(body?.firstElementChild?.getAttribute("data-protection")).toBe(
+    "loosens",
+  );
+  expect(asked.getByText(/nothing checks them first/)).toBeTruthy();
+  expect(asked.getByText(/sign-in details and security/)).toBeTruthy();
+  // Allowed once, it stays on: the card can't promise to ask again next time.
+  expect(asked.queryByText(/asked again next time/)).toBeNull();
+  expect(asked.getByText(/stays on until you turn it off/)).toBeTruthy();
+  const done = view.container.querySelector<HTMLElement>(
+    "[data-slot=admin-change-card]",
+  );
+  if (!done) throw new Error("no card for turning it off");
+  expect(done.dataset.state).toBe("done");
+  expect(
+    done
+      .querySelector("[data-governance-change]")
+      ?.firstElementChild?.getAttribute("data-protection"),
+  ).toBe("tightens");
+  expect(
+    [...done.querySelectorAll("a")].map((link) => link.getAttribute("href")),
+  ).toEqual(["/bots/scout/approvals"]);
+});
+
 test("a tool's approval body draws the badge from the preview's protection, carried through as the server sent it", async () => {
   const body = settingsApprovalBodyFor(
     "openbot-settings/manage_approval_rules",

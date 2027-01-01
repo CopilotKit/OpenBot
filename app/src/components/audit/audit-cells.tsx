@@ -714,6 +714,11 @@ const CHANGE_OUTCOME_WORDS: Readonly<Record<string, string>> = {
   unknown: "Outcome unknown",
 };
 
+/** A `configuration.changed` row whose change set nothing, in place of "Configuration changed". */
+const CHANGE_DECISIONS: Readonly<Record<string, string>> = {
+  licence_extension_requested: "Sent",
+};
+
 export function decisionText(event: AuditEvent, storedNames = true): string {
   const payload = event.payload ?? {};
   if (event.eventType === "capability.changed")
@@ -755,6 +760,10 @@ export function decisionText(event: AuditEvent, storedNames = true): string {
     // A subtask its turn's stop ended is stopped, as its row in the conversation says: not a failure.
     (event.eventType === "agent.subagent_failed" && payload.reason === "stopped"
       ? "Stopped"
+      : undefined) ??
+    (event.eventType === "configuration.changed" &&
+    typeof payload.change === "string"
+      ? CHANGE_DECISIONS[payload.change]
       : undefined) ??
     (legacy ? undefined : DECISIONS[event.eventType]) ??
     (outcome === "refused"
@@ -909,6 +918,16 @@ function approvalText(event: AuditEvent): string | undefined {
       ? GATE_DECISIONS[behaviour]
       : undefined;
   }
+  // Skip approvals turned on or off, by whom and where: what a row it let through is read beside.
+  if (event.eventType === "approval.settings_changed") {
+    const changed = payload.changed as { skipApprovals?: unknown } | undefined;
+    const skip = changed?.skipApprovals;
+    const where =
+      payload.layer === "bot" ? "for this Bot" : "for one conversation";
+    if (skip === true) return `Turned on Skip approvals ${where}`;
+    if (skip === false) return `Turned off Skip approvals ${where}`;
+    if (skip === null) return "Follows the Bot's Skip approvals again";
+  }
   // An admin's guidance for auto-review, saved or taken away. Nothing was decided about an action.
   if (event.eventType === "approval.guidance_changed")
     return payload.after === null ? "Guidance removed" : "Guidance saved";
@@ -949,6 +968,7 @@ const PERSON_DECISIONS: Record<string, string> = {
 const SOURCE_DECISIONS: Record<string, string> = {
   "auto_mode:allow": "Allowed by auto mode",
   "auto_mode:deny": "Held back by auto mode",
+  "skip_approvals:allow": "Allowed: approvals were skipped",
   "tool_permission:allow": "Always allowed for this action",
   "tool_permission:ask": "Asked a person first: set to always ask",
   "tool_permission:deny": "Blocked for this action",

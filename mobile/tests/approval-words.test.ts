@@ -41,6 +41,7 @@ import {
   approvalChoices,
   approvalDetails,
   approvalTitle,
+  decisionDescription,
   decisionLabel,
   offersStandingRule,
   ruleTitle,
@@ -609,6 +610,29 @@ test("a found link offers its website for the conversation, as the web card does
 });
 
 /*
+ * FOUND IN REVIEW (22 Dec 2026): the card that turns Skip approvals on said "You're asked again next
+ * time" under Allow once, and allowing it is what stops the asking.
+ */
+test("the card that turns Skip approvals on says it stays on; every other card still asks again", () => {
+  const card = (args: Record<string, unknown>) => ({
+    ...organizationChange,
+    toolRef: "openbot-settings/manage_approval_rules",
+    args,
+  });
+  const on = card({ action: "skip_approvals", skip: { on: true } });
+  expect(decisionDescription(on, "allow_once")).toContain("stays on");
+  expect(decisionLabel(on, "allow_once")).toBe("Allow once");
+  for (const other of [
+    card({ action: "skip_approvals", skip: { on: false } }),
+    card({ action: "list" }),
+    organizationChange,
+  ])
+    expect(decisionDescription(other, "allow_once")).toContain(
+      "asked again next time",
+    );
+});
+
+/*
  * The phone offers exactly the answers the server takes (`allowedDecisions`), as the web card does
  * (dogfooding, 18 Dec 2026): a link's card offered Always allow, which the server refused. A rule the
  * phone has never heard of is the server's to say; a value it doesn't know is left off.
@@ -741,6 +765,30 @@ test("a card shows both values when an action changes a field the item already h
     { label: "Subject (now)", value: "Spring lookbook shoot" },
     { label: "Draft ID", value: "d1" },
     { label: "Subject (new)", value: "Winter lookbook shoot" },
+  ]);
+});
+
+test("a card that draws the screenshots it sends never lists the Bot's handle for them", () => {
+  const pictures = [
+    { id: "screenshot-3fa94c1e07b2" },
+    { id: "screenshot-9b1d20c4a6f8" },
+  ];
+  const card = approvalCard({
+    botId: "scout",
+    toolRef: "composio-slack/SLACK_UPLOAD_OR_CREATE_A_FILE_IN_SLACK",
+    scope: "composio-slack",
+    args: {
+      channels: "#ops",
+      file: pictures[0]?.id,
+      attachments: pictures.map(({ id }) => id),
+      initial_comment: `Two of the status page (${pictures[1]?.id}).`,
+    },
+    target: {},
+    pictures,
+  });
+  expect(card.lines.map((line) => line.value)).toEqual([
+    "#ops",
+    `Two of the status page (${pictures[1]?.id}).`,
   ]);
 });
 

@@ -2347,14 +2347,12 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
  * invented, which is the same thing this file refuses to do for other people's brands, and there
  * was no excuse for it — the product has a mark, on its own page.
  *
- * The mark is the app's own animated orb, not a copy of it: `Orb` in Sections.tsx draws
- * `AgentOrb`'s disc from `shared/agent-orb` (its stylesheet, palette and size values), so the mesh
- * turns on its `@property` angle and the sheen drifts as they do in the app. An earlier still copy
- * left the spin out as too much for a small mark; the app draws the same orb, turning, at 24 to
- * 26px beside its own name, and it reads as OpenBot's. It holds still under reduced motion. This
- * is only the box it sits in, with the bloom behind the disc: its size is set by `Lockup`, 32px
- * or the smaller lockup's 22px. A click makes it notice you (`orbNotice.ts`), through the
- * `--orb-glow`, `--orb-saturation` and `--orb-scale` it sets on this box.
+ * The mark is OpenBot's orb as the app draws it: `Orb` in Sections.tsx draws the designers' orb in
+ * OpenBot's colors from `shared/orb.ts` (`OrbArt`), the same layers as the app's `OpenBotOrb`. It
+ * stands still, as the app's does at rest. This is only the box it sits in, with a bloom behind it
+ * that is out at rest: its size is set by `Lockup`, 32px or the smaller lockup's 22px. A click makes
+ * it notice you (`orbNotice.ts`), through the `--orb-scale` and `--orb-glow` it sets on this box:
+ * the whole orb swells and the bloom comes up, and the drawing itself never moves.
  */
 .orb {
   position: relative;
@@ -2362,15 +2360,25 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
   border-radius: 50%;
 }
 
-/* AgentOrb's bloom, in the orb's own blue, as strong as its state's glow. */
+.orb > .orb-art {
+  position: relative;
+  display: block;
+  scale: var(--orb-scale, 1);
+}
+
+/* The bloom, in the orb's own color (`--orb-bloom`), as strong as the reaction is. */
 .orb::before {
   content: "";
   position: absolute;
-  inset: var(--orb-glow-inset);
+  inset: -12%;
   border-radius: 50%;
-  background: radial-gradient(circle at 50% 50%, var(--c2) 0%, transparent 64%);
-  filter: blur(var(--orb-glow-blur));
-  opacity: calc(var(--orb-glow) * var(--orb-glow-max));
+  background: radial-gradient(
+    circle at 50% 50%,
+    var(--orb-bloom) 0%,
+    transparent 64%
+  );
+  filter: blur(6px);
+  opacity: calc(var(--orb-glow, 0) * 0.7);
   pointer-events: none;
 }
 
@@ -2462,6 +2470,65 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
   font-family: var(--mono);
 }
 
+/* The screen before the earlier OpenBot is removed says a lot above its buttons. When the window is
+   too short for all of it, the whole page scrolls, so Save a copy and Remove can always be reached,
+   and the notes keep room of their own instead of being squeezed out under the foot. */
+main > .sheet.standalone-layout.move-confirm-layout {
+  overflow-y: auto;
+}
+
+.standalone-layout.move-confirm-layout > .setup-body {
+  min-height: 10rem;
+}
+
+/* A box beside what the removal goes without: apart from the lines above it, and its label's lines
+   under each other. */
+.remove-without label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: start;
+  margin: 16px 0 0;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.remove-without input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 2px 0 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+/* An item the move asks the person to look at, or one the removal goes without: a long name with no
+   spaces wraps inside the list. */
+.move-note-items li,
+.remove-without-items li {
+  overflow-wrap: anywhere;
+}
+
+/* The earlier OpenBot's text under an item the move asks the person to look at: their own words,
+   so the body face, kept as they wrote it. */
+.earlier-text {
+  margin: 6px 0 10px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--muted) 70%, var(--card));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 12rem;
+  overflow-y: auto;
+  color: var(--text-primary);
+  user-select: text;
+}
+
 /* The tick beside "Signed in", for the moment before the screen moves on by itself. */
 .signed-in-mark {
   color: var(--good);
@@ -2504,6 +2571,73 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
   display: grid;
   gap: 6px;
   margin-top: 8px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * A native part coming in (`NativePartProgress`): its steps, the current one in words, and the
+ * download bar's track and type under it.
+ */
+.native-part {
+  display: grid;
+  gap: 8px;
+}
+
+.native-part-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+
+.native-part-steps li[aria-current="step"] {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.native-part-steps li.done::before {
+  content: "✓ ";
+}
+
+.native-part-label {
+  margin: 0;
+  color: var(--text-primary);
+}
+
+/*
+ * Native Start's steps (`NativeStartSteps`): the rows the other setup steps draw, with a part's
+ * download, check and install, and its bar, under its row's name (`Progress.more`).
+ */
+.native-start .steps {
+  margin-top: 12px;
+}
+
+.step-more {
+  grid-column: 2 / -1;
+  margin-top: 4px;
+}
+
+.step-more .native-part-label {
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+
+.step-more .native-part .downloads {
+  grid-column: auto;
+  margin-top: 0;
+}
+
+.native-part .downloads {
+  display: grid;
+  gap: 6px;
   color: var(--text-secondary);
   font-size: var(--text-sm);
   line-height: 20px;
@@ -3616,10 +3750,8 @@ main
 }
 
 /*
- * OpenBot for Business's page: what the picked way means, Book a demo, then what it adds as three
- * rows under hairlines, each group's name beside its sentence, and every feature under them in two
- * quiet columns. Plain lines, no icons, everything showing, so all of it fits the window's default
- * size.
+ * OpenBot for Business's page: what the picked way means, the booking calendar, then what it adds
+ * as three rows under hairlines, each group's name beside its sentence. Plain lines, no icons.
  */
 .business-page {
   display: flex;
@@ -3674,70 +3806,6 @@ main
   margin: 0;
   color: var(--text-secondary);
   text-wrap: pretty;
-}
-
-.business-all {
-  columns: 2;
-  column-gap: 28px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: var(--text-sm);
-  line-height: 18px;
-  color: var(--text-secondary);
-}
-
-.business-all li {
-  break-inside: avoid;
-  padding-bottom: 4px;
-}
-
-/*
- * Book a demo as its own step: Back, the step's heading in the page heading's size, its line, then
- * the calendar, held to the room left in the page (`BookingCalendar` `fit`).
- */
-.book-a-demo.booking-step {
-  gap: 0;
-  padding-top: 0;
-  border-top: 0;
-}
-
-/* The calendar's own frame ends the page, so the page's foot needs less room under it. */
-main > .rail + .sheet:has(> .booking-step) {
-  padding-bottom: 24px;
-}
-
-button.text-link.booking-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  align-self: flex-start;
-  /* Up in the page's top padding, so the step's heading keeps the sidebar title's line and the
-     calendar keeps the room: 20 px tall, its 12 px gap below, all of it above that line. */
-  margin: -32px 0 12px -4px;
-  color: var(--text-secondary);
-  text-decoration: none;
-}
-
-button.text-link.booking-back:hover:not(:disabled) {
-  color: var(--text-primary);
-}
-
-.booking-back svg {
-  width: 16px;
-  height: 16px;
-}
-
-.booking-step h2 {
-  margin: 0 0 6px;
-  font-size: var(--text-3xl);
-  line-height: 36px;
-  font-weight: 600;
-  letter-spacing: -0.025em;
-}
-
-.booking-step .book-a-demo-line {
-  margin-bottom: 16px;
 }
 
 /* Narrower windows (the window's least is 720 px): a narrower sidebar, its rows' lines left out. */

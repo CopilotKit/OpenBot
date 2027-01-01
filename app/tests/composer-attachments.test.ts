@@ -1,13 +1,23 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
+import type { Attachment } from "@copilotkit/react-core/v2";
 import {
+  APPLE_MOBILE_FILE_PICKER_ACCEPT,
   attachmentsConfigFor,
-  FILE_PICKER_ACCEPT,
+  filePickerAccept,
+  HeldFilesFailed,
+  refusedHeldAttachments,
+  UploadRefused,
+  uploadHeldFiles,
   uploadToChannel,
 } from "@/components/channels/composer/attachments";
 import {
   DEFAULT_ATTACHMENT_LIMITS,
   MAX_IMAGE_BYTES,
 } from "@/lib/channels/attachments";
+import { PARTS_ABOVE_BYTES } from "@/lib/channels/upload";
+import { ClientError } from "@/lib/client";
+import { attachmentLimitsQueryOptions } from "@/lib/deployment/queries";
+import { queryClient } from "@/query-client";
 import { problemBody } from "./conversations-api";
 
 /**
@@ -294,6 +304,260 @@ describe("uploadToChannel tries again by itself", () => {
     );
     expect(asked).toBe(8);
   });
+
+  /*
+   * A held file that never got through stays on the draft given back (`uploadHeldFiles`), so the
+   * sentence asks for another Send, not for the file to be attached again: attached again, it went
+   * up twice.
+   */
+  test("a held file that never got through asks for another Send, not to be attached again", async () => {
+    global.fetch = (async () =>
+      new Response("<html>A timeout occurred</html>", {
+        status: 524,
+        headers: { "content-type": "text/html" },
+      })) as unknown as typeof fetch;
+    const notes = file("notes.txt", "text/plain");
+
+    const failure = await settle(
+      uploadHeldFiles("chan_1", [
+        {
+          id: "chip-notes",
+          type: "document",
+          source: { type: "url", value: "blob:notes" },
+          filename: "notes.txt",
+          status: "ready",
+          metadata: { heldFile: notes, filename: "notes.txt" },
+        } as unknown as Attachment,
+      ]),
+    ).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(HeldFilesFailed);
+    expect((failure as Error).message).toBe(
+      "'notes.txt' couldn't be uploaded. Check your connection, then send it again.",
+    );
+    expect(refusedHeldAttachments(failure).size).toBe(0);
+  });
+});
+
+/**
+ * ONLY THE SERVER'S OWN REFUSAL OF THE FILE IS `UploadRefused`, AND ONLY THAT TAKES A HELD FILE OFF
+ * THE DRAFT (`uploadHeldFiles`).
+ *
+ * The server refuses a file itself in a sentence of its own, under a code naming its size (413
+ * `PAYLOAD_TOO_LARGE` sent in one request, 422 `ATTACHMENT_TOO_LARGE` sent in parts) or its kind or
+ * contents (415 `UNSUPPORTED_MEDIA_TYPE`). Anything else under 500 is about the person or the
+ * request, not the file: a proxy's 413 page with no sentence, a session that lapsed (401), a
+ * conversation the person left (403), the per-message cap (409). Each of those was read as the
+ * file's refusal, and the file was dropped from the draft given back, while the words beside it said
+ * "Try again".
+ */
+describe("which failures are the file's own refusal", () => {
+  const refusals = async (response: () => Response) => {
+    global.fetch = (async () => response()) as unknown as typeof fetch;
+    return uploadToChannel(
+      "chan_1",
+      "group_1",
+    )(file("notes.txt", "text/plain")).catch((error: unknown) => error);
+  };
+
+  test("the server's 413 and 415 sentences are the file's refusal, with the answer as their cause", async () => {
+    for (const status of [413, 415]) {
+      const error = await refusals(() =>
+        jsonResponse(
+          problemBody(status, `'notes.txt' refused ${status}.`),
+          status,
+        ),
+      );
+      expect(error).toBeInstanceOf(UploadRefused);
+      expect((error as Error).message).toBe(`'notes.txt' refused ${status}.`);
+      expect((error as Error).cause).toBeInstanceOf(ClientError);
+    }
+  });
+
+  test("a proxy's 413 page, with no sentence of the server's, is not the file's refusal", async () => {
+    const error = await refusals(
+      () =>
+        new Response("<html>413 Request Entity Too Large</html>", {
+          status: 413,
+          headers: { "content-type": "text/html" },
+        }),
+    );
+    expect(error).not.toBeInstanceOf(UploadRefused);
+    expect((error as Error).message).toBe(
+      "'notes.txt' couldn't be uploaded. Try again.",
+    );
+    expect((error as Error).cause).toBeInstanceOf(ClientError);
+  });
+
+  test("a refusal of the person or the request is said in the server's words, and is not the file's", async () => {
+    for (const [status, said] of [
+      [401, "Sign in again."],
+      [403, "You're not in this conversation."],
+      [404, "No such conversation."],
+      [
+        409,
+        "You can attach 8 files to a message, and 8 are already waiting to send.",
+      ],
+      [400, "Part 2 of 'notes.txt' is 10 bytes, not 4."],
+    ] as const) {
+      const error = await refusals(() =>
+        jsonResponse(problemBody(status, said), status),
+      );
+      expect(error).not.toBeInstanceOf(UploadRefused);
+      expect((error as Error).message).toBe(said);
+      expect((error as Error).cause).toBeInstanceOf(ClientError);
+    }
+  });
+
+  test("a held file that failed any way but the server refusing it stays on the draft", async () => {
+    const held = (name: string) =>
+      ({
+        id: `chip-${name}`,
+        type: "document",
+        source: { type: "url", value: `blob:${name}` },
+        filename: name,
+        status: "ready",
+        metadata: { heldFile: file(name, "text/plain"), filename: name },
+      }) as unknown as Attachment;
+    global.fetch = (async (_path: string, init: RequestInit) => {
+      const sent = (init.body as FormData).get("file") as File;
+      if (sent.name === "big.txt")
+        return jsonResponse(
+          problemBody(
+            413,
+            "'big.txt' is larger than the 1MB limit for text files.",
+          ),
+          413,
+        );
+      return new Response("<html>Unauthorized</html>", {
+        status: 401,
+        headers: { "content-type": "text/html" },
+      });
+    }) as unknown as typeof fetch;
+
+    const failure = await uploadHeldFiles("chan_1", [
+      held("big.txt"),
+      held("notes.txt"),
+    ]).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(HeldFilesFailed);
+    expect([...refusedHeldAttachments(failure)]).toEqual(["chip-big.txt"]);
+  });
+
+  /*
+   * A file over one part goes in parts where the deployment offers them, and that route refuses a
+   * file for its size with 422 `ATTACHMENT_TOO_LARGE` (when it is started, against the largest
+   * limit; when it is put together, against its kind's limit or once it is unpacked), not 413. Read
+   * by its status, that refusal was not the file's: the file stayed on the draft given back and every
+   * Send was refused again for it.
+   */
+  describe("a file sent in parts", () => {
+    const limitsKey = attachmentLimitsQueryOptions().queryKey;
+    const originalXhr = globalThis.XMLHttpRequest;
+    beforeEach(() => {
+      queryClient.setQueryData(limitsKey, {
+        limits: DEFAULT_ATTACHMENT_LIMITS,
+        readsWhole: false,
+        inParts: true,
+      });
+      // A part goes by XMLHttpRequest, for its progress; every one of them is taken here.
+      globalThis.XMLHttpRequest = class {
+        status = 200;
+        statusText = "OK";
+        response = new Blob([JSON.stringify({ partNumber: 1, sizeBytes: 1 })]);
+        upload: { onprogress?: unknown } = {};
+        onload?: () => void;
+        open() {}
+        setRequestHeader() {}
+        getAllResponseHeaders() {
+          return "content-type: application/json";
+        }
+        send() {
+          queueMicrotask(() => this.onload?.());
+        }
+      } as unknown as typeof XMLHttpRequest;
+    });
+    afterEach(() => {
+      queryClient.removeQueries({ queryKey: limitsKey });
+      globalThis.XMLHttpRequest = originalXhr;
+    });
+
+    const large = (name: string) =>
+      new File([new Uint8Array(PARTS_ABOVE_BYTES + 1)], name, {
+        type: "application/pdf",
+      });
+    const heldLarge = (name: string) =>
+      ({
+        id: `chip-${name}`,
+        type: "document",
+        source: { type: "url", value: `blob:${name}` },
+        filename: name,
+        status: "ready",
+        metadata: { heldFile: large(name), filename: name },
+      }) as unknown as Attachment;
+    /** The routes of an upload in parts, with `refuse` answering the step it names. */
+    const partedServer = (refuse: {
+      at: "start" | "complete";
+      response: () => Response;
+    }) =>
+      (async (path: string, init: RequestInit) => {
+        if (path.endsWith("/attachment-uploads"))
+          return refuse.at === "start"
+            ? refuse.response()
+            : jsonResponse(
+                {
+                  id: "upl_1",
+                  partBytes: PARTS_ABOVE_BYTES,
+                  partCount: 2,
+                  expiresAt: "2026-12-29T00:00:00.000Z",
+                },
+                201,
+              );
+        if (path.endsWith("/complete")) return refuse.response();
+        if (init.method === "DELETE")
+          return new Response(null, { status: 204 });
+        throw new Error(`unexpected request ${init.method} ${path}`);
+      }) as unknown as typeof fetch;
+
+    for (const at of ["start", "complete"] as const)
+      test(`its refusal for size when it is ${at === "start" ? "started" : "put together"} (422 ATTACHMENT_TOO_LARGE) takes it off the draft`, async () => {
+        const said =
+          "'survey.pdf' is larger than the 8MB limit for PDF documents.";
+        global.fetch = partedServer({
+          at,
+          response: () =>
+            jsonResponse(problemBody(422, said, "ATTACHMENT_TOO_LARGE"), 422),
+        });
+
+        const failure = await uploadHeldFiles("chan_1", [
+          heldLarge("survey.pdf"),
+        ]).catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(HeldFilesFailed);
+        expect((failure as Error).message).toBe(said);
+        expect([...refusedHeldAttachments(failure)]).toEqual([
+          "chip-survey.pdf",
+        ]);
+      });
+
+    test("a 422 the server names as anything but the file's size keeps the file", async () => {
+      global.fetch = partedServer({
+        at: "complete",
+        response: () =>
+          jsonResponse(
+            problemBody(422, "That isn't allowed here.", "VALIDATION_ERROR"),
+            422,
+          ),
+      });
+
+      const failure = await uploadHeldFiles("chan_1", [
+        heldLarge("survey.pdf"),
+      ]).catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(HeldFilesFailed);
+      expect(refusedHeldAttachments(failure).size).toBe(0);
+    });
+  });
 });
 
 describe("attachmentsConfigFor", () => {
@@ -342,23 +606,30 @@ describe("attachmentsConfigFor", () => {
 
     expect(config.accept).toBe("*/*");
   });
+});
 
-  /**
-   * The narrow list still exists; it has moved to the one place it is honest — the `+` button's
-   * file dialog, which greys files out rather than refusing them. SVG stays off it for the reason
-   * `ACCEPTED_IMAGE_MIME` states: an SVG served inline from this origin is stored XSS.
-   */
-  test("the file dialog offers the accepted types and their extensions, never SVG", () => {
-    const offered = FILE_PICKER_ACCEPT.split(",");
+/*
+ * On an iPhone or iPad, Safari converts a HEIC photo to a JPEG only when the dialog's `accept` names
+ * image types and not the generic `image/*` (WebKit's WKFileUploadPanel). So there it names the
+ * pictures OpenBot shows, JPEG first (the type a photo is converted to), and `application/octet-stream`
+ * (`public.data`, every file) so any file can still be picked. Everywhere else: no filter at all.
+ */
+describe("the file dialog's accept", () => {
+  test("names no filter but on an iPhone or iPad", () => {
+    expect(filePickerAccept(false)).toBeUndefined();
+    expect(filePickerAccept(true)).toBe(APPLE_MOBILE_FILE_PICKER_ACCEPT);
+  });
 
-    expect(offered).toContain("image/png");
-    expect(offered).toContain("text/markdown");
-    expect(offered).not.toContain("image/svg+xml");
-    expect(offered).not.toContain(".svg");
-    // The extensions are the half that makes the dialog agree with the screen: a `.txt` dragged out
-    // of an editor is claimed as `application/octet-stream`, so a MIME-only list greys out exactly
-    // the files `screenPickedFiles` goes to some trouble to accept.
-    expect(offered).toContain(".txt");
-    expect(offered).toContain(".md");
+  test("on an iPhone or iPad, names JPEG first and every file, never a wildcard", () => {
+    const types = APPLE_MOBILE_FILE_PICKER_ACCEPT.split(",");
+    expect(types).toEqual([
+      "image/jpeg",
+      "image/png",
+      "image/gif",
+      "image/webp",
+      "application/octet-stream",
+    ]);
+    expect(types).not.toContain("image/*");
+    expect(types).not.toContain("*/*");
   });
 });

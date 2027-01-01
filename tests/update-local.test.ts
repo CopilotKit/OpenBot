@@ -1,5 +1,6 @@
 import { afterEach, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   mkdirSync,
   mkdtempSync,
@@ -98,6 +99,13 @@ function fixture(
         repository: candidate.distribution.repository,
         channel: candidate.distribution.channel,
       });
+    // What PostgreSQL stores for the password the services below are given, in its older form.
+    if (command.includes("psql") && options.stdin?.includes("rolpassword"))
+      return `md5${createHash("md5").update("openbotopenbot").digest("hex")}\n`;
+    // The database container was made from the definition in place, unless a test says otherwise.
+    if (command.includes("--hash")) return "postgres definition-in-place\n";
+    if (command.some((part) => part.includes("config-hash")))
+      return "definition-in-place\n";
     if (command.includes("config"))
       return JSON.stringify({
         name: "original-project",
@@ -262,6 +270,75 @@ test("host apply installs source, runs the image's guarded migration and restart
   expect(
     f.calls.some((c) => c.includes("up") && c.includes("server worker")),
   ).toBe(false);
+});
+
+/** docker-compose.yml publishes no database port, so host tools cannot reach the bundled database. */
+test("a host update backs the bundled database up in its container, unless its port is published", async () => {
+  const bundled = fixture("host");
+  await applyLocalUpdate(bundled.options);
+  const backup = bundled.calls.filter((c) => /pg_dump|pg_restore/.test(c));
+  expect(backup.length).toBe(2);
+  for (const call of backup) expect(call).toContain("exec -T postgres");
+
+  // An earlier release, or somebody's own override, publishes it: the host's tools, as before.
+  const published = fixture("host");
+  const run: CommandRunner = async (command, options) => {
+    const output = await published.run(command, options);
+    if (!command.includes("config")) return output;
+    const configuration = JSON.parse(output);
+    configuration.services.postgres.ports = [
+      { host_ip: "127.0.0.1", published: "5432", target: 5432 },
+    ];
+    return JSON.stringify(configuration);
+  };
+  await applyLocalUpdate({ ...published.options, run });
+  expect(published.calls).toContain("pg_dump --format=custom");
+});
+
+const makesDatabase = (call: string) => call.endsWith(" --wait postgres");
+
+test("an image update makes the database container again only when its definition changed, after the backup and before the server starts", async () => {
+  const unchanged = fixture();
+  await applyLocalUpdate(unchanged.options);
+  expect(unchanged.calls.some(makesDatabase)).toBe(false);
+
+  const f = fixture();
+  const run: CommandRunner = async (command, options) =>
+    command.some((part) => part.includes("config-hash"))
+      ? "an-earlier-definition\n"
+      : f.run(command, options);
+  const result = await applyLocalUpdate({ ...f.options, run });
+  expect(result.phase).toBe("accepted");
+  const made = f.calls.findIndex(makesDatabase);
+  expect(made).toBeGreaterThan(
+    f.calls.findIndex((c) => c.includes("pg_restore --list")),
+  );
+  expect(made).toBeLessThan(
+    f.calls.findIndex((c) => c.includes("up -d") && c.includes("server")),
+  );
+});
+
+test("a database container that cannot be made again leaves the previous release running", async () => {
+  const f = fixture();
+  let refused = false;
+  const run: CommandRunner = async (command, options) => {
+    if (command.some((part) => part.includes("config-hash")))
+      return "an-earlier-definition\n";
+    const output = await f.run(command, options);
+    if (makesDatabase(command.join(" ")) && !refused) {
+      refused = true;
+      throw new Error("container is unhealthy");
+    }
+    return output;
+  };
+  await expect(applyLocalUpdate({ ...f.options, run })).rejects.toThrow(
+    "the previous release is running again",
+  );
+  expect(f.git("rev-parse", "HEAD")).toBe(f.old);
+  expect(f.calls.filter(makesDatabase).length).toBe(2);
+  expect(f.calls.at(-1)).toEndWith(" start server worker");
+  // Nothing migrated, so the same update can be applied again.
+  expect((await planLocalUpdate(f.options)).allowed).toBe(true);
 });
 
 test("running host services cause an actionable refusal before mutation", async () => {

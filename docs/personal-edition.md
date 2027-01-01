@@ -12,7 +12,7 @@ bash scripts/use-personal-edition.sh
 
 That writes the settings in `.env.personal.example` into `.env` (starting from `.env.example` when
 there is no `.env`), replacing any line for the same key. Then fill in `OPENAI_API_KEY` (or the key
-for your `BOT_PROVIDER`) and the Intelligence settings, and start it:
+for your `BOT_PROVIDER`) and the Platform settings, and start it:
 
 ```sh
 bash scripts/start.sh
@@ -70,9 +70,13 @@ earlier version wrote.
 The Recorder reaches OpenBot only at an https address or at this machine's loopback, so the browser
 in the computer's container is handed `http://127.0.0.1:<port>`, which in there is the container.
 The desktop writes `COMPUTER_LOOPBACK_RELAYS` (`<port>=<host>:<port>`, comma-separated): the app's
-and the server's ports to the server's container, and a local Intelligence gateway's port to
+and the server's ports to the server's container, and a local Platform gateway's port to
 `host.docker.internal`. The computer listens on those ports at its own loopback and passes each
 connection on. Unset, it relays nothing.
+
+A Bot's computer can use services on your computer that listen locally without a password, at
+`host.docker.internal`. Of OpenBot's services, only the app, which the computer's browser opens, is
+offered there. A service that runs under another account of the computer is not offered there.
 
 An installation from an earlier OpenBot Desktop, which ran the team edition, becomes the personal
 edition on its next Start. Its Bots and conversations stay in the database. The team edition's
@@ -234,7 +238,10 @@ has a container of its own. There is no one to share with, so **Ask to share** i
 **Approve new skills automatically** is on from the start, so you don't have to review each one. It
 approves what OpenBot proposes from your recordings and conversations. It runs when Skills opens,
 every 15 minutes, and when you switch it on. Turn it off on Skills to review each skill
-yourself. **Your recordings** on Teach a Bot lists what you have recorded, which needs Intelligence
+yourself. Turning it off keeps the skills already published: remove one under **Your skills**. The
+switch shows the change only once it is saved, and says so when it couldn't be. On OpenBot
+Desktop, the Platform approves and publishes by your choice itself, and turning the switch back on
+doesn't approve what was learned while it was off. **Your recordings** on Teach a Bot lists what you have recorded, which needs the Platform
 0.16 with recordings switched on. Recordings can't be deleted from OpenBot.
 
 ### Admin
@@ -256,7 +263,7 @@ because the server reads no value saved for it here:
 | Approvals, with Describe team rules and Guidance for auto-review | For a team. Your own approvals are in Settings → Approvals. |
 | Activity | Works. Recording and export is for a team. |
 | People, Permissions (with Describe who can do what) and Identity providers | For a team. |
-| Overview, Skills, UI components, Playground, Boundaries, What would happen, Vault, AI providers | Work as in the team edition. |
+| Overview, Skills, UI components, Boundaries, What would happen, Vault, AI providers | Work as in the team edition. |
 
 The server answers `404` for the API behind the team-only screens: people, identity providers,
 enterprise controls (except a person's own permissions, which any page may ask), the admin learning
@@ -277,6 +284,7 @@ pages it asks to read, and, for Parallel, a session identifier for the conversat
 conversations are not sent. See [Public-web research](web-research.md#choice-and-controls).
 
 Each is turned on once: the server writes down that it turned it on (`personal_default_apps` in
-`enterprise_settings`) and never does it again, so one removed stays off. Starting offline doesn't
-stop the server. A connector is turned on without its tools, and the server asks for them again in the
+`enterprise_settings`) and never does it again, so one removed stays off, also after OpenBot Desktop
+moves an earlier OpenBot into OpenBot on this computer. Starting offline doesn't stop the
+server. A connector is turned on without its tools, and the server asks for them again in the
 background, and on every start, until the provider answers, so nobody has to press Refresh.

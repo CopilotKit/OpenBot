@@ -85,6 +85,11 @@ defaults:
   run:
     shell: bash
 
+env:
+  # git gives up on a connection silent for 20 s, and tries again (scripts/ci-downloads.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
+
 jobs:
   # What this push has to run (scripts/ci-changes.ts). On a pull request, a job whose inputs are
   # unchanged since a commit where it passed is skipped, and `verify` reads the skip as a pass: test
@@ -99,7 +104,7 @@ jobs:
     # Depot's 4 cores: it reads the API for a few seconds, and every other job waits on it. On 2 it
     # took 74 seconds where it took 28 on 4 (seven pull request runs each, 10 and 11 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
-    timeout-minutes: 5 # usually under half a minute
+    timeout-minutes: 11 # usually under half a minute
     permissions:
       contents: read
       # To read which jobs passed on the commits this one sits on, and to cancel this run at its
@@ -146,6 +151,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         continue-on-error: true
+        timeout-minutes: 2
         with: &changes-checkout
           persist-credentials: false
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
@@ -160,12 +166,41 @@ jobs:
         shell: bash
         env:
           FIRST_TRY: ${{ github.workspace }}
-        run: rm -rf "${FIRST_TRY:?}/.git"
+        run: &clear-first-try |
+          # A step stopped at its limit leaves its git running: GitHub's runner signals the action, not the
+          # git it started, and that git would check out over the second try. So the first try's git, known
+          # by the folder it works in, is stopped before its .git goes.
+          [ -d "${FIRST_TRY:?}" ] || exit 0
+          folder="$(cd "$FIRST_TRY" && pwd -P)"
+          working_folders() {
+            if [ -d /proc/self ]; then
+              find /proc/[0-9]*/cwd -maxdepth 0 -printf '%h %l\n' 2>/dev/null | sed 's|^/proc/||'
+            else
+              lsof -a -u "$(id -u)" -d cwd -Fpn 2>/dev/null | sed -n 's/^p//p; s/^n//p' | paste -d ' ' - -
+            fi || true
+          }
+          first_git() {
+            working_folders | while read -r pid at; do
+              case "$at/" in "$folder"/*) ;; *) continue ;; esac
+              if ps -o args= -p "$pid" | grep -E '^([^ ]*/)?git(-[^ ]*)?( |$)|^[^ ]*sh [^ ]*/git-[^ ]*( |$)' >/dev/null; then
+                echo "$pid"
+              fi
+            done
+          }
+          for _ in $(seq 200); do
+            left="$(first_git)"
+            if [ -z "$left" ]; then break; fi
+            echo "Stopping the first try's git: $(tr '\n' ' ' <<<"$left")"
+            xargs kill -9 <<<"$left" 2>/dev/null || true
+          done
+          if [ -n "$left" ]; then echo "::error::The first try's git is still running: $left"; exit 1; fi
+          rm -rf "$FIRST_TRY/.git"
       # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
       # out: once more here (scripts/ci-downloads.test.ts).
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with: *changes-checkout
       # A run that starts after the pull request's head already failed elsewhere stops here, and
       # the pull request's runs of older heads are cancelled, in every workflow
@@ -253,6 +288,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         continue-on-error: true
+        timeout-minutes: 2
         with: &settle-checkout
           persist-credentials: false
           sparse-checkout: |
@@ -269,12 +305,13 @@ jobs:
         shell: bash
         env:
           FIRST_TRY: ${{ github.workspace }}
-        run: rm -rf "${FIRST_TRY:?}/.git"
+        run: *clear-first-try
       # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
       # out: once more here (scripts/ci-downloads.test.ts).
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with: *settle-checkout
       - name: Wait for main's batch
         id: wait
@@ -491,17 +528,37 @@ jobs:
     if: needs.changes.outputs.static == 'true'
     # Depot's 2 cores: 0.8 minutes there, 0.5 on 4 (trial runs 49018466007 and 49018662815, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 10 # usually about a minute
+    timeout-minutes: 14 # usually about a minute
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &static-checkout
           # Checkout leaves a usable credential in the runner otherwise, which every later step and
           # every action it calls can read. Nothing here pushes.
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *static-checkout
       - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
       - run: bun run format:check
@@ -527,6 +584,20 @@ jobs:
       # everything the app of the published launcherApi gives it. See scripts/check-launcher-inputs.ts.
       - name: Every recorded Desktop launch still starts this release's server
         run: bun scripts/check-launcher-inputs.ts
+      # The release scripts' own Ruby tests (*.test.rb: the native parts gate, the part and feed
+      # publishers, the runtime builder, the PE lister), which no other job runs.
+      - name: The release scripts' Ruby tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ruby ruby-webrick zstd qemu-utils
+          ruby scripts/run-ruby-tests.rb
+      # The guest's engine-prepare.py refusals on real tars, with the Ruby guest tests above
+      # (unit_programs.test.rb among them): Ubuntu 24.04's python3 is the 3.12 the guest runs.
+      - name: The guest's engine-prepare tests
+        run: python3 -I desktop/native-vnext/qemu-guest/engine-prepare-test.py
+      # The folder-share agent's slot users: it switches users, so it runs as root.
+      - name: The guest's folder-share agent tests
+        run: sudo python3 -I desktop/native-vnext/qemu-guest/host-share-agent-test.py
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
@@ -565,7 +636,7 @@ jobs:
     if: needs.changes.outputs.api == 'true' || needs.changes.outputs.release_policy == 'true'
     # Depot's 2 cores: 2.3 minutes there, 1.9 on 4, under the run's longest job (trial runs 49018466007 and 49018662815, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 10 # usually about a minute
+    timeout-minutes: 14 # usually about a minute
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -582,8 +653,28 @@ jobs:
       REDOCLY_SUPPRESS_UPDATE_NOTICE: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &api-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *api-checkout
       - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
       - name: The bundled spec matches its sources
@@ -797,15 +888,35 @@ jobs:
     # Depot's 2 cores: 0.1 to 0.4 minutes longer than on 4, under the run's longest job
     # (trial runs 49018466007 and 49018662815, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 10 # usually under a minute
+    timeout-minutes: 14 # usually under a minute
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &mobile-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *mobile-checkout
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
@@ -879,8 +990,28 @@ jobs:
       TEST_CONCURRENCY: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '1' || '4' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &app-browser-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *app-browser-checkout
       # Playwright's image pulls while Bun and the installs set up: the test step's own pull of it
       # (scripts/pull-image.sh) then joins this one, as Docker shares a layer's download between
       # pulls of it, rather than starting it then.
@@ -954,7 +1085,7 @@ jobs:
           bun scripts/flaky-tests.ts run -- \
           docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
-            --volume "$(command -v bun):/usr/local/bin/bun:ro" \
+            --volume "$(bun -p process.execPath):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 \
             "$PLAYWRIGHT_IMAGE" \
             bun test --parallel --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
@@ -1149,8 +1280,28 @@ jobs:
       BROWSER_ENGINE: ${{ matrix.engine == 'WebKit' && 'webkit' || 'chromium' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &app-browser-webkit-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *app-browser-webkit-checkout
       # Playwright's image pulls while Bun and the installs set up: the test step's own pull of it
       # (scripts/pull-image.sh) then joins this one, as Docker shares a layer's download between
       # pulls of it, rather than starting it then.
@@ -1173,7 +1324,7 @@ jobs:
           bun scripts/flaky-tests.ts run -- \
           docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
-            --volume "$(command -v bun):/usr/local/bin/bun:ro" \
+            --volume "$(bun -p process.execPath):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES="$BROWSER_ENGINE" \
             "$PLAYWRIGHT_IMAGE" \
             bun test --parallel="$TEST_WORKERS" --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --retry=1 --shard="$TEST_SHARD" --timings="scripts/browser-timings/$BROWSER_ENGINE.json" --update-timings "${files[@]}"
@@ -1199,7 +1350,7 @@ jobs:
           bun scripts/flaky-tests.ts run -- \
           docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
-            --volume "$(command -v bun):/usr/local/bin/bun:ro" \
+            --volume "$(bun -p process.execPath):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=webkit \
             "$PLAYWRIGHT_IMAGE" \
             bun test --timeout="$TEST_TIMEOUT_MS" --retry=1 app/tests/connect-your-ai.test.tsx -t "copies with one press"
@@ -1215,14 +1366,14 @@ jobs:
           bun scripts/flaky-tests.ts run -- \
           docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
-            --volume "$(command -v bun):/usr/local/bin/bun:ro" \
+            --volume "$(bun -p process.execPath):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=webkit \
             "$PLAYWRIGHT_IMAGE" \
             bun test --timeout="$TEST_TIMEOUT_MS" --retry=1 app/tests/long-turn-reopen.test.tsx
           bun scripts/flaky-tests.ts run -- \
           docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
-            --volume "$(command -v bun):/usr/local/bin/bun:ro" \
+            --volume "$(bun -p process.execPath):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=webkit \
             "$PLAYWRIGHT_IMAGE" \
             bun test --timeout="$TEST_TIMEOUT_MS" --retry=1 app/tests/connect-your-ai.test.tsx -t "copies with one press"
@@ -1255,8 +1406,28 @@ jobs:
       TEST_TIMEOUT_MS: '15000'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &app-browser-desktop-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *app-browser-desktop-checkout
       # Playwright's image pulls while Bun and the installs set up: the test step's own pull of it
       # (scripts/pull-image.sh) then joins this one, as Docker shares a layer's download between
       # pulls of it, rather than starting it then.
@@ -1282,7 +1453,7 @@ jobs:
           bun scripts/flaky-tests.ts run --root desktop -- \
           docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE/desktop" \
-            --volume "$(command -v bun):/usr/local/bin/bun:ro" \
+            --volume "$(bun -p process.execPath):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 \
             "$PLAYWRIGHT_IMAGE" \
             bun test --parallel --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
@@ -1295,7 +1466,7 @@ jobs:
           bun scripts/flaky-tests.ts run --root desktop -- \
           docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE/desktop" \
-            --volume "$(command -v bun):/usr/local/bin/bun:ro" \
+            --volume "$(bun -p process.execPath):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINE=webkit \
             "$PLAYWRIGHT_IMAGE" \
             bun test --timeout="$TEST_TIMEOUT_MS" --retry=1 src/setupLayout.browser.test.ts -t "the key field and the tab row"
@@ -1329,8 +1500,28 @@ jobs:
       TEST_TIMEOUT_MS: '15000'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &app-browser-soak-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *app-browser-soak-checkout
       # Playwright's image pulls while Bun and the installs set up, as in the jobs above.
       - run: bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE" > /dev/null 2>&1 &
       - uses: $/.github/actions/setup-bun
@@ -1347,7 +1538,7 @@ jobs:
           bun scripts/flaky-tests.ts run -- \
           docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
-            --volume "$(command -v bun):/usr/local/bin/bun:ro" \
+            --volume "$(bun -p process.execPath):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=chromium \
             "$PLAYWRIGHT_IMAGE" \
             bun test --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
@@ -1371,7 +1562,7 @@ jobs:
     needs: [changes, static]
     if: needs.changes.outputs.suite == 'true' && !cancelled() && needs.changes.result == 'success' && (needs.static.result == 'success' || needs.static.result == 'skipped')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
-    timeout-minutes: 15 # usually about 2 minutes
+    timeout-minutes: 19 # usually about 2 minutes
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -1389,8 +1580,28 @@ jobs:
         shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &test-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *test-checkout
       - uses: $/.github/actions/setup-bun
       # Go for the go test fixture (scripts/flaky-tests-runners.test.ts), pinned, never the runner
       # image's, which fetched the fixture's toolchain from the network on every run
@@ -1451,7 +1662,7 @@ jobs:
     name: tests
     # Depot's 2 cores: it adds up the shards' counts in seconds.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 5 # usually seconds
+    timeout-minutes: 11 # usually seconds
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -1468,8 +1679,28 @@ jobs:
       cancelled_by: ${{ steps.total.outputs.cancelled_by }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &test-total-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *test-total-checkout
       - uses: $/.github/actions/setup-bun
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1520,8 +1751,28 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &changed-tests-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *changed-tests-checkout
       - uses: $/.github/actions/setup-bun
       # Go for the go test fixture, pinned, as in a shard (scripts/go-pins.test.ts).
       - name: Go 1.26.11
@@ -1573,7 +1824,7 @@ jobs:
     defaults:
       run:
         shell: ${{ matrix.os == 'windows-latest' && 'pwsh' || 'bash' }}
-    timeout-minutes: 15 # usually about a minute; room for a macOS runner to arrive
+    timeout-minutes: 19 # usually about a minute; room for a macOS runner to arrive
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -1588,8 +1839,28 @@ jobs:
         os: [macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &startup-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *startup-checkout
       # Every tool this job runs that the runner image lacks, named before anything runs
       # (scripts/check-runner-tools.sh; scripts/runner-tools.test.ts keeps the list whole).
       - name: Check the runner image's tools
@@ -1626,15 +1897,35 @@ jobs:
     # Depot's 2 cores: 0.1 to 0.4 minutes longer than on 4, under the run's longest job
     # (trial runs 49018466007 and 49018662815, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 10 # usually under a minute
+    timeout-minutes: 14 # usually under a minute
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &langgraph-ts-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *langgraph-ts-checkout
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
@@ -1666,15 +1957,35 @@ jobs:
     if: needs.changes.outputs.python_harness == 'true'
     # Depot's 4 cores: fourteen harnesses at once, where each had 2 cores of its own.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
-    timeout-minutes: 15 # usually under 3 minutes for the slowest harness
+    timeout-minutes: 19 # usually under 3 minutes for the slowest harness
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &python-harness-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *python-harness-checkout
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -1772,15 +2083,35 @@ jobs:
     # Depot's 2 cores: 0.1 to 0.4 minutes longer than on 4, under the run's longest job
     # (trial runs 49018466007 and 49018662815, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 10 # usually under a minute
+    timeout-minutes: 14 # usually under a minute
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &python-harness-compose-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *python-harness-compose-checkout
       - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
       # Under scripts/flaky-tests.ts, as every test step (the tests set aside, as `changes` read them).
@@ -1825,15 +2156,35 @@ jobs:
     if: needs.changes.outputs.build == 'true'
     # Depot's 4 cores: 0.5 minutes there, 0.4 on 16 (trial run 49018466007, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
-    timeout-minutes: 10 # usually under a minute
+    timeout-minutes: 14 # usually under a minute
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &build-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *build-checkout
       - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
       - run: bun run build
@@ -1865,7 +2216,7 @@ jobs:
   component-list:
     name: component list
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 5 # usually seconds
+    timeout-minutes: 11 # usually seconds
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -1882,8 +2233,28 @@ jobs:
       components: ${{ steps.list.outputs.components }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &component-list-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *component-list-checkout
       - name: Every buildable service is published
         run: |
           set -euo pipefail
@@ -1928,8 +2299,28 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &component-dockerfiles-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *component-dockerfiles-checkout
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # The gha cache needs the runner's ACTIONS_* values (its token and the cache service's address),
       # which an action gets and a `run:` step does not. Docker's gha cache documentation says to
@@ -1999,6 +2390,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         continue-on-error: true
+        timeout-minutes: 2
         with: &server-checkout
           persist-credentials: false
           sparse-checkout: |
@@ -2019,12 +2411,13 @@ jobs:
         shell: bash
         env:
           FIRST_TRY: ${{ github.workspace }}
-        run: rm -rf "${FIRST_TRY:?}/.git"
+        run: *clear-first-try
       # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
       # out: once more here (scripts/ci-downloads.test.ts).
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with: *server-checkout
       - name: Switched on
         id: on
@@ -2132,6 +2525,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         continue-on-error: true
+        timeout-minutes: 2
         with: &watched-checkout
           persist-credentials: false
           sparse-checkout: |
@@ -2152,12 +2546,13 @@ jobs:
         shell: bash
         env:
           FIRST_TRY: ${{ github.workspace }}
-        run: rm -rf "${FIRST_TRY:?}/.git"
+        run: *clear-first-try
       # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
       # out: once more here (scripts/ci-downloads.test.ts).
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with: *watched-checkout
       - uses: $/.github/actions/setup-bun
       - name: Every watched workflow passed on this commit
@@ -2180,15 +2575,35 @@ jobs:
   budget:
     name: budget (cost of a push)
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 5 # usually under a minute
+    timeout-minutes: 11 # usually under a minute
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &budget-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *budget-checkout
       - uses: $/.github/actions/setup-bun
       # For GitHub's expression parser (@actions/expressions), which reads the jobs' conditions.
       - run: bun install --frozen-lockfile --ignore-scripts
@@ -2239,6 +2654,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout-2
         continue-on-error: true
+        timeout-minutes: 2
         with: &verify-checkout-2
           persist-credentials: false
           sparse-checkout: |
@@ -2257,12 +2673,13 @@ jobs:
         shell: bash
         env:
           FIRST_TRY: ${{ github.workspace }}
-        run: rm -rf "${FIRST_TRY:?}/.git"
+        run: *clear-first-try
       # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
       # out: once more here (scripts/ci-downloads.test.ts).
       - name: Check out again, the first try having failed
         if: steps.checkout-2.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with: *verify-checkout-2
       # Every job's result from `needs`, which costs no API request
       # (https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#needs-context):
@@ -2345,6 +2762,7 @@ jobs:
       - if: failure() && contains(join(needs.*.result, ' '), 'cancelled') && hashFiles('scripts/cancelled-by.ts') != ''
         id: checkout
         continue-on-error: true
+        timeout-minutes: 2
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: &verify-checkout
           persist-credentials: false
@@ -2363,12 +2781,13 @@ jobs:
         shell: bash
         env:
           FIRST_TRY: ${{ github.workspace }}
-        run: rm -rf "${FIRST_TRY:?}/.git"
+        run: *clear-first-try
       # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
       # out: once more here (scripts/ci-downloads.test.ts).
       - name: Check out again, the first try having failed
         if: always() && steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with: *verify-checkout
       - if: failure() && contains(join(needs.*.result, ' '), 'cancelled')
         uses: $/.github/actions/setup-bun

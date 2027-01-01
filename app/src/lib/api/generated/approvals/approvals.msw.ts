@@ -11,6 +11,7 @@ import type {
   ApprovalPreferences,
   ApprovalRuleChange,
   ApprovalRuleInput,
+  BotApprovalMode,
   ComputerStepOutcome,
   ComputerStepRequest,
   ConversationGrantPage,
@@ -23,7 +24,9 @@ import type {
   SetToolPermissionRequest,
   ToolPermission,
   ToolPermissionPage,
+  UpdateApprovalModeRequest,
   UpdateApprovalPreferencesRequest,
+  UpdateBotApprovalModeRequest,
 } from "../model";
 
 export const getListApprovalsResponseMock = (): ApprovalPage => ({
@@ -85,6 +88,8 @@ export const getDecideApprovalResponseMock = (): Approval => ({
     },
   },
 });
+
+export const getGetApprovalPictureResponseMock = () => ({});
 
 export const getListQuestionsResponseMock = (): QuestionPage => ({
   questions: [
@@ -219,6 +224,34 @@ export const getSetToolPermissionResponseMock = (): ToolPermission => ({
 
 export const getGetApprovalModeResponseMock = (): ApprovalMode => ({
   asksEveryStep: false,
+  skipApprovals: {
+    on: false,
+    setBy: null,
+    available: true,
+    unavailableReason: null,
+  },
+});
+
+export const getUpdateApprovalModeResponseMock = (): ApprovalMode => ({
+  asksEveryStep: false,
+  skipApprovals: {
+    on: true,
+    setBy: "conversation",
+    available: true,
+    unavailableReason: null,
+  },
+});
+
+export const getGetBotApprovalModeResponseMock = (): BotApprovalMode => ({
+  skipApprovals: false,
+  available: true,
+  unavailableReason: null,
+});
+
+export const getUpdateBotApprovalModeResponseMock = (): BotApprovalMode => ({
+  skipApprovals: false,
+  available: true,
+  unavailableReason: null,
 });
 
 export const getRunComputerStepResponseMock = (): ComputerStepOutcome => ({
@@ -322,6 +355,53 @@ export const getDecideApprovalMockHandler = (
           : getDecideApprovalResponseMock(),
         { status: 200 },
       );
+    },
+    options,
+  );
+};
+
+export const getGetApprovalPictureMockHandler = (
+  overrideResponse?:
+    | Blob
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            personId: string;
+            approvalId: string;
+            pictureId: string;
+          }>
+        >[0],
+      ) => Promise<Blob> | Blob),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{
+    organizationId: string;
+    personId: string;
+    approvalId: string;
+    pictureId: string;
+  }>(
+    "*/api/v2/organizations/:organizationId/people/:personId/approvals/:approvalId/pictures/:pictureId",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{
+          organizationId: string;
+          personId: string;
+          approvalId: string;
+          pictureId: string;
+        }>
+      >[0],
+    ) => {
+      const binaryBody =
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetApprovalPictureResponseMock();
+      return new HttpResponse(binaryBody, {
+        status: 200,
+        headers: { "Content-Type": "image/jpeg" },
+      });
     },
     options,
   );
@@ -850,6 +930,126 @@ export const getGetApprovalModeMockHandler = (
   );
 };
 
+export const getUpdateApprovalModeMockHandler = (
+  overrideResponse?:
+    | ApprovalMode
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            {
+              organizationId: string;
+              personId: string;
+              conversationId: string;
+            },
+            UpdateApprovalModeRequest
+          >
+        >[0],
+      ) => Promise<ApprovalMode> | ApprovalMode),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { organizationId: string; personId: string; conversationId: string },
+    UpdateApprovalModeRequest
+  >(
+    "*/api/v2/organizations/:organizationId/people/:personId/approval-modes/:conversationId",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; personId: string; conversationId: string },
+          UpdateApprovalModeRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateApprovalModeResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGetBotApprovalModeMockHandler = (
+  overrideResponse?:
+    | BotApprovalMode
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            personId: string;
+            botId: string;
+          }>
+        >[0],
+      ) => Promise<BotApprovalMode> | BotApprovalMode),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; personId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/people/:personId/bot-approval-modes/:botId",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{
+          organizationId: string;
+          personId: string;
+          botId: string;
+        }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetBotApprovalModeResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateBotApprovalModeMockHandler = (
+  overrideResponse?:
+    | BotApprovalMode
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; personId: string; botId: string },
+            UpdateBotApprovalModeRequest
+          >
+        >[0],
+      ) => Promise<BotApprovalMode> | BotApprovalMode),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { organizationId: string; personId: string; botId: string },
+    UpdateBotApprovalModeRequest
+  >(
+    "*/api/v2/organizations/:organizationId/people/:personId/bot-approval-modes/:botId",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; personId: string; botId: string },
+          UpdateBotApprovalModeRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateBotApprovalModeResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getRunComputerStepMockHandler = (
   overrideResponse?:
     | ComputerStepOutcome
@@ -933,6 +1133,7 @@ export const getListConversationApprovalsMockHandler = (
 export const getApprovalsMock = () => [
   getListApprovalsMockHandler(),
   getDecideApprovalMockHandler(),
+  getGetApprovalPictureMockHandler(),
   getListQuestionsMockHandler(),
   getRespondToQuestionMockHandler(),
   getDismissQuestionMockHandler(),
@@ -947,6 +1148,9 @@ export const getApprovalsMock = () => [
   getListToolPermissionsMockHandler(),
   getSetToolPermissionMockHandler(),
   getGetApprovalModeMockHandler(),
+  getUpdateApprovalModeMockHandler(),
+  getGetBotApprovalModeMockHandler(),
+  getUpdateBotApprovalModeMockHandler(),
   getRunComputerStepMockHandler(),
   getListConversationApprovalsMockHandler(),
 ];

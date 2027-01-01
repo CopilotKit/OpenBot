@@ -66,6 +66,7 @@ import {
   useDropBrokerReturn,
 } from "@/lib/connections/broker-return";
 import { useConnectApp } from "@/lib/connections/connect-app";
+import { useConnectArrival } from "@/lib/connections/connect-press";
 import { disconnectedHere } from "@/lib/connections/disconnected-here";
 import { ALWAYS_ON_APP, failing } from "@/lib/connections/rows";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -170,9 +171,10 @@ export const Route = createFileRoute("/_authed/_app/connections/$key")({
     ...searchTextEntry("linked", search.linked),
     ...searchTextEntry("action", search.action),
     /*
-     * `?connect=true` starts connecting on arrival: the key form for an app that takes a key (Browse
-     * apps, a Bot's card), the sign-in for one that signs in (the reconnect list's Reconnect). Read
-     * once and dropped, so a reload, or coming back from the sign-in, does not start it again.
+     * `?connect=true` is a link asking for the connect (OpenBot Desktop, the sign-in a browser with
+     * no session finishes, an older link): the page lands with its Connect ready, and starts nothing
+     * until it is pressed. A press in the app that goes on to the connect carries it in router state
+     * instead (lib/connections/connect-press.ts). Read once and dropped.
      */
     ...(search.connect === true || search.connect === "true"
       ? { connect: true as const }
@@ -189,22 +191,23 @@ function RouteComponent() {
   const { linked, action, connect } = Route.useSearch();
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
-  // Held for this visit, keyed on the app, and dropped from the address below.
-  const [arrival, setArrival] = useState(() => ({
-    key,
-    connect: connect === true,
-  }));
   /*
-   * Arriving at another app's page from this one (an app's page offering its key version opens that
-   * app's key form) keeps this component, so the arrival is read again for the new app.
+   * Held for this visit, keyed on the app: a press that asked for the connect starts it, and a link
+   * that asked only readies the Connect. Both dropped below, so a reload or Back starts nothing.
    */
-  if (arrival.key !== key) setArrival({ key, connect: connect === true });
-  const startConnect = arrival.key === key && arrival.connect;
+  const arrival = useConnectArrival(
+    `/connections/${key}`,
+    key,
+    connect === true,
+  );
+  const startConnect = arrival.pressed;
   const navigate = Route.useNavigate();
+  const { toDrop } = arrival;
   useEffect(() => {
-    if (connect === undefined) return;
+    if (!toDrop) return;
+    // No `state`: the press carried in it goes with it.
     navigate({ search: ({ connect: _c, ...rest }) => rest, replace: true });
-  }, [connect, navigate]);
+  }, [toDrop, navigate]);
   useDropBrokerReturn();
   /*
    * Opened from the reconnect list (`/reconnect/<appId>`, which OpenBot Desktop's move screen opens
@@ -227,10 +230,17 @@ function RouteComponent() {
    * authorization (`?action=`) keeps its own page, which is what that flow comes back to.
    */
   if (personal && action === undefined)
-    return <PluginPage pluginKey={key} startConnect={startConnect} />;
+    return (
+      <PluginPage
+        connectReady={arrival.ready}
+        pluginKey={key}
+        startConnect={startConnect}
+      />
+    );
   return (
     <AppConnectionPage
       backToList={returningTo === key}
+      connectReady={arrival.ready}
       startConnect={startConnect}
     />
   );
@@ -238,9 +248,12 @@ function RouteComponent() {
 
 function AppConnectionPage({
   startConnect,
+  connectReady,
   backToList,
 }: {
   startConnect: boolean;
+  /** A link asked for the connect: its press is focused, and nothing starts until it is pressed. */
+  connectReady: boolean;
   backToList: boolean;
 }) {
   const { key } = useParams({
@@ -844,6 +857,7 @@ function AppConnectionPage({
               account={brokeredAccount}
               admins={admins}
               edition={paths.edition}
+              connectReady={connectReady}
               reader="person"
               startConnect={startConnect}
               /* Said beside the button rather than after it: disconnecting ends the account at
@@ -922,6 +936,7 @@ function AppConnectionPage({
             title={`Couldn't reach ${app.title}`}
             action={
               <Button
+                autoFocus={connectReady}
                 disabled={retry.isPending}
                 onClick={() => retry.mutate(key)}
                 variant="outline"
@@ -1011,6 +1026,7 @@ function AppConnectionPage({
               {withdrawn ? (
                 /* Connect's press over the grant that was withdrawn: the vendor's consent page. */
                 <Button
+                  autoFocus={connectReady}
                   disabled={connect.isPending}
                   onClick={() => {
                     setNotice(null);
@@ -1078,6 +1094,7 @@ function AppConnectionPage({
                    * vendor's own consent page, and a control that navigates away should look like one.
                    */}
                   <Button
+                    autoFocus={connectReady}
                     disabled={
                       (!enabled && !mayAdd) ||
                       connect.isPending ||
@@ -1172,7 +1189,13 @@ function YourActions({
   if (!server || server.tools.length === 0) return null;
   return (
     <PageSection title="Actions">
-      <AppToolRows appId={appId} levelsFor="me" listed={[]} personal={false} />
+      <AppToolRows
+        appId={appId}
+        appName={server.title}
+        levelsFor="me"
+        listed={[]}
+        personal={false}
+      />
     </PageSection>
   );
 }

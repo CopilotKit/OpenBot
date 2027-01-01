@@ -25,8 +25,9 @@ up follows your settings like any other change.
 
 A task started from something proactivity found asks before every change, whatever the above says.
 
-Around these sit two settings of your own: your [approval mode](#approval-mode-manual-or-auto),
-which decides who gives the go-ahead for what would ask, and [what you set for one
+Around these sit three settings of your own: your [approval mode](#approval-mode-manual-or-auto),
+which decides who gives the go-ahead for what would ask, [Skip approvals](#skip-approvals), which
+lets one conversation or one Bot go on without asking, and [what you set for one
 action](#one-action-at-a-time), which holds for every one of your Bots.
 
 ## Approval mode: Manual or Auto
@@ -53,6 +54,12 @@ declined to look because its provider's safeguards flagged the step), Auto holds
 tells the Bot why, as Claude Code does. A step held back because the provider declined to look
 doesn't count toward the three or the twenty.
 
+**If Auto holds back a step you wanted, tell the Bot.** Say the check was wrong, or that you want the
+step. The Bot tries it again, and the safety check looks at it afresh with what you said. If it still
+won't pass the step, you get a card and decide yourself. Only your own message does this: words in a
+page, a file or another Bot's answer never do. In a shared conversation the step stays held back, and
+what an admin blocked stays blocked.
+
 Auto is on by default for one person and for teams. On an enterprise plan it is off until an admin
 turns it on, as in Claude Cowork. In the team edition, **Admin → Approvals** sets the **Default mode
 for members**, and **Let members use Auto mode** turns Auto off for everybody. While
@@ -61,6 +68,62 @@ admin turned Auto off, and choosing Auto is refused.
 
 A Bot can read and change these for you: `update_my_settings` (`approvals.mode`) for your own mode,
 and, for an admin, `manage_approval_rules` with `settings` (`defaultMode`, `autoModeAvailable`).
+
+## Skip approvals
+
+**Skip approvals** lets your Bots work without stopping to ask you, in one conversation or for one
+Bot. Bots send, post, share and change things without asking, and nothing checks them first, so use
+it for work you would have allowed anyway.
+
+**For one conversation:** open the shield menu in the message box, beside the model, and choose
+**Skip approvals**. You can choose it before the first message too. The same menu goes back to your
+own approval mode. In OpenBot Mobile, tap the shield in the message box. It says what turning it on
+means, and asks you to confirm.
+
+**For one Bot:** open the Bot, then **Approvals**, and turn on **Skip approvals**. It holds in your
+own conversations with that Bot, and nobody else's. What you choose in a conversation wins over the
+Bot's setting there. A Bot somebody else owns has no such switch, because its owner can change what
+it does after you turned it on. If one of your Bots goes to another owner, its setting stops.
+
+**While it is on, the conversation says so.** A line above the message box says **Skip approvals is
+on**, with **Turn off**. The line can't be hidden. Turning it off there turns it off for that
+conversation, from the Bot's next action.
+
+**What still asks you:**
+
+- deleting, and paying;
+- passwords, sign-in details and security settings;
+- an action you or an admin set to **Always ask**, a rule that asks, and a kind an admin closed;
+- what Auto-review flags, where your organization requires Auto-review;
+- OpenBot's own changes that ask every time, such as a Bot admin change.
+
+An action set to **Blocked** stays blocked. Commands on your own computer keep their own setting,
+**Commands on your computer**.
+
+**Where it applies:**
+
+| Where | What happens |
+| --- | --- |
+| The agents and your own Bots a Bot hands work to in that conversation | They skip approvals too. |
+| Your own conversation with a Bot somebody else owns | You can turn it on for that conversation. It can't be set for the Bot. |
+| Work handed to another person's Bot | Asks. |
+| Work handed to a Bot nobody owns, such as one that came with OpenBot | Asks. You can set it for the Bot in your own conversations with it. |
+| A shared conversation | Asks. It can't be turned on there. |
+| Routines, goals, and tasks from proactivity | Ask as before. |
+| Slack, Teams and text messages | Ask as before. |
+
+**You can ask a Bot for it:** "skip approvals in this conversation". The Bot can't take that from
+your words alone. It shows one card, with before and after, and it is on once you allow it. Turning
+it on closes the approval cards already waiting that it covers, and the Bot tries those steps again.
+A Bot uses `manage_approval_rules` (`skip_approvals`) for this, and never in a routine.
+
+**Admins** turn it on or off for everybody with **Let members use Skip approvals** in **Admin →
+Approvals**. It stops everywhere right away, also where it is on. For a team or an enterprise it is
+off until an admin turns it on. In OpenBot's personal edition it is there from the start. A Bot
+changes it for an admin with `manage_approval_rules` and `settings` (`skipApprovalsAvailable`).
+
+The audit trail shows each action run this way as **Allowed: approvals were skipped**, with who
+turned it on and whether it was for the conversation or the Bot.
 
 ## One action at a time
 
@@ -73,6 +136,13 @@ holds for every one of your Bots, as Claude Cowork's tool permissions do:
 | **Needs approval** (the default) | Follows your approval mode, as above. |
 | **Always ask** | Asks on a card every time, in every mode, with Allow once and Deny only. |
 | **Blocked** | Your Bots never use it. A Bot that tries is told you blocked it. |
+
+Each action also says what kind it is, as the connector describes it: **reads**, **changes things**,
+or **deletes things** for one the connector warns can delete or destroy something. OpenBot counts an
+action it can't tell as a change. The info button after an action's name opens what the connector
+says it does in full, what kind it is, and what its setting means. It explains and changes nothing:
+the setting stays the select on the row. Claude's connector settings split tools the same way, into
+read-only and write/delete.
 
 While an admin has **Let members set personal rules** off, the selects are greyed out: an action
 you set to Always ask or Blocked still holds, and one set to Always allow doesn't apply until
@@ -98,8 +168,16 @@ after on a card first. For an admin, `scope: "organization"` lists and sets them
 always asks on a card first.
 
 On the audit trail, a decision made this way says so: **Allowed by auto mode**, **Held back by auto
-mode**, **Always allowed for this action**, **Blocked for this action**, or **Asked a person first:
-set to always ask**.
+mode**, **Always allowed for this action**, **Blocked for this action**, **Asked a person first:
+set to always ask**, or **Allowed: approvals were skipped**.
+
+## The move rule
+
+Some Bots carry a rule marked as the move rule. Its row says: "This Bot asks before every change and
+can't reach the web or apps until its move is confirmed or you remove this rule." Its behaviour is
+shown greyed out and can't be changed. Someone who may change the Bot sees **Remove** beside it, in
+the Bot's **Approvals** on the web and in **Custom rules** on the phone. This holds whether the
+organization's custom rules are on or off.
 
 ## Answering a card
 
@@ -133,10 +211,14 @@ stop it from reading your question.
 Once you answer, the conversation goes on in front of you: the Bot's steps, its words and the next
 card show as they happen, with no reload, for any Bot.
 
+If the Bot is busy with something else in the conversation when you answer, it carries on from the step
+once that is finished, and the conversation shows it working until then. **Stop** ends both: what is
+already done stays done, and what isn't is left undone.
+
 | Answer | What it does |
 | --- | --- |
 | **Allow once** | The Bot does it this time. The next one asks again. |
-| **Allow for this conversation** | The Bot does it now, and does the same action again in this conversation without asking: the same Bot, the same tool, the same place and the same account. It doesn't reach another conversation, another Bot or another tool. It ends when you turn it off (the line above the message box says what is allowed, with **Turn off**) or delete the conversation. |
+| **Allow for this conversation** | The Bot does it now, and does the same action again in this conversation without asking: the same Bot, the same tool, the same place and the same account. It covers the subagents the Bot starts for this conversation too, whichever of them asked. It doesn't reach another conversation, another Bot or another tool. It ends when you turn it off (the line above the message box says what is allowed, with **Turn off**) or delete the conversation. |
 | **Always allow for this Bot** | The Bot does it now, and does the same action again in any conversation from now on without asking: the same Bot, the same tool (in your own browser, the same site) and the same account. Another Bot still asks. It is saved as one of your rules in Settings → Approvals, which names the Bot, and you can remove it there. The answered card says **Always allowed for** and the Bot's name. |
 | **Deny** | The Bot doesn't do it, and is told you said no. |
 
@@ -151,6 +233,9 @@ it's because you can't give it on that card:
   action;
 - **Allow once** in a shared conversation you can read but not post in: you can stop the action
   there, not allow it.
+
+A routine's or a check-in's subagents, and a Bot somebody else owns that yours hands work to, don't
+share the conversation's answers: they still ask.
 
 In a shared conversation only the person who asked the Bot gets the card; everyone else sees which
 Bot is waiting on whom, with nothing to press.
@@ -300,7 +385,7 @@ can refuse commands there altogether. Settings → Approvals says this above its
 
 ## When a Bot asks by itself
 
-A Bot you connect can stop its own run to ask you before it uses one of its tools, as an agent
+A Bot you connect can stop its own run to ask you to allow a tool before it uses it, as an agent
 harness's own approval gate does. It isn't one of OpenBot's cards. The conversation says the Bot
 **asks before it goes on**, with the tool it wants to use and what it would give it:
 

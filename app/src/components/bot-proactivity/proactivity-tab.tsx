@@ -59,6 +59,7 @@ import {
   chiefOfStaffQueryOptions,
 } from "@/lib/chief-of-staff/queries";
 import { useEventWakeUps } from "@/lib/deployment/queries";
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import {
   type ProactiveSetting,
@@ -177,7 +178,11 @@ function StatusSection({
   const off = useProactivityOff();
   const toggle = useMutation(setProactiveMutationOptions(queryClient));
   const on = isProactive(checks);
-  const turnOn = () => toggle.mutate({ botId: agent.id, on: true, checks });
+  const turn = (next: boolean) => {
+    // Turning it off is always open; on, it would start work that can't run.
+    if (next && stopIfReadOnly()) return;
+    toggle.mutate({ botId: agent.id, on: next, checks });
+  };
   return (
     <PageSection title="Status">
       {read.isPending ? null : read.error ? (
@@ -202,9 +207,7 @@ function StatusSection({
                   aria-label="Proactive"
                   checked={on}
                   disabled={toggle.isPending || off !== null}
-                  onCheckedChange={(next) =>
-                    toggle.mutate({ botId: agent.id, on: next, checks })
-                  }
+                  onCheckedChange={turn}
                 />
               </ItemActions>
             </Item>
@@ -220,7 +223,7 @@ function StatusSection({
                 off === null ? (
                   <Button
                     disabled={toggle.isPending}
-                    onClick={turnOn}
+                    onClick={() => turn(true)}
                     size="sm"
                     variant="outline"
                   >

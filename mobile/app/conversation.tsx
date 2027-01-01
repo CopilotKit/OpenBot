@@ -68,6 +68,7 @@ import {
   type PhoneDecision,
 } from "../src/approval-words";
 import { ApprovalLines } from "../src/approval-lines";
+import { ApprovalPictures } from "../src/approval-pictures";
 import { authClient } from "../src/auth";
 import { type BrowserWait, waitStepsOf } from "../src/browser-wait";
 import { CarryOnGroup } from "../src/carry-on";
@@ -94,6 +95,7 @@ import {
   Screen,
   StepsLine,
   Text,
+  SkipApprovalsLine,
 } from "../src/components";
 import {
   AppCardsContext,
@@ -173,6 +175,7 @@ import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
 import { SharedConversation } from "../src/shared-conversation/shared-conversation";
 import { readLiveCheckIn } from "../src/shared-copy/tool-name";
 import { shownMessages } from "../src/shown-messages";
+import { useSkipApprovals } from "../src/skip-approvals";
 import { originLine, sentFrom } from "../src/turn-origin-line";
 import { useBrowserWaits } from "../src/use-browser-wait";
 import { useLoad } from "../src/use-load";
@@ -552,6 +555,7 @@ function PlainConversation({
     Boolean(session && channelId),
   );
   const conversation = channels.data?.conversation;
+  const skip = useSkipApprovals(conversation?.threadId);
   // Not found where the person works: looked for in their other organizations, and opened there, or said to be gone.
   const lost = useLostConversation(
     channelId ?? "",
@@ -1518,6 +1522,7 @@ function PlainConversation({
                   error ||
                   chatFiles.error ||
                   chatModel?.error ||
+                  skip?.error ||
                   channels.error ||
                   history.error ||
                   undefined
@@ -1533,6 +1538,7 @@ function PlainConversation({
                   }
                 />
               ) : null}
+              {skip ? <SkipApprovalsLine skip={skip} /> : null}
               <Composer
                 value={text}
                 onChangeText={setText}
@@ -1551,6 +1557,7 @@ function PlainConversation({
                 files={chatFiles.files}
                 onRemoveFile={chatFiles.remove}
                 models={chatModel}
+                skip={skip}
                 stop={
                   offer
                     ? {
@@ -2226,7 +2233,13 @@ const ApprovalHere = memo(function ApprovalHere({
       )}
       onSubmit={(choice) => void onDecide(request.id, choice as PhoneDecision)}
     >
-      <ApprovalLines card={card} />
+      <View className="gap-2">
+        <ApprovalPictures
+          approvalId={request.id}
+          pictures={request.action.pictures}
+        />
+        <ApprovalLines card={card} />
+      </View>
     </DecisionCard>
   );
 });

@@ -28,6 +28,30 @@ pub(crate) fn temp_root(label: &str) -> PathBuf {
     path
 }
 
+/// Bun's own executable, for a test that copies it: `OPENBOT_OPERATOR_BUN`, or where the `bun` on
+/// PATH says it is. Never the file PATH finds: in CI that is a script that runs Bun
+/// (.github/actions/setup-bun/bun-with-retry.sh), which does nothing once copied. None without Bun.
+#[allow(dead_code)] // The binary's tests use it; the library shares this file.
+pub(crate) fn real_bun() -> Option<PathBuf> {
+    if let Some(bun) = std::env::var_os("OPENBOT_OPERATOR_BUN") {
+        return Some(PathBuf::from(bun));
+    }
+    let said = match std::process::Command::new("bun")
+        .args(["-p", "process.execPath"])
+        .output()
+    {
+        Ok(said) => said,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(error) => panic!("bun on PATH did not start: {error}"),
+    };
+    let bun = PathBuf::from(String::from_utf8_lossy(&said.stdout).trim());
+    assert!(
+        said.status.success() && bun.is_file(),
+        "bun on PATH did not say where it is: {said:?}"
+    );
+    Some(bun)
+}
+
 /// What every fixture is built with besides its own source: on macOS, a hook that runs before
 /// `main` and ends the program at once when `FIXTURE_FIRST_LAUNCH` is set, so `compile_fixture`
 /// can launch it without running any of the fixture.
@@ -168,6 +192,30 @@ pub(crate) fn isolated_process(test: &str) -> bool {
         "isolated test {test} failed or did not execute:\n{stdout}\n{stderr}"
     );
     true
+}
+
+/// Every line logged in this process from here on, as `[level] text`. Only a test that runs alone
+/// in its process (`isolated_process`) calls it: the logger is the process's one.
+#[allow(dead_code)] // The library's move tests use it; the binary shares this file.
+pub(crate) fn captured_log() -> &'static std::sync::Mutex<Vec<String>> {
+    static LOGGED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    struct Captured;
+    impl log::Log for Captured {
+        fn enabled(&self, _: &log::Metadata) -> bool {
+            true
+        }
+        fn log(&self, record: &log::Record) {
+            LOGGED
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(format!("[{}] {}", record.level(), record.args()));
+        }
+        fn flush(&self) {}
+    }
+    if log::set_boxed_logger(Box::new(Captured)).is_ok() {
+        log::set_max_level(log::LevelFilter::Trace);
+    }
+    &LOGGED
 }
 
 #[cfg(test)]

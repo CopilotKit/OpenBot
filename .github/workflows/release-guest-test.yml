@@ -1,0 +1,129 @@
+name: Release guest test
+
+# The guest a release ships, against that release's server, before its native Desktop is signed:
+# release-signing.yml's native run calls this, and its native signing calls need it to succeed.
+# Each signing job checks again, inside the job, that this run's test for its guest succeeded
+# (scripts/wait-for-job.sh), so a signing run without it, or with it skipped or red, signs nothing.
+#
+# desktop/native-vnext/guest-image/release-guest-test.rb takes exactly the image
+# guest-image/pinned.json pins for each architecture, from the release origin by its sha256, checks
+# its Computer by digest against recipe.json, and runs, with the image's own code, engine-prepare,
+# engine-carried, every engine image of the server's container-images.json, and the Recorder relay.
+# Started by hand too, to test a pinned guest against a published release before signing.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The published release whose server the guest is tested against, such as v1.3.4
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The published release whose server the guest is tested against, such as v1.3.4
+        type: string
+        required: true
+
+permissions: {}
+
+env:
+  # git gives up on a connection silent for 20 s, and tries again (scripts/ci-downloads.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -eo pipefail {0}
+
+jobs:
+  test:
+    name: Release guest against its server (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: depot-ubuntu-24.04-arm-16
+          - arch: amd64
+            runner: depot-ubuntu-24.04-16
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      ARCH: ${{ matrix.arch }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &test-checkout
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: &clear-first-try |
+          # A step stopped at its limit leaves its git running: GitHub's runner signals the action, not the
+          # git it started, and that git would check out over the second try. So the first try's git, known
+          # by the folder it works in, is stopped before its .git goes.
+          [ -d "${FIRST_TRY:?}" ] || exit 0
+          folder="$(cd "$FIRST_TRY" && pwd -P)"
+          working_folders() {
+            if [ -d /proc/self ]; then
+              find /proc/[0-9]*/cwd -maxdepth 0 -printf '%h %l\n' 2>/dev/null | sed 's|^/proc/||'
+            else
+              lsof -a -u "$(id -u)" -d cwd -Fpn 2>/dev/null | sed -n 's/^p//p; s/^n//p' | paste -d ' ' - -
+            fi || true
+          }
+          first_git() {
+            working_folders | while read -r pid at; do
+              case "$at/" in "$folder"/*) ;; *) continue ;; esac
+              if ps -o args= -p "$pid" | grep -E '^([^ ]*/)?git(-[^ ]*)?( |$)|^[^ ]*sh [^ ]*/git-[^ ]*( |$)' >/dev/null; then
+                echo "$pid"
+              fi
+            done
+          }
+          for _ in $(seq 200); do
+            left="$(first_git)"
+            if [ -z "$left" ]; then break; fi
+            echo "Stopping the first try's git: $(tr '\n' ' ' <<<"$left")"
+            xargs kill -9 <<<"$left" 2>/dev/null || true
+          done
+          if [ -n "$left" ]; then echo "::error::The first try's git is still running: $left"; exit 1; fi
+          rm -rf "$FIRST_TRY/.git"
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *test-checkout
+      - name: Install the test tools
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            ruby python3 qemu-utils skopeo nftables iproute2 linux-tools-generic util-linux fdisk
+          # Ubuntu 24.04 has bpftool in its kernel tools, and its own wrapper takes only the running kernel's.
+          sudo ln -sf "$(ls -d /usr/lib/linux-tools/*-generic | tail -n 1)/bpftool" /usr/local/sbin/bpftool
+      - name: The server's images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$VERSION' is not a stable release."
+            exit 1
+          fi
+          bash scripts/retry.sh gh release download "$VERSION" --clobber --repo "$GITHUB_REPOSITORY" --pattern container-images.json --dir "$RUNNER_TEMP"
+      - name: The pinned guest against the server
+        run: |
+          sudo --preserve-env=PATH,CI ruby desktop/native-vnext/guest-image/release-guest-test.rb \
+            --arch "$ARCH" --server "$VERSION" --images "$RUNNER_TEMP/container-images.json"

@@ -408,7 +408,7 @@ describe("Browse apps on the team edition's Connections", () => {
     expect(browse.textContent).toContain("Browse connectors");
     expect(browse.getAttribute("href")).toBe("/connections/browse/composio");
     await drawn.user.click(browse);
-    await drawn.view.findByRole("heading", { name: "Connectors", level: 1 });
+    await drawn.view.findByRole("heading", { name: "Plugins", level: 1 });
     expect(drawn.history.location.pathname).toBe(
       "/connections/browse/composio",
     );
@@ -427,7 +427,7 @@ describe("Browse apps on the team edition's Connections", () => {
     const browse = await drawn.view.findByTestId("account-browse");
     expect(browse.textContent).toContain("Browse connectors");
     await drawn.user.click(browse);
-    await drawn.view.findByRole("heading", { name: "Connectors", level: 1 });
+    await drawn.view.findByRole("heading", { name: "Plugins", level: 1 });
     const row = await drawn.view.findByTestId("directory-slack");
     await drawn.user.click(
       within(row).getByRole("button", { name: "Request Slack" }),
@@ -484,7 +484,9 @@ describe("one press of an app found by searching Browse apps", () => {
         "/connections/composio-posthog",
       );
     });
-    expect(drawn.history.location.search).toContain("connect=true");
+    // The press goes on in router state, never the address a link could carry.
+    expect(drawn.history.location.state.connectPressed).toBe(true);
+    expect(drawn.history.location.search).not.toContain("connect");
     expect(writes).toEqual(["add posthog"]);
     expect(tabs).toHaveLength(0);
   });
@@ -570,7 +572,7 @@ describe("apps open, a member adds and connects in one press", () => {
     const browse = await drawn.view.findByTestId("account-browse");
     await waitFor(() => expect(browse.textContent).not.toContain("admin"));
     await drawn.user.click(browse);
-    await drawn.view.findByRole("heading", { name: "Connectors", level: 1 });
+    await drawn.view.findByRole("heading", { name: "Plugins", level: 1 });
     expect(drawn.view.container.textContent).not.toContain("ask an admin");
     const row = await drawn.view.findByTestId("directory-slack");
     await drawn.user.click(

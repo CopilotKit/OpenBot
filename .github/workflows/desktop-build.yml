@@ -40,6 +40,9 @@ permissions:
 # The identity this build updates from, compiled into the app (`updates.rs`). The same expressions
 # desktop.yml uses; a called workflow does not inherit its caller's `env`.
 env:
+  # git gives up on a connection silent for 20 s, and tries again (scripts/ci-downloads.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
   OPENBOT_DISTRIBUTION_ID: ${{ vars.OPENBOT_DISTRIBUTION_ID || github.repository }}
   OPENBOT_RELEASE_REPOSITORY: ${{ github.repository }}
   OPENBOT_RELEASE_CHANNEL: ${{ vars.OPENBOT_RELEASE_CHANNEL || 'stable' }}
@@ -87,10 +90,58 @@ jobs:
           esac
       # The whole history: an internal build is numbered by its commit count (desktop-version.ts).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &app-checkout
           ref: ${{ inputs.ref }}
           fetch-depth: 0
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: &clear-first-try |
+          # A step stopped at its limit leaves its git running: GitHub's runner signals the action, not the
+          # git it started, and that git would check out over the second try. So the first try's git, known
+          # by the folder it works in, is stopped before its .git goes.
+          [ -d "${FIRST_TRY:?}" ] || exit 0
+          folder="$(cd "$FIRST_TRY" && pwd -P)"
+          working_folders() {
+            if [ -d /proc/self ]; then
+              find /proc/[0-9]*/cwd -maxdepth 0 -printf '%h %l\n' 2>/dev/null | sed 's|^/proc/||'
+            else
+              lsof -a -u "$(id -u)" -d cwd -Fpn 2>/dev/null | sed -n 's/^p//p; s/^n//p' | paste -d ' ' - -
+            fi || true
+          }
+          first_git() {
+            working_folders | while read -r pid at; do
+              case "$at/" in "$folder"/*) ;; *) continue ;; esac
+              if ps -o args= -p "$pid" | grep -E '^([^ ]*/)?git(-[^ ]*)?( |$)|^[^ ]*sh [^ ]*/git-[^ ]*( |$)' >/dev/null; then
+                echo "$pid"
+              fi
+            done
+          }
+          for _ in $(seq 200); do
+            left="$(first_git)"
+            if [ -z "$left" ]; then break; fi
+            echo "Stopping the first try's git: $(tr '\n' ' ' <<<"$left")"
+            xargs kill -9 <<<"$left" 2>/dev/null || true
+          done
+          if [ -n "$left" ]; then echo "::error::The first try's git is still running: $left"; exit 1; fi
+          rm -rf "$FIRST_TRY/.git"
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *app-checkout
       # GitHub replaces its runner images every week or so, and a tool can go with one: the build
       # learned that win25-vs2026/20261207.335 had no unzip half an hour in. This names every tool
       # this job runs that the image lacks, before anything is built (scripts/runner-tools.test.ts
@@ -173,6 +224,7 @@ jobs:
         if: matrix.platform == 'linux'
         run: bash desktop/scripts/install-linux-build-deps.sh "$RUNNER_TEMP/apt-archives"
       - run: bun install --frozen-lockfile
+        shell: bash
         working-directory: desktop
       - run: bun run typecheck
         working-directory: desktop
@@ -205,6 +257,17 @@ jobs:
         run: |
           go vet ./...
           bun ../../scripts/flaky-tests.ts run --root desktop/onepassword-helper --rerun go -- go test ./...
+      # The guest carrier's own Go tests, on the two platforms it is built for: the Mac bundle's
+      # qemu-egress and Windows' qemu-egress.exe (build-windows-native-helpers.rb). They drive the
+      # carrier's network stack with the guest's Ethernet frames, so its session limits and address
+      # floor are tested where it runs. A tree from before the carrier existed has none to test.
+      - name: Guest carrier tests
+        if: matrix.platform != 'linux' && hashFiles('desktop/native-vnext/qemu-egress/go.mod') != ''
+        shell: bash
+        working-directory: desktop/native-vnext/qemu-egress
+        run: |
+          go vet ./...
+          bun ../../../scripts/flaky-tests.ts run --root desktop/native-vnext/qemu-egress --rerun go -- go test ./...
       # The rerun of go test and cargo test, proved for real on this runner, which has both: tiny
       # fixtures with a test that fails once, one that always fails and one set aside
       # (scripts/flaky-tests-runners.test.ts). From scripts/, so the root's preloads, which need
@@ -427,7 +490,14 @@ jobs:
       - &rust-tests
         name: Rust regression tests
         if: matrix.platform != 'windows' || matrix.group == 'rust'
-        run: bun ../../scripts/flaky-tests.ts run --root desktop/src-tauri --rerun cargo -- cargo test --locked --no-fail-fast --lib --bins
+        run: bun ../../scripts/flaky-tests.ts run --root desktop/src-tauri --rerun cargo -- cargo test --locked --no-fail-fast --lib --bins | tee rust-tests.log
+        working-directory: desktop/src-tauri
+      # The app killed as `kill -9` kills it, with a real child and that child's own worker left
+      # running: the next launch ends exactly those, and the record of them empties. Real processes,
+      # so ignored in the step above; the Mac only (on Windows a job object ends them with the app).
+      - name: A killed app's children end at the next launch
+        if: matrix.platform == 'macos'
+        run: bun ../../scripts/flaky-tests.ts run --root desktop/src-tauri --rerun cargo -- cargo test --locked --lib native_vnext_process::tests::a_killed_app_leaves_no_child_running_at_the_next_launch -- --ignored --nocapture
         working-directory: desktop/src-tauri
       # The real app, in its real window, signed in at an OpenBot's own origin with that OpenBot's
       # session cookie, quit and launched again, still signed in: WKWebView's and WebView2's own
@@ -545,10 +615,30 @@ jobs:
           esac
       # The whole history, as the build: the build version is numbered by the commit count.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &tests-checkout
           ref: ${{ inputs.ref }}
           fetch-depth: 0
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *tests-checkout
       - name: Check the runner image's tools
         if: runner.os == 'Windows'
         shell: bash
@@ -557,6 +647,9 @@ jobs:
       - uses: $/.github/actions/setup-bun
         with:
           cache: ${{ inputs.channel != 'release' }}
+      # The test steps below call bun in PowerShell, which passes a step whose `bun` it could not run.
+      - name: PowerShell runs Bun
+        run: if ("$(bun --version)" -notmatch '^\d') { throw "bun did not run in PowerShell, so no test step would" }
       - name: Rust stable
         shell: bash
         env:
@@ -576,6 +669,7 @@ jobs:
           workspaces: desktop/src-tauri
           key: ${{ matrix.platform }}-tests-${{ matrix.group }}
       - run: bun install --frozen-lockfile
+        shell: bash
         working-directory: desktop
       - name: The tests set aside
         shell: bash
@@ -598,6 +692,13 @@ jobs:
         working-directory: desktop
       # The same steps as the build job's, each run where its condition says (see the app job).
       - *rust-tests
+      # In bash, from the log that step keeps: no log, or no test passed, fails the job.
+      - name: Rust tests ran
+        if: matrix.group == 'rust'
+        shell: bash
+        run: |
+          grep -E 'test result: .* [1-9][0-9]* passed' rust-tests.log || { echo "::error::No Rust test ran"; exit 1; }
+        working-directory: desktop/src-tauri
       - *windows-standard-user
       - *window-sign-in
       - *window-sign-in-logs

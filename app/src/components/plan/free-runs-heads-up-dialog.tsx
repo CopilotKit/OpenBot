@@ -94,7 +94,11 @@ export function FreeRunsHeadsUpDialog() {
   };
 
   const words = shown
-    ? headsUpWords(shown, isOrganizationAdmin(person?.role))
+    ? headsUpWords(
+        shown,
+        isOrganizationAdmin(person?.role),
+        plan?.cardOnFile === true,
+      )
     : null;
   return (
     <Dialog

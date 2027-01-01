@@ -37,6 +37,8 @@ export interface Deployment {
   partialSkillChanges?: boolean;
   /** Whether replaceApp takes only the fields that change on a server already at the id, keeping its title and url when they are absent, so an app sends just what the person changed. Absent from a server older than it, which needs title and url on every replaceApp: an app there sends them as it last read them. */
   partialAppChanges?: boolean;
+  /** Whether replaceApp takes visibility, so a server added at a new id is for whoever it names from the one write that adds it. Absent from a server older than it, which refuses visibility on replaceApp: an app there adds the server, then says who it is for with updateApp. */
+  replaceAppVisibility?: boolean;
   /** Whether updateNetworkPolicy is served, changing only the parts of a network policy that are sent, so an app sends just what the person changed. Absent from a server older than it, where an app sets the whole policy with replaceNetworkPolicy, as it last read it. */
   partialNetworkPolicyChanges?: boolean;
   /** Whether updateWindowsAllowlist takes only what changes: enabled alone, apps alone, or addApps and removeApps for single programs. Absent from a server older than it, which needs enabled and apps on every change: an app there sends both as it last read them. */
@@ -118,6 +120,10 @@ export interface Deployment {
   conversationFiles?: boolean;
   /** Whether the organization has instructions every Bot in it gets (getOrganizationInstructions, updateOrganizationInstructions): an administrator writes them, and every member can read them. Absent or false, as from an older OpenBot, those operations answer 404 and an app shows no such screen. */
   organizationInstructions?: boolean;
+  /** Whether previewAppsLockDown answers, and locking apps down takes each app off the Bots whose owners may no longer give it. Absent or false, as from an older OpenBot, it answers 404, locking down takes back only what takeBackWhatOpenGave names, and an app says no count before an administrator locks apps down. */
+  appsLockDownPreview?: boolean;
+  /** Whether previewAppsNarrowing answers: what each other narrowing of who may give an app would take back, one app kept to administrators, teams taken off an app, and a team deleted. Absent or false, as from an older OpenBot, it isn't served, and an app says no count before those changes. */
+  appsNarrowingPreview?: boolean;
   /**
    * The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can't use it: when they are all newer than the app's, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.
    * @minItems 1
@@ -153,6 +159,8 @@ export interface Deployment {
   dataChanged?: string[];
   /** Whether this OpenBot looks for newer releases of itself and tells its administrators when one is out (getOpenBotUpdate). Only an OpenBot a company runs itself does: never OpenBot Cloud, which is kept up to date for its people, nor the OpenBot that OpenBot Desktop runs, which updates with the app. False where whoever runs it turned the check off (OPENBOT_UPDATE_CHECK=off), as an installation with no way out to the internet does. Absent from a server older than it: a client then asks nothing and shows nothing. */
   openbotUpdates?: boolean;
+  /** Whether this OpenBot runs on a licence of its company's own, a trial or a paid one, whose kind and end its administrators can read (getLicence). False on OpenBot Cloud, on the personal edition, on a project key and on an evaluation licence. Absent from a server older than it: a client then asks nothing and shows nothing. */
+  licenceStatus?: boolean;
   /** Whether an app counts its loads with OpenBot by CopilotKit's usage pixel (Scarf): one image request per load of the app, carrying no person, organization or conversation, and only where the person's consent, region and usage-data choice allow it. True only on OpenBot Cloud and on the personal edition that OpenBot Desktop starts on the person's own computer. False on every OpenBot a company runs itself, and on the personal edition run from source or from a container, where an app loads nothing and sends nothing to Scarf. No setting turns it on. Absent from a server older than it: false. */
   usagePixel?: boolean;
   notSetUp?: FeaturesNotSetUp;

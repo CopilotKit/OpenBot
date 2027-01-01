@@ -4,6 +4,7 @@ import { ConnectionBanner } from "./connection-banner";
 import { PlanBanner } from "./plan-banner";
 import { SidebarShell } from "./sidebar-shell";
 import { SupportSessionBanner } from "./support-session-banner";
+import { BillingBanner } from "@/components/licence/billing-bar";
 
 export function ConfigurationFrame({
   sidebar,
@@ -17,6 +18,7 @@ export function ConfigurationFrame({
       {sidebar}
       <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
         <SupportSessionBanner />
+        <BillingBanner />
         <ConnectionBanner />
         <PlanBanner />
         {children}

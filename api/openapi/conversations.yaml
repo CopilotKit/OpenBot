@@ -134,6 +134,72 @@ paths:
           $ref: '#/components/responses/LiveChannelsUnavailable'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/run-status:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+    get:
+      tags: [Conversations]
+      operationId: getConversationRunStatus
+      x-openbot-singleton: true
+      summary: See whether a Bot is working in a conversation
+      description: >-
+        Say whether a Bot's run is going in the conversation now, and how its
+        last run ended, as createConversationJoinToken says them, without
+        making a join token. A conversation no Bot has run in yet answers
+        runId null and lastRun null. In a shared conversation, botId names the
+        Bot whose thread to look at; without it a shared conversation answers
+        CONVERSATION_NOT_JOINABLE, as a group does. Only a person in the
+        conversation may ask, about the thread they see there.
+      security:
+        - webSession: []
+        - appOAuth: [conversations:read]
+        - apiKey: []
+      parameters:
+        - name: botId
+          in: query
+          required: false
+          description: In a shared conversation, the Bot whose thread to look at.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: \S
+      responses:
+        '200':
+          description: Whether a run is going, and the last run.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationRunStatus'
+              examples:
+                working:
+                  $ref: '#/components/examples/ConversationRunStatusExample'
+                notStarted:
+                  $ref: '#/components/examples/ConversationRunStatusNotStartedExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationThreadNotSingle'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '502':
+          $ref: '#/components/responses/LiveChannelsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/runs/{runId}:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -1243,14 +1309,17 @@ paths:
         - Conversations
       operationId: sendConversationMessage
       summary: Send a message for the server to answer
-      description: Send the caller's message and have the server run the Bots that
+      description: >-
+        Send the caller's message and have the server run the Bots that
         answer it, with no window left open. In a group conversation every Bot
         answers in turn, or only the ones the message names, or the one given as
         botId. A group conversation keeps this whether or not shared
         conversations are offered. In a shared conversation only the Bots the
         message names answer, in botIds or with @ in its text, each when it is
-        free, side by side; a message that names none is for the people in it,
-        and no Bot answers it. In any other conversation botId says which of its Bots answers.
+        free, side by side. A message that names none is for the people in it,
+        and no Bot answers it, unless the caller is the only person in the
+        conversation and it has one Bot: then that Bot answers. In any other
+        conversation botId says which of its Bots answers.
         The message's id is the caller's own, so the same id sent again is the
         same message, not a second one. Where getDeployment says
         attachmentsSentWithMessage, the files the caller holds for their next
@@ -2084,10 +2153,22 @@ paths:
         - Conversations
       operationId: uploadConversationAttachment
       summary: Attach a file to the next message
-      description: Upload one file to send with the caller's next message in the
+      description: >-
+        Upload one file to send with the caller's next message in the
         conversation. The file is held until that message is sent, or removed,
-        or a day has passed. OpenBot refuses a file no Bot could read, and says
-        what the file was. A message takes up to 8 files.
+        or a day has passed. Any file can be attached but these, which are
+        refused: an empty file (400); a picture OpenBot can't show: AVIF, BMP,
+        HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF (415); a file named as a picture
+        OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF that isn't one
+        (415); a file named .docx, .xlsx or .pptx that OpenBot can't open as
+        one, such as an older Office file renamed, one with a password or
+        macros, a template or a slide show (415), or one too large once it's
+        unpacked (413); and a file larger than the deployment's
+        attachmentLimits take for its kind (413). A file no Bot reads, also one
+        some programs call an image, such as a DWG drawing or a Photoshop file,
+        is kept as a download, and a Bot is told its name, type and size; one
+        whose contents are text, such as a DXF drawing, is read as text. A
+        message takes up to 8 files.
       security:
         - webSession: []
         - appOAuth:
@@ -2326,8 +2407,12 @@ paths:
         uploadConversationAttachment holds one, and refused for the same
         reasons. A part that has not arrived is refused (409, naming it); send
         it and complete again. Completing an upload that was already completed
-        answers the same file again. A refusal for the file itself (its type
-        or its size) ends the upload and removes its parts.
+        answers the same file again. A refusal for the file itself (it is
+        empty, or of a type or a size OpenBot refuses) ends the upload and
+        removes its parts. An empty file is answered 400 and a refusal for its
+        type 415, as uploadConversationAttachment answers them; one for its
+        size, also once it's unpacked, is answered 422 (ATTACHMENT_TOO_LARGE)
+        where uploadConversationAttachment answers 413.
       security:
         - webSession: []
         - appOAuth:
@@ -3696,6 +3781,91 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/attribution/tracking-choice:
+    post:
+      tags:
+        - Product events
+      operationId: recordTrackingChoice
+      summary: Record a tracking choice made on OpenBot's website
+      description: >-
+        Tell OpenBot Cloud that a person accepted tracking on OpenBot's
+        website, or withdrew it, after they already signed up. The website
+        sends it when the choice is made. A withdrawal applies to every
+        account and OpenBot Desktop installation recorded with `choiceId`,
+        and, when the request carries a signed-in OpenBot session, to that
+        account. An acceptance applies only to the signed-in account, only
+        when that account had withdrawn, and only when the request carries
+        the website's own cookie for the acceptance. Send choices one at a
+        time, in the order they were made. Send a withdrawal again with the
+        same body until it is answered 204: one sent twice changes nothing
+        more. Send an acceptance once, when the person makes it, with the new
+        `choiceId` made for it, and never again: one with no `choiceId` does
+        nothing. The answer is 204 whether or not anything matched, and never
+        says which. Only the website's own origin may send it: any other
+        request, one with no Origin included, is refused with 403, and the
+        answer carries CORS headers, with credentials allowed, for the
+        website alone. OpenBot Cloud only: anywhere else a valid choice is
+        accepted and dropped. A body over 1 KiB (1,024 bytes) is refused with
+        413. OpenBot limits how many it takes from one address and in all, per
+        server, and answers 429 past either.
+      security: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: >-
+            Made by the page for each choice, 1 to 128 characters, as on every
+            write. Nothing is kept under it: the answer is never replayed, and
+            the same key with another body is no conflict.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrackingChoice'
+            examples:
+              withdrawn:
+                $ref: '#/components/examples/TrackingChoiceWithdrawn'
+              acceptedAgain:
+                $ref: '#/components/examples/TrackingChoiceAccepted'
+      responses:
+        '204':
+          description: The choice is accepted, including where nothing matched it and where it is dropped.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '403':
+          $ref: '#/components/responses/TrackingChoiceOriginRefused'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '429':
+          description: >-
+            More choices than this server takes: ten a minute from one address,
+            or 300 a minute from every address together. Send a withdrawal
+            again after the seconds Retry-After gives, and never an
+            acceptance.
+          headers:
+            Retry-After:
+              description: Whole seconds to wait before trying again.
+              schema:
+                type: integer
+                minimum: 0
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yaml#/components/schemas/Problem'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/onboarding-events:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -3972,6 +4142,23 @@ components:
             carried (BOT_KEY_REFUSED). Null where the run named neither. More
             words may come: read one you don't know as null.
           example: malformed_request
+    ConversationRunStatus:
+      type: object
+      description: Whether a Bot's run is going in the conversation's thread, and its last run.
+      required: [runId]
+      properties:
+        runId:
+          type: [string, 'null']
+          description: The run in progress in the thread, or null when the Bot is not working.
+        lastRun:
+          oneOf:
+            - $ref: '#/components/schemas/ConversationRun'
+            - type: 'null'
+          description: >-
+            The Bot's most recent run in the thread, and how it ended: the run
+            in progress, while one is (its outcome null), and otherwise the last
+            one. Null when this server keeps no record of a run in the thread.
+            Absent when that record can't be read.
     ConversationRunResponse:
       type: object
       required: [run]
@@ -4269,6 +4456,16 @@ components:
             - string
             - 'null'
           description: The Bot that said it, or null when a person did.
+        lastMessageIsNotice:
+          type: boolean
+          description: >-
+            True when lastMessage is a notice and not a message in the
+            conversation: a routine that failed, a step that was skipped, work
+            waiting for an answer. The conversation's messages hold no message
+            that says it, so an app doesn't look for one. Absent when it is a
+            message, and when the server can't say, which includes a server that
+            predates this field. An app reads absence and false alike: as a
+            message.
         lastTurnInitiator:
           type: [string, 'null']
           x-extensible-enum: [person, routine, task]
@@ -4957,6 +5154,28 @@ components:
             refused.
         firstTouch:
           $ref: '#/components/schemas/FirstTouch'
+    TrackingChoice:
+      type: object
+      description: A choice about tracking a person made on OpenBot's website.
+      additionalProperties: false
+      required:
+        - choice
+      properties:
+        choice:
+          type: string
+          enum:
+            - accepted
+            - withdrawn
+          description: What the person chose.
+        choiceId:
+          type: string
+          format: uuid
+          pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
+          description: >-
+            The random (version 4) UUID the website made for the acceptance
+            this choice is about: the new acceptance, or the one withdrawn. A
+            withdrawal leaves it out when the website has none; an acceptance
+            without it does nothing. Any other UUID version is refused.
     FirstTouch:
       type: object
       description: >-
@@ -5674,7 +5893,8 @@ components:
             message of the thread's newest run before it, from the server's
             own record of its runs. Null where nothing before the turn is known
             (the first turn of a thread, or one whose earlier runs were never
-            recorded): draw it after the thread's messages.
+            recorded): draw it where beforeMessageIds says, or after the
+            thread's messages where that is absent or empty.
         afterMessageIds:
           type: array
           maxItems: 50
@@ -5693,10 +5913,30 @@ components:
             a reply's id may differ from the one the thread keeps, so a client
             draws the turn after the newest of these its thread holds: right
             after it where it is afterMessageId, otherwise at the end of that
-            message's turn, before the next message the person sent. Only where
-            the thread holds none of them is the turn drawn after the thread's
+            message's turn, before the next turn starts. Where the thread
+            holds none of them, beforeMessageIds says where the turn goes; only
+            where that is absent or empty is it drawn after the thread's
             messages. Empty where nothing before the turn is known. Absent from
             a server that keeps only afterMessageId.
+        beforeMessageIds:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+          description: >-
+            The ids of messages that came after the turn, oldest first, at most
+            10: from the server's own record of the thread's runs, for each of
+            the first five runs that started after the turn was refused and are
+            known to have left a message, the person's message it answered
+            (none for a run nobody typed, such as a routine's) and the last
+            message it left. Read when the list is, so a run that starts later
+            is in the next answer. A client whose thread doesn't hold
+            afterMessageId draws the turn before the run of the first of these
+            it holds. Where it holds none of them and has older messages still
+            to load, the turn belongs among those, and is drawn once they are
+            loaded. Empty where no such run is known: the turn is the newest
+            thing in its thread. Absent from a server that doesn't say, which
+            means nothing about what came after.
         message:
           oneOf:
             - $ref: '#/components/schemas/RefusedTurnMessage'
@@ -5994,8 +6234,10 @@ components:
           description: >-
             In a shared conversation, the Bots the message names. They answer,
             together with any Bot its text names with @. A message that names
-            no Bot either way is for the people in it, and no Bot answers it.
-            Not read in any other conversation.
+            no Bot either way is for the people in it, and no Bot answers it,
+            unless its sender is the only person in the conversation and it
+            has one Bot: then that Bot answers. Not read in any other
+            conversation.
           minItems: 1
           maxItems: 20
           uniqueItems: true
@@ -6075,9 +6317,11 @@ components:
           description: The message's id.
         queued:
           type: boolean
-          description: True when the message is waiting for its answer. False when the
+          description: >-
+            True when the message is waiting for its answer. False when the
             same message was already accepted, and in a shared conversation
-            when the message named no Bot, so no Bot answers it.
+            when no Bot answers it: it named no Bot, and the conversation is
+            not one person's alone with one Bot.
     Attachment:
       type: object
       description: A file held for a message, or sent with one.
@@ -6919,6 +7163,30 @@ components:
             - deny
           description: Allow the one action, or refuse it. A shared conversation offers no standing answer.
   responses:
+    TrackingChoiceOriginRefused:
+      description: >-
+        The request did not come from OpenBot's website (PERMISSION_DENIED): a
+        browser on another site, or a request with no Origin. Nothing in it
+        was read or kept.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            anotherSite:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only OpenBot's website may send this.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     FirstTouchOriginRefused:
       description: >-
         The request came from a browser on a site other than OpenBot's
@@ -6963,6 +7231,29 @@ components:
                 status: 409
                 detail: No Bot has run in this conversation yet.
                 code: CONVERSATION_NOT_STARTED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ConversationThreadNotSingle:
+      description: >-
+        The conversation has no single thread of the caller's to look at: it
+        is a group conversation, or a shared one asked without botId.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            group:
+              value:
+                type: https://open.bot/errors/conversation-not-joinable
+                title: This conversation can't be joined.
+                status: 409
+                detail: A group conversation has no single thread to join.
+                code: CONVERSATION_NOT_JOINABLE
                 category: conflict
                 retryable: false
                 requestId: req_example
@@ -7220,8 +7511,12 @@ components:
                 requestId: req_example
                 traceId: trace_example
     AttachmentTooLarge:
-      description: The file is larger than this OpenBot takes for a file of its
-        kind (the deployment's attachmentLimits). Nothing was kept.
+      description: The file is larger than this OpenBot takes. Starting an
+        upload (createAttachmentUpload), it is larger than the largest file of
+        any kind the deployment's attachmentLimits take, and no part was sent.
+        Completing one (completeAttachmentUpload), it is larger than they take
+        for a file of its kind, or it is a Word, Excel or PowerPoint file too
+        large once it's unpacked; nothing was kept.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -7235,7 +7530,7 @@ components:
                 type: https://open.bot/errors/attachment-too-large
                 title: The file is larger than OpenBot takes.
                 status: 422
-                detail: "'budget.xlsx' is larger than the 8MB limit for spreadsheets."
+                detail: "'budget.xlsx' is larger than the 8MB limit for Excel workbooks."
                 code: ATTACHMENT_TOO_LARGE
                 category: validation
                 retryable: false
@@ -7348,7 +7643,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     UnsupportedFile:
-      description: The file is not a type OpenBot can read.
+      description: "The file is of a kind this operation refuses: for an attachment, a picture OpenBot can't show (AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF), a file named as a picture OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF that isn't one, or a file named .docx, .xlsx or .pptx that OpenBot can't open as one (not one at all, an older Office file, one with a password or macros, a template or a slide show); for a transcription, a recording that isn't WebM, MP4 or WAV audio."
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -7363,6 +7658,17 @@ components:
                 title: That media type is not supported.
                 status: 415
                 detail: This recording format is not supported. Use WebM, MP4, or WAV audio.
+                code: UNSUPPORTED_MEDIA_TYPE
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            officeFile:
+              value:
+                type: https://open.bot/errors/unsupported-media-type
+                title: Unsupported media type.
+                status: 415
+                detail: "'budget.xlsx' is an older Office file or has a password. Save it as a .xlsx without a password and attach it again."
                 code: UNSUPPORTED_MEDIA_TYPE
                 category: validation
                 retryable: false
@@ -7737,6 +8043,19 @@ components:
         realtime:
           clientUrl: wss://realtime.example.com/client
           topic: thread:6f3d6b1f-6f10-8a53-9d51-5f0d6c0e2f1a
+    ConversationRunStatusExample:
+      summary: A conversation whose Bot is working
+      value:
+        runId: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+        lastRun:
+          id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          outcome: null
+          endedAt: null
+    ConversationRunStatusNotStartedExample:
+      summary: A conversation no Bot has run in yet
+      value:
+        runId: null
+        lastRun: null
     ConversationRunResponseExample:
       summary: A run that finished
       value:
@@ -7859,6 +8178,12 @@ components:
     ProductEventViewed:
       summary: "An answer the caller saw in the web app."
       value: {"kind": "result_viewed", "threadId": "6f3d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a", "messageId": "msg_0b1c6f0e", "surface": "web"}
+    TrackingChoiceWithdrawn:
+      summary: "A person withdrew the acceptance the website made this id for."
+      value: {"choice": "withdrawn", "choiceId": "5c0e7f1a-2b64-4d39-8a17-6f3b9d20c4e5"}
+    TrackingChoiceAccepted:
+      summary: "A person who had withdrawn accepted again, under a new id."
+      value: {"choice": "accepted", "choiceId": "e81b3a90-47cd-4f26-9b05-1d7c62f8ae34"}
     FirstTouchFromACampaign:
       summary: "A new installation a campaign brought, downloaded from the website."
       value: {"installationId": "3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88", "downloadId": "9b1d4c2e-6f3a-4e8b-b7c5-2a9e1f0d3c47", "downloadedAt": "2026-12-14T10:02:11Z", "firstTouch": {"utmSource": "newsletter", "utmMedium": "email", "utmCampaign": "launch", "landingPath": "/", "firstSeenAt": "2026-12-14T10:00:05Z"}}

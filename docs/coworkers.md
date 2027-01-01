@@ -163,8 +163,15 @@ team's role follows who is in the team today. Folders never give access. The Bot
 
 **Share a Bot.** On the Bot's **Sharing** tab, under **Shared with**, choose **User** or **Bot admin** in
 **Share as**, then pick a person in **Add people or teams**, or a team. Each row's menu changes the
-role, and **Remove access** takes it away. People outside your organization never appear. The line
-under the heading counts who it's shared with ("1 team, 3 people").
+role, and **Remove access** takes it away. People outside your organization never appear.
+
+The line under the heading says who can use the Bot, however it reaches them: "Everyone in the
+organization" when it is public, published to everyone, or published and assigned to everyone by an
+admin; a count such as "1 team, 3 people" when it is shared with or published to some; "Only the
+owner" when nobody else can use it. The rows under it are the same people and teams. The ones
+publishing gives it to say so, and are changed under **Published**. The Bot's **Overview** says the same
+line on its **Sharing** row. Publishing counts only once the Bot has a real name and a role
+description, because until then nobody it is published to can see it.
 
 **Check someone's access.** Under **Check someone's access**, pick a person. Each way they reach the
 Bot is listed with where it comes from (**Owner**, **Team member** or **Shared directly**) and what it
@@ -181,7 +188,9 @@ organization's owner, otherwise its first admin). A Bot only they used stays the
 with them if they are restored.
 
 **Duplicating and moving a Bot.** A copy made with **Duplicate** is yours alone: you own it, it's
-private, and it's shared with nobody, whoever the original was shared with. When you move your
+private, and it's shared with nobody, whoever the original was shared with. It runs at the same
+address, but it never brings the original's key: if the agent there checks one, add it on the copy's
+**Setup** page, under **Key**. When you move your
 OpenBot to another organization, each Bot is shared again with the people it was shared with who are
 members there, if Bot Admin is on there. Teams, and anyone who isn't a member there, aren't carried:
 the import names each Bot that came without someone, so you can share it again from its **Sharing**

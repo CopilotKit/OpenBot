@@ -270,6 +270,12 @@ paths:
         install and OpenBot Desktop) answers not_required. Any member can read
         it. addCardUrl is where an owner or an admin goes, in the browser, to
         add a card and start or keep the plan; it is null for everyone else.
+        While runs wait for a card, a member whose own runs are held back is
+        told who the organization's owners and admins are (admins), and an
+        owner or an admin is told whose runs are held back (heldBack).
+        billingUrl is where an owner or an admin adds a card at any time, before
+        one is needed, and cardOnFile says whether there is one.
+        billingAddressNeeded asks an owner or an admin for a billing address.
       security:
         - webSession: []
         - appOAuth: [organizations:read]
@@ -289,10 +295,14 @@ paths:
               examples:
                 free:
                   $ref: '#/components/examples/OrganizationPlanFree'
+                freeCardOnFile:
+                  $ref: '#/components/examples/OrganizationPlanFreeCardOnFile'
                 freeRunsUsedUp:
                   $ref: '#/components/examples/OrganizationPlanFreeRunsUsedUp'
-                copilotKitEmployee:
-                  $ref: '#/components/examples/OrganizationPlanCopilotKitEmployee'
+                cardDeclined:
+                  $ref: '#/components/examples/OrganizationPlanCardDeclined'
+                freeRunsUsedUpMember:
+                  $ref: '#/components/examples/OrganizationPlanFreeRunsUsedUpMember'
                 active:
                   $ref: '#/components/examples/OrganizationPlanActive'
                 notRequired:
@@ -311,6 +321,219 @@ paths:
           $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/plan/cancel:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags: [Organizations]
+      operationId: cancelOrganizationPlan
+      summary: Cancel an organization's plan
+      description: >-
+        Stop the plan from renewing. It keeps running until the end of the
+        month already paid for (endsAt), and nothing is refunded. Seats added
+        this month and not charged yet are on one last invoice when it ends;
+        nothing is charged after that. Nothing in the organization is deleted.
+        Until endsAt, keepOrganizationPlan undoes it. After it, the
+        organization is where it was without a plan: people with free runs left
+        can still use them, and a new plan starts only once an owner or an
+        admin adds a card again. Only an owner or an admin of an organization
+        that has a billingUrl can. Canceling a plan that is already canceled
+        changes nothing and answers the same plan. A repeated request with the
+        same Idempotency-Key returns the first result.
+      security:
+        - webSession: []
+        - appOAuth: [organizations:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The plan, with the day it ends.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationPlan'
+              examples:
+                cancel:
+                  $ref: '#/components/examples/OrganizationPlanCanceled'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/PlanNotRunning'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BillingUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/plan/keep:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags: [Organizations]
+      operationId: keepOrganizationPlan
+      summary: Keep a canceled plan
+      description: >-
+        Undo cancelOrganizationPlan before the plan has ended: it renews
+        again, on the card already saved, with nothing charged now. Once it
+        has ended it can't be kept, and is refused with 409. Only an owner or
+        an admin of an organization that has a billingUrl can. Keeping a plan
+        that isn't canceled changes nothing and answers the same plan. A
+        repeated request with the same Idempotency-Key returns the first
+        result.
+      security:
+        - webSession: []
+        - appOAuth: [organizations:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The plan, renewing again.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationPlan'
+              examples:
+                keep:
+                  $ref: '#/components/examples/OrganizationPlanActive'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/PlanNotRunning'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BillingUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/plan/invoices:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Organizations]
+      operationId: listOrganizationPlanInvoices
+      summary: List an organization's invoices
+      description: >-
+        Return one page of the invoices for the organization's plan, newest
+        first, an ended plan's included. An organization that was never charged
+        has none. Only an owner or an admin can read them. An organization
+        without a billingUrl has none here. A missing cursor starts at the
+        first page and nextCursor null ends the list.
+      security:
+        - webSession: []
+        - appOAuth: [organizations:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of invoices.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationPlanInvoicePage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/OrganizationPlanInvoicePageLast'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BillingUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/plan/price:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Organizations]
+      operationId: getOrganizationPlanPrice
+      x-openbot-singleton: true
+      summary: Get what an organization's plan costs
+      description: >-
+        Return what the plan costs for the seats the organization has now, and
+        what one more seat adds. Only an owner or an admin can read it. price is
+        null where there is none to show, as in an organization without a
+        billingUrl.
+      security:
+        - webSession: []
+        - appOAuth: [organizations:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: What the plan costs now.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationPlanPrice'
+              examples:
+                threeSeats:
+                  $ref: '#/components/examples/OrganizationPlanPriceThreeSeats'
+                none:
+                  $ref: '#/components/examples/OrganizationPlanPriceNone'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BillingUnavailable'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/members:
@@ -652,10 +875,13 @@ paths:
         themselves. The invitation lasts seven days. Inviting an address
         again after its invitation expired or was declined starts a new one.
         Only an owner or an admin of this organization can. An organization
-        that pays for each member needs a free seat for the person: with
-        none, the invitation is refused with SEAT_REQUIRED and addSeatUrl,
+        that pays for each member needs a free seat for the person. Where it
+        has a card saved for this (cardOnFile on its plan), inviting adds the
+        seat, and the part of the month that is left is on the next invoice.
+        Otherwise the invitation is refused with SEAT_REQUIRED and addSeatUrl,
         and nothing is invited. A repeated request with the same
-        Idempotency-Key and body returns the first result.
+        Idempotency-Key and body returns the first result, and adds no second
+        seat.
       security:
         - webSession: []
         - appOAuth: [organizations:write]
@@ -1322,8 +1548,7 @@ components:
           description: >-
             not_required when this OpenBot needs no plan. free when the
             organization isn't on the plan and the person reading has free
-            runs left, or works for the company that makes OpenBot
-            (copilotKitEmployee) and would otherwise read none. active on the
+            runs left. active on the
             plan. past_due when a payment failed and
             the card needs updating. none when a card is needed: the person's
             free runs are used up, or there are none, or the plan ended.
@@ -1365,29 +1590,21 @@ components:
           minimum: 1
           description: >-
             How many free runs each person gets. Present only once the reading
-            person has used them all (freeRunsUsedPercent is 100, and status is
-            none, or free for copilotKitEmployee), so the number is never
-            shown while runs are left; absent otherwise.
+            person has used them all (freeRunsUsedPercent is 100 and status is
+            none), so the number is never shown while runs are left; absent
+            otherwise.
         copilotKitEmployee:
           type: boolean
+          deprecated: true
+          x-deprecation-date: 2026-12-31
+          x-sunset: 2028-01-31
           description: >-
-            True when the reading person works for the company that makes
-            OpenBot: their verified email address is on the copilotkit.ai
-            domain exactly. An employee's own runs are never refused for want
-            of a plan, in any organization, whatever status says. status is
-            still the organization's own (active, past_due and the rest), with
-            one exception: where it would be none, an employee reads free, so
-            once their free allowance is used they get freeRunsUsedPercent
-            100 and freeRunsAllowance. Their addCardUrl is null, unless they
-            are an owner or an admin and the organization needs a card for
-            members who aren't employees: then it is set, so they can pay for
-            the others. past_due keeps its addCardUrl for an owner or an
-            admin, since the organization's payment still needs updating for
-            everyone else in it. Present only
-            while required is true and the reader is an employee; absent
-            otherwise. It is about the reader alone: other members of the same
-            organization are unaffected, and the organization's plan is
-            unchanged.
+            Deprecated, with nothing in its place. Everybody's runs are billed
+            alike, whoever they work for, so read status and addCardUrl alone.
+            This OpenBot never sends it. An older OpenBot sent it as true when
+            the reading person's verified email
+            address was on the copilotkit.ai domain, and then let their runs
+            go ahead without a plan.
         trialEndsAt:
           type: [string, 'null']
           format: date-time
@@ -1398,7 +1615,17 @@ components:
         renewsAt:
           type: [string, 'null']
           format: date-time
-          description: When the plan's current month ends, while status is active. Null otherwise.
+          description: >-
+            When the plan's current month ends and it renews, while status is
+            active. Null otherwise, and once the plan is canceled (endsAt).
+        endsAt:
+          type: string
+          format: date-time
+          description: >-
+            When the plan ends, once an owner or an admin has canceled it. Bots
+            keep running until then, and it doesn't renew. Present only while a
+            canceled plan is still running; absent otherwise, and from a
+            server that predates it.
         addCardUrl:
           type: [string, 'null']
           format: uri-reference
@@ -1407,6 +1634,194 @@ components:
             Where an owner or an admin goes in the browser to add a card, or
             to update it after a failed payment. A page to open, not an API
             call. Null for a member, and when the organization needs no card.
+            Set for an owner or an admin whose own free runs are left while
+            other members' runs wait for the card (heldBackCount above 0).
+        billingUrl:
+          type: [string, 'null']
+          format: uri-reference
+          maxLength: 2048
+          description: >-
+            Where an owner or an admin goes in the browser to add a card before
+            one is needed, or to see and change how the organization pays. A
+            page to open, not an API call. Unlike addCardUrl it doesn't mean
+            anything is waiting for a card, so don't prompt because it is set.
+            Null for a member, and where there is nothing to open. Present only
+            while required is true; absent otherwise, and from a server that
+            predates it.
+        cardOnFile:
+          type: boolean
+          description: >-
+            True when the organization has a card saved that OpenBot uses
+            without asking again. When somebody's free runs end, the
+            organization goes onto the plan and their run goes ahead. While
+            status is active, inviting somebody adds a seat, and the part of
+            the month that is left is on the next invoice. False when there is
+            none. Absent when the organization pays in a way that needs each
+            seat bought first (SEAT_REQUIRED), while required is false, and
+            from a server that predates it.
+        billingAddressNeeded:
+          type: boolean
+          description: >-
+            True when the organization's billing address is missing or can't be
+            recognized, so sales tax can't be worked out. Nothing stops for it:
+            Bots run and people can be invited. Ask an owner or an admin for the
+            address, which they give at billingUrl. Sent only to an owner or an
+            admin, and only while it is needed; absent otherwise, and from a
+            server that predates it.
+        cardDeclined:
+          type: boolean
+          description: >-
+            True when the last saved card was declined as the plan was to start
+            on it, and no other card has been saved since. cardOnFile is false
+            then. Say so where you ask for a card, so the person uses another
+            one. Sent only to an owner or an admin, and only while it is so;
+            absent otherwise, and from a server that predates it.
+        admins:
+          type: array
+          maxItems: 100
+          description: >-
+            The organization's owners and then its admins, so a member whose
+            runs are held back knows whom to ask and how to reach them. Present
+            only to a reader who is neither an owner nor an admin, while
+            required is true and the reader's own runs can't start until a card
+            is added or updated: status is none, or past_due with every free
+            run used (freeRunsUsedPercent 100), or past_due where this OpenBot
+            gives no free runs. Absent otherwise, and from a server that
+            predates it. Only ever the reader's own organization's people.
+          items:
+            $ref: '#/components/schemas/OrganizationPlanPerson'
+        heldBack:
+          type: array
+          maxItems: 100
+          description: >-
+            The members whose runs can't start until a card is added or
+            updated, so an owner or an admin is told in the app without anyone
+            asking: every free run of theirs used, while the organization is
+            not on the plan (none) or its last payment failed (past_due). The
+            reader is left out; their own standing is in status. At most 100,
+            those who most recently used their last free run first;
+            heldBackCount says how many there are in all. Present only to an
+            owner or an admin, while required is true and the organization is
+            none or past_due, and then possibly empty. Absent otherwise, and
+            from a server that predates it.
+          items:
+            $ref: '#/components/schemas/OrganizationPlanPerson'
+        heldBackCount:
+          type: integer
+          minimum: 0
+          description: >-
+            How many members' runs can't start until a card is added or
+            updated, the reader left out: heldBack's people, and any past its
+            first 100. Present exactly when heldBack is.
+    OrganizationPlanInvoicePage:
+      type: object
+      description: One page of an organization's invoices, newest first.
+      required: [invoices, nextCursor]
+      properties:
+        invoices:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/OrganizationPlanInvoice'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
+    OrganizationPlanInvoice:
+      type: object
+      description: One invoice for the organization's plan.
+      required: [id, issuedAt, totalCents, status, url]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The invoice's id. Opaque.
+        issuedAt:
+          type: string
+          format: date-time
+          description: When it was issued.
+        totalCents:
+          type: integer
+          minimum: 0
+          description: What it comes to, sales tax included, in US cents.
+        status:
+          type: string
+          x-extensible-enum: [paid, unpaid, refunded, partially_refunded]
+          description: >-
+            paid, or unpaid while a payment is still owed. An unpaid one is paid
+            by updating the card at billingUrl. refunded once everything charged
+            for it was given back, or partially_refunded once a part of it was.
+            Show an invoice whose status you don't know without one.
+        refundedCents:
+          type: integer
+          minimum: 1
+          description: >-
+            How much was given back, sales tax included, in US cents. Present
+            exactly when status is refunded or partially_refunded.
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: >-
+            Where to read or download the invoice, in the browser. Anyone with
+            the address can open it, and it stops working after a while, so read
+            the list again instead of keeping it.
+    OrganizationPlanPrice:
+      type: object
+      description: What an organization's plan costs now.
+      required: [price]
+      properties:
+        price:
+          description: Null where there is no price to show.
+          oneOf:
+            - $ref: '#/components/schemas/OrganizationSeatPrice'
+            - type: 'null'
+    OrganizationSeatPrice:
+      type: object
+      description: >-
+        The price of an organization's seats, in US cents, before sales tax.
+        Show these amounts as they are. Don't work out one from another.
+      required: [seats, monthlyCents, nextSeatCents]
+      properties:
+        seats:
+          type: integer
+          minimum: 0
+          description: >-
+            How many seats the organization has. Each member and each open
+            invitation is one.
+        monthlyCents:
+          type: integer
+          minimum: 0
+          description: What all of them cost each month.
+        nextSeatCents:
+          type: integer
+          minimum: 0
+          description: What one more seat adds to that each month.
+    OrganizationPlanPerson:
+      type: object
+      description: >-
+        One person in the organization, as the plan names them: who to ask
+        for a card, or whose runs wait for one.
+      required: [id, email, name, image, role]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The person's id.
+        email:
+          type: string
+          description: Their address.
+        name:
+          type: [string, 'null']
+          description: What OpenBot calls them. Null until they choose.
+        image:
+          type: [string, 'null']
+          description: Their picture's address, when they have one.
+        role:
+          $ref: './common.yaml#/components/schemas/PersonRoleAnswer'
   responses:
     InvalidOrganization:
       description: The name or the slug is missing or malformed, or the Idempotency-Key is.
@@ -1600,6 +2015,53 @@ components:
                 code: IDEMPOTENCY_KEY_CONFLICT
                 category: conflict
                 retryable: false
+                requestId: req_example
+                traceId: trace_example
+    PlanNotRunning:
+      description: >-
+        The organization has no plan running that can be canceled or kept: it
+        never had one, it has ended, or the organization has no billingUrl. Or
+        the Idempotency-Key was used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            ended:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: This plan has ended. Add a card to start a new one.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BillingUnavailable:
+      description: >-
+        This OpenBot could not reach billing just now, so nothing was changed.
+        Asking again may work.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            unreachable:
+              value:
+                type: https://open.bot/errors/service-unavailable
+                title: A service OpenBot depends on is unavailable.
+                status: 503
+                detail: Couldn't reach billing just now. Try again in a moment.
+                code: SERVICE_UNAVAILABLE
+                category: dependency
+                retryable: true
                 requestId: req_example
                 traceId: trace_example
     OrganizationNotDeleted:
@@ -1880,6 +2342,21 @@ components:
         trialEndsAt: null
         renewsAt: null
         addCardUrl: null
+        billingUrl: /api/auth/hosted/billing?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe
+        cardOnFile: false
+    OrganizationPlanFreeCardOnFile:
+      summary: On the free allowance with a card already saved, read by an admin. Nothing asks for a card when the free runs end.
+      value:
+        required: true
+        status: free
+        freeRunsUsedPercent: 42
+        freeRunsUsed: 212
+        freeRunsLimit: 500
+        trialEndsAt: null
+        renewsAt: null
+        addCardUrl: null
+        billingUrl: /api/auth/hosted/billing?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe
+        cardOnFile: true
     OrganizationPlanFreeRunsUsedUp:
       summary: Every free run used and no plan yet, read by an admin.
       value:
@@ -1892,27 +2369,96 @@ components:
         trialEndsAt: null
         renewsAt: null
         addCardUrl: /api/auth/hosted/checkout?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe
-    OrganizationPlanCopilotKitEmployee:
-      summary: An employee of the company that makes OpenBot, past the free allowance, whose runs still go ahead.
+        heldBack:
+          - id: Kd2mQ8vRt4Xn6PcB1sWy9hJe
+            email: bo@acme.example
+            name: Bo Park
+            image: null
+            role: member
+        heldBackCount: 1
+    OrganizationPlanCardDeclined:
+      summary: The last card was declined as the plan was to start on it, read by an admin.
       value:
         required: true
-        status: free
+        status: none
         freeRunsUsedPercent: 100
         freeRunsUsed: 500
         freeRunsLimit: 500
         freeRunsAllowance: 500
-        copilotKitEmployee: true
+        trialEndsAt: null
+        renewsAt: null
+        addCardUrl: /api/auth/hosted/checkout?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe
+        billingUrl: /api/auth/hosted/billing?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe
+        cardOnFile: false
+        cardDeclined: true
+        heldBack: []
+        heldBackCount: 0
+    OrganizationPlanFreeRunsUsedUpMember:
+      summary: Every free run used and no plan yet, read by a member, with the admins to ask.
+      value:
+        required: true
+        status: none
+        freeRunsUsedPercent: 100
+        freeRunsUsed: 500
+        freeRunsLimit: 500
+        freeRunsAllowance: 500
         trialEndsAt: null
         renewsAt: null
         addCardUrl: null
+        admins:
+          - id: Wm4pZ7tKc1Xb9RnQ2sYd6hLe
+            email: dana@acme.example
+            name: Dana Reyes
+            image: null
+            role: owner
     OrganizationPlanActive:
-      summary: An organization on the plan.
+      summary: An organization on the plan with a card saved, read by an admin. Inviting somebody adds a seat.
       value:
         required: true
         status: active
         trialEndsAt: null
         renewsAt: '2026-12-23T09:30:00Z'
         addCardUrl: null
+        billingUrl: /api/auth/hosted/billing?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe
+        cardOnFile: true
+    OrganizationPlanCanceled:
+      summary: A canceled plan that runs until the end of the month paid for, read by an admin.
+      value:
+        required: true
+        status: active
+        trialEndsAt: null
+        renewsAt: null
+        endsAt: '2026-12-23T09:30:00Z'
+        addCardUrl: null
+        billingUrl: /api/auth/hosted/billing?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe
+        cardOnFile: true
+    OrganizationPlanInvoicePageLast:
+      summary: Two months paid for, a part of the later one given back.
+      value:
+        invoices:
+          - id: in_1TnQ8vRt4Xn6PcB1sWy9hJe
+            issuedAt: '2026-11-23T09:30:00Z'
+            totalCents: 1088
+            status: partially_refunded
+            refundedCents: 544
+            url: https://pay.stripe.com/receipts/invoices/example-november
+          - id: in_1TcM2kLw7Vb3RnC5sYd0fKe
+            issuedAt: '2026-10-23T09:30:00Z'
+            totalCents: 544
+            status: paid
+            url: https://invoice.stripe.com/i/example-october
+        nextCursor: null
+    OrganizationPlanPriceThreeSeats:
+      summary: Three seats, and what a fourth adds.
+      value:
+        price:
+          seats: 3
+          monthlyCents: 3000
+          nextSeatCents: 1000
+    OrganizationPlanPriceNone:
+      summary: An organization with no price to show.
+      value:
+        price: null
     OrganizationPlanTrialing:
       summary: A free trial that ends on a date. OpenBot Cloud's free allowance doesn't use it.
       value:

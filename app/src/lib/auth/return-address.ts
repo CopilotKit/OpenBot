@@ -29,6 +29,12 @@ import { sessionStore } from "@openbot/shared/browser-storage";
 
 export const RETURN_ADDRESS_MAX = 2048;
 
+/**
+ * The longest page a sign-in carries back as `?next=` (path, query and fragment, as written): longer
+ * than any page's path in this app once a long query is parked.
+ */
+export const MAX_RETURN_PATH_LENGTH = 2000;
+
 /** The query parameter that names a parked query on the way back. */
 export const PARKED_PARAM = "openbot-return";
 
@@ -125,13 +131,19 @@ export function fittedReturn(
 
 /**
  * The same rule for a path on this app (path, query and fragment), as the signed-in gate carries
- * it in `/sign?next=`: fitted as it would be on `origin`, and answered as a path again.
+ * it in `/sign?next=`: fitted as it would be on `origin`, and answered as a path again. It fits
+ * `?next=` too ({@link MAX_RETURN_PATH_LENGTH}): a page whose address fits with the origin but whose
+ * path is longer than a `?next=` takes is parked, never dropped.
  */
 export function fittedReturnPath(
   path: string,
   origin: string = window.location.origin,
 ): string {
-  const fitted = new URL(fittedReturn(new URL(path, origin).href));
+  const reserve = Math.max(
+    0,
+    RETURN_ADDRESS_MAX - (MAX_RETURN_PATH_LENGTH + origin.length),
+  );
+  const fitted = new URL(fittedReturn(new URL(path, origin).href, { reserve }));
   return `${fitted.pathname}${fitted.search}${fitted.hash}`;
 }
 

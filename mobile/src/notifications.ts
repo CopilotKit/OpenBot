@@ -12,9 +12,21 @@ import {
   organizationsHeld,
 } from "./api";
 import { deleteDevice, registerDevice } from "./api/generated/devices/devices";
+import { authClient } from "./auth";
+import { chosenUrl } from "./chosen-server";
 import { fullJitter } from "./shared-copy/retry-wait";
 
-const key = "openbot-device-id";
+/**
+ * Where the id this phone is registered under is kept. One for each OpenBot: an OpenBot the person chose is never told
+ * the id another knows the phone by, and never takes the phone as turned on because another did. The OpenBot the app
+ * was built for keeps the name it has always had.
+ */
+const key = chosenUrl
+  ? `openbot-${new URL(chosenUrl).host}-device-id`.replace(
+      /[^a-zA-Z0-9._-]/g,
+      "-",
+    )
+  : "openbot-device-id";
 
 /** A device push token as one string, to tell whether Expo handed over a token the phone has already registered. */
 const tokenKey = (device: Notifications.DevicePushToken) =>
@@ -103,6 +115,19 @@ export async function pushTurnedOn(): Promise<boolean> {
   const permission = await Notifications.getPermissionsAsync();
   if (permission.status !== "granted") return false;
   return Boolean(await SecureStore.getItemAsync(key));
+}
+/**
+ * Whether to offer notifications again to somebody who just signed in: this iPhone allows them, so they were turned
+ * on here before, and it holds no id now. Signing out takes the id away too, and nothing on the phone tells that from
+ * an id it lost, so this only offers: the person turns them on. Not on Android, where versions before 13 allow
+ * notifications without anybody turning them on. Never asks for permission, and registers nothing.
+ */
+export async function offersPushAgain(): Promise<boolean> {
+  if (Platform.OS !== "ios" || !Device.isDevice) return false;
+  if (!authClient.signedInSinceStart()) return false;
+  const permission = await Notifications.getPermissionsAsync();
+  if (permission.status !== "granted") return false;
+  return !(await SecureStore.getItemAsync(key));
 }
 /**
  * Register again, each time the app starts signed in, on a phone the person already turned

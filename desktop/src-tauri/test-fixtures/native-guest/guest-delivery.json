@@ -1,0 +1,20 @@
+{
+  "kind": "openbot-native-guest-policy",
+  "version": 1,
+  "keys": [
+    "4rGYMhcA5HhAUbn0/oAhvjYk5uUQdAhRTm86jTKeKyc="
+  ],
+  "origins": [
+    "https://downloads.example.test"
+  ],
+  "descriptor_uri": "https://downloads.example.test/guests/aarch64-apple-darwin/stable/descriptor.json",
+  "channel": "stable",
+  "host_target": "aarch64-apple-darwin",
+  "guest_target": "aarch64-unknown-linux-gnu",
+  "capabilities": {
+    "launcher": 1,
+    "firmware": "uefi-v1",
+    "boot_policy": "boot-v1",
+    "data_layout": "data-v1"
+  }
+}

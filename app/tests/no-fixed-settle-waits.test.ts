@@ -26,6 +26,10 @@ const TESTS = import.meta.dir;
 
 /** File, under app/tests: the most fixed waits it may hold, and why they are fixed. */
 const ALLOWED: Record<string, { most: number; why: string }> = {
+  "licence-browser.test.tsx": {
+    most: 1,
+    why: "proves nothing of the app is drawn while the answer about a payment is still on its way",
+  },
   "run-state-follows-server-browser.test.tsx": {
     most: 1,
     why: "proves a run going quietly on a socket that answers is never said as reconnecting through three of the client's quiet periods",
@@ -107,8 +111,8 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     why: "photographs a picture card's paint-in at set times as it goes from outline to drawn",
   },
   "moved-apps-reconnect.test.tsx": {
-    most: 9,
-    why: "proves nothing is said or asked after a move; its one settle wait, after styling, is still to move to still()",
+    most: 12,
+    why: "proves nothing is said or asked after a move, and nothing added or started by a link to reconnect one or to an app's own page; its one settle wait, after styling, is still to move to still()",
   },
   "moved-elsewhere.test.tsx": {
     most: 11,

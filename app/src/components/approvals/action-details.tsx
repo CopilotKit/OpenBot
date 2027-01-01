@@ -3,7 +3,9 @@ import {
   approvalDetails,
   approvalItemOf,
 } from "@openbot/shared/tool-name";
+import { withoutPictureNames } from "@/components/approvals/approval-pictures";
 import { ShareText } from "@/components/approvals/share-details";
+import type { ApprovalRequest } from "@/lib/approvals";
 
 /**
  * The command a computer's action would run, on the Bot's own computer or in a folder on the
@@ -55,11 +57,15 @@ export function CommandPreview({ command }: { command: string }) {
 export function ActionDetails({
   args,
   item,
+  pictures,
 }: {
   args: unknown;
   item?: Record<string, unknown>;
+  /** The screenshots it sends, drawn beside this (`ApprovalPictures`). */
+  pictures?: ApprovalRequest["action"]["pictures"];
 }) {
-  const { lines, message, preview } = approvalCardLines(item, args);
+  const { lines: cardLines, message, preview } = approvalCardLines(item, args);
+  const lines = withoutPictureNames(cardLines, pictures);
   if (lines.length === 0 && !message) return null;
   return (
     <div className="space-y-2" data-slot="action-details">

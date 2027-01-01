@@ -10,6 +10,7 @@ import {
 import * as React from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { Composer, toAgentOptions } from "@/components/channels/composer";
+import { NAMED_CONTROL } from "@/components/channels/composer/frame";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import {
   ComposerColumn,
@@ -36,6 +37,7 @@ import {
   WHO_SCALE,
 } from "@/lib/onboarding/first-task-move";
 import { asValue, trackOnboarding } from "@/lib/onboarding/telemetry";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 import { CONVERSATIONS } from "@/lib/sections";
 import { cn } from "@/lib/utils";
@@ -163,6 +165,19 @@ export function FirstTaskStep({ finish }: StepProps) {
   const greetingRef = React.useRef<HTMLDivElement>(null);
   const who = usePlaced();
   const greeting = usePlaced();
+  /*
+   * THE BOT IN THE MIDDLE, DRAWN AT ITS SIZE THERE, NOT BLOWN UP. Scaled 2.5 times by a transform,
+   * the header's 22px orb and small name are a small picture stretched: a soft name and a blocky
+   * orb, worst in WebKit (OpenBot Desktop, Safari), which keeps a layer's pixels from before its
+   * scale. So while the pair waits in the middle a copy drawn larger (a zoom, which lays it out at
+   * that size) stands in the Bot's place, and the Bot itself, scaled and unseen under it, takes
+   * over only to travel. Where it sits in `root`, and how much larger; null until placed.
+   */
+  const [whoInMiddle, setWhoInMiddle] = React.useState<{
+    left: number;
+    top: number;
+    zoom: number;
+  } | null>(null);
   React.useLayoutEffect(() => {
     // Placed once the Bots list has answered, so the Bot, if there is one, is in the pair.
     if (phase !== 0 || !answered) return;
@@ -175,6 +190,7 @@ export function FirstTaskStep({ finish }: StepProps) {
        * unseen, so the pair is centered on what the person sees.
        */
       const page = pageOffset(stage);
+      const whoBox = whoRef.current ? boxIn(whoRef.current, stage) : null;
       const places = middlePlaces({
         stage: {
           left: -page.left,
@@ -182,12 +198,29 @@ export function FirstTaskStep({ finish }: StepProps) {
           width: window.innerWidth,
           height: window.innerHeight,
         },
-        who: whoRef.current ? boxIn(whoRef.current, stage) : null,
+        who: whoBox,
         greeting: boxIn(said, stage),
         whoScale: WHO_SCALE,
       });
       if (places.who) put(who, places.who);
       put(greeting, places.greeting);
+      const middle =
+        whoBox && places.who
+          ? {
+              left: whoBox.left + places.who.x,
+              top: whoBox.top + places.who.y,
+              zoom: places.who.scale,
+            }
+          : null;
+      setWhoInMiddle((was) =>
+        was &&
+        middle &&
+        was.left === middle.left &&
+        was.top === middle.top &&
+        was.zoom === middle.zoom
+          ? was
+          : middle,
+      );
     };
     place();
     /*
@@ -206,6 +239,8 @@ export function FirstTaskStep({ finish }: StepProps) {
       if (element) observer.observe(element);
     return () => observer.disconnect();
   }, [phase, answered, who, greeting]);
+
+  const middleCopy = phase === 0 ? whoInMiddle : null;
 
   const [said, setSaid] = React.useState(false);
   React.useEffect(() => {
@@ -242,7 +277,8 @@ export function FirstTaskStep({ finish }: StepProps) {
   const [error, setError] = React.useState<Failure | null>(null);
   const go = (text: string, typed: boolean) => {
     const words = text.trim();
-    if (going.current || words === "") return;
+    // Home runs it as it opens: the press is where the card is checked, as the message box does.
+    if (going.current || words === "" || stopIfNeedsCard()) return;
     going.current = true;
     setBusy(true);
     setError(null);
@@ -341,7 +377,12 @@ export function FirstTaskStep({ finish }: StepProps) {
               data-first-task-who=""
               initial={reduce ? false : { opacity: 0 }}
               ref={whoRef}
-              style={{ ...who, transformOrigin: "0 0" }}
+              style={{
+                ...who,
+                transformOrigin: "0 0",
+                // Unseen while its copy, drawn at the size, stands in its place in the middle.
+                visibility: middleCopy ? "hidden" : undefined,
+              }}
               transition={{ duration: WHO_IN_S, ease: "easeOut" }}
             >
               <span
@@ -354,6 +395,34 @@ export function FirstTaskStep({ finish }: StepProps) {
             </motion.div>
           ) : null}
         </div>
+        {bot && middleCopy ? (
+          <motion.div
+            animate={{ opacity: answered ? 1 : 0 }}
+            className="pointer-events-none absolute z-20"
+            data-first-task-who-middle=""
+            initial={{ opacity: 0 }}
+            style={{ left: middleCopy.left, top: middleCopy.top }}
+            transition={{ duration: WHO_IN_S, ease: "easeOut" }}
+          >
+            {/* Zoomed inside, so the zoom never scales the place above. */}
+            <div
+              className="flex min-w-0 items-center gap-1.5"
+              style={{ zoom: middleCopy.zoom }}
+            >
+              <span className="grid shrink-0 place-items-center">
+                <BotOrb
+                  drawnAt={22 * middleCopy.zoom}
+                  name={bot.name}
+                  seed={bot.avatarSeed}
+                  size={22}
+                />
+              </span>
+              <span className="min-w-0 whitespace-nowrap text-sm tracking-tight">
+                {bot.name}
+              </span>
+            </div>
+          </motion.div>
+        ) : null}
         {/* Not a scroll box while the greeting travels through it: it would scroll, or cut it. */}
         <div
           className={cn(
@@ -449,7 +518,10 @@ export function FirstTaskStep({ finish }: StepProps) {
                        */}
                       {bot ? (
                         <Button
-                          className="h-8 min-w-0 shrink gap-1 px-2 font-normal text-muted-foreground"
+                          className={cn(
+                            NAMED_CONTROL,
+                            "h-8 gap-1 px-2 font-normal text-muted-foreground",
+                          )}
                           disabled
                           size="sm"
                           type="button"

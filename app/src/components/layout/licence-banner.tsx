@@ -1,9 +1,15 @@
 import { sessionStore } from "@openbot/shared/browser-storage";
 import { formatDate } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { type ReactNode, useReducer, useState } from "react";
 import { IconX } from "@/components/icons";
+import { AskForMoreTimeDialog } from "@/components/licence/ask-for-more-time";
+import { PayAction, useBillingCheck } from "@/components/licence/billing-check";
+import { WhenEnded } from "@/components/licence/when-ended";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
   type LicenceRenewal,
   renewLicenceMutationOptions,
@@ -13,6 +19,31 @@ import {
   desktopLicenceQueryOptions,
 } from "@/lib/desktop/queries";
 import { useNow } from "@/lib/elapsed";
+import { type Billing, billingStatus } from "@/lib/licence/billing";
+import {
+  ADD_CARD,
+  CONNECT,
+  cardExpiresDay,
+  cardExpiresSentence,
+  cardOnFile,
+  MANAGEMENT_PATH,
+  needsConnecting,
+  type PlanBilling,
+  paidByNewKey,
+  paidNotConnectedSentence,
+  trialSentence,
+  UPDATE_CARD,
+  withTrialKey,
+} from "@/lib/licence/billing-words";
+import {
+  asksForLicence,
+  licenceQueryOptions,
+  licenceStanding,
+  licenceToWarnOf,
+} from "@/lib/licence/queries";
+import { didToday, markToday } from "@/lib/licence/today";
+import { useBilling } from "@/lib/licence/use-billing";
+import { LICENSE_PATH, licenceSentence } from "@/lib/licence/words";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
@@ -69,6 +100,313 @@ function dismissFor(expiresAt: string | null) {
   }
 }
 
+/** A press in the bar. Foreground, not the link variant's primary, a mid grey on the dark bar. */
+const PRESS = "px-0 text-foreground underline";
+const PRESS_LINK = cn(buttonVariants({ size: "sm", variant: "link" }), PRESS);
+
+/**
+ * The bar every license notice draws: one line saying where the license stands, what to press, a
+ * Dismiss where it can be closed, and what follows from it on the lines under it.
+ */
+function LicenceBar({
+  said,
+  pending,
+  actions,
+  onDismiss,
+  wraps = false,
+  label = "OpenBot license",
+  children,
+}: {
+  said: string;
+  /** What a screen reader calls the bar. */
+  label?: string;
+  /** Never cut short: what to press goes under the sentence where both don't fit on one line. */
+  wraps?: boolean;
+  /** What is under way, in place of everything to press. */
+  pending?: string | undefined;
+  actions?: ReactNode;
+  onDismiss?: (() => void) | undefined;
+  children?: ReactNode;
+}) {
+  return (
+    <aside
+      aria-label={label}
+      className="flex shrink-0 flex-col border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
+    >
+      {/* One line, as tall as its buttons, as the update banner is. A sentence too long for a
+          narrow window is cut short, with the whole of it on hover, unless the bar wraps. */}
+      <div
+        className={cn(
+          "flex min-w-0 items-center gap-x-2",
+          wraps ? "min-h-7" : "h-7",
+          // With only Dismiss to press, it stays beside the sentence.
+          wraps && actions && "flex-wrap",
+        )}
+      >
+        <p
+          className={cn("min-w-0 text-foreground", !wraps && "truncate")}
+          title={said}
+        >
+          {said}
+        </p>
+        {pending ? (
+          <p className="shrink-0 text-muted-foreground" role="status">
+            {pending}
+          </p>
+        ) : (
+          <span className="flex shrink-0 items-center gap-2">
+            {actions}
+            {onDismiss ? (
+              <Button
+                aria-label="Dismiss"
+                onClick={onDismiss}
+                size="icon-xs"
+                variant="ghost"
+              >
+                <IconX />
+              </Button>
+            ) : null}
+          </span>
+        )}
+      </div>
+      {children}
+    </aside>
+  );
+}
+
+/**
+ * The license bar at the top of OpenBot: the free license of the backend OpenBot Desktop runs on this
+ * computer, for whoever uses it, or the license of an OpenBot a company runs itself, for its admins.
+ * One at a time, in one bar.
+ */
+export function LicenceBanner() {
+  const desktop = useQuery(desktopLicenceQueryOptions());
+  // The Desktop app is still answering: wait, so one bar never gives way to the other.
+  if (desktop.isLoading) return null;
+  return desktop.data ? <DesktopLicenceBanner /> : <ServerLicenceBanner />;
+}
+
+/**
+ * What the billing state asks for, where the plan has one, and otherwise the end of the license of an
+ * OpenBot a company runs itself. Nothing until that is known, so one never gives way to the
+ * other.
+ */
+function ServerLicenceBanner() {
+  const { billing: answer, isPending } = useBilling();
+  const user = useQuery(currentUserQueryOptions()).data;
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
+  const licence = useQuery({
+    ...licenceQueryOptions(),
+    enabled: asksForLicence(capabilities, user?.role),
+  }).data;
+  if (isPending) return null;
+  const billing = answer && withTrialKey(answer, licence);
+  const status = billingStatus(billing);
+  // A bar of their own, over every page (`BillingBanner`).
+  if (status === "payment_failed" || status === "locked") return null;
+  const expires =
+    billing?.canPay === true ? cardExpiresDay(billing.cardExpiresOn) : null;
+  if (billing !== null && expires !== null && !needsConnecting(billing))
+    return <CardExpiresBar billing={billing} day={expires} />;
+  if (billing === null || status === "none") return <LicenceEndBanner />;
+  // Only somebody who can add a card hears of a trial, and only while there is one to add.
+  if (status === "trial" && billing.canPay && !cardOnFile(billing))
+    return <TrialBar billing={billing} />;
+  if (needsConnecting(billing)) return <ConnectBar billing={billing} />;
+  return null;
+}
+
+/**
+ * Paid, on an OpenBot that isn't connected, for the admins who can connect it: its license renews only over
+ * that connection, so this stays, a day at a time, until there is one.
+ */
+function ConnectBar({ billing }: { billing: Billing }) {
+  const user = useQuery(currentUserQueryOptions()).data;
+  const now = useNow(60_000);
+  const [, drawAgain] = useReducer((presses: number) => presses + 1, 0);
+  if (!user || didToday("closed-connect", user.id, now)) return null;
+  return (
+    <LicenceBar
+      actions={
+        <Link className={PRESS_LINK} to={MANAGEMENT_PATH}>
+          {CONNECT}
+        </Link>
+      }
+      onDismiss={() => {
+        markToday("closed-connect", user.id, Date.now());
+        drawAgain();
+      }}
+      said={paidNotConnectedSentence(billing)}
+      wraps
+    />
+  );
+}
+
+/** A trial that ends unless a card is added, for the admins who can: the days left, and both ways on. */
+function TrialBar({ billing }: { billing: PlanBilling }) {
+  const user = useQuery(currentUserQueryOptions()).data;
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
+  const licence = useQuery({
+    ...licenceQueryOptions(),
+    enabled: asksForLicence(capabilities, user?.role),
+  }).data;
+  const now = useNow(60_000);
+  const check = useBillingCheck();
+  const [asking, setAsking] = useState(false);
+  const [, drawAgain] = useReducer((presses: number) => presses + 1, 0);
+  if (!user || didToday("closed", user.id, now)) return null;
+  const mark = (what: "closed" | "asked") => {
+    markToday(what, user.id, Date.now());
+    drawAgain();
+  };
+  return (
+    <LicenceBar
+      actions={
+        <>
+          <PayAction billing={billing} check={check} className={PRESS_LINK}>
+            {ADD_CARD}
+          </PayAction>
+          {paidByNewKey(billing, now) ? (
+            <Link className={PRESS_LINK} to={LICENSE_PATH}>
+              Put in a new key
+            </Link>
+          ) : null}
+          {didToday("asked", user.id, now) ? (
+            <span className="text-muted-foreground" role="status">
+              Request sent
+            </span>
+          ) : licence?.canRequestMoreTime ? (
+            <Button
+              className={PRESS}
+              onClick={() => setAsking(true)}
+              size="sm"
+              variant="link"
+            >
+              Ask for more time
+            </Button>
+          ) : null}
+        </>
+      }
+      onDismiss={() => mark("closed")}
+      said={trialSentence(billing, now)}
+      wraps
+    >
+      <AskForMoreTimeDialog
+        onOpenChange={setAsking}
+        onSent={() => mark("asked")}
+        open={asking}
+      />
+    </LicenceBar>
+  );
+}
+
+/**
+ * The card that pays for the plan expires within the month, for whoever can replace it, on a license of
+ * the company's own and on an organization's own plan. Nothing stops for it by itself: the payment after
+ * it would fail. Closing it lasts for the day.
+ */
+function CardExpiresBar({ billing, day }: { billing: Billing; day: string }) {
+  const user = useQuery(currentUserQueryOptions()).data;
+  const now = useNow(60_000);
+  const check = useBillingCheck();
+  const [, drawAgain] = useReducer((presses: number) => presses + 1, 0);
+  if (!user || didToday("closed-card", user.id, now)) return null;
+  return (
+    <LicenceBar
+      actions={
+        <PayAction billing={billing} check={check} className={PRESS_LINK}>
+          {UPDATE_CARD}
+        </PayAction>
+      }
+      onDismiss={() => {
+        markToday("closed-card", user.id, Date.now());
+        drawAgain();
+      }}
+      label="Card"
+      said={cardExpiresSentence(day)}
+      wraps
+    />
+  );
+}
+
+/**
+ * The end of a self-hosted OpenBot's license, for its admins: a trial's every day, a paid license's
+ * from when the server says to warn of it (`warnFrom`), and either once it has ended, with what that
+ * means. With Ask for more time, and Put in a new key to the steps on Admin's License page.
+ *
+ * GitLab, Grafana and Mattermost warn their admins in the product the same way, before the end and
+ * after it, and only them. Closing it lasts for the day, for this person: Mattermost's can be closed
+ * too, and a license nobody hears about again stops OpenBot at its next restart.
+ *
+ * Nobody else sees it, and for nobody else is the license asked for (`asksForLicence`).
+ */
+function LicenceEndBanner() {
+  const user = useQuery(currentUserQueryOptions()).data;
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  const asks = asksForLicence(capabilities.data, user?.role);
+  const licence = useQuery({ ...licenceQueryOptions(), enabled: asks });
+  const now = useNow(60_000, Boolean(asks && licence.data));
+  const [asking, setAsking] = useState(false);
+  const [, drawAgain] = useReducer((presses: number) => presses + 1, 0);
+  const standing = asks ? licenceStanding(licence.data, now) : null;
+
+  if (!user || !standing || !licenceToWarnOf(standing, now)) return null;
+  if (didToday("closed", user.id, now)) return null;
+  const asked = didToday("asked", user.id, now);
+
+  const mark = (what: "closed" | "asked") => {
+    markToday(what, user.id, Date.now());
+    drawAgain();
+  };
+
+  return (
+    <LicenceBar
+      actions={
+        <>
+          {asked ? (
+            <span className="text-muted-foreground" role="status">
+              Request sent
+            </span>
+          ) : licence.data?.canRequestMoreTime ? (
+            <Button
+              className={PRESS}
+              onClick={() => setAsking(true)}
+              size="sm"
+              variant="link"
+            >
+              Ask for more time
+            </Button>
+          ) : null}
+          <Link
+            className={cn(
+              buttonVariants({ size: "sm", variant: "link" }),
+              PRESS,
+            )}
+            to={LICENSE_PATH}
+          >
+            Put in a new key
+          </Link>
+        </>
+      }
+      onDismiss={() => mark("closed")}
+      said={licenceSentence(standing)}
+      // The day is what the bar is for, so it's never the part a narrow window cuts.
+      wraps
+    >
+      {standing.ended ? (
+        <p className="text-muted-foreground">
+          <WhenEnded kind={standing.kind} />
+        </p>
+      ) : null}
+      <AskForMoreTimeDialog
+        onOpenChange={setAsking}
+        onSent={() => mark("asked")}
+        open={asking}
+      />
+    </LicenceBar>
+  );
+}
+
 /**
  * A slim bar saying when the free license of the backend OpenBot runs on this computer ends, with
  * Renew, from two weeks before and once it has ended. Only inside OpenBot Desktop, on this computer:
@@ -90,7 +428,7 @@ function dismissFor(expiresAt: string | null) {
  * Closing it lasts for this launch, and only while more than three days are left. The same bar as
  * the update banner (`UpdateBanner`), so it reads as OpenBot's own.
  */
-export function LicenceBanner() {
+function DesktopLicenceBanner() {
   const licence = useQuery(desktopLicenceQueryOptions());
   const renew = useMutation(renewLicenceMutationOptions(queryClient));
   const [dismissed, setDismissed] = useState(false);
@@ -107,131 +445,116 @@ export function LicenceBanner() {
   const said = sentence(notice, renew.isError ? undefined : renew.data);
 
   return (
-    <aside
-      aria-label="OpenBot license"
-      className="flex shrink-0 flex-col border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
+    <LicenceBar
+      actions={
+        renew.data?.step === "agreement" && !renew.isError ? (
+          <>
+            <a
+              className={cn(
+                buttonVariants({ size: "sm", variant: "link" }),
+                PRESS,
+              )}
+              href={renew.data.url}
+              rel="noreferrer"
+              target="_blank"
+            >
+              Read the license agreement
+            </a>
+            <Button
+              className={PRESS}
+              onClick={() =>
+                renew.data?.step === "agreement" &&
+                renew.mutate({ accepted: renew.data.version })
+              }
+              size="sm"
+              variant="link"
+            >
+              Accept and renew
+            </Button>
+          </>
+        ) : renew.data?.step === "sign-in" && !renew.isError ? (
+          <Button
+            className={PRESS}
+            onClick={() => renew.mutate({ signIn: true })}
+            size="sm"
+            variant="link"
+          >
+            Sign in to renew
+          </Button>
+        ) : renew.data?.step === "other-organization" &&
+          !renew.isError &&
+          confirming ? (
+          <>
+            <Button
+              className={PRESS}
+              onClick={() => setConfirming(false)}
+              size="sm"
+              variant="link"
+            >
+              Cancel
+            </Button>
+            <Button
+              className={PRESS}
+              onClick={() => {
+                setConfirming(false);
+                renew.mutate({ signIn: true, switchAccount: true });
+              }}
+              size="sm"
+              variant="link"
+            >
+              Sign out and continue
+            </Button>
+          </>
+        ) : renew.data?.step === "other-organization" && !renew.isError ? (
+          <>
+            <a
+              className={cn(
+                buttonVariants({ size: "sm", variant: "link" }),
+                PRESS,
+              )}
+              href={ORGANIZATION_SWITCH_URL}
+              rel="noreferrer"
+              target="_blank"
+            >
+              Switch organization
+            </a>
+            <Button
+              className={PRESS}
+              onClick={() => setConfirming(true)}
+              size="sm"
+              variant="link"
+            >
+              Sign in to {renew.data.licenceOrganization}
+            </Button>
+          </>
+        ) : renew.data?.step === "get-help" && !renew.isError ? null : (
+          <Button
+            className={PRESS}
+            onClick={() => renew.mutate({})}
+            size="sm"
+            variant="link"
+          >
+            Renew
+          </Button>
+        )
+      }
+      onDismiss={
+        notice.insists
+          ? undefined
+          : () => {
+              dismissFor(expiresAt);
+              setDismissed(true);
+            }
+      }
+      pending={
+        renew.isPending
+          ? renew.variables?.signIn
+            ? "Finish signing in in your browser…"
+            : "Renewing…"
+          : undefined
+      }
+      said={said}
     >
-      {/* One line, as tall as its buttons, as the update banner is. A sentence too long for a
-          narrow window is cut short, with the whole of it on hover. */}
-      <div className="flex h-7 min-w-0 items-center gap-x-2">
-        <p className="min-w-0 truncate text-foreground" title={said}>
-          {said}
-        </p>
-        {renew.isPending ? (
-          <p className="shrink-0 text-muted-foreground" role="status">
-            {renew.variables?.signIn
-              ? "Finish signing in in your browser…"
-              : "Renewing…"}
-          </p>
-        ) : (
-          <span className="flex shrink-0 items-center gap-2">
-            {renew.data?.step === "agreement" && !renew.isError ? (
-              <>
-                <a
-                  className={cn(
-                    buttonVariants({ size: "sm", variant: "link" }),
-                    "px-0 text-foreground underline",
-                  )}
-                  href={renew.data.url}
-                  rel="noreferrer"
-                  target="_blank"
-                >
-                  Read the license agreement
-                </a>
-                <Button
-                  className="px-0 text-foreground underline"
-                  onClick={() =>
-                    renew.data?.step === "agreement" &&
-                    renew.mutate({ accepted: renew.data.version })
-                  }
-                  size="sm"
-                  variant="link"
-                >
-                  Accept and renew
-                </Button>
-              </>
-            ) : renew.data?.step === "sign-in" && !renew.isError ? (
-              <Button
-                className="px-0 text-foreground underline"
-                onClick={() => renew.mutate({ signIn: true })}
-                size="sm"
-                variant="link"
-              >
-                Sign in to renew
-              </Button>
-            ) : renew.data?.step === "other-organization" &&
-              !renew.isError &&
-              confirming ? (
-              <>
-                <Button
-                  className="px-0 text-foreground underline"
-                  onClick={() => setConfirming(false)}
-                  size="sm"
-                  variant="link"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  className="px-0 text-foreground underline"
-                  onClick={() => {
-                    setConfirming(false);
-                    renew.mutate({ signIn: true, switchAccount: true });
-                  }}
-                  size="sm"
-                  variant="link"
-                >
-                  Sign out and continue
-                </Button>
-              </>
-            ) : renew.data?.step === "other-organization" && !renew.isError ? (
-              <>
-                <a
-                  className={cn(
-                    buttonVariants({ size: "sm", variant: "link" }),
-                    "px-0 text-foreground underline",
-                  )}
-                  href={ORGANIZATION_SWITCH_URL}
-                  rel="noreferrer"
-                  target="_blank"
-                >
-                  Switch organization
-                </a>
-                <Button
-                  className="px-0 text-foreground underline"
-                  onClick={() => setConfirming(true)}
-                  size="sm"
-                  variant="link"
-                >
-                  Sign in to {renew.data.licenceOrganization}
-                </Button>
-              </>
-            ) : renew.data?.step === "get-help" && !renew.isError ? null : (
-              <Button
-                // Foreground, not the link variant's primary, which is a mid grey on the dark bar.
-                className="px-0 text-foreground underline"
-                onClick={() => renew.mutate({})}
-                size="sm"
-                variant="link"
-              >
-                Renew
-              </Button>
-            )}
-            {notice.insists ? null : (
-              <Button
-                aria-label="Dismiss"
-                onClick={() => {
-                  dismissFor(expiresAt);
-                  setDismissed(true);
-                }}
-                size="icon-xs"
-                variant="ghost"
-              >
-                <IconX />
-              </Button>
-            )}
-          </span>
-        )}
-      </div>
       {renew.data?.step === "other-organization" &&
       !renew.isError &&
       !renew.isPending ? (
@@ -251,7 +574,7 @@ export function LicenceBanner() {
           Couldn't renew your license. Try again.
         </p>
       ) : null}
-    </aside>
+    </LicenceBar>
   );
 }
 

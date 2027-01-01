@@ -1,3 +1,5 @@
+import { WorkButton } from "@/components/licence/work-button";
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import {
   APPROVAL_CHOICES,
   choiceWords,
@@ -14,6 +16,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { ShareItem } from "@/components/approvals/action-details";
+import {
+  ApprovalPictures,
+  withoutPictureNames,
+} from "@/components/approvals/approval-pictures";
 import { ShareDetails, shareOf } from "@/components/approvals/share-details";
 import {
   IconDots,
@@ -139,13 +145,13 @@ function QuestionRow({
           placeholder="Your answer"
           value={text}
         />
-        <Button
+        <WorkButton
           disabled={answer.isPending || !text.trim()}
           onClick={() => answer.mutate({ id: question.id, response: text })}
           size="sm"
         >
           Send answer
-        </Button>
+        </WorkButton>
         {answer.error ? (
           <p role="alert" className="text-sm text-destructive">
             {failureSaid(answer.error)}
@@ -165,6 +171,24 @@ function QuestionRow({
  * server's, and listed here as "Audience", "Recipients" and "Preview" they said less than the card.
  */
 export function ApprovalDetails({
+  request,
+  className,
+}: {
+  request: WaitingRequest;
+  className?: string;
+}) {
+  const words = <ApprovalWords action={request.action} className={className} />;
+  if (!request.action.pictures?.length) return words;
+  return (
+    <div className="space-y-2">
+      <ApprovalPictures request={request} />
+      {words}
+    </div>
+  );
+}
+
+/** What it would send, in words: everything but its screenshots. */
+function ApprovalWords({
   action,
   className,
 }: {
@@ -200,10 +224,13 @@ export function ApprovalDetails({
       </section>
     );
   // What an id names first, as the app described it (who a draft goes to, its subject), then the arguments.
-  const details = [
-    ...approvalDetails(approvalItemOf(action.target)),
-    ...approvalDetails(action.args),
-  ].filter(
+  const details = withoutPictureNames(
+    [
+      ...approvalDetails(approvalItemOf(action.target)),
+      ...approvalDetails(action.args),
+    ],
+    action.pictures,
+  ).filter(
     (detail, index, all) =>
       all.findIndex((other) => other.label === detail.label) === index,
   );
@@ -241,7 +268,11 @@ function answerProps(
   return (choice: ApprovalDecision) => ({
     "data-decision": choice,
     disabled: pending,
-    onClick: () => decide(choice),
+    onClick: () => {
+      // Any answer but no sends the Bot on with its work.
+      if (choice !== "deny" && stopIfReadOnly()) return;
+      decide(choice);
+    },
   });
 }
 
@@ -293,7 +324,7 @@ function RequestRow({
             {request.action.policy.reason}
           </p>
         ) : null}
-        <ApprovalDetails action={request.action} className="mt-1" />
+        <ApprovalDetails request={request} className="mt-1" />
       </ItemContent>
       {request.action.policy?.behaviour === "hand_off" ? (
         <ItemFooter className="flex-wrap justify-start pl-11">
@@ -471,7 +502,7 @@ export function AnswerDialog({
   const name = bot?.name ?? "Your Bot";
   const ready = text.trim().length > 0 && !answer.isPending;
   const send = () => {
-    if (!ready) return;
+    if (!ready || stopIfReadOnly()) return;
     answer.mutate(
       { id: question.id, response: text },
       {
@@ -686,7 +717,7 @@ function RequestBoardRow({ request }: { request: WaitingRequest }) {
       detail={share ? null : words.place}
       icon={<IconHandStop />}
       meta={[requestReason(request)]}
-      more={<ApprovalDetails action={request.action} />}
+      more={<ApprovalDetails request={request} />}
       open
       title={action}
       waiting
@@ -806,7 +837,7 @@ export function useHeldAnswers(): (task: {
       return {
         actions: (more) => <RequestAnswers more={more} request={request} />,
         meta: [requestReason(request)],
-        more: <ApprovalDetails action={request.action} />,
+        more: <ApprovalDetails request={request} />,
       };
     const question = waiting.questions.find(
       (asked) =>

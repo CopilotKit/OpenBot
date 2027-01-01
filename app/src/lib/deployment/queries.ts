@@ -25,6 +25,7 @@ import { desktopShell } from "@/lib/desktop/shell";
 import { inDesktopCookieMode } from "@/lib/desktop/window-sign-in";
 import { noteKindsSent } from "@/lib/live/hinted";
 import { currentOrganizationId } from "@/lib/organizations/current";
+import { KEPT_WHILE_OPEN } from "@/lib/route-data";
 
 /**
  * What this deployment can do, as the server is willing to say it.
@@ -55,6 +56,11 @@ export type DeploymentCapabilities = {
    * wasn't turned off. Absent from a server older than it, which reads as false: nothing is asked.
    */
   openbotUpdates?: boolean;
+  /**
+   * Whether this OpenBot runs on a license its admins can read (`lib/licence/queries.ts`): one a
+   * company runs itself. Absent from a server older than it, which reads as false: nothing is asked.
+   */
+  licenceStatus?: boolean;
   /**
    * Whether this app counts its loads with OpenBot by CopilotKit's usage pixel (Scarf,
    * `lib/usage-pixel`): true only on OpenBot Cloud and the OpenBot that OpenBot Desktop runs, as the
@@ -279,6 +285,12 @@ export type DeploymentCapabilities = {
    */
   partialAppChanges?: boolean;
   /**
+   * Whether replaceApp takes who a server is for (`replaceAppVisibility`), written in the one write
+   * that adds it. False from a server that doesn't say, which refuses it: there the add is followed
+   * by updateApp's visibility, as before.
+   */
+  replaceAppVisibility?: boolean;
+  /**
    * Whether a network policy can be changed in part (`partialNetworkPolicyChanges`, updateNetworkPolicy),
    * every part a change leaves out keeping its value. False from a server that doesn't say: a change
    * there sets the whole policy, as the dialog holds it.
@@ -308,6 +320,13 @@ export type DeploymentCapabilities = {
    * links. False from a server that doesn't say: there the button isn't drawn.
    */
   conversationFiles?: boolean;
+  /**
+   * Whether this OpenBot says, before an admin locks the organization's apps down, how many Bots
+   * would lose which apps (`appsLockDownPreview`, previewAppsLockDown), and takes them off those
+   * Bots when it locks down. False from a server that doesn't say: there the dialog asks for no
+   * count, because none is taken back there either.
+   */
+  appsLockDownPreview?: boolean;
   /**
    * The event sources whose events this OpenBot matches to a goal's subscriptions
    * (`goalEventSources`): all New routine offers under "When something happens", and the ones a
@@ -752,6 +771,8 @@ export function deploymentCapabilitiesQueryOptions() {
     queryKey: deploymentKeys.capabilities(),
     // Configuration, not data. It cannot change without the process restarting.
     staleTime: Number.POSITIVE_INFINITY,
+    // The gate decides on it at every move, so it is never dropped and asked for again (route-data.ts).
+    gcTime: KEPT_WHILE_OPEN,
     queryFn: async ({ signal }): Promise<DeploymentCapabilities> => {
       const body = await readDeployment({
         signal,
@@ -769,6 +790,7 @@ export function deploymentCapabilitiesQueryOptions() {
         generativeUi: body.generativeUi === true,
         selfHostBanner: body.selfHostBanner === true,
         openbotUpdates: body.openbotUpdates === true,
+        licenceStatus: body.licenceStatus === true,
         usagePixel: body.usagePixel === true,
         ...notSetUpOf(body.notSetUp),
         localEvaluation: body.localEvaluation === true,
@@ -810,6 +832,7 @@ export function deploymentCapabilitiesQueryOptions() {
         partialBotChanges: body.partialBotChanges === true,
         partialSkillChanges: body.partialSkillChanges === true,
         partialAppChanges: body.partialAppChanges === true,
+        replaceAppVisibility: body.replaceAppVisibility === true,
         partialNetworkPolicyChanges: body.partialNetworkPolicyChanges === true,
         partialWindowsAllowlistChanges:
           body.partialWindowsAllowlistChanges === true,
@@ -817,6 +840,7 @@ export function deploymentCapabilitiesQueryOptions() {
           body.partialComponentDraftChanges === true,
         conversationSearchWords: body.conversationSearchWords === true,
         conversationFiles: body.conversationFiles === true,
+        appsLockDownPreview: body.appsLockDownPreview === true,
         goalEventSources: Array.isArray(body.goalEventSources)
           ? body.goalEventSources.filter(
               (source): source is string => typeof source === "string",
@@ -983,6 +1007,17 @@ export function useChangesConversationBots(): boolean {
 export function useOffersConversationFiles(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.conversationFiles === true;
+}
+
+/**
+ * Whether locking apps down here says first how many Bots lose which apps (`appsLockDownPreview`):
+ * true once the server has said so, false from a server that doesn't, and `undefined` while the
+ * answer is on its way, so the dialog never confirms before it knows whether a count is owed.
+ */
+export function useOffersAppsLockDownPreview(): boolean | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isPending) return undefined;
+  return capabilities.data?.appsLockDownPreview === true;
 }
 
 export function useConversationSearchWords(): boolean {

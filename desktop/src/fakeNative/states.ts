@@ -139,6 +139,9 @@ function createStates(where: Where): States {
   // `#updating`: a relaunch that updates OpenBot on this computer, its download running until
   // `__fake.finishUpdate()`. The window shows the update's stages in the sidebar.
   const updatingRelaunch = where.hash === "#updating";
+  // `#update-interrupted`: the relaunch after an update was cut part way, which this Start puts back
+  // and finishes, until `__fake.finishUpdate()`.
+  const updateInterrupted = where.hash === "#update-interrupted";
   const connectedProblem = Object.hasOwn(CONNECTED_PROBLEMS, where.hash)
     ? CONNECTED_PROBLEMS[where.hash]
     : undefined;
@@ -216,6 +219,7 @@ function createStates(where: Where): States {
   const relaunch =
     where.hash === "#start" ||
     updatingRelaunch ||
+    updateInterrupted ||
     updateShort ||
     databaseCrashing ||
     startFails ||
@@ -252,6 +256,97 @@ function createStates(where: Where): States {
     modelKeysAvailable: true,
   };
   function moveAnswer(command: string): unknown {
+    // `#move-done-confirm`: the move done, its removal waiting for the person, as on a Mac on
+    // 1.2.x: one item not kept, so the box to remove without it shows, and the skills lines above
+    // the buttons.
+    // `#move-done-kept`: the same, and Remove keeps the earlier OpenBot after the routines went, as
+    // this release does after a move to OpenBot Cloud (`Finished::Kept`): nothing removed, and why
+    // first.
+    // `#move-done-skills`: the same with Skills that didn't come along, and the box to have the
+    // earlier OpenBot removed with them. `#move-done-stays`: the shell says why it stays.
+    const confirming =
+      move === "done-confirm" ||
+      move === "done-kept" ||
+      move === "done-skills" ||
+      move === "done-stays";
+    if (move === "done-kept" && command === "move_confirm") return null;
+    if (move === "done-kept" && command === "move_finish")
+      return {
+        notes: [
+          "OpenBot stays on this computer: this version keeps the earlier OpenBot and doesn't remove it. Your routines now run in OpenBot Cloud.",
+        ],
+        leftBehind: [],
+        removed: false,
+        toConfirm: null,
+      };
+    if (confirming && command === "move_earlier_text")
+      return [
+        [
+          { text: "instructions: Plan my week every Monday.", look: "shown" },
+          { text: "time: 06:30", look: "shown" },
+          { text: null, look: "missing" },
+        ],
+      ];
+    // `#move-waiting`: a relaunch with the move to OpenBot Cloud waiting for the person to confirm,
+    // the earlier OpenBot's text for each noted item kept by the move (one not kept).
+    if (move === "waiting") {
+      if (command === "connection")
+        return { mode: "local", address: null, signedIn: false };
+      if (command === "move_waiting_now")
+        return {
+          key: "k1",
+          notes: [
+            {
+              text: "Some things changed on your earlier OpenBot since your last move, and stay as they are here. Copy what you want to keep before you remove it.",
+              items: [
+                "Bot Planner: may have changed on your earlier OpenBot; copy what you want from it",
+                "Routine Mornings: time changed on your earlier OpenBot and here; copy what you want from it",
+                "Bot Ghost: may have changed on your earlier OpenBot; copy what you want from it",
+              ],
+              actFirst: true,
+            },
+          ],
+        };
+      if (command === "move_earlier_text")
+        return [
+          [
+            {
+              text: "instructions: Plan my week every Monday.\nKeep Fridays free for deep work.\ndescription: Plans the week ahead",
+              look: "shown",
+            },
+            { text: "time: 06:30", look: "shown" },
+            { text: null, look: "nothing" },
+          ],
+        ];
+      if (command === "move_save_earlier")
+        return {
+          path: "/Users/you/Documents/Earlier OpenBot.txt",
+          files: null,
+          inCopy: [[true, true, true]],
+          notSaved: [],
+        };
+    }
+    // `#move-unanswered`: a relaunch with a move whose last check got no answer, which can be given
+    // up; `#move-unanswered-held`: the same, where its routines may already run in OpenBot Cloud.
+    if (move === "unanswered" || move === "unanswered-held") {
+      if (command === "connection")
+        return { mode: "local", address: null, signedIn: false };
+      if (command === "move_waiting_now")
+        return {
+          key: "k1",
+          notes: [],
+          checked: false,
+          confirmNeeded: false,
+          wayBack: move === "unanswered",
+          ...(move === "unanswered-held"
+            ? {
+                noWayBack:
+                  "OpenBot on this computer is stopped, and nothing was removed from it. Your routines may already run in OpenBot Cloud, so it can't start here too. Next, check the move again.",
+              }
+            : {}),
+        };
+      if (command === "move_earlier_text") return [];
+    }
     if (command === "move_offer")
       return {
         due: true,
@@ -334,6 +429,51 @@ function createStates(where: Where): States {
         email: "sam.longname-for-wrapping@example.com",
         organization: "Sam's organization",
       },
+      ...(confirming
+        ? {
+            toConfirm: {
+              key: "k1",
+              checked: true,
+              confirmNeeded: true,
+              released: false,
+              quarantine: "nothing",
+              skillsLeft: { sourceRemoved: true, filesStay: true },
+              notes: [
+                {
+                  text: "Some things changed on your earlier OpenBot since your last move, and stay as they are here. Copy what you want to keep before you remove it.",
+                  items: [
+                    "Bot Planner: may have changed on your earlier OpenBot; copy what you want from it",
+                    "Routine Mornings: time changed on your earlier OpenBot and here; copy what you want from it",
+                    "Bot Ghost: may have changed on your earlier OpenBot; copy what you want from it",
+                  ],
+                  actFirst: true,
+                },
+              ],
+              // As this release tells every move from Regular: finishing keeps it.
+              sourceStays: move === "done-kept",
+              ...(move === "done-skills"
+                ? {
+                    numbers: [
+                      {
+                        label: "Files",
+                        leftOut: 3,
+                        keptFirstCopy: 0,
+                        noLongerHere: 1,
+                      },
+                    ],
+                    skillsLeftOut: { own: ["Weekly digest", ""], others: 2 },
+                    skillsChoice: true,
+                  }
+                : {}),
+              ...(move === "done-stays"
+                ? {
+                    staysWhy:
+                      "OpenBot couldn't check that every Skill arrived, so your earlier OpenBot stays on this computer, and nothing of it is removed.",
+                  }
+                : {}),
+            },
+          }
+        : {}),
     };
   }
   const signingIn = where.hash === "#signin";
@@ -530,6 +670,7 @@ function createStates(where: Where): States {
                     model: "open-ai-api-key",
                   },
               launch: { harness: { id: "langgraph" } },
+              interruptedUpdate: updateInterrupted,
               localEval: {
                 stack: "local-abc123",
                 ownership: "created",
@@ -605,6 +746,15 @@ function createStates(where: Where): States {
             running: true,
             detail:
               "Updating OpenBot. Your Bots, sign-ins and data stay as they are.",
+          });
+          return updated;
+        }
+        if (updateInterrupted) {
+          emit("setup:progress", {
+            step: "release",
+            ok: true,
+            running: true,
+            detail: "Putting back the version OpenBot was updating from.",
           });
           return updated;
         }
@@ -982,7 +1132,8 @@ export function stateAnswer(where: Where): FallbackAnswer {
  * `__fake.finishSetUp` ends the rest of OpenBot setting up behind the AI step, and
  * `__fake.finishInstall` ends the install at `#licence-installing`. `__fake.download` is what the
  * download poll answers, `__fake.up` brings the Status window's services up at
- * `?started#status`, and `__fake.finishUpdate` ends the update at `#move-first` and `#updating`.
+ * `?started#status`, and `__fake.finishUpdate` ends the update at `#move-first`, `#updating` and
+ * `#update-interrupted`.
  */
 export function installStates(): void {
   const states = createStates({

@@ -1,3 +1,4 @@
+import { SKIP_APPROVALS_TITLE } from "@openbot/shared/approval-settings-words";
 import { appToolName } from "@openbot/shared/tool-name";
 import type { ComponentType } from "react";
 import {
@@ -84,6 +85,7 @@ const ASKED_TITLES: Record<string, string> = {
   reset_shared_bot_answers: "Make shared Bots ask again",
   remove_conversation_allow: "Turn off an allow in a conversation",
   set_tool_permission: "Change what an action does",
+  skip_approvals: "Change Skip approvals",
 };
 
 const READS = new Set([
@@ -334,6 +336,12 @@ function RulesList({ result }: { result: ApprovalRulesResult }) {
   // In the Approvals screen's order: the organization's settings, the actions that ask first, the rules.
   return (
     <>
+      {result.skipping ? (
+        <RowGroup
+          label="This conversation"
+          rows={[settingRow("skipping", SKIP_APPROVALS_TITLE, true)]}
+        />
+      ) : null}
       {result.settings ? (
         <RowGroup
           label="Organization settings"
@@ -354,6 +362,15 @@ function RulesList({ result }: { result: ApprovalRulesResult }) {
                         ? (result.settings.defaultMode ?? "manual")
                         : "manual"
                     ],
+                  ),
+                ]),
+            ...(result.settings.skipApprovalsAvailable === null
+              ? []
+              : [
+                  settingRow(
+                    "skip-approvals",
+                    "Let members use Skip approvals",
+                    result.settings.skipApprovalsAvailable,
                   ),
                 ]),
             settingRow(
@@ -599,7 +616,9 @@ export function ApprovalRulesCard({
           ? "Approvals · Conversations"
           : action === "set_tool_permission"
             ? "Connectors · Tool permissions"
-            : caption
+            : action === "skip_approvals"
+              ? "Approvals"
+              : caption
       }
       change={result?.change ?? null}
       icon={IconChecks}

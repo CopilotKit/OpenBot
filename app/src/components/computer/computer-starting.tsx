@@ -78,6 +78,73 @@ export function ComputerStarting({
 }
 
 /**
+ * A Bot's computer that is off, in the frame where its screen will be, with Turn on.
+ *
+ * OPENING A SCREEN NEVER STARTS ANYTHING; A PRESS DOES. The screen used to start a computer that was off the moment it
+ * came into view, so scrolling a conversation, or leaving the Computer open in a tab, kept computers running nobody had
+ * asked for. Now it says the computer is off and that the Bot starts it when it next uses it, and Turn on starts it for
+ * a person who wants to see or drive it now (as ChatGPT's browser starts for a task, and taking it over is a press).
+ *
+ * Drawn as the starting state is (`ComputerStarting`): the computer's icon on a tile, then the sentence, said to a
+ * screen reader once (`role="status"`), then the button. `className` places it over the tile; the tile's own button
+ * stays under it, so only Turn on takes a press here.
+ */
+export function ComputerOff({
+  owner,
+  onTurnOn,
+  turningOn = false,
+  failed = false,
+  className,
+}: {
+  /** Whose computer, possessive and lower case: "Sales's", or "the Bot's" without a name. */
+  owner: string;
+  onTurnOn: () => void;
+  /** Turn on was pressed and the server has not answered yet. */
+  turningOn?: boolean;
+  /** Turn on was pressed and could not reach the server: said, so a press is never met with nothing. */
+  failed?: boolean;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex flex-col items-center justify-center gap-2.5 p-4 text-center @sm:gap-3",
+        className,
+      )}
+      data-slot="computer-off"
+    >
+      <span
+        aria-hidden="true"
+        className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-background text-muted-foreground shadow-xs"
+      >
+        <IconDeviceDesktop className="size-4" />
+      </span>
+      <span
+        className="max-w-xs text-muted-foreground text-xs @sm:text-sm"
+        role="status"
+      >
+        {`${owner.charAt(0).toUpperCase()}${owner.slice(1)} computer is off. It starts when the Bot next uses it.`}
+      </span>
+      {failed ? (
+        <span className="max-w-xs text-destructive text-xs" role="alert">
+          Couldn't turn it on. Try again.
+        </span>
+      ) : null}
+      <Button
+        className="pointer-events-auto"
+        disabled={turningOn}
+        onClick={onTurnOn}
+        size="sm"
+        type="button"
+        variant="outline"
+      >
+        {turningOn ? "Turning on…" : "Turn on"}
+      </Button>
+    </div>
+  );
+}
+
+/**
  * A computer that should be showing its screen and isn't: it can't be reached, or it has gone well
  * past what a start can take.
  *

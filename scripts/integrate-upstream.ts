@@ -143,6 +143,8 @@ export function ciChecks(workflow: string): IntegrationCheck[] {
     const jobEnv = strings(job.env, `${id} env`);
     for (const [index, step] of job.steps.entries()) {
       if (step.uses !== undefined) continue;
+      // Part of the checkout, which the candidate already is: what clears a first try that failed.
+      if (step.if === "steps.checkout.outcome == 'failure'") continue;
       const where = `${id} step ${index + 1}`;
       if (typeof step.run !== "string")
         throw new Error(`ci.yml ${where} has neither uses nor run`);
@@ -530,6 +532,7 @@ export function verifyCandidateBundle(
     throw new Error(
       `Candidate may only add ${UPSTREAM_RECORD} after the merge`,
     );
+  // ci-reads: none (ls-tree asks a commit for one file it names)
   const entry = git(root, "ls-tree", commit, "--", UPSTREAM_RECORD).split(/\s/);
   if (entry[0] !== "100644" || entry[1] !== "blob")
     throw new Error(`${UPSTREAM_RECORD} must be a regular file`);

@@ -20,13 +20,13 @@ Regenerate it with `bun run diagram` after changing anything it shows.
 | `agent-langgraph-ts`     | 4215                       | The TypeScript LangGraph engine new Bots run on, started in every edition.                                                                 |
 | `agent-harness`          | 4202                       | The Bot framework harness chosen during setup, one of the `agent-<framework>` images, behind the `harness` compose profile.                 |
 | `supervisor`             | 4500 host / 4300 container | Creates, stops, resets, and lists per-Bot computer containers.                                                                              |
-| PostgreSQL               | 5432                       | Product data, audit rows, credentials, policy, grants, channels, components, and the work queue.                                           |
+| PostgreSQL               | none on the host           | Product data, audit rows, credentials, policy, grants, channels, components, and the work queue.                                           |
 | `object-storage`         | none on the host           | The S3-compatible store artifacts are kept in, with versioning on, so every save is a version. Only `server` reads and writes it.           |
 | CopilotKit Intelligence  | external                   | Durable threads, memory, Learning, and realtime gateway. OpenBot Desktop runs a local one through its bundled CopilotKit CLI, on k3d.      |
 
 `scripts/start.sh` starts PostgreSQL, `object-storage`, `agent-computer`, `agent-langgraph-ts`, the managed Bot `agent-langgraph-agui` (not for the personal edition, whose Bot runs inside the server) and the supervisor (unless `OPENBOT_ONE_COMPUTER_EACH=false`) through Docker Compose. It then starts `server` as a Compose service, and `app` on the host. The server applies its own migrations when it starts and does the scheduled work itself: firing routines, cleaning up unsent attachments and suspending idle computers. The server, the computer and the supervisor run from the published OpenBot images, at the tag in `backend-images.env`; the Bots and `app` run from the checkout.
 
-`server` and `agent-computer` run from one image, the OpenBot image, each as a container of its own started with the command for its part: `/app/bin/openbot server` and `/app/bin/openbot-computer`. The computer's container is given none of the server's settings, so a Bot's shell there reads no key, no licence and no database address, and the server's executable in that image does not start from it. Every computer the supervisor makes runs from that image the same way. `server` is behind the `openbot` profile, so a plain `docker compose up` starts what it always did and `start.sh` names it. OpenBot Desktop runs it with PostgreSQL and one `agent-computer` (and `agent-harness` when a harness was picked), and starts no supervisor and none of the bundled Bots. A Compose file whose server does that work says so on one top-level line, `x-openbot-scheduled-work: server`. This release's file still defines a one-shot `migrate` and a `worker` behind the same profile, which nothing starts: they are there for one release, so an OpenBot Desktop app from the release before reads the file as current. The Compose file of a release up to 1.0.3 has no such line and uses both; Desktop reads the installed file and runs such an installation as that file requires, which is the state during an update and after one that rolled back.
+`server` and `agent-computer` run from one image, the OpenBot image, each as a container of its own started with the command for its part: `/app/bin/openbot server` and `/app/bin/openbot-computer`. The computer's container is given none of the server's settings, so a Bot's shell there reads no key, no license and no database address, and the server's executable in that image does not start from it. Every computer the supervisor makes runs from that image the same way. `server` is behind the `openbot` profile, so a plain `docker compose up` starts what it always did and `start.sh` names it. OpenBot Desktop runs it with PostgreSQL and one `agent-computer` (and `agent-harness` when a harness was picked), and starts no supervisor and none of the bundled Bots. A Compose file whose server does that work says so on one top-level line, `x-openbot-scheduled-work: server`. This release's file still defines a one-shot `migrate` and a `worker` behind the same profile, which nothing starts: they are there for one release, so an OpenBot Desktop app from the release before reads the file as current. The Compose file of a release up to 1.0.3 has no such line and uses both; Desktop reads the installed file and runs such an installation as that file requires, which is the state during an update and after one that rolled back.
 
 Several API replicas can share one database. What one changes reaches the others through PostgreSQL `LISTEN`/`NOTIFY`: `channel_activity` (a conversation's new message or name, for the people watching it), `action_policy_changed` (a saved action policy), `enterprise_settings_changed` (the enterprise controls), `openbot_work_offered` (work was queued, so a sweep starts now instead of at its next poll), `openbot_data_changed` (something a person sees outside their conversations changed, so their app reads it again), and `openbot_artifact_activity` and `openbot_artifact_access` (an artifact's threads, viewers and who may open it). A notification is never the record: the listener re-reads the row or the queue, and a missed one is covered by a re-read on reconnect or the next poll.
 
@@ -269,7 +269,8 @@ which belongs to the conversation in Intelligence rather than to a person; the p
 turn stays its actor. A run there reaches nothing that belongs to one person (their connected
 accounts, memory, saved logins, their own conversations), so every member reads every reply as it
 is written. Only the Bots a message names with `@` answer, side by side, one turn per Bot at a time;
-a message naming no Bot is for the people and no Bot answers it, as in Slack and Microsoft Teams. Only
+a message naming no Bot is for the people and no Bot answers it, as in Slack and Microsoft Teams,
+unless its sender is the only person in it with one Bot, which then answers, as in a direct message. Only
 the person who asked a turn can stop it, answer its question or decide its approval
 (`CONVERSATION_ONLY_ASKER`); a wait says whom it is waiting on (`askedFor`). Shared conversations are
 offered per person (`getDeployment.sharedConversations`), an admin can turn them off for the
@@ -321,7 +322,7 @@ Components are frontend tools a Bot can call instead of answering only in prose.
 Sources:
 
 - compiled React components in `app/src/components/gallery/`;
-- sandboxed components authored and published from `/admin/playground`.
+- sandboxed components authored and published from `/admin/components/new`.
 
 Governance:
 

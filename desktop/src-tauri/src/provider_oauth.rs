@@ -451,11 +451,16 @@ fn cloudflare_account(api: &str, access_token: &str) -> Result<String, String> {
     }
 }
 
-/// What xAI's answer to an unapproved device code poll means (RFC 8628 §3.5).
+/// What xAI's answer to a device code poll means (RFC 8628 §3.5).
 #[derive(Debug, PartialEq)]
 enum XaiPoll {
+    /// Approved, with the tokens.
+    Approved(serde_json::Value),
     Wait,
     SlowDown,
+    /// No answer: the connection dropped, it timed out, or xAI had a server error. It says nothing
+    /// about the person's approval, so it never ends the sign-in.
+    Lost,
     /// Over, with what to say: in OpenBot's words, whatever xAI sent.
     Stop(&'static str),
 }
@@ -469,6 +474,45 @@ fn xai_poll(body: &serde_json::Value) -> XaiPoll {
         // xAI ended it on its side, for a reason RFC 8628 doesn't name.
         _ => XaiPoll::Stop(GROK_STOPPED),
     }
+}
+
+/// Ask xAI once where a device code stands.
+fn ask_xai(endpoint: &str, client_id: &str, device_code: &str) -> Result<XaiPoll, String> {
+    let sent = http()?
+        .post(endpoint)
+        .form(&[
+            ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+            ("client_id", client_id),
+            ("device_code", device_code),
+        ])
+        .send();
+    let Ok(response) = sent else {
+        return Ok(XaiPoll::Lost);
+    };
+    let status = response.status();
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Ok(XaiPoll::SlowDown);
+    }
+    if status.is_server_error() {
+        return Ok(XaiPoll::Lost);
+    }
+    let Ok(raw) = response.bytes() else {
+        return Ok(XaiPoll::Lost);
+    };
+    let body: serde_json::Value = serde_json::from_slice(&raw)
+        .map_err(|_| "Grok returned an unreadable sign-in response.")?;
+    Ok(if status.is_success() {
+        XaiPoll::Approved(body)
+    } else {
+        xai_poll(&body)
+    })
+}
+
+/// How long to leave xAI after it gave no answer, in seconds: twice as long as before, up to half a
+/// minute, and never sooner than it asked for (RFC 8628 §3.5).
+fn backed_off(interval: u64) -> u64 {
+    // jittered: finish_flow's device poll draws each wait at random, up to half as long again.
+    interval.saturating_mul(2).min(30).max(interval)
 }
 
 /// Finish an xAI or Cloudflare sign-in and save its refreshable session in the private credential file.
@@ -497,10 +541,29 @@ pub(crate) fn read_callback_request(
     stream: &mut TcpStream,
     timeout: Duration,
 ) -> std::io::Result<String> {
+    read_callback_until(stream, timeout, b"\n", 8 * 1024)
+}
+
+/// A callback's request line and all its headers. Every program on this computer's `localhost`
+/// shares its cookies, so the headers are given far more room than the line.
+pub(crate) fn read_callback_head(
+    stream: &mut TcpStream,
+    timeout: Duration,
+) -> std::io::Result<String> {
+    read_callback_until(stream, timeout, b"\r\n\r\n", 256 * 1024)
+}
+
+/// What arrives up to and including `end`, within `timeout` and `limit` bytes.
+fn read_callback_until(
+    stream: &mut TcpStream,
+    timeout: Duration,
+    end: &[u8],
+    limit: usize,
+) -> std::io::Result<String> {
     // Winsock accept inherits the listener's nonblocking mode; a timeout does not clear it.
     stream.set_nonblocking(false)?;
     let deadline = Instant::now() + timeout;
-    let mut bytes = [0; 8192];
+    let mut bytes = vec![0; limit];
     let mut length = 0;
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -518,9 +581,15 @@ pub(crate) fn read_callback_request(
                 "Incomplete sign-in callback.",
             ));
         }
+        // Only what is new can complete `end`, which may have begun in the read before.
+        let unseen = length.saturating_sub(end.len() - 1);
         length += count;
-        if let Some(end) = bytes[..length].iter().position(|byte| *byte == b'\n') {
-            return Ok(String::from_utf8_lossy(&bytes[..=end]).into_owned());
+        if let Some(at) = bytes[unseen..length]
+            .windows(end.len())
+            .position(|window| window == end)
+        {
+            let whole = &bytes[..unseen + at + end.len()];
+            return Ok(String::from_utf8_lossy(whole).into_owned());
         }
         if length == bytes.len() {
             return Err(std::io::Error::new(
@@ -649,24 +718,13 @@ fn finish_flow(flow: &Flow, pending: Pending) -> Result<(), String> {
                 // again at random, so sign-ins started together do not poll it in step.
                 let every = Duration::from_secs(interval);
                 wait(flow, every.mul_f64(1.0 + 0.5 * rand::random::<f64>()))?;
-                let response = http()?
-                    .post("https://auth.x.ai/oauth2/token")
-                    .form(&[
-                        ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-                        ("client_id", client_id.as_str()),
-                        ("device_code", device_code.as_str()),
-                    ])
-                    .send()
-                    .map_err(|e| e.to_string())?;
-                let status = response.status();
-                let body: serde_json::Value = response
-                    .json()
-                    .map_err(|_| "Grok returned an unreadable sign-in response.")?;
-                if status.is_success() {
-                    break body;
-                }
-                match xai_poll(&body) {
+                match ask_xai("https://auth.x.ai/oauth2/token", &client_id, &device_code)? {
+                    XaiPoll::Approved(body) => break body,
                     XaiPoll::Wait => continue,
+                    XaiPoll::Lost => {
+                        interval = backed_off(interval);
+                        continue;
+                    }
                     XaiPoll::SlowDown => {
                         interval = interval.saturating_add(5);
                         continue;
@@ -833,19 +891,19 @@ fn write(
     }
     #[cfg(windows)]
     {
-        use std::os::windows::{fs::MetadataExt, process::CommandExt};
+        use std::os::windows::fs::MetadataExt;
         if metadata.file_attributes() & 0x400 != 0 {
             return Err("The provider credential directory cannot be redirected.".into());
         }
         // Give new atomically replaced files an owner-only inherited DACL, including runtime refreshes.
         let script = "$ErrorActionPreference='Stop'; $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User; $acl=New-Object System.Security.AccessControl.DirectorySecurity; $acl.SetOwner($sid); $acl.SetAccessRuleProtection($true,$false); $rule=New-Object System.Security.AccessControl.FileSystemAccessRule($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow'); $acl.AddAccessRule($rule); Set-Acl -LiteralPath $env:OPENBOT_OAUTH_DIRECTORY -AclObject $acl";
-        let output = std::process::Command::new("powershell.exe")
+        // Windows PowerShell from the system directory, by full path, with no window (`quiet`).
+        let output = crate::quiet::command("powershell.exe")
             .args(["-NoProfile", "-NonInteractive", "-Command", script])
             .env("OPENBOT_OAUTH_DIRECTORY", directory)
             // A PowerShell 7 parent passes its incompatible modules through Cargo/OpenBot.
             // Let Windows PowerShell rebuild its own default module search path.
             .env_remove("PSModulePath")
-            .creation_flags(0x08000000)
             .output()
             .map_err(|e| e.to_string())?;
         if !output.status.success() {
@@ -1122,6 +1180,58 @@ mod tests {
             xai_poll(&serde_json::json!({ "error_description": "Account suspended" })),
             XaiPoll::Stop(GROK_STOPPED)
         );
+    }
+    /// xAI's token endpoint for one request: it reads the request, then sends `answer` and hangs up.
+    fn xai_once(answer: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/oauth2/token", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_millis(200)))
+                .unwrap();
+            let mut seen = [0u8; 4096];
+            while matches!(stream.read(&mut seen), Ok(read) if read > 0) {}
+            let _ = stream.write_all(answer.as_bytes());
+        });
+        address
+    }
+    #[test]
+    fn regression_a_poll_xai_gives_no_answer_to_keeps_the_sign_in_waiting_and_asks_less_often() {
+        let ask = |address: &str| ask_xai(address, "client", "device").unwrap();
+        // Refused: nothing listens there any more.
+        let gone = TcpListener::bind("127.0.0.1:0").unwrap();
+        let refused = format!("http://{}/oauth2/token", gone.local_addr().unwrap());
+        drop(gone);
+        assert_eq!(ask(&refused), XaiPoll::Lost);
+        for lost in [
+            // Hung up before a word, and in the middle of the body.
+            "",
+            "HTTP/1.1 400 Bad Request\r\nContent-Length: 40\r\n\r\n{\"err",
+            "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 11\r\n\r\nBad gateway",
+        ] {
+            assert_eq!(ask(&xai_once(lost)), XaiPoll::Lost, "{lost}");
+        }
+        assert_eq!(
+            ask(&xai_once(
+                "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n"
+            )),
+            XaiPoll::SlowDown
+        );
+        // What xAI does say still counts: an approval's tokens, and its waiting answer.
+        assert_eq!(
+            ask(&xai_once(
+                "HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\n{\"access_token\":\"a\"}"
+            )),
+            XaiPoll::Approved(serde_json::json!({ "access_token": "a" }))
+        );
+        assert_eq!(
+            ask(&xai_once(
+                "HTTP/1.1 400 Bad Request\r\nContent-Length: 33\r\n\r\n{\"error\":\"authorization_pending\"}"
+            )),
+            XaiPoll::Wait
+        );
+        assert_eq!([5, 10, 20, 30, 60].map(backed_off), [10, 20, 30, 30, 60]);
     }
     #[test]
     fn xai_tokens_accept_documented_missing_expiry() {

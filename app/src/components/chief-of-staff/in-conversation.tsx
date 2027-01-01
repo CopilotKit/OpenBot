@@ -1,10 +1,10 @@
+import { WorkButton } from "@/components/licence/work-button";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { IconEye } from "@/components/icons";
-import { Button } from "@/components/ui/button";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import { ProactivityOffNotice } from "./off-notice";
-import { useChiefOfStaff, useLookNow } from "./page-frame";
+import { useChiefOfStaffRead, useLookNow } from "./page-frame";
 
 /**
  * THE CHIEF OF STAFF IS A CONVERSATION. Its page is its conversation's own page (`/channel/$id`), as
@@ -61,7 +61,7 @@ export function ChiefOfStaffActions() {
   // Under way, or queued by a press and not ended yet: it reads as working until it ends.
   const running = look.looking;
   return (
-    <Button
+    <WorkButton
       aria-busy={look.isPending || running}
       data-look-now
       disabled={!chief || look.isPending || running}
@@ -73,7 +73,7 @@ export function ChiefOfStaffActions() {
       <span className="@max-lg/conversation-header:sr-only">
         {look.isPending ? "Starting…" : running ? "Looking…" : "Look now"}
       </span>
-    </Button>
+    </WorkButton>
   );
 }
 
@@ -95,11 +95,11 @@ export function ChiefOfStaffIntro() {
 
 /**
  * Over the conversation: that proactivity is off, when it is, and nothing else; what needs the person
- * is in its own panel (`NeedsYouPanel`), never in this conversation. Mounting it also runs a Chief of
- * Staff's first look, live in this conversation, the first time it is opened (`useChiefOfStaff`).
+ * is in its own panel (`NeedsYouPanel`), never in this conversation. Opening it only reads: its first
+ * look runs on its schedule or on Look now, never because the conversation opened.
  */
 export function ChiefOfStaffOverConversation() {
-  const { off } = useChiefOfStaff();
+  const { off } = useChiefOfStaffRead();
   if (!off) return null;
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pt-3">

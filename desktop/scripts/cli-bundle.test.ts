@@ -12,8 +12,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import pinnedChoice from "../intelligence-cli.json";
 import {
   bundleCli,
+  type CliChoice,
   downloadNode,
   type Fetcher,
   type NodeChoice,
@@ -285,6 +287,7 @@ test("unpacks node from a real darwin tarball with the real tar", async () => {
   expect(result).toEqual({ version: "26.13.0", sha256: sha(bytes) });
   expect(readFileSync(dest, "utf8")).toBe("#!/bin/sh\necho fake node\n");
   expect(statSync(dest).mode & 0o777).toBe(0o755);
+  // ci-reads: none (the folder it bundled into)
   expect(readdirSync(join(dest, ".."))).toEqual(["node"]);
 });
 
@@ -476,6 +479,64 @@ test("throws with stderr when a command fails", () => {
   expect(() =>
     packCli({ kind: "npm", spec: "copilotkit@nope" }, workDir, cliDir, run),
   ).toThrow("E404 not found");
+});
+
+/**
+ * Self-Contained reads the evaluation agreement and gets its license through `local native-license`.
+ * A pinned CLI without it builds and signs, and then no new installation gets past the account step.
+ * With an empty home the CLI is signed out: it answers without an account or a request.
+ */
+test("the pinned CLI answers Self-Contained's license command", () => {
+  const { workDir, cliDir } = packDirs();
+  mkdirSync(workDir, { recursive: true });
+  const choice: CliChoice = pinnedChoice;
+  packCli(
+    resolveCliSource(choice.cli, choice.cliSha256),
+    workDir,
+    cliDir,
+    realRun,
+  );
+  const home = tempDir("cli-home-");
+  const answer = Bun.spawnSync(
+    [
+      "node",
+      join(cliDir, "index.js"),
+      // NATIVE_TERMS_ARGUMENTS in desktop/src-tauri/src/local_eval.rs.
+      ...["local", "native-license", "--terms", "--json"],
+    ],
+    {
+      cwd: home,
+      env: {
+        PATH: process.env.PATH,
+        HOME: home,
+        XDG_CONFIG_HOME: join(home, ".config"),
+        COPILOTKIT_TELEMETRY_DISABLED: "1",
+      },
+    },
+  );
+  expect(JSON.parse(answer.stdout.toString())).toEqual({
+    command: "onboard local-terms",
+    status: "signed-out",
+  });
+  expect(answer.exitCode).toBe(0);
+}, 120_000);
+
+test("refuses a CLI file with a wrong or missing SHA-256, before anything reads it", () => {
+  const { workDir, cliDir } = packDirs();
+  const { run, calls } = fakePackRun({
+    name: "copilotkit",
+    version: "4.34.0",
+    bin: "index.js",
+  });
+  const { cli } = pinnedChoice;
+  const wrong = "0".repeat(64);
+  expect(() =>
+    packCli(resolveCliSource(cli, wrong), workDir, cliDir, run),
+  ).toThrow(`hash mismatch: expected ${wrong}`);
+  expect(calls).toEqual([]);
+  for (const missing of [undefined, "", "not a hash"]) {
+    expect(() => resolveCliSource(cli, missing)).toThrow("pins no SHA-256");
+  }
 });
 
 test("assembles Node and the CLI under the target and leaves no work folder", async () => {

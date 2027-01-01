@@ -29,6 +29,8 @@ export type ApprovalActionWords = {
   args?: unknown;
   target?: unknown;
   account?: string;
+  /** The screenshots it sends, drawn on its card (./approval-pictures.tsx). */
+  pictures?: readonly { id: string }[];
   policy?: {
     source: string;
     behaviour?: string;
@@ -239,7 +241,7 @@ export function decisionDescription(
   action: ApprovalActionWords,
   choice: PhoneDecision,
 ): string {
-  return choiceWords(choice, action.policy?.site).description;
+  return choiceWords(choice, action.policy?.site, action).description;
 }
 
 /**
@@ -747,6 +749,7 @@ export function approvalDetails(
 export function actionDetails(
   target: unknown,
   args: unknown,
+  pictures: ApprovalActionWords["pictures"] = [],
 ): { label: string; value: string }[] {
   const item =
     target && typeof target === "object" && !Array.isArray(target)
@@ -771,7 +774,17 @@ export function actionDetails(
           : line,
       );
     }
-  return lines;
+  return lines.filter((line) => !onlyNamesPictures(line.value, pictures));
+}
+
+/** Whether a line says nothing but which pictures go with it: the card draws them (`withoutPictureNames` on the web). */
+function onlyNamesPictures(
+  value: string,
+  pictures: readonly { id: string }[],
+): boolean {
+  let left = value;
+  for (const { id } of pictures) left = left.split(id).join("");
+  return left !== value && !/[\p{L}\p{N}]/u.test(left);
 }
 
 /**
@@ -804,7 +817,10 @@ export function approvalCard(action: ApprovalActionWords): {
   }
   const change = approvalChange(action.target, action.toolRef);
   if (!change)
-    return { caption, lines: actionDetails(action.target, action.args) };
+    return {
+      caption,
+      lines: actionDetails(action.target, action.args, action.pictures),
+    };
   if (!change.values) return { caption: caption ?? change.summary, lines: [] };
   return {
     caption: caption ?? change.summary,

@@ -152,6 +152,27 @@ test("a sign-in the app refused says why, with its reference, and waits for the 
   expect(opened).toEqual([DESKTOP_LINK]);
 }, 15_000);
 
+/*
+ * The browser a Desktop sign-in ends in is not the window that started it. Where it is signed in to
+ * another account, or the person can't connect the app in the organization they started in, the page
+ * says which, and keeps the way back.
+ */
+test.each([
+  ["other-person", /different OpenBot account/],
+  ["other-organization", /organization where you started/],
+])(
+  "a sign-in refused as %s says so and waits, with the way back",
+  async (reason, words) => {
+    const { opened, view } = show("composio-slack", "failed", { reason });
+
+    expect((await view.findByRole("alert")).textContent).toMatch(words);
+    expect(view.queryByTestId("return-countdown")).toBeNull();
+    expect(opened).toEqual([]);
+    fireEvent.click(view.getByText("Back to OpenBot"));
+    expect(opened).toEqual([DESKTOP_LINK]);
+  },
+);
+
 test("with no app named, Back to OpenBot now hands back at once", async () => {
   const { asked, opened, view } = show(undefined);
 

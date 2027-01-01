@@ -633,7 +633,7 @@ export default function BotScreen() {
                           ? undefined
                           : sharingSummary(
                               published.data ?? undefined,
-                              profile.visibility,
+                              profile,
                               context.organizationName,
                             )
                       }

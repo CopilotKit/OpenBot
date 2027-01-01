@@ -509,6 +509,7 @@ mod stop_ipc {
                 fixture.app.handle().clone(),
                 fixture.root.to_string_lossy().into_owned(),
             )
+            .unwrap()
         };
         assert!(configured().launch.is_some());
         let setup = "tauri://localhost/menu-stop-success";
@@ -532,7 +533,8 @@ mod stop_ipc {
         let resumed = already_configured(
             reopened.handle().clone(),
             fixture.root.to_string_lossy().into_owned(),
-        );
+        )
+        .unwrap();
         assert!(resumed.launch.is_some());
         assert!(
             resumed.auto_start,
@@ -556,6 +558,7 @@ mod stop_ipc {
                 fixture.app.handle().clone(),
                 fixture.root.to_string_lossy().into_owned(),
             )
+            .unwrap()
         };
         assert!(configured().auto_start);
 
@@ -585,6 +588,190 @@ mod stop_ipc {
             !configured().auto_start,
             "the person's Stop still holds OpenBot stopped"
         );
+    }
+
+    /// The update of an earlier OpenBot, with the app's own stop. The steps that need a real engine
+    /// and the network leave behind what they would.
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    struct Updating<'a> {
+        shell: &'a Shell,
+        root: &'a Path,
+        to: &'a upgrade::Own,
+        ran: Vec<&'static str>,
+    }
+
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    impl upgrade::Steps for Updating<'_> {
+        fn stop(&mut self) -> Result<(), Problem> {
+            self.ran.push("stop");
+            stop_for_upgrade(self.shell, self.root)
+        }
+        fn back_up(&mut self, to: &Path) -> Result<(), Problem> {
+            self.ran.push("back_up");
+            std::fs::write(to, "dump").map_err(|error| Problem::from(error.to_string()))
+        }
+        fn lay_out(&mut self) -> Result<(), Problem> {
+            self.ran.push("lay_out");
+            write_installed_deployment(self.root);
+            deployment::record(self.root, &self.to.version, self.to.pinned)
+                .map_err(|error| Problem::from(error.to_string()))
+        }
+        fn install(&mut self) -> Result<(), Problem> {
+            self.ran.push("install");
+            Ok(())
+        }
+        fn start(&mut self) -> Result<(), Problem> {
+            Ok(())
+        }
+        fn restore(&mut self, _: &Path) -> Result<(), Problem> {
+            self.ran.push("restore");
+            Ok(())
+        }
+    }
+
+    /// A move updates an earlier OpenBot on an older release first, with the native one running.
+    /// The update's stop stopped the native OpenBot and left the earlier one running, so the move
+    /// then failed with "OpenBot isn't running on this computer." Where native builds are made, as
+    /// the other native tests.
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    #[test]
+    fn updating_an_earlier_openbot_in_a_native_build_stops_only_that_one() {
+        if crate::test_support::isolated_process(
+            "tests::stop_ipc::updating_an_earlier_openbot_in_a_native_build_stops_only_that_one",
+        ) {
+            return;
+        }
+        let fixture = Fixture::new();
+        let home = temp_root("stop-ipc-native-home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::env::set_var("HOME", &home);
+        std::env::set_var("LOCALAPPDATA", &home);
+        let shell = fixture.app.state::<Shell>();
+
+        // Native runs: its server answers, its folder is the chosen one, its folder access is on.
+        let host = native_vnext::testing::host("embedded-postgres");
+        let native = host.root(None).unwrap();
+        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+        let (url, server) = local_openbot::testing::stand_in();
+        *shell.native_serving_for_test.lock().unwrap() =
+            Some(local_openbot::testing::NativeServing {
+                root: native.clone(),
+                url,
+                install_token: local_openbot::testing::TOKEN.to_owned(),
+                peer: None,
+                start_again: None,
+            });
+        *shell.root.lock().unwrap() = None;
+        *shell.selected_root.lock().unwrap() = Some(native.clone());
+        *shell.host_access.lock().unwrap() = Some(
+            host_access::HostAccess::start(
+                "http://127.0.0.1:9",
+                "host-token",
+                engine::Address::new(engine::Engine::Docker, None),
+                "openbot-agent-computer:test",
+                Vec::new(),
+            )
+            .unwrap(),
+        );
+
+        // The earlier OpenBot is on 1.4.5, and this app is on a later release. Its containers are
+        // held for the update, as `DesktopSteps` holds them (`Fixture::new`).
+        write_installed_deployment(&fixture.root);
+        deployment::record(&fixture.root, "v1.4.5", false).unwrap();
+        let own = upgrade::Own {
+            version: "v1.4.6".into(),
+            pinned: false,
+        };
+        assert_eq!(
+            upgrade::due(&fixture.root, &own).map(|due| due.from),
+            Some("v1.4.5".to_owned())
+        );
+
+        // The move, as `scv1_move_run` runs it: the earlier one updated, then on into native, which
+        // is asked first of all.
+        let native_stops = native_computer_vm::guest_stops();
+        let compose = fixture.compose_barrier();
+        let handle = fixture.app.handle().clone();
+        let root = fixture.root.clone();
+        let moving = std::thread::spawn(move || {
+            let shell = handle.state::<Shell>();
+            let mut steps = Updating {
+                shell: &shell,
+                root: &root,
+                to: &own,
+                ran: Vec::new(),
+            };
+            let updated = desktop_scv1_move::scv1_at_release(&root, &own, &mut steps, || Ok(()));
+            let ran = steps.ran;
+            let into = handle.clone();
+            let moved = tauri::async_runtime::block_on(desktop_scv1_move::move_from_session(
+                &root,
+                updated,
+                Ok(()),
+                |_: &Path| None,
+                move |()| {
+                    let mut native = desktop_move::local_api(&into)?;
+                    openbot_desktop_lib::move_to_cloud::Local::estimate(&mut native)
+                        .map(|_| ())
+                        .map_err(Problem::from)
+                },
+            ));
+            (ran, moved)
+        });
+        let mut earlier_stopped = false;
+        wait_until(|| {
+            if let Ok((mut down, _)) = compose.accept() {
+                down.write_all(&[0]).unwrap();
+                earlier_stopped = true;
+            }
+            moving.is_finished()
+        });
+        let (ran, moved) = moving.join().unwrap();
+
+        let mut wrong = Vec::new();
+        if earlier_stopped {
+            assert_compose_down_ran_under(&fixture.root.join("commands.log"), &fixture.root);
+        } else {
+            wrong.push("the earlier OpenBot was left running for its update".to_owned());
+        }
+        if native_computer_vm::guest_stops() != native_stops {
+            wrong.push("updating the earlier OpenBot stopped the native one".to_owned());
+        }
+        if shell.host_access.lock().unwrap().take().is_none() {
+            wrong.push("updating the earlier OpenBot ended the native one's folder access".into());
+        }
+        if shell.selected_root.lock().unwrap().as_ref() != Some(&native) {
+            wrong.push("updating the earlier OpenBot chose its folder for the app".into());
+        }
+        if let Err(problem) = moved {
+            wrong.push(format!("the move didn't go on: {problem:?}"));
+        }
+        if server.authorized().is_empty() {
+            wrong.push("the move never asked the native OpenBot".into());
+        }
+
+        // Told to stop the native OpenBot's own folder, the update stops nothing.
+        std::fs::create_dir_all(&native).unwrap();
+        *shell.containers.lock().unwrap() = Some(ContainerDeployment {
+            root: native.clone(),
+            address: engine::Address::new(engine::Engine::Docker, None),
+        });
+        if stop_for_upgrade(&shell, &native).is_ok() || shell.containers.lock().unwrap().is_none() {
+            wrong.push("the update's stop took the native OpenBot for the earlier one".into());
+        }
+        let _ = std::fs::remove_dir_all(&home);
+
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        assert_eq!(ran, ["stop", "back_up", "lay_out", "install"]);
     }
 
     /// Settings' Change on the AI model row: OpenBot stops, the window goes to setup, and setup
@@ -668,6 +855,7 @@ mod stop_ipc {
     /// Status window's services row still said Stopped, with Start, until Refresh. A Start and a
     /// Stop that finish, whichever way, tell the Status window to read again, and not before.
     #[test]
+    #[cfg(not(openbot_native))]
     fn the_status_window_reads_again_when_a_start_or_a_stop_finishes() {
         if crate::test_support::isolated_process(
             "tests::stop_ipc::the_status_window_reads_again_when_a_start_or_a_stop_finishes",

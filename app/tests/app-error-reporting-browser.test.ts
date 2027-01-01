@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { basename, join } from "node:path";
-import type { Browser, BrowserType } from "playwright-core";
+import type { Browser, BrowserType, Page } from "playwright-core";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { appPolicyMeta } from "./app-policy";
 import { test } from "./renderer-crash";
@@ -34,6 +34,16 @@ import { test } from "./renderer-crash";
  *    `<html>`), the browser's language, and the browser and operating system; and none of the
  *    address.
  *
+ * AND A READ CANCELLED ON PURPOSE IS NOT A CRASH. On 23 December 2026 OpenBot Cloud reported "AbortError:
+ * signal is aborted without reason" 19 times in an hour, from a Bot's Setup page, conversations and
+ * the Bots list: TanStack Query cancelling a read (asked again while in flight, or its screen
+ * closed), and a promise holding the cancelled request left without a handler. So, with the app's
+ * own query client, `client` and reporting:
+ *
+ * 5. a read cancelled by being asked again, and one cancelled by its screen closing, each leaving a
+ *    request nobody handled, are not reported; a request the page gave up on itself, in the same
+ *    words, still is.
+ *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/app-error-reporting-browser.test.ts
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
@@ -61,6 +71,8 @@ const CLOUDFLARE_FILE =
   "/cdn-cgi/challenge-platform/h/g/scripts/jsd/orchestrate.js";
 
 function html(which: string): string {
+  if (which === "cancelled")
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8">${appPolicyMeta()}</head><body><div id="root"></div><script type="module" src="/cancelled.js"></script></body></html>`;
   if (which === "translated" || which === "untranslated")
     // As Google Translate leaves a page it translated into Japanese: `lang` and a class on `<html>`.
     return `<!doctype html><html ${which === "translated" ? 'lang="ja" class="translated-ltr"' : 'lang="en"'}><head><meta charset="utf-8">${appPolicyMeta()}</head><body><div id="root"></div><script type="module" src="/context.js"></script></body></html>`;
@@ -108,6 +120,7 @@ beforeAll(async () => {
   for (const output of [
     ...(await bundle("app-error-reporting-browser.fixture.ts", "fixture")),
     ...(await bundle("app-error-context-browser.fixture.tsx", "context")),
+    ...(await bundle("cancelled-read-browser.fixture.ts", "cancelled")),
   ])
     files.set(`/${basename(output.path)}`, await output.text());
   const playwright = await import("playwright-core");
@@ -137,7 +150,7 @@ async function open(
   engine: string,
   which: string,
   address = `/sign?case=${which}`,
-): Promise<{ reports: Report[] }> {
+): Promise<{ reports: Report[]; page: Page }> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   // A person in Brazil, whose browser prefers Brazilian Portuguese.
@@ -151,6 +164,13 @@ async function open(
     if (path === SIGNED_OUT_APP_ERRORS) {
       reports.push(request.postDataJSON() as Report);
       return route.fulfill({ status: 204 });
+    }
+    // The cancelled reads' server: the first round is answered, every later request is held, so it
+    // is still in flight when it is cancelled.
+    if (path.startsWith("/api/v2/fixture/")) {
+      if (new URL(request.url()).searchParams.get("round") === "1")
+        return route.fulfill({ contentType: "application/json", body: "{}" });
+      return;
     }
     if (path.startsWith("/api/"))
       return route.fulfill({ status: 404, body: "" });
@@ -166,7 +186,7 @@ async function open(
     return route.fulfill({ contentType: "text/html", body: html(which) });
   });
   await page.goto(`${ORIGIN}${address}`);
-  return { reports };
+  return { reports, page };
 }
 
 /** A Bot's address, with what may never reach a report: its ID, a query and a fragment. */
@@ -274,6 +294,32 @@ describe.skipIf(!asked)("Errors the page did not handle", () => {
         pageLanguage: "en",
         pageTranslated: false,
       });
+    }, 60_000);
+
+    test(`${engine}: a read cancelled on purpose is not reported, and a request the page gave up on is`, async () => {
+      const { reports, page } = await open(engine, "cancelled", "/bots");
+      const sent = await reportsUpTo(reports, "the page is done");
+      const readsDone = sent.findIndex(
+        (report) => report.message === "the reads are done",
+      );
+      expect(readsDone).toBeGreaterThanOrEqual(0);
+      // The reads were cancelled, asked again and closed, each leaving a request nobody handled...
+      const unhandled = await page.evaluate(
+        () => (window as unknown as { unhandled: string[] }).unhandled,
+      );
+      expect(
+        unhandled.filter((name) => name === "AbortError").length,
+      ).toBeGreaterThanOrEqual(3);
+      // ...and none of them was reported as an error.
+      expect(sent.slice(0, readsDone).map((report) => report.type)).toEqual([]);
+      // The page's own request it gave up on still is, in the same words: nothing is left out by
+      // its name or its message.
+      expect(
+        sent.slice(readsDone + 1).map((report) => [report.source, report.type]),
+      ).toEqual([
+        ["unhandled_rejection", "AbortError"],
+        ["window_error", "Error"],
+      ]);
     }, 60_000);
   }
 });

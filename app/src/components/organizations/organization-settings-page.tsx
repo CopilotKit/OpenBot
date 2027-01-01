@@ -18,6 +18,9 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { BillingRows } from "@/components/plan/billing-rows";
+import { KeepPlanButton } from "@/components/plan/keep-plan-button";
+import { PlanPeopleSection } from "@/components/plan/plan-people-section";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -82,23 +85,20 @@ import {
 } from "@/lib/organizations/words";
 import { SEARCH_MAX } from "@/lib/people/queries";
 import {
-  employeePaysForOthers,
-  employeeTrialUsedUp,
   organizationNeedsCard,
   type PlanStatus,
+  planEnding,
   trialRunningLow,
   usePlan,
 } from "@/lib/plan/queries";
 import {
-  COPILOTKIT_EMPLOYEE_LINE,
   cardAction,
-  OTHERS_NEED_A_CARD,
-  PRICING_ROW,
   PRICING_URL,
+  pricingRow,
   planSummary,
   runsUsed,
   trialUsed,
-  WHEN_USED_UP,
+  whenUsedUp,
 } from "@/lib/plan/words";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -140,6 +140,7 @@ export function OrganizationSettingsPage() {
           <PlanRow />
         </PageRows>
       </PageSection>
+      <PlanPeopleSection />
       <MembersSection organization={organization} />
       {canManage ? (
         <SentInvitationsSection organization={organization} />
@@ -210,8 +211,8 @@ function NameRow({
  * runs: "212 of 500 Bot runs used" (`freeRunsUsed` of `freeRunsLimit`, the very count the server
  * bills by), or a percentage from a server that sends no count. Then a line on what happens at the
  * end. From 80% used it offers the card under the bar, where the server sent the way to add one
- * (`addCardUrl`). A CopilotKit employee who has used it all keeps the full bar, with the line that
- * says their runs are free. A Pricing row follows it, opening the pricing page in a new tab.
+ * (`addCardUrl`). An owner or an admin then sees the card, and the billing address while
+ * it is missing (`BillingRows`). A Pricing row follows, opening the pricing page in a new tab.
  */
 function PlanRow() {
   const plan = usePlan();
@@ -219,6 +220,7 @@ function PlanRow() {
   return (
     <>
       <PlanStanding plan={plan} />
+      <BillingRows plan={plan} />
       <Separator />
       <Item
         render={
@@ -228,7 +230,7 @@ function PlanRow() {
       >
         <ItemContent>
           <ItemTitle>Pricing</ItemTitle>
-          <ItemDescription>{PRICING_ROW}</ItemDescription>
+          <ItemDescription>{pricingRow(plan)}</ItemDescription>
         </ItemContent>
         <ItemActions>
           <IconExternalLink className="size-4 shrink-0 text-muted-foreground" />
@@ -265,34 +267,16 @@ function PlanStanding({ plan }: { plan: PlanStatus }) {
                 }
               </ProgressValue>
             </Progress>
-            {/* An employee's runs never pause: they get their own line once it is all used. */}
-            {plan.copilotKitEmployee !== true ? (
-              <ItemDescription className="mt-1.5 line-clamp-none">
-                {WHEN_USED_UP}
-              </ItemDescription>
-            ) : employeeTrialUsedUp(plan) ? (
-              <ItemDescription className="mt-1.5 line-clamp-none">
-                {COPILOTKIT_EMPLOYEE_LINE}
-              </ItemDescription>
-            ) : null}
-            {/*
-             * An employee admin can pay for the members who aren't employees. Whole on a phone
-             * too: a row's description stops at two lines.
-             */}
-            {employeePaysForOthers(plan) && plan.addCardUrl ? (
-              <ItemDescription className="mt-1.5 line-clamp-none">
-                {OTHERS_NEED_A_CARD}
-              </ItemDescription>
-            ) : null}
+            <ItemDescription className="mt-1.5 line-clamp-none">
+              {whenUsedUp(plan)}
+            </ItemDescription>
           </ItemContent>
           {/*
-           * The way to add a card, where the server sent one: once most of the trial is used, or
-           * for an employee admin, who can pay for the members who aren't employees. In the row's
-           * actions, on the right, on a line of their own under the bar, so the bar keeps its width
-           * in a narrow window.
+           * The way to add a card, where the server sent one, once most of the trial is used. In the
+           * row's actions, on the right, on a line of their own under the bar, so the bar keeps its
+           * width in a narrow window.
            */}
-          {(employeePaysForOthers(plan) || trialRunningLow(plan)) &&
-          plan.addCardUrl ? (
+          {trialRunningLow(plan) && plan.addCardUrl ? (
             <ItemActions className="basis-full justify-end">
               <a
                 className={cn(
@@ -315,7 +299,6 @@ function PlanStanding({ plan }: { plan: PlanStatus }) {
           <ItemTitle>Plan</ItemTitle>
           <ItemDescription>{planSummary(plan)}</ItemDescription>
         </ItemContent>
-        {/* The organization's bill: shown to a CopilotKit employee too, whose own runs go on. */}
         {organizationNeedsCard(plan) && plan.addCardUrl ? (
           <ItemActions>
             <a
@@ -325,6 +308,8 @@ function PlanStanding({ plan }: { plan: PlanStatus }) {
               {cardAction(plan)}
             </a>
           </ItemActions>
+        ) : planEnding(plan) === "keep" ? (
+          <KeepPlanButton />
         ) : null}
       </Item>
     </>

@@ -1,3 +1,4 @@
+import { WorkButton } from "@/components/licence/work-button";
 import type { ScheduleClock } from "@openbot/shared/scheduled-time";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
@@ -598,7 +599,7 @@ function AnswerHereRow({
         {compact && entry.detail ? (
           <p className="text-muted-foreground text-sm">{entry.detail}</p>
         ) : null}
-        <ApprovalDetails action={request.action} />
+        <ApprovalDetails request={request} />
         <div className="flex flex-wrap items-center gap-1.5">
           <RequestAnswers onAnswered={settleList} request={request} />
         </div>
@@ -797,7 +798,7 @@ function ItemActions({
   return (
     <>
       {opensInDialog ? null : (
-        <Button
+        <WorkButton
           disabled={act.isPending}
           onClick={() => {
             // Bots can't run until a card is added: the dialog says why, in place of a run.
@@ -808,7 +809,7 @@ function ItemActions({
           variant="outline"
         >
           {pressed === "start" ? "Starting…" : "Work on it"}
-        </Button>
+        </WorkButton>
       )}
       {holder && !compact ? (
         <ItemFeedback
@@ -936,8 +937,10 @@ function TasksEmpty({
         Make a Bot, or start using one shared with you, and it joins here.
       </PageEmpty>
     );
-  // A look paused at its limit is not a first look under way: it waits on the person.
-  const first = chief && (!chief.lastRun || lookRunning(chief.lastRun));
+  // A look paused at its limit is not a first look under way: it waits on the person. One that
+  // never looked and isn't looking now waits for its own page, its schedule or Look now: opening
+  // this list starts none, so it says it hasn't looked yet, with Look now.
+  const first = chief && lookRunning(chief.lastRun);
   if (first)
     return (
       <div data-empty="first-look">

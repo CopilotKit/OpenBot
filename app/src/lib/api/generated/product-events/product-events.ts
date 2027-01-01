@@ -31,8 +31,11 @@ import type {
   RecordOnboardingEventHeaders,
   RecordProductEventHeaders,
   RecordSignedOutAppErrorHeaders,
+  RecordTrackingChoiceHeaders,
   ServerErrorResponse,
   TooManyRequestsResponse,
+  TrackingChoice,
+  TrackingChoiceOriginRefusedResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -440,6 +443,129 @@ export const useRecordFirstTouch = <
   TContext
 > => {
   return useMutation(getRecordFirstTouchMutationOptions(options), queryClient);
+};
+export const getRecordTrackingChoiceUrl = () => {
+  return `/api/v2/attribution/tracking-choice`;
+};
+
+/**
+ * Tell OpenBot Cloud that a person accepted tracking on OpenBot's website, or withdrew it, after they already signed up. The website sends it when the choice is made. A withdrawal applies to every account and OpenBot Desktop installation recorded with `choiceId`, and, when the request carries a signed-in OpenBot session, to that account. An acceptance applies only to the signed-in account, only when that account had withdrawn, and only when the request carries the website's own cookie for the acceptance. Send choices one at a time, in the order they were made. Send a withdrawal again with the same body until it is answered 204: one sent twice changes nothing more. Send an acceptance once, when the person makes it, with the new `choiceId` made for it, and never again: one with no `choiceId` does nothing. The answer is 204 whether or not anything matched, and never says which. Only the website's own origin may send it: any other request, one with no Origin included, is refused with 403, and the answer carries CORS headers, with credentials allowed, for the website alone. OpenBot Cloud only: anywhere else a valid choice is accepted and dropped. A body over 1 KiB (1,024 bytes) is refused with 413. OpenBot limits how many it takes from one address and in all, per server, and answers 429 past either.
+ * @summary Record a tracking choice made on OpenBot's website
+ */
+export const recordTrackingChoice = async (
+  trackingChoice: TrackingChoice,
+  headers: RecordTrackingChoiceHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  return apiRequest<void>(getRecordTrackingChoiceUrl(), {
+    ...options,
+    method: "POST",
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
+    body: JSON.stringify(trackingChoice),
+  });
+};
+
+export const getRecordTrackingChoiceMutationKey = () =>
+  ["recordTrackingChoice"] as const;
+
+export const getRecordTrackingChoiceMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | TrackingChoiceOriginRefusedResponse
+    | PayloadTooLargeResponse
+    | Problem
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordTrackingChoice>>,
+    TError,
+    RecordTrackingChoiceMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof recordTrackingChoice>>,
+  TError,
+  RecordTrackingChoiceMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRecordTrackingChoiceMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof recordTrackingChoice>>,
+    RecordTrackingChoiceMutationVariables
+  > = (props) => {
+    const { data, headers } = props ?? {};
+
+    return recordTrackingChoice(data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RecordTrackingChoiceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof recordTrackingChoice>>
+>;
+export type RecordTrackingChoiceMutationBody = TrackingChoice;
+export type RecordTrackingChoiceMutationError =
+  | InvalidRequestResponse
+  | TrackingChoiceOriginRefusedResponse
+  | PayloadTooLargeResponse
+  | Problem
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RecordTrackingChoiceMutationVariables = {
+  data: TrackingChoice;
+  headers: RecordTrackingChoiceHeaders;
+};
+
+/**
+ * Tell OpenBot Cloud that a person accepted tracking on OpenBot's website, or withdrew it, after they already signed up. The website sends it when the choice is made. A withdrawal applies to every account and OpenBot Desktop installation recorded with `choiceId`, and, when the request carries a signed-in OpenBot session, to that account. An acceptance applies only to the signed-in account, only when that account had withdrawn, and only when the request carries the website's own cookie for the acceptance. Send choices one at a time, in the order they were made. Send a withdrawal again with the same body until it is answered 204: one sent twice changes nothing more. Send an acceptance once, when the person makes it, with the new `choiceId` made for it, and never again: one with no `choiceId` does nothing. The answer is 204 whether or not anything matched, and never says which. Only the website's own origin may send it: any other request, one with no Origin included, is refused with 403, and the answer carries CORS headers, with credentials allowed, for the website alone. OpenBot Cloud only: anywhere else a valid choice is accepted and dropped. A body over 1 KiB (1,024 bytes) is refused with 413. OpenBot limits how many it takes from one address and in all, per server, and answers 429 past either.
+ * @summary Record a tracking choice made on OpenBot's website
+ */
+export const useRecordTrackingChoice = <
+  TError =
+    | InvalidRequestResponse
+    | TrackingChoiceOriginRefusedResponse
+    | PayloadTooLargeResponse
+    | Problem
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof recordTrackingChoice>>,
+      TError,
+      RecordTrackingChoiceMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof recordTrackingChoice>>,
+  TError,
+  RecordTrackingChoiceMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getRecordTrackingChoiceMutationOptions(options),
+    queryClient,
+  );
 };
 export const getRecordProductEventUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/product-events`;

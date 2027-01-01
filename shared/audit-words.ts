@@ -185,6 +185,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "computer.restore_finished": "Finish restoring the computer",
   "computer.suspended": "Turn off an idle computer",
   "computer.resumed": "Start a computer again",
+  "computer.watched": "Watch the computer",
   "computer.replaced": "Replace a broken computer",
   "computer.network_refused": "Reach a site from the computer",
   "computer.terminal_command": "Run a command in the terminal",
@@ -277,6 +278,9 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "person.role_changed": "Change a person's role",
   "person.access_revoked": "Remove a person's access",
   "person.access_restored": "Restore a person's access",
+  "person.suspended": "Suspend a person",
+  "person.reactivated": "Reactivate a person",
+  "person.signed_out": "Sign a person out of their devices",
   "person.admin_by_configuration": "Make a person an admin",
   "person.provisioned": "Add a person",
   "person.deprovisioned": "Remove a person",
@@ -290,6 +294,8 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "organization.member_joined": "Join an organization",
   "organization.member_removed": "Remove a member",
   "organization.member_role_changed": "Change a member's role",
+  "organization.plan_canceled": "Cancel the plan",
+  "organization.plan_kept": "Keep the plan",
   "organization.deleted": "Delete an organization",
   "team.created": "Create a team",
   "team.updated": "Change a team",
@@ -497,6 +503,8 @@ const CHANGES: Readonly<Record<string, string>> = {
   host_folder_restored: "Give a Bot its folder back",
   // OpenBot choosing the Learning space every Bot learns into, at its first start.
   default_container_assigned_automatically: "Set up Learning",
+  // An admin asking OpenBot by CopilotKit for longer, from Admin's License page, the bar or a Bot.
+  licence_extension_requested: "Ask for more time on the license",
 };
 
 /**

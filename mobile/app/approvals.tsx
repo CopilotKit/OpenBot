@@ -2,7 +2,7 @@ import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
 import { TextArea } from "heroui-native/text-area";
 import { TextField } from "heroui-native/text-field";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Pressable, View } from "react-native";
 import {
   type ApprovalInbox,
@@ -31,6 +31,7 @@ import {
   shareForBot,
 } from "../src/approval-words";
 import { ShareText } from "../src/approval-lines";
+import { ApprovalPictures } from "../src/approval-pictures";
 import { authClient } from "../src/auth";
 import { SwipeItemRow, TaskRow } from "../src/check-ins";
 import {
@@ -38,24 +39,16 @@ import {
   cn,
   EmptyState,
   Icon,
-  ListRow,
   Notice,
   Refresh,
-  RowGlyph,
   Screen,
   ScreenList,
   Text,
-  Toggle,
   UndoBar,
 } from "../src/components";
 import { Badge } from "../src/gallery/frame";
-import {
-  IconBell,
-  IconChevronDown,
-  IconChevronRight,
-  IconListCheck,
-} from "../src/icons";
-import { pushTurnedOn, registerPush } from "../src/notifications";
+import { IconChevronDown, IconChevronRight, IconListCheck } from "../src/icons";
+import { PushRow, usePushSwitch } from "../src/push-switch";
 import { queries } from "../src/queries";
 import {
   isPauseVerdict,
@@ -141,31 +134,8 @@ export default function TasksScreen() {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   // What each paused run answered here says, by its id, until the list read again drops it.
   const [pausedSaid, setPausedSaid] = useState<Record<string, string>>({});
-  // Undefined until this phone has said, so the switch doesn't show for a moment on a phone that is told.
-  const [pushOn, setPushOn] = useState<boolean>();
-  const [turningOn, setTurningOn] = useState(false);
   const [doneOpen, setDoneOpen] = useState(false);
-  // Said as it is on this phone, not as it was before the app last started.
-  useEffect(() => {
-    void pushTurnedOn()
-      .then(setPushOn)
-      .catch(() => {});
-  }, []);
-  /** The switch moves at once; the row goes once the phone and OpenBot have it, and the switch goes back if not. */
-  function turnOnNotifications() {
-    setTurningOn(true);
-    setError("");
-    void registerPush()
-      .then(() => setPushOn(true))
-      .catch((failure) =>
-        setError(
-          failure instanceof Error
-            ? failure.message
-            : "Couldn't turn on notifications. Try again.",
-        ),
-      )
-      .finally(() => setTurningOn(false));
-  }
+  const push = usePushSwitch(setError);
   // The same reads as the tab's badge (../src/waiting-count.ts), so the two always agree.
   const tasks = useTaskList(signedIn);
   const pull = usePull(...tasks.refreshes);
@@ -331,7 +301,11 @@ export default function TasksScreen() {
       const details =
         change || isShare(request.action)
           ? []
-          : actionDetails(request.action.target, request.action.args);
+          : actionDetails(
+              request.action.target,
+              request.action.args,
+              request.action.pictures,
+            );
       // Exactly the answers the server takes on it, where it says (`allowedDecisions`).
       const choices = approvalChoices(request.action, request.allowedDecisions);
       // Allow once and Deny side by side (I did it myself and Don't do it for a hand-off); the standing answers,
@@ -356,6 +330,10 @@ export default function TasksScreen() {
             </Text>
           ) : null}
           {change ? <ChangeRows change={change} /> : null}
+          <ApprovalPictures
+            approvalId={request.id}
+            pictures={request.action.pictures}
+          />
           {shared ? (
             <ShareText text={shared} forBot={shareForBot(request.action)} />
           ) : null}
@@ -622,28 +600,15 @@ export default function TasksScreen() {
         // Typed answers, the decision on its way and a hide waiting redraw the rows they belong to.
         extraData={`${busy}:${JSON.stringify(answers)}:${JSON.stringify(pausedSaid)}:${bots.updatedAt}:${[...hidden].join(",")}:${doneOpen}`}
         ListHeaderComponent={
-          problem || pushOn === false ? (
+          problem || push.on === false ? (
             <View>
               {problem ? (
                 <View className="px-4 pb-2">
                   <Notice message={problem} />
                 </View>
               ) : null}
-              {pushOn === false ? (
-                <ListRow
-                  leading={<RowGlyph icon={IconBell} />}
-                  title="Allow notifications"
-                  description="Get told when a Bot finishes or needs you."
-                  trailing={
-                    <Toggle
-                      value={turningOn}
-                      onValueChange={(on) => {
-                        if (on && !turningOn) turnOnNotifications();
-                      }}
-                      label="Allow notifications"
-                    />
-                  }
-                />
+              {push.on === false ? (
+                <PushRow title="Allow notifications" push={push} />
               ) : null}
             </View>
           ) : undefined

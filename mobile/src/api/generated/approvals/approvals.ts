@@ -8,6 +8,7 @@ import type {
   ApprovalPreferences,
   ApprovalRuleChange,
   ApprovalRuleInput,
+  BotApprovalMode,
   ComputerStepOutcome,
   ComputerStepRequest,
   ConversationGrantPage,
@@ -26,7 +27,9 @@ import type {
   SetToolPermissionRequest,
   ToolPermission,
   ToolPermissionPage,
+  UpdateApprovalModeRequest,
   UpdateApprovalPreferencesRequest,
+  UpdateBotApprovalModeRequest,
 } from "../model";
 
 import { apiRequest } from "../../request";
@@ -142,6 +145,35 @@ export const decideApproval = async (
     {
       ...options,
       ...jsonRequestOptions("POST", decideApprovalRequest, options?.headers),
+    },
+  );
+};
+
+export const getGetApprovalPictureUrl = (
+  organizationId: string,
+  personId: string,
+  approvalId: string,
+  pictureId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/approvals/${encodeURIComponent(String(approvalId))}/pictures/${encodeURIComponent(String(pictureId))}`;
+};
+
+/**
+ * Return one picture the action would send, as the picture's own bytes: exactly what goes out if the person allows it. An approval lists its pictures in action.pictures. A picture is kept only until the approval is over (sent, denied or closed), and is not found after that. Only the person the approval waits on may see it: an administrator can't, nor can another member of a shared conversation.
+ * @summary See a picture an approval would send
+ */
+export const getApprovalPicture = async (
+  organizationId: string,
+  personId: string,
+  approvalId: string,
+  pictureId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<Blob> => {
+  return apiRequest<Blob>(
+    getGetApprovalPictureUrl(organizationId, personId, approvalId, pictureId),
+    {
+      ...options,
+      method: "GET",
     },
   );
 };
@@ -563,7 +595,7 @@ export const getGetApprovalModeUrl = (
 };
 
 /**
- * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
+ * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say, and whether it skips approvals. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
  * @summary Read how a conversation asks
  */
 export const getApprovalMode = async (
@@ -577,6 +609,97 @@ export const getApprovalMode = async (
     {
       ...options,
       method: "GET",
+    },
+  );
+};
+
+export const getUpdateApprovalModeUrl = (
+  organizationId: string,
+  personId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/approval-modes/${encodeURIComponent(String(conversationId))}`;
+};
+
+/**
+ * Say whether the person's Bots run without asking in one of their conversations, or null to follow what the person set for the Bot. While it is on, sending, posting, sharing and every other change goes ahead with no card and no safety check. Deleting, payments, sign-in details and security settings still ask, as do a tool set to always ask, a rule that asks, a kind the organization closed and a change OpenBot asks about every time. A blocked tool stays blocked. The subagents a Bot starts there follow it. It holds from the next step, one already running included. Turning it on where the organization turned it off is refused with 403 CAPABILITY_REQUIRED, capability skipApprovals; a shared conversation, and a task started from a check-in, refuse it with 400. Turning it off always works. Recorded on the audit trail. Only the person themselves may change it.
+ * @summary Turn Skip approvals on or off for a conversation
+ */
+export const updateApprovalMode = async (
+  organizationId: string,
+  personId: string,
+  conversationId: string,
+  updateApprovalModeRequest: UpdateApprovalModeRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ApprovalMode> => {
+  return apiRequest<ApprovalMode>(
+    getUpdateApprovalModeUrl(organizationId, personId, conversationId),
+    {
+      ...options,
+      ...jsonRequestOptions(
+        "PATCH",
+        updateApprovalModeRequest,
+        options?.headers,
+      ),
+    },
+  );
+};
+
+export const getGetBotApprovalModeUrl = (
+  organizationId: string,
+  personId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/bot-approval-modes/${encodeURIComponent(String(botId))}`;
+};
+
+/**
+ * Say whether one Bot runs without asking in the person's own conversations with it. It is the person's own setting. A Bot somebody else owns has none: it reads as false, with unavailableReason not_owner. Only the person themselves may read it.
+ * @summary Read how a Bot asks a person
+ */
+export const getBotApprovalMode = async (
+  organizationId: string,
+  personId: string,
+  botId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotApprovalMode> => {
+  return apiRequest<BotApprovalMode>(
+    getGetBotApprovalModeUrl(organizationId, personId, botId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getUpdateBotApprovalModeUrl = (
+  organizationId: string,
+  personId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/bot-approval-modes/${encodeURIComponent(String(botId))}`;
+};
+
+/**
+ * Say whether one Bot runs without asking in the person's own conversations with it, as updateApprovalMode says for one conversation. A conversation with a choice of its own keeps it. It reaches only conversations the person has with the Bot in an OpenBot app: never a shared conversation, a routine, a proactive check, a task, a chat app such as Slack, or anybody else's work with the Bot. A Bot somebody else owns can't have it on, because its owner can change what it is told to do afterwards: turning it on is refused with 403 PERMISSION_DENIED, and one that was on stops when the Bot goes to another owner. A Bot nobody owns can have it on. Turning it on where the organization has it off is refused with 403 CAPABILITY_REQUIRED, capability skipApprovals. Turning it off always works. Recorded on the audit trail. Only the person themselves may change it.
+ * @summary Turn Skip approvals on or off for a Bot
+ */
+export const updateBotApprovalMode = async (
+  organizationId: string,
+  personId: string,
+  botId: string,
+  updateBotApprovalModeRequest: UpdateBotApprovalModeRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotApprovalMode> => {
+  return apiRequest<BotApprovalMode>(
+    getUpdateBotApprovalModeUrl(organizationId, personId, botId),
+    {
+      ...options,
+      ...jsonRequestOptions(
+        "PATCH",
+        updateBotApprovalModeRequest,
+        options?.headers,
+      ),
     },
   );
 };

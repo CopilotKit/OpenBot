@@ -6,7 +6,9 @@ import {
   turnOfOriginMessage,
 } from "@openbot/shared/turn-origin";
 import {
+  type GuideCall,
   isGuideTheBotFollowed,
+  isGuideTheBotReplaced,
   isLookupCard,
 } from "@/components/channels/lookup-cards";
 import { isPlanStep } from "@/components/channels/plan-turns";
@@ -99,21 +101,36 @@ function isWorkStep(item: Extract<TranscriptItem, { kind: "tool" }>): boolean {
   return claudeCodeCall(name, args);
 }
 
-/** The names of the tool calls among `items[from..to)`, in order: drawn alone or in a run of lines. */
+/** The tool calls among `items[from..to)`, in order: drawn alone or in a run of lines. */
 function callsBetween(
   items: readonly TranscriptItem[],
   from: number,
   to: number,
-): string[] {
+): GuideCall[] {
   return items
     .slice(from, to)
     .flatMap((item) =>
-      item.kind === "tool"
-        ? [item.toolCall.function.name]
-        : item.kind === "tools"
-          ? item.steps.map((step) => step.toolCall.function.name)
-          : [],
-    );
+      item.kind === "tool" ? [item] : item.kind === "tools" ? item.steps : [],
+    )
+    .map(({ toolCall, result }) => ({ ...toolCall.function, result }));
+}
+
+/**
+ * Whether a call drawn as a card is a guide the Bot read for itself: it went on to do the job, or
+ * asked again and answered from the later one.
+ */
+function isGuideForTheBot(
+  item: Extract<TranscriptItem, { kind: "tool" }>,
+  later: readonly GuideCall[],
+): boolean {
+  const call = { ...item.toolCall.function, result: item.result };
+  return (
+    isGuideTheBotFollowed(
+      call.name,
+      call.result,
+      later.map(({ name }) => name),
+    ) || isGuideTheBotReplaced(call, later)
+  );
 }
 
 /**
@@ -263,11 +280,7 @@ export function foldTurnWork(
         (item.kind === "tools" && !waitsOnThePerson(item, inFlight, waiting)) ||
         (item.kind === "tool" &&
           (isWorkStep(item) ||
-            isGuideTheBotFollowed(
-              item.toolCall.function.name,
-              item.result,
-              callsBetween(items, index + 1, end),
-            )) &&
+            isGuideForTheBot(item, callsBetween(items, index + 1, end))) &&
           !waiting.has(item.toolCall.id))
       )
         rows.push({ item, index });

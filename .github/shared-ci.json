@@ -28,6 +28,7 @@
     "scripts/ci-affected.ts",
     "scripts/fake-gh-runs.ts",
     "scripts/required-checks.ts",
+    "scripts/exit-written.ts",
     "scripts/fetch-retry.ts",
     "scripts/gh.ts"
   ],

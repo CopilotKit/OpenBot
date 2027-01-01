@@ -182,3 +182,17 @@ test("a draft the fields refuse answers once with the problems, and never asks t
   for (let index = 0; index < 3; index++) rerender(card);
   expect(answers).toHaveLength(1);
 });
+
+test("a call the Bot refused itself is not answered, never done", () => {
+  const view = render(
+    <ProposedSkillCard
+      args={DRAFT}
+      result="Error: The tool use was rejected."
+      save={async () => {}}
+    />,
+  );
+
+  expect(view.getByText("Not answered")).toBeTruthy();
+  expect(view.queryByText("Done")).toBeNull();
+  expect(view.queryByRole("button")).toBeNull();
+});

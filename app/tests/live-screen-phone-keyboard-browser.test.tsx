@@ -579,6 +579,12 @@ describe.skipIf(!asked)("Taking over a Bot's browser on a phone", () => {
             .map((message) => message.text)
             .join(""),
         ).toBe(`atai@copilotkit.aix${copied}`);
+        // The paste went as a paste, for the Bot's page to get a paste event of its own; the typing as typing.
+        expect(
+          bot.sent
+            .filter((message) => message.type === "text" && message.paste)
+            .map((message) => message.text),
+        ).toEqual([copied]);
       } finally {
         await close();
       }

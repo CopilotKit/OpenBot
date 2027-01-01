@@ -21,8 +21,9 @@
 //! newer than the app is never moved back: its database is already migrated past what the app's
 //! release knows, and the app's own update offer catches the app up instead.
 //!
-//! Untouched throughout: `.env`, keys, credentials, profiles, volumes, override files and every
-//! other file the installation keeps for itself. Only the paths in `KEPT` move.
+//! Untouched throughout: keys, credentials, profiles, volumes, override files and every other file
+//! the installation keeps for itself. Only the paths in `KEPT` move. The settings Start rewrites
+//! (`SETTINGS`: `.env` and the saved choices) are copied first, and put back if the upgrade is undone.
 
 use std::path::{Path, PathBuf};
 
@@ -61,6 +62,43 @@ pub const KEPT: [&str; 9] = [
     "shared",
     "extension",
 ];
+
+/// The settings a Start writes, copied (never moved) into `PREVIOUS/settings` before an upgrade
+/// changes anything, and put back when it is undone: the new version's Start rewrites them before it
+/// can fail, and the version put back starts with what it had.
+const SETTINGS: [&str; 2] = [".env", crate::saved_intent::FILE];
+
+/// Where `SETTINGS` wait, inside `PREVIOUS`.
+const SETTINGS_KEPT: &str = "settings";
+
+/// Lines of `.env` the database is reached with: its own password and its port. An upgrade's Start
+/// may have given the database a password of its own (`stack::database_password`), so these keep
+/// what the file says now when the rest of it goes back.
+const DATABASE_SETTINGS: [&str; 3] = ["POSTGRES_PASSWORD", "DATABASE_URL", "POSTGRES_PORT"];
+
+/// The lines of `.env` as it is `now` that stay when the saved copy goes back: the database's, and
+/// every setting the saved copy does not name at all, such as a secret the new version's Start
+/// minted. Put back without it, the next upgrade would mint a different one.
+fn lines_kept_now(now: &str, saved: &str) -> std::collections::BTreeMap<String, String> {
+    let named = |text: &str| -> Vec<(String, String)> {
+        text.lines()
+            .map(str::trim)
+            .filter(|line| !line.starts_with('#'))
+            .filter_map(|line| line.split_once('='))
+            .map(|(key, value)| (key.trim().to_string(), value.trim().to_string()))
+            .filter(|(key, _)| !key.is_empty())
+            .collect()
+    };
+    let in_saved: std::collections::BTreeSet<String> =
+        named(saved).into_iter().map(|(key, _)| key).collect();
+    named(now)
+        .into_iter()
+        .filter(|(key, value)| {
+            (DATABASE_SETTINGS.contains(&key.as_str()) && !value.is_empty())
+                || !in_saved.contains(key)
+        })
+        .collect()
+}
 
 /// The release this app runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -132,6 +170,77 @@ pub fn due(root: &Path, own: &Own) -> Option<Move> {
 /// Whether an upgrade stopped part way, leaving the previous version in `PREVIOUS`.
 pub fn interrupted(root: &Path) -> bool {
     root.join(PREVIOUS).is_dir()
+}
+
+/// Whether the last upgrade stopped before it was done, for the window to say so. One that stopped
+/// while it cleared `PREVIOUS` had finished (`finish` takes the record first): the new version is
+/// in place and nothing goes back.
+pub fn unfinished(root: &Path, own: &Own) -> bool {
+    interrupted(root) && (root.join(PREVIOUS).join(MOVED).is_file() || due(root, own).is_some())
+}
+
+/**
+The launch to resume in `root`, when OpenBot was ever opened from it.
+
+Whether it was opened is read from the launch record wherever an upgrade, a put-back or a Repair cut
+part way left it: in the installation or in `PREVIOUS`, whatever install it was made for, and
+readable or not (a computer that lost power can leave it empty). `preparation::launch` answers only
+for a record in place that matches the install, so an installation cut part way read as one never
+opened, and the window set it up as new.
+
+Its Bot is the launch's when it matches the install, and otherwise the install's own.
+*/
+pub fn opened_before(root: &Path) -> Option<preparation::Launch> {
+    let previous = root.join(PREVIOUS);
+    let places = [root, previous.as_path()];
+    if !places
+        .iter()
+        .any(|place| place.join(preparation::LAUNCH).is_file())
+    {
+        return None;
+    }
+    preparation::launch(root)
+        .or_else(|| {
+            places
+                .iter()
+                .find_map(|place| preparation::installation(place))
+        })
+        .or_else(|| places.iter().find_map(|place| preparation::launched(place)))
+        .or(Some(preparation::Launch { harness: None }))
+}
+
+/// What putting an interrupted upgrade back proves about the person's data, once `recover` is done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DataKept {
+    /// The new version never ran, so nothing was written after the previous one stopped.
+    NothingLost,
+    /// The new version may have run (its containers come back with the computer), and the backup
+    /// taken just before the upgrade was restored over whatever it wrote.
+    AsBefore,
+}
+
+/// What `recover` will prove (`DataKept`), read before it runs, from the files alone. `None` when
+/// neither can be said.
+pub fn data_kept(root: &Path) -> Option<DataKept> {
+    let previous = root.join(PREVIOUS);
+    let moved: Vec<String> = match std::fs::read(previous.join(MOVED)) {
+        Ok(record) => serde_json::from_slice(&record).ok()?,
+        // Nothing was set aside yet, so nothing of the new version was there to run.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Some(DataKept::NothingLost)
+        }
+        Err(_) => return None,
+    };
+    // Every file still aside: no put-back has begun. And no install finished since, which comes
+    // before the new version's first start.
+    let all_aside = moved
+        .iter()
+        .all(|name| previous.join(name).symlink_metadata().is_ok());
+    if all_aside && !root.join(preparation::FILE).exists() {
+        return Some(DataKept::NothingLost);
+    }
+    previous.join(DUMP).is_file().then_some(DataKept::AsBefore)
 }
 
 /// The version an interrupted upgrade put aside, for saying what goes back.
@@ -579,6 +688,18 @@ fn keep(root: &Path) -> Result<(), String> {
         .copied()
         .filter(|name| root.join(name).symlink_metadata().is_ok())
         .collect();
+    // Copied before the record is written, so every undo that reads the record finds them.
+    let settings = previous.join(SETTINGS_KEPT);
+    std::fs::create_dir_all(&settings)
+        .map_err(|error| format!("{}: {error}", settings.display()))?;
+    for name in SETTINGS {
+        match std::fs::read(root.join(name)) {
+            Ok(bytes) => crate::env::write_private_file(&settings.join(name), &bytes)
+                .map_err(|error| format!("could not keep a copy of {name}: {error}"))?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("could not read {name}: {error}")),
+        }
+    }
     let record = serde_json::to_vec(&present).map_err(|e| e.to_string())?;
     write_synced(&previous.join(MOVED), &record)?;
     for name in present {
@@ -612,7 +733,71 @@ fn put_back(root: &Path) -> Result<bool, String> {
             remove(&target)?;
         }
     }
+    put_settings_back(root)?;
     Ok(true)
+}
+
+/// Put back the copies `keep` made of `SETTINGS`, keeping the database's password lines of `.env` as
+/// they are now. One with no copy (none when it was taken) stays as it is.
+///
+/// Each file is written once, whole: a put-back stopped part way leaves the file as it was or as it
+/// should be, so the next one still reads the database's lines as they are now.
+fn put_settings_back(root: &Path) -> Result<(), String> {
+    let settings = root.join(PREVIOUS).join(SETTINGS_KEPT);
+    for name in SETTINGS {
+        let Ok(bytes) = std::fs::read(settings.join(name)) else {
+            continue;
+        };
+        let target = root.join(name);
+        let mut back = bytes;
+        if name == ".env" {
+            let now = match std::fs::read_to_string(&target) {
+                Ok(text) => text,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+                Err(error) => return Err(format!("could not read {name}: {error}")),
+            };
+            let saved = String::from_utf8_lossy(&back).into_owned();
+            let kept = lines_kept_now(&now, &saved);
+            if !kept.is_empty() {
+                back = crate::env::merged(&saved, &kept, &Default::default())
+                    .map_err(|error| format!("could not put {name} back: {error}"))?
+                    .into_bytes();
+            }
+        }
+        crate::env::write_private_file(&target, &back)
+            .map_err(|error| format!("could not put {name} back: {error}"))?;
+        settings_written()?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+use std::cell::Cell;
+
+#[cfg(test)]
+thread_local! {
+    /// Under test, how many more writes of a settings file `put_settings_back` makes before it
+    /// stops, as it would if the app quit there.
+    static WRITES_BEFORE_STOP: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+/// A settings file was written. Under test, stop here when `WRITES_BEFORE_STOP` says so.
+#[cfg(test)]
+fn settings_written() -> Result<(), String> {
+    let Some(left) = WRITES_BEFORE_STOP.with(Cell::get) else {
+        return Ok(());
+    };
+    let left = left.saturating_sub(1);
+    WRITES_BEFORE_STOP.with(|cell| cell.set(Some(left)));
+    if left == 0 {
+        return Err("stopped".into());
+    }
+    Ok(())
+}
+
+#[cfg(not(test))]
+fn settings_written() -> Result<(), String> {
+    Ok(())
 }
 
 /// Done with `PREVIOUS`. The record goes first: without it, whatever is left is stale and nothing
@@ -1417,6 +1602,127 @@ mod tests {
             failing.0.ran,
             ["stop", "back_up", "lay_out", "install", "start", "stop", "restore", "start"]
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The new version's Start writes the settings before it fails: an endpoint emptied, the saved
+    /// choices rewritten, the database given its own password and port, and a secret minted that
+    /// the previous version never had. Undone, the version put back starts with the settings it
+    /// had, the database's password and port as they are now, and the new secret kept, so the next
+    /// update finds the one it minted.
+    #[test]
+    fn an_update_undone_puts_back_the_settings_its_start_rewrote() {
+        let (root, steps) = installation();
+        let env_before =
+            "OPENAI_BASE_URL=http://127.0.0.1:4010/v1\nBOT_MODEL=gpt-4o\nPOSTGRES_PORT=5432\n";
+        let saved_before = r#"{"version":1,"categories":["intelligence","compatible-endpoint-api-key"],"model":"compatible-endpoint","compatible_endpoint":"http://127.0.0.1:4010/v1"}"#;
+        std::fs::write(root.join(".env"), env_before).unwrap();
+        std::fs::write(root.join(crate::saved_intent::FILE), saved_before).unwrap();
+        struct RewritesThenFails(Recorded, bool);
+        impl Steps for RewritesThenFails {
+            fn stop(&mut self) -> Result<(), Problem> {
+                self.0.stop()
+            }
+            fn back_up(&mut self, to: &Path) -> Result<(), Problem> {
+                self.0.back_up(to)
+            }
+            fn lay_out(&mut self) -> Result<(), Problem> {
+                self.0.lay_out()
+            }
+            fn install(&mut self) -> Result<(), Problem> {
+                self.0.install()
+            }
+            fn start(&mut self) -> Result<(), Problem> {
+                self.0.start()?;
+                if !self.1 {
+                    self.1 = true;
+                    let root = &self.0.root;
+                    std::fs::write(
+                        root.join(".env"),
+                        "OPENAI_BASE_URL=\nBOT_MODEL=gpt-4o\nPOSTGRES_PASSWORD=minted\n\
+                         POSTGRES_PORT=55432\nCOMPUTER_TOKEN=minted-by-the-new-version\n",
+                    )
+                    .unwrap();
+                    std::fs::write(
+                        root.join(crate::saved_intent::FILE),
+                        r#"{"version":1,"categories":["intelligence"],"model":"compatible-endpoint","compatible_endpoint":null}"#,
+                    )
+                    .unwrap();
+                    return Err(Problem::plain(
+                        "Enter a valid http:// or https:// address for your model endpoint.",
+                    ));
+                }
+                Ok(())
+            }
+            fn restore(&mut self, from: &Path) -> Result<(), Problem> {
+                self.0.restore(from)
+            }
+        }
+        let mut failing = RewritesThenFails(steps, false);
+        assert!(matches!(run(&root, &mut failing), Ran::Kept { .. }));
+        let env = crate::env::read_already_set(
+            &root.join(".env"),
+            &[
+                "OPENAI_BASE_URL",
+                "BOT_MODEL",
+                "POSTGRES_PASSWORD",
+                "POSTGRES_PORT",
+                "COMPUTER_TOKEN",
+            ],
+        )
+        .unwrap();
+        assert_eq!(env["OPENAI_BASE_URL"], "http://127.0.0.1:4010/v1");
+        assert_eq!(env["BOT_MODEL"], "gpt-4o");
+        assert_eq!(env["POSTGRES_PASSWORD"], "minted");
+        assert_eq!(env["POSTGRES_PORT"], "55432");
+        assert_eq!(env["COMPUTER_TOKEN"], "minted-by-the-new-version");
+        assert_eq!(
+            std::fs::read_to_string(root.join(crate::saved_intent::FILE)).unwrap(),
+            saved_before
+        );
+        assert!(!root.join(PREVIOUS).exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The app quits while it puts the settings back. The next try still finds the database's
+    /// password and port as they are now, not the ones of the saved copy.
+    #[test]
+    fn a_put_back_stopped_part_way_keeps_the_database_lines_for_the_next_one() {
+        let root = temp_root("put-back-stopped");
+        let settings = root.join(PREVIOUS).join(SETTINGS_KEPT);
+        std::fs::create_dir_all(&settings).unwrap();
+        std::fs::write(
+            settings.join(".env"),
+            "BOT_MODEL=gpt-4o\nPOSTGRES_PASSWORD=saved\nPOSTGRES_PORT=5432\n",
+        )
+        .unwrap();
+        crate::env::write_private_file(
+            &root.join(".env"),
+            b"BOT_MODEL=other\nPOSTGRES_PASSWORD=minted\nPOSTGRES_PORT=55432\n",
+        )
+        .unwrap();
+        WRITES_BEFORE_STOP.with(|left| left.set(Some(1)));
+        let stopped = put_settings_back(&root);
+        WRITES_BEFORE_STOP.with(|left| left.set(None));
+        assert!(stopped.is_err());
+        put_settings_back(&root).unwrap();
+        let env = crate::env::read_already_set(
+            &root.join(".env"),
+            &["BOT_MODEL", "POSTGRES_PASSWORD", "POSTGRES_PORT"],
+        )
+        .unwrap();
+        assert_eq!(env["BOT_MODEL"], "gpt-4o");
+        assert_eq!(env["POSTGRES_PASSWORD"], "minted");
+        assert_eq!(env["POSTGRES_PORT"], "55432");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(root.join(".env"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
         std::fs::remove_dir_all(root).unwrap();
     }
 
