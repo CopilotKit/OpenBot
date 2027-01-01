@@ -30,7 +30,11 @@
  * - A native stable release compiles in its own release's `container-images.json` too, since a
  *   native engine runs only from the images the build carries, and keeps its updater: an update is
  *   the next release's app with that release's images. Its record names them as `pinnedImages`,
- *   never `pinned`, which means "no updater" to the signing and attach scripts.
+ *   never `pinned`, which means "no updater" to the signing and attach scripts, with the
+ *   SHA-256 of that `container-images.json` as `pinnedImagesSha256`.
+ * - OPENBOT_RELEASE_IMAGES names a `container-images.json` already on this computer, for a build
+ *   whose release isn't published yet. It is read in place of the release's own, with the same
+ *   checks of its version and commit. Unset or empty, the release's is downloaded.
  * - A native build with the updater carries the stock key and archives, on a feed of its own
  *   (`native/desktop/<host_target>/latest/latest.json` on the downloads mirror), so native and
  *   stock never update into each other.
@@ -337,6 +341,11 @@ export function planSignedBuild(options: {
   /** A native Self-Contained build (`nativeBuild`), or undefined for a stock build. */
   native?: NativeBuild;
   /**
+   * The `container-images.json` to read in place of the release's own (OPENBOT_RELEASE_IMAGES).
+   * Unset or empty, the release's is downloaded.
+   */
+  releaseImages?: string;
+  /**
    * The Developer ID a Mac build signs with. The bundled CLI's binaries and the 1Password helper are
    * signed with it. Without one, or with one that is only whitespace, the helper is still signed,
    * ad hoc, and the CLI is not.
@@ -398,34 +407,40 @@ export function planSignedBuild(options: {
   // named after its commit and has no release to pin to.
   if (record.channel === "release" && (prerelease || native)) {
     const tag = `v${version}`;
-    if (!repository) {
+    if (!repository && !options.releaseImages) {
       throw new Error(
         `${tag} is a release build, and pinning its images needs GITHUB_REPOSITORY to find its release.`,
       );
     }
-    mkdirSync(workDir, { recursive: true });
-    runGh(
-      run,
-      [
-        // retried: runGh, as scripts/gh.sh
-        "gh",
-        "release",
-        "download",
-        tag,
-        "--repo",
-        repository,
-        "--pattern",
-        "container-images.json",
-        "--dir",
-        workDir,
-        "--clobber",
-      ],
-      desktop,
-      options.wait,
-      options.random,
-    );
-    const manifestPath = join(workDir, "container-images.json");
-    const manifest = readJson(manifestPath);
+    let manifestPath = join(workDir, "container-images.json");
+    if (options.releaseImages) {
+      // build.rs reads the file from `src-tauri/`, so its path is absolute.
+      manifestPath = resolve(options.releaseImages);
+    } else {
+      mkdirSync(workDir, { recursive: true });
+      runGh(
+        run,
+        [
+          // retried: runGh, as scripts/gh.sh
+          "gh",
+          "release",
+          "download",
+          tag,
+          "--repo",
+          repository,
+          "--pattern",
+          "container-images.json",
+          "--dir",
+          workDir,
+          "--clobber",
+        ],
+        desktop,
+        options.wait,
+        options.random,
+      );
+    }
+    const manifestBytes = readFileSync(manifestPath);
+    const manifest = parseJson(manifestBytes.toString("utf8"), manifestPath);
     if (manifest.version !== tag) {
       throw new Error(
         `The container-images.json on ${tag} names ${String(manifest.version)}, not ${tag}.`,
@@ -449,7 +464,17 @@ export function planSignedBuild(options: {
     } else {
       writeFileSync(
         recordPath,
-        `${JSON.stringify({ ...record, pinnedImages: tag }, null, 2)}\n`,
+        `${JSON.stringify(
+          {
+            ...record,
+            pinnedImages: tag,
+            pinnedImagesSha256: createHash("sha256")
+              .update(manifestBytes)
+              .digest("hex"),
+          },
+          null,
+          2,
+        )}\n`,
       );
     }
   }
@@ -680,6 +705,7 @@ function build(
     bun,
     run: realRun,
     native,
+    releaseImages: process.env.OPENBOT_RELEASE_IMAGES,
     ...signingFromEnv(platform, process.env),
   });
   if (native) {
