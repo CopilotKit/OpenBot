@@ -1,0 +1,143 @@
+import { Combobox as ComboboxPrimitive } from "@base-ui/react";
+import { recipientRows } from "@openbot/shared/home-recipient";
+import { useRef, useState } from "react";
+import { BotOrb } from "@/components/agents/bot-orb";
+import { IconChevronDown } from "@/components/icons";
+import {
+  Combobox,
+  ComboboxCollection,
+  ComboboxContent,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+} from "@/components/ui/combobox";
+import type { AgentProfile } from "@/lib/agents/queries";
+
+/**
+ * WHO A MESSAGE WRITTEN ON HOME GOES TO, IN THE BOX ITSELF: the design's `#homeRecipient`. A pill
+ * with the Bot's orb and name that opens "Send to", a list of the person's Bots with a search ("Search
+ * Bots"), in their own order and ranked as the design ranks them (shared/home-recipient.ts). Choosing a
+ * Bot keeps the words in the box and their caret, and the box takes that Bot's colours.
+ *
+ * Only in the new design, where Home sends into the Bot's main chat: there the recipient is always
+ * shown, in place of the line above the box that named the default Bot.
+ */
+export function HomeRecipient({
+  bots,
+  current,
+  onChoose,
+  disabled = false,
+}: {
+  /** The person's Bots, in their own order. */
+  bots: readonly AgentProfile[];
+  /** The Bot a message goes to now. */
+  current: AgentProfile;
+  onChoose: (botId: string) => void;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const trigger = useRef<HTMLButtonElement>(null);
+  const rows = recipientRows(
+    bots,
+    query,
+    current.id,
+    (bot) => bot.roleDescription,
+  );
+  return (
+    <Combobox<AgentProfile>
+      disabled={disabled}
+      // The rows are ranked here, as the design ranks them; nothing is filtered again.
+      filter={() => true}
+      inputValue={query}
+      isItemEqualToValue={(one, two) => one.id === two.id}
+      items={rows}
+      itemToStringLabel={(bot) => bot.name}
+      onInputValueChange={setQuery}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) setQuery("");
+      }}
+      onValueChange={(bot) => {
+        if (bot) onChoose(bot.id);
+      }}
+      open={open}
+      value={current}
+    >
+      <ComboboxPrimitive.Trigger
+        aria-label={`Send to ${current.name}, choose a Bot`}
+        className="home-recipient"
+        data-slot="home-recipient"
+        nativeButton
+        ref={trigger}
+        render={<button type="button" />}
+      >
+        <span aria-hidden className="flex-none leading-none">
+          <BotOrb
+            finish={current.finish}
+            name={current.name}
+            seed={current.avatarSeed}
+            size={22}
+          />
+        </span>
+        <span className="home-recipient-name" dir="auto">
+          {current.name}
+        </span>
+        <IconChevronDown aria-hidden className="home-recipient-chevron" />
+      </ComboboxPrimitive.Trigger>
+      <ComboboxContent
+        align="start"
+        aria-label="Choose a Bot"
+        className="home-recipient-menu w-[min(285px,calc(100vw-32px))] min-w-0"
+        // Back in the box once a Bot is chosen, where the person goes on writing.
+        finalFocus={() =>
+          trigger.current
+            ?.closest("[data-slot='composer']")
+            ?.querySelector<HTMLElement>("[contenteditable]") ?? true
+        }
+        collisionPadding={16}
+        side="bottom"
+        sideOffset={8}
+      >
+        <p className="px-3 pt-3 pb-1 font-[560] text-13 text-muted-foreground">
+          Send to
+        </p>
+        <ComboboxInput
+          aria-label="Search Bots"
+          className="sticky top-0 z-10"
+          placeholder="Search Bots"
+          search
+          showTrigger={false}
+        />
+        {rows.length === 0 ? (
+          <p className="px-3 py-4 text-center text-muted-foreground text-sm">
+            No matching Bots
+          </p>
+        ) : null}
+        <ComboboxList className="max-h-[min(20rem,calc(var(--available-height)-6rem))]">
+          <ComboboxCollection>
+            {(bot: AgentProfile) => (
+              <ComboboxItem
+                className="min-h-[39px] gap-2.5 py-1.5 pl-2 font-[450]"
+                key={bot.id}
+                value={bot}
+              >
+                <span aria-hidden className="flex-none leading-none">
+                  <BotOrb
+                    finish={bot.finish}
+                    name={bot.name}
+                    seed={bot.avatarSeed}
+                    size={22}
+                  />
+                </span>
+                <span className="min-w-0 truncate" dir="auto">
+                  {bot.name}
+                </span>
+              </ComboboxItem>
+            )}
+          </ComboboxCollection>
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
+  );
+}

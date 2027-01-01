@@ -1021,6 +1021,25 @@
     animation: page-arrive 200ms ease-out both;
   }
 }
+/* The new design's Home heading: OpenBot's mark and name, the lockup (HANDOFF "Home"). */
+.home-lockup {
+  --home-mark: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-size: 32px;
+  font-weight: 610;
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+}
+@media (max-width: 820px) {
+  .home-lockup {
+    --home-mark: 34px;
+    font-size: 24px;
+    gap: 8px;
+  }
+}
 
 /*
  * A page arriving (`PageArrival` in components/layout/page-arrival.tsx): a short fade, so a switch
