@@ -366,7 +366,9 @@ function barButtons(view: ReturnType<typeof render>) {
   return bar
     ? within(bar as HTMLElement)
         .queryAllByRole("button")
-        .map((button) => button.getAttribute("aria-label") ?? button.textContent)
+        .map(
+          (button) => button.getAttribute("aria-label") ?? button.textContent,
+        )
     : null;
 }
 

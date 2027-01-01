@@ -840,48 +840,51 @@ const JOB_STATES = [
   },
 ] as const;
 
-describe.skipIf(!asked)("a subthread its Bot drives, by where its job stands", () => {
-  for (const engine of engines)
-    for (const [size, window] of [
-      ["laptop", LAPTOP],
-      ["phone", PHONE],
-    ] as const)
-      for (const state of JOB_STATES)
-        test(`${state.what}: the bar says so, on a ${size} in ${engine}`, async () => {
-          try {
-            waitingNow = [];
-            jobsNow = [subthreadJob(state.job)];
-            const page = await open(engine, window, "light", "driven");
-            const bar = page.locator('[data-slot="driver-bar"]');
+describe.skipIf(!asked)(
+  "a subthread its Bot drives, by where its job stands",
+  () => {
+    for (const engine of engines)
+      for (const [size, window] of [
+        ["laptop", LAPTOP],
+        ["phone", PHONE],
+      ] as const)
+        for (const state of JOB_STATES)
+          test(`${state.what}: the bar says so, on a ${size} in ${engine}`, async () => {
             try {
-              await expectSettled(
-                async () => (await driverBar(page)).words,
-              ).toBe(state.words);
-              await expectSettled(async () =>
-                (await bar.getByRole("button").all()).length,
-              ).toBe(state.buttons.length);
-              for (const name of state.buttons)
-                await expectSettled(() =>
-                  bar.getByRole("button", { name }).count(),
-                ).toBe(1);
-              await styleConversation(page);
-              const drawn = await driverBar(page);
-              expect([drawn.framed, drawn.orb]).toEqual([true, true]);
+              waitingNow = [];
+              jobsNow = [subthreadJob(state.job)];
+              const page = await open(engine, window, "light", "driven");
+              const bar = page.locator('[data-slot="driver-bar"]');
+              try {
+                await expectSettled(
+                  async () => (await driverBar(page)).words,
+                ).toBe(state.words);
+                await expectSettled(
+                  async () => (await bar.getByRole("button").all()).length,
+                ).toBe(state.buttons.length);
+                for (const name of state.buttons)
+                  await expectSettled(() =>
+                    bar.getByRole("button", { name }).count(),
+                  ).toBe(1);
+                await styleConversation(page);
+                const drawn = await driverBar(page);
+                expect([drawn.framed, drawn.orb]).toEqual([true, true]);
+              } finally {
+                await styleConversation(page);
+                await shoot(
+                  page,
+                  shots,
+                  `job-${state.what.replace(/\W+/g, "-")}-${size}-${engine}`,
+                );
+              }
+              await page.close();
             } finally {
-              await styleConversation(page);
-              await shoot(
-                page,
-                shots,
-                `job-${state.what.replace(/\W+/g, "-")}-${size}-${engine}`,
-              );
+              waitingNow = [WAITING];
+              jobsNow = null;
             }
-            await page.close();
-          } finally {
-            waitingNow = [WAITING];
-            jobsNow = null;
-          }
-        });
-});
+          });
+  },
+);
 
 /**
  * R33: A REPLY IN THE DOCK TO WHAT A TASK WAITS ON IS MARKED FOR THAT TASK. The message goes to the

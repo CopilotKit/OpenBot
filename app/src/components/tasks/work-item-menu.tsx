@@ -16,11 +16,7 @@ import { offersTakeOver } from "@/lib/main-chat/driver";
 import { useTakeOverWork } from "@/lib/main-chat/mutations";
 import { requestForWork, useWorkDock } from "@/lib/requests/drawn-once";
 import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
-import {
-  jobEnded,
-  jobUnderWay,
-  taskQueryOptions,
-} from "@/lib/tasks/queries";
+import { jobEnded, jobUnderWay, taskQueryOptions } from "@/lib/tasks/queries";
 import { queryClient } from "@/query-client";
 
 /*
