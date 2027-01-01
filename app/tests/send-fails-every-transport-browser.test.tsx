@@ -499,6 +499,7 @@ describe.skipIf(!asked)("a send that fails, whichever way it travels", () => {
       await expectSettled(async () => (await typed(page)).trim()).toBe("");
       // at once: the box is drawn and settled above, with the conversation under it.
       expect(await notice(page).count()).toBe(0);
+      // at once: as above, the settled box with the conversation under it.
       expect(
         await page.getByRole("button", { name: "Try again" }).count(),
       ).toBe(0);
