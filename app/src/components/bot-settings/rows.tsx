@@ -94,6 +94,22 @@ export function ButtonRow({
   );
 }
 
+/**
+ * A row that only says something (who a Bot is shared with, where a person's access comes from): the
+ * design's row, with nothing to press and no fill on hover. `children` is a control at its end.
+ */
+export function InfoRow({
+  children,
+  ...body
+}: Omit<RowProps, "chevron"> & { children?: ReactNode }) {
+  return (
+    <div className="bot-settings-row" data-static="">
+      <RowBody {...body} chevron={false} />
+      {children}
+    </div>
+  );
+}
+
 /** A row that is a switch: the whole row turns it, and the line under it says what it does. */
 export function SwitchRow({
   title,

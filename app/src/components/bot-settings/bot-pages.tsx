@@ -13,7 +13,6 @@ import {
 import { REMOVE_KEY_SAID } from "@/components/bot-profile/key-page";
 import { ConnectionSection } from "@/components/bot-profile/setup";
 import { IdentityForm } from "@/components/bot-profile/setup-fields";
-import { SharingSections } from "@/components/bot-profile/sharing";
 import { ReachingYou } from "@/components/delivery/reaching-you";
 import {
   IconBell,
@@ -46,6 +45,7 @@ import {
   SharingChoices,
 } from "./bot-page-lists";
 import { BotPluginsSections } from "./bot-plugins";
+import { SharingAccess } from "./bot-sharing-access";
 import { BotUsageGroup, BotUsagePage } from "./bot-usage";
 import { InstructionsFilePage } from "./instructions-files";
 import { BOT_PAGE_TITLES, type BotPageScreen } from "./page-titles";
@@ -208,17 +208,14 @@ function PageContent({
       );
     case "sharing":
       // The design's three choices, which with People and teams and Copy link publish and unpublish
-      // it; then what today's page has beyond them: Bot Admin's Shared with and Check access, its
-      // assignments and whose accounts its apps use. Not its Published and Publish sections.
+      // it; then what today's page has beyond them, each once and in the design's rows
+      // (bot-sharing-access.tsx): whose accounts its apps use, Share conversations, Bot Admin's
+      // Shared with and Check access, and its assignments. Never today's sections under them.
       return (
         <>
           <SharingChoices bot={bot} open={open} />
           <ConversationSharing bot={bot} />
-          <After>
-            <Section>
-              <SharingSections agent={bot} withPublishing={false} />
-            </Section>
-          </After>
+          <SharingAccess bot={bot} />
         </>
       );
     case "grants":
