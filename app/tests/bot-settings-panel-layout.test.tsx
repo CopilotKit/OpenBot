@@ -129,17 +129,39 @@ const NOW = new Date("2026-12-31T12:00:00Z");
 /**
  * Activity's conversations, newest first, as the fixture's server gives them: one in each state
  * (approval, input, working, done, idle), as the design's activity scene lists them; then how the
- * person answered an approval in two (approved, declined), one of them archived; and one unread. Each
- * row: its address, its state, the decision it shows, archived, unread.
+ * person answered an approval in two (approved, declined), one of them archived; and one unread. With
+ * them, what the sidebar lists of the Bot's that the old list left out: two subthreads whose
+ * approvals were answered (approved, declined) and the person's main chat. Each row: its address, its
+ * state, the decision it shows, archived, unread.
  */
 const CONVERSATION_ROWS = [
   ["/channel/enterprise", "working", null, false, false],
   ["/channel/signups", "input", null, false, false],
   ["/channel/activation", "approval", null, false, false],
+  ["/channel/venues", "done", "approved", false, false],
   ["/channel/trial", "idle", null, false, false],
+  ["/channel/unnamed", "done", "declined", false, false],
   ["/channel/funnel", "done", null, false, true],
   ["/channel/pricing", "done", "approved", false, false],
   ["/channel/churn", "done", "declined", true, false],
+  ["/channel/main-growth", "idle", null, false, false],
+];
+
+/**
+ * Each of Activity's rows by the title it shows, as the sidebar and its search title it: a main chat
+ * "Chat with {Bot}", any other its name, else "New subthread", never a message.
+ */
+const CONVERSATION_TITLES = [
+  "Enterprise pipeline impact",
+  "Signups after the pricing launch",
+  "Activation by channel",
+  "Venue shortlist",
+  "Trial conversion by cohort",
+  "New subthread",
+  "Weekly funnel report",
+  "Pricing page review",
+  "Churn by plan",
+  "Chat with Growth Analyst",
 ];
 
 const DESKTOP = { width: 1440, height: 900 };
@@ -427,10 +449,10 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               `bot-share-conversations-${device}-${theme}-${engine}`,
             );
 
-            // Shared with, its owner and Check someone's access (Bot Admin), in the panel's width:
-            // every control keeps today's place on the page, in one row pattern. Each starts at the
-            // edge the choices' glyphs start at, the owner's role and Change owner go under the
-            // owner's name so the name keeps the row's width, and nothing runs past the panel.
+            // Shared with, its owner and Check someone's access (Bot Admin), in the design's rows
+            // (bot-settings-sharing.test.tsx holds each control once and working): each starts at
+            // the edge the choices' glyphs start at, the owner's name keeps the row's width, and
+            // nothing runs past the panel.
             const sharingPage = page.locator(
               '.bot-settings[data-page="sharing"]',
             );
@@ -439,7 +461,7 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             });
             await checkHeading.scrollIntoViewIfNeeded();
             await sharingPage
-              .getByRole("button", { name: "Change owner" })
+              .getByRole("button", { name: /^Change owner/ })
               .waitFor();
             await style(page);
             for (const control of [
@@ -463,12 +485,14 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
                 );
               const heading = (name: string) =>
                 at(
-                  [...root.querySelectorAll("h2")].find(
+                  [...root.querySelectorAll("h2, h3")].find(
                     (one) => one.textContent === name,
                   ),
                 );
-              const owner = root.querySelector('[data-row="owner"]');
-              const title = owner?.querySelector('[data-slot="item-title"]');
+              const owner = root.querySelector(
+                "[data-shared-with] [data-static]",
+              );
+              const title = owner?.querySelector(".bot-settings-text b");
               const body = at(root.closest("#side-panel-body"));
               return {
                 lefts: {
@@ -482,17 +506,10 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
                   )?.x,
                   sharedWith: heading("Shared with")?.x,
                   addPeople: field("Add people or teams")?.x,
-                  owner: at(owner?.querySelector('[data-slot="item-media"]'))
-                    ?.x,
+                  owner: at(owner?.querySelector(".bot-settings-glyph"))?.x,
                   checkAccess: heading("Check someone's access")?.x,
                   checkField: field("Name or email")?.x,
                 },
-                ownerWords: at(
-                  owner?.querySelector('[data-slot="item-content"]'),
-                ),
-                ownerActions: at(
-                  owner?.querySelector('[data-slot="item-actions"]'),
-                ),
                 ownerLines: title
                   ? Math.round(
                       title.getBoundingClientRect().height /
@@ -529,16 +546,9 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
                 name,
                 off: true,
               });
-            // The owner's name on at most two lines, its role and Change owner under it, from where
-            // its words start.
+            // The owner's name on at most two lines beside its role.
             expect(shared.ownerLines).toBeGreaterThan(0);
             expect(shared.ownerLines).toBeLessThanOrEqual(2);
-            if (!shared.ownerWords || !shared.ownerActions)
-              throw new Error("the owner's row has no words or no actions");
-            near(shared.ownerActions.x, shared.ownerWords.x);
-            expect(shared.ownerActions.top).toBeGreaterThanOrEqual(
-              shared.ownerWords.bottom - 1,
-            );
             expect(shared.overflowing).toEqual([]);
             await save(page, `bot-shared-with-${device}-${theme}-${engine}`);
 
@@ -971,4 +981,63 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
           }
         }, 120_000);
       }
+});
+
+/*
+ * FOUND ON STAGING (1.5): a Bot's Activity read the old list, which leaves every subthread out, so a
+ * subthread whose approval the person answered never showed there with Approved or Declined. Activity
+ * lists the sidebar's set (listConversations `subthreads` with `mainChats`, where getDeployment says
+ * `subthreadSearch`), each row by the sidebar's title, from a server that lists subthreads only when
+ * asked for them.
+ */
+describe.skipIf(!asked)("a Bot's Activity lists what the sidebar lists", () => {
+  for (const [device, viewport] of [
+    ["desktop", DESKTOP],
+    ["phone", PHONE],
+  ] as const)
+    test(`${device}, in chromium`, async () => {
+      const page = await open("chromium", "light", viewport);
+      try {
+        // Opened as the test above opens it, styled before a press, as a person sees it.
+        await page.locator("#open-bot-settings").waitFor();
+        await style(page);
+        await page.locator("#open-bot-settings").click();
+        await page.getByRole("button", { name: /^Explore Bots/ }).waitFor();
+        await style(page);
+        await page.getByRole("button", { name: /^Activity/ }).click();
+        const rows = page.locator("[data-conversations] .bot-settings-row");
+        await expectSettled(() =>
+          rows.evaluateAll((found) =>
+            found.map((row) => row.getAttribute("href")),
+          ),
+        ).toEqual(CONVERSATION_ROWS.map(([href]) => href));
+        // Where each stands, with the decision a subthread's approval got.
+        const read = await rows.evaluateAll((found) =>
+          found.map((row) => [
+            row.getAttribute("href"),
+            row
+              .querySelector("[data-conversation-state]")
+              ?.getAttribute("data-conversation-state") ?? null,
+            row
+              .querySelector("[data-conversation-decision]")
+              ?.getAttribute("data-conversation-decision") ?? null,
+            row.querySelector("[data-archived]") !== null,
+            row.querySelector('[data-unread][role="img"][aria-label]') !== null,
+          ]),
+        );
+        expect(read).toEqual(CONVERSATION_ROWS);
+        await expectSettled(() =>
+          rows.evaluateAll((found) =>
+            found.map(
+              (row) =>
+                row.querySelector(".bot-settings-text b")?.textContent ?? null,
+            ),
+          ),
+        ).toEqual(CONVERSATION_TITLES);
+        await style(page);
+        await save(page, `bot-activity-sidebar-set-${device}-chromium`);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
 });

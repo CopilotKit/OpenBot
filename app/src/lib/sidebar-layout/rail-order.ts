@@ -360,7 +360,7 @@ const madeAt = (bot: UnplacedBot) => {
 
 /**
  * The order with every Bot the person sees that it doesn't name yet, put where the server's own rule
- * puts a Bot nobody placed (the server's answer to the person's order): at the top level, after the Bots
+ * puts a Bot nobody placed (the server's answer to getBotOrder): at the top level, after the Bots
  * and groups the person placed, newest first among the Bots nobody placed, a pinned one after the
  * pinned Bots the person placed. So a Bot just made, by New Bot, a template, Duplicate, an import or a
  * Bot tool, is drawn the moment the list of Bots has it, in the place the server's next answer gives

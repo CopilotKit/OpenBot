@@ -65,7 +65,11 @@ export function useCountdown(running: boolean, onDone: () => void): number {
 function ConsentMark({ handoff }: { handoff: Omit<ConsentHandoff, "url"> }) {
   return (
     <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground">
-      <PluginLogo logo={handoff.logo ?? null} name={handoff.app} />
+      <PluginLogo
+        appId={handoff.back?.app}
+        logo={handoff.logo ?? null}
+        name={handoff.app}
+      />
     </span>
   );
 }

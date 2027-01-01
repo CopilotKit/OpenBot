@@ -3,10 +3,11 @@
  */
 
 /**
- * With app: that app kept to administrators, so only an administrator gives it to a Bot (updateApp with ownerGrants admin).
+ * With app: that app kept to administrators, so only an administrator gives it to a Bot (updateApp with ownerGrants admin), or, where getDeployment says appsNarrowingPreviewAllChanges, null for that app put back to the default for who may give it (updateApp with ownerGrants null).
  */
 export type AppsNarrowingOwnerGrants =
-  (typeof AppsNarrowingOwnerGrants)[keyof typeof AppsNarrowingOwnerGrants];
+  | (typeof AppsNarrowingOwnerGrants)[keyof typeof AppsNarrowingOwnerGrants]
+  | null;
 
 export const AppsNarrowingOwnerGrants = {
   admin: "admin",

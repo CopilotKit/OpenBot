@@ -1,9 +1,50 @@
+import { QueryClientContext, useQuery } from "@tanstack/react-query";
+import { createContext, type ReactNode, useContext, useMemo } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { IconUserCircle02 } from "@/components/icons";
+import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   type MentionTarget,
   mentionParts,
 } from "@/lib/shared-conversations/mention-parts";
+
+/**
+ * Whom the messages below can tag. None by default: every tag stays words, as where nothing says
+ * who is known (a transcript drawn on its own).
+ */
+export const MentionableContext = createContext<readonly Mentionable[]>([]);
+
+/**
+ * Every Bot the person can use, as a message of theirs can tag it, for the transcript inside: what a
+ * Bot's main chat and its subthreads draw the person's tags from, with each Bot's own orb. A group
+ * passes its people and the Bots in it to `MentionText` itself (group-chat.tsx).
+ */
+export function BotMentionable({ children }: { children: ReactNode }) {
+  // A transcript drawn with no query client (as conversation-view.tsx allows) knows no Bots.
+  return useContext(QueryClientContext) ? (
+    <KnownBots>{children}</KnownBots>
+  ) : (
+    children
+  );
+}
+
+function KnownBots({ children }: { children: ReactNode }) {
+  const { data: bots } = useQuery(agentListQueryOptions());
+  const mentionable = useMemo(
+    () =>
+      (bots ?? []).map((bot) => ({
+        id: bot.id,
+        name: bot.name,
+        bot: { seed: bot.avatarSeed ?? null, finish: bot.finish ?? null },
+      })),
+    [bots],
+  );
+  return (
+    <MentionableContext.Provider value={mentionable}>
+      {children}
+    </MentionableContext.Provider>
+  );
+}
 
 /** Someone a message can mention: a Bot, drawn with its orb, or a person, with their face. */
 export type Mentionable = MentionTarget &

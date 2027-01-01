@@ -13,6 +13,7 @@ import {
   shoot,
   startConversationServer,
   styleConversation,
+  typed,
 } from "./conversation-browser-scene";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
@@ -277,6 +278,38 @@ describe.skipIf(!asked)("a Bot's main chat, above the message box", () => {
           // The line's words are there to read, not squeezed out.
           expect(words.width).toBeGreaterThan(80);
           await shoot(page, shots, `main-chat-dock-${size}-${theme}-${engine}`);
+          await page.close();
+        }
+      });
+});
+
+/*
+ * A Bot picked from the @ list is followed by a space, as Slack, Teams and ChatGPT leave one, so the
+ * next word typed stands apart from the tag and never runs into it ("@Salesword"). The same message
+ * box in a main chat, a subthread the person took over, and (the same component) a group.
+ */
+describe.skipIf(!asked)("a Bot picked from the @ list", () => {
+  for (const engine of engines)
+    for (const [size, window] of [
+      ["laptop", LAPTOP],
+      ["phone", PHONE],
+    ] as const)
+      test(`is followed by a space, so the next word stands apart, on a ${size} in ${engine}`, async () => {
+        for (const place of ["main", "taken"]) {
+          const page = await open(engine, window, "light", place);
+          // Styled first, as the app's build styles it: the box keeps its spaces (`pre-wrap`),
+          // where an unstyled one folds a space at the end of a line into nothing.
+          await styleConversation(page);
+          await box(page).click();
+          await page.keyboard.type("@Sal");
+          await page
+            .getByRole("option", { name: SALES.name })
+            .click({ timeout: 20_000 });
+          await page.keyboard.type("word");
+          await expectSettled(async () =>
+            (await typed(page)).replace(/ /g, " ").trim(),
+          ).toBe(`@${SALES.name} word`);
+          await shoot(page, shots, `at-pick-space-${place}-${size}-${engine}`);
           await page.close();
         }
       });
