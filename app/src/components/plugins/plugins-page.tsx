@@ -13,6 +13,7 @@ import {
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
+import { cn } from "@/lib/utils";
 import { PluginsNavigation } from "./plugins-navigation";
 
 export function PluginsPage({
@@ -53,7 +54,11 @@ export function PluginsPage({
       title={title}
     >
       <div
-        className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_8rem] items-center gap-2 bg-background py-2"
+        className={cn(
+          "sticky top-0 z-10 grid items-center gap-2 bg-background py-2",
+          // The search takes the row where there is no Add button beside it.
+          addHere ? "grid-cols-[minmax(0,1fr)_8rem]" : "grid-cols-1",
+        )}
         ref={toolbarRef}
       >
         <SearchInput

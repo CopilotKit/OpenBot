@@ -42,6 +42,9 @@ window.fetch = (async (input: RequestInfo | URL) => {
       capabilities: { isolatedComputers: true },
       enforced: true,
     });
+  // Loaded at /?none: a person with no accounts yet (bot-settings-empty-layout.test.tsx).
+  if (path.endsWith("/giveable-apps") && location.search === "?none")
+    return Response.json({ apps: [], nextCursor: null });
   if (path.endsWith("/giveable-apps"))
     return Response.json({
       apps: [
