@@ -324,12 +324,12 @@ describe.skipIf(!asked)(
               await row.waitFor();
               await style(page);
               await row.click();
-              const link = page
-                .locator("#botBuilder .mk-explanation")
-                .getByRole("link", { name: "Connectors" });
-              await link.waitFor();
+              // The link, named Connectors, to the Connectors page: waited for, not read once.
+              await page
+                .locator('#botBuilder .mk-explanation a[href="/connections"]')
+                .filter({ hasText: /^Connectors$/ })
+                .waitFor();
               await style(page);
-              expect(await link.getAttribute("href")).toBe("/connections");
               // The line and its link inside the dialog, never past it.
               const inside = await page.evaluate(() => {
                 const dialog = document
