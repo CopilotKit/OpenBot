@@ -452,7 +452,9 @@ describe.skipIf(!asked)("a long conversation", () => {
         await still(page);
         await shoot(page, `reactions-before-reconnect-${engine}`);
         expect(reads).toHaveLength(opening);
-        expect(await page.locator("[data-slot=reactions]").count()).toBe(0);
+        await expectSettled(() =>
+          page.locator("[data-slot=reactions]").count(),
+        ).toBe(0);
 
         await page.context().setOffline(true);
         await expectSettled(() => page.evaluate(() => navigator.onLine)).toBe(
@@ -465,8 +467,10 @@ describe.skipIf(!asked)("a long conversation", () => {
         );
         await reaction.waitFor();
         await still(page);
-        expect(await reaction.getByRole("img").count()).toBe(1);
-        expect(await page.locator("[data-slot=reactions]").count()).toBe(1);
+        await expectSettled(() => reaction.getByRole("img").count()).toBe(1);
+        await expectSettled(() =>
+          page.locator("[data-slot=reactions]").count(),
+        ).toBe(1);
         expect(reads).toEqual(Array(opening + 1).fill("thread-long"));
         await shoot(page, `reactions-reconnected-${engine}`);
       } finally {
