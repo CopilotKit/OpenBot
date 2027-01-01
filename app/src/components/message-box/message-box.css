@@ -188,6 +188,21 @@
 }
 
 /*
+ * The placeholder is one line, as the empty row is (`useFittingPlaceholder` shortens it first): never
+ * wrapped under the row and cut off there. PromptArea draws it last in its editor's wrapper.
+ */
+:root:where([data-redesign]:not([data-skin]))
+  [data-glass]
+  [data-slot="composer-input"]
+  .prompt-area-editor
+  ~ div[aria-hidden="true"]:last-child {
+  right: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
  * On their own row the controls take the width + leaves: two columns, the second as narrow as it
  * must be, so the pickers give way, never Send.
  */

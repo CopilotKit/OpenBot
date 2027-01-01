@@ -50,6 +50,7 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
   .map((engine) => engine.trim());
 
 const LAPTOP = { width: 1280, height: 800 };
+const WIDE = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 const SHORT_LANDSCAPE = { width: 844, height: 390 };
 
@@ -363,6 +364,32 @@ async function docked(page: Page) {
   await dock(page).waitFor({ timeout: 20_000 });
   await styleConversation(page);
 }
+
+/** The message box's placeholder as drawn: its words, and whether it stays one line inside its row. */
+const placeholderOf = (page: Page) =>
+  page
+    .locator(
+      '[data-slot="composer-input"] .prompt-area-editor ~ div[aria-hidden="true"]',
+    )
+    .last()
+    .evaluate((element) => {
+      const row = element.parentElement
+        ?.querySelector(".prompt-area-editor")
+        ?.getBoundingClientRect();
+      const drawn = element.getBoundingClientRect();
+      // The lines its words take, as the browser laid them out.
+      const words = document.createRange();
+      words.selectNodeContents(element);
+      const lines = new Set(
+        [...words.getClientRects()].map((line) => Math.round(line.top)),
+      );
+      return {
+        text: element.textContent,
+        oneLine: lines.size === 1,
+        inside: row ? drawn.right <= row.right + 0.5 : false,
+        cut: element.scrollWidth > element.clientWidth + 0.5,
+      };
+    });
 
 /** A box's measures, as the handoff's geometry gives them. */
 const measured = (page: Page, selector: string) =>
@@ -693,6 +720,77 @@ describe.skipIf(!asked)("the decision dock", () => {
     }, 90_000);
 
     for (const theme of ["light", "dark"] as const) {
+      test(`a card a Bot drew, and a Bot's own pause, show what they ask and a way to answer, ${theme}, in ${engine}`, async () => {
+        // Found on staging: both read "Waiting for your answer" with a button that did nothing.
+        api.requests = [
+          request({
+            id: "refund",
+            answeredIn: "conversation",
+            canAnswer: false,
+            subject: "Refund the customer?",
+            message: "The customer was charged twice.",
+            options: ["Refund", "Decline"],
+            toolCallId: "call-refund",
+            conversationId: "conversation-elsewhere",
+            source: { kind: "card", id: "thread:call-refund" },
+          }),
+          request({
+            id: "migrate",
+            answeredIn: "conversation",
+            canAnswer: false,
+            subject: "Go ahead with the migration?",
+            interruptId: "interrupt-migrate",
+            source: { kind: "interrupt", id: "thread:run:interrupt-migrate" },
+          }),
+        ];
+        for (const window of [WIDE, PHONE]) {
+          const page = await open(engine, window, theme, window === PHONE);
+          await docked(page);
+          // The newest first: the Bot's own pause, here, answered by a reply.
+          await expectSettled(() => heading(page).textContent()).toBe(
+            "Go ahead with the migration?",
+          );
+          await shoot(
+            page,
+            shots,
+            `dock-interrupt-${engine}-${theme}-${window.width}`,
+          );
+          await dock(page)
+            .getByRole("button", { name: "Write a reply" })
+            .click();
+          await replying(page).waitFor();
+          expect(await placeholderOf(page)).toMatchObject({
+            text: "Write your answer",
+            oneLine: true,
+            inside: true,
+          });
+          await dock(page)
+            .getByRole("button", { name: "Close and keep draft" })
+            .click();
+          // The card drawn in another conversation: what it asks, and the way to it.
+          await dock(page)
+            .getByRole("button", { name: "Next request" })
+            .click();
+          await expectSettled(() => heading(page).textContent()).toBe(
+            "Refund the customer?",
+          );
+          await dock(page)
+            .getByText("The customer was charged twice.")
+            .waitFor();
+          await styleConversation(page);
+          await shoot(
+            page,
+            shots,
+            `dock-card-${engine}-${theme}-${window.width}`,
+          );
+          await dock(page)
+            .getByRole("button", { name: "Open conversation" })
+            .click();
+          await page.waitForURL(/\/channel\/conversation-elsewhere/);
+          await page.close();
+        }
+      }, 150_000);
+
       test(`measures as the design does, laptop and phone, ${theme}, in ${engine}`, async () => {
         api.requests = [
           request({
@@ -812,6 +910,39 @@ describe.skipIf(!asked)("the decision dock", () => {
             );
         }
         expect(small).toEqual([]);
+        // The message box's placeholder: one line inside its row, never wrapped under it and cut off;
+        // the design's short "Message…" in a row too narrow for its own words, and back again.
+        expect(await placeholderOf(phone)).toEqual({
+          text: "Ask anything",
+          oneLine: true,
+          inside: true,
+          cut: false,
+        });
+        // A box whose row is just too narrow for "Ask anything" on one line.
+        await phone.locator('form[data-slot="composer"]').evaluate((form) => {
+          const editor = form.querySelector<HTMLElement>(".prompt-area-editor");
+          const pen = document.createElement("canvas").getContext("2d");
+          if (!editor || !pen) return;
+          const style = getComputedStyle(editor);
+          pen.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const words = pen.measureText("Ask anything").width;
+          const box = form as HTMLElement;
+          box.style.width = `${box.offsetWidth - (editor.clientWidth - words) - 4}px`;
+        });
+        await expectSettled(async () => (await placeholderOf(phone)).text).toBe(
+          "Message…",
+        );
+        expect(await placeholderOf(phone)).toMatchObject({
+          oneLine: true,
+          inside: true,
+          cut: false,
+        });
+        await phone.locator('form[data-slot="composer"]').evaluate((form) => {
+          (form as HTMLElement).style.width = "";
+        });
+        await expectSettled(async () => (await placeholderOf(phone)).text).toBe(
+          "Ask anything",
+        );
         // reply: 9/16/11 on a phone.
         await dock(phone).getByRole("button", { name: "Next request" }).click();
         await dock(phone)

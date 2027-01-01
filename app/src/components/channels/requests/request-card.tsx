@@ -19,6 +19,7 @@ import {
 import { noteAnswered } from "@/lib/computers/activity";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
+import { type LiveCard, useLiveCard } from "@/lib/requests/live-cards";
 import {
   answerRequestMutationOptions,
   conflictOf,
@@ -80,6 +81,7 @@ export function RequestCard({
   onShowInConversation,
   replyBegun,
   finish,
+  inThisConversation,
 }: {
   request: BotRequest;
   /** The finish of the Bot that asks (`finishAttributes`), so its answers are in that Bot's colour. */
@@ -87,13 +89,35 @@ export function RequestCard({
   /** Where it comes from, said above it: its work's title, or the Bot's name. */
   source: string;
   onReply: () => void;
-  onShowInConversation?: (request: BotRequest) => void;
+  /** Take the person to where it is answered: its card in its conversation, opened if need be. */
+  onShowInConversation: (request: BotRequest) => void;
   /** Whether a reply to it was begun and not sent, so the way back to it says Resume. */
   replyBegun: boolean;
+  /** Whether it was raised in the conversation on screen, where a message typed here answers it. */
+  inThisConversation: boolean;
 }) {
   const answer = useMutation(answerRequestMutationOptions(queryClient));
   const [checking, setChecking] = useState(false);
   const [unsure, setUnsure] = useState(false);
+  /*
+   * ANSWERED IN ITS CONVERSATION (`answeredIn: conversation`): a card the Bot drew, or a Bot that
+   * paused its own run. The dock still shows what it asks and its answers, as the design's dock does
+   * for every request: a card drawn on this screen is answered here, its own way
+   * (`lib/requests/live-cards.ts`); a paused run in this conversation takes the person's reply as the
+   * conversation's next message; anything else takes the person to it, opened at its card.
+   */
+  const inConversation = request.answeredIn !== "here";
+  const live = useLiveCard(inConversation ? request.toolCallId : null);
+  // What was pressed on a drawn card, and what it offered: held until the request leaves the list.
+  const [sentToCard, setSentToCard] = useState<{
+    picked: string;
+    options: LiveCard["options"];
+  } | null>(null);
+  const answersByMessage =
+    inConversation &&
+    !live &&
+    inThisConversation &&
+    request.source.kind === "interrupt";
   const titleId = `request-title-${request.id}`;
   const busy = answer.isPending || checking;
   const conflict = conflictOf(answer.error);
@@ -134,8 +158,7 @@ export function RequestCard({
     }
   };
 
-  const answerHere =
-    request.answeredIn !== "conversation" && request.canAnswer && !unsure;
+  const answerHere = !inConversation && request.canAnswer && !unsure;
   const decisions = request.kind === "approval" ? approvalChoices(request) : [];
   const primary = decisions.find((one) => one.decision !== "deny");
   const deny = decisions.find((one) => one.decision === "deny");
@@ -173,13 +196,85 @@ export function RequestCard({
             <ApprovalBody action={request.approval.action} />
           </div>
         ) : null}
-        {request.answeredIn === "conversation" ? (
-          <div className="rd-choices">
+        {inConversation && (live || sentToCard) ? (
+          <fieldset aria-labelledby={titleId} className="rd-choices">
+            {(live?.options ?? sentToCard?.options ?? []).map(
+              (option, index) => {
+                const held = !live || sentToCard !== null;
+                const press = () => {
+                  if (!live || sentToCard) return;
+                  setSentToCard({
+                    picked: option.value,
+                    options: live.options,
+                  });
+                  live.submit({ value: option.value });
+                };
+                const busy = sentToCard?.picked === option.value || undefined;
+                // An approval card as the dock draws an approval: yes in the Bot's colour, no beside it.
+                if (request.kind === "approval")
+                  return index === 0 ? (
+                    <Button
+                      aria-busy={busy}
+                      className="rd-primary"
+                      disabled={held}
+                      key={option.value}
+                      onClick={press}
+                      variant="bot"
+                    >
+                      {option.label}
+                    </Button>
+                  ) : (
+                    <button
+                      aria-busy={busy}
+                      disabled={held}
+                      key={option.value}
+                      onClick={press}
+                      type="button"
+                    >
+                      {option.label}
+                    </button>
+                  );
+                return (
+                  <Button
+                    aria-busy={busy}
+                    disabled={held}
+                    key={option.value}
+                    onClick={press}
+                    variant="choice"
+                  >
+                    {option.label}
+                  </Button>
+                );
+              },
+            )}
+            {live?.takesWords && !sentToCard ? (
+              <button
+                aria-label={replyBegun ? "Resume reply" : "Write a reply"}
+                className="rd-ask-other"
+                onClick={onReply}
+                type="button"
+              >
+                <span>{replyBegun ? "Resume reply" : "Write a reply"}</span>
+              </button>
+            ) : null}
+          </fieldset>
+        ) : answersByMessage ? (
+          <fieldset aria-labelledby={titleId} className="rd-choices">
             <button
-              onClick={() => onShowInConversation?.(request)}
+              aria-label={replyBegun ? "Resume reply" : "Write a reply"}
+              className="rd-ask-other"
+              onClick={onReply}
               type="button"
             >
-              Answer in the conversation
+              <span>{replyBegun ? "Resume reply" : "Write a reply"}</span>
+            </button>
+          </fieldset>
+        ) : inConversation ? (
+          <div className="rd-choices">
+            <button onClick={() => onShowInConversation(request)} type="button">
+              {inThisConversation
+                ? "Show in conversation"
+                : "Open conversation"}
             </button>
           </div>
         ) : answerHere && severalParts && parts ? (
