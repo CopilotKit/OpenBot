@@ -785,11 +785,12 @@
   /*
    * Beside quick replies, Write a reply steps down to its pencil, as the design's does. On its own
    * (a question that takes words only) it keeps its words: a lone pencil would say nothing.
+   * Cancel for a task choice shares the button style, but has no icon to stand in for its label.
    */
   .request-dock
     [data-kind="question"]
     .rd-choices:has(> :not(.rd-ask-other))
-    .rd-ask-other {
+    .rd-ask-other:has(> svg) {
     padding: 0;
     width: 44px;
     flex-shrink: 0;
@@ -797,7 +798,7 @@
   .request-dock
     [data-kind="question"]
     .rd-choices:has(> :not(.rd-ask-other))
-    .rd-ask-other
+    .rd-ask-other:has(> svg)
     span {
     display: none;
   }
