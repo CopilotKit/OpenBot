@@ -1,23 +1,36 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, render } from "@testing-library/react";
+import { DirectoryMark } from "@/components/plugins/directory-mark";
 import { GithubMark, PluginLogo } from "@/components/plugins/plugin-logo";
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
 afterEach(cleanup);
 afterAll(() => GlobalRegistrator.unregister());
 
-test("a missing or broken logo uses the plug, and a new URL can load", () => {
-  const view = render(<PluginLogo />);
+test("a missing or broken logo, with no name, uses the plug, and a new URL can load", () => {
+  const view = render(<PluginLogo appId={undefined} name="" />);
   expect(view.container.querySelector("svg")).not.toBeNull();
-  view.rerender(<PluginLogo logo="https://example.com/logo.svg" />);
+  view.rerender(
+    <PluginLogo
+      appId={undefined}
+      logo="https://example.com/logo.svg"
+      name=""
+    />,
+  );
   const image = view.container.querySelector("img");
   if (!image) throw new Error("Expected the app logo");
   expect(image.getAttribute("src")).toBe("https://example.com/logo.svg");
   fireEvent.error(image);
   expect(view.container.querySelector("img")).toBeNull();
   expect(view.container.querySelector("svg")).not.toBeNull();
-  view.rerender(<PluginLogo logo="https://example.com/new-logo.svg" />);
+  view.rerender(
+    <PluginLogo
+      appId={undefined}
+      logo="https://example.com/new-logo.svg"
+      name=""
+    />,
+  );
   expect(view.container.querySelector("img")?.getAttribute("src")).toBe(
     "https://example.com/new-logo.svg",
   );
@@ -45,8 +58,8 @@ test("where the server has no logo, the mark the app ships for the service; else
   expect(src({ appId: "notion", logo: "", name: "Notion" })).toEndWith(
     "/brands/notion.svg",
   );
-  // Named only, as a caller that passes no key draws it.
-  expect(src({ logo: null, name: "Google Drive" })).toEndWith(
+  // Named only, as a caller that has no key draws it.
+  expect(src({ appId: undefined, logo: null, name: "Google Drive" })).toEndWith(
     "/brands/google-drive.svg",
   );
   // The server's own logo comes first.
@@ -61,7 +74,11 @@ test("where the server has no logo, the mark the app ships for the service; else
 
 test("a server logo that fails to load gives way to the shipped mark", () => {
   const view = render(
-    <PluginLogo logo="https://logos.test/broken.png" name="Slack" />,
+    <PluginLogo
+      appId={undefined}
+      logo="https://logos.test/broken.png"
+      name="Slack"
+    />,
   );
   const image = view.container.querySelector("img");
   if (!image) throw new Error("Expected the server's logo");
@@ -71,8 +88,46 @@ test("a server logo that fails to load gives way to the shipped mark", () => {
   );
 });
 
+/*
+ * BROWSE DREW ITS OWN `<img>`. The directory's mark went straight from the broker's logo to the
+ * initial, so Slack without a broker logo, or with one that failed to load, was "S" in Browse and
+ * its own mark everywhere else. It draws through PluginLogo now, in the same 32px icon box whatever
+ * it shows.
+ */
+test("Browse's mark falls back to the mark the app ships, in one box", () => {
+  const view = render(
+    <DirectoryMark
+      appId="slack"
+      logo="https://broker.test/slack.png"
+      name="Slack"
+    />,
+  );
+  const box = view.container.querySelector("[data-slot=item-media]");
+  expect(box?.getAttribute("data-variant")).toBe("icon");
+  const image = box?.querySelector("img");
+  if (!image) throw new Error("Expected the broker's logo");
+  expect(image.getAttribute("src")).toBe("https://broker.test/slack.png");
+  fireEvent.error(image);
+  expect(box?.querySelector("img")?.getAttribute("src")).toEndWith(
+    "/brands/slack.svg",
+  );
+  expect(box?.getAttribute("data-variant")).toBe("icon");
+  view.unmount();
+
+  const none = render(<DirectoryMark appId="gmail" logo={null} name="Gmail" />);
+  expect(none.container.querySelector("img")?.getAttribute("src")).toEndWith(
+    "/brands/gmail.svg",
+  );
+});
+
 test("a loaded logo sits on a white tile in dark mode, so a black mark still shows", () => {
-  const view = render(<PluginLogo logo="https://example.com/github.svg" />);
+  const view = render(
+    <PluginLogo
+      appId="acme"
+      logo="https://example.com/github.svg"
+      name="Acme"
+    />,
+  );
   expect(view.container.querySelector("img")?.className).toContain(
     "dark:bg-white",
   );
@@ -83,7 +138,9 @@ test("a loaded logo sits on a white tile in dark mode, so a black mark still sho
  * so its tile stayed blank and the fallback never took over. A logo loads at once.
  */
 test("a logo loads at once, never lazily", () => {
-  const view = render(<PluginLogo logo="https://example.com/logo.svg" />);
+  const view = render(
+    <PluginLogo appId="acme" logo="https://example.com/logo.svg" name="Acme" />,
+  );
   expect(view.container.querySelector("img")?.getAttribute("loading")).toBe(
     "eager",
   );
@@ -96,6 +153,7 @@ test("a logo loads at once, never lazily", () => {
 test("GitHub's bundled mark draws in the text color, with no picture and no white tile", () => {
   const view = render(
     <PluginLogo
+      appId="github"
       fallback={<span>fallback</span>}
       logo={GithubMark}
       name="GitHub"

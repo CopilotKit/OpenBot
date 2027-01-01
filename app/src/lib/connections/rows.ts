@@ -64,9 +64,12 @@ export type ConnectionRow = {
    * for. It reads Needs attention, and its press is Try again: there is no account to reconnect.
    */
   failing?: true;
-  /** What draws the row's mark: a catalogue icon, an app's logo, or an identity provider's icon. */
+  /**
+   * What draws the row's mark: an app's logo as the server answers it (the directory's, or OpenBot's
+   * catalogue's official one, null for OpenBot's own apps), which `PluginLogo` draws with the row's
+   * key, or an identity provider's.
+   */
   mark:
-    | { kind: "catalogue"; key: string }
     | { kind: "logo"; logo: string | null | undefined }
     | { kind: "provider"; provider: "github" | "slack" };
 };
@@ -165,7 +168,7 @@ export function connectionRows(input: {
         state: state(entry.key),
         notConnected: !input.connected.has(entry.key),
         added: true,
-        mark: { kind: "catalogue", key: entry.key },
+        mark: { kind: "logo", logo: entry.logo },
       }),
     ),
     ...input.brokered
@@ -325,7 +328,7 @@ function personalAppRow(
     key: entry.key,
     title: entry.title,
     summary: entry.summary,
-    mark: { kind: "catalogue", key: entry.key } as const,
+    mark: { kind: "logo", logo: entry.logo } as const,
   };
   if (entry.auth === "user-oauth")
     return {

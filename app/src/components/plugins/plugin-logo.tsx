@@ -17,11 +17,16 @@ export const LOGO_TILE = "rounded-sm dark:bg-white dark:p-0.5";
 
 const vendorMarks = new Map([["googledrive", IconBrandGoogleDrive]]);
 
-export function appVendorMark(id: string) {
+/*
+ * Not exported: a screen that picked its own mark from these (its logo, else Notion's, else an
+ * initial) skipped the server's logo and the other bundled marks, and drew its own order. Every
+ * screen asks `PluginLogo`, with the app's key and name.
+ */
+function appVendorMark(id: string) {
   return vendorMarks.get(appKey(id));
 }
 
-export function appVendorLogo(id: string): string | undefined {
+function appVendorLogo(id: string): string | undefined {
   return appKey(id) === "notion" ? notionLogo : undefined;
 }
 
@@ -53,8 +58,9 @@ export function GithubMark({ className }: { className?: string }) {
 
 /**
  * GitHub's mark for its account tile and page, bundled, so it is the same in every organization and
- * loads nothing from outside. Slack has none bundled yet: its tile keeps its own icon, which a logo
- * address loaded from the directory left blank in WebKit.
+ * loads nothing from outside. Slack's is the one the app ships (`brand-marks.ts`), which `PluginLogo`
+ * finds by the key or name; a logo address loaded from the directory had left its tile blank in
+ * WebKit.
  */
 export function identityVendorLogo(
   provider: "github" | "slack",
@@ -66,9 +72,9 @@ export function identityVendorLogo(
  * The mark the app ships for a service, found by its id or key, else by its name: one of the ten
  * most used services' own marks (onboarding's `brand-marks.ts`), else Notion's or Google Drive's.
  */
-export function bundledAppMark(
-  appId: string | undefined,
-  name: string | undefined,
+function bundledAppMark(
+  appId: string | null | undefined,
+  name: string,
 ): string | BundledMark | undefined {
   return (
     brandMark({ key: appId ?? "", title: name }) ??
@@ -89,7 +95,12 @@ export function bundledAppMark(
  *
  * The initial rather than a generic plug because a list of apps that all show the same plug is a
  * column of identical tiles, which tells nobody anything; "T" and "G" at least tell Todoist from
- * GitHub at a glance. The plug is left only for a caller with no name to take an initial from.
+ * GitHub at a glance. The plug is left only for an empty name.
+ *
+ * THE NAME AND THE KEY ARE REQUIRED. Four screens (New Bot, a Bot's access, and two chat cards)
+ * passed the server's logo alone, so the bundled mark was never found and they drew a plug where
+ * every other screen drew the vendor's mark. Leaving either out is now a type error: `appId` is
+ * `undefined` only where the caller has no key at all.
  */
 export function PluginLogo({
   logo,
@@ -98,9 +109,10 @@ export function PluginLogo({
   fallback,
 }: {
   logo?: string | BundledMark | null;
-  name?: string;
+  /** The app's name: finds its bundled mark by name, and gives the initial where it has none. */
+  name: string;
   /** The app's id or key, to find its bundled mark where the server has no logo. */
-  appId?: string;
+  appId: string | null | undefined;
   /** Drawn instead of the initial when there is no logo or it fails: a vendor's own icon. */
   fallback?: React.ReactNode;
 }) {
@@ -131,8 +143,11 @@ export function PluginLogo({
   );
 }
 
-/** The first letter of an app's name, drawn where its logo would go. Hidden from screen readers: the row's title already says the name. */
-export function AppInitial({ name }: { name: string }) {
+/**
+ * The first letter of an app's name, drawn where its logo would go. Hidden from screen readers: the
+ * row's title already says the name. Only `PluginLogo` draws it, last, once no mark is found.
+ */
+function AppInitial({ name }: { name: string }) {
   const initial = name.trim().charAt(0).toUpperCase();
   return (
     <span aria-hidden className="font-medium text-sm leading-none">
