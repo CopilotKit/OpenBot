@@ -91,8 +91,33 @@ export type ConversationServer = {
   ownLicence: (on: boolean) => void;
   /** Whether a run stays under way once it has begun, so Stop stays on screen, from here on. */
   holdsRuns: (on: boolean) => void;
+  /**
+   * A turn sent from another device, as the person's `text`: under way on the server, its first
+   * words streamed, until `finish` ends it. So a test can send while a turn it did not start goes on.
+   */
+  elsewhere: (text: string) => { finish: () => void };
+  /**
+   * From here on, the thread's gateway holds what a join replays (the replay and its end), as a slow
+   * replay on a long thread does, until the function handed back is called.
+   */
+  holdReplay: () => () => void;
   stop: () => Promise<void>;
 };
+
+/** A latch: `wait` resolves once `open` is called; open from the start. */
+function latch() {
+  let open = () => {};
+  let wait: Promise<void> = Promise.resolve();
+  return {
+    close: () => {
+      wait = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      return () => open();
+    },
+    wait: () => wait,
+  };
+}
 
 /**
  * The server, started. Every run answers at once with `answer`. Uploads are kept whole, by the type
@@ -120,6 +145,7 @@ export async function startConversationServer({
   let origin = "";
   let minted = 0;
   let seq = 0;
+  const replay = latch();
 
   /** A fresh join token, as the runtime hands one out on every run, connect and join-token ask. */
   const credentials = () => {
@@ -220,7 +246,8 @@ export async function startConversationServer({
     });
   }
 
-  function joined(send: Send, params: Record<string, unknown>) {
+  async function joined(send: Send, params: Record<string, unknown>) {
+    await replay.wait();
     const run = scene.current;
     const mode = params.stream_mode === "run" ? "run" : "connect";
     if (!run) {
@@ -456,7 +483,7 @@ export async function startConversationServer({
           if (socket.data.open && socket.readyState === 1)
             socket.send(JSON.stringify([joinRef, null, topic, event, body]));
         };
-        joined(send, (payload ?? {}) as Record<string, unknown>);
+        void joined(send, (payload ?? {}) as Record<string, unknown>);
       },
     },
   });
@@ -479,6 +506,30 @@ export async function startConversationServer({
     holdsRuns: (on) => {
       holdsRuns = on;
     },
+    elsewhere: (text) => {
+      // Started as a turn sent from another device: under way, and kept so until `finish`.
+      const was = holdsRuns;
+      holdsRuns = true;
+      const runId = `elsewhere-${Date.now().toString(36)}`;
+      start({
+        runId,
+        messages: [{ id: `said-${runId}`, role: "user", content: text }],
+      });
+      holdsRuns = was;
+      return {
+        finish: () => {
+          const run = scene.current;
+          if (!run || run.id !== runId || run.over) return;
+          emit(run, { type: "TEXT_MESSAGE_END", messageId: `reply-${runId}` });
+          emit(run, { type: "RUN_FINISHED" });
+          run.over = true;
+          for (const send of scene.listeners)
+            send("stream_idle", { latestEventId: `event-${seq}` });
+          scene.listeners.clear();
+        },
+      };
+    },
+    holdReplay: () => replay.close(),
     stop: () => server.stop(true),
   };
 }

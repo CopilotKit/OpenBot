@@ -294,6 +294,28 @@ afterAll(async () => {
 const LAPTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
 
+/** How many runs the runtime took whose last words from the person are `text`. */
+const ran = (text: string) =>
+  server
+    .scene()
+    .posted.filter((run) =>
+      JSON.stringify(
+        (run.messages as { role: string }[] | undefined)
+          ?.filter((message) => message.role === "user")
+          .at(-1) ?? null,
+      ).includes(text),
+    ).length;
+
+/**
+ * Each scene starts from a runtime that has run nothing: a run one scene sent is stored in the one
+ * thread the runtime plays, and a main chat opened after it was not empty, so it never greeted.
+ */
+function freshScene() {
+  conversations.clear();
+  sent.length = 0;
+  server.reset();
+}
+
 async function open(
   engine: string,
   window: { width: number; height: number },
@@ -390,10 +412,9 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
           // Send, as a phone's Return adds a line.
           await page.getByRole("button", { name: "Send message" }).click();
           await page.waitForURL(/\/channel\/main-sales/);
-          expect(sent.map((one) => one.path)).toEqual([
-            `${ORGANIZATION}/conversations/main-sales/messages`,
-          ]);
-          expect(sent[0]?.body.botId).toBe("sales");
+          // Sent as the conversation's own run, with its tools, never through the server's send.
+          await expectSettled(() => ran("Draft the renewal note.")).toBe(1);
+          expect(sent).toEqual([]);
           await page.close();
         }
       });
@@ -546,9 +567,8 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
     ] as const)
       test(`the empty main chat greets, and New Subthread opens a draft made into a subthread on its first send, on a ${size} in ${engine}`, async () => {
         for (const theme of ["light", "dark"] as const) {
-          conversations.clear();
+          freshScene();
           conversations.set(CONVERSATION, mainOf(BOT_ID));
-          sent.length = 0;
           const page = await open(
             engine,
             window,
@@ -600,15 +620,11 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
             await page
               .getByRole("link", { name: "Back to General Assistant" })
               .waitFor();
+            // The subthread is made, and its first message goes as its own run, once.
+            await expectSettled(() => ran("Outline the launch.")).toBe(1);
             expect(sent.map((one) => one.path)).toEqual([
               `${ORGANIZATION}/conversations/${CONVERSATION}/subthreads`,
-              expect.stringMatching(
-                new RegExp(
-                  `^${ORGANIZATION}/conversations/sub-[^/]+/messages$`,
-                ),
-              ),
             ]);
-            expect(sent[1]?.body.text).toBe("Outline the launch.");
             // Listed in the Bot's Subthreads once it opens: the list reads on no timer of its own, so
             // the row comes from the subthread just made, not from a later read.
             await page
@@ -673,10 +689,9 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
     ] as const)
       test(`a subthread a Bot started opens on its subject and its messages, with no introduction of the Bot, on a ${size} in ${engine}`, async () => {
         for (const theme of ["light", "dark"] as const) {
-          conversations.clear();
+          freshScene();
           conversations.set(CONVERSATION, mainOf(BOT_ID));
           conversations.set(BOT_SUBTHREAD.id, BOT_SUBTHREAD);
-          sent.length = 0;
           const page = await open(
             engine,
             window,

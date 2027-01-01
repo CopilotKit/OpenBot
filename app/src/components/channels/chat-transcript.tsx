@@ -475,6 +475,11 @@ type ChatTranscriptProps = {
    */
   onCarryOn?: () => void;
   /**
+   * Send again a message that never reached the server, drawn as Try again beside `stopped`. Its
+   * words are back in the message box, and this sends them from there.
+   */
+  onSendUnsent?: () => void;
+  /**
    * Stop a turn that goes on by itself at a usage limit's reset (`TurnEnding.resumesAt` on
    * `stopped`), before it does: drawn as Stop beside the time it goes on.
    */
@@ -822,12 +827,15 @@ function Stopped({
   messageId,
   reason,
   onCarryOn,
+  onSendUnsent,
   onStopResume,
   onDismiss,
   notice,
   history = false,
 }: {
   reason: Failure;
+  /** A message that never reached the server can be sent again from here. See the transcript's. */
+  onSendUnsent?: () => void;
   threadId?: string;
   messageId?: string;
   /** Stops a turn that goes on by itself at a usage limit's reset. See the transcript's. */
@@ -912,6 +920,10 @@ function Stopped({
           Stop
         </Button>
       ) : null
+    ) : onSendUnsent ? (
+      <Button onClick={onSendUnsent} size="sm" variant="outline">
+        Try again
+      </Button>
     ) : onCarryOn ? (
       <>
         <Button onClick={onCarryOn} size="sm" variant="outline">
@@ -4005,6 +4017,7 @@ export function ChatTranscript({
   refusals = NO_REFUSALS,
   stoppedNotice,
   onCarryOn,
+  onSendUnsent,
   onStopResume,
   onContinueStopped,
   onMakeArtifact,
@@ -5360,6 +5373,7 @@ export function ChatTranscript({
                                   : undefined
                               }
                               onCarryOn={onCarryOn}
+                              onSendUnsent={onSendUnsent}
                               onStopResume={onStopResume}
                               onDismiss={onDismissStopped}
                               reason={stopped}
