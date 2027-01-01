@@ -47,6 +47,7 @@ import {
 } from "./bot-page-lists";
 import { BotPluginsSections } from "./bot-plugins";
 import { BotUsageGroup, BotUsagePage } from "./bot-usage";
+import { InstructionsFilePage } from "./instructions-files";
 import { ButtonRow, LinkRow, useFollow } from "./rows";
 import {
   AgentUrlPage,
@@ -90,6 +91,8 @@ export const BOT_PAGE_TITLES = {
   removeKey: "Remove key?",
   reset: "Reset Bot?",
   delete: "Delete Bot?",
+  // Setup's files (instructions-files.tsx): INSTRUCTIONS.md, the one with an address.
+  instructionsFile: "INSTRUCTIONS.md",
 } as const;
 
 export type BotPageScreen = keyof typeof BOT_PAGE_TITLES;
@@ -317,6 +320,8 @@ function PageContent({
       return <ResetBotPage back={back} bot={bot} />;
     case "delete":
       return <DeleteBotPage back={back} bot={bot} />;
+    case "instructionsFile":
+      return <InstructionsFilePage bot={bot} />;
   }
 }
 

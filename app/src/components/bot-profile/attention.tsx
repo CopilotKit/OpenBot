@@ -6,6 +6,7 @@ import {
   lastPingQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
 import { useBotAttention } from "@/lib/channels/unread";
+import { useRedesign } from "@/lib/deployment/queries";
 // Whether this browser, or OpenBot Desktop, lets OpenBot interrupt: the same answer the offer to
 // turn notifications on reads, so the two cannot disagree.
 import { notificationsAllowed } from "@/lib/notifications/permission";
@@ -147,6 +148,7 @@ const titleKey = (title: string) =>
 export function pingNotice(
   items: Pick<ProactiveSuggestion, "botId" | "title" | "originBots">[],
   botName: (agentId: string) => string | undefined,
+  redesign = false,
 ): { title: string; body: string } {
   const seen = new Set<string>();
   const once = items.filter((item) => {
@@ -158,7 +160,7 @@ export function pingNotice(
   if (once.length === 0)
     return {
       title: "Something needs you",
-      body: "Open Bots to see what's waiting.",
+      body: `Open ${redesign ? "Inbox" : "Bots"} to see what's waiting.`,
     };
   const lines = once.slice(0, PING_LISTED).map((item) => {
     const bot = botName(item.botId);
@@ -184,13 +186,23 @@ export function pingNotice(
 }
 
 /**
- * Where a "needs you" notice opens: the conversation that is waiting, when there is one, so the
- * person lands on the question or the card itself. Otherwise the Bot's page, which lists what it
- * waits on.
+ * Where what waits on the person is listed: Inbox in the new design, which lists it across Bots;
+ * the Bots page's Needs you board in today's. A ping, which folds several Bots' items, opens here.
  */
-export function noticePath(bot: BotAttention): string {
-  return bot.waitingIn
-    ? `/channel/${encodeURIComponent(bot.waitingIn)}`
+export function needsYouPath(redesign: boolean): string {
+  return redesign ? "/inbox" : "/bots";
+}
+
+/**
+ * Where a "needs you" notice opens: the conversation that is waiting, when there is one, so the
+ * person lands on the question or the card itself. Otherwise where what the Bot waits on is listed:
+ * Inbox in the new design, the Bot's page in today's. Never an address the new design no longer
+ * draws, so a click lands with no hop.
+ */
+export function noticePath(bot: BotAttention, redesign = false): string {
+  if (bot.waitingIn) return `/channel/${encodeURIComponent(bot.waitingIn)}`;
+  return redesign
+    ? needsYouPath(true)
     : `/bots/${encodeURIComponent(bot.botId)}`;
 }
 
@@ -202,8 +214,14 @@ export function noticePath(bot: BotAttention): string {
  * Check-in items are left to the ping: a Bot's items count rising is not news on its own, because
  * the ping pushes only what can't wait, and the rest waits for the morning brief.
  */
-function useAttentionNotifications(bots: BotAttention[] | undefined) {
+function useAttentionNotifications(
+  bots: BotAttention[] | undefined,
+  redesign: boolean,
+) {
   const seen = useRef<Map<string, number> | null>(null);
+  // Read as the notice goes out, not a reason to announce again.
+  const inRedesign = useRef(redesign);
+  inRedesign.current = redesign;
   // Asks OpenBot Desktop now, while OpenBot is in front, so its answer is in before anything needs
   // the person.
   useEffect(() => {
@@ -231,7 +249,7 @@ function useAttentionNotifications(bots: BotAttention[] | undefined) {
           tag: bot.waitingIn
             ? conversationTag(bot.waitingIn)
             : `openbot-attention-${bot.botId}`,
-          path: noticePath(bot),
+          path: noticePath(bot, inRedesign.current),
         });
     });
   }, [bots]);
@@ -249,7 +267,10 @@ function useAttentionNotifications(bots: BotAttention[] | undefined) {
 function usePingNotifications(
   lastPingId: string | null | undefined,
   bots: BotAttention[] | undefined,
+  redesign: boolean,
 ) {
+  const inRedesign = useRef(redesign);
+  inRedesign.current = redesign;
   // Read only when a ping arrives: the badge has no other use for the list, so it does not poll it.
   const suggestions = useQuery({
     ...proactiveSuggestionsQueryOptions(),
@@ -271,13 +292,14 @@ function usePingNotifications(
       const notice = pingNotice(
         (data ?? []).filter((item) => item.pingId === lastPingId),
         (agentId) => names.current?.find((bot) => bot.botId === agentId)?.name,
+        inRedesign.current,
       );
-      // Bots lists what the ping carried first, under Needs you.
+      // Where what the ping carried is listed: Inbox in the new design, Bots' Needs you in today's.
       showNotice({
         title: notice.title,
         body: notice.body,
         tag: `openbot-ping-${lastPingId}`,
-        path: "/bots",
+        path: needsYouPath(inRedesign.current),
       });
     })();
   }, [lastPingId, refetch]);
@@ -336,8 +358,9 @@ export function NeedsYouCount({
 export function AttentionNotices() {
   const attention = useQuery(botAttentionQueryOptions());
   const lastPing = useQuery(lastPingQueryOptions());
-  useAttentionNotifications(attention.data);
-  usePingNotifications(lastPing.data, attention.data);
+  const redesign = useRedesign();
+  useAttentionNotifications(attention.data, redesign);
+  usePingNotifications(lastPing.data, attention.data, redesign);
   return null;
 }
 

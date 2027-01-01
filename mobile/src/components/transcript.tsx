@@ -2,6 +2,8 @@ import { Button } from "heroui-native/button";
 import { memo, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useAppLogos } from "../app-logos";
+import { listWords } from "../shared-copy/inbox-words";
+import { useRedesign } from "../use-redesign";
 import {
   IconAlertTriangle,
   IconChevronDown,
@@ -462,6 +464,8 @@ export function DecisionCard({
 }) {
   const [picked, setPicked] = useState(options[0]?.value ?? "");
   const pickedOption = options.find((option) => option.value === picked);
+  // The chip's word: the new design's one signal for what waits on the person, or today's.
+  const waiting = listWords(useRedesign().on).waiting;
   return (
     <View
       accessibilityLabel={`Waiting for your approval: ${title}`}
@@ -479,7 +483,7 @@ export function DecisionCard({
         <View className="h-5 justify-center">
           <View className={`rounded-md px-1.5 py-0.5 ${statusInk.warning}`}>
             <Text variant="caption" tone="warning" className="font-medium">
-              Waiting on you
+              {waiting}
             </Text>
           </View>
         </View>

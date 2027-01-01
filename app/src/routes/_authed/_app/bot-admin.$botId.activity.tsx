@@ -5,7 +5,7 @@ import { type AgentProfile, agentQueryOptions } from "@/lib/agents/queries";
 import { seesActivity } from "@/lib/bot-admin/access";
 import { type UsageDays, usageDaysOf } from "@/lib/bot-usage/queries";
 import { searchTextEntry } from "@/lib/search-text";
-import { redesignOffered } from "./-redesign-old-address";
+import { botAdminTabToBotSettings } from "./-bot-settings-address";
 
 type ActivitySearch = { days?: UsageDays; trace?: string };
 
@@ -25,15 +25,11 @@ export const Route = createFileRoute("/_authed/_app/bot-admin/$botId/activity")(
        * `get_bot_usage` card's) opens Usage; any other, Activity. That page draws only what the
        * person may see, as this tab does.
        */
-      if (await redesignOffered(context.queryClient))
-        throw redirect({
-          to: "/bots/$agentId",
-          params: { agentId: params.botId },
-          search: {
-            settings: search.days === undefined ? "activity" : "usage",
-          },
-          replace: true,
-        });
+      await botAdminTabToBotSettings(
+        context.queryClient,
+        params.botId,
+        search.days === undefined ? "activity" : "usage",
+      );
       let agent: AgentProfile;
       try {
         agent = await context.queryClient.ensureQueryData(

@@ -239,6 +239,74 @@
   line-height: 1.4;
 }
 
+/*
+ * The first task's rows (first-visit-task.tsx), the design's choice rows: the Bot's orb, its name
+ * over the task, and a circle that is ticked on the picked row. 21 under the lead, as the lead's
+ * own margin puts what follows it.
+ */
+.fv-choices {
+  margin-top: 21px;
+}
+.fv-choice {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  gap: 14px;
+  width: 100%;
+  min-width: 44px;
+  min-height: 53px;
+  margin-top: 3px;
+  padding: 12px 13px;
+  border-radius: var(--radius);
+  text-align: left;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.fv-choice > .fv-choice-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fv-choice > :not(.fv-choice-text) {
+  flex: none;
+}
+/* The message, two lines tall as the design's, not grown to its words. */
+.fv-body textarea.fv-message {
+  field-sizing: fixed;
+}
+.fv-choice b {
+  font-size: 14.5px;
+  font-weight: 540;
+}
+.fv-choice small {
+  display: block;
+  margin-top: 1px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.fv-choice .fv-choice-mark {
+  flex: none;
+  width: 19px;
+  height: 19px;
+  color: var(--muted-foreground);
+}
+.fv-choice[aria-pressed="true"] {
+  background: var(--accent);
+}
+.fv-choice[aria-pressed="true"] .fv-choice-mark {
+  color: var(--foreground);
+}
+.fv-choice:disabled {
+  opacity: 0.76;
+  cursor: default;
+}
+.fv-error {
+  margin: 14px 0 0;
+  font-size: 14px;
+  color: var(--destructive);
+}
+
 /* A booking calendar opened from OpenBot for Business, under the step. */
 .fv-booking {
   margin-top: 21px;
@@ -292,6 +360,78 @@
   background: var(--foreground);
 }
 
+/*
+ * A GATE IN THE CARD (`GateCard`): sign-in and the pages before or outside the app. Its ways on (a
+ * provider's button, a company's sign-in, a choice of organization) stand in the body under its
+ * heading, at the size the design gives the card's button; its one main way on is the foot's.
+ */
+.fv-ways {
+  display: grid;
+  gap: 8px;
+  margin-top: 24px;
+}
+.fv-ways [data-slot="button"],
+.fv-ways a[data-slot="button"] {
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  font-size: 14px;
+  font-weight: 560;
+}
+.fv-ways details summary {
+  font-size: 13px;
+}
+/* The app's mark over the connecting page's heading, where Welcome's orb is on a phone. */
+.fv-consent-mark {
+  margin-bottom: 18px;
+}
+.fv-error {
+  color: var(--alert);
+}
+/* Sign out, where the card's close is, on a gate that has one: in the header, as quiet as its arrow. */
+.fv-header .fv-gate-close {
+  margin-left: auto;
+  min-width: 44px;
+  min-height: 44px;
+  height: auto;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 510;
+  color: var(--muted-foreground);
+}
+/* A gate's choice of organization: one row each, the one the person is in marked. */
+.fv-choices {
+  display: grid;
+  margin-top: 24px;
+  border-top: 1px solid var(--border);
+}
+.fv-choices > button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  text-align: left;
+}
+.fv-choices > button > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fv-choices small {
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+.fv-choices > button:disabled {
+  opacity: 0.5;
+}
+.fv-choices > button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
 /* Sign out, where the card's close is: the page's own (`PageSignOut`), over the header's right. */
 .fv-sign-out {
   position: fixed;
@@ -309,7 +449,10 @@
 
 @media (hover: hover) {
   .fv-header-button:hover,
-  .fv-sign-out:hover {
+  .fv-choice:hover:not(:disabled),
+  .fv-sign-out:hover,
+  .fv-header .fv-gate-close:hover,
+  .fv-choices > button:not(:disabled):hover {
     background: var(--accent);
   }
   .fv-actions [data-first-next]:hover {
@@ -364,6 +507,10 @@
       padding-inline: 13px;
       gap: 8px;
     }
+    & .fv-choice {
+      gap: 10px;
+      padding: 10px 11px;
+    }
   }
 }
 .fv-backdrop {
@@ -407,6 +554,10 @@
   .fv-card .fv-mini {
     margin-bottom: 14px;
   }
+  .fv-card .fv-choice {
+    padding: 7px 10px;
+    min-height: 46px;
+  }
 }
 @media (max-height: 400px) {
   .fv-card .fv-mini {
@@ -415,4 +566,13 @@
   .fv-card .fv-header {
     max-height: 44px;
   }
+}
+
+/* A gate's buttons at the foot keep their own width, as the card's one button does. */
+.fv-card[data-gate] .fv-actions [data-slot="button"] {
+  width: auto;
+}
+/* The connecting page's app mark stands where the orb would, on a phone too. */
+.fv-card .fv-body:has(.fv-consent-mark) .fv-mini {
+  display: none;
 }

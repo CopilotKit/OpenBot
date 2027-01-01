@@ -5,20 +5,9 @@ import {
   openDuplicateInMaker,
 } from "@/components/bot-settings/duplicate-bot";
 import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
-import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ItemDialog } from "@/components/items/item-page";
-import { ConnectionBanner } from "@/components/layout/connection-banner";
-import { LicenceBanner } from "@/components/layout/licence-banner";
 import { PageArrival } from "@/components/layout/page-arrival";
-import { PlanBanner } from "@/components/layout/plan-banner";
-import { SelfHostBanner } from "@/components/layout/self-host-banner";
-import { SupportSessionBanner } from "@/components/layout/support-session-banner";
-import { UpdateBanner } from "@/components/layout/update-banner";
-import { BillingBanner } from "@/components/licence/billing-bar";
-import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
-import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
-import { MovedElsewhereBanner } from "@/components/moves/moved-elsewhere-banner";
-import { LeftOrganizationBanner } from "@/components/organizations/left-organization-banner";
+import { TopBanners } from "@/components/layout/top-banners";
 import {
   PhoneRowPreview,
   PhoneSheetItem,
@@ -29,6 +18,7 @@ import {
 } from "@/components/redesign-phone";
 import { KeptStateProvider } from "@/lib/kept-state";
 import { useFollowTheKeyboard } from "@/lib/visible-screen";
+import { useActiveSkin } from "@/skins/registry";
 import { BotRail } from "./bot-rail/bot-rail";
 import { RailsToggle, useShellHotkeys } from "./rails-toggle";
 import { HiddenRailOpeners } from "./settings-openers";
@@ -39,6 +29,7 @@ import {
   SidePanelProvider,
   useSidePanel,
 } from "./side-panel/side-panel";
+import { SkipLinks } from "./skip-links";
 import type { RowPreview, WrapRow } from "./subthread-list/row";
 import { SubthreadList } from "./subthread-list/subthread-list";
 import { UndoProvider } from "./subthread-list/undo-toast";
@@ -162,22 +153,37 @@ function Shell({ list }: { list?: ReactNode }) {
   const panel = useSidePanel();
   const openPhoneList = useOpenPhoneList();
   useShellHotkeys();
+  // The person's skin, as a variant of this frame (skins/types.ts `SkinVariant`), or none.
+  const skin = useActiveSkin();
+  const variant = skin.variant;
+  const location = useRouterState({ select: (state) => state.location });
   // Inbox is across every Bot, so its pages have no Bot's subthread list beside them: the rail, then
   // Inbox, as the design draws it.
-  const atInbox = useRouterState({
-    select: (state) =>
-      state.location.pathname === "/inbox" ||
-      state.location.pathname.startsWith("/inbox/"),
-  });
-  const overlay = shell.small && shell.railsOpen;
+  const atInbox =
+    location.pathname === "/inbox" || location.pathname.startsWith("/inbox/");
+  /*
+   * A skin that reaches the Bots and subthreads through its own chrome never draws the Bot rail or
+   * the subthread list. Settings' navigation, which a page passes as `list`, still shows: it is how
+   * the person moves around Settings.
+   */
+  const botsHidden = variant?.rails === "hidden";
+  const railsHidden = botsHidden && list === undefined;
+  const overlay = !railsHidden && shell.small && shell.railsOpen;
   // A desktop keeps the Bot rail when the list is hidden; focus mode, and a small screen's closed
   // rails, hide both.
   const rails =
-    shell.focusMode || (shell.small && !shell.railsOpen)
+    railsHidden || shell.focusMode || (shell.small && !shell.railsOpen)
       ? "closed"
       : shell.railsOpen
         ? "open"
         : "list-closed";
+  const column = variant
+    ? (variant.column?.(
+        location.pathname,
+        location.search as Record<string, unknown>,
+      ) ?? "page")
+    : undefined;
+  const { Top, Bottom } = variant ?? {};
   return (
     <div
       className="redesign-shell"
@@ -185,13 +191,17 @@ function Shell({ list }: { list?: ReactNode }) {
       data-rails={rails}
       data-focus-mode={shell.focusMode ? "" : undefined}
       data-small={shell.small ? "" : undefined}
+      data-skin-variant={variant ? skin.id : undefined}
+      data-skin-column={column}
+      data-rails-hidden={railsHidden ? "" : undefined}
     >
+      <SkipLinks settings={list !== undefined} />
       <div
         className="shell-rails"
         data-overlay={overlay ? "" : undefined}
         id={RAILS_ID}
       >
-        <BotRail />
+        {botsHidden ? null : <BotRail />}
         <div
           className="shell-list"
           hidden={rails === "list-closed" || atInbox}
@@ -210,34 +220,35 @@ function Shell({ list }: { list?: ReactNode }) {
         />
       ) : null}
       <div className="shell-main" inert={overlay}>
-        {/* The page's head draws it in its own row where it has one (`SidebarToggle`). */}
-        {shell.toggleInHead ? null : <RailsToggle />}
-        <HiddenRailOpeners />
-        <SupportSessionBanner />
-        <BillingBanner />
-        <ConnectionBanner />
-        <LeftOrganizationBanner />
-        <PlanBanner />
-        <MovedElsewhereBanner />
-        <MovedAppsBanner />
-        <MovedBotKeysBanner />
-        <ImportReminderBanner />
-        <LicenceBanner />
-        <UpdateBanner />
-        <SelfHostBanner />
-        <div className="flex min-h-0 flex-1">
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <PageArrival>
-              <Outlet />
-            </PageArrival>
+        {/* A skin's own chrome over the page (skins/types.ts `SkinVariant.Top`), above the banners. */}
+        {Top ? <Top /> : null}
+        {/* Every top banner, in one strip above the lane (components/layout/top-banners.tsx). */}
+        <TopBanners />
+        {/* The content lane: the rails toggle and the page, under the strip, so no banner is under the toggle. */}
+        <div className="shell-lane">
+          {railsHidden ? null : (
+            <>
+              {/* The page's head draws it in its own row where it has one (`SidebarToggle`). */}
+              {shell.toggleInHead ? null : <RailsToggle />}
+              <HiddenRailOpeners />
+            </>
+          )}
+          <div className="flex min-h-0 flex-1">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <PageArrival>
+                <Outlet />
+              </PageArrival>
+            </div>
+            <NeedsYouPanel />
+            <ItemDialog />
           </div>
-          <NeedsYouPanel />
-          <ItemDialog />
         </div>
+        {Bottom ? <Bottom /> : null}
       </div>
       <SidePanelHost />
       {shell.small ? (
         <PhoneShell
+          tabs={!variant?.ownsPhoneTabs}
           closeList={() => panel.close()}
           listShown={
             panel.current?.name === "chats" || panel.current?.name === "bots"

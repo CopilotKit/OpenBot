@@ -72,3 +72,19 @@ export function conversationTitle(channel: {
 }): string {
   return (channel.summary || untitledLine(channel) || "").trim();
 }
+
+/**
+ * What a subthread, a group or a shared conversation is called wherever the new design names it:
+ * its row in the list, the heading over it, the question before leaving it. Its title, or "New
+ * subthread" for one nobody has named or used yet, and never its Bots' names (`name`), which read as
+ * the Bot: a shared conversation was headed "General Assistant, Courier" and its Leave asked about
+ * losing "General Assistant".
+ */
+export function subthreadTitle(channel: {
+  id?: string;
+  summary?: string | null;
+  opening?: string | null;
+  lastMessage?: string | null;
+}): string {
+  return conversationTitle(channel) || "New subthread";
+}

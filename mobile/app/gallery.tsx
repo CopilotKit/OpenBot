@@ -100,6 +100,7 @@ import {
 } from "../src/icons";
 import { ImportGallery } from "../src/imports/gallery";
 import { InboxGallery } from "../src/inbox/inbox-gallery";
+import { chatMenuRows } from "../src/main-chat/chat-menu";
 import { MainChatGallery } from "../src/main-chat/gallery";
 import {
   BotColorGallery,
@@ -141,6 +142,7 @@ import { typingLine } from "../src/shared-conversation/words";
 import type { MembershipEvent } from "../src/shared-copy/membership-words";
 import { SubthreadsGallery } from "../src/subthreads/gallery";
 import { SubthreadMenusGallery } from "../src/subthreads/menu-gallery";
+import { OptionsList } from "../src/subthreads/options-list";
 import { SubthreadPeekGallery } from "../src/subthreads/peek-gallery";
 import { SubthreadScopeGallery } from "../src/subthreads/scope-gallery";
 import { RedesignPreview } from "../src/use-redesign";
@@ -711,6 +713,30 @@ export default function Gallery() {
         </Part>
         <Part only={params.only} title="Chat menus">
           <SubthreadMenusGallery bars />
+        </Part>
+        <Part only={params.only} title="All subthread options">
+          <OptionsList
+            label="Subthread options"
+            rows={chatMenuRows({
+              kind: "subthread",
+              botName: "Research",
+              addPeople: false,
+              files: true,
+              group: true,
+              subthread: {
+                owner: false,
+                pinned: true,
+                archived: false,
+                botChange: true,
+                botCount: 2,
+                task: false,
+                botDrives: false,
+                routine: true,
+                archive: true,
+              },
+            })}
+            onPress={() => {}}
+          />
         </Part>
         <Part
           only={params.only}

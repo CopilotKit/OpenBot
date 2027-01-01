@@ -10,7 +10,7 @@
  *   screen, and in a subthread its Bot drives the bar with Take over in place of the box, or in one the person took
  *   over, Hand back on the box's + menu.
  */
-import { type Href, router } from "expo-router";
+import { router } from "expo-router";
 import {
   type ReactNode,
   useCallback,
@@ -19,10 +19,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { AccessibilityInfo, Linking } from "react-native";
+import { AccessibilityInfo } from "react-native";
 import type { ConversationMessage } from "../api";
 import type { Conversation } from "../api/generated/model";
-import { authClient, serverUrl } from "../auth";
+import { authClient } from "../auth";
 import type { FinishedBot } from "../bot-finish";
 import type {
   ComposerLook,
@@ -30,17 +30,17 @@ import type {
   ComposerTags,
 } from "../components/composer";
 import { queries } from "../queries";
+import { opensAs } from "../shared-conversation/offered";
 import { useSubthreadMenu } from "../subthreads/use-subthread-menu";
 import { useLoad } from "../use-load";
 import { readThroughOf, refusalSaid, takeOver } from "./api";
-import { chatExtraPlace } from "./chat-extras";
 import type { ChatMenuRowId } from "./chat-menu";
 import { canHandBack, composerLocked, type Waiting } from "./driver";
 import { DriverBar } from "./driver-bar";
 import { BackToBot, ChatMenu, MainChatTitle, SubthreadTitle } from "./heading";
-import { newSubthreadHref } from "./new-subthread";
 import { type ChatPaint, useChatPaint } from "./paint";
 import { chatPlaceOf, drivenChat } from "./place";
+import { backToBot as backToBotOf, runChatRow } from "./run-chat-row";
 import { type ScopeBot, ScopeLine } from "./scope-line";
 import { canTag, type SendScope, sendScope } from "./send-scope";
 import { hiddenIds, shownWork, type WorkEntry } from "./shown-work";
@@ -309,57 +309,16 @@ export function useMainChat(input: MainChatInput): MainChat {
 
   const openBotSettings = () =>
     router.push({ pathname: "/bot", params: { botId: lead.id } });
-  const backToBot = () =>
-    router.dismissTo({
-      pathname: "/conversation",
-      params: {
-        channelId: conversation.originConversationId ?? "",
-        agentId: lead.id,
-      },
+  const backToBot = () => backToBotOf(conversation, lead.id);
+  // Every row's press, the same as on a row's options sheet (./run-chat-row.ts).
+  const menuPressed = (row: ChatMenuRowId) =>
+    runChatRow(row, {
+      conversation,
+      leadId: lead.id,
+      runOwn: ownMenu.run,
+      appUrl: deployment?.appUrl,
+      organizationId,
     });
-  const menuPressed = (row: ChatMenuRowId) => {
-    if (
-      row === "rename" ||
-      row === "pin" ||
-      row === "move" ||
-      row === "schedule" ||
-      row === "archive" ||
-      row === "leave" ||
-      row === "remove"
-    )
-      ownMenu.run(row);
-    else if (row === "bot-settings") openBotSettings();
-    else if (row === "back-to-bot") backToBot();
-    else if (
-      row === "files" ||
-      row === "tasks" ||
-      row === "routines" ||
-      row === "goals" ||
-      row === "global-settings" ||
-      row === "home"
-    ) {
-      const there = chatExtraPlace(row, {
-        botId: lead.id,
-        conversationId: conversation.id,
-        appUrl: deployment?.appUrl,
-        serverUrl,
-        organizationId,
-      });
-      if ("web" in there) void Linking.openURL(there.web).catch(() => {});
-      // A tab is gone to, not stacked: Inbox and Account are the tab bar's own.
-      else if (row === "tasks" || row === "global-settings")
-        router.navigate(there.app as Href);
-      else router.push(there.app as Href);
-    } else if (row === "add-people")
-      // A new shared conversation with this Bot and the people picked, as ChatGPT and Teams start a group chat from a
-      // one-to-one chat; this one stays as it is.
-      router.push({
-        pathname: "/new-conversation",
-        params: { from: conversation.id },
-      });
-    // New subthread: a blank one with this Bot, made on its first send, as the web app's (./new-subthread.ts).
-    else router.push(newSubthreadHref(lead.id, conversation.id));
-  };
   const kind = place.kind;
   const inSubthread = kind === "subthread" && conversation.originConversationId;
 
@@ -444,6 +403,7 @@ export function useMainChat(input: MainChatInput): MainChat {
               botName={lead.name}
               addPeople={Boolean(input.addPeople)}
               files={files}
+              group={opensAs(conversation, false) === "group"}
               {...(ownMenu.input ? { subthread: ownMenu.input } : {})}
               onPress={menuPressed}
             />

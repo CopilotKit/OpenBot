@@ -291,6 +291,12 @@ export type DeploymentCapabilities = {
    */
   partialSkillChanges?: boolean;
   /**
+   * Whether a person's own skills reach the Bots they own by themselves, and a switch off on one Bot
+   * holds in their own conversations with it too (`skillsReachEveryBot`). False from a server that
+   * doesn't say, where a skill is on only for the Bots it is switched on for.
+   */
+  skillsReachEveryBot?: boolean;
+  /**
    * Whether replaceApp on a server already here may leave out its title and url, each kept as the
    * server has it (`partialAppChanges`). False from a server that doesn't say, which needs both on
    * every replaceApp: a change there sends them as the server was last read.
@@ -973,6 +979,7 @@ export function deploymentCapabilitiesQueryOptions() {
         listEntryChanges: body.listEntryChanges === true,
         partialBotChanges: body.partialBotChanges === true,
         partialSkillChanges: body.partialSkillChanges === true,
+        skillsReachEveryBot: body.skillsReachEveryBot === true,
         partialAppChanges: body.partialAppChanges === true,
         partialNetworkPolicyChanges: body.partialNetworkPolicyChanges === true,
         partialWindowsAllowlistChanges:
