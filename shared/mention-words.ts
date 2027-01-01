@@ -84,3 +84,127 @@ export function mentionParts<T extends MentionTarget>(
   if (plain) parts.push({ text: plain });
   return parts;
 }
+
+/*
+ * A BOT PICKED FROM THE @ LIST IS WRITTEN WITH ITS ID: `[@Sales](openbot://bot/<id>)`, a markdown link
+ * that reads as "@Sales" anywhere markdown is read, a stock AG-UI Bot's model included. As Slack keeps
+ * `<@U123>` in a message and Teams `<at id="0">` with its mentions, the words carry who was tagged, so
+ * two Bots with one name are never confused, and a renamed Bot is still the one picked. A Bot typed
+ * by hand, `@Sales` alone, is found by its name (`mentionParts`, `botsTagged`).
+ */
+
+/** Where a Bot's link points: the app opens that Bot. */
+export const BOT_LINK = "openbot://bot/";
+
+// `[@` name `](openbot://bot/` id `)`: a `]`, `[` or `\` in a name is escaped with a `\`.
+const BOT_TAG = /\[@((?:\\.|[^\]\\])*)\]\(openbot:\/\/bot\/([^)\s]+)\)/gu;
+
+const unescaped = (name: string) => name.replace(/\\(.)/gu, "$1");
+
+/** How the composer writes a Bot picked from the @ list. */
+export function botTag(bot: MentionTarget): string {
+  const name = bot.name.replace(/[\\[\]]/gu, (one) => `\\${one}`);
+  return `[@${name}](${BOT_LINK}${encodeURIComponent(bot.id)})`;
+}
+
+/** A message's words cut into its Bot links and the words around them. */
+export function botLinkRuns(
+  text: string,
+): ({ words: string } | { id: string; name: string })[] {
+  const runs: ({ words: string } | { id: string; name: string })[] = [];
+  let from = 0;
+  for (const found of text.matchAll(BOT_TAG)) {
+    const at = found.index ?? 0;
+    if (at > from) runs.push({ words: text.slice(from, at) });
+    let id = found[2] ?? "";
+    try {
+      id = decodeURIComponent(id);
+    } catch {
+      // Not written by `botTag`: its id as it stands.
+    }
+    runs.push({ id, name: unescaped(found[1] ?? "") });
+    from = at + found[0].length;
+  }
+  if (from < text.length) runs.push({ words: text.slice(from) });
+  return runs;
+}
+
+/**
+ * A message's words as a person reads them where no chip is drawn: every Bot link reads "@Name". The
+ * one function for every plain-text place a person's words go (a title, a preview, a notification,
+ * a push, a search snippet, the Inbox, an email, the phone's lists).
+ */
+export function plainWords(text: string): string {
+  return text.replace(BOT_TAG, (_, name: string) => `@${unescaped(name)}`);
+}
+
+/**
+ * A message's words cut into plain runs and the names it tags, for drawing chips: each Bot link by
+ * its id, drawn as the reader knows that Bot now (its name as written where `targets` doesn't hold
+ * it, as words); every other run as `mentionParts` finds a typed `@Name`.
+ */
+export function tokenParts<T extends MentionTarget>(
+  text: string,
+  targets: readonly T[],
+): ({ text: string } | { text: string; target: T })[] {
+  const parts: ({ text: string } | { text: string; target: T })[] = [];
+  for (const run of botLinkRuns(text)) {
+    if ("words" in run) {
+      // A typed name two of them share is words: which one was meant is for the Bot to ask.
+      for (const part of mentionParts(run.words, targets))
+        parts.push(
+          "target" in part &&
+            targets.filter((one) => one.name === part.target.name).length > 1
+            ? { text: part.text }
+            : part,
+        );
+      continue;
+    }
+    const target = targets.find((one) => one.id === run.id);
+    parts.push(
+      target ? { text: `@${target.name}`, target } : { text: `@${run.name}` },
+    );
+  }
+  // Words next to words, as one run.
+  return parts.reduce<typeof parts>((joined, part) => {
+    const last = joined[joined.length - 1];
+    if (last && !("target" in last) && !("target" in part))
+      joined[joined.length - 1] = { text: last.text + part.text };
+    else joined.push(part);
+    return joined;
+  }, []);
+}
+
+/**
+ * Which of the Bots a person may use a message tags, for the server to reach them: every Bot link by
+ * its id, in order; then each `@Name` typed by hand that exactly one of them is called. A name two or
+ * more of them share is `unclear`, for the Bot to ask which was meant, never a guess.
+ */
+export function botsTagged(
+  text: string,
+  usable: readonly MentionTarget[],
+): { ids: string[]; unclear: string[] } {
+  const ids: string[] = [];
+  const unclear: string[] = [];
+  const names = [...new Set(usable.map((bot) => bot.name))].map((name) => ({
+    id: name,
+    name,
+  }));
+  for (const run of botLinkRuns(text)) {
+    if (!("words" in run)) {
+      if (usable.some((bot) => bot.id === run.id) && !ids.includes(run.id))
+        ids.push(run.id);
+      continue;
+    }
+    for (const part of mentionParts(run.words, names)) {
+      if (!("target" in part)) continue;
+      const called = usable.filter((bot) => bot.name === part.target.name);
+      const only = called.length === 1 ? called[0] : undefined;
+      if (only) {
+        if (!ids.includes(only.id)) ids.push(only.id);
+      } else if (!unclear.includes(part.target.name))
+        unclear.push(part.target.name);
+    }
+  }
+  return { ids, unclear };
+}

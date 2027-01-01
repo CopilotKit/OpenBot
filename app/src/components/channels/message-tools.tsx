@@ -18,6 +18,7 @@ import {
 } from "@/lib/hotkeys/type-to-focus";
 import { type Arrivals, dayStarts, withArrivalTimes } from "@/lib/message-time";
 import { recordResultAction } from "@/lib/product-telemetry";
+import { plainWords } from "@/lib/shared-conversations/mention-parts";
 import { cn } from "@/lib/utils";
 import { ChatReportAction } from "./chat-report-action";
 
@@ -335,12 +336,13 @@ export function ReplyTools({
 }
 
 /**
- * Beside the person's own message: Copy your message, what they typed as they typed it. Copying their
- * own words is not copying an answer, so nothing is recorded.
+ * Beside the person's own message: Copy your message, what they typed as they typed it, a Bot they
+ * picked as "@Name" (`plainWords`). Copying their own words is not copying an answer, so nothing is
+ * recorded.
  */
 export function OwnMessageTools({ text }: { text: string }) {
   return (
-    <Tool label="Copy your message" onPress={() => void copy(text)}>
+    <Tool label="Copy your message" onPress={() => void copy(plainWords(text))}>
       <MessageToolIcon.copy />
     </Tool>
   );

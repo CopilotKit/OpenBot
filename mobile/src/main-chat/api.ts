@@ -26,6 +26,7 @@ import { type HeldFile, holdFilesIn } from "../hold-files";
 import { KINDS, queries } from "../queries";
 import { queryClient, readAgain } from "../query-client";
 import { redesignOffer } from "../redesign";
+import { withBotTags } from "./bot-tags";
 import { HAND_BACK_NOTE_MAX } from "./driver";
 import type { SendScope } from "./send-scope";
 
@@ -135,7 +136,10 @@ export async function sendTagged({
   files = [],
   onHeld,
   startKey,
+  named = [],
 }: {
+  /** The Bots it can name, for writing each tagged one into the words by its id (`withBotTags`). */
+  named?: readonly { id: string; name: string }[];
   scope: SendScope;
   /** The main chat or the subthread the message was typed in. */
   conversationId: string;
@@ -166,7 +170,7 @@ export async function sendTagged({
       : undefined;
   await sendConversationMessage(ORGANIZATION_ID, target, {
     id,
-    text,
+    text: withBotTags(text, scope.botIds, named),
     ...(only ? { botId: only } : {}),
   });
   readAgain([...KINDS.conversations, target]);

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { botTag } from "@/lib/shared-conversations/mention-parts";
 import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
 import { launchBrowserEngines } from "./browser-engines";
@@ -162,6 +163,24 @@ async function mainChatServer(request: Request): Promise<Response | undefined> {
       201,
     );
   if (path.endsWith("/files")) return json({ items: [], nextCursor: null });
+  // Knowledge's main chat, as a chip opens it.
+  if (path === `${ORGANIZATION}/bots/${KNOWLEDGE.id}/main-conversation`)
+    return json({
+      conversation: {
+        id: "knowledge-main",
+        name: null,
+        botIds: [KNOWLEDGE.id],
+        threadId: "t-knowledge-main",
+        active: true,
+        lastMessageAt: null,
+        originConversationId: null,
+        main: true,
+        driver: "person",
+        tookOver: false,
+        run: 0,
+      },
+      created: false,
+    });
   return undefined;
 }
 
@@ -342,9 +361,21 @@ describe.skipIf(!asked)("working with another Bot from a main chat", () => {
           ).toEqual([]);
           const sent = server.scene().runs.at(-1);
           expect(JSON.stringify(sent)).toContain("Work with");
+          // Knowledge goes by its id, so the one picked is the one the server reaches, whatever it is called.
+          expect(JSON.stringify(sent)).toContain(
+            JSON.stringify(botTag(KNOWLEDGE)).slice(1, -1),
+          );
 
           await styleConversation(page);
           await shoot(page, shots, `work-with-sent-${size}-${theme}-${engine}`);
+
+          // The chip opens its Bot: the person's main chat with Knowledge.
+          await chip.click();
+          await expectSettled(() =>
+            writes.filter((write) =>
+              write.endsWith(`/bots/${KNOWLEDGE.id}/main-conversation`),
+            ),
+          ).toHaveLength(1);
           await page.close();
         }
       });
