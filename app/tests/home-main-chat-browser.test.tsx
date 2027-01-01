@@ -564,11 +564,12 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
               ),
             ]);
             expect(sent[1]?.body.text).toBe("Outline the launch.");
-            // Listed in the Bot's Subthreads as soon as it opens, not on the list's next read.
+            // Listed in the Bot's Subthreads once it opens: the list reads on no timer of its own, so
+            // the row comes from the subthread just made, not from a later read.
             await page
               .locator("#topicList")
               .getByText("New subthread")
-              .waitFor({ timeout: 10_000 });
+              .waitFor();
             await shoot(
               page,
               shots,
