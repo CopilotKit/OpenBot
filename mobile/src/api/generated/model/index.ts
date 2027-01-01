@@ -484,6 +484,7 @@ export * from "./computerPageFrame";
 export * from "./computerPageFrameAnswer";
 export * from "./computerPageIsolation";
 export * from "./computerPageText";
+export * from "./computerPauseConflictResponse";
 export * from "./computerPerson";
 export * from "./computerProblem";
 export * from "./computerReset";
