@@ -96,7 +96,7 @@ const seatDollars = new Intl.NumberFormat("en-US", {
 } as Intl.NumberFormatOptions);
 
 /** Cents as money, without them where there are none: "$30". */
-function money(cents: number): string {
+export function money(cents: number): string {
   return seatDollars.format(cents / 100);
 }
 
