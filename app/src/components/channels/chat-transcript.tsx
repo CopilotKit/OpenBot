@@ -4535,7 +4535,7 @@ export function ChatTranscript({
   /* Whether every turn is already in view, when the rail of turns has nowhere to take anybody. */
   const allInView = useAllInView(viewportRef, restoring);
   /* Whether the view follows a streaming reply; see `follow-intent`. */
-  const follow = useFollowIntent(viewportRef, restoring);
+  const follow = useFollowIntent(viewportRef, restoring, redesign);
   const { dispatch: dispatchFollow } = follow;
   // Whether the person is at the end, for a main chat's "New messages" line (`unread-divider.ts`).
   useEffect(() => {

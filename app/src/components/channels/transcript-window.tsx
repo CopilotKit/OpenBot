@@ -364,6 +364,9 @@ export function TranscriptWindow<T extends { id: string }>({
     overscan: OVERSCAN,
     initialRect: { width: 800, height: 900 },
     anchorTo: "end",
+    // Applying row sizes changes the spacers the message scroller observes. Apply them
+    // on the next frame so WebKit never has to measure that spacer twice in one layout.
+    useAnimationFrameWithResizeObserver: true,
     // Fractional line heights add up over a page. A hand-off has a negative top margin.
     measureElement: (el, entry) =>
       (entry?.borderBoxSize[0]?.blockSize ??

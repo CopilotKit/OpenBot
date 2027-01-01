@@ -9,6 +9,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { stylesheet as appStylesheet, style } from "./page-style";
 import { test } from "./renderer-crash";
+import { watchResizeLoops } from "./resize-loops";
 
 /**
  * A long conversation in a real browser: it opens at its newest messages, the older ones are read a
@@ -156,10 +157,12 @@ async function open(
   width: number,
   query: string,
   {
+    beforeLoad,
     busy = false,
     holdOlder,
     styledFromStart,
   }: {
+    beforeLoad?: (page: Page) => Promise<void>;
     busy?: boolean;
     /** Keep the older page in flight while measuring where the wheel actually stopped. */
     holdOlder?: Promise<void>;
@@ -211,6 +214,7 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>${early}</style></head><body class="bg-background text-foreground"><div id="root"></div><script type="module" src="/transcript.js"></script></body></html>`,
     });
   });
+  await beforeLoad?.(page);
   await page.goto(`${ORIGIN}/?${query}`);
   await page
     .locator(
@@ -395,7 +399,11 @@ describe.skipIf(!asked)("a long conversation", () => {
     for (const width of WIDTHS)
       test(`repeated prepends in the redesign keep the first visible message in place in ${engine}, ${width}px`, async () => {
         const older = Promise.withResolvers<void>();
+        let resizeLoops: (() => Promise<string[]>) | undefined;
         const page = await open(engine, "light", width, "total=500&redesign", {
+          beforeLoad: async (page) => {
+            resizeLoops = await watchResizeLoops(page);
+          },
           styledFromStart: true,
           holdOlder: older.promise,
         });
@@ -433,6 +441,8 @@ describe.skipIf(!asked)("a long conversation", () => {
             true,
           );
           await shoot(page, `windowed-prepend-${engine}-${width}`);
+          // A spacer resized twice in one frame can drop WebKit's next size notification.
+          expect(await resizeLoops?.()).toEqual([]);
         } finally {
           older.resolve();
           await page.close();

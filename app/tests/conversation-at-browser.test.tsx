@@ -272,6 +272,19 @@ describe.skipIf(!asked)("a conversation opened at a message", () => {
         );
         const focus = page.locator('[data-message-id="m121"]');
         await still(page);
+        // A last correction from the earlier page can reach the end just after the
+        // landing. It is not the reader leaving the marked message to follow replies.
+        const view = page.locator(VIEWPORT);
+        await view.evaluate((element) => {
+          element.scrollTop = element.scrollHeight;
+        });
+        await still(page);
+        await expectSettled(
+          async () => (await placeOf(page, "m121"))?.inView,
+        ).toBe(true);
+        await expectSettled(() => view.getAttribute("data-following")).toBe(
+          "false",
+        );
         const before = await placeOf(page, "m121");
         if (!before) throw new Error("Missing addressed message");
         await page.evaluate(() => window.addReply());
@@ -289,9 +302,14 @@ describe.skipIf(!asked)("a conversation opened at a message", () => {
             ((await placeOf(page, "m121"))?.top ?? Infinity) - before.top,
           ),
         ).toBeLessThanOrEqual(2);
-        // Read further back. The first loaded row before this prepend keeps its position.
-        await page.locator(VIEWPORT).hover();
-        await page.mouse.wheel(0, -9000);
+        // A real wheel releases Show in chat. Linux WebKit can stop a large wheel
+        // short of the next history request, so move the scrollbar to the start.
+        await view.hover();
+        await page.mouse.wheel(0, -1);
+        await expectSettled(() => markedId(page)).toBe(null);
+        await view.evaluate((element) => {
+          element.scrollTop = 0;
+        });
         await expectSettled(() => page.evaluate(() => window.olderReads)).toBe(
           5,
         );
@@ -382,6 +400,9 @@ describe.skipIf(!asked)("a conversation opened at a message", () => {
               return marked ? getComputedStyle(marked).outlineStyle : null;
             }),
           ).toBe("solid");
+          // The mark arrives before the rows around it have finished measuring.
+          // Measure the same settled landing with or without screenshots enabled.
+          await still(page);
           await shoot(page, `landed-${width}-${theme}`);
           await expectSettled(
             async () => (await placeOf(page, "m121"))?.top,
