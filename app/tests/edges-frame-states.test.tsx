@@ -212,9 +212,9 @@ describe.skipIf(!asked)("the new design's whole-page states", () => {
           await expectSettled(() =>
             page.locator(".redesign-shell").count(),
           ).toBe(1);
-          await expect(
+          await expectSettled(() =>
             page.getByRole("heading", { level: 1 }).count(),
-          ).resolves.toBe(1);
+          ).toBe(1);
           // Back: opened from a link, there is no page before it, so it goes Home.
           const back = page.locator(".redesign-page .settings-back");
           await expectSettled(() => back.getAttribute("href")).toBe("/");
