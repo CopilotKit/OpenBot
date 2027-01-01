@@ -12,6 +12,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { mayDeleteConversation } from "@/lib/channels/delete";
 import { countSaid } from "@/lib/channels/unread";
 import { ListIcon } from "./icons";
 import { type ListRow, rowFinish } from "./rows";
@@ -118,7 +119,7 @@ export function rowOptions({
       run: () => actions.archive(row),
       ruleBefore: true,
     },
-    {
+    mayDeleteConversation(row.channel) && {
       key: "remove",
       icon: <ListIcon.remove />,
       label: "Delete",
