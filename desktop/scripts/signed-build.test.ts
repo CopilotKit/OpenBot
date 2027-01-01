@@ -290,24 +290,19 @@ test("the native Mac build compiles in its parts policy, carries no native-vnext
   expect(result.pinned).toBeNull();
   expect(result.updater).toBe(true);
   expect(result.target).toBe("aarch64-apple-darwin");
-  expect(result.configs[0]).toBe(PINNED_OVERLAY);
-  expect(result.configs.at(-1)).toBe(
+  // No overlay of its own beside the signing one (checked against the stock one below).
+  expect(result.configs).toEqual([
+    PINNED_OVERLAY,
+    "src-tauri/tauri.build-version.conf.json",
     JSON.stringify({
       identifier: "ai.copilotkit.openbot.desktop.native.embedded-postgres",
     }),
-  );
+  ]);
   // No resources, as nothing native is packaged beside the app, and the regular app's own minimum
   // macOS: on a Mac too old for the runtime it downloads, the app opens and says so
   // (`mac_runtime.rs`). Only the runtime needs 15.0, the lowest proven on a real Mac (QEMU and its
   // libraries are built from source for it): build-native-runtime.rb refuses an input with a binary
   // that needs a newer macOS than this, or that calls a system API newer than it.
-  for (const config of result.configs.filter((config) =>
-    config.endsWith(".json"),
-  ))
-    expect(
-      JSON.parse(readFileSync(join(dir, config), "utf8")).bundle?.macOS
-        ?.minimumSystemVersion,
-    ).toBeUndefined();
   expect(real("src-tauri/native-runtime-macos-minimum.txt")).toBe("15.0\n");
   const overlay = JSON.parse(readFileSync(join(dir, PINNED_OVERLAY), "utf8"));
   const stock = JSON.parse(real("src-tauri/tauri.macos-signing.conf.json"));
