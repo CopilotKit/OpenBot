@@ -122,6 +122,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether listConversations takes subthreads, the new design's list of subthreads for Home or one Bot (every Bot's subthreads with the work they handed out, less main chats), with its first page's driverCounts. Absent from a server older than it, which ignores subthreads and lists those subthreads nowhere but under their main chat (subthreadsOf).",
       ),
+    subthreadSearch: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether listConversations takes subthreads with q: a search of everything the new design's sidebar lists, its list of subthreads and the caller's main chats above them, matched by what the sidebar calls each one. Absent from a server older than it, which refuses subthreads with q.",
+      ),
     inbox: zod
       .boolean()
       .optional()

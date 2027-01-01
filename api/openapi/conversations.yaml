@@ -622,10 +622,19 @@ paths:
             the main chats themselves and the conversations whose only Bot is
             the caller's built-in checks across Bots (getChiefOfStaff), unless
             they are shared. Goes with botId, archived, driver, unread,
-            needsInput, pinned and shared; a server that has it refuses it with
-            q or subthreadsOf. The first page of it carries driverCounts.
+            needsInput, pinned and shared, and is refused with subthreadsOf.
+            The first page of it without q carries driverCounts. With q it is
+            a search of everything the new design's sidebar lists: that list
+            and the caller's main chats, which the sidebar lists above each
+            Bot's subthreads (main true). A conversation is matched by what the
+            sidebar calls it (what it is called, else the person's first words,
+            else the last thing said; a main chat by none of these, since the
+            sidebar calls it by its Bot), its first words and the last thing
+            said, and order title-first puts first those whose sidebar title
+            holds q. A server older than subthreadSearch refuses it with q.
             Absent or false, the list is as before. A client sends it only
-            where getDeployment says subthreadList.
+            where getDeployment says subthreadList, and with q only where it
+            says subthreadSearch.
           schema:
             type: boolean
         - name: archived
