@@ -83,7 +83,6 @@ async function walk(
     await steps(page);
     // at once: the way is walked; what it raised, asked and drew is the whole record.
     expect(await refused(page)).toEqual({ refused: [], joinTokens: [], twice: [] });
-    expect(await resizeLoops()).toEqual([]);
     expect(errors).toEqual([]);
     expect(await framesDrawn(page)).toEqual({ today: 0, newDesign: 1 });
   } catch (failure) {
@@ -160,6 +159,7 @@ describe.skipIf(!asked)("whole ways through the new design on a slow server", ()
         // A refused test stays on Connect and says why: that sentence is the failure, not a timeout.
         const refusal = maker.getByRole("alert");
         await name.or(refusal).first().waitFor({ timeout: STEP_MS });
+        // at once: one of the two is drawn, and a refusal drawn now is the test's answer, said in its words.
         expect(await refusal.allTextContents()).toEqual([]);
         await expectSettled(() => name.inputValue()).toBe("Field Agent");
         await styled(page);

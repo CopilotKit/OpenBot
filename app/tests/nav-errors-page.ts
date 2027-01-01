@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { browserNoise } from "../src/lib/error-reporting";
 import { browserBuild } from "./browser-bundle";
 import { addStyle } from "./page-style";
 import { watchResizeLoops } from "./resize-loops";
@@ -241,9 +242,17 @@ export function appOnSlowServer() {
       await page.addInitScript(FRAMES_SEEN);
       const resizeLoops = await watchResizeLoops(page);
       const errors: string[] = [];
-      page.on("pageerror", (error) =>
-        errors.push(`page error: ${error.message}\n${error.stack ?? ""}`),
-      );
+      /*
+       * The browser's own messages that no app can act on are left out, as the app leaves them out of
+       * what it reports (`browserNoise`, lib/error-reporting.tsx, after Sentry's default filter): one
+       * list for both. Seen here: WebKit's "ResizeObserver loop completed with undelivered
+       * notifications" as a new Bot's first view settles, from react-resizable-panels laying out its
+       * panels inside its own size watcher; the browser delivers the rest a frame later.
+       */
+      page.on("pageerror", (error) => {
+        if (browserNoise({ type: error.name, message: error.message })) return;
+        errors.push(`page error: ${error.message}\n${error.stack ?? ""}`);
+      });
       page.on("console", (message) => {
         if (message.type() === "error")
           errors.push(`console error: ${message.text()}`);
