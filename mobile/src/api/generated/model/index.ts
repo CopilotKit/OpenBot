@@ -166,6 +166,8 @@ export * from "./appsLockDownPreview";
 export * from "./appsLockDownPreviewApp";
 export * from "./appSource";
 export * from "./appsSetting";
+export * from "./appsTakenBack";
+export * from "./appsTakenBackApp";
 export * from "./appStateConflictResponse";
 export * from "./appTeamGrants";
 export * from "./appTeamGrantsInput";
