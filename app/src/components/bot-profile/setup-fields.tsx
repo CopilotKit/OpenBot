@@ -231,6 +231,39 @@ function FieldForm({
   entry: SetupField;
 }) {
   const navigate = useNavigate();
+  return (
+    <SetupFieldForm
+      agent={agent}
+      cancel={
+        <Button
+          render={(props) => <Link {...props} {...setupLink(agent.id)} />}
+          variant="outline"
+        >
+          Cancel
+        </Button>
+      }
+      entry={entry}
+      onDone={() => navigate(setupLink(agent.id))}
+    />
+  );
+}
+
+/**
+ * The form of one text field of a Bot's Setup: the field's own screen draws it, and so does Bot
+ * settings' page for the same field (the Agent URL), so there is one check and one write. `onDone`
+ * is where a save (or a save of nothing changed) goes; `cancel` is the way back the screen offers.
+ */
+export function SetupFieldForm({
+  agent,
+  entry,
+  onDone,
+  cancel,
+}: {
+  agent: AgentProfile;
+  entry: SetupField;
+  onDone: () => unknown;
+  cancel: React.ReactNode;
+}) {
   const update = useMutation(updateAgentMutationOptions(queryClient));
   // What the field held when the screen opened: saved unchanged, nothing is sent.
   const [opened] = useState(() => shownValue(agent, entry));
@@ -242,7 +275,9 @@ function FieldForm({
   const [field, setField] = useState<
     HTMLInputElement | HTMLTextAreaElement | null
   >(null);
-  const back = () => navigate(setupLink(agent.id));
+  const back = async () => {
+    await onDone();
+  };
   const refuse = (failure: Failure) => {
     setError(failure);
     field?.focus();
@@ -286,12 +321,7 @@ function FieldForm({
       <PageCard
         footer={
           <>
-            <Button
-              render={(props) => <Link {...props} {...setupLink(agent.id)} />}
-              variant="outline"
-            >
-              Cancel
-            </Button>
+            {cancel}
             <Button disabled={update.isPending} type="submit">
               {update.isPending ? "Saving…" : "Save"}
             </Button>

@@ -174,6 +174,42 @@ async function answer(
       botComputers: true,
       botBrowserSignIns: true,
       conversationFiles: true,
+      botAdmin: true,
+    });
+  // Setup's kept pages: the Bots it may ask (Sales), what a reset would delete, and the models
+  // people may use with it.
+  if (method === "GET" && path === `${org}/bots/${BOT.id}/handoff`)
+    return Response.json({
+      enabled: true,
+      canGrant: true,
+      reachable: ["sales"],
+      grantable: true,
+    });
+  if (method === "POST" && path === `${org}/bots/read`)
+    return Response.json({ bots: LISTED.filter((bot) => bot.id === "sales") });
+  if (method === "POST" && path === `${org}/bots/${BOT.id}/reset`)
+    return Response.json({
+      validateOnly: true,
+      deleted: {
+        conversations: 12,
+        sharedConversationsKept: 2,
+        memorySources: 0,
+        memories: 8,
+        routines: 1,
+        responsibilities: 0,
+        followUps: 0,
+        formedMemories: 0,
+        backgroundResearch: 0,
+        standingApprovals: 3,
+      },
+    });
+  if (method === "GET" && path === `${org}/bots/${BOT.id}/models`)
+    return Response.json({
+      botId: BOT.id,
+      defaultModel: null,
+      allowed: "all",
+      models: [],
+      chosenHere: true,
     });
   // Its computer, for Computer settings: up and idle, its browser signed in to one site until it
   // is signed out, and no saved copies (the design's frame of the page).

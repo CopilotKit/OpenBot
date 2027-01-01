@@ -346,7 +346,35 @@ its default model (or the agent it's connected to), who it's shared with, and, i
 it, the **Isolated computer** switch: the Bot gets a computer of its own, at extra cost, and
 everybody who uses it shares that computer's files and sign-ins. Edit setup, the default model, the
 connected agent and Sharing each open in the panel too, and Back returns to Setup. A new default
-model is saved with **Save**, and Setup comes back.
+model is saved with **Save**, and Setup comes back. Where a Bot can't have a computer of its own
+(OpenBot Cloud, and the personal edition), Setup says so, with a link to OpenBot for Business.
+A Bot that comes with OpenBot says **System owned** under its instructions.
+
+At the top of Bot settings, under the Bot's name, a team's OpenBot says whose the Bot is: **Your
+Bot.**, or that it's shared with everyone. If the Bot uses a shared account it can't use yet, a
+note above **Plugins** says so, with the button that asks an admin.
+
+**Allowed models.** Where Bot Admin is on, whoever may choose them opens **Default model** in
+Setup, then **Allowed models** under the list: every model people may use, or only the ones
+ticked. The default model is always allowed. **Save** keeps it, and Default model comes back.
+
+**Bots it can ask.** In a team's OpenBot, Setup lists **Bots it can ask** after the default model:
+the other Bots this Bot may hand work to. Open it to switch a Bot off, or find one by typing and
+allow it.
+
+**The connected agent.** For a Bot connected from outside OpenBot, open **Connected agent** in
+Setup. **Agent URL** and **Key** each open in the panel, and **Save** brings you back. **Remove
+key**, on the Key page, asks first: **Remove** stops sending the key to the agent right away,
+and **Cancel** keeps it.
+
+**Reset Bot** and **Delete Bot** are last in Setup. Each asks first, on a page of its own, and
+**Cancel** changes nothing.
+
+- **Reset Bot** lists what a reset deletes (your conversations with the Bot, its memory of you,
+  your routines with it, and the like) and keeps conversations shared with other people.
+  **Delete and reset** deletes them, for you only. Anybody who can use the Bot can reset it.
+- **Delete Bot** is there for whoever may manage the Bot. **Delete** deletes it, for everybody it
+  is shared with, and closes the panel.
 
 **Computer settings.** Open **Computer** in Bot settings or in Setup, or press **Computer settings**
 at the top of the Computer panel, and **Computer settings** opens in the panel. Back returns to where
