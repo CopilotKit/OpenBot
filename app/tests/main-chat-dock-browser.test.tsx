@@ -153,6 +153,37 @@ const YOURS_TO_DO = raised("a-sign-in", 6, {
 /** What the server lists as waiting on the person: the question, unless a test says otherwise. */
 let waitingNow: unknown[] = [WAITING];
 
+/** The person's jobs, where a test names them; otherwise the task list isn't answered, as before. */
+let jobsNow: unknown[] | null = null;
+
+/** The job the Bot does in the driven subthread, as the task list answers it. */
+const subthreadJob = (over: Record<string, unknown>) => ({
+  id: "task-pricing",
+  botId: BOT_ID,
+  conversationId: CONVERSATION,
+  threadId: "launch-thread",
+  title: "Pricing page draft",
+  why: null,
+  origin: "delegated",
+  suggestionId: null,
+  sourceApp: null,
+  sourceLink: null,
+  originConversationId: "main-general",
+  status: "working",
+  stopReason: null,
+  failure: null,
+  failedAt: null,
+  stoppedAt: null,
+  workingSince: null,
+  tryingAgainAt: null,
+  lastActivityAt: at,
+  next: null,
+  resolvedAt: null,
+  createdAt: at,
+  updatedAt: at,
+  ...over,
+});
+
 /** The adds and sends the page asked of the server, in order, each as its path under the organization. */
 let written: { path: string; body: unknown }[] = [];
 
@@ -200,6 +231,9 @@ async function mainChatServer(request: Request): Promise<Response | undefined> {
       counts: { open: waitingNow.length, later: 0 },
       nextCursor: null,
     });
+  // The person's jobs, where a test names them: the subthread's own, as the task list answers it.
+  if (path === `${ORGANIZATION}/tasks` && jobsNow !== null)
+    return json({ tasks: jobsNow, nextCursor: null });
   if (path === `${ORGANIZATION}/people/me/approvals`)
     return json({ approvals: [], nextCursor: null });
   if (path === `${ORGANIZATION}/people/me/questions`)
@@ -766,6 +800,88 @@ describe.skipIf(!asked)(
       }
   },
 );
+
+/**
+ * A SUBTHREAD WHOSE JOB ENDED WITHOUT ITS RESULT NEVER SAYS ITS BOT IS DRIVING. Found on staging (1.5,
+ * 2 Jan 2027): a job whose request at the Bot's browser had ended, and one the person stopped, still
+ * read "{Bot} is driving" with Take over. The bar says where the job stands, in the box's frame, with
+ * the Bot's orb and name, and offers no Take over and no Stop. At work, it drives, as before.
+ */
+const JOB_STATES = [
+  {
+    what: "at work",
+    job: { status: "working", jobState: "at_work" },
+    words: `${LEAD.name} is driving`,
+    buttons: ["Take over", "Stop Pricing page draft"],
+  },
+  {
+    what: "couldn't finish",
+    job: {
+      status: "failed",
+      jobState: "failed",
+      failure:
+        "the request for you in the Bot's browser ended before anyone answered it",
+      failedAt: at,
+    },
+    words: `${LEAD.name} · Couldn't finish`,
+    buttons: [],
+  },
+  {
+    what: "stopped",
+    job: {
+      status: "failed",
+      jobState: "stopped",
+      failure: "you stopped it",
+      failedAt: at,
+      stoppedAt: at,
+    },
+    words: `${LEAD.name} · Stopped`,
+    buttons: [],
+  },
+] as const;
+
+describe.skipIf(!asked)("a subthread its Bot drives, by where its job stands", () => {
+  for (const engine of engines)
+    for (const [size, window] of [
+      ["laptop", LAPTOP],
+      ["phone", PHONE],
+    ] as const)
+      for (const state of JOB_STATES)
+        test(`${state.what}: the bar says so, on a ${size} in ${engine}`, async () => {
+          try {
+            waitingNow = [];
+            jobsNow = [subthreadJob(state.job)];
+            const page = await open(engine, window, "light", "driven");
+            const bar = page.locator('[data-slot="driver-bar"]');
+            try {
+              await expectSettled(
+                async () => (await driverBar(page)).words,
+              ).toBe(state.words);
+              await expectSettled(async () =>
+                (await bar.getByRole("button").all()).length,
+              ).toBe(state.buttons.length);
+              for (const name of state.buttons)
+                await expectSettled(() =>
+                  bar.getByRole("button", { name }).count(),
+                ).toBe(1);
+              await styleConversation(page);
+              const drawn = await driverBar(page);
+              expect([drawn.framed, drawn.orb]).toEqual([true, true]);
+            } finally {
+              await styleConversation(page);
+              await shoot(
+                page,
+                shots,
+                `job-${state.what.replace(/\W+/g, "-")}-${size}-${engine}`,
+              );
+            }
+            await page.close();
+          } finally {
+            waitingNow = [WAITING];
+            jobsNow = null;
+          }
+        });
+});
 
 /**
  * R33: A REPLY IN THE DOCK TO WHAT A TASK WAITS ON IS MARKED FOR THAT TASK. The message goes to the

@@ -446,6 +446,57 @@ export function stoppedByYou(
   return task?.status === "failed" && Boolean(task.stoppedAt);
 }
 
+/**
+ * WHETHER A JOB IS UNDER WAY: handed out, at work, or waiting on the person. Only then is its Bot
+ * driving it and only then is there anything to stop, so every place that says "{Bot} is driving"
+ * or offers the job's Stop reads this one rule: the subthread's bar, the job's row and its menu.
+ * Read by the job's state where the server says one this app knows, else by its status, as an older
+ * server says it.
+ */
+export function jobUnderWay(
+  task:
+    | { status?: TaskStatus; stoppedAt?: string | null; jobState?: string }
+    | undefined,
+): boolean {
+  switch (jobStateOf(task)) {
+    case "accepted":
+    case "at_work":
+    case "waiting_for_you":
+      return true;
+    case undefined:
+      return task?.status === "working" || task?.status === "needs_input";
+    default:
+      return false;
+  }
+}
+
+/**
+ * WHETHER A JOB ENDED WITHOUT ITS RESULT: the person stopped it, or it couldn't finish (its run ended,
+ * or the request it waited on at the Bot's browser ended with nobody answering it). Nothing in it runs
+ * or waits, so nothing says its Bot is driving it, and nothing offers to take it over or stop it: the
+ * design's stopped job is over ("the old attempt is terminal"), and its menu is offered only while
+ * the work is open. A job OpenBot stopped at a limit is not ended: a reply in its subthread carries it
+ * on. Nor is a finished one.
+ */
+export function jobEnded(
+  task:
+    | { status?: TaskStatus; stoppedAt?: string | null; jobState?: string }
+    | undefined,
+): boolean {
+  const job = jobStateOf(task);
+  if (job) return job === "failed" || (job === "stopped" && stoppedByYou(task));
+  return task?.status === "failed";
+}
+
+/** The word for where an ended job stands (`jobEnded`): Stopped, or Couldn't finish. */
+export function jobEndedLabel(
+  task:
+    | { status?: TaskStatus; stoppedAt?: string | null; jobState?: string }
+    | undefined,
+): string {
+  return stoppedByYou(task) ? TASK_STOPPED_LABEL : TASK_FAILED_LABEL;
+}
+
 /** The limit a task's success record holds it to, as its label; nothing for no limit. */
 const SUCCESS_LIMIT_LABEL: Partial<Record<string, string>> = {
   read_only: "Read only",

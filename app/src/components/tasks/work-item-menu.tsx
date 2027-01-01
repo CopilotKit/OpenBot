@@ -16,7 +16,11 @@ import { offersTakeOver } from "@/lib/main-chat/driver";
 import { useTakeOverWork } from "@/lib/main-chat/mutations";
 import { requestForWork, useWorkDock } from "@/lib/requests/drawn-once";
 import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
-import { taskQueryOptions } from "@/lib/tasks/queries";
+import {
+  jobEnded,
+  jobUnderWay,
+  taskQueryOptions,
+} from "@/lib/tasks/queries";
 import { queryClient } from "@/query-client";
 
 /*
@@ -51,9 +55,6 @@ function said(error: Error) {
   });
 }
 
-/** A task that is still going: working, or waiting on the person. */
-const LIVE = new Set(["working", "needs_input"]);
-
 export function WorkItemMenu({
   taskId,
   channelId,
@@ -82,13 +83,20 @@ export function WorkItemMenu({
     onError: said,
   });
 
+  /*
+   * Take over only while the work is still the Bot's to do: never once it ended without its result
+   * (`jobEnded`), which nothing drives any more. The design offers a work item's menu only while the
+   * work is open.
+   */
   const canTakeOver =
-    channelId && thread ? offersTakeOver(channelId, thread, []) : false;
+    channelId && thread && !jobEnded(task ?? undefined)
+      ? offersTakeOver(channelId, thread, [])
+      : false;
   /*
    * Stop from any open stage, an approval waiting included: stopping withdraws the approval as
-   * stopped, and never runs it (the server's job stop).
+   * stopped, and never runs it (the server's job stop). The one rule every Stop reads (`jobUnderWay`).
    */
-  const canStop = task !== null && task !== undefined && LIVE.has(task.status);
+  const canStop = jobUnderWay(task ?? undefined);
   /*
    * Redirect, where Write a reply would be (prototype `canDirect`): on work that is working and asks
    * nothing, where the server takes it, and never in a subthread the person drives, where they write

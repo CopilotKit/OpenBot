@@ -72,6 +72,9 @@ let jobs: {
   title: string;
   status: string;
   stoppedAt: string | null;
+  /** Where it stands as a job, from a server that says so; absent from an older one. */
+  jobState?: string;
+  failure?: string | null;
   botId: string;
   conversationId: string;
   originConversationId: string;
@@ -342,8 +345,91 @@ test("a subthread whose Bot is at work has the job's own Stop beside Take over: 
   expect(view.getByRole("status").textContent).toBe(
     "You stopped Pricing page draft.",
   );
-  // The Bot still drives what is left there: Take over stays.
-  expect(view.getByRole("button", { name: "Take over" })).toBeTruthy();
+  // Stopped, the job is over: the bar reads it stopped, and nothing offers to take it over.
+  await waitFor(() => expect(endedBar(view)).toBe("stopped"));
+  expect(view.queryByRole("button", { name: "Take over" })).toBeNull();
+  expect(asked).toHaveLength(1);
+});
+
+/** Where the bar says the subthread's job ended (`data-ended`), or null while it says the Bot drives. */
+function endedBar(view: ReturnType<typeof render>) {
+  return (
+    view.container
+      .querySelector('[data-slot="driver-bar"]')
+      ?.getAttribute("data-ended") ?? null
+  );
+}
+
+/** What the bar offers: its buttons, by name. */
+function barButtons(view: ReturnType<typeof render>) {
+  const bar = view.container.querySelector('[data-slot="driver-bar"]');
+  return bar
+    ? within(bar as HTMLElement)
+        .queryAllByRole("button")
+        .map((button) => button.getAttribute("aria-label") ?? button.textContent)
+    : null;
+}
+
+/*
+ * FOUND ON STAGING (1.5, 2 Jan 2027): a job whose request at the Bot's browser ended with nobody
+ * answering it, and then one the person stopped, still read "{Bot} is driving" with Take over: the bar
+ * read who drives the subthread and never whether its job was still going. Nothing runs or waits in an
+ * ended job, so the bar says where it stands and offers no Take over and no Stop; the box stays locked,
+ * as nothing was taken over. Read by the job's state, and by the status an older server says.
+ */
+for (const ended of [
+  {
+    what: "couldn't finish: its request at the Bot's browser ended",
+    job: {
+      status: "failed",
+      jobState: "failed",
+      failure:
+        "the request for you in the Bot's browser ended before anyone answered it",
+      stoppedAt: null,
+    },
+    reads: "failed",
+  },
+  {
+    what: "the person stopped it",
+    job: {
+      status: "failed",
+      jobState: "stopped",
+      failure: "you stopped it",
+      stoppedAt: "2027-01-02T09:00:00.000Z",
+    },
+    reads: "stopped",
+  },
+  {
+    what: "the person stopped it, from a server that says no job state",
+    job: {
+      status: "failed",
+      failure: "you stopped it",
+      stoppedAt: "2027-01-02T09:00:00.000Z",
+    },
+    reads: "stopped",
+  },
+] as const)
+  test(`a subthread whose job ended (${ended.what}) never says its Bot is driving, and offers no Take over and no Stop`, async () => {
+    server = { driver: "bot", tookOver: false, run: 3 };
+    jobs = [{ ...subthreadJob(), ...ended.job }];
+    const view = draw();
+    await waitFor(() => expect(endedBar(view)).toBe(ended.reads));
+    expect(barButtons(view)).toEqual([]);
+    expect(view.queryByRole("button", { name: /Take over/ })).toBeNull();
+    expect(view.queryByRole("button", { name: /^Stop / })).toBeNull();
+    // Still the Bot's subthread: the box stays locked, and nothing was asked of the server.
+    expect(view.queryByRole("group", { name: "Message box" })).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+test("a job OpenBot stopped at its limit is not ended: a reply in its subthread carries it on, so Take over stays", async () => {
+  server = { driver: "bot", tookOver: false, run: 3 };
+  jobs = [{ ...subthreadJob(), status: "stopped", jobState: "stopped" }];
+  const view = draw();
+  await view.findByRole("button", { name: "Take over" });
+  await settleReactWork();
+  expect(endedBar(view)).toBeNull();
+  expect(view.queryByRole("button", { name: /^Stop / })).toBeNull();
 });
 
 /*

@@ -29,6 +29,10 @@ import {
  * - While a question waits, the bar says only "{Bot} is driving", without the orb: the question is
  *   answered where it is asked. Take over goes quiet too.
  * - On its computer the Bot is "driving this subthread", and Take over says "Take over subthread".
+ * - Once the Bot's job here ended without its result (`jobEnded`: the person stopped it, or it
+ *   couldn't finish), nothing runs or waits: the bar says where the job stands ("{Bot} · Stopped"),
+ *   never that the Bot is driving, and offers neither Take over nor Stop. The design's quiet status
+ *   "still tells the truth", and its stopped job is over.
  *
  * On a phone, and in a column of 575px or less, every button is at least 44px square.
  */
@@ -40,6 +44,7 @@ export function DriverBar({
   onTakeOver,
   onReview,
   stop,
+  ended,
 }: {
   bot: { name: string; seed: string | null; finish: string | null | undefined };
   waiting: Waiting;
@@ -54,8 +59,49 @@ export function DriverBar({
    * subagent has its own (Claude Code's `x` on its row). Absent while nothing here can be stopped.
    */
   stop?: { name: string; pending: boolean; onStop: () => void };
+  /**
+   * The Bot's job here ended without its result (`jobEnded`): where it stands, and its word. The bar
+   * then says that, and offers no Take over and no Stop.
+   */
+  ended?: { state: "stopped" | "failed"; label: string };
 }) {
   const labelId = useId();
+  if (ended)
+    return (
+      <MessageBoxStack place="conversation">
+        <div
+          className="@container/composer w-full"
+          data-glass=""
+          data-slot="composer"
+        >
+          <div
+            className="flex min-h-[38px] items-center gap-3 ps-[7px] @max-[490px]/composer:ps-[5px] phone:min-h-11 phone:ps-2"
+            data-ended={ended.state}
+            data-slot="driver-bar"
+          >
+            <div
+              className={cn(
+                "flex min-w-0 items-center gap-2.5 text-muted-foreground @max-[490px]/composer:gap-2 phone:min-h-11",
+                DRIVER_INFO_TYPE,
+              )}
+            >
+              <BotOrb
+                finish={bot.finish ?? null}
+                name={bot.name}
+                seed={bot.seed}
+                size={24}
+              />
+              <span className={cn("min-w-0 truncate", DRIVER_INFO_NARROW_TYPE)}>
+                <bdi className={cn("text-foreground", DRIVER_NAME_TYPE)}>
+                  {bot.name}
+                </bdi>
+                {` · ${ended.label}`}
+              </span>
+            </div>
+          </div>
+        </div>
+      </MessageBoxStack>
+    );
   const review = onReview && !computerStep ? reviewLabel(waiting) : null;
   const question = waiting.kind === "question";
   const asksUser = Boolean(review) || question;
