@@ -29,6 +29,8 @@ import {
   savedDraftKey,
 } from "@/components/channels/composer/saved-draft";
 import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
+import { DeleteForEveryoneDialog } from "@/components/channels/delete-for-everyone-dialog";
+import { LeaveConversationDialog } from "@/components/channels/leave-conversation-dialog";
 import { RenameConversationDialog } from "@/components/channels/rename-conversation-dialog";
 import { toast } from "@/components/ui/toast";
 import { useFocusBand } from "@/hooks/use-focus-band";
@@ -347,6 +349,7 @@ export function ScopedList({
 
   const [renaming, setRenaming] = useState<ListRow | null>(null);
   const [deleting, setDeleting] = useState<ListRow | null>(null);
+  const [leaving, setLeaving] = useState<ListRow | null>(null);
 
   const open = (row: ListRow) => {
     void navigate({
@@ -375,6 +378,7 @@ export function ScopedList({
       archive(row, !row.archived, true);
     },
     remove: setDeleting,
+    leave: setLeaving,
     shift,
   };
 
@@ -615,7 +619,27 @@ export function ScopedList({
           title={renaming.channel.summary ?? ""}
         />
       ) : null}
-      {deleting ? (
+      {deleting?.channel.shared === true ? (
+        <DeleteForEveryoneDialog
+          channelId={deleting.id}
+          leave={
+            deleting.id === openId
+              ? () =>
+                  scope.kind === "bot"
+                    ? openMain.open(scope.botId)
+                    : navigate({ to: "/" })
+              : undefined
+          }
+          onOpenChange={(next) => {
+            if (next) return;
+            const gone = deleting;
+            setDeleting(null);
+            if (lastPressWasKey()) focusAfter(gone.id, neighbour(gone));
+          }}
+          open
+          title={deleting.title}
+        />
+      ) : deleting ? (
         <DeleteConversationDialog
           channelId={deleting.id}
           leave={
@@ -634,6 +658,28 @@ export function ScopedList({
           }}
           open
           title={deleting.title}
+        />
+      ) : null}
+      {leaving ? (
+        <LeaveConversationDialog
+          channelId={leaving.id}
+          leave={
+            leaving.id === openId
+              ? () =>
+                  scope.kind === "bot"
+                    ? openMain.open(scope.botId)
+                    : navigate({ to: "/" })
+              : undefined
+          }
+          onLeft={() => shell.announce(`You left ${leaving.title}.`)}
+          onOpenChange={(next) => {
+            if (next) return;
+            const gone = leaving;
+            setLeaving(null);
+            if (lastPressWasKey()) focusAfter(gone.id, neighbour(gone));
+          }}
+          open
+          title={leaving.title}
         />
       ) : null}
     </>

@@ -65,6 +65,7 @@ import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
 import { chatPlaceOf } from "@/components/main-chat/use-main-chat-view";
 import { PlanHeadingButtons } from "@/components/planning/plan-heading";
+import { StartGroupDialog } from "@/components/shared-conversation/start-group-dialog";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
@@ -99,6 +100,7 @@ import {
   TranscriptScrollerReport,
   useConversationReading,
 } from "@/lib/phone/conversation-reading";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { loadFirstScreen } from "@/lib/route-data";
 import { taskListQueryOptions } from "@/lib/tasks/queries";
 
@@ -118,6 +120,11 @@ const chatSearchSchema = z.object({
    * Taken off the address once in the box, so going back or reloading doesn't put them there again.
    */
   ask: z.string().max(2000).optional(),
+  /**
+   * Opens Start a group over the chat, in the new design: a separate conversation with this Bot and
+   * the people and Bots picked (start-group-dialog.tsx). Set by Add people and the chat's options menu.
+   */
+  startGroup: z.boolean().optional(),
   ...artifactPanelSearch,
 });
 
@@ -156,6 +163,7 @@ function RouteComponent() {
     artifact,
     artifactVersion,
     ask,
+    startGroup,
   } = Route.useSearch();
   /*
    * A link's words go in the box before the box reads what it keeps (`putWordsInBox`): this renders
@@ -190,6 +198,8 @@ function RouteComponent() {
     ) : null;
   // Add people, for a person the server offers shared conversations to.
   const sharedOffered = useSharedConversations();
+  // The new design starts a group in place, over the chat (Start a group).
+  const redesign = useRedesignDrawn();
   // Bot Admin: the private marker beside the name.
   const botAdmin = useBotAdmin();
   // The connection line says why nothing loads; the pane says only that the conversation will show.
@@ -569,10 +579,19 @@ function RouteComponent() {
                       <Button
                         aria-label="Add people"
                         render={
-                          <Link
-                            search={{ from: channelId }}
-                            to="/channel/new"
-                          />
+                          // The new design starts the group in place (Start a group); today's goes to New chat.
+                          redesign ? (
+                            <Link
+                              from={Route.fullPath}
+                              search={(prev) => ({ ...prev, startGroup: true })}
+                              to="."
+                            />
+                          ) : (
+                            <Link
+                              search={{ from: channelId }}
+                              to="/channel/new"
+                            />
+                          )
                         }
                         size="icon"
                         variant="ghost"
@@ -648,6 +667,22 @@ function RouteComponent() {
           </TranscriptScrollerReport.Provider>
         </DetailPanel>
       </div>
+      {redesign && sharedOffered && leadBot ? (
+        <StartGroupDialog
+          bot={{ id: leadBot.id, name: leadBot.name }}
+          from={channelId}
+          onOpenChange={(open) =>
+            void navigate({
+              replace: true,
+              search: (previous) => ({
+                ...previous,
+                startGroup: open ? true : undefined,
+              }),
+            })
+          }
+          open={startGroup === true}
+        />
+      ) : null}
     </CanvasContext.Provider>
   );
 }

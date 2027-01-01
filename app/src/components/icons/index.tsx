@@ -853,6 +853,8 @@ export const ListIcon = {
   newGroup: defineIcon("folder-add", FolderAddIcon),
   group: defineIcon("folder-01", Folder01Icon),
   leaveGroup: defineIcon("folder-open", FolderOpenIcon),
+  /** Leave a conversation somebody else started (the design's Logout01). */
+  leave: defineIcon("logout", Logout01Icon),
   chat: defineIcon("message-01", Message01Icon),
   more: defineIcon("more-horizontal", MoreHorizontalIcon),
   draft: defineIcon("pencil-edit-02", PencilEdit02Icon),
