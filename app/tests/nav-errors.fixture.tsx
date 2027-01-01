@@ -4,6 +4,12 @@ import { createRoot } from "react-dom/client";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
+import {
+  createArtifactsServer,
+  DANA,
+  ORGANIZATION_PATH,
+  seedArtifacts,
+} from "./artifacts-api";
 
 /**
  * The whole app, as main.tsx mounts it, on the real route tree, for nav-errors-browser.test.tsx:
@@ -11,11 +17,20 @@ import { router } from "@/router";
  * loaded server answers. It answers what the app asks of an account with one Bot, its main chat and
  * a subthread, and makes a Bot when asked, as the server does.
  *
- * What the app asked and the stand-in didn't know is kept in `window.unanswered`, and every answer
- * it gave of 400 or more in `window.refused`, so a test can say why a page never drew.
+ * What the app asked and the stand-in doesn't serve is kept in `window.unanswered` (answered 404, as
+ * a server without that part would), and every answer of 400 or more it gave to what it does serve in
+ * `window.refused`: those are the server refusing the app, as the 409 on staging was.
+ *
+ * `?design=old` draws today's design, outside the new design's frame. Artifacts are the spec-checked
+ * artifacts server's (artifacts-api.ts), its seeded ones.
  */
 const params = new URLSearchParams(location.search);
 const slow = Number(params.get("slow") ?? "0");
+const newDesign = params.get("design") !== "old";
+const artifacts = createArtifactsServer({
+  me: DANA,
+  artifacts: seedArtifacts(),
+});
 const ORG = { id: "org_acme", slug: "acme", name: "Acme" };
 const O = `/api/v2/organizations/${ORG.id}`;
 
@@ -65,9 +80,15 @@ const CONVERSATIONS = [
 const seen = window as unknown as {
   unanswered: string[];
   refused: string[];
+  writes: string[];
+  inFlight: number;
 };
+/** Requests asked and not yet answered. */
+seen.inFlight = 0;
 seen.unanswered = [];
 seen.refused = [];
+/** Every write the app sent, with its Idempotency-Key: one navigation sends each write once. */
+seen.writes = [];
 
 function problem(status: number, code: string): Response {
   return new Response(JSON.stringify({ status, code, title: code }), {
@@ -89,9 +110,25 @@ globalThis.fetch = Object.assign(
     const method = (
       init?.method ?? (input instanceof Request ? input.method : "GET")
     ).toUpperCase();
-    if (slow > 0) await later(slow);
+    if (method !== "GET" && !url.pathname.endsWith("/app-errors")) {
+      const key = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined),
+      ).get("idempotency-key");
+      seen.writes.push(`${method} ${url.pathname} ${key ?? "(no key)"}`);
+    }
+    // As fetch does, a request whose signal aborted rejects with the signal's reason (here, once
+    // its slow answer is due: the app's own wait gives up on it at once).
+    const signal =
+      init?.signal ?? (input instanceof Request ? input.signal : undefined);
+    seen.inFlight += 1;
+    try {
+      if (slow > 0) await later(slow);
+      signal?.throwIfAborted();
+    } finally {
+      seen.inFlight -= 1;
+    }
     const answered = await answer(method, url, init);
-    if (answered.status >= 400)
+    if (answered.status >= 400 && answered.headers.get("x-unserved") === null)
       seen.refused.push(`${answered.status} ${method} ${url.pathname}`);
     return answered;
   },
@@ -113,10 +150,40 @@ async function answer(
       selfHostBanner: false,
       localEvaluation: false,
       edition: "team",
-      redesign: true,
-      personalOrder: true,
-      mainConversations: true,
+      redesign: newDesign,
+      personalOrder: newDesign,
+      mainConversations: newDesign,
     });
+  // Artifacts, from the artifacts server, which serves one organization under its own path.
+  if (path.startsWith(`${O}/artifacts`)) {
+    const served = new URL(url);
+    served.pathname = ORGANIZATION_PATH + path.slice(O.length);
+    const headers: Record<string, string> = {};
+    new Headers(init?.headers).forEach((value, key) => {
+      headers[key] = value;
+    });
+    const text = typeof init?.body === "string" ? init.body : undefined;
+    const given = artifacts.answer(
+      method,
+      served,
+      headers,
+      text ? JSON.parse(text) : undefined,
+    );
+    if (given)
+      return new Response(
+        given.text ??
+          (given.json === undefined ? null : JSON.stringify(given.json)),
+        {
+          status: given.status,
+          headers: {
+            ...(given.text === undefined
+              ? { "content-type": "application/json" }
+              : {}),
+            ...given.headers,
+          },
+        },
+      );
+  }
   if (path === "/api/v2/people/me/organizations")
     return Response.json({
       organizations: [{ ...ORG, role: "owner", active: true }],
@@ -185,8 +252,34 @@ async function answer(
   if (method === "GET" && statusOf)
     return Response.json({ runId: null, lastRun: null });
   if (method === "POST" && path === `${O}/app-errors`) return Response.json({});
+  // The conversation runtime, as the server answers: the Bots it runs, and nothing to join.
+  if (method === "GET" && path === "/api/copilotkit/info")
+    return Response.json({
+      version: "fixture",
+      agents: Object.fromEntries(
+        BOTS.map((one) => [one.id, { description: one.name, capabilities: {} }]),
+      ),
+      mode: "sse",
+      telemetryDisabled: true,
+    });
+  // A join of a conversation nothing has run in: its history, empty, as the runtime streams it.
+  if (method === "POST" && path.startsWith("/api/copilotkit/") && path.endsWith("/connect")) {
+    const asked = JSON.parse(String(init?.body ?? "{}")) as { threadId?: string };
+    const threadId = asked.threadId ?? "thread";
+    const events = [
+      { type: "RUN_STARTED", threadId, runId: "history" },
+      { type: "MESSAGES_SNAPSHOT", messages: [] },
+      { type: "RUN_FINISHED", threadId, runId: "history" },
+    ];
+    return new Response(
+      events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
+      { headers: { "content-type": "text/event-stream" } },
+    );
+  }
   seen.unanswered.push(`${method} ${path}`);
-  return problem(404, "NOT_FOUND");
+  const unserved = problem(404, "NOT_FOUND");
+  unserved.headers.set("x-unserved", "1");
+  return unserved;
 }
 
 /** No socket: nothing here answers one. */

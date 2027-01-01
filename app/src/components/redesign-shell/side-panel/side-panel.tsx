@@ -72,12 +72,26 @@ export type SidePanel = {
 
 const SidePanelContext = createContext<SidePanel | null>(null);
 
+/**
+ * The side panel. Outside the new design's frame there is none: the handle then opens nothing, and
+ * says no panel is shown.
+ *
+ * NEVER A THROW. Found on staging, in WebKit: parts drawn in both designs (a main chat's options,
+ * the artifacts pages) asked for the panel while the page was drawn outside the frame, and the throw
+ * ("useSidePanel is used inside the new design's frame only.") took the page down. A part that only
+ * makes sense in the frame checks `useInNewFrame` and isn't drawn outside it; no part can bring the
+ * page down by asking.
+ */
 export function useSidePanel(): SidePanel {
-  const panel = useContext(SidePanelContext);
-  if (!panel)
-    throw new Error("useSidePanel is used inside the new design's frame only.");
-  return panel;
+  return useContext(SidePanelContext) ?? NO_SIDE_PANEL;
 }
+
+const NO_SIDE_PANEL: SidePanel = {
+  open: () => {},
+  back: () => {},
+  close: () => {},
+  current: null,
+};
 
 /** The side panel where there is one (the new design's frame), else null: for parts drawn in both designs. */
 export function useSidePanelIfAny(): SidePanel | null {

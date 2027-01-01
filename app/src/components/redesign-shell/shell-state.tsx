@@ -58,12 +58,28 @@ export function useOptionalShell(): ShellState | null {
   return useContext(ShellContext);
 }
 
+/**
+ * The frame's state. Outside the new design's frame there is no frame: the state then is a frame
+ * with nothing open that changes nothing (and announces nothing). Never a throw, for the reason
+ * `useSidePanel` gives.
+ */
 export function useShell(): ShellState {
-  const shell = useContext(ShellContext);
-  if (!shell)
-    throw new Error("useShell is used inside the new design's frame only.");
-  return shell;
+  return useContext(ShellContext) ?? NO_SHELL;
 }
+
+const NO_SHELL: ShellState = {
+  scope: { kind: "home" },
+  namesOpen: false,
+  setNamesOpen: () => {},
+  railsOpen: false,
+  setRailsOpen: () => {},
+  focusMode: false,
+  setFocusMode: () => {},
+  small: false,
+  announce: () => {},
+  toggleInHead: false,
+  claimToggle: () => () => {},
+};
 
 /** The rails toggle: where focus goes when the control that opened something is gone. */
 export const RAILS_TOGGLE_ID = "shell-rails-toggle";

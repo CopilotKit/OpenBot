@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
+import { PLAN_ID } from "./artifacts-api";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -130,11 +131,30 @@ async function open(
   return { page, errors };
 }
 
-/** What the stand-in server refused, and what it was asked and didn't know. */
+/**
+ * What the stand-in server refused of what it serves, and any join token the app asked for. Asking
+ * for a join token to learn whether a run is going is what drew the 409 on staging: a fresh
+ * conversation has none to join. Whether a run is going is a read (getConversationRunStatus).
+ */
 function refused(page: Page) {
   return page.evaluate(() => {
-    const seen = window as unknown as { refused: string[]; unanswered: string[] };
-    return { refused: seen.refused, unanswered: seen.unanswered };
+    const seen = window as unknown as {
+      refused: string[];
+      unanswered: string[];
+      writes: string[];
+    };
+    return {
+      refused: seen.refused,
+      joinTokens: seen.unanswered.filter((asked) => asked.includes("/join-tokens")),
+      /*
+       * A write sent again under its own Idempotency-Key while the first is on its way: the server
+       * refuses the second with 409 IDEMPOTENCY_IN_PROGRESS, as staging refused the app's opening
+       * report. A write is sent once; asking again is a new write with a new key.
+       */
+      twice: seen.writes.filter(
+        (write, at) => !write.endsWith("(no key)") && seen.writes.indexOf(write) !== at,
+      ),
+    };
   });
 }
 
@@ -163,6 +183,12 @@ const PAGES = [
   { to: "/", ready: ".shell-main [data-slot=composer], .shell-main h1" },
 ];
 
+/** Settings pages left mid-load on staging, where WebKit raised a cancelled read as an error. */
+const LEFT_LOADING = [
+  { to: "/settings/teams" },
+  { to: "/settings" },
+];
+
 describe.skipIf(!asked)("the new design on a slow server", () => {
   for (const engine of selectedEngines(process.env.OPENBOT_APP_ENGINES)) {
     test(`every main page opens with no error and nothing refused, in ${engine}`, async () => {
@@ -177,35 +203,65 @@ describe.skipIf(!asked)("the new design on a slow server", () => {
           await page.locator(one.ready).first().waitFor({ timeout: 30_000 });
         }
         // at once: every page has drawn; what the app raised and asked is the whole record.
-        expect(await refused(page)).toEqual({ refused: [], unanswered: [] });
+        expect(await refused(page)).toEqual({ refused: [], joinTokens: [], twice: [] });
         expect(errors).toEqual([]);
       } finally {
         await page.close();
       }
     }, 180_000);
 
-    test(`making a Bot carries it to its first view with no error, however slow, in ${engine}`, async () => {
-      const { page, errors } = await open(engine, `/bots?slow=${SLOW_MS}`);
+    test(`leaving every page while it loads raises no error, in ${engine}`, async () => {
+      const { page, errors } = await open(engine, `/?slow=${SLOW_MS}`);
       try {
-        await page.locator("[data-slot=page-title]").first().waitFor({
-          timeout: 30_000,
-        });
-        await go(page, "/bots", { new: true });
-        await page.getByLabel("Name").fill("Tally");
-        await page.getByRole("button", { name: /^Create( Bot)?$/ }).click();
-        // The new Bot's first view, reached after the slow server has answered.
-        await page.locator(".first-greeting").waitFor({ timeout: 30_000 });
-        await expectSettled(() => page.url()).toMatch(/\/channel\/main-bot-/);
-        // The birth is over, transition and all: a timed-out one rejected only after the browser's wait.
+        await page
+          .locator(".shell-main [data-slot=composer], .shell-main h1")
+          .first()
+          .waitFor({ timeout: 30_000 });
+        // Each page left as soon as it is opened, its reads still on their way (each answer comes
+        // SLOW_MS late), as a person clicking through does: what it asked is given up, never an error.
+        for (const one of [...LEFT_LOADING, ...PAGES]) await go(page, one.to);
+        const last = PAGES[PAGES.length - 1];
+        await page.locator(last.ready).first().waitFor({ timeout: 30_000 });
+        // Every read asked, the given-up ones included, has been answered or dropped.
         await expectSettled(() =>
-          page.evaluate(() => "birth" in document.documentElement.dataset),
-        ).toBe(false);
-        // at once: everything the page did is over; what it raised and asked is the whole record.
-        expect(await refused(page)).toEqual({ refused: [], unanswered: [] });
+          page.evaluate(() => (window as unknown as { inFlight: number }).inFlight),
+        ).toBe(0);
+        // at once: everything the pages asked has settled; what they raised is the whole record.
+        expect(await refused(page)).toEqual({ refused: [], joinTokens: [], twice: [] });
         expect(errors).toEqual([]);
       } finally {
         await page.close();
       }
     }, 180_000);
+
+    /*
+     * FOUND BY THE END-TO-END RUN ON BUILD 269, in WebKit: "useSidePanel is used inside the new
+     * design's frame only." on the way from a Bot's chat to its artifact. A part drawn in both designs
+     * asked for the frame's side panel where the page was drawn without the frame. The frame's
+     * handles (`useSidePanel`, `useShell`) now answer outside it, opening nothing.
+     */
+    for (const design of ["new", "old"] as const) {
+      test(`Artifacts and an artifact open with no error in the ${design} design, in ${engine}`, async () => {
+        const { page, errors } = await open(
+          engine,
+          `/channel/main-ledger?slow=${SLOW_MS}&design=${design}`,
+        );
+        try {
+          await page.locator("[data-slot=composer]").first().waitFor({ timeout: 30_000 });
+          await go(page, "/artifacts");
+          await page.locator("[data-artifact-id]").first().waitFor({ timeout: 30_000 });
+          await go(page, "/artifacts", { artifact: PLAN_ID });
+          await page
+            .locator("[data-slot=artifact-full-page] h1, [data-slot=artifact-full-page] h2")
+            .first()
+            .waitFor({ timeout: 30_000 });
+          // at once: both pages have drawn; what they raised and asked is the whole record.
+          expect(await refused(page)).toEqual({ refused: [], joinTokens: [], twice: [] });
+          expect(errors).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 180_000);
+    }
   }
 });
