@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { IconPinFilled, IconPlus, IconStack2 } from "@/components/icons";
+import { lazyPanelView } from "@/components/redesign-shell/side-panel/lazy-view";
 import {
   type SidePanel,
   useSidePanel,
@@ -17,8 +18,13 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { useCurrentOrganizationName } from "@/lib/organizations/queries";
 import { kindIcon } from "../kind-icon";
-import { ArtifactViewer } from "../viewer/artifact-viewer";
 import { PanelRow } from "../viewer/panel-parts";
+
+// The viewer loads when an artifact may be opened, not with the list or its openers (lazy-view.ts).
+const ArtifactViewer = lazyPanelView(
+  () => import("../viewer/artifact-viewer"),
+  "ArtifactViewer",
+);
 
 /*
  * ARTIFACTS IN THE NEW DESIGN'S SIDE PANEL: the person's artifacts (Pinned, then the others), one

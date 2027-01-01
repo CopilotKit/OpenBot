@@ -74,6 +74,7 @@ export function BotRail() {
     shell.setNamesOpen(true);
   };
 
+  useWholeRows(listRef);
   useEdgeFades(listRef);
   useKeepSelectedInView(listRef, selectedBot, namesOpen);
 
@@ -371,6 +372,60 @@ export function GroupHeading({
       </button>
     </div>
   );
+}
+
+/**
+ * THE LIST SHOWS WHOLE ROWS AT REST, AT EVERY WINDOW HEIGHT.
+ *
+ * The list takes the room between Inbox and the rail's actions and scrolls the rest, with a fade at
+ * the edge that has more (the design: "Scroll at the rail edge without including fixed controls in
+ * the list"; Slack's and Discord's rails scroll the same way). Left to the room it was given, its box
+ * ended wherever the window did, and in a short window it cut an orb in half above Show bot names
+ * (460 high, in the new design's end-to-end run, 1 Jan 2027). So its height is held to the end of the
+ * last row that fits whole: measured at every change of the rail's height or of the rows (names
+ * opening, a group folding, a Bot made), never a fixed count. Not while a Bot is carried: the list
+ * keeps its box under the pointer.
+ */
+function useWholeRows(listRef: React.RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const list = listRef.current;
+    const rail = list?.parentElement;
+    if (!list || !rail) return;
+    const fit = () => {
+      if (list.hasAttribute("data-reordering")) return;
+      // The room the rail gives the list, read with nothing held.
+      list.style.maxHeight = "";
+      const room = list.clientHeight;
+      if (list.scrollHeight <= room) return;
+      const padBottom = Number.parseFloat(getComputedStyle(list).paddingBottom);
+      let end = 0;
+      for (const row of list.children) {
+        if (!(row instanceof HTMLElement) || row.offsetHeight === 0) continue;
+        if (getComputedStyle(row).position === "absolute") continue;
+        const bottom = row.offsetTop + row.offsetHeight + padBottom;
+        if (bottom <= room) end = Math.max(end, bottom);
+      }
+      // With room for no whole row, the part of one that fits is better than none.
+      if (end > 0) list.style.maxHeight = `${end}px`;
+    };
+    fit();
+    const sizes = new ResizeObserver(fit);
+    sizes.observe(rail);
+    const watchRows = () => {
+      for (const row of list.children) sizes.observe(row);
+    };
+    watchRows();
+    const rows = new MutationObserver(() => {
+      watchRows();
+      fit();
+    });
+    rows.observe(list, { childList: true });
+    return () => {
+      sizes.disconnect();
+      rows.disconnect();
+      list.style.maxHeight = "";
+    };
+  }, [listRef]);
 }
 
 /** The list fades at an edge with more beyond it: 18px at the top, 22px at the bottom. */

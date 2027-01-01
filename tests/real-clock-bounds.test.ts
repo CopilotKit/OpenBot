@@ -948,6 +948,45 @@ test("a stall that is the input", async () => {
 });
 `,
   );
+  fixture(
+    "dbclock/trail.test.ts",
+    `import { gte, sql } from "drizzle-orm";
+const startedAt = new Date();
+test("the change is on the trail", async () => {
+  const since = new Date();
+  await save();
+  const rows = await database.select().from(auditEvents).where(gte(auditEvents.createdAt, since));
+  expect(rows).toHaveLength(1);
+});
+test("with a second of slack", async () => {
+  await database.select().from(auditEvents).where(gte(auditEvents.createdAt, new Date(Date.now() - 1000)));
+});
+test("in SQL", async () => {
+  await database.select().from(auditEvents).where(sql\`\${auditEvents.createdAt} >= \${startedAt.toISOString()}\`);
+  await raw\`select count(*) from audit_events where created_at > \${startedAt}\`;
+});
+test("as a bound on the row's time", async () => {
+  const pressed = Date.now();
+  await press();
+  expect(Date.parse(row.createdAt)).toBeGreaterThan(pressed - 5_000);
+});
+`,
+  );
+  fixture(
+    "clean/db-clock.test.ts",
+    `import { gt, gte, sql } from "drizzle-orm";
+import { databaseNow } from "./support/database-clock";
+test("the change is on the trail, read on the database's clock", async () => {
+  const since = new Date(await databaseNow(database));
+  await save();
+  await database.select().from(auditEvents).where(gte(auditEvents.createdAt, since));
+  await database.select().from(auditEvents).where(sql\`\${auditEvents.createdAt} >= \${since}\`);
+  await database.select().from(workItems).where(sql\`\${workItems.updatedAt} > \${workItems.createdAt}\`);
+  await database.select().from(workItems).where(gt(workItems.updatedAt, new Date()));
+  await database.insert(auditEvents).values({ createdAt: new Date() });
+});
+`,
+  );
 });
 
 afterAll(() => {
@@ -1162,6 +1201,35 @@ test("a real sleep shorter than a lifetime the same test hands to code is seen: 
   expect(unmatched(hits, hits)).toEqual([]);
 });
 
+test("a time the database stamped, compared with this process's clock, is seen: in a query, in SQL, and as an assertion's bound, inline and through a name", () => {
+  const hits = scanTree(FIXTURES).filter((o) => o.file.startsWith("dbclock/"));
+  expect(hits.map((o) => [o.line, o.role, o.matcher, o.expression])).toEqual([
+    [6, "db-clock", "gte", "gte(auditEvents.createdAt,since)"],
+    [
+      10,
+      "db-clock",
+      "gte",
+      "gte(auditEvents.createdAt,newDate(Date.now()-1000))",
+    ],
+    [
+      13,
+      "db-clock",
+      "sql",
+      `\${auditEvents.createdAt}>=\${startedAt.toISOString()}`,
+    ],
+    [14, "db-clock", "sql", `created_at>\${startedAt}`],
+    [
+      19,
+      "db-clock",
+      "toBeGreaterThan",
+      "expect(Date.parse(row.createdAt)).toBeGreaterThan(pressed-5_000)",
+    ],
+  ]);
+  expect(hits[0]?.context).toEqual(['"the change is on the trail"']);
+  // Held both ways like every other shape: listed, it passes; fixed, the listing is stale.
+  expect(unmatched(hits, hits)).toEqual([]);
+});
+
 test("a deadline wait is reported by the same check as every other shape, and its allowance is held both ways", () => {
   const source = `test("t", async () => {
   const deadline = Date.now() + 5_000;
@@ -1183,7 +1251,7 @@ test("a deadline wait is reported by the same check as every other shape, and it
   expect(unmatched(found, fixed)).toEqual(found);
 });
 
-test("a lower bound on elapsed, an exact bracket, what a helper hands back beside a time, a count of times, a time an hour back, an order of events, a string, a fake clock, a poll's sleep, a race of events, a page's script, a constant pin, a named time of day, a recording judged as of a fixed day, a wait with no clock of its own, a program the tests start, a child's stand-ins held on files, a timer said to be on purpose, a lifetime on a clock the test sets, a sleep that outlasts its lifetime or shares no test with one, a poll's own pace and a runner's limits are nothing", () => {
+test("a lower bound on elapsed, an exact bracket, what a helper hands back beside a time, a count of times, a time an hour back, an order of events, a string, a fake clock, a poll's sleep, a race of events, a page's script, a constant pin, a named time of day, a recording judged as of a fixed day, a wait with no clock of its own, a program the tests start, a child's stand-ins held on files, a timer said to be on purpose, a lifetime on a clock the test sets, a sleep that outlasts its lifetime or shares no test with one, a poll's own pace and a runner's limits, and a row's time read on the database's own clock are nothing", () => {
   expect(
     report(
       scanTree(FIXTURES).filter(
@@ -1198,7 +1266,8 @@ test("a lower bound on elapsed, an exact bracket, what a helper hands back besid
           !o.file.startsWith("expiry/") &&
           !o.file.startsWith("waiting/") &&
           !o.file.startsWith("childclock/") &&
-          !o.file.startsWith("codetimer/"),
+          !o.file.startsWith("codetimer/") &&
+          !o.file.startsWith("dbclock/"),
       ),
     ),
   ).toEqual([]);
@@ -1210,6 +1279,7 @@ test("a lower bound on elapsed, an exact bracket, what a helper hands back besid
     "clean/carried.test.ts",
     "clean/child-events.test.ts",
     "clean/code-timers.test.ts",
+    "clean/db-clock.test.ts",
     "clean/expected-alike.test.ts",
     "clean/fixed-now.test.ts",
     "clean/loops.test.ts",
@@ -1231,6 +1301,7 @@ test("a lower bound on elapsed, an exact bracket, what a helper hands back besid
     "codetimer/sign-in.test.ts",
     "dated/tests/cards.calls.ts",
     "dated/tests/cards.test.tsx",
+    "dbclock/trail.test.ts",
     "deep/flaky.test.ts",
     "expiry/tests/catalogue.test.ts",
     "expiry/tests/endpoint.ts",

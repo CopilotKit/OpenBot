@@ -20,7 +20,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { Toaster, toast } from "@/components/ui/toast";
@@ -47,6 +47,7 @@ import {
   catalogueView,
   modelChoiceConversation,
 } from "./models-api";
+import { answerNewDesignReads } from "./new-design-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -227,11 +228,9 @@ beforeAll(() => {
           canManage: true,
         });
       // getDeployment, read only for its `redesign` here; today's design unless a test turns it on.
-      if (
-        url.pathname === "/api/v2/organizations/default/deployment" &&
-        redesign
-      )
-        return NativeResponse.json({ redesign: true });
+      // On, the reads the new design adds are answered as the server answers them.
+      const newDesign = answerNewDesignReads(url, redesign);
+      if (newDesign) return newDesign;
       if (url.pathname === botGrantsPath(BOT)) return botGrantsResponse();
       if (url.pathname === botComponentsPath(BOT))
         return botComponentsResponse();
@@ -302,6 +301,7 @@ afterEach(() => {
   bot.runsOnOpenBotModel = true;
   botAllowsOnlyTerra = false;
   catalogueReads = [];
+  document.documentElement.removeAttribute("data-redesign");
 });
 
 afterAll(async () => {
@@ -474,6 +474,69 @@ test("a routed Bot that picks its own model saves no pick, and says so", async (
     ),
   ).toBeTruthy();
   expect(view.queryByText(/agent/i)).toBeNull();
+});
+
+/*
+ * ONE RULE FOR EVERY BOX'S MODEL CONTROL (lib/models/model-control.ts), through the real boxes.
+ *
+ * FOUND IN THE END-TO-END RUN (1 Jan 2027): in the new design the General Assistant's main chat and
+ * subthreads had no model control while Home showed one for it. The server reads a built-in Bot
+ * nobody set as handing work out there, and the conversation's box hid its control for such a Bot,
+ * while Home's asked only whether it runs on OpenBot's model. The design draws "Auto" in its box
+ * (`returnChat`): such a Bot answers on its own default, and no pick is used.
+ */
+const control = () =>
+  document.querySelector<HTMLElement>('[data-slot="composer-model"]');
+
+/** The new design, drawn as its frame draws it, with the server offering it. */
+function drawNewDesign() {
+  redesign = true;
+  document.documentElement.setAttribute("data-redesign", "");
+}
+
+test("in the new design, a Bot that hands work out says Auto, held on, in its conversation and on Home", async () => {
+  drawNewDesign();
+  mode = "orchestrate";
+  const conversation = renderHome(`/channel/${channel.id}`);
+  const user = userEvent.setup({ document });
+  await waitFor(() =>
+    expect(control()?.getAttribute("aria-label")).toBe("Model: Auto"),
+  );
+  await user.click(control() as HTMLElement);
+  const auto = within(await conversation.findByRole("dialog")).getByRole(
+    "switch",
+    { name: "Auto · OpenBot picks the model" },
+  );
+  expect(auto.getAttribute("aria-checked")).toBe("true");
+  expect(auto.getAttribute("aria-disabled")).toBe("true");
+  // Pressing it changes nothing: there is nothing else to run.
+  await user.click(auto);
+  expect(auto.getAttribute("aria-checked")).toBe("true");
+  // Nothing was saved for it: there is nothing it would use.
+  expect(trail.some((step) => step.startsWith("save"))).toBe(false);
+  cleanup();
+
+  // Home with the box on that Bot says the same.
+  renderHome(`/?bot=${BOT}`);
+  await waitFor(() =>
+    expect(control()?.getAttribute("aria-label")).toBe("Model: Auto"),
+  );
+});
+
+test("in the new design, a Bot that does the work itself gets the picker in its conversation, and one on its own model gets none", async () => {
+  drawNewDesign();
+  const picks = renderHome(`/channel/${channel.id}`);
+  expect(
+    await picks.findByRole("combobox", { name: /^Model: GPT-5\.5/ }),
+  ).toBeTruthy();
+  cleanup();
+
+  bot.runsOnOpenBotModel = false;
+  queryClient.clear();
+  const own = renderHome(`/channel/${channel.id}`);
+  await own.findByRole("textbox", { name: /^Message/ });
+  await act(() => settleReactWork());
+  expect(control()).toBeNull();
 });
 
 /*

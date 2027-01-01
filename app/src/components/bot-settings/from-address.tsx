@@ -17,7 +17,7 @@ import { botDeterminedQueryOptions } from "@/lib/bot-determined/queries";
 import type { PanelAddress } from "@/lib/sidebar-layout/panel-address";
 import type { BotPageScreen } from "./bot-pages";
 import { openRunTrace } from "./bot-run-trace";
-import { type BotAt, openBotPage, openBotSettings } from "./bot-settings-panel";
+import { type BotAt, openBotPage, openBotSettings } from "./open-bot-settings";
 import { openNewSkill, openSkill, openSkillFile } from "./instructions-files";
 
 /*

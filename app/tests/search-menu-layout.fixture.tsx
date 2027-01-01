@@ -39,6 +39,9 @@ queryClient.setQueryData(deploymentKeys.capabilities(), {
   localEvaluation: false,
   edition: "team",
   listFilters: true,
+  // The new design's server: its list of subthreads, and a search of it (listConversations).
+  subthreadList: true,
+  subthreadSearch: true,
 });
 queryClient.setQueryData(authKeys.currentUser(), {
   id: "u1",
@@ -55,20 +58,35 @@ const BOTS = [
 ];
 
 const now = new Date().toISOString();
-const conversation = (id: string, summary: string, botId: string) => ({
+const botNameOf = (botId: string) =>
+  BOTS.find((bot) => bot.id === botId)?.name ?? "";
+const conversation = (
+  id: string,
+  summary: string | null,
+  botId: string,
+  more: {
+    main?: boolean;
+    driver?: "person" | "bot";
+    lastMessage?: string;
+  } = {},
+) => ({
   id,
-  name: BOTS.find((bot) => bot.id === botId)?.name ?? "",
+  name: botNameOf(botId),
   agentIds: [botId],
   threadId: `t-${id}`,
   active: true,
   lastMessageAt: now,
   summary,
-  lastMessage: null,
+  opening: null,
+  lastMessage: more.lastMessage ?? null,
   lastMessageAgentId: null,
   createdAt: now,
   pinned: false,
   lastReadAt: now,
+  driver: more.driver ?? "person",
+  ...(more.main ? { main: true } : {}),
 });
+type Row = ReturnType<typeof conversation>;
 
 const CONVERSATIONS = [
   conversation("c1", "Integration test results", "engineering"),
@@ -77,6 +95,63 @@ const CONVERSATIONS = [
   conversation("c4", "At-risk accounts", "success"),
   conversation("c5", "West Coast accounts", "sales"),
 ];
+
+/**
+ * What only the new design's list of subthreads holds (`subthreads`), the list its sidebar reads:
+ * a subthread the person named, work a Bot handed out that the person took over, one nobody has
+ * named or used yet (the sidebar's "New subthread"), and work its Bot still drives.
+ */
+const SUBTHREADS = [
+  conversation("s-canvas", "e2e canvas s9r8b", "engineering"),
+  conversation("s-launch", "Write the launch note", "sales"),
+  // Nobody named it; its Bot's question is its last message, which is never its title.
+  conversation("s-blank", null, "sales", {
+    lastMessage: "Which day should I check the venues?",
+  }),
+  conversation("s-venues", "Compare the venues", "sales", { driver: "bot" }),
+];
+
+/**
+ * The person's chat with Sales. The old roster lists it under a summary it once had; the sidebar
+ * lists it above Sales's subthreads as "Chat with Sales", and a search of the sidebar finds it so.
+ */
+const MAIN_CHATS = [
+  conversation("m-sales", "Pipeline notes from March", "sales", {
+    main: true,
+  }),
+];
+
+/**
+ * What the sidebar calls a row, which the server's search of it matches by: a main chat by its Bot,
+ * any other by its name, else the person's first words, else "New subthread"; never a message.
+ */
+const sidebarTitle = (row: Row) =>
+  row.main
+    ? `Chat with ${row.name}`
+    : row.summary || row.opening || "New subthread";
+
+/**
+ * The list as the server answers it: without `subthreads` the old roster, main chats under their
+ * summaries and no subthread; with it the sidebar's list, less the main chats, and with q the main
+ * chats too. Words match every word, in the title (the sidebar's, with `subthreads`) or a message.
+ */
+function listed(params: URLSearchParams): Row[] {
+  const sidebar = params.get("subthreads") === "true";
+  const q = params.get("q")?.toLowerCase();
+  const botId = params.get("botId");
+  const driver = params.get("driver");
+  const rows = sidebar
+    ? [...CONVERSATIONS, ...SUBTHREADS, ...(q ? MAIN_CHATS : [])]
+    : [...CONVERSATIONS, ...MAIN_CHATS];
+  return rows.filter((row) => {
+    if (botId && !row.agentIds.includes(botId)) return false;
+    if (driver && !row.main && row.driver !== driver) return false;
+    if (!q) return true;
+    const title = sidebar ? sidebarTitle(row) : (row.summary ?? "");
+    const words = [title, row.opening, row.lastMessage].join(" ").toLowerCase();
+    return q.split(/\s+/).every((word) => words.includes(word));
+  });
+}
 
 const original = window.fetch.bind(window);
 window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -88,22 +163,15 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   // One conversation, for the page a conversation's address opens (its Bot scopes the search).
   const one = /\/conversations\/([^/]+)$/.exec(url.pathname)?.[1];
   if (one) {
-    const found = CONVERSATIONS.find((channel) => channel.id === one);
+    const found = [...CONVERSATIONS, ...SUBTHREADS, ...MAIN_CHATS].find(
+      (channel) => channel.id === one,
+    );
     return found
       ? Response.json({ conversation: conversationOf(found) })
       : Response.json({ detail: "Not found." }, { status: 404 });
   }
-  // The list, narrowed to one Bot as the server narrows it (`botId`).
-  if (url.pathname.endsWith("/conversations")) {
-    const botId = url.searchParams.get("botId");
-    return Response.json(
-      conversationPage(
-        botId
-          ? CONVERSATIONS.filter((channel) => channel.agentIds.includes(botId))
-          : CONVERSATIONS,
-      ),
-    );
-  }
+  if (url.pathname.endsWith("/conversations"))
+    return Response.json(conversationPage(listed(url.searchParams)));
   const bots = answerBotsList(url, init, { visible: BOTS, pageSize: 50 });
   if (bots) return bots;
   return Response.json({ detail: "Not found." }, { status: 404 });
