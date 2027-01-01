@@ -56,6 +56,7 @@ const SUCCESS = "bot_success";
 const MINE = "mine_plain";
 const OURS = "ours_shared";
 const THEIRS = "theirs_shared";
+const HANDED = "handed_shared";
 const now = Date.parse("2026-12-30T12:00:00Z");
 const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
 
@@ -238,6 +239,26 @@ beforeAll(() => {
         messages: [],
       });
       if (ours) return ours;
+      // Maya started it; Dana is in it.
+      const theirs = answerGroupRead(url, init, THEIRS, {
+        bots: [{ id: OPS, name: "Operations" }],
+        people: [
+          { ...MAYA, creator: true },
+          { ...DANA, creator: false },
+        ],
+        messages: [],
+      });
+      if (theirs) return theirs;
+      // Theo started it and left; Dana was made the owner since.
+      const handed = answerGroupRead(url, init, HANDED, {
+        bots: [{ id: OPS, name: "Operations" }],
+        people: [
+          { ...DANA, creator: true },
+          { ...MAYA, creator: false },
+        ],
+        messages: [],
+      });
+      if (handed) return handed;
       const one = conversations.find(
         (each) => url.pathname === conversationPath(each.id),
       );
@@ -385,6 +406,29 @@ test("Leave asks first, takes the person out with their own id, and the row leav
     timeout: 3000,
   });
   expect(rowButton(container, MINE)).toBeTruthy();
+});
+
+test("the row's Leave is the People panel's own question: an owner is told to hand it over first, and nothing is sent", async () => {
+  setUp();
+  conversations = [
+    ...conversations,
+    row(HANDED, 4, { shared: true, canRename: false }),
+  ];
+  const { container } = view(`/bot?agent=${OPS}`);
+  await waitFor(() => expect(rowButton(container, HANDED)).toBeTruthy(), {
+    timeout: 3000,
+  });
+  await menuOf(container, HANDED);
+  press("leave");
+  const ask = await ui().findByRole("dialog", {
+    name: "Leave this conversation?",
+  });
+  // The panel's rule and words (leave-conversation.tsx OWNER_CANNOT_LEAVE), from the same dialog.
+  await waitFor(() => expect(ask.textContent).toContain("Make owner"));
+  expect(
+    ui().getByRole("button", { name: "Leave" }).hasAttribute("disabled"),
+  ).toBe(true);
+  expect(writes).toEqual([]);
 });
 
 test("a shared conversation the person started offers Delete for everyone, naming who else loses it, then deletes it", async () => {

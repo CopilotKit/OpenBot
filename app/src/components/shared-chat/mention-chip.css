@@ -1,0 +1,13 @@
+/*
+ * A name mentioned in a message (MentionText): the fill of the design's chip (`.tagText`), one per
+ * scheme, exactly as the design writes it: the page's paper at 74% in light, the ink at 10% in dark.
+ * Its size, spacing and type are the component's own classes.
+ */
+
+.mention-chip {
+  background: color-mix(in srgb, var(--background) 74%, transparent);
+}
+
+.dark .mention-chip {
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
+}
