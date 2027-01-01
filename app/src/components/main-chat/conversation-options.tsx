@@ -6,7 +6,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { openBotSettings } from "@/components/bot-settings/bot-settings-panel";
+import { openBotSettings } from "@/components/bot-settings/open-bot-settings";
 import { useHasCanvas } from "@/components/channels/canvas";
 import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
 import { MoveConversationDialog } from "@/components/channels/move-conversation-dialog";

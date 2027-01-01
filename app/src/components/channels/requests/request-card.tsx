@@ -1,6 +1,6 @@
 import { choiceWords } from "@openbot/shared/approval-choices";
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ComponentProps, Suspense, useState } from "react";
 import { ApprovalBody } from "@/components/approvals/approval-body";
 import { QuestionParts } from "@/components/approvals/question-notice";
 import { RunLimitDecision } from "@/components/decisions/run-limit-decision";
@@ -110,8 +110,19 @@ const RUN_CHOICES: Record<string, string> = {
  * Its answers wait, disabled, while one is on its way. A dropped connection never counts as an answer
  * or a refusal: the card says it couldn't tell, and Check again reads the request before another
  * answer can go.
+ *
+ * A settings tool's own body loads with the settings cards (settings-tools/lazy-cards.tsx): the card
+ * is drawn once it is in, whole.
  */
-export function RequestCard({
+export function RequestCard(props: ComponentProps<typeof RequestCardDrawn>) {
+  return (
+    <Suspense fallback={null}>
+      <RequestCardDrawn {...props} />
+    </Suspense>
+  );
+}
+
+function RequestCardDrawn({
   request,
   source,
   onReply,

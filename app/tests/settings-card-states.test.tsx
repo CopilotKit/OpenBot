@@ -519,7 +519,10 @@ test("a failure says the app's reason where it gave one, and a readable line whe
 
 test("a change waiting on the person says what will happen, never that it has", async () => {
   const view = draw("waiting");
-  const waiting = await view.findAllByRole("region", {
+  // Each card is drawn once its tool's own body has loaded with the settings cards (lazy-cards.tsx).
+  await view.findAllByText(OUTCOME_WORDS.removed.proposed, { exact: false });
+  await view.findAllByText(OUTCOME_WORDS.learning.proposed, { exact: false });
+  const waiting = view.getAllByRole("region", {
     name: "Waiting for your approval",
   });
   expect(waiting.length).toBe(2);

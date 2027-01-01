@@ -4,7 +4,7 @@ import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { useDraftSkipApprovals } from "@/components/approvals/skip-approvals";
-import { openBotPage } from "@/components/bot-settings/bot-settings-panel";
+import { openBotPage } from "@/components/bot-settings/open-bot-settings";
 import {
   type ComposerDraft,
   toAgentOptions,
