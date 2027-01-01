@@ -10,7 +10,7 @@
  *   screen, and in a subthread its Bot drives the bar with Take over in place of the box, or in one the person took
  *   over, Hand back on the box's + menu.
  */
-import { router } from "expo-router";
+import { type Href, router } from "expo-router";
 import {
   type ReactNode,
   useCallback,
@@ -19,16 +19,21 @@ import {
   useRef,
   useState,
 } from "react";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, Linking } from "react-native";
 import type { ConversationMessage } from "../api";
 import type { Conversation } from "../api/generated/model";
+import { authClient, serverUrl } from "../auth";
 import type { FinishedBot } from "../bot-finish";
 import type {
   ComposerLook,
   ComposerMenuRow,
   ComposerTags,
 } from "../components/composer";
+import { queries } from "../queries";
+import { useSubthreadMenu } from "../subthreads/use-subthread-menu";
+import { useLoad } from "../use-load";
 import { readThroughOf, refusalSaid, takeOver } from "./api";
+import { chatExtraPlace } from "./chat-extras";
 import type { ChatMenuRowId } from "./chat-menu";
 import { canHandBack, composerLocked, type Waiting } from "./driver";
 import { DriverBar } from "./driver-bar";
@@ -147,6 +152,26 @@ export function useMainChat(input: MainChatInput): MainChat {
     setDivider(null);
   }
   const on = place !== null;
+  // A subthread's own rows of its bar menu: Rename, Pin, Move to…, Schedule a routine, Archive, Delete or Leave.
+  const ownMenu = useSubthreadMenu({
+    conversation,
+    leadId: place?.lead,
+    enabled: place?.kind === "subthread",
+    // Deleted or left, it is gone from under the person: back to its Bot's main chat first, as Back to {Bot} goes.
+    leave: () =>
+      router.dismissTo({
+        pathname: "/conversation",
+        params: {
+          channelId: conversation?.originConversationId ?? "",
+          agentId: place?.lead ?? "",
+        },
+      }),
+  });
+  // Files and links is offered where the server lists a conversation's files.
+  const { data: session } = authClient.useSession();
+  const files =
+    useLoad(queries.deployment(), on && Boolean(session)).data
+      ?.conversationFiles === true;
 
   // Oldest first, as the rules read them: the people's and the Bots' messages, each with its work tag.
   const read = useMemo(
@@ -284,9 +309,37 @@ export function useMainChat(input: MainChatInput): MainChat {
       },
     });
   const menuPressed = (row: ChatMenuRowId) => {
-    if (row === "bot-settings") openBotSettings();
+    if (
+      row === "rename" ||
+      row === "pin" ||
+      row === "move" ||
+      row === "schedule" ||
+      row === "archive" ||
+      row === "leave" ||
+      row === "remove"
+    )
+      ownMenu.run(row);
+    else if (row === "bot-settings") openBotSettings();
     else if (row === "back-to-bot") backToBot();
-    else if (row === "add-people")
+    else if (
+      row === "files" ||
+      row === "tasks" ||
+      row === "routines" ||
+      row === "goals" ||
+      row === "global-settings" ||
+      row === "home"
+    ) {
+      const there = chatExtraPlace(row, {
+        botId: lead.id,
+        conversationId: conversation.id,
+        serverUrl,
+      });
+      if ("web" in there) void Linking.openURL(there.web).catch(() => {});
+      // A tab is gone to, not stacked: Inbox and Account are the tab bar's own.
+      else if (row === "tasks" || row === "global-settings")
+        router.navigate(there.app as Href);
+      else router.push(there.app as Href);
+    } else if (row === "add-people")
       // A new shared conversation with this Bot and the people picked, as ChatGPT and Teams start a group chat from a
       // one-to-one chat; this one stays as it is.
       router.push({
@@ -379,6 +432,8 @@ export function useMainChat(input: MainChatInput): MainChat {
               kind={kind}
               botName={lead.name}
               addPeople={Boolean(input.addPeople)}
+              files={files}
+              {...(ownMenu.input ? { subthread: ownMenu.input } : {})}
               onPress={menuPressed}
             />
           ),

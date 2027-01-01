@@ -278,11 +278,11 @@ Native's, and builds its own only when neither fits. The development build shows
 - **A row's own action is a swipe** (`SwipeRow`): the row slides left and one button, its glyph
   alone, is in the room it leaves, as in the phone's own lists. A swipe alone never does it, and what deletes still asks
   first. An organization swipes for Delete (its owner) or Leave (anybody else).
-- **What a Bot raised is a card that swipes both ways** (`SwipeCard`), as Claude Duet's cards do:
-  right, all the way, is Work on it; left, all the way, hides it, with Undo at the foot of the
-  screen for a few seconds before the hide is sent. Its buttons (Work on it, Hide, Useful, Not
-  useful) stay on the card, and a screen reader has both as actions, so the swipe is never the
-  only way.
+- **What a Bot raised is a card that swipes left to hide** (`SwipeCard`): all the way, it hides,
+  with Undo at the foot of the screen for a few seconds before the hide is sent. It has no swipe to
+  the right: a swipe can fire by accident, and Work on it spends, so Work on it is only ever its
+  button, pressed. Its buttons (Work on it, Hide, Useful, Not useful) stay on the card, and a screen
+  reader has Work on it and Hide as actions on it, so the swipe is never the only way.
 - **An empty list says so in the middle of the screen** (`EmptyState`): a glyph, its name, a line or
   two, and one button when the way on is right there. No box around it. A page (`ScrollScreen`) and a
   tab's list (`ScreenList`) are as tall as what the bars leave, so it centers in what the person
@@ -358,8 +358,8 @@ getDeployment, and each part that needs the server shows only where its own capa
 - **The new design's neutrals come from `useRedesignColors()`.** Its six colours (`mobile/src/redesign-colors.ts`,
   picked from the generated `mobile/src/redesign-palette.ts`) may be set by style, only through that hook, which gives
   nothing with the new design off.
-- **Swipes only show or dismiss.** A swipe reveals an action that needs a tap, opens something to look at, or
-  dismisses with Undo. It never starts work, answers, approves, sends, deletes or takes over.
+- **Swipes only show or dismiss**, in both designs. A swipe reveals an action that needs a tap, opens something to
+  look at, or dismisses with Undo. It never starts work, answers, approves, sends, deletes or takes over.
 - **Nothing is dragged with a library.** Reordering is a grip (gesture handler and Reanimated), and every move is also
   a menu item (Move up, Move down, Move to group) for a screen reader and for anyone who doesn't drag.
 - **Appearance is the device's.** Account's Appearance (Light, Dark, System, the platform's segmented control) is kept

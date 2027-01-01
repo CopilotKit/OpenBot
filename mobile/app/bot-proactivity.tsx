@@ -64,7 +64,7 @@ const FIRST_INTERVAL = 1440;
  * - Reports to: the person's Chief of Staff, or the person directly.
  * - What it watches: each thing it looks at.
  * - When it looks: its schedule (the Chief of Staff's, or its own), and the app events that wake it.
- * - What it raised: what still waits, each a card that swipes right to Work on it and left to hide it, with Useful
+ * - What it raised: what still waits, each a card with a Work on it button that swipes left to hide it, with Useful
  *   and Not useful; then what the Chief of Staff raised or held back of it.
  * - What it has learned: the note it reads on every look, on a screen of its own.
  * - Recent looks: when it looked, what woke it, what came of it and what it cost.

@@ -23,17 +23,17 @@ import { useShell } from "./shell-state";
  * was opened from (the history trail in `redesign-page`).
  */
 
-/** Today's page for the plan and its invoices, until Billing has a page of its own. */
-const PLAN_PAGE = "/settings/organization";
+/** Billing's own page: the plan, its runs, the card and the invoices. */
+const BILLING_PAGE = "/settings/billing";
 
 const BILLING = SETTINGS_SECTIONS.find((section) => section.id === "billing");
 
-/** Where Billing opens: its own page where this app has one, else the page the plan is on today. */
+/** Where Billing opens: Settings' Billing section, whose first page is Billing's own. */
 export function useBillingAddress(): string {
   const router = useRouter();
   return (
     (BILLING && sectionAddress(BILLING, (path) => routeExists(router, path))) ??
-    PLAN_PAGE
+    BILLING_PAGE
   );
 }
 

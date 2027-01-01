@@ -20,6 +20,7 @@ import {
 } from "../src/approval-words";
 import { chatModelOptions } from "../src/chat-model";
 import { ItemCard } from "../src/check-ins";
+import { ChecksSample } from "../src/checks-gallery";
 import {
   AccessLost,
   BotOrb,
@@ -80,6 +81,7 @@ import {
   type DrawnSetting,
   GALLERY_SAMPLES,
 } from "../src/gallery";
+import { PlanChipGallery } from "../src/home/plan-chip";
 import { ShellGallery } from "../src/home/shell-gallery";
 import {
   IconAlertCircle,
@@ -90,7 +92,6 @@ import {
   IconEyeOff,
   IconMessages,
   IconPlayerPause,
-  IconPlayerPlay,
   IconPlug,
   IconRadar,
   IconSettings,
@@ -100,9 +101,15 @@ import {
 import { ImportGallery } from "../src/imports/gallery";
 import { InboxGallery } from "../src/inbox/inbox-gallery";
 import { MainChatGallery } from "../src/main-chat/gallery";
+import { NotificationsGallery } from "../src/notification-gallery";
 import { FINISH_SAMPLES } from "../src/orb-samples";
-import { BotsTabGallery } from "../src/personal-order/bots-gallery";
+import {
+  BotsTabGallery,
+  HiddenBotsGallery,
+} from "../src/personal-order/bots-gallery";
+import { NotificationBlockedView } from "../src/notification-blocked-view";
 import { REDESIGN_OFF, type RedesignOffer } from "../src/redesign";
+import { BotColorGallery, NewBotGallery } from "../src/new-bot-gallery";
 import { PHONE_PROVIDERS, startingForm } from "../src/setup";
 // The new design's shared conversation (M7).
 import { DriverBar } from "../src/shared-conversation/driver-bar";
@@ -129,7 +136,10 @@ import {
 import { typingLine } from "../src/shared-conversation/words";
 import type { MembershipEvent } from "../src/shared-copy/membership-words";
 import { SubthreadsGallery } from "../src/subthreads/gallery";
+import { SubthreadScopeGallery } from "../src/subthreads/scope-gallery";
+import { SubthreadMenusGallery } from "../src/subthreads/menu-gallery";
 import { RedesignPreview } from "../src/use-redesign";
+import { Overview } from "./chief-of-staff";
 
 /** The gallery's new-design orbs are drawn in the new design, signed in or not. */
 const NEW_DESIGN: RedesignOffer = { ...REDESIGN_OFF, on: true };
@@ -468,6 +478,18 @@ export default function Gallery() {
           </View>
         </Part>
 
+        <Part only={params.only} title="New Bot (new design)">
+          <RedesignPreview offer={NEW_DESIGN}>
+            <NewBotGallery />
+          </RedesignPreview>
+        </Part>
+
+        <Part only={params.only} title="Orb color on a Bot's page (new design)">
+          <RedesignPreview offer={NEW_DESIGN}>
+            <BotColorGallery />
+          </RedesignPreview>
+        </Part>
+
         <Part only={params.only} title="Buttons">
           <View className="gap-2">
             <Button>New Bot</Button>
@@ -647,8 +669,37 @@ export default function Gallery() {
         <Part only={params.only} title="Bots tab (new design)" redesign>
           <BotsTabGallery />
         </Part>
-        <Part only={params.only} title="Subthreads, in the new design" redesign>
+        <Part
+          only={params.only}
+          title="Hidden Bots, at the foot of the Bots tab"
+        >
+          <RedesignPreview offer={NEW_DESIGN}>
+            <HiddenBotsGallery />
+          </RedesignPreview>
+        </Part>
+        <Part
+          only={params.only}
+          title="Subthreads, in the new design"
+          redesign
+        ></Part>
+        <Part only={params.only} title="Plan chip, in Home's header">
+          <RedesignPreview offer={NEW_DESIGN}>
+            <PlanChipGallery />
+          </RedesignPreview>
+        </Part>
+        <Part only={params.only} title="Subthreads, in the new design">
           <SubthreadsGallery />
+        </Part>
+        <Part only={params.only} title="Subthreads by Bot, in the new design">
+          <RedesignPreview offer={NEW_DESIGN}>
+            <SubthreadScopeGallery />
+          </RedesignPreview>
+        </Part>
+        <Part only={params.only} title="Subthread menus">
+          <SubthreadMenusGallery />
+        </Part>
+        <Part only={params.only} title="Chat menus">
+          <SubthreadMenusGallery bars />
         </Part>
         <Part only={params.only} title="A list's rows, to the screen's edges">
           <View className="-mx-4">
@@ -674,17 +725,15 @@ export default function Gallery() {
               />
             </SwipeRow>
             <SwipeCard
-              accept={{
-                label: "Work on it",
-                icon: IconPlayerPlay,
-                onSwipe: () => {},
-              }}
+              actions={[
+                { name: "work", label: "Work on it", onPress: () => {} },
+              ]}
               dismiss={{ label: "Hide", icon: IconEyeOff, onSwipe: () => {} }}
             >
               <ListRow
                 leading={<RowGlyph icon={IconRadar} />}
                 title="Reply to Acme about the renewal"
-                description="Swipe it right to work on it, left to hide it"
+                description="Swipe it left to hide it"
               />
             </SwipeCard>
             <ListRow
@@ -1094,6 +1143,19 @@ export default function Gallery() {
           <ConversationGone onBack={() => {}} />
         </Part>
 
+        <Part only={params.only} title="Notification not opened">
+          <NotificationBlockedView
+            why="not-member"
+            onTryAgain={() => {}}
+            onHome={() => {}}
+          />
+          <NotificationBlockedView
+            why="unverified"
+            onTryAgain={() => {}}
+            onHome={() => {}}
+          />
+        </Part>
+
         <Part only={params.only} title="Shared access lost">
           <AccessLost onBack={() => {}} />
         </Part>
@@ -1370,6 +1432,11 @@ export default function Gallery() {
           <InboxGallery />
         </Part>
 
+        {/* Checks across Bots, new design: the screen's own page on a sample (src/checks-gallery.tsx). */}
+        <Part only={params.only} title="Checks across Bots">
+          <ChecksSample>{(props) => <Overview {...props} />}</ChecksSample>
+        </Part>
+
         <AppearanceHelpGallery only={params.only} Part={Part} />
 
         {/* Import, from Account in the new design (src/imports/gallery.tsx). */}
@@ -1380,6 +1447,11 @@ export default function Gallery() {
         {/* Account access, new design (src/account-access/gallery.tsx). */}
         <Part only={params.only} title="Account access">
           <AccountAccessGallery />
+        </Part>
+
+        {/* Notifications, new design (src/notification-gallery.tsx). */}
+        <Part only={params.only} title="Notifications, new design">
+          <NotificationsGallery />
         </Part>
       </ScrollScreen>
       <SearchBar

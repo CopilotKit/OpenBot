@@ -15,7 +15,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
-import { BotsNavBadge } from "@/components/bot-profile/attention";
+import { AttentionNotices } from "@/components/bot-profile/attention";
 import { agentKeys } from "@/lib/agents/queries";
 import {
   type BotAttention,
@@ -222,8 +222,8 @@ async function openPage(options: {
     queryClient.setQueryData(agentKeys.list(false), options.agents);
   function Page() {
     useChannelEvents();
-    // The sidebar's badge, which raises "needs you" off the same attention list.
-    return options.badge ? <BotsNavBadge /> : null;
+    // The app's notices beside the socket (LiveUpdates), raising "needs you" off the attention list.
+    return options.badge ? <AttentionNotices /> : null;
   }
   const router = createRouter({
     routeTree: createRootRoute({ component: Page }),

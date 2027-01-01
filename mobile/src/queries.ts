@@ -59,6 +59,7 @@ import { loadDestinations, loadPublished } from "./bot-context";
 import { SEARCH_PAGE, searchText } from "./conversation-search";
 import { type LoadPages, PAGE_SIZE } from "./load-pages";
 import type { NewestLoad } from "./newest-pages";
+import { readOrder } from "./personal-order/rail-order";
 import { ASKED_WAITING, STOPPED, waitingTasks } from "./tasks";
 
 /** The kinds of data the socket names, and the first part of every key that holds one. */
@@ -135,10 +136,13 @@ export const queries = {
    * The person's own order of their Bots (getBotOrder), the one the web app and OpenBot Desktop show.
    * Asked only where `deployment.personalOrder` is true. Under the Bots kind, so a change the socket
    * announces for the Bots reads it again.
+   *
+   * Read tolerantly (./personal-order/rail-order.ts `readOrder`), the one reader for this key: the Bots tab, Home
+   * and New chat share the cache, so each gets the order in the same shape whichever asked first.
    */
   botOrder: () => ({
     queryKey: [...KINDS.bots, "order"],
-    queryFn: () => getBotOrder(ORGANIZATION_ID),
+    queryFn: async () => readOrder(await getBotOrder(ORGANIZATION_ID)),
     staleTime: BOTS_FRESH_MS,
   }),
   bot: (botId: string) => ({

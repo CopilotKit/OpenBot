@@ -57,9 +57,15 @@ const zoneName = (zone: string) =>
  * conversation with its Bot. Its time is the phone's own time zone.
  */
 export default function RoutineForm() {
-  const { routineId, botId: askedBot } = useLocalSearchParams<{
+  const {
+    routineId,
+    botId: askedBot,
+    conversationId: reportsIn,
+  } = useLocalSearchParams<{
     routineId?: string;
     botId?: string;
+    /** Schedule a routine from a subthread's menu: it reports in that subthread, with its Bot. */
+    conversationId?: string;
   }>();
   const editing = Boolean(routineId);
   const { data: session } = authClient.useSession();
@@ -112,13 +118,19 @@ export default function RoutineForm() {
           ...(keepsSchedule ? {} : { cron, timezone: phoneTimeZone() }),
         });
       } else {
-        // It reports in the person's conversation with its Bot: the API hands back the one they have, or starts one.
-        const { conversation } = await createConversation(ORGANIZATION_ID, {
-          botIds: [botId],
-        });
+        // It reports in the subthread it was scheduled from, with that subthread's Bot; otherwise in the person's
+        // conversation with its Bot: the API hands back the one they have, or starts one.
+        const conversationId =
+          reportsIn && botId === askedBot
+            ? reportsIn
+            : (
+                await createConversation(ORGANIZATION_ID, {
+                  botIds: [botId],
+                })
+              ).conversation.id;
         await createRoutine(ORGANIZATION_ID, {
           botId,
-          conversationId: conversation.id,
+          conversationId,
           instruction: instruction.trim(),
           ...(title.trim() ? { title: title.trim() } : {}),
           cron,

@@ -283,13 +283,16 @@ test("Check now starts the check across Bots on its press alone, and says why wh
     queryClient.clear();
   }
 
-  // On: opening reads nothing of the checks, and the press sends the one check, once.
+  // On: opening only reads the checks, and the press sends the one check, once. The rail reads which
+  // Bot runs them, to leave it out; the server answers that read without making anything.
   world.checks = "on";
   asked.length = 0;
   openApp("/inbox");
   await row(FINDING_ENTRY);
   await settled();
-  expect(asked.some((one) => one.path === CHIEF)).toBe(false);
+  expect(
+    asked.filter((one) => one.path === CHIEF && one.method !== "GET"),
+  ).toEqual([]);
   expect(writesIn(asked)).toEqual([]);
   fireEvent.click(await control("Check now"));
   await waitFor(() => expect(writesIn(asked)).toEqual([RUN_CHECK]), {
