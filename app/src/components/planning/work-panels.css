@@ -233,14 +233,19 @@
 }
 
 :root[data-redesign] .work-goal-words {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 2px 6px;
+  display: block;
 }
 
-:root[data-redesign] .work-tile .work-goal-words > b {
+/* The title and its numbers on one line, the title cut short before the numbers are. */
+:root[data-redesign] .work-goal-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+:root[data-redesign] .work-tile .work-goal-line > b {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   font-size: 13px;
@@ -249,7 +254,8 @@
   white-space: nowrap;
 }
 
-:root[data-redesign] .work-goal-words > small {
+:root[data-redesign] .work-goal-line > small {
+  flex: none;
   color: var(--muted-foreground);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
@@ -258,7 +264,6 @@
 
 :root[data-redesign] .work-goal-track {
   display: block;
-  flex: 1 0 100%;
   height: 3px;
   margin-top: 7px;
   overflow: hidden;

@@ -267,6 +267,18 @@ describe.skipIf(!asked)("a Bot's work panels", () => {
           near(tile.padLeft, TILE.padLeft);
           near(tile.padBottom, TILE.padBottom);
           near(tile.radius, TILE.radius);
+          // A goal's numbers share its title's line, as the design's do, however long the title.
+          const apart = await page
+            .locator("#work-goal-goal_signups")
+            .evaluate((goal) => {
+              const title = goal.querySelector("b")?.getBoundingClientRect();
+              const tally = goal
+                .querySelector("small")
+                ?.getBoundingClientRect();
+              return title && tally ? Math.abs(title.top - tally.top) : -1;
+            });
+          expect(apart).toBeGreaterThanOrEqual(0);
+          expect(apart).toBeLessThan(4);
           // Shown: the head's three step aside, and the toggle says it hides them.
           await expectSettled(() =>
             page.locator('.plan-heading-button[data-tab="tasks"]').isVisible(),

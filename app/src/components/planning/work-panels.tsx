@@ -529,8 +529,11 @@ function GoalTileRow({ record, chat }: { record: PlanRecord; chat: string }) {
       type="button"
     >
       <span className="work-goal-words">
-        <b>{recordTitle(record)}</b>
-        <small>{goalTally(measure)}</small>
+        {/* The title gives way to the numbers, which always show in full. */}
+        <span className="work-goal-line">
+          <b>{recordTitle(record)}</b>
+          <small>{goalTally(measure)}</small>
+        </span>
         <span aria-hidden className="work-goal-track" data-filled={filled}>
           <i style={{ width: `${filled}%` }} />
         </span>
