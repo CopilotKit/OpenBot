@@ -80,6 +80,7 @@ const setting = (overrides: Record<string, unknown> = {}) => ({
   createdAt: "2026-10-30T10:00:00Z",
   updatedAt: "2026-10-30T10:00:00Z",
   lastRun: null,
+  pause: null as ReturnType<typeof pause> | null,
   ...overrides,
 });
 
