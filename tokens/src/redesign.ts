@@ -175,6 +175,34 @@ export const ADDED: Record<string, Pair> = {
   saturation: { light: "130%", dark: "128%" },
 };
 
+/**
+ * The parts drawn in the new design's look with the switch off too (their rules are
+ * `:is(:root[data-redesign], <part>)`), and, for each token above that they read, which value it
+ * takes there. With the switch off an added token is the scheme's stand-in (redesign-css.ts's
+ * `:root`), so a colour written out that became a token would quietly change such a part.
+ * - `keeps`: the design's own value, light and dark, as before it was a token (written on the part).
+ * - `scheme`: the stand-in, on purpose, like the rest of today's screen around it.
+ * Every added token such a part reads is in one list or the other
+ * (app/tests/both-designs-tokens.test.ts).
+ */
+export const BOTH_DESIGNS: Record<
+  string,
+  { keeps: readonly string[]; scheme: readonly string[] }
+> = {
+  /** get_run_usage's and get_plan_price's chat cards (settings-tools/org-usage-cards.tsx). */
+  "[data-org-card]": {
+    // The day bars are the design's violet in either design, as the card was drawn before.
+    keeps: [
+      "day-column",
+      "day-column-end",
+      "day-column-picked",
+      "day-column-picked-end",
+    ],
+    // The price's fill and the chart's rules are today's muted fill and border with the switch off.
+    scheme: ["page-pale", "page-line"],
+  },
+};
+
 /** Shadows, which the scheme keeps to Tailwind's scale. Only where something truly overlaps. */
 export const SHADOWS: Record<string, Pair> = {
   /** Raised glass: menus, the side panel. */
