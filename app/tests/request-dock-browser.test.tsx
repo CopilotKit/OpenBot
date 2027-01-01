@@ -1014,7 +1014,7 @@ describe.skipIf(!asked)("the decision dock", () => {
         request({
           id: POSTING.id,
           kind: "approval",
-          // The server heads it as the card does (requests.ts, `approvalTitle`).
+          // The server heads the request as the card does (`approvalTitle`).
           subject: POSTING.words,
           message: "Sending something to other people asks you first.",
           allowedDecisions: ["allow_once", "deny"],
