@@ -14,7 +14,7 @@ import {
 } from "../components";
 import { IconInbox } from "../icons";
 import { PushRow, usePushSwitch } from "../push-switch";
-import { INBOX_WORDS } from "../shared-copy/inbox-words";
+import { INBOX_WORDS, offYourList } from "../shared-copy/inbox-words";
 import { useAnswering } from "../task-cards";
 import { usePull } from "../use-pull";
 import { useRedesign } from "../use-redesign";
@@ -313,6 +313,17 @@ export function InboxScreen() {
         ListHeaderComponent={
           <View>
             <Tabs tab={tab} onChange={setTab} reviewCount={reviewCount} />
+            {tab === "review"
+              ? inbox.unavailable.map((bot) => (
+                  <View className="px-4 pb-2" key={bot.botId}>
+                    <Notice
+                      details={false}
+                      message={`${offYourList(bot.items, bot.botName)}. ${bot.sentence}`}
+                      tone="info"
+                    />
+                  </View>
+                ))
+              : null}
             {inbox.search.state === "searching" ? (
               <View className="px-4 pb-2">
                 <Notice message="Looking for it in your Inbox…" tone="info" />

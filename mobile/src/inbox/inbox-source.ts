@@ -18,6 +18,7 @@ import { dismissCheckInItem } from "../api/generated/check-ins/check-ins";
 import type {
   BotRequest,
   CheckInItem,
+  LostBotItems,
   Task,
   TaskListCounts,
   TaskListDay,
@@ -46,6 +47,8 @@ export type ListPage = {
   nextCursor: string | null;
   counts?: Partial<TaskListCounts>;
   day?: TaskListDay;
+  /** Bots the person can no longer use, whose items the server left out (first page only). */
+  unavailable?: LostBotItems[];
   /** Read from today's records, not the server's list: the server has none. */
   projected?: boolean;
 };
@@ -75,6 +78,7 @@ export async function readListPage(
       nextCursor: page.nextCursor ?? null,
       counts: page.counts,
       ...(page.day ? { day: page.day } : {}),
+      ...(page.unavailable?.length ? { unavailable: page.unavailable } : {}),
     };
   } catch (error) {
     // Only a server without the list gets the old one; never a failure, never a later page.

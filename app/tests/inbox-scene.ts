@@ -1,6 +1,7 @@
 import type {
   CheckInItem,
   CheckInItemWork,
+  LostBotItems,
   OrganizationPlan,
   TaskListEntry,
   TaskListPage,
@@ -446,6 +447,8 @@ export type World = {
   redesign: boolean;
   /** The checks across Bots: on (the default), proactivity off for the person, or paused. */
   checks?: "on" | "off" | "paused";
+  /** Bots the person can no longer use, as the first page names them (`unavailable`). None by default. */
+  unavailable?: LostBotItems[];
 };
 
 const problem = (status: number, code: string) =>
@@ -465,7 +468,10 @@ export function answerInbox(
 ): Response | undefined {
   const path = url.pathname;
   if (path === TASK_LIST && method === "GET")
-    return Response.json(taskListPage(world.scene, url));
+    return Response.json({
+      ...taskListPage(world.scene, url),
+      ...(world.unavailable ? { unavailable: world.unavailable } : {}),
+    });
   if (path === `${TASK_LIST}/history` && method === "GET")
     return Response.json(historyPage(url));
   // Later (deferRequest), from the requests the dock answers: none saved for Later here.
