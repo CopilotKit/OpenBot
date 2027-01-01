@@ -138,6 +138,9 @@ export function redesignStylesheet() {
   --page-line: var(--border);
   --page-field: var(--input);
   --switch-thumb: var(--background);
+  --sweep: var(--muted);
+  --chosen: var(--sidebar-accent);
+  --chosen-named: var(--sidebar-accent);
   --backdrop: color-mix(in srgb, black 50%, transparent);
   --saturation: 100%;
 ${pairs(SHADOWS, "light")

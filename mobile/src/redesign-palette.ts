@@ -43,6 +43,9 @@ export const REDESIGN_PALETTE = {
     "page-line": "#10111616",
     "page-field": "#1011162e",
     "switch-thumb": "#ffffff",
+    sweep: "#e9eaea",
+    chosen: "#e1e3f0",
+    "chosen-named": "#d8dbee",
     backdrop: "#0b0c132b",
   },
   dark: {
@@ -83,6 +86,9 @@ export const REDESIGN_PALETTE = {
     "page-line": "#f2f2f416",
     "page-field": "#f2f2f42e",
     "switch-thumb": "#171719",
+    sweep: "#2b2b2d",
+    chosen: "#1a1a26",
+    "chosen-named": "#222434",
     backdrop: "#0b0c132b",
   },
 } as const;
