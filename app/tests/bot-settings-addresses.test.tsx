@@ -108,6 +108,8 @@ let asked: Asked[];
 let unanswered: string[];
 /** Held, the Bot's main chat is never answered, so the app stays on the address it was sent to. */
 let holdMainChat: boolean;
+/** Whether the deployment offers Bot Admin. */
+let botAdmin: boolean;
 const held: ((answer: Response) => void)[] = [];
 
 /** Answers every held opening of the main chat, as a server that has gone away. */
@@ -151,9 +153,10 @@ async function answer(
     return Response.json({ conversation: CONVERSATION });
   }
   const served = await answerServer(world, input, init, { asked, unanswered });
-  // Bot Admin is its own carve-out (lib/bot-admin/redirect.ts), off here so every page is a Bot's.
+  // Bot Admin is its own carve-out (lib/bot-admin/redirect.ts), off here so every page is a Bot's,
+  // but for the test of Bot Admin's own tab.
   if (url.pathname === `${ORGANIZATION}/deployment`)
-    return Response.json({ ...(await served.json()), botAdmin: false });
+    return Response.json({ ...(await served.json()), botAdmin });
   return served;
 }
 
@@ -169,6 +172,7 @@ beforeEach(() => {
   asked = [];
   unanswered = [];
   holdMainChat = false;
+  botAdmin = false;
   queryClient.clear();
   setCurrentOrganization("default");
   globalThis.fetch = Object.assign(answer, {
@@ -327,6 +331,27 @@ test("with the new design, every old address of a Bot's page lands on its page's
   }
 }, 120_000);
 
+test("Bot Admin's Instructions & skills tab opens INSTRUCTIONS.md in Bot settings with the new design, and stays without it", async () => {
+  holdMainChat = true;
+  botAdmin = true;
+  const from = `/bot-admin/${BOT}/skills`;
+  const opened = openApp(from);
+  await waitFor(() => {
+    expect(where(opened.router).path).toBe(`/bots/${BOT}`);
+    expect(where(opened.router).search.settings).toBe("instructionsFile");
+  }, LONG);
+  cleanup();
+  letHeldGo();
+  queryClient.clear();
+
+  world.redesign = false;
+  const today = openApp(from);
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0), LONG);
+  await settleReactWork();
+  expect(where(today.router).path).toBe(from);
+  expect(where(today.router).search.settings).toBeUndefined();
+}, 60_000);
+
 test("without the new design, old addresses open today's pages, and a page's address opens today's page", async () => {
   world.redesign = false;
   for (const [from] of OLD_ADDRESSES.filter(
@@ -343,11 +368,14 @@ test("without the new design, old addresses open today's pages, and a page's add
   }
   for (const page of Object.keys(BOT_SETTINGS_PAGES) as BotSettingsPage[]) {
     const { router } = openApp(botSettingsPath(BOT, page));
+    // INSTRUCTIONS.md's page today is Bot Admin's Instructions & skills, which gives way to the
+    // Bot's page where Bot Admin isn't offered, as it is here.
+    const today =
+      page === "instructionsFile"
+        ? `/bots/${BOT}`
+        : todaysBotPagePath(BOT, page);
     await waitFor(
-      () =>
-        expect(where(router).path).toBe(
-          todaysBotPagePath(BOT, page).replace(/\/$/, ""),
-        ),
+      () => expect(where(router).path).toBe(today.replace(/\/$/, "")),
       LONG,
     );
     cleanup();
