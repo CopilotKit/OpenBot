@@ -1536,6 +1536,11 @@ to use another source. To try the check once more, ask the Bot to hand you its b
 While you're in control, paste as you would in your own browser: the page gets it as a paste, so a
 sign-in code pasted into the first of its boxes fills them all.
 
+If you took control yourself, from the Computer, and the Bot tries a step while you have it, the Bot
+waits for you. The card says **Waiting for you to hand back the computer**. Press **Hand back** and
+the Bot does that step and carries on, with nothing for you to type. If you write to the Bot before
+you hand back, it takes your message instead and doesn't do the old step.
+
 A passkey on your own device can't be used in the Bot's browser. The site is told that no passkey was
 given, as when you cancel the passkey window in your own browser, so sign in another way if the site
 offers one, such as a password or a code.
