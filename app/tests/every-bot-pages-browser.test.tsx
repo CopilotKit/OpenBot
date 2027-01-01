@@ -301,7 +301,7 @@ async function holdsTheDesign(page: Page, phone: boolean) {
 async function toEveryBot(page: Page, phone: boolean) {
   const settings = phone
     ? page.locator("[data-phone-tabs-dock]").getByText("Account")
-    : page.getByRole("link", { name: "Settings", exact: true });
+    : page.getByRole("link", { name: "Global settings", exact: true });
   await settings.first().click();
   await page.waitForURL(`${ORIGIN}/settings`);
   const everyBot = phone
