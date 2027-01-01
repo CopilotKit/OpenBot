@@ -169,7 +169,7 @@ function BotConversations({
           status={workStatus(channel, delegating) ?? undefined}
           canRename={channel.canRename ?? false}
           task={channel.task === true}
-          main={channel.main}
+          main={channel.main === true}
           channelId={channel.id}
           data-slot="bot-conversation-row"
           emphasis={emphasis}

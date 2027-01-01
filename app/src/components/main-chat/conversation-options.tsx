@@ -33,7 +33,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { toast } from "@/components/ui/toast";
 import { conversationTitle } from "@/lib/channels/label";
-import { mayDeleteConversation, maySubthreadMove } from "@/lib/channels/move";
+import { mayDeleteConversation } from "@/lib/channels/delete";
+import { maySubthreadMove } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import type { AgentChannel, ChannelSummary } from "@/lib/channels/queries";
 import { channelKeys } from "@/lib/channels/queries";

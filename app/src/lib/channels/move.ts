@@ -1,5 +1,3 @@
-import { offersDeleteAndMove } from "@openbot/shared/main-chat";
-
 /**
  * Whether a conversation can be moved to another Bot from this app: Move to… in its menu, This
  * conversation beside it, and the Bot switcher in its message box all ask this one rule.
@@ -15,7 +13,8 @@ import { offersDeleteAndMove } from "@openbot/shared/main-chat";
  * - to the person who started it, as only the owner of a chat moves it in ChatGPT and Claude.
  *   Anybody else in it sees it move with them;
  * - never for a task's own conversation, which stays with the Bot doing the task;
- * - never for a Bot's main chat, in any menu (`offersDeleteAndMove`). Its subthreads move.
+ * - never for a Bot's main chat, in any menu: it stays the person's one chat with that Bot, as it
+ *   is never deleted either (delete.ts). Its subthreads move.
  *
  * A conversation the server refuses for another reason (one OpenBot made itself, or a Bot still
  * working in it) is told in the server's own words when the person asks.
@@ -43,21 +42,8 @@ export function mayMoveConversation({
     botCount === 1 &&
     startedByYou !== false &&
     task !== true &&
-    offersDeleteAndMove({ main })
+    main !== true
   );
-}
-
-/**
- * Whether Delete is offered for a conversation, in any of this app's menus: everywhere but a Bot's
- * main chat (`offersDeleteAndMove`). Its subthreads are deleted as any conversation is.
- */
-export function mayDeleteConversation({
-  main,
-}: {
-  /** Whether it is a Bot's main chat (`main`). */
-  main?: boolean;
-}): boolean {
-  return offersDeleteAndMove({ main });
 }
 
 /**

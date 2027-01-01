@@ -474,7 +474,7 @@ function RouteComponent() {
                       <ConversationActions
                         botIds={channel.data.agentIds}
                         channelId={channelId}
-                        main={channel.data.main}
+                        main={channel.data.main === true}
                         leave={() => navigate({ to: "/" })}
                       />
                     ) : null

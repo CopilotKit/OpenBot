@@ -18,7 +18,6 @@ import {
   IconArrowUpRight,
   IconCheck,
   IconEyeOff,
-  IconPlayerPlay,
   IconRadar,
   IconThumbDown,
   IconThumbUp,
@@ -37,7 +36,6 @@ import { readAgain } from "./query-client";
 import { taskLine, WAITS_ON_YOU } from "./tasks";
 import { useAction } from "./use-action";
 import { useLoad } from "./use-load";
-import { useRedesign } from "./use-redesign";
 import { webLink } from "./web-link";
 
 /*
@@ -396,32 +394,32 @@ export function ItemRow({
 }
 
 /**
- * An item on a list, swiped to decide it as Claude Duet's cards are: right to Work on it, left to hide it (with Undo,
- * `onHide`). Its buttons do the same, and Useful and Not useful stay on it. A swipe's failure is said under the item.
+ * An item on a list: swiped left, it hides (with Undo, `onHide`). No swipe starts work, in either design: a swipe can
+ * fire by accident, and Work on it hands the item to its Bot, which spends. Work on it is its button, pressed, and a
+ * screen reader offers it on the item too. Useful and Not useful stay on it. A failure is said under the item.
  */
 export function SwipeItemRow(props: Parameters<typeof ItemRow>[0]) {
   const { item, onHide } = props;
   const action = useAction();
   const open = item.status === "open";
-  // In the new design no swipe starts work (the gesture contract: a swipe only looks or dismisses with Undo). The
-  // whole item already shows here, so right has nothing more to show: Work on it is its button, pressed.
-  const swipeStarts = !useRedesign().on;
   return (
     <View>
       <SwipeCard
         disabled={!open || Boolean(action.busy)}
-        accept={
-          swipeStarts
-            ? {
-                label: "Work on it",
-                icon: IconPlayerPlay,
-                onSwipe: () =>
-                  void action.run("start", async () => {
-                    await startItem(item);
-                    readItemsAgain();
-                  }),
-              }
-            : undefined
+        actions={
+          open && !action.busy
+            ? [
+                {
+                  name: "work",
+                  label: "Work on it",
+                  onPress: () =>
+                    void action.run("start", async () => {
+                      await startItem(item);
+                      readItemsAgain();
+                    }),
+                },
+              ]
+            : []
         }
         dismiss={
           onHide

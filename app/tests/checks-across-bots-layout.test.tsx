@@ -65,11 +65,11 @@ const SCREENS: Record<string, Screen> = {
       ["link", "Morning brief"],
       ["link", "Wakes when"],
       ["link", "Bots"],
-      ["link", "Connectors"],
+      ["link", "Connections"],
       ["link", "What matters to you"],
+      ["link", "What it has learned"],
       ["link", "Recent checks"],
       ["link", "Held back"],
-      ["combobox", "Which Bot runs these checks"],
     ],
   },
   "checks-new": {
@@ -127,12 +127,15 @@ const SCREENS: Record<string, Screen> = {
 
 /**
  * Every row of a section that is out of place, by its title: a list (`PageRows`) starts where the
- * section's title does and pads each row 16px in from its border; a row outside a list starts where
- * the title does; a row's words never run under its own actions.
+ * section's title does, and each row's first mark (its icon, or its words) starts there too, as the
+ * new design's flat rows do (no card, no inset); a row outside a list starts where the title does; a
+ * row's words never run under its own actions.
  */
 const rowsOffTheColumn = (page: Page) =>
   page.evaluate(() => {
     const off: string[] = [];
+    if (!document.documentElement.hasAttribute("data-redesign"))
+      off.push("not drawn in the new design");
     for (const section of document.querySelectorAll("section")) {
       const title = section.querySelector('[data-slot="page-section-title"]');
       if (!title) continue;
@@ -151,8 +154,10 @@ const rowsOffTheColumn = (page: Page) =>
           const edge = list.getBoundingClientRect().left;
           if (Math.abs(edge - left) > 1)
             off.push(`${name}: its list ${Math.round(edge - left)}px`);
-          if (at - edge < 16 || at - edge > 18)
+          if (Math.abs(at - edge) > 1)
             off.push(`${name}: ${Math.round(at - edge)}px inside its list`);
+          const border = getComputedStyle(list).borderTopWidth;
+          if (border !== "0px") off.push(`${name}: its list has a border`);
         } else if (Math.abs(at - left) > 1)
           off.push(`${name}: ${Math.round(at - left)}px`);
         const actions = content

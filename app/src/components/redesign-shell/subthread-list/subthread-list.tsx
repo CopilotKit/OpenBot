@@ -35,6 +35,7 @@ import { askForOptions } from "@/components/main-chat/conversation-options-reque
 import { toast } from "@/components/ui/toast";
 import { useFocusBand } from "@/hooks/use-focus-band";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
+import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { maySubthreadMove } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
@@ -636,7 +637,7 @@ export function ScopedList({
           open
         />
       ) : null}
-      {deleting ? (
+      {deleting && mayDeleteConversation(deleting.channel) ? (
         <DeleteConversationDialog
           channelId={deleting.id}
           leave={

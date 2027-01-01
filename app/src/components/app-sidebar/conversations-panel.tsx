@@ -248,7 +248,6 @@ function ChannelRow({
         channelId={channel.id}
         participantIds={channel.agentIds}
         shared={channel.shared === true}
-        main={channel.main}
         name={channel.name}
         summary={channel.summary ?? undefined}
         untitled={untitledLine(channel)}
@@ -260,6 +259,7 @@ function ChannelRow({
         pinned={channel.pinned}
         canRename={channel.canRename ?? false}
         task={channel.task === true}
+        main={channel.main === true}
         unread={unread}
         routine={routineSpokeLast(channel)}
         importedFrom={channel.importedFrom?.sourceName}

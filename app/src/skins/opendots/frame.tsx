@@ -64,7 +64,6 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { setBotPausedMutationOptions } from "@/lib/bot-lifecycle/mutations";
 import { botLifecycleQueryOptions } from "@/lib/bot-lifecycle/queries";
-import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { appConfig } from "@/lib/generated/application-config";
 import { failureSaid, failureToastType } from "@/lib/load-failure";
 import {
@@ -446,8 +445,6 @@ function Topbar({
  * included, is OpenBot's own and renders as `children`.
  */
 export function OpenDotsFrame({ children }: { children: ReactNode }) {
-  // One socket for the app, opened where the roster is kept live, as OpenBot's own sidebar does.
-  useChannelEvents();
   // One screen tall: while the keyboard is up, it is the part of the screen above it.
   useFollowTheKeyboard();
   const place = usePlace();

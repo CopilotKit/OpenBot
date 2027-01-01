@@ -12,7 +12,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { mayDeleteConversation } from "@/lib/channels/move";
+import { mayDeleteConversation } from "@/lib/channels/delete";
 import { countSaid } from "@/lib/channels/unread";
 import { ListIcon } from "./icons";
 import { type ListRow, rowFinish } from "./rows";
@@ -131,7 +131,6 @@ export function rowOptions({
       run: () => actions.archive(row),
       ruleBefore: true,
     },
-    // Never on a Bot's main chat, should one be listed (`mayDeleteConversation`).
     mayDeleteConversation(row.channel) && {
       key: "remove",
       icon: <ListIcon.remove />,

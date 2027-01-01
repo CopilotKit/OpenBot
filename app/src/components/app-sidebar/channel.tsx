@@ -17,11 +17,9 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
-import {
-  mayDeleteConversation,
-  mayMoveConversation,
-} from "@/lib/channels/move";
+import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import { useChangesConversationBots } from "@/lib/deployment/queries";
 import { type Failure, failureSaid } from "@/lib/load-failure";
@@ -37,7 +35,7 @@ import { ChannelItemContent } from "./channel-item-content";
  *
  * Right-click opens Pin, Rename, Move to… and Delete. Rename and Move to… are offered only to the
  * person who started the conversation, which is who the server lets rename it or move it to another
- * Bot (`mayMoveConversation`). Deleting is confirmed in a dialog that
+ * Bot (`mayMoveConversation`); Delete never for their main chat (`mayDeleteConversation`). Deleting is confirmed in a dialog that
  * names the channel, because the row it was invoked on is one of several identical-looking rows.
  */
 export const Channel = memo(function Channel({
@@ -51,7 +49,7 @@ export const Channel = memo(function Channel({
   pinned,
   canRename,
   task = false,
-  main,
+  main = false,
   unread,
   routine = false,
   importedFrom,
@@ -79,8 +77,8 @@ export const Channel = memo(function Channel({
   canRename: boolean;
   /** Whether it is a task's own conversation, which stays with the Bot doing the task. */
   task?: boolean;
-  /** A Bot's main chat (`main`): no Move to… and no Delete on it. */
-  main: boolean | undefined;
+  /** Whether it is the person's main chat with its Bot, which is never offered Delete or Move to…. */
+  main?: boolean;
   unread: boolean;
   /** Whether a routine spoke last and nobody has written since (`routineSpokeLast`). */
   routine?: boolean;
@@ -124,8 +122,8 @@ export const Channel = memo(function Channel({
     task,
     main,
   });
-  const deletable = mayDeleteConversation({ main });
   const botId = participantIds[0];
+  const deletable = mayDeleteConversation({ main });
   /**
    * Why a pin did not take, said on the row it was asked of.
    *

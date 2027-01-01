@@ -11,11 +11,9 @@ import {
   IconTrash,
 } from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import { mayDeleteConversation } from "@/lib/channels/delete";
 import { conversationTitle } from "@/lib/channels/label";
-import {
-  mayDeleteConversation,
-  mayMoveConversation,
-} from "@/lib/channels/move";
+import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { useChangesConversationBots } from "@/lib/deployment/queries";
@@ -43,14 +41,14 @@ import { MoveConversationDialog } from "./move-conversation-dialog";
 export function ConversationActions({
   channelId,
   botIds,
-  main,
+  main = false,
   leave,
 }: {
   channelId: string;
   /** The Bots in it, from the conversation's own read. */
   botIds: readonly string[];
-  /** A Bot's main chat, from the conversation's own read: no Move to… and no Delete on it. */
-  main: boolean | undefined;
+  /** Whether it is the person's main chat with its Bot, from the same read: never offered Delete or Move to…. */
+  main?: boolean;
   leave: () => Promise<unknown>;
 }) {
   const queryClient = useQueryClient();
@@ -66,9 +64,12 @@ export function ConversationActions({
         canRename: channel?.canRename,
         task: channel?.task,
         busy: channel?.busy === true,
+        main: channel?.main === true,
       };
     },
   }).data;
+  // Either read says so: the conversation's own, or its row in the list.
+  const deletable = mayDeleteConversation({ main: main || row?.main });
   const pinned = row?.pinned;
   const setPinned = useMutation(setChannelPinnedMutationOptions(queryClient));
   const [confirming, setConfirming] = useState(false);
@@ -80,9 +81,8 @@ export function ConversationActions({
       botCount: botIds.length,
       startedByYou: row?.canRename,
       task: row?.task,
-      main,
+      main: main || row?.main,
     }) && botId !== undefined;
-  const deletable = mayDeleteConversation({ main });
 
   return (
     <section className="grid gap-2">

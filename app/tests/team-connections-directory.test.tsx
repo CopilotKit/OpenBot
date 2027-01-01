@@ -484,7 +484,9 @@ describe("one press of an app found by searching Browse apps", () => {
         "/connections/composio-posthog",
       );
     });
-    expect(drawn.history.location.search).toContain("connect=true");
+    // The press goes on in router state, never the address a link could carry.
+    expect(drawn.history.location.state.connectPressed).toBe(true);
+    expect(drawn.history.location.search).not.toContain("connect");
     expect(writes).toEqual(["add posthog"]);
     expect(tabs).toHaveLength(0);
   });

@@ -48,12 +48,10 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { orderBots } from "@/lib/bots/order";
+import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
-import {
-  mayDeleteConversation,
-  mayMoveConversation,
-} from "@/lib/channels/move";
+import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import {
   type ChannelSummary,
@@ -342,8 +340,8 @@ function ThreadRow({
     task: channel.task,
     main: channel.main,
   });
-  const deletable = mayDeleteConversation(channel);
   const botId = channel.agentIds[0];
+  const deletable = mayDeleteConversation(channel);
   const [pinProblem, setPinProblem] = useState<Failure | null>(null);
   const unread = isUnread(channel, open ? channel.id : undefined);
   const title = channel.summary || untitledLine(channel) || channel.name;
