@@ -67,9 +67,15 @@ export function connectorsWithCounts(
 export function BotsLoseAccess({
   loss,
   notBack,
+  why = "their owners can no longer give",
 }: {
   loss: BotsLoseAccessState;
   notBack?: string;
+  /**
+   * Why they lose them, after "connectors": their owners can no longer give them, by default. A
+   * change no owner's rule decides says its own (Every Bot turned off, a server made one person's).
+   */
+  why?: string;
 }) {
   const { offers, preview, takesAway } = loss;
   return (
@@ -80,12 +86,12 @@ export function BotsLoseAccess({
             preview.error,
             "Couldn't load which Bots would lose access.",
           )}{" "}
-          Bots still lose connectors their owners can no longer give.
+          Bots still lose connectors {why}.
         </p>
       ) : offers === true && preview.data && preview.data.bots > 0 ? (
         <p className="text-sm">
-          {botsLose(preview.data.bots)} access to connectors their owners can no
-          longer give: {connectorsWithCounts(preview.data.apps)}.
+          {botsLose(preview.data.bots)} access to connectors {why}:{" "}
+          {connectorsWithCounts(preview.data.apps)}.
         </p>
       ) : null}
       {takesAway && notBack ? (
