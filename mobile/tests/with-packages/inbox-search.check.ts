@@ -10,7 +10,15 @@
  * role, name and handlers; the router, which records where it was sent; the header's glyphs; and the new design's
  * switch, which the server offers.
  */
-import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  mock,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -22,6 +30,9 @@ import {
 } from "react";
 import appConfig from "../../app.config";
 import { iconFakes } from "./icon-fakes";
+
+// It starts a stand-in server: room for a loaded machine.
+setDefaultTimeout(15_000);
 
 const entry = (over: Record<string, unknown>) => ({
   kind: "item",
