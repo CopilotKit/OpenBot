@@ -49,6 +49,11 @@ your first task**: pick one of the suggested tasks, each with the Bot it goes to
 message under them, then press **Start task**. Setup is then done and OpenBot opens the
 conversation with the Bot at work. On a phone the card fills the screen.
 
+Where your OpenBot offers the new design to everyone, the pages you see before you're in follow the
+same card: signing in, an invitation's link, the page OpenBot Desktop's sign-in comes back to, and
+the page an app's sign-in comes back to. The ways to sign in are under the heading, and the card's
+buttons are at its foot. On a tablet the card keeps a readable width in the middle of the screen.
+
 ## Home
 
 Home is where you start a new conversation. To start one, press OpenBot's orb at the top of the
@@ -1678,6 +1683,14 @@ On OpenBot Mobile, a notification from another of your organizations switches to
 from an organization you're no longer in opens nothing: the app stays where you are and says "You're not in that
 organization". If the app can't check (you're offline, say), it says "Couldn't open that notification", with **Try
 again**. It never opens a notification in an organization it didn't come from.
+
+### A link to an organization you're not in
+
+A link to an organization you're not a member of opens a page that says so, and nothing of what
+the link points to. Ask whoever sent it to invite you. **Go home** takes you to your own home page.
+In the new design the page is a card: where you belong to more than one organization it lists
+yours, with the one you're working in marked, and choosing one switches to it and goes home.
+**Go back** returns to the page you came from, where there is one.
 
 ## Report a bug
 

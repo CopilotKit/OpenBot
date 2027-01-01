@@ -360,6 +360,78 @@
   background: var(--foreground);
 }
 
+/*
+ * A GATE IN THE CARD (`GateCard`): sign-in and the pages before or outside the app. Its ways on (a
+ * provider's button, a company's sign-in, a choice of organization) stand in the body under its
+ * heading, at the size the design gives the card's button; its one main way on is the foot's.
+ */
+.fv-ways {
+  display: grid;
+  gap: 8px;
+  margin-top: 24px;
+}
+.fv-ways [data-slot="button"],
+.fv-ways a[data-slot="button"] {
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  font-size: 14px;
+  font-weight: 560;
+}
+.fv-ways details summary {
+  font-size: 13px;
+}
+/* The app's mark over the connecting page's heading, where Welcome's orb is on a phone. */
+.fv-consent-mark {
+  margin-bottom: 18px;
+}
+.fv-error {
+  color: var(--alert);
+}
+/* Sign out, where the card's close is, on a gate that has one: in the header, as quiet as its arrow. */
+.fv-header .fv-gate-close {
+  margin-left: auto;
+  min-width: 44px;
+  min-height: 44px;
+  height: auto;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 510;
+  color: var(--muted-foreground);
+}
+/* A gate's choice of organization: one row each, the one the person is in marked. */
+.fv-choices {
+  display: grid;
+  margin-top: 24px;
+  border-top: 1px solid var(--border);
+}
+.fv-choices > button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  text-align: left;
+}
+.fv-choices > button > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fv-choices small {
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+.fv-choices > button:disabled {
+  opacity: 0.5;
+}
+.fv-choices > button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
 /* Sign out, where the card's close is: the page's own (`PageSignOut`), over the header's right. */
 .fv-sign-out {
   position: fixed;
@@ -378,7 +450,9 @@
 @media (hover: hover) {
   .fv-header-button:hover,
   .fv-choice:hover:not(:disabled),
-  .fv-sign-out:hover {
+  .fv-sign-out:hover,
+  .fv-header .fv-gate-close:hover,
+  .fv-choices > button:not(:disabled):hover {
     background: var(--accent);
   }
   .fv-actions [data-first-next]:hover {
@@ -492,4 +566,13 @@
   .fv-card .fv-header {
     max-height: 44px;
   }
+}
+
+/* A gate's buttons at the foot keep their own width, as the card's one button does. */
+.fv-card[data-gate] .fv-actions [data-slot="button"] {
+  width: auto;
+}
+/* The connecting page's app mark stands where the orb would, on a phone too. */
+.fv-card .fv-body:has(.fv-consent-mark) .fv-mini {
+  display: none;
 }
