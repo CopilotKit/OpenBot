@@ -1697,6 +1697,11 @@ waits for you. The card says **Waiting for you to hand back the computer**. Pres
 the Bot does that step and carries on, with nothing for you to type. If you write to the Bot before
 you hand back, it takes your message instead and doesn't do the old step.
 
+The same goes for a task the Bot is working on: the card shows in the task's own conversation, and
+under the task where you asked for it, even with the Computer open beside the chat. Hand back from
+either card, the Computer or your phone, and the task does that step once, finishes, and tells you
+the result where you asked for it.
+
 A passkey on your own device can't be used in the Bot's browser. The site is told that no passkey was
 given, as when you cancel the passkey window in your own browser, so sign in another way if the site
 offers one, such as a password or a code.
