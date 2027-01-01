@@ -351,6 +351,10 @@ group**. It starts a separate conversation with that Bot and everyone you ticked
 chat you started from stays as it is, and nothing said there is copied. Tick only Bots for a group
 of Bots without other people. It's offered where your OpenBot offers shared conversations.
 
+If the list of Bots doesn't load when you start a conversation, choose **Try again** beside
+the notice. Once the list loads you can type in the message box. If OpenBot asks you to wait,
+try again when the wait ends.
+
 ### Make room for the conversation
 
 - ⌘B on a Mac, or Ctrl+B on Windows, hides the subthread list and keeps the Bot rail. Press it
