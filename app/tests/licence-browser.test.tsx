@@ -5,6 +5,7 @@ import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { SHARED_FOR_THE_BILL } from "@/lib/management/sharing";
 import { expectSettled } from "../../tests/support/settled-read";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { AUDIT_PATH, auditPageBody } from "./audit-api";
@@ -13,7 +14,11 @@ import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { licenceApprovals, MESSAGE, TODAY } from "./licence.calls";
 import { still } from "./page-still";
-import { test } from "./renderer-crash";
+import { addStyle } from "./page-style";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+// Starts a browser; a test that gives no time of its own gets this, not bun's 5 seconds.
+setDefaultTimeout(30_000);
 
 /**
  * The license of an OpenBot a company runs itself, as its admin sees it in a real browser and in the
@@ -384,9 +389,7 @@ async function style(page: Page): Promise<void> {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({
-    content: await stylesheet([...new Set(classes)]),
-  });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
 }
 
 /** The same, once the page has stopped moving and its reads are back. */
@@ -435,7 +438,11 @@ async function nothingSideways(page: Page): Promise<void> {
   expect(wide).toEqual([]);
 }
 
-describe.skipIf(!asked)("The license, for an admin", () => {
+// Side by side: each test has its own page in its own context, and the billing states it went on to
+// hold (30 December) took it to 5.1 minutes one after another in Chromium on main's run 53161895038,
+// twice what one file may take (scripts/browser-timings.ts, MAX_FILE_MINUTES).
+describe.concurrent.skipIf(!asked)("The license, for an admin", () => {
+  endWaitsAfterAll();
   for (const name of selectedEngines(process.env.OPENBOT_APP_ENGINES)) {
     const browser = () => {
       const found = engines.find(([engine]) => engine === name)?.[1];
@@ -619,52 +626,77 @@ describe.skipIf(!asked)("The license, for an admin", () => {
       }
     }, 60_000);
 
+    // Each look draws about forty pages. One test per part of it, so the parts run side by side
+    // with the rest of the file instead of one after another in a single test.
     for (const scheme of ["light", "dark"] as const)
-      for (const width of [1280, 390])
-        test(`every billing state fits, ${scheme}, ${width}px, in ${name}`, async () => {
-          const look = { scheme, width };
-          const drawn = async (
-            label: string,
-            path: string,
-            billing: Billing,
-            ready: (page: Page) => Promise<unknown>,
-            height = 800,
-            licence: Licence = TRIAL,
-            management?: Record<string, unknown>,
-          ) => {
-            const page = await open(browser(), path, licence, {
-              ...look,
-              height,
-              billing,
-              management,
-            });
-            try {
-              await ready(page);
-              await dress(page);
-              await nothingSideways(page);
-              if (shots) {
-                mkdirSync(shots, { recursive: true });
-                await page.screenshot({
-                  path: join(
-                    shots,
-                    `billing-${label}-${scheme}-${width}-${name}.png`,
-                  ),
-                });
-              }
-            } finally {
-              await page.context().close();
+      for (const width of [1280, 390]) {
+        const look = { scheme, width };
+        const states = (part: string, draw: () => Promise<void>) =>
+          test(
+            `every billing state fits, ${part}, ${scheme}, ${width}px, in ${name}`,
+            draw,
+            120_000,
+          );
+        const drawn = async (
+          label: string,
+          path: string,
+          billing: Billing,
+          ready: (page: Page) => Promise<unknown>,
+          height = 800,
+          licence: Licence = TRIAL,
+          management?: Record<string, unknown>,
+        ) => {
+          const page = await open(browser(), path, licence, {
+            ...look,
+            height,
+            billing,
+            management,
+          });
+          try {
+            await ready(page);
+            await dress(page);
+            await nothingSideways(page);
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(
+                  shots,
+                  `billing-${label}-${scheme}-${width}-${name}.png`,
+                ),
+              });
             }
+          } finally {
+            await page.context().close();
+          }
+        };
+        const barWith =
+          (count: number, which = bar) =>
+          async (page: Page) => {
+            await which(page).waitFor();
+            await expectSettled(async () => {
+              const presses = await which(page).getByRole("button").count();
+              return presses + (await which(page).getByRole("link").count());
+            }).toBe(count);
+            await pressesInside(page, width, count, which);
           };
-          const barWith =
-            (count: number, which = bar) =>
-            async (page: Page) => {
-              await which(page).waitFor();
-              await expectSettled(async () => {
-                const presses = await which(page).getByRole("button").count();
-                return presses + (await which(page).getByRole("link").count());
-              }).toBe(count);
-              await pressesInside(page, width, count, which);
-            };
+        // Once on the page, and once more in the bar over it where there is one.
+        const action = (press: string) => (page: Page) =>
+          page.getByRole("link", { name: press, exact: true }).last().waitFor();
+        // Over the page, which is there to read, with one way to pay for whoever can.
+        const readOnly = (press?: string) => async (page: Page) => {
+          await payment(page)
+            .and(page.locator('[data-billing-bar="locked"]'))
+            .waitFor();
+          if (press) await action(press)(page);
+          await expectSettled(() =>
+            payment(page).getByRole("link").count(),
+          ).toBe(press ? 1 : 0);
+          await page.locator("[data-settings-card]").first().waitFor();
+        };
+        const connect = (page: Page) =>
+          page.getByRole("button", { name: "Connect", exact: true }).waitFor();
+
+        states("the bar", async () => {
           await drawn("bar-trial", "/", BILLING, barWith(3));
           await drawn("bar-failed-admin", "/", FAILED, barWith(2, payment));
           await drawn(
@@ -700,13 +732,30 @@ describe.skipIf(!asked)("The license, for an admin", () => {
             800,
             PAID_20_DAYS,
           );
+          await drawn(
+            "bar-trial-over-not-connected",
+            "/",
+            {
+              ...BILLING,
+              trialEndsAt: "2026-12-21T17:00:00.000Z",
+              locksAt: "2026-12-21T17:00:00.000Z",
+              connected: false,
+            },
+            barWith(3),
+          );
+          for (const [label, locksAt] of [
+            ["bar-paid-not-connected", null],
+            ["bar-paid-ends-not-connected", "2027-01-10T17:00:00.000Z"],
+          ] as const)
+            await drawn(
+              label,
+              "/",
+              { ...PAID, connected: false, locksAt },
+              barWith(2),
+            );
+        });
 
-          // Once on the page, and once more in the bar over it where there is one.
-          const action = (press: string) => (page: Page) =>
-            page
-              .getByRole("link", { name: press, exact: true })
-              .last()
-              .waitFor();
+        states("the License page", async () => {
           for (const [label, billing, press] of [
             ["trial", BILLING, "Add a card"],
             ["trial-on-file", { ...BILLING, locksAt: null }, "Update card"],
@@ -764,50 +813,31 @@ describe.skipIf(!asked)("The license, for an admin", () => {
               1100,
               label === "offer" ? ENDED : TRIAL,
             );
+        });
 
-          // Over the page, which is there to read, with one way to pay for whoever can.
-          const readOnly = (press?: string) => async (page: Page) => {
-            await payment(page)
-              .and(page.locator('[data-billing-bar="locked"]'))
-              .waitFor();
-            if (press) await action(press)(page);
-            await expectSettled(() =>
-              payment(page).getByRole("link").count(),
-            ).toBe(press ? 1 : 0);
-            await page.locator("[data-settings-card]").first().waitFor();
-          };
+        states("locked", async () => {
           for (const [reason, press] of [
             ["trial_ended", "Add a card"],
             ["payment_failed", "Update your card"],
             ["cancelled", "Start the plan again"],
-          ] as const)
+          ] as const) {
             await drawn(
               `locked-${reason}`,
               "/",
               { ...LOCKED, lockReason: reason },
               readOnly(press),
             );
-          await drawn(
-            "bar-trial-over-not-connected",
-            "/",
-            {
-              ...BILLING,
-              trialEndsAt: "2026-12-21T17:00:00.000Z",
-              locksAt: "2026-12-21T17:00:00.000Z",
-              connected: false,
-            },
-            barWith(3),
-          );
-          for (const [label, locksAt] of [
-            ["bar-paid-not-connected", null],
-            ["bar-paid-ends-not-connected", "2027-01-10T17:00:00.000Z"],
-          ] as const)
             await drawn(
-              label,
+              `locked-not-connected-${reason}`,
               "/",
-              { ...PAID, connected: false, locksAt },
-              barWith(2),
+              { ...LOCKED, lockReason: reason, connected: false },
+              readOnly(press),
             );
+          }
+          await drawn("locked-member", "/", asMember(LOCKED), readOnly());
+        });
+
+        states("managed updates", async () => {
           for (const [label, billing] of [
             ["management-pay-first", { ...LOCKED, connected: false }],
             ["management-paid-not-connected", { ...PAID, connected: false }],
@@ -816,10 +846,7 @@ describe.skipIf(!asked)("The license, for an admin", () => {
               label,
               "/admin/management",
               billing,
-              (page) =>
-                page
-                  .getByRole("button", { name: "Connect", exact: true })
-                  .waitFor(),
+              connect,
               1100,
               ENDED,
             );
@@ -832,10 +859,7 @@ describe.skipIf(!asked)("The license, for an admin", () => {
               label,
               "/admin/management",
               { ...PAID, since, connected: false },
-              (page) =>
-                page
-                  .getByRole("button", { name: "Connect", exact: true })
-                  .waitFor(),
+              connect,
               1100,
               PAID_20_DAYS,
               {
@@ -850,10 +874,7 @@ describe.skipIf(!asked)("The license, for an admin", () => {
             "management-agent-late",
             "/admin/management",
             PAID,
-            (page) =>
-              page
-                .getByRole("button", { name: "Connect", exact: true })
-                .waitFor(),
+            connect,
             1100,
             PAID_20_DAYS,
             {
@@ -863,19 +884,6 @@ describe.skipIf(!asked)("The license, for an admin", () => {
                 "The agent didn't finish connecting within an hour, so its one-time token has expired. Connect again to get a new one.",
             },
           );
-          for (const [reason, press] of [
-            ["trial_ended", "Add a card"],
-            ["payment_failed", "Update your card"],
-            ["cancelled", "Start the plan again"],
-          ] as const)
-            await drawn(
-              `locked-not-connected-${reason}`,
-              "/",
-              { ...LOCKED, lockReason: reason, connected: false },
-              readOnly(press),
-            );
-          await drawn("locked-member", "/", asMember(LOCKED), readOnly());
-
           await drawn(
             "management",
             "/admin/management",
@@ -895,6 +903,9 @@ describe.skipIf(!asked)("The license, for an admin", () => {
                 .waitFor(),
             1700,
           );
+        });
+
+        states("the billing page", async () => {
           await drawn(
             "cards",
             "/billing",
@@ -912,7 +923,8 @@ describe.skipIf(!asked)("The license, for an admin", () => {
             },
             2500,
           );
-        }, 120_000);
+        });
+      }
 
     for (const scheme of ["light", "dark"] as const)
       for (const width of [1280, 390])
