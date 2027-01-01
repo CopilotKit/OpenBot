@@ -50,6 +50,8 @@ export function RequestReceipt({
 }) {
   if (!receipt) return null;
   const words = receiptWords(request, receipt);
+  // The human-readable outcome on the receipt.
+  const note = receipt.message;
   // Closed unanswered with nothing known to have come of it: an open circle, not a question mark.
   const Mark =
     request.state !== "answered" && words.outcomeKind === "unknown"
@@ -112,7 +114,7 @@ export function RequestReceipt({
           </p>
           <p className="min-w-0 break-words ps-5.5">
             <span className="font-medium text-foreground">{words.outcome}</span>
-            {receipt.message ? <span> · {receipt.message}</span> : null}
+            {note ? <span> · {note}</span> : null}
           </p>
           {corrected ? <div className="ps-5.5">{corrected}</div> : null}
         </>
@@ -123,7 +125,7 @@ export function RequestReceipt({
             <span className="flex min-w-0 flex-wrap gap-x-1.5 break-words [&>*+*]:before:me-1.5 [&>*+*]:before:content-['·']">
               {facts}
               <span className="text-foreground">{words.outcome}</span>
-              {receipt.message ? <span>{receipt.message}</span> : null}
+              {note ? <span>{note}</span> : null}
             </span>
           </p>
           {corrected}

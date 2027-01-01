@@ -76,23 +76,23 @@ const EXAMPLE_EVENTS: Record<TriggerKind, string> = {
   slack: "",
 };
 
-type Issue = { field: keyof TriggerFields; message: string };
+type Issue = { field: keyof TriggerFields; hint: string };
 
 /** What stops the form from saving, each said beside its field, as the design says it. */
 function issueOf(fields: TriggerFields): Issue | null {
   if (fields.kind === "slack") {
     if (!fields.teamId.trim())
-      return { field: "teamId", message: "Enter the Slack team ID." };
+      return { field: "teamId", hint: "Enter the Slack team ID." };
     if (fields.mode === "phrase" && !fields.phrases.trim())
-      return { field: "phrases", message: "Add at least one phrase." };
+      return { field: "phrases", hint: "Add at least one phrase." };
     return null;
   }
   const path = fields.fieldPath.trim();
   const equals = fields.fieldEquals.trim();
   if (path && !equals)
-    return { field: "fieldEquals", message: "Enter the value to match." };
+    return { field: "fieldEquals", hint: "Enter the value to match." };
   if (equals && !path)
-    return { field: "fieldPath", message: "Enter the field to check." };
+    return { field: "fieldPath", hint: "Enter the field to check." };
   const repository = fields.repository.trim();
   if (
     fields.kind === "github" &&
@@ -101,7 +101,7 @@ function issueOf(fields: TriggerFields): Issue | null {
   )
     return {
       field: "repository",
-      message: "Use owner/name or leave this empty.",
+      hint: "Use owner/name or leave this empty.",
     };
   return null;
 }
@@ -140,7 +140,7 @@ export function TriggerFormDialog({
     issue?.field === field ? true : undefined;
   const errorOf = (field: keyof TriggerFields) =>
     issue?.field === field ? (
-      <FieldError id={`${id}-${field}-error`}>{issue.message}</FieldError>
+      <FieldError id={`${id}-${field}-error`}>{issue.hint}</FieldError>
     ) : null;
   const describedBy = (field: keyof TriggerFields) =>
     issue?.field === field ? `${id}-${field}-error` : undefined;

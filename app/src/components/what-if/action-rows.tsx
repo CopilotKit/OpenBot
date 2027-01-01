@@ -336,17 +336,22 @@ function SearchRow({
     <PageRows className="what-if-picks">
       <Popover onOpenChange={onOpenChange} open={open}>
         <PopoverTrigger
-          render={(props) => (
-            <Item
-              {...props}
-              // A row of the list, not the popover's own trigger: the page draws it as its rows.
-              data-slot="item"
-              data-empty={value ? undefined : "true"}
-              data-row={part}
-              render={<button type="button" />}
-              size="sm"
-            />
-          )}
+          render={(props) => {
+            // Let Item supply its own slot so PageRows gives the trigger the same inset as its siblings.
+            const { "data-slot": _slot, ...trigger } = {
+              "data-slot": undefined,
+              ...props,
+            };
+            return (
+              <Item
+                {...trigger}
+                data-empty={value ? undefined : "true"}
+                data-row={part}
+                render={<button type="button" />}
+                size="sm"
+              />
+            );
+          }}
         >
           <ItemContent className="min-w-0">
             <ItemTitle>{value ?? label}</ItemTitle>

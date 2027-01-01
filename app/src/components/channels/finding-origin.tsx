@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { checkInItemQueryOptions } from "@/lib/check-in-items/queries";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
+import { failureSaid } from "@/lib/load-failure";
 import {
   BotMarkdown,
   REPLY_TYPESET_CLASS,
@@ -235,7 +236,7 @@ export function FindingFailure({
       ) : null}
       {retry.error ? (
         <p className="col-start-2 text-sm" role="alert">
-          {retry.error.message}
+          {failureSaid(retry.error)}
         </p>
       ) : null}
       {canTryAgain(task) ? (
