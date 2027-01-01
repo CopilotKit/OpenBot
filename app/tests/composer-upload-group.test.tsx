@@ -130,7 +130,7 @@ test("two batches staged in one tick cannot exceed the per-message cap", async (
  * THE SAME TWO GESTURES WHILE THE DEPLOYMENT ANSWER IS STILL ON ITS WAY.
  *
  * Files larger than a limit the stand-in defaults hold wait for the answer before they are
- * screened, so they are screened against this OpenBot's limits and not refused at the defaults' 1MB.
+ * screened, so they are screened against this OpenBot's limits and not refused at the defaults' 8MB.
  * The wait must not let the second gesture screen against a count without the first one's files:
  * each gesture screens in turn, so five and five still stage eight.
  */
@@ -157,10 +157,10 @@ test("two batches staged in one tick while the limits load cannot exceed the cap
       { status: 201 },
     );
   }) as unknown as typeof fetch;
-  /** Text over the defaults' 1MB, which the server here takes. */
+  /** Text over the defaults' largest limit, 8MB, which the server here takes. */
   const large = (prefix: string) =>
     textFiles(prefix, 5).map((file) => {
-      Object.defineProperty(file, "size", { value: 2 * MIB });
+      Object.defineProperty(file, "size", { value: 9 * MIB });
       return file;
     });
   const view = render(
@@ -194,6 +194,66 @@ test("two batches staged in one tick while the limits load cannot exceed the cap
       ),
     ).toHaveLength(2);
   } finally {
+    queryClient.removeQueries({ queryKey: deploymentKeys.attachmentLimits() });
+  }
+});
+
+/**
+ * ONLY A FILE OVER THE LARGEST DEFAULT LIMIT WAITS FOR THE ANSWER. A file between the smallest and
+ * the largest default limit (2MB of text: over the 1MB for files, under the 8MB for pictures) is
+ * screened at once against the largest, as every file is now, so its tile is drawn while the
+ * deployment answer is still on its way. Here that answer never comes until the test ends: a file
+ * that waited for it would never be staged.
+ */
+test("a file under the largest default limit is staged at once while the limits load", async () => {
+  const MIB = 1024 * 1024;
+  let answer: () => void = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  let deploymentAsked = 0;
+  global.fetch = (async (path: string, init: RequestInit) => {
+    if (path.endsWith("/deployment")) {
+      deploymentAsked += 1;
+      await answered;
+      return Response.json({ attachmentLimits: DEFAULT_ATTACHMENT_LIMITS });
+    }
+    const body = init.body as FormData;
+    const file = body.get("file") as File;
+    groups.push(String(body.get("uploadGroup")));
+    return Response.json(
+      {
+        id: `stored-${groups.length}`,
+        name: file.name,
+        mimeType: "text/plain",
+      },
+      { status: 201 },
+    );
+  }) as unknown as typeof fetch;
+  const [notes] = textFiles("middle", 1);
+  Object.defineProperty(notes, "size", { value: 2 * MIB });
+  const view = render(
+    <Composer
+      attachmentLimits={{
+        limits: DEFAULT_ATTACHMENT_LIMITS,
+        readsWhole: false,
+        refresh: () => {},
+        pending: true,
+      }}
+      channelId="channel-1"
+      compact
+      onSubmit={() => {}}
+    />,
+  );
+  try {
+    drop(view.container.querySelector("form") as HTMLFormElement, [notes]);
+    // Drawn in the event that brought it: screening never asked for the deployment answer.
+    expect(view.queryAllByLabelText(/^Remove /)).toHaveLength(1);
+    expect(view.queryAllByText(/too large/)).toHaveLength(0);
+    expect(deploymentAsked).toBe(0);
+  } finally {
+    answer();
+    await waitFor(() => expect(groups).toHaveLength(1));
     queryClient.removeQueries({ queryKey: deploymentKeys.attachmentLimits() });
   }
 });

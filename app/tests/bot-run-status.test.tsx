@@ -109,7 +109,11 @@ async function openBotPage(bot: BusyModelBot) {
     <QueryClientProvider client={queryClient}>
       <CopilotKitProvider agents__unsafe_dev_only={{ bot }}>
         <Hold />
-        <BotChatTranscript agentId="bot" threadId="thread-1" />
+        <BotChatTranscript
+          agentId="bot"
+          onFirstSend={() => {}}
+          threadId="thread-1"
+        />
       </CopilotKitProvider>
     </QueryClientProvider>,
   );

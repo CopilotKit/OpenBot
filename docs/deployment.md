@@ -140,12 +140,18 @@ first license. Once that one has ended, OpenBot and its Bots go on working, but 
 Intelligence holds don't show, and a memory is found by its words and not by its meaning. OpenBot's log
 says so, with what to do.
 
+On the [monthly plan](using-openbot.md#when-your-company-pays-for-openbot-by-the-month) the server also
+asks where the billing stands. While it is locked for want of a payment, the server runs, OpenBot is
+[read-only](using-openbot.md#while-openbot-is-read-only), and no Bot starts until an admin pays.
+
 A server that isn't connected keeps the license it was given. It keeps running past the end and
 refuses to start after its next restart, so OpenBot tells its admins before then, with a way to ask for
 more time and the steps to put in a new key:
 [When your company's OpenBot license ends](using-openbot.md#when-your-companys-openbot-license-ends).
 Where you set `COPILOTKIT_LICENSE_TOKEN` yourself, as with Docker Compose, replace its value and
-restart OpenBot. Once a license has ended: Need more time, or want to buy? Email
+restart OpenBot. Once a trial has ended and the License page has **Add a card**, add it first, then
+[connect managed updates](using-openbot.md#when-your-company-pays-for-openbot-by-the-month): the new key
+arrives by itself. Once any other license has ended: Need more time, or want to buy? Email
 [sales@copilotkit.ai](mailto:sales@copilotkit.ai) for a new key.
 
 `COMPUTER_TOKEN` is generated at start if you do not set one. Both processes that need it are inside
@@ -306,9 +312,9 @@ with the license alone. It sends a heartbeat every minute (versions, digests,
 the last migration, pod readiness, upgrade state) and upgrades nothing until you set managed
 upgrades up. `management.enabled=false` (`openbot.management.enabled=false` on the bundle) turns it
 off, and so does Disconnect on Admin → Managed updates. A trial license connects with no approval,
-always reports, and can't turn it off. A single container run as above has no agent and never
-connects; on a trial license too it keeps running, and CopilotKit sees only that no install is
-reporting for that trial. See [managed-upgrades.md](managed-upgrades.md) for every field it sends, and
+always reports, and can't turn it off. Nor can the monthly plan. A single container run
+as above has no agent and never connects; on a trial license too it keeps running, and CopilotKit sees
+only that no install is reporting for that trial. See [managed-upgrades.md](managed-upgrades.md), and
 [what a trial shares](managed-upgrades.md#on-a-trial-license).
 
 **Azure Container Apps.** Managed ingress with TLS and custom domains. Note the **240-second request

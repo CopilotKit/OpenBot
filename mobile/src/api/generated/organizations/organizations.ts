@@ -9,6 +9,7 @@ import type {
   ListInvitationsParams,
   ListOrganizationInvitationsParams,
   ListOrganizationMembersParams,
+  ListOrganizationPlanInvoicesParams,
   ListOrganizationsParams,
   OrganizationInvitationPage,
   OrganizationInvitationResponse,
@@ -18,6 +19,8 @@ import type {
   OrganizationMembersRequest,
   OrganizationPage,
   OrganizationPlan,
+  OrganizationPlanInvoicePage,
+  OrganizationPlanPrice,
   OrganizationResponse,
   UpdateOrganizationMemberRequest,
   UpdateOrganizationRequest,
@@ -325,7 +328,7 @@ export const getCreateOrganizationInvitationUrl = (organizationId: string) => {
 };
 
 /**
- * Invite the person with this email address to join the organization with a role. They need no account yet: the invitation waits for whoever signs in with that address, and they see it in OpenBot then. Where OpenBot can send email, it also emails them; delivery says which happened, so the inviter knows whether to pass the link on themselves. The invitation lasts seven days. Inviting an address again after its invitation expired or was declined starts a new one. Only an owner or an admin of this organization can. An organization that pays for each member needs a free seat for the person: with none, the invitation is refused with SEAT_REQUIRED and addSeatUrl, and nothing is invited. A repeated request with the same Idempotency-Key and body returns the first result.
+ * Invite the person with this email address to join the organization with a role. They need no account yet: the invitation waits for whoever signs in with that address, and they see it in OpenBot then. Where OpenBot can send email, it also emails them; delivery says which happened, so the inviter knows whether to pass the link on themselves. The invitation lasts seven days. Inviting an address again after its invitation expired or was declined starts a new one. Only an owner or an admin of this organization can. An organization that pays for each member needs a free seat for the person. Where it has a card saved for this (cardOnFile on its plan), inviting adds the seat, and the part of the month that is left is on the next invoice. Otherwise the invitation is refused with SEAT_REQUIRED and addSeatUrl, and nothing is invited. A repeated request with the same Idempotency-Key and body returns the first result, and adds no second seat.
  * @summary Invite somebody to an organization
  */
 export const createOrganizationInvitation = async (
@@ -376,7 +379,7 @@ export const getGetOrganizationPlanUrl = (organizationId: string) => {
 };
 
 /**
- * Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent and freeRunsUsed are the caller's own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else.
+ * Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent and freeRunsUsed are the caller's own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else. While runs wait for a card, a member whose own runs are held back is told who the organization's owners and admins are (admins), and an owner or an admin is told whose runs are held back (heldBack). billingUrl is where an owner or an admin adds a card at any time, before one is needed, and cardOnFile says whether there is one. billingAddressNeeded asks an owner or an admin for a billing address.
  * @summary Read an organization's plan
  */
 export const getOrganizationPlan = async (
@@ -385,6 +388,106 @@ export const getOrganizationPlan = async (
 ): Promise<OrganizationPlan> => {
   return apiRequest<OrganizationPlan>(
     getGetOrganizationPlanUrl(organizationId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getCancelOrganizationPlanUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/plan/cancel`;
+};
+
+/**
+ * Stop the plan from renewing. It keeps running until the end of the month already paid for (endsAt), and nothing is refunded. Seats added this month and not charged yet are on one last invoice when it ends; nothing is charged after that. Nothing in the organization is deleted. Until endsAt, keepOrganizationPlan undoes it. After it, the organization is where it was without a plan: people with free runs left can still use them, and a new plan starts only once an owner or an admin adds a card again. Only an owner or an admin of an organization that has a billingUrl can. Canceling a plan that is already canceled changes nothing and answers the same plan. A repeated request with the same Idempotency-Key returns the first result.
+ * @summary Cancel an organization's plan
+ */
+export const cancelOrganizationPlan = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationPlan> => {
+  return apiRequest<OrganizationPlan>(
+    getCancelOrganizationPlanUrl(organizationId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getKeepOrganizationPlanUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/plan/keep`;
+};
+
+/**
+ * Undo cancelOrganizationPlan before the plan has ended: it renews again, on the card already saved, with nothing charged now. Once it has ended it can't be kept, and is refused with 409. Only an owner or an admin of an organization that has a billingUrl can. Keeping a plan that isn't canceled changes nothing and answers the same plan. A repeated request with the same Idempotency-Key returns the first result.
+ * @summary Keep a canceled plan
+ */
+export const keepOrganizationPlan = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationPlan> => {
+  return apiRequest<OrganizationPlan>(
+    getKeepOrganizationPlanUrl(organizationId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getListOrganizationPlanInvoicesUrl = (
+  organizationId: string,
+  params?: ListOrganizationPlanInvoicesParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/plan/invoices?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/plan/invoices`;
+};
+
+/**
+ * Return one page of the invoices for the organization's plan, newest first, an ended plan's included. An organization that was never charged has none. Only an owner or an admin can read them. An organization without a billingUrl has none here. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List an organization's invoices
+ */
+export const listOrganizationPlanInvoices = async (
+  organizationId: string,
+  params?: ListOrganizationPlanInvoicesParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationPlanInvoicePage> => {
+  return apiRequest<OrganizationPlanInvoicePage>(
+    getListOrganizationPlanInvoicesUrl(organizationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetOrganizationPlanPriceUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/plan/price`;
+};
+
+/**
+ * Return what the plan costs for the seats the organization has now, and what one more seat adds. Only an owner or an admin can read it. price is null where there is none to show, as in an organization without a billingUrl.
+ * @summary Get what an organization's plan costs
+ */
+export const getOrganizationPlanPrice = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationPlanPrice> => {
+  return apiRequest<OrganizationPlanPrice>(
+    getGetOrganizationPlanPriceUrl(organizationId),
     {
       ...options,
       method: "GET",

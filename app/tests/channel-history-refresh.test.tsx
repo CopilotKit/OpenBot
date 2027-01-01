@@ -251,6 +251,7 @@ function cacheChannel(
           ? "refresh-bot"
           : activity.agentId,
     lastMessageAt: activity?.at ?? selected.lastMessageAt,
+    ...(activity?.notice ? { lastMessageIsNotice: true } : {}),
     createdAt: "2026-09-09T00:00:00.000Z",
     pinned: false,
     lastReadAt: null,
@@ -426,7 +427,13 @@ function currentAgent(selected = channel) {
   if (!agent) throw new Error("Mounted channel agent is not registered");
   return agent;
 }
-type ActivityFixture = { agentId?: string | null; text?: string; at?: string };
+type ActivityFixture = {
+  agentId?: string | null;
+  text?: string;
+  at?: string;
+  /** The server says the line is a notice, not a message. */
+  notice?: true;
+};
 
 async function announce(
   at: number,
@@ -443,6 +450,7 @@ async function announce(
           activity.agentId === undefined ? "refresh-bot" : activity.agentId,
         lastMessageAt:
           activity.at ?? `2026-09-09T00:00:${String(at).padStart(2, "0")}.000Z`,
+        ...(activity.notice ? { lastMessageIsNotice: true } : {}),
       });
       if (patched === "unknown")
         throw new Error("Announced channel missing from cache");
@@ -1305,6 +1313,98 @@ test("a Bot's reply the list announces, already on screen, is read for once in a
   expect(historyReads.length - before).toBe(1);
   expect(currentAgent().messages).toHaveLength(400);
   expect(view.queryByText(unavailable)).toBeNull();
+}, 10_000);
+
+/*
+ * A NOTICE IS NEVER WAITED FOR. The list's last line can be OpenBot saying how something went, which is
+ * no message in the conversation. The app took the history to be running behind and read all of it
+ * three more times, on every opening. The server says which lines are notices (`lastMessageIsNotice`).
+ */
+const NOTICES = [
+  ["a routine that failed", "This routine failed: The service did not answer."],
+  ["a routine that didn't run", "This routine didn't run on December 29."],
+  [
+    "a routine switched off",
+    "This routine has failed ten times in a row, so I have switched it off.",
+  ],
+  [
+    "a step that was skipped",
+    "Skipped a step that needs your approval: Send the summary.",
+  ],
+  ["work waiting for the person", "This action is waiting for your approval."],
+  ["a question", "A question needs your answer: Which region?"],
+  ["a goal that failed", "This goal failed: The service did not answer."],
+  ["a run given up on", "OpenBot's own service stopped answering."],
+] as const;
+
+/** Longer than every wait the app makes for a store that is behind. */
+const pastEveryRetry = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 2_600));
+  });
+
+test.each(NOTICES)(
+  "opening a conversation that ends on %s reads its history once, and once more when it lands there",
+  async (_, text) => {
+    const view = mounting(async () => stored([initial]), [initial], {
+      agentId: "refresh-bot",
+      at: "2026-09-10T12:00:00.000Z",
+      text,
+      notice: true,
+    });
+    await view.findByText(initial.content);
+    await pastEveryRetry();
+    expect(historyReads).toHaveLength(1);
+
+    await announce(1, channel, {
+      at: "2026-09-10T12:00:01.000Z",
+      text,
+      notice: true,
+    });
+    await pastEveryRetry();
+    expect(historyReads).toHaveLength(2);
+    expect(view.queryByText(unavailable)).toBeNull();
+  },
+  10_000,
+);
+
+test("a reply still on its way is waited for when a notice lands right behind it", async () => {
+  const view = await mounted();
+  const before = historyReads.length;
+  // The store is behind the list: the reply is in its third answer.
+  history = async () =>
+    stored(historyReads.length - before < 3 ? [initial] : [initial, fresh]);
+
+  await announce(1, channel, { text: fresh.content });
+  await announce(2, channel, {
+    text: "Skipped a step that needs your approval: Send the summary.",
+    notice: true,
+  });
+
+  await view.findByText(fresh.content, {}, { timeout: 4000 });
+  expect(view.queryByText(unavailable)).toBeNull();
+}, 8000);
+
+test("a reply after a notice is waited for as any reply is", async () => {
+  const view = mounting(async () => stored([initial]), [initial], {
+    agentId: "refresh-bot",
+    at: "2026-09-10T12:00:00.000Z",
+    text: "This routine failed: The service did not answer.",
+    notice: true,
+  });
+  await view.findByText(initial.content);
+  await pastEveryRetry();
+  const before = historyReads.length;
+  history = async () =>
+    stored(historyReads.length - before < 3 ? [initial] : [initial, fresh]);
+
+  await announce(1, channel, {
+    at: "2026-09-10T12:00:05.000Z",
+    text: fresh.content,
+  });
+
+  await view.findByText(fresh.content, {}, { timeout: 4000 });
+  expect(historyReads.length - before).toBe(3);
 }, 10_000);
 
 test("mixed history, exhausted failure, and recovery update the notice without duplicating messages", async () => {

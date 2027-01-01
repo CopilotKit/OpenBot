@@ -79,7 +79,7 @@ export function fetchRefs(
   const shallow =
     git(["rev-parse", "--is-shallow-repository"]).stdout.trim() === "true";
   const args = [
-    // retried: up to five tries below, with full jitter
+    // retried: up to five tries below, each with its limit, with full jitter
     "fetch",
     "--no-tags",
     ...(shallow ? ["--depth", "1"] : []),

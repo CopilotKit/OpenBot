@@ -1,0 +1,24 @@
+{
+  "kind": "openbot-native-part",
+  "version": 1,
+  "part": "runtime",
+  "sequence": 3,
+  "minimum_eligible_sequence": 1,
+  "channel": "stable",
+  "host_target": "aarch64-apple-darwin",
+  "compatibility": {
+    "minimum_launcher": 1,
+    "database_layout": "pg18-v1"
+  },
+  "asset": {
+    "byte_length": 612345678,
+    "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "uri": "https://downloads.example.com/native/runtime/aarch64-apple-darwin/objects/1111111111111111111111111111111111111111111111111111111111111111.tar.zst",
+    "format": "tar.zst"
+  },
+  "manifest_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+  "provides": {
+    "firmware": "edk2-aarch64-2024.11",
+    "boot_policy": "direct-kernel-v1"
+  }
+}

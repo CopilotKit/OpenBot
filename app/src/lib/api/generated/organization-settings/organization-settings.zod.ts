@@ -122,6 +122,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether replaceApp takes only the fields that change on a server already at the id, keeping its title and url when they are absent, so an app sends just what the person changed. Absent from a server older than it, which needs title and url on every replaceApp: an app there sends them as it last read them.",
       ),
+    replaceAppVisibility: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether replaceApp takes visibility, so a server added at a new id is for whoever it names from the one write that adds it. Absent from a server older than it, which refuses visibility on replaceApp: an app there adds the server, then says who it is for with updateApp.",
+      ),
     partialNetworkPolicyChanges: zod
       .boolean()
       .optional()
@@ -371,6 +377,36 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "Whether the organization has instructions every Bot in it gets (getOrganizationInstructions, updateOrganizationInstructions): an administrator writes them, and every member can read them. Absent or false, as from an older OpenBot, those operations answer 404 and an app shows no such screen.",
+      ),
+    appsLockDownPreview: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether previewAppsLockDown answers, and locking apps down takes each app off the Bots whose owners may no longer give it. Absent or false, as from an older OpenBot, it answers 404, locking down takes back only what takeBackWhatOpenGave names, and an app says no count before an administrator locks apps down.",
+      ),
+    appsNarrowingPreview: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether previewAppsNarrowing answers: what each other narrowing of who may give an app would take back, one app kept to administrators, teams taken off an app, and a team deleted. Absent or false, as from an older OpenBot, it isn't served, and an app says no count before those changes.",
+      ),
+    appsNarrowingPreviewAllChanges: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether previewAppsNarrowing also takes the other narrowings updateApp makes: an app put back to the default for who may give it (ownerGrants null), an app no longer given to every Bot (everyBot false), and a server added by its address made just the caller's (visibility private). Absent or false, as from an older OpenBot, it refuses those, and an app says no count before them.",
+      ),
+    skillsNarrowingPreview: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether previewAppsNarrowing also says which Bots lose a skill: for teams taken off a skill (skill with removeTeams), and, for a team deleted, for each skill granted to it, in its answer's skills. Taking teams off a skill, or deleting a team it is granted to, then takes it off those Bots at once, and granting it again gives none of it back. Absent or false, as from an older OpenBot, it refuses skill, its answer has no skills, and an app says no count before taking teams off a skill.",
+      ),
+    appsNarrowingPreviewFirstTeams: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether previewAppsNarrowing also takes an app given its first teams (app with addTeams alone), and giving an app no team had its first teams takes it at once off each Bot whose owner is in none of them, apart from a Bot an administrator owns, so taking those teams off again gives none of it back. Absent or false, as from an older OpenBot, it refuses addTeams without removeTeams, and an app says no count before giving an app its first teams.",
       ),
     api: zod
       .array(zod.string().regex(getDeploymentResponseApiItemRegExp))
@@ -1023,12 +1059,44 @@ export const GetAppsSettingParams = zod.object({
     ),
 });
 
+export const getAppsSettingResponseTakenBackBotsMin = 0;
+
+export const getAppsSettingResponseTakenBackAppsItemBotsMin = 1;
+
+export const getAppsSettingResponseTakenBackAppsMax = 1000;
+
 export const GetAppsSettingResponse = zod
   .object({
     lockedDown: zod
       .boolean()
       .describe(
-        "Whether the organization's apps are locked down. False, the default, is open: an app a person connects is on for every Bot they own, one press gives a Bot every action of an app, apps are open to Bot owners, the apps that need no sign-in are on for every Bot, any member adds an app the organization hasn't added in the press that connects it, and a connected shared account is on for every Bot for anybody who can use that Bot. True is locked down: an administrator adds apps and approves access requests and who may use a shared account through a Bot, one press gives an app's read-only actions, and an app is open to Bot owners only once an administrator opens it. Either way each person's own account stays theirs, and an administrator connects a shared account. Switching changes what giving does from then on. It doesn't take anything back unless takeBackWhatOpenGave is sent too. Restrictions an administrator sets on one app or one Bot hold either way.",
+        "Whether the organization's apps are locked down. False, the default, is open: an app a person connects is on for every Bot they own, one press gives a Bot every action of an app, apps are open to Bot owners, the apps that need no sign-in are on for every Bot, any member adds an app the organization hasn't added in the press that connects it, and a connected shared account is on for every Bot for anybody who can use that Bot. True is locked down: an administrator adds apps and approves access requests and who may use a shared account through a Bot, one press gives an app's read-only actions, and an app is open to Bot owners only once an administrator opens it. Either way each person's own account stays theirs, and an administrator connects a shared account. Switching changes what giving does from then on. Locking down also takes an app off every Bot whose owner gave it and may no longer give it (previewAppsLockDown); anything else stays unless takeBackWhatOpenGave is sent too, and opening gives nothing back. Restrictions an administrator sets on one app or one Bot hold either way.",
+      ),
+    takenBack: zod
+      .object({
+        bots: zod
+          .int()
+          .min(getAppsSettingResponseTakenBackBotsMin)
+          .describe("How many Bots lost at least one app."),
+        apps: zod
+          .array(
+            zod.object({
+              id: zod.string().describe("The app's id, as listApps names it."),
+              name: zod
+                .string()
+                .describe("The app's name, as the app shows it."),
+              bots: zod
+                .int()
+                .min(getAppsSettingResponseTakenBackAppsItemBotsMin)
+                .describe("How many Bots lost this app."),
+            }),
+          )
+          .max(getAppsSettingResponseTakenBackAppsMax)
+          .describe("Each app taken off at least one Bot, by name."),
+      })
+      .optional()
+      .describe(
+        "Only in the answer to updateAppsSetting, and only when that request locked down apps that were open: what the change took back from Bots whose owners may no longer give an app (AppsTakenBack). Absent otherwise.",
       ),
   })
   .describe(
@@ -1036,7 +1104,7 @@ export const GetAppsSettingResponse = zod
   );
 
 /**
- * Open the organization's apps or lock them down (AppsSetting). Locking down takes nothing back unless takeBackWhatOpenGave is sent too. The change, and anything taken back, is recorded on the audit trail. Only an administrator of the organization may change it.
+ * Open the organization's apps or lock them down (AppsSetting). Locking down takes an app off every Bot whose owner gave it and, locked down, may no longer give it, in the same change; a Bot an administrator owns keeps it. previewAppsLockDown says which before. The answer to a lock says what it took back (takenBack), counted from what the change removed. takeBackWhatOpenGave also takes back what OpenBot gave by itself. Opening gives nothing back. The change, and anything taken back, is recorded on the audit trail. Only an administrator of the organization may change it.
  * @summary Open the organization's apps, or lock them down
  */
 export const updateAppsSettingPathOrganizationIdMin = 1;
@@ -1073,20 +1141,320 @@ export const UpdateAppsSettingBody = zod.object({
     .boolean()
     .optional()
     .describe(
-      "Sent with lockedDown true: also take back what OpenBot gave Bots by itself while the organization was open, which is a person's connected apps on their own Bots and the apps that need no sign-in on every Bot. What an administrator or a Bot's owner gave by hand stays, and so does every action left on a Bot whose actions on an app they changed by hand, such as through batchUpdateBotGrants. Recorded on the audit trail. Ignored with lockedDown false: open apps would give it all again.",
+      "Sent with lockedDown true: also take back what OpenBot gave Bots by itself while the organization was open, which is a person's connected apps on their own Bots and the apps that need no sign-in on every Bot. What an administrator gave by hand stays, and so does what a Bot's owner gave by hand and may still give, and every action left on a Bot whose actions on an app they changed by hand, such as through batchUpdateBotGrants. Recorded on the audit trail. Ignored with lockedDown false: open apps would give it all again.",
     ),
 });
+
+export const updateAppsSettingResponseTakenBackBotsMin = 0;
+
+export const updateAppsSettingResponseTakenBackAppsItemBotsMin = 1;
+
+export const updateAppsSettingResponseTakenBackAppsMax = 1000;
 
 export const UpdateAppsSettingResponse = zod
   .object({
     lockedDown: zod
       .boolean()
       .describe(
-        "Whether the organization's apps are locked down. False, the default, is open: an app a person connects is on for every Bot they own, one press gives a Bot every action of an app, apps are open to Bot owners, the apps that need no sign-in are on for every Bot, any member adds an app the organization hasn't added in the press that connects it, and a connected shared account is on for every Bot for anybody who can use that Bot. True is locked down: an administrator adds apps and approves access requests and who may use a shared account through a Bot, one press gives an app's read-only actions, and an app is open to Bot owners only once an administrator opens it. Either way each person's own account stays theirs, and an administrator connects a shared account. Switching changes what giving does from then on. It doesn't take anything back unless takeBackWhatOpenGave is sent too. Restrictions an administrator sets on one app or one Bot hold either way.",
+        "Whether the organization's apps are locked down. False, the default, is open: an app a person connects is on for every Bot they own, one press gives a Bot every action of an app, apps are open to Bot owners, the apps that need no sign-in are on for every Bot, any member adds an app the organization hasn't added in the press that connects it, and a connected shared account is on for every Bot for anybody who can use that Bot. True is locked down: an administrator adds apps and approves access requests and who may use a shared account through a Bot, one press gives an app's read-only actions, and an app is open to Bot owners only once an administrator opens it. Either way each person's own account stays theirs, and an administrator connects a shared account. Switching changes what giving does from then on. Locking down also takes an app off every Bot whose owner gave it and may no longer give it (previewAppsLockDown); anything else stays unless takeBackWhatOpenGave is sent too, and opening gives nothing back. Restrictions an administrator sets on one app or one Bot hold either way.",
+      ),
+    takenBack: zod
+      .object({
+        bots: zod
+          .int()
+          .min(updateAppsSettingResponseTakenBackBotsMin)
+          .describe("How many Bots lost at least one app."),
+        apps: zod
+          .array(
+            zod.object({
+              id: zod.string().describe("The app's id, as listApps names it."),
+              name: zod
+                .string()
+                .describe("The app's name, as the app shows it."),
+              bots: zod
+                .int()
+                .min(updateAppsSettingResponseTakenBackAppsItemBotsMin)
+                .describe("How many Bots lost this app."),
+            }),
+          )
+          .max(updateAppsSettingResponseTakenBackAppsMax)
+          .describe("Each app taken off at least one Bot, by name."),
+      })
+      .optional()
+      .describe(
+        "Only in the answer to updateAppsSetting, and only when that request locked down apps that were open: what the change took back from Bots whose owners may no longer give an app (AppsTakenBack). Absent otherwise.",
       ),
   })
   .describe(
     "Whether the organization's apps are open or locked down. It is kept apart from the organization's other settings so every member can read it.",
+  );
+
+/**
+ * Say what locking the organization's apps down would take back, without changing anything (AppsLockDownPreview): how many Bots would lose an app, and which apps, each with how many Bots. These are the apps a Bot's owner gave it that, locked down, they may no longer give; a Bot an administrator owns keeps them. Nothing comes back when apps are opened again. Already locked down, it answers none. Only an administrator may ask.
+ * @summary Preview what locking the organization's apps down takes back
+ */
+export const previewAppsLockDownPathOrganizationIdMin = 1;
+
+export const PreviewAppsLockDownParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(previewAppsLockDownPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const previewAppsLockDownResponseBotsMin = 0;
+
+export const previewAppsLockDownResponseAppsItemBotsMin = 1;
+
+export const previewAppsLockDownResponseAppsMax = 1000;
+
+export const previewAppsLockDownResponseSkillsItemBotsMin = 1;
+
+export const previewAppsLockDownResponseSkillsMax = 1000;
+
+export const PreviewAppsLockDownResponse = zod
+  .object({
+    bots: zod
+      .int()
+      .min(previewAppsLockDownResponseBotsMin)
+      .describe(
+        "How many Bots would lose at least one app, or, where skills is answered, at least one app or skill: each Bot once.",
+      ),
+    apps: zod
+      .array(
+        zod.object({
+          id: zod.string().describe("The app's id, as listApps names it."),
+          name: zod.string().describe("The app's name, as the app shows it."),
+          bots: zod
+            .int()
+            .min(previewAppsLockDownResponseAppsItemBotsMin)
+            .describe("How many Bots would lose this app."),
+        }),
+      )
+      .max(previewAppsLockDownResponseAppsMax)
+      .describe("Each app that would be taken off at least one Bot, by name."),
+    skills: zod
+      .array(
+        zod.object({
+          id: zod
+            .string()
+            .describe("The skill's slug, as listSkills names it."),
+          name: zod
+            .string()
+            .describe("The skill's title, as its page shows it."),
+          bots: zod
+            .int()
+            .min(previewAppsLockDownResponseSkillsItemBotsMin)
+            .describe("How many Bots would lose this skill."),
+        }),
+      )
+      .max(previewAppsLockDownResponseSkillsMax)
+      .optional()
+      .describe(
+        "From previewAppsNarrowing, where getDeployment says skillsNarrowingPreview and the narrowing takes a skill off at least one Bot (skill with removeTeams, or deleteTeam): each such skill, by name. Absent where it takes none.",
+      ),
+  })
+  .describe(
+    "What locking the organization's apps down would take back: the apps Bots' owners gave them that, locked down, the owners may no longer give. Opening the apps again gives none of it back. previewAppsNarrowing answers the same way for another narrowing.",
+  );
+
+/**
+ * Say what one narrowing of who may give an app, named in the body (AppsNarrowing), would take back, without changing anything, the same way previewAppsLockDown says it for locking down (AppsLockDownPreview): one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included, and with addTeams where the same change grants it to others), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to teams, when its owner is in a team that has it now and in none that will; a Bot an administrator owns keeps it. Where getDeployment says appsNarrowingPreviewAllChanges, it also says it for the other narrowings updateApp makes: an app put back to the default for who may give it (app with ownerGrants null, which takes it only where the default keeps it to administrators), an app no longer given to every Bot (app with everyBot false), and a server added by its address made just the caller's (app with visibility private). Those last two take back what no owner gave, so every Bot that loses it counts, an administrator's included: what giving it to every Bot gave, and the server from every Bot the caller doesn't own. Where getDeployment says skillsNarrowingPreview, it also says it for teams taken off a skill (skill with removeTeams, and any addTeams, as updateSkillTeamGrants takes them), and a team deleted also counts the skills granted to it, each in skills: a Bot loses a skill when its owner put it there under a team they are in now and in none that will have it; a Bot an administrator owns keeps it. Where getDeployment says appsNarrowingPreviewFirstTeams, it also says it for an app given its first teams (app with addTeams alone, as updateAppTeamGrants or replaceAppTeamGrants grants them to an app no team had): every owner could give it before, so a Bot loses it when its owner is in none of those teams; a Bot an administrator owns keeps it. An app some team already has takes nothing back that way. An app, a skill or a team that isn't there takes nothing back, so it answers none, and so does a change updateApp would refuse or that changes nothing. Any other mix is refused. The narrowing travels in the body, so a change of any size is asked about whole. It is safe: it writes nothing and keeps no answer, and sending it again, with the same Idempotency-Key or another, reads it afresh. Only an administrator may ask, apart from app with visibility private, which whoever updateApp lets make that server just theirs may ask too. Where appsNarrowingPreview in getDeployment is absent or false, as from an older OpenBot, this is not served.
+ * @summary Preview which Bots lose an app when who may give it narrows
+ */
+export const previewAppsNarrowingPathOrganizationIdMin = 1;
+
+export const PreviewAppsNarrowingParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(previewAppsNarrowingPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const previewAppsNarrowingHeaderIdempotencyKeyMin = 1;
+export const previewAppsNarrowingHeaderIdempotencyKeyMax = 128;
+
+export const PreviewAppsNarrowingHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(previewAppsNarrowingHeaderIdempotencyKeyMin)
+    .max(previewAppsNarrowingHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const previewAppsNarrowingBodyAppMin = 1;
+export const previewAppsNarrowingBodyAppMax = 200;
+
+export const previewAppsNarrowingBodyAppRegExp = new RegExp("\\S");
+export const previewAppsNarrowingBodySkillMin = 1;
+export const previewAppsNarrowingBodySkillMax = 200;
+
+export const previewAppsNarrowingBodySkillRegExp = new RegExp("\\S");
+export const previewAppsNarrowingBodyRemoveTeamsItemMin = 1;
+export const previewAppsNarrowingBodyRemoveTeamsItemMax = 200;
+
+export const previewAppsNarrowingBodyRemoveTeamsItemRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+export const previewAppsNarrowingBodyRemoveTeamsMin = 1;
+export const previewAppsNarrowingBodyRemoveTeamsMax = 100;
+
+export const previewAppsNarrowingBodyAddTeamsItemMin = 1;
+export const previewAppsNarrowingBodyAddTeamsItemMax = 200;
+
+export const previewAppsNarrowingBodyAddTeamsItemRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+export const previewAppsNarrowingBodyAddTeamsMin = 1;
+export const previewAppsNarrowingBodyAddTeamsMax = 100;
+
+export const previewAppsNarrowingBodyDeleteTeamMin = 1;
+export const previewAppsNarrowingBodyDeleteTeamMax = 200;
+
+export const previewAppsNarrowingBodyDeleteTeamRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const PreviewAppsNarrowingBody = zod
+  .object({
+    app: zod
+      .string()
+      .min(previewAppsNarrowingBodyAppMin)
+      .max(previewAppsNarrowingBodyAppMax)
+      .regex(previewAppsNarrowingBodyAppRegExp)
+      .optional()
+      .describe(
+        "The app whose audience narrows, as listApps names it. Sent with ownerGrants, removeTeams, everyBot or visibility, or, where getDeployment says appsNarrowingPreviewFirstTeams, with addTeams alone.",
+      ),
+    ownerGrants: zod
+      .union([zod.enum(["admin"]), zod.null()])
+      .optional()
+      .describe(
+        "With app: that app kept to administrators, so only an administrator gives it to a Bot (updateApp with ownerGrants admin), or, where getDeployment says appsNarrowingPreviewAllChanges, null for that app put back to the default for who may give it (updateApp with ownerGrants null).",
+      ),
+    everyBot: zod
+      .literal(false)
+      .optional()
+      .describe(
+        "With app, where getDeployment says appsNarrowingPreviewAllChanges: that app no longer given to every Bot (updateApp with everyBot false), which takes back what giving it to every Bot gave.",
+      ),
+    visibility: zod
+      .enum(["private"])
+      .optional()
+      .describe(
+        "With app, where getDeployment says appsNarrowingPreviewAllChanges: that server, added by its address, made just the caller's (updateApp with visibility private), which takes it from every Bot the caller doesn't own.",
+      ),
+    skill: zod
+      .string()
+      .min(previewAppsNarrowingBodySkillMin)
+      .max(previewAppsNarrowingBodySkillMax)
+      .regex(previewAppsNarrowingBodySkillRegExp)
+      .optional()
+      .describe(
+        "Where getDeployment says skillsNarrowingPreview: the skill whose teams narrow, by its slug, as listSkills names it. Sent with removeTeams, and any addTeams, never with app.",
+      ),
+    removeTeams: zod
+      .array(
+        zod
+          .string()
+          .min(previewAppsNarrowingBodyRemoveTeamsItemMin)
+          .max(previewAppsNarrowingBodyRemoveTeamsItemMax)
+          .regex(previewAppsNarrowingBodyRemoveTeamsItemRegExp),
+      )
+      .min(previewAppsNarrowingBodyRemoveTeamsMin)
+      .max(previewAppsNarrowingBodyRemoveTeamsMax)
+      .optional()
+      .describe(
+        "With app: these teams taken off that app (updateAppTeamGrants with removeTeams), each team's id once, as many as that change takes. With skill: these teams taken off that skill (updateSkillTeamGrants with removeTeams).",
+      ),
+    addTeams: zod
+      .array(
+        zod
+          .string()
+          .min(previewAppsNarrowingBodyAddTeamsItemMin)
+          .max(previewAppsNarrowingBodyAddTeamsItemMax)
+          .regex(previewAppsNarrowingBodyAddTeamsItemRegExp),
+      )
+      .min(previewAppsNarrowingBodyAddTeamsMin)
+      .max(previewAppsNarrowingBodyAddTeamsMax)
+      .optional()
+      .describe(
+        "With app and removeTeams: teams granted that app in the same change (updateAppTeamGrants with addTeams), so a Bot whose owner is in one of them keeps it; with skill and removeTeams, the same for that skill (updateSkillTeamGrants with addTeams). Never a team also in removeTeams. Where getDeployment says appsNarrowingPreviewFirstTeams, with app alone: the first teams granted an app no team had, so a Bot whose owner is in none of them loses it.",
+      ),
+    deleteTeam: zod
+      .string()
+      .min(previewAppsNarrowingBodyDeleteTeamMin)
+      .max(previewAppsNarrowingBodyDeleteTeamMax)
+      .regex(previewAppsNarrowingBodyDeleteTeamRegExp)
+      .optional()
+      .describe(
+        "This team deleted (deleteTeam): every app granted to it taken from it, and, where getDeployment says skillsNarrowingPreview, every skill too. Sent alone.",
+      ),
+  })
+  .describe(
+    "One narrowing of who may give an app, as previewAppsNarrowing reads it: app with ownerGrants, app with removeTeams (and any addTeams), deleteTeam alone, or, where getDeployment says appsNarrowingPreviewAllChanges, app with everyBot or app with visibility, or, where getDeployment says skillsNarrowingPreview, skill with removeTeams (and any addTeams), or, where getDeployment says appsNarrowingPreviewFirstTeams, app with addTeams alone. Any other mix is refused.",
+  );
+
+export const previewAppsNarrowingResponseBotsMin = 0;
+
+export const previewAppsNarrowingResponseAppsItemBotsMin = 1;
+
+export const previewAppsNarrowingResponseAppsMax = 1000;
+
+export const previewAppsNarrowingResponseSkillsItemBotsMin = 1;
+
+export const previewAppsNarrowingResponseSkillsMax = 1000;
+
+export const PreviewAppsNarrowingResponse = zod
+  .object({
+    bots: zod
+      .int()
+      .min(previewAppsNarrowingResponseBotsMin)
+      .describe(
+        "How many Bots would lose at least one app, or, where skills is answered, at least one app or skill: each Bot once.",
+      ),
+    apps: zod
+      .array(
+        zod.object({
+          id: zod.string().describe("The app's id, as listApps names it."),
+          name: zod.string().describe("The app's name, as the app shows it."),
+          bots: zod
+            .int()
+            .min(previewAppsNarrowingResponseAppsItemBotsMin)
+            .describe("How many Bots would lose this app."),
+        }),
+      )
+      .max(previewAppsNarrowingResponseAppsMax)
+      .describe("Each app that would be taken off at least one Bot, by name."),
+    skills: zod
+      .array(
+        zod.object({
+          id: zod
+            .string()
+            .describe("The skill's slug, as listSkills names it."),
+          name: zod
+            .string()
+            .describe("The skill's title, as its page shows it."),
+          bots: zod
+            .int()
+            .min(previewAppsNarrowingResponseSkillsItemBotsMin)
+            .describe("How many Bots would lose this skill."),
+        }),
+      )
+      .max(previewAppsNarrowingResponseSkillsMax)
+      .optional()
+      .describe(
+        "From previewAppsNarrowing, where getDeployment says skillsNarrowingPreview and the narrowing takes a skill off at least one Bot (skill with removeTeams, or deleteTeam): each such skill, by name. Absent where it takes none.",
+      ),
+  })
+  .describe(
+    "What locking the organization's apps down would take back: the apps Bots' owners gave them that, locked down, the owners may no longer give. Opening the apps again gives none of it back. previewAppsNarrowing answers the same way for another narrowing.",
   );
 
 /**

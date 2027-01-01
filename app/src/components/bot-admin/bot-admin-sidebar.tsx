@@ -1,3 +1,4 @@
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import {
   DEFAULT_BOT_ENGINE,
   OPENBOT_HARNESS_NAME,
@@ -259,6 +260,7 @@ function BotAdminTree({
       }, "Couldn't make that folder.");
     },
     newBot: (space, folderId) => {
+      if (stopIfReadOnly()) return;
       if (folderId) open(folderId);
       void attempt(async () => {
         const bot = await createBot.mutateAsync(NEW_BOT);

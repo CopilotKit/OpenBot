@@ -3,6 +3,7 @@ import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import {
   MostActiveRows,
   PerDayChart,
+  UsageFootnote,
   UsageTiles,
   useModelName,
 } from "@/components/bot-admin/usage-parts";
@@ -22,7 +23,6 @@ import {
   botTiles,
   conversationsWords,
   count,
-  footnote,
   organizationTiles,
   periodLabel,
   usd,
@@ -56,9 +56,7 @@ function BotPart({
     <>
       <div className="flex flex-col gap-3">
         <UsageTiles columns="two" tiles={botTiles(bot, days, modelName)} />
-        <p className="text-muted-foreground text-xs">
-          {footnote(bot.spend.unpricedRequests)}
-        </p>
+        <UsageFootnote unpricedRequests={bot.spend.unpricedRequests} />
       </div>
       <section data-section="Conversations per day">
         <CardLabel>Conversations per day</CardLabel>
@@ -97,9 +95,7 @@ function OrganizationPart({
           columns="two"
           tiles={organizationTiles(organization, days, modelName)}
         />
-        <p className="text-muted-foreground text-xs">
-          {footnote(organization.spend.unpricedRequests)}
-        </p>
+        <UsageFootnote unpricedRequests={organization.spend.unpricedRequests} />
       </div>
       <section data-section="Bots">
         <CardLabel>Bots that ran</CardLabel>

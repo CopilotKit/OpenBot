@@ -320,6 +320,14 @@
       "expect": { "class": "other" }
     },
     {
+      "name": "Amazon Bedrock's throttle, which says tokens and is no request too long",
+      "source": "Amazon Bedrock's ThrottlingException, as pi and opencode test it (packages/ai/test/overflow.test.ts, provider-error.ts, read 2026-12-31)",
+      "status": 429,
+      "headers": {},
+      "body": "{\"message\":\"Too many tokens, please wait before trying again.\"}",
+      "expect": { "class": "temporary", "kind": "throttled" }
+    },
+    {
       "name": "A request the provider can't take",
       "source": "OpenBot Cloud log, 2026-12-07",
       "status": 400,

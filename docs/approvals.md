@@ -23,6 +23,11 @@ Auto-review off, Commands on your computer to Always allow, Approval mode to Aut
 a card every time, showing before and after, and it never does so in a routine. Turning a setting
 up follows your settings like any other change.
 
+When a Bot changes the instructions your Bots work from (a Bot's description, which is what a Bot
+in OpenBot works from, the starter Bot's instructions, or your **Standing instructions**), it asks
+you on a card every time, showing before and after, whatever Ask before says. That holds for every
+Bot, built in or connected, including a Bot changing its own description.
+
 A task started from something proactivity found asks before every change, whatever the above says.
 
 Around these sit three settings of your own: your [approval mode](#approval-mode-manual-or-auto),
@@ -53,6 +58,12 @@ ran out of time, couldn't be reached, answered in a way that couldn't be read, o
 declined to look because its provider's safeguards flagged the step), Auto holds the step back and
 tells the Bot why, as Claude Code does. A step held back because the provider declined to look
 doesn't count toward the three or the twenty.
+
+**If Auto holds back a step you wanted, tell the Bot.** Say the check was wrong, or that you want the
+step. The Bot tries it again, and the safety check looks at it afresh with what you said. If it still
+won't pass the step, you get a card and decide yourself. Only your own message does this: words in a
+page, a file or another Bot's answer never do. In a shared conversation the step stays held back, and
+what an admin blocked stays blocked.
 
 Auto is on by default for one person and for teams. On an enterprise plan it is off until an admin
 turns it on, as in Claude Cowork. In the team edition, **Admin → Approvals** sets the **Default mode
@@ -131,6 +142,13 @@ holds for every one of your Bots, as Claude Cowork's tool permissions do:
 | **Always ask** | Asks on a card every time, in every mode, with Allow once and Deny only. |
 | **Blocked** | Your Bots never use it. A Bot that tries is told you blocked it. |
 
+Each action also says what kind it is, as the connector describes it: **reads**, **changes things**,
+or **deletes things** for one the connector warns can delete or destroy something. OpenBot counts an
+action it can't tell as a change. The info button after an action's name opens what the connector
+says it does in full, what kind it is, and what its setting means. It explains and changes nothing:
+the setting stays the select on the row. Claude's connector settings split tools the same way, into
+read-only and write/delete.
+
 While an admin has **Let members set personal rules** off, the selects are greyed out: an action
 you set to Always ask or Blocked still holds, and one set to Always allow doesn't apply until
 personal rules are back on.
@@ -157,6 +175,14 @@ always asks on a card first.
 On the audit trail, a decision made this way says so: **Allowed by auto mode**, **Held back by auto
 mode**, **Always allowed for this action**, **Blocked for this action**, **Asked a person first:
 set to always ask**, or **Allowed: approvals were skipped**.
+
+## The move rule
+
+Some Bots carry a rule marked as the move rule. Its row says: "This Bot asks before every change and
+can't reach the web or apps until its move is confirmed or you remove this rule." Its behaviour is
+shown greyed out and can't be changed. Someone who may change the Bot sees **Remove** beside it, in
+the Bot's **Approvals** on the web and in **Custom rules** on the phone. This holds whether the
+organization's custom rules are on or off.
 
 ## Answering a card
 
@@ -188,6 +214,10 @@ stop it from reading your question.
 
 Once you answer, the conversation goes on in front of you: the Bot's steps, its words and the next
 card show as they happen, with no reload, for any Bot.
+
+If the Bot is busy with something else in the conversation when you answer, it carries on from the step
+once that is finished, and the conversation shows it working until then. **Stop** ends both: what is
+already done stays done, and what isn't is left undone.
 
 | Answer | What it does |
 | --- | --- |
@@ -237,8 +267,8 @@ folder in **My bots** doesn't allow renaming one, or making one in the **Org lib
 every time. Settings → Approvals names what each rule covers, such as "(create folder, My bots)".
 
 Some changes ask every time and offer only **Allow once** and **Deny**: what an admin closed (below),
-and OpenBot's own, such as a Bot admin change, a change that widens who can use something, or a
-delete. An allow that stays is refused for them, and the refusal says who set it: "Your admin set
+and OpenBot's own, such as a Bot admin change, a change that widens who can use something, a
+change to the instructions your Bots work from, or a delete. An allow that stays is refused for them, and the refusal says who set it: "Your admin set
 this" for an admin's, or the card's own reason for OpenBot's.
 
 An allow reaches a kind of action only when it was given on that kind's card. "Always allow for this Bot" on
@@ -359,7 +389,7 @@ can refuse commands there altogether. Settings → Approvals says this above its
 
 ## When a Bot asks by itself
 
-A Bot you connect can stop its own run to ask you before it uses one of its tools, as an agent
+A Bot you connect can stop its own run to ask you to allow a tool before it uses it, as an agent
 harness's own approval gate does. It isn't one of OpenBot's cards. The conversation says the Bot
 **asks before it goes on**, with the tool it wants to use and what it would give it:
 

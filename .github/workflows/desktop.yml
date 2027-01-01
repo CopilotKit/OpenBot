@@ -31,6 +31,9 @@ concurrency:
 
 # Match the source publisher's exact repository/distribution identity in official and fork builds.
 env:
+  # git gives up on a connection silent for 20 s, and tries again (scripts/ci-downloads.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
   OPENBOT_DISTRIBUTION_ID: ${{ vars.OPENBOT_DISTRIBUTION_ID || github.repository }}
   OPENBOT_RELEASE_REPOSITORY: ${{ github.repository }}
   OPENBOT_RELEASE_CHANNEL: ${{ vars.OPENBOT_RELEASE_CHANNEL || 'stable' }}
@@ -52,7 +55,7 @@ jobs:
     # A standard runner: it reads the API for a few seconds, and every other job waits on it,
     # so it must not queue behind the 16-core pool's backlog.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
-    timeout-minutes: 5 # usually under half a minute
+    timeout-minutes: 11 # usually under half a minute
     permissions:
       contents: read
       # To read which jobs passed on earlier commits, and to cancel this run at its first failure
@@ -74,6 +77,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         continue-on-error: true
+        timeout-minutes: 2
         with: &changes-checkout
           persist-credentials: false
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
@@ -88,12 +92,41 @@ jobs:
         shell: bash
         env:
           FIRST_TRY: ${{ github.workspace }}
-        run: rm -rf "${FIRST_TRY:?}/.git"
+        run: &clear-first-try |
+          # A step stopped at its limit leaves its git running: GitHub's runner signals the action, not the
+          # git it started, and that git would check out over the second try. So the first try's git, known
+          # by the folder it works in, is stopped before its .git goes.
+          [ -d "${FIRST_TRY:?}" ] || exit 0
+          folder="$(cd "$FIRST_TRY" && pwd -P)"
+          working_folders() {
+            if [ -d /proc/self ]; then
+              find /proc/[0-9]*/cwd -maxdepth 0 -printf '%h %l\n' 2>/dev/null | sed 's|^/proc/||'
+            else
+              lsof -a -u "$(id -u)" -d cwd -Fpn 2>/dev/null | sed -n 's/^p//p; s/^n//p' | paste -d ' ' - -
+            fi || true
+          }
+          first_git() {
+            working_folders | while read -r pid at; do
+              case "$at/" in "$folder"/*) ;; *) continue ;; esac
+              if ps -o args= -p "$pid" | grep -E '^([^ ]*/)?git(-[^ ]*)?( |$)|^[^ ]*sh [^ ]*/git-[^ ]*( |$)' >/dev/null; then
+                echo "$pid"
+              fi
+            done
+          }
+          for _ in $(seq 200); do
+            left="$(first_git)"
+            if [ -z "$left" ]; then break; fi
+            echo "Stopping the first try's git: $(tr '\n' ' ' <<<"$left")"
+            xargs kill -9 <<<"$left" 2>/dev/null || true
+          done
+          if [ -n "$left" ]; then echo "::error::The first try's git is still running: $left"; exit 1; fi
+          rm -rf "$FIRST_TRY/.git"
       # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
       # out: once more here (scripts/ci-downloads.test.ts).
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with: *changes-checkout
       # The start check, which costs no API request outside CI: CI's own start stops the pull
       # request's older heads' runs, in every workflow, with one listing (.github/actions/stop-on-failure).
@@ -133,9 +166,29 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &core-checkout
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *core-checkout
       # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
       # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
       - name: Rust stable
@@ -203,9 +256,29 @@ jobs:
         suite: [images, engines]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &live-checkout
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *live-checkout
       # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
       # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
       - name: Rust stable
@@ -329,7 +402,7 @@ jobs:
     needs: app
     if: failure() && needs.app.result == 'failure'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 5
+    timeout-minutes: 11
     permissions:
       contents: read
       actions: write
@@ -337,6 +410,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         continue-on-error: true
+        timeout-minutes: 2
         with: &app-failed-checkout
           persist-credentials: false
           sparse-checkout: |
@@ -353,12 +427,13 @@ jobs:
         shell: bash
         env:
           FIRST_TRY: ${{ github.workspace }}
-        run: rm -rf "${FIRST_TRY:?}/.git"
+        run: *clear-first-try
       # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
       # out: once more here (scripts/ci-downloads.test.ts).
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with: *app-failed-checkout
       - if: "!cancelled()"
         uses: $/.github/actions/stop-on-failure

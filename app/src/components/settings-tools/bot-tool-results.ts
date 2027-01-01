@@ -31,7 +31,15 @@ export type ManageBotAction =
   | "from_template"
   | "stop_handed_work"
   | "saved_copies"
-  | "restore_computer";
+  | "restore_computer"
+  | "turn_on_computer";
+
+/** Where a Bot's computer is, as the Computer beside a conversation says it. */
+export type ComputerShown = {
+  state: "absent" | "starting" | "ready" | "unreachable" | "failed";
+  /** Why it can't start or can't be reached, in words for the person. */
+  reason?: string;
+};
 
 /** A task handed between two Bots, as its row on the Bot's Activity page names it. */
 export type HandedWork = {
@@ -115,6 +123,8 @@ export type ManageBotResult = {
   handedWork?: HandedWork;
   /** saved_copies and restore_computer: the computer's saved copies and its latest restore. */
   savedCopies?: SavedCopies;
+  /** turn_on_computer: the computer the Bot runs on for the person, once it was turned on. */
+  computer?: ComputerShown;
   screen: { label: string; path: string };
   /** Empty on read_proactivity, which changes nothing. */
   summary: string;
@@ -243,7 +253,28 @@ const MANAGE_ACTIONS = new Set<string>([
   "stop_handed_work",
   "saved_copies",
   "restore_computer",
+  "turn_on_computer",
 ]);
+
+const COMPUTER_STATES = new Set<string>([
+  "absent",
+  "starting",
+  "ready",
+  "unreachable",
+  "failed",
+]);
+
+/** A computer's state, as the server sent it, or undefined where it isn't one. */
+export function computerShownOf(value: unknown): ComputerShown | undefined {
+  if (!isRecord(value)) return undefined;
+  const state = text(value.state);
+  if (!state || !COMPUTER_STATES.has(state)) return undefined;
+  const reason = text(value.reason);
+  return {
+    state: state as ComputerShown["state"],
+    ...(reason ? { reason } : {}),
+  };
+}
 
 /** A handed task, as the server sent it, or undefined where it isn't one. */
 export function handedWorkOf(value: unknown): HandedWork | undefined {
@@ -404,6 +435,7 @@ export function manageBotResultOf(value: unknown): ManageBotResult | undefined {
   const template = templateOf(value.template);
   const handedWork = handedWorkOf(value.handedWork);
   const savedCopies = savedCopiesOf(value.savedCopies);
+  const computer = computerShownOf(value.computer);
   const templates = Array.isArray(value.templates)
     ? value.templates.flatMap((one) => {
         const read = templateOf(one);
@@ -426,6 +458,7 @@ export function manageBotResultOf(value: unknown): ManageBotResult | undefined {
       : {}),
     ...(handedWork ? { handedWork } : {}),
     ...(savedCopies ? { savedCopies } : {}),
+    ...(computer ? { computer } : {}),
     screen: screenOf(value.screen),
     summary: text(value.summary) ?? "",
     changes: changeLinesOf(value.changes),

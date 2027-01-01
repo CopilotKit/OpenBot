@@ -1,3 +1,4 @@
+import { WorkButton } from "@/components/licence/work-button";
 import type {
   LearningAutoAssignState,
   LearningTarget,
@@ -794,7 +795,7 @@ function ProposedSkills({ agentId }: { agentId?: string }) {
       title="Proposed skills"
       description="Approve a skill to publish it to the Bots that use this container. Each decision is recorded in the audit log."
       action={
-        <Button
+        <WorkButton
           type="button"
           size="sm"
           variant="outline"
@@ -802,7 +803,7 @@ function ProposedSkills({ agentId }: { agentId?: string }) {
           onClick={() => learnNow.mutate(agentId)}
         >
           {learnNow.isPending ? "Starting…" : "Learn now"}
-        </Button>
+        </WorkButton>
       }
     >
       {learnNow.isSuccess && (

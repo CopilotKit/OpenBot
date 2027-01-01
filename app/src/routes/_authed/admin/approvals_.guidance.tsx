@@ -1,3 +1,4 @@
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { IconShieldLock } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -88,6 +89,8 @@ function ReviewerGuidancePage() {
 
   const runCheck = () => {
     if (!text || check.isPending) return;
+    // The reviewer reads the guidance with a model, as a Bot's run would.
+    if (stopIfReadOnly()) return;
     save.reset();
     check.mutate(text, {
       onSuccess: (reading) => setChecked({ text, reading }),

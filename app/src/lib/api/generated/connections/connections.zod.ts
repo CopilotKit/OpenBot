@@ -243,7 +243,7 @@ export const GetConnectionResponse = zod
   );
 
 /**
- * Start connecting a person's own account at an app, and say what happens next. consent answers the address of the app's own sign-in page: the client opens it, and the app sends the person back to the page returnTo names. form answers the boxes an app that takes a key asks for; sending them back as values connects it. connected means the account is connected already. Coming back from a sign-in page proves nothing by itself, so call confirmConnection when the person lands. Connecting over a standing connection asks for more permissions on the same account, unless anotherAccount asks for a second account beside it. Only the person themselves may connect their accounts, and an app with one shared account is connected by an administrator with connectSharedApp. The address and the values are never logged.
+ * Start connecting a person's own account at an app, and say what happens next. consent answers the address of the app's own sign-in page: the client opens it, and the app sends the person back to the page returnTo names. form answers the boxes an app that takes a key asks for; sending them back as values connects it. connected means the account is connected already. Coming back from a sign-in page proves nothing by itself, so call confirmConnection when the person lands. Connecting over a standing connection asks for more permissions on the same account, unless anotherAccount asks for a second account beside it. Only the person themselves may connect their accounts, and an app with one shared account is connected by an administrator with connectSharedApp. The address and the values are never logged. To OpenBot Mobile naming the capability browser-ticket, with returnTo mobile, consent also answers browserTicket, so the browser the app opens can finish the connection without signing in to OpenBot there.
  * @summary Start connecting a person's account at an app
  */
 export const connectAppPathOrganizationIdMin = 1;
@@ -328,6 +328,28 @@ export const ConnectAppResponse = zod
         authorizationUrl: zod
           .url()
           .describe("The address to open. Works once, for this person only."),
+        browserTicket: zod
+          .object({
+            url: zod
+              .url()
+              .describe(
+                "The page of this OpenBot to open, in place of authorizationUrl.",
+              ),
+            ticket: zod
+              .string()
+              .describe(
+                "The value for the header OpenBot-Browser-Ticket. Works once. Never kept, so a retry with the same Idempotency-Key is answered without browserTicket.",
+              ),
+            expiresAt: zod.iso
+              .datetime({ offset: true })
+              .describe(
+                "When the ticket stops working, a few minutes after it was made.",
+              ),
+          })
+          .optional()
+          .describe(
+            "How OpenBot Mobile opens the app's sign-in so that the browser it opens can finish it. That browser is often signed in to no OpenBot, so the way back would stop at OpenBot's sign-in page. The app opens url in place of authorizationUrl, with ticket in the request header OpenBot-Browser-Ticket and never in an address. OpenBot gives that browser what it needs to finish this one connection, for this person, and sends it on to the app's sign-in page. It is no sign-in to OpenBot, and opens nothing else. Answered only to OpenBot Mobile, with returnTo mobile, on a request whose OpenBot-Capabilities header names browser-ticket, and left out wherever OpenBot can't offer it. Without it, or where the browser can't be given a header, open authorizationUrl.",
+          ),
       })
       .describe(
         "The app's own sign-in page, which sends the person back to OpenBot once they agree.",
@@ -761,7 +783,7 @@ export const GetConnectionAuthorizationsResponse = zod.object({
 });
 
 /**
- * Start a person's consent for one action of an app that grants access action by action, and answer the address of the app's consent page. The client opens it; the app sends the person back to the page returnTo names, where getConnectionAuthorizations shows the result. A person has one consent in progress at a time, and one left unfinished expires after fifteen minutes. The address is never logged. Only the person themselves may authorize for their accounts.
+ * Start a person's consent for one action of an app that grants access action by action, and answer the address of the app's consent page. The client opens it; the app sends the person back to the page returnTo names, where getConnectionAuthorizations shows the result. A person has one consent in progress at a time, and one left unfinished expires after fifteen minutes. The address is never logged. Only the person themselves may authorize for their accounts. browserTicket is answered as connectApp answers it.
  * @summary Start a person's consent for one action
  */
 export const authorizeConnectionActionPathOrganizationIdMin = 1;
@@ -841,6 +863,28 @@ export const AuthorizeConnectionActionResponse = zod
     authorizationUrl: zod
       .url()
       .describe("The address to open. Works once, for this person only."),
+    browserTicket: zod
+      .object({
+        url: zod
+          .url()
+          .describe(
+            "The page of this OpenBot to open, in place of authorizationUrl.",
+          ),
+        ticket: zod
+          .string()
+          .describe(
+            "The value for the header OpenBot-Browser-Ticket. Works once. Never kept, so a retry with the same Idempotency-Key is answered without browserTicket.",
+          ),
+        expiresAt: zod.iso
+          .datetime({ offset: true })
+          .describe(
+            "When the ticket stops working, a few minutes after it was made.",
+          ),
+      })
+      .optional()
+      .describe(
+        "How OpenBot Mobile opens the app's sign-in so that the browser it opens can finish it. That browser is often signed in to no OpenBot, so the way back would stop at OpenBot's sign-in page. The app opens url in place of authorizationUrl, with ticket in the request header OpenBot-Browser-Ticket and never in an address. OpenBot gives that browser what it needs to finish this one connection, for this person, and sends it on to the app's sign-in page. It is no sign-in to OpenBot, and opens nothing else. Answered only to OpenBot Mobile, with returnTo mobile, on a request whose OpenBot-Capabilities header names browser-ticket, and left out wherever OpenBot can't offer it. Without it, or where the browser can't be given a header, open authorizationUrl.",
+      ),
   })
   .describe(
     "The app's consent page, which sends the person back to OpenBot once they agree.",
@@ -1269,6 +1313,28 @@ export const ConnectSharedAppResponse = zod
         authorizationUrl: zod
           .url()
           .describe("The address to open. Works once, for this person only."),
+        browserTicket: zod
+          .object({
+            url: zod
+              .url()
+              .describe(
+                "The page of this OpenBot to open, in place of authorizationUrl.",
+              ),
+            ticket: zod
+              .string()
+              .describe(
+                "The value for the header OpenBot-Browser-Ticket. Works once. Never kept, so a retry with the same Idempotency-Key is answered without browserTicket.",
+              ),
+            expiresAt: zod.iso
+              .datetime({ offset: true })
+              .describe(
+                "When the ticket stops working, a few minutes after it was made.",
+              ),
+          })
+          .optional()
+          .describe(
+            "How OpenBot Mobile opens the app's sign-in so that the browser it opens can finish it. That browser is often signed in to no OpenBot, so the way back would stop at OpenBot's sign-in page. The app opens url in place of authorizationUrl, with ticket in the request header OpenBot-Browser-Ticket and never in an address. OpenBot gives that browser what it needs to finish this one connection, for this person, and sends it on to the app's sign-in page. It is no sign-in to OpenBot, and opens nothing else. Answered only to OpenBot Mobile, with returnTo mobile, on a request whose OpenBot-Capabilities header names browser-ticket, and left out wherever OpenBot can't offer it. Without it, or where the browser can't be given a header, open authorizationUrl.",
+          ),
       })
       .describe(
         "The app's own sign-in page, which sends the person back to OpenBot once they agree.",
@@ -1670,6 +1736,28 @@ export const AuthorizeSharedConnectionActionResponse = zod
     authorizationUrl: zod
       .url()
       .describe("The address to open. Works once, for this person only."),
+    browserTicket: zod
+      .object({
+        url: zod
+          .url()
+          .describe(
+            "The page of this OpenBot to open, in place of authorizationUrl.",
+          ),
+        ticket: zod
+          .string()
+          .describe(
+            "The value for the header OpenBot-Browser-Ticket. Works once. Never kept, so a retry with the same Idempotency-Key is answered without browserTicket.",
+          ),
+        expiresAt: zod.iso
+          .datetime({ offset: true })
+          .describe(
+            "When the ticket stops working, a few minutes after it was made.",
+          ),
+      })
+      .optional()
+      .describe(
+        "How OpenBot Mobile opens the app's sign-in so that the browser it opens can finish it. That browser is often signed in to no OpenBot, so the way back would stop at OpenBot's sign-in page. The app opens url in place of authorizationUrl, with ticket in the request header OpenBot-Browser-Ticket and never in an address. OpenBot gives that browser what it needs to finish this one connection, for this person, and sends it on to the app's sign-in page. It is no sign-in to OpenBot, and opens nothing else. Answered only to OpenBot Mobile, with returnTo mobile, on a request whose OpenBot-Capabilities header names browser-ticket, and left out wherever OpenBot can't offer it. Without it, or where the browser can't be given a header, open authorizationUrl.",
+      ),
   })
   .describe(
     "The app's consent page, which sends the person back to OpenBot once they agree.",

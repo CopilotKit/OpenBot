@@ -319,6 +319,7 @@ describe("the attach scripts keep a stable release a draft until it is Latest", 
 // The guard: every workflow, composite action, script and doc that could publish a release.
 
 /** Every file under `dir` (relative to the repository root) with one of `extensions`. */
+// ci-reads: .github/** scripts/** desktop/scripts/** docs/**
 function files(dir: string, extensions: string[]): string[] {
   const found: string[] = [];
   const walk = (path: string) => {

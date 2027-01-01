@@ -400,10 +400,8 @@ const SURFACES: Record<string, (page: Page) => Promise<void>> = {
     });
   },
   async playground(page) {
-    // Admin's Playground, the whole screen, its starter component drawn in the preview.
-    await page
-      .getByRole("heading", { name: "Playground" })
-      .waitFor({ timeout: 20_000 });
+    // Admin's New UI component, the whole screen, its starter component drawn in the preview.
+    await page.getByRole("heading", { level: 1 }).waitFor({ timeout: 20_000 });
     await page
       .frameLocator("iframe.websandbox__frame")
       .getByRole("heading", { name: "A worked example" })

@@ -265,6 +265,11 @@ const COPILOTKIT_ALLOWED: { file: string; text: string; why: string }[] = [
     why: "managed updates: the same list once the license is paid, until OpenBot restarts (the glossary's named exception)",
   },
   {
+    file: "app/src/routes/_authed/admin/management.tsx",
+    text: "OpenBot shares this with CopilotKit for as long as it's on the monthly plan",
+    why: "managed updates: the same list on a license paid by the month (the glossary's named exception)",
+  },
+  {
     file: "app/src/lib/management/sharing.ts",
     text: "also sends CopilotKit events of its own",
     why: "managed updates: the company the runtime's own events go to, under the list of what a trial shares (the glossary's named exception)",
@@ -283,11 +288,6 @@ const COPILOTKIT_ALLOWED: { file: string; text: string; why: string }[] = [
     file: "app/src/routes/_authed/admin/management.tsx",
     text: "CopilotKit account your license is under",
     why: "managed updates: the account's own name, the glossary's named exception like GitHub's and Slack's own words",
-  },
-  {
-    file: "app/src/lib/plan/words.ts",
-    text: "Free because you're a CopilotKit employee",
-    why: "OpenBot Cloud's thank-you to the company's own staff, whose runs are free: the employer is named, in the words it was asked for",
   },
   {
     file: "desktop/src/Sections.tsx",

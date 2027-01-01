@@ -54,6 +54,11 @@ defaults:
   run:
     shell: bash
 
+env:
+  # git gives up on a connection silent for 20 s, and tries again (scripts/ci-downloads.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
+
 jobs:
   build:
     name: Start the build on Expo
@@ -88,8 +93,56 @@ jobs:
           echo "::error::Only a production build is uploaded to the stores. Pick the production profile, or turn submit off."
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &build-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: &clear-first-try |
+          # A step stopped at its limit leaves its git running: GitHub's runner signals the action, not the
+          # git it started, and that git would check out over the second try. So the first try's git, known
+          # by the folder it works in, is stopped before its .git goes.
+          [ -d "${FIRST_TRY:?}" ] || exit 0
+          folder="$(cd "$FIRST_TRY" && pwd -P)"
+          working_folders() {
+            if [ -d /proc/self ]; then
+              find /proc/[0-9]*/cwd -maxdepth 0 -printf '%h %l\n' 2>/dev/null | sed 's|^/proc/||'
+            else
+              lsof -a -u "$(id -u)" -d cwd -Fpn 2>/dev/null | sed -n 's/^p//p; s/^n//p' | paste -d ' ' - -
+            fi || true
+          }
+          first_git() {
+            working_folders | while read -r pid at; do
+              case "$at/" in "$folder"/*) ;; *) continue ;; esac
+              if ps -o args= -p "$pid" | grep -E '^([^ ]*/)?git(-[^ ]*)?( |$)|^[^ ]*sh [^ ]*/git-[^ ]*( |$)' >/dev/null; then
+                echo "$pid"
+              fi
+            done
+          }
+          for _ in $(seq 200); do
+            left="$(first_git)"
+            if [ -z "$left" ]; then break; fi
+            echo "Stopping the first try's git: $(tr '\n' ' ' <<<"$left")"
+            xargs kill -9 <<<"$left" 2>/dev/null || true
+          done
+          if [ -n "$left" ]; then echo "::error::The first try's git is still running: $left"; exit 1; fi
+          rm -rf "$FIRST_TRY/.git"
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *build-checkout
       # No cache, here or for the EAS CLI below: this job starts a build people install, so it
       # reads nothing another run could have written.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -109,6 +162,10 @@ jobs:
           PROFILE: ${{ inputs.profile }}
           PLATFORM: ${{ inputs.platform }}
           SUBMIT: ${{ inputs.submit }}
+          # A build never changes the app's capabilities at Apple: a change there makes the stored
+          # provisioning profile invalid. The EAS CLI reads this from its own environment as it
+          # starts, so it has no effect in a build profile's `env` in mobile/eas.json.
+          EXPO_NO_CAPABILITY_SYNC: "1"
         # --auto-submit queues the upload on Expo's side: it starts when the build is done, so this
         # job still ends as soon as the build has started.
         run: |

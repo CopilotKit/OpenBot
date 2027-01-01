@@ -5,11 +5,26 @@ import {
   IconKey,
   IconMail,
 } from "@/components/icons";
-import { WhenEnded } from "@/components/licence/when-ended";
+import { asksForCard, WhenEnded } from "@/components/licence/when-ended";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Item, ItemContent, ItemDescription } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { useNow } from "@/lib/elapsed";
+import {
+  type Billing,
+  type BillingStatus,
+  billingStatus,
+} from "@/lib/licence/billing";
+import {
+  ADD_CARD,
+  billingDay,
+  CARD_TO_GO_ON,
+  cardOnFile,
+  cardOnFileSentence,
+  trialLeft,
+  trialOver,
+  trialSentence,
+} from "@/lib/licence/billing-words";
 import { licenceStanding, licenceToWarnOf } from "@/lib/licence/queries";
 import {
   daysLeftText,
@@ -58,14 +73,146 @@ function standingOf(value: unknown, now: number) {
   );
 }
 
-export function GetLicenseCard({
-  output,
-  state,
-  reason,
-}: SettingsToolCardProps) {
+/** What `get_license` says of the billing state, or null where the license has none. */
+type SaidBilling = Pick<
+  Billing,
+  "status" | "since" | "trialEndsAt" | "locksAt"
+>;
+function billingOf(value: unknown): SaidBilling | null {
+  const said = record(value);
+  const status = text(said.status);
+  if (status === null || billingStatus({ status }) === "none") return null;
+  return {
+    status,
+    since: text(said.since),
+    trialEndsAt: text(said.trialEndsAt),
+    locksAt: text(said.locksAt),
+  };
+}
+
+/** The headline, the badge, and what it means, for each state a Bot can be asked about. */
+function planWords(
+  billing: SaidBilling,
+  status: BillingStatus,
+  now: number,
+  /** What the server says to do once the trial is over, or once it is paid and isn't connected. */
+  help: string | null,
+): {
+  headline: string;
+  badge: string;
+  tone: "negative" | "caution" | "neutral";
+  said: string;
+  alert?: { title: string; said: string };
+} {
+  const locks = billingDay(billing.locksAt);
+  if (status === "trial" && trialOver(billing, now) && !cardOnFile(billing))
+    return {
+      headline: "Ended",
+      badge: "Trial",
+      tone: "negative",
+      said: trialSentence(billing, now),
+      alert: { title: ADD_CARD, said: help ?? CARD_TO_GO_ON },
+    };
+  if (status === "trial") {
+    const ends = billingDay(billing.trialEndsAt);
+    const onFile = cardOnFile(billing);
+    return {
+      headline: trialLeft(billing, now) ?? "On a trial",
+      badge: "Trial",
+      tone: onFile ? "neutral" : "caution",
+      said: onFile
+        ? cardOnFileSentence(billing)
+        : `${ends ? `Your trial ends on ${ends}. ` : ""}Add a card on the License page to keep your Bots running after it.`,
+    };
+  }
+  if (status === "locked")
+    return {
+      headline: "Payment needed",
+      badge: "Read-only",
+      tone: "negative",
+      said: "Bots are off and OpenBot is read-only until an admin pays for it. Nothing was deleted.",
+    };
+  if (status === "payment_failed") {
+    const since = billingDay(billing.since);
+    return {
+      headline: "Payment failed",
+      badge: "Monthly plan",
+      tone: "negative",
+      said: `${since ? `The payment on ${since}` : "The last payment"} failed.${
+        locks ? ` Your Bots stop on ${locks} if nothing changes.` : ""
+      }`,
+      alert: {
+        title: "Update your card",
+        said: "Open License to do it yourself. A Bot can't pay for you.",
+      },
+    };
+  }
+  return {
+    headline: locks ? "Ending" : "Paid",
+    badge: "Monthly plan",
+    tone: locks ? "caution" : "neutral",
+    said: locks
+      ? `Your plan ends on ${locks}, and your Bots stop then. Open License to keep it.`
+      : (help ?? NOTHING_NEEDED),
+  };
+}
+
+function PlanLicenseCard({
+  billing,
+  help,
+}: {
+  billing: SaidBilling;
+  help: string | null;
+}) {
+  const now = useNow(60_000);
+  const words = planWords(billing, billingStatus(billing), now, help);
+  return (
+    <SettingsReadCard
+      caption="The license this OpenBot runs on."
+      icon={IconKey}
+      link={OPEN_LICENSE}
+      state="done"
+      title="OpenBot license"
+    >
+      <div className="flex flex-col gap-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="font-semibold text-2xl tabular-nums">
+            {words.headline}
+          </p>
+          <Badge tone={words.tone}>{words.badge}</Badge>
+        </div>
+        <p className="text-muted-foreground text-sm">{words.said}</p>
+      </div>
+      {words.alert ? (
+        <Alert role="status" variant="warning">
+          <IconAlertTriangle />
+          <AlertTitle>{words.alert.title}</AlertTitle>
+          <AlertDescription>{words.alert.said}</AlertDescription>
+        </Alert>
+      ) : null}
+    </SettingsReadCard>
+  );
+}
+
+/** What the answer says to do once the license has ended: who to write to, or where a card is added. */
+const endedHelpOf = (output: unknown): string | null =>
+  text(record(output).endedHelp);
+
+export function GetLicenseCard(props: SettingsToolCardProps) {
+  const billing =
+    props.state === "done" ? billingOf(record(props.output).billing) : null;
+  return billing ? (
+    <PlanLicenseCard billing={billing} help={endedHelpOf(props.output)} />
+  ) : (
+    <KeyLicenseCard {...props} />
+  );
+}
+
+function KeyLicenseCard({ output, state, reason }: SettingsToolCardProps) {
   const now = useNow(60_000);
   const standing = state === "done" ? standingOf(output, now) : null;
   const soon = standing !== null && licenceToWarnOf(standing, now);
+  const help = endedHelpOf(output);
   return (
     <SettingsReadCard
       caption={
@@ -113,9 +260,11 @@ export function GetLicenseCard({
             // A status, not an alert: a conversation read again shouldn't announce it again.
             <Alert role="status" variant="warning">
               <IconAlertTriangle />
-              <AlertTitle>Put in a new key</AlertTitle>
+              <AlertTitle>
+                {asksForCard(help) ? ADD_CARD : "Put in a new key"}
+              </AlertTitle>
               <AlertDescription>
-                <WhenEnded kind={standing.kind} />
+                <WhenEnded help={help} kind={standing.kind} />
               </AlertDescription>
             </Alert>
           ) : null}

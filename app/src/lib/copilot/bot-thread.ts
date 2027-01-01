@@ -25,6 +25,12 @@ import { newId } from "../new-id";
  * if nothing had ever been said, with no error on screen to explain why. So before this hook hands
  * out a remembered id, it asks Intelligence whether that id still means something, and only keeps
  * pretending the history is there when the answer says it is.
+ *
+ * OPENING THE CHAT WRITES NOTHING. With no thread remembered (or the remembered one gone) the chat
+ * opens empty and ready, and the thread is named as the first message goes, before it is sent
+ * (`ensureThread`), as ChatGPT and Claude make a conversation when its first message is sent rather
+ * than when a new chat opens. A thread minted as the page opened was a write nobody asked for, made
+ * again on every visit to a Bot nobody then spoke to.
  */
 
 const KEY = "openbot.bot-thread";
@@ -48,6 +54,15 @@ function remember(agentId: string, threadId: string): void {
     localStore().setItem(botThreadKey(agentId), threadId);
   } catch {
     // As above: the conversation still works, it just will not be here next time.
+  }
+}
+
+/** Forgets the Bot's thread, so the next visit opens a new conversation. */
+function forget(agentId: string): void {
+  try {
+    localStore().removeItem(botThreadKey(agentId));
+  } catch {
+    // As above: at worst the next visit asks about a thread that is gone, and opens empty.
   }
 }
 
@@ -133,10 +148,23 @@ export function threadToUse(input: {
 }
 
 export type BotThread = {
-  /** `undefined` until it is known, which is not the same as absent: rendering the chat before
-   * then would let it mint an id of its own, and that is the one this deployment would then be
-   * stuck with. */
+  /**
+   * Whether the chat can be drawn: false only while a remembered thread is being checked, since
+   * drawing it then could show a conversation that turns out to be gone.
+   */
+  resolved: boolean;
+  /**
+   * The thread the conversation is in. `undefined` once resolved means a new conversation nothing
+   * has been said in yet: the chat is drawn empty, and `ensureThread` names its thread as the first
+   * message goes.
+   */
   threadId: string | undefined;
+  /**
+   * Which conversation this is, changed when the person starts a new one: the page keys the chat on
+   * it, so the new conversation is drawn afresh, while naming the thread on the first send keeps the
+   * chat (and the message going out) as it is.
+   */
+  conversation: number;
   /**
    * The id live updates about this thread carry, when the server has said what it is. It is the
    * thread's own id in the organization `default`. Unknown, the chat listens for its own id, as
@@ -156,9 +184,17 @@ export type BotThread = {
    * a failure (lib/load-failure.tsx).
    */
   historyError?: unknown;
-  /** Mints a fresh thread and starts using it from now on, independent of whatever was
-   * remembered. */
+  /**
+   * Starts a new, empty conversation, independent of whatever was remembered. Nothing is made: like
+   * opening the chat, its thread is named when its first message is sent.
+   */
   startNew: () => void;
+  /**
+   * Names this conversation's thread, as its first message goes: mints one (once, however many sends
+   * race to it), remembers it for this Bot and hands it out as `threadId`. Nothing when the
+   * conversation already has one. Called from the send, never as the page opens.
+   */
+  ensureThread: () => void;
 };
 
 /**
@@ -172,16 +208,20 @@ export function useBotThread(agentId: string): BotThread {
   );
   const [history, setHistory] = useState<"ready" | "unavailable">("ready");
   const [historyError, setHistoryError] = useState<unknown>(undefined);
-  // Mirrors the effect's own `current` flag so `startNew` — which runs from an event handler, not
-  // from the effect — can tell whether it is still safe to touch state: the agent may have changed
-  // or the component may have unmounted while its mint was in flight.
+  const [resolved, setResolved] = useState(false);
+  const [conversation, setConversation] = useState(0);
+  // Mirrors the effect's own `current` flag so `ensureThread` — which runs from the send, not from
+  // the effect — can tell whether it is still safe to touch state: the agent may have changed or the
+  // component may have unmounted while its mint was in flight.
   const mountedRef = useRef(true);
-  // Shared between the effect's own resolution mint and `startNew`'s mint so the two can never
-  // race each other into two POST /mint calls fighting over the same localStorage slot.
+  // One mint per conversation, however many sends race to name its thread.
   const mintingRef = useRef(false);
+  // The thread as the send sees it, without waiting for a render.
+  const threadRef = useRef<string | undefined>(undefined);
+  // Counts the conversations `startNew` began, so a mint for one left behind is not adopted.
+  const conversationRef = useRef(0);
   // Set once `startNew` has taken over, so the mount-time check that is still in flight does not
-  // then overwrite the fresh thread with the remembered one. `checkKnown` is a read, not a mint, so
-  // `mintingRef` is clear while it runs and would not have stopped `startNew` starting during it.
+  // then put back the remembered thread the person just left.
   const startedNewRef = useRef(false);
 
   useEffect(() => {
@@ -189,51 +229,41 @@ export function useBotThread(agentId: string): BotThread {
     mountedRef.current = true;
     // A new agent resolves from scratch, so any earlier `startNew` no longer speaks for this one.
     startedNewRef.current = false;
+    conversationRef.current += 1;
+    mintingRef.current = false;
+    threadRef.current = undefined;
+    setResolved(false);
     setThreadId(undefined);
     setLiveThreadId(undefined);
     setHistory("ready");
     setHistoryError(undefined);
 
-    const adoptFresh = () => {
-      mintingRef.current = true;
-      void mint().then((minted) => {
-        mintingRef.current = false;
-        if (!current) return;
-        // Falling back to one made here keeps the chat working when the deployment cannot be
-        // asked; it is simply a thread nothing can later attribute.
-        const next = minted?.threadId ?? newId();
-        if (minted) remember(agentId, minted.threadId);
-        // Together with the thread, so the chat never listens for one thread under another's id.
-        setLiveThreadId(minted?.liveThreadId);
-        setThreadId(next);
-        setHistory("ready");
-        setHistoryError(undefined);
-      });
-    };
-
     const existing = remembered(agentId);
     if (!existing) {
-      // Nothing remembered means nothing the check could protect — minting straight away is both
-      // faster and exactly as safe as asking Intelligence about an id that was never assigned.
-      adoptFresh();
+      // Nothing remembered: a new conversation, empty and ready. Its thread is named as its first
+      // message goes (`ensureThread`), never as the page opens.
+      setResolved(true);
     } else {
       void checkKnown(existing).then((outcome) => {
         // `startedNewRef` as well as `current`: the agent may have changed (which `current` catches),
-        // or the person may have pressed New chat while this check was in flight, and a check about
-        // the thread they just left must not put it back.
+        // or the person may have pressed New conversation while this check was in flight, and a
+        // check about the thread they just left must not put it back.
         if (!current || startedNewRef.current) return;
         const decision = threadToUse({
           remembered: existing,
           known: outcome.known,
         });
         if (decision === "remembered") {
+          threadRef.current = existing;
           setLiveThreadId(outcome.liveThreadId);
           setThreadId(existing);
           setHistory(outcome.unavailable ? "unavailable" : "ready");
           setHistoryError(outcome.failed);
         } else {
-          adoptFresh();
+          // Intelligence has never heard of it: a new conversation, named on its first send.
+          forget(agentId);
         }
+        setResolved(true);
       });
     }
 
@@ -243,37 +273,55 @@ export function useBotThread(agentId: string): BotThread {
     };
   }, [agentId]);
 
+  /*
+   * New conversation opens an empty one and makes nothing, as New chat does in ChatGPT and Claude:
+   * its thread is named on its first send, like a chat opened with nothing remembered. Forgotten
+   * here, so a reload before that send opens the new conversation too, not the one just left.
+   */
   const startNew = useCallback(() => {
-    if (mintingRef.current) return;
+    // The check of the thread just left, still in flight, must not put it back.
+    startedNewRef.current = true;
+    // A mint already in flight was for the conversation just left (`ensureThread` checks this).
+    conversationRef.current += 1;
+    mintingRef.current = false;
+    threadRef.current = undefined;
+    forget(agentId);
+    setConversation(conversationRef.current);
+    setLiveThreadId(undefined);
+    setThreadId(undefined);
+    setResolved(true);
+    setHistory("ready");
+    setHistoryError(undefined);
+  }, [agentId]);
+
+  const ensureThread = useCallback(() => {
+    if (threadRef.current !== undefined || mintingRef.current) return;
     mintingRef.current = true;
+    const forConversation = conversationRef.current;
     void mint().then((minted) => {
+      // Gone, or the person started another conversation while this was minted: not theirs now.
+      if (!mountedRef.current || conversationRef.current !== forConversation)
+        return;
       mintingRef.current = false;
-      if (!mountedRef.current) return;
-      // Leaving the current thread alone here matters: a person pressing "New chat" should never
-      // end up worse off — mid-conversation and suddenly unable to send — than before they pressed
-      // it.
-      if (!minted) return;
-      /*
-       * Latched here rather than at the press, and the difference is a blank screen.
-       *
-       * Set on the press, a mint that then fails leaves the mount-time check disarmed with nothing
-       * having replaced the thread: `bot.tsx` renders the chat only when there is one, so the person
-       * is left looking at an empty pane with no message and no way back but a reload. Set here, a
-       * failed mint disarms nothing and the remembered thread is still restored.
-       *
-       * This is not a weaker guard. Assignment and the check below both run to completion on one
-       * thread, so a `checkKnown` that resolves after this sees it, and one that resolves before it
-       * has already restored a thread that this line is about to replace — which is what the person
-       * asked for.
-       */
-      startedNewRef.current = true;
-      remember(agentId, minted.threadId);
-      setLiveThreadId(minted.liveThreadId);
-      setThreadId(minted.threadId);
-      setHistory("ready");
-      setHistoryError(undefined);
+      // Falling back to one made here keeps the send working when the deployment cannot be asked;
+      // it is simply a thread nothing can later attribute, and so not one to come back to.
+      const next = minted?.threadId ?? newId();
+      if (minted) remember(agentId, minted.threadId);
+      threadRef.current = next;
+      // Together with the thread, so the chat never listens for one thread under another's id.
+      setLiveThreadId(minted?.liveThreadId);
+      setThreadId(next);
     });
   }, [agentId]);
 
-  return { threadId, liveThreadId, history, historyError, startNew };
+  return {
+    resolved,
+    threadId,
+    conversation,
+    liveThreadId,
+    history,
+    historyError,
+    startNew,
+    ensureThread,
+  };
 }

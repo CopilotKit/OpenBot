@@ -117,6 +117,6 @@ for (const code of Object.keys(PERSONAL)) {
 
 test("a code whose sentence names no admin reads the same in personal", async () => {
   expect(await noticeOf(arrive("personal", "no-attempt"))).toBe(
-    "There's no authorization in progress for you to finish. It may have expired, or started in another session. Start again from the connector's page.",
+    "There's no authorization in progress for you to finish. It may have expired, or been started from a different OpenBot account. Start again from the connector's page.",
   );
 });

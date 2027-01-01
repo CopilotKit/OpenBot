@@ -145,6 +145,16 @@ export async function buildWindow(
            * are inlined here instead, so the window draws every mark the app draws. Left out, the
            * clouds OpenBot for Business runs on showed as four empty tiles.
            */
+          /*
+           * OpenBot's orb's silk pictures, inlined as data URIs as Vite inlines the small ones: the
+           * shell's own files are not served here, and without them the orb drew no folds.
+           */
+          build.onLoad({ filter: /\.webp$/ }, ({ path }) => ({
+            contents: `export default ${JSON.stringify(
+              `data:image/webp;base64,${readFileSync(path).toString("base64")}`,
+            )};`,
+            loader: "js",
+          }));
           build.onResolve({ filter: /^\.\/marks$/ }, () => ({
             path: "marks",
             namespace: "scripted",

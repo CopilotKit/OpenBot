@@ -13,9 +13,20 @@ import {
 } from "./api";
 import { deleteDevice, registerDevice } from "./api/generated/devices/devices";
 import { authClient } from "./auth";
+import { chosenUrl } from "./chosen-server";
 import { fullJitter } from "./shared-copy/retry-wait";
 
-const key = "openbot-device-id";
+/**
+ * Where the id this phone is registered under is kept. One for each OpenBot: an OpenBot the person chose is never told
+ * the id another knows the phone by, and never takes the phone as turned on because another did. The OpenBot the app
+ * was built for keeps the name it has always had.
+ */
+const key = chosenUrl
+  ? `openbot-${new URL(chosenUrl).host}-device-id`.replace(
+      /[^a-zA-Z0-9._-]/g,
+      "-",
+    )
+  : "openbot-device-id";
 
 /** A device push token as one string, to tell whether Expo handed over a token the phone has already registered. */
 const tokenKey = (device: Notifications.DevicePushToken) =>

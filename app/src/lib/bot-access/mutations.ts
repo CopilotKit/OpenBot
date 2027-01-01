@@ -22,13 +22,11 @@ const FALLBACK = "Couldn't change who this Bot is shared with.";
 
 /**
  * The server's answer where the Sharing tab reads it, then everything that may follow from it read
- * again in the background: each person's check, and the Bot itself (what the reader may do with it).
+ * again in the background: each person's check, and the Bot itself (what the reader may do with it),
+ * all under the Bots' key.
  */
 function settle(queryClient: QueryClient, botId: string, access: BotAccess) {
   queryClient.setQueryData(botAccessKeys.detail(botId), access);
-  inBackground(
-    queryClient.invalidateQueries({ queryKey: ["bot-access", "check", botId] }),
-  );
   inBackground(queryClient.invalidateQueries({ queryKey: agentKeys.all }));
 }
 

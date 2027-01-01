@@ -8,7 +8,7 @@ import {
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
 import { GroupChat } from "@/components/channels/group-chat";
@@ -17,7 +17,11 @@ import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { answerBotAttention, answerBotsList, attentionOf } from "./bots-api";
-import { answerGroupRead, conversationPath } from "./conversations-api";
+import {
+  answerGroupRead,
+  conversationPath,
+  problem,
+} from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -63,6 +67,7 @@ function line(
 }
 
 let open = true;
+let refuseSends = false;
 let messages: GroupMessage[] = [];
 let answers: unknown[] = [];
 let groupSends: unknown[] = [];
@@ -102,6 +107,8 @@ beforeAll(() => {
     ) {
       const sentMessage = JSON.parse(String(init?.body)) as { id: string };
       groupSends.push(sentMessage);
+      // Down for now: refused as a server that is down refuses it.
+      if (refuseSends) return problem(503, "The service is unavailable.");
       return Response.json(
         { id: sentMessage.id, queued: true },
         { status: 202 },
@@ -173,6 +180,7 @@ beforeAll(() => {
 beforeEach(() => {
   queryClient.clear();
   open = true;
+  refuseSends = false;
   answers = [];
   groupSends = [];
   messages = [
@@ -207,6 +215,46 @@ function conversation() {
   );
 }
 
+/*
+ * TRY AGAIN NEVER LEAVES ITS ID BEHIND. A message that wasn't sent keeps its first id, and Try again
+ * sends it under that id, so a lost answer never makes a second copy. But Try again presses the box's
+ * Send, and with a Bot's question waiting the press went as the answer to it: the id was left, and the
+ * next message went under it. The server already holds a message with that id, so the next message
+ * was the one that never arrived.
+ */
+test("a Try again that goes as an answer to a Bot's question leaves its id behind for no later message", async () => {
+  open = false;
+  refuseSends = true;
+  const view = conversation();
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+
+  await user.type(
+    await view.findByRole("textbox", { name: "Message" }),
+    ANSWER,
+  );
+  await user.click(view.getByRole("button", { name: "Send message" }));
+  const ended = await view.findByRole("group", { name: "How the turn ended" });
+  expect(groupSends).toHaveLength(1);
+  const failedId = (groupSends[0] as { id: string }).id;
+
+  // The Bot asks while the message waits: what the box sends next answers it.
+  open = true;
+  refuseSends = false;
+  await queryClient.invalidateQueries();
+  await view.findByRole("region", {
+    name: "Errand Helper is waiting on your answer",
+  });
+  await user.click(within(ended).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(answers).toEqual([{ response: ANSWER }]));
+
+  // The next message is a new one, under an id of its own.
+  const box = await view.findByRole("textbox", { name: "Message" });
+  await user.type(box, "And the pharmacy?");
+  await user.click(view.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(groupSends).toHaveLength(2));
+  expect((groupSends[1] as { id: string }).id).not.toBe(failedId);
+});
+
 test("a Bot's question waits in the group, and answering it there clears the badge", async () => {
   const view = conversation();
   const user = userEvent.setup({ document: view.container.ownerDocument });
@@ -231,7 +279,7 @@ test("a Bot's question waits in the group, and answering it there clears the bad
       ),
   ).toBeTruthy();
   expect(composer()?.textContent).toContain("Type your answer…");
-  expect(composer()?.textContent).not.toContain("Ask anything");
+  expect(view.queryByRole("textbox", { name: "Message" })).toBeNull();
 
   await user.type(box, ANSWER);
   await user.click(view.getByRole("button", { name: "Send answer" }));
@@ -252,7 +300,7 @@ test("a Bot's question waits in the group, and answering it there clears the bad
   );
   await view.findByText(ANSWER);
   await view.findByText(REPLY);
-  // And the box is a message box again.
+  // And the box is a message box again, named as one (its words are the design's, not under test).
   await view.findByRole("textbox", { name: "Message" });
-  expect(composer()?.textContent).toContain("Ask anything");
+  expect(view.queryByRole("textbox", { name: "Type your answer" })).toBeNull();
 });

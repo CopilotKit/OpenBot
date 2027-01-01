@@ -1,14 +1,28 @@
 name: Date bomb
 
 # Tests that pass on the day they are written and fail days later, because they judge a fixed or
-# recorded date against the real clock, found before the date arrives: every night the suite and the
-# app's real-browser list run with the clock moved 7 and 30 days forward (scripts/date-bomb.ts,
-# libfaketime). Every process a leg's tests start reads the moved clock, a browser in its container
-# included; each leg proves that first (.github/actions/date-bomb). A test that fails is named, with
-# the offset, in the one `date-bomb` issue, with the run; a green night is said there too, and a run
-# of green nights closes it. Nobody is assigned and nothing goes to Slack.
+# recorded date against the real clock, found before the date arrives: every night every test list
+# ci.yml runs is run with the clock moved 7 and 30 days forward, and to the first minutes of a month
+# (scripts/date-bomb.ts, libfaketime). Every process a leg's tests start reads the moved clock, a
+# browser in its container included; each leg proves that first (.github/actions/date-bomb). A test
+# that fails is named, with the offset, in the one `date-bomb` issue, with the run; a green night is
+# said there too, and a run of green nights closes it. Nobody is assigned and nothing goes to Slack.
 #
 # A red leg is the job working: the fix goes in the test, never in this workflow.
+#
+# Every list: scripts/date-bomb.test.ts reads ci.yml and fails when a job there runs tests no leg
+# here runs. Only the suite and one of the four browser lists ran until 1 January 2027, when a test
+# in another list (343 files) expected "Dec 8" where the screen rightly said "Dec 8, 2026", and
+# failed on every branch with no warning.
+#
+# Why 7 and 30 days, and no date of its own for the turn of the year, a leap day, a clock change or
+# the end of a month: run every night, +30 is on every day of the calendar 30 days before it comes,
+# and +7 is on it again a week before. So a test that breaks from a date on goes red 30 days ahead,
+# and one that breaks only on a day (29 February) is met twice before it. What those two miss is a
+# boundary met at one hour only, since they run at the hour the night does: in the first hour of a
+# month, "an hour ago" is last month, and a billing usage test failed so on 1 January 2027. So
+# `month-start` runs every list in the first minutes of the next month at least a week away: most of
+# December's nights, the first minutes of the year.
 #
 # Each leg's tests run under a time limit (--limit) inside the job's: a leg that hangs is stopped,
 # its result names it as a tooling hang with what was still running, and its upload still runs.
@@ -38,6 +52,11 @@ defaults:
   run:
     shell: bash
 
+env:
+  # git gives up on a connection silent for 20 s, and tries again (scripts/ci-downloads.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
+
 jobs:
   # The tests set aside (the open flaky-test issues), read once for the whole run with one request and
   # handed to every leg, whose steps hold no token, as CI's `changes` does
@@ -63,7 +82,7 @@ jobs:
   # step of a minute and a second step after it (a test that went red at 00:01 UTC on 11 December
   # 2026: scripts/date-bomb.fixtures/same-day-a-minute-later.fixture.ts has its shape).
   tests:
-    name: tests (+${{ matrix.when.days }} days${{ matrix.when.at && format(' at {0} UTC', matrix.when.at) || '' }}, shard ${{ matrix.shard }} of 5)
+    name: tests (${{ matrix.when.days == 'month-start' && 'month start' || format('+{0} days', matrix.when.days) }}${{ matrix.when.at && format(' at {0} UTC', matrix.when.at) || '' }}, shard ${{ matrix.shard }} of 5)
     needs: set-aside
     if: github.repository == 'CopilotKit/OpenBot'
     # Sized to the work, since Depot bills cores x minutes (https://depot.dev/docs/github-actions/
@@ -85,13 +104,62 @@ jobs:
         when:
           - { id: "7", days: 7, at: "" }
           - { id: "30", days: 30, at: "" }
+          - { id: "month-start", days: month-start, at: "" }
           - { id: "7-235830", days: 7, at: "23:58:30" }
           - { id: "7-235959", days: 7, at: "23:59:59" }
           - { id: "7-000001", days: 7, at: "00:00:01" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &tests-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: &clear-first-try |
+          # A step stopped at its limit leaves its git running: GitHub's runner signals the action, not the
+          # git it started, and that git would check out over the second try. So the first try's git, known
+          # by the folder it works in, is stopped before its .git goes.
+          [ -d "${FIRST_TRY:?}" ] || exit 0
+          folder="$(cd "$FIRST_TRY" && pwd -P)"
+          working_folders() {
+            if [ -d /proc/self ]; then
+              find /proc/[0-9]*/cwd -maxdepth 0 -printf '%h %l\n' 2>/dev/null | sed 's|^/proc/||'
+            else
+              lsof -a -u "$(id -u)" -d cwd -Fpn 2>/dev/null | sed -n 's/^p//p; s/^n//p' | paste -d ' ' - -
+            fi || true
+          }
+          first_git() {
+            working_folders | while read -r pid at; do
+              case "$at/" in "$folder"/*) ;; *) continue ;; esac
+              if ps -o args= -p "$pid" | grep -E '^([^ ]*/)?git(-[^ ]*)?( |$)|^[^ ]*sh [^ ]*/git-[^ ]*( |$)' >/dev/null; then
+                echo "$pid"
+              fi
+            done
+          }
+          for _ in $(seq 200); do
+            left="$(first_git)"
+            if [ -z "$left" ]; then break; fi
+            echo "Stopping the first try's git: $(tr '\n' ' ' <<<"$left")"
+            xargs kill -9 <<<"$left" 2>/dev/null || true
+          done
+          if [ -n "$left" ]; then echo "::error::The first try's git is still running: $left"; exit 1; fi
+          rm -rf "$FIRST_TRY/.git"
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *tests-checkout
       - uses: $/.github/actions/setup-bun
       # Go for the go test fixture, pinned, as in CI's shards (scripts/go-pins.test.ts). Before the
       # clock moves: the cache and go.dev see the real date.
@@ -140,36 +208,65 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # CI's Chromium list of the app's real-browser tests (ci.yml's `app-browser`, found from the tree
-  # by the same scripts/browser-files.ts so it never drifts), in Playwright's image as CI runs it, with the library mounted in and the clock
-  # moved for the test runner, the server it starts and the browser. Prepared and run as that job
-  # is: the same `bun run` steps before it and the same bun test limits (scripts/date-bomb.test.ts
+  # Every list of the app's real-browser tests ci.yml runs (`app-browser`, `app-browser-webkit`,
+  # `app-browser-soak`), as one, found from the tree by the same scripts/browser-files.ts, so a list
+  # or a file added later is here too. In Chromium alone: a date is worked out by the same code in
+  # both engines. In Playwright's image as CI runs it, with the library mounted in and the clock
+  # moved for the test runner, the server it starts and the browser. Prepared and run as those jobs
+  # are: the same `bun run` steps before it and the same bun test limits (scripts/date-bomb.test.ts
   # holds them equal). Without the app's build and CI's concurrency, its list failed on a missing
-  # print page and on pages that never loaded, not on any date (run 48932816638).
+  # print page and on pages that never loaded, not on any date (run 48932816638). Cut in four by
+  # the recorded durations, as CI's shards are.
   browser:
-    name: app (real browser, +${{ matrix.days }} days)
+    name: app (real browser, ${{ matrix.days == 'month-start' && 'month start' || format('+{0} days', matrix.days) }}, shard ${{ matrix.shard }} of 4)
+    needs: set-aside
     if: github.repository == 'CopilotKit/OpenBot'
-    # 8 cores: four browsers at a time (TEST_CONCURRENCY) and the app's build; 2.5 minutes on 16.
+    # 8 cores: a file per two cores, as CI's cross-browser shards, and the app's build.
     runs-on: depot-ubuntu-24.04-8
-    timeout-minutes: 30 # CI's list is usually about 4 minutes
+    timeout-minutes: 35 # the lists are about 100 minutes of files, four at a time, over four shards
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        days: [7, 30]
+        days: [7, 30, month-start]
+        shard: [1, 2, 3, 4]
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       TEST_TIMEOUT_MS: "15000"
       TEST_CONCURRENCY: "4"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &browser-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *browser-checkout
       - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
       - run: bun run generate:app-config
       - run: bun run --cwd app build
+      # A test set aside still runs, and does not fail the leg, as in `tests` above.
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          artifact: flaky-tests-quarantine
       - uses: $/.github/actions/date-bomb
         with:
           days: ${{ matrix.days }}
@@ -181,40 +278,185 @@ jobs:
           bun "$DATE_BOMB" run --days "$DAYS" --probe -- \
             docker run --rm --pull=never --ipc=host \
               --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
-              --volume "$(command -v bun):/usr/local/bin/bun:ro" \
+              --volume "$(bun -p process.execPath):/usr/local/bin/bun:ro" \
               --volume "$DATE_BOMB_LIB:$DATE_BOMB_LIB:ro" \
               --env-file "$DATE_BOMB_ENV_FILE" \
               "$PLAYWRIGHT_IMAGE" \
               bun scripts/date-bomb.ts probe --browser
-      - name: The real-browser list, with the clock moved
+      - name: The real-browser lists, with the clock moved
         env:
           DAYS: ${{ matrix.days }}
+          SHARD: ${{ matrix.shard }}
         run: |
-          mapfile -t files < <(bun scripts/browser-files.ts app-browser)
-          [ "${#files[@]}" -gt 0 ] || { echo "::error::scripts/browser-files.ts found no files for app-browser"; exit 1; }
+          mapfile -t files < <(bun scripts/browser-files.ts every-app-list)
+          [ "${#files[@]}" -gt 0 ] || { echo "::error::scripts/browser-files.ts found no files for every-app-list"; exit 1; }
+          TEST_WORKERS=$(( $(nproc) / 2 ))
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
-          bun "$DATE_BOMB" run --days "$DAYS" --label "app (real browser)" --limit 20 \
+          bun "$DATE_BOMB" run --days "$DAYS" --label "app (real browser, shard $SHARD of 4)" --limit 25 \
             --out "$RUNNER_TEMP/date-bomb/result.json" -- \
+            bun scripts/flaky-tests.ts run -- \
             docker run --rm --pull=never --ipc=host \
               --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
-              --volume "$(command -v bun):/usr/local/bin/bun:ro" \
+              --volume "$(bun -p process.execPath):/usr/local/bin/bun:ro" \
               --volume "$DATE_BOMB_LIB:$DATE_BOMB_LIB:ro" \
-              --env-file "$DATE_BOMB_ENV_FILE" --env OPENBOT_APP_BROWSER=1 \
+              --env-file "$DATE_BOMB_ENV_FILE" --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=chromium \
               "$PLAYWRIGHT_IMAGE" \
-              bun test --parallel --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
+              bun test --parallel="$TEST_WORKERS" --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --retry=1 --shard="$SHARD/4" --timings=scripts/browser-timings/chromium.json "${files[@]}"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: date-bomb-${{ matrix.days }}-browser
+          name: date-bomb-${{ matrix.days }}-browser-${{ matrix.shard }}
           path: ${{ runner.temp }}/date-bomb/result.json
           if-no-files-found: ignore
           retention-days: 7
 
-  # The one date-bomb issue, from every leg's result: 25 shards (5 offsets and times of day) and 2
-  # browser legs.
+  # The test lists ci.yml runs outside the suite and the app's browser lists, one after another on
+  # one runner, each with its own result: the desktop setup window's browser tests, the phone's
+  # (`native types`), the TypeScript LangGraph engine's and the Python harnesses'. Each is installed
+  # on the real clock and run with CI's own command on the moved one.
+  others:
+    name: other test lists (${{ matrix.days == 'month-start' && 'month start' || format('+{0} days', matrix.days) }})
+    needs: set-aside
+    if: github.repository == 'CopilotKit/OpenBot'
+    # 8 cores for the desktop window's list, as in CI.
+    runs-on: depot-ubuntu-24.04-8
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        days: [7, 30, month-start]
+    env:
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+      TEST_TIMEOUT_MS: "15000"
+      DAYS: ${{ matrix.days }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &others-checkout
+          persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *others-checkout
+      - uses: $/.github/actions/setup-bun
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: agent-*/requirements*.txt
+      - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile
+        working-directory: desktop
+      - run: npm ci --prefix mobile --ignore-scripts
+      - run: npm ci
+        working-directory: agent-langgraph-ts
+      # aimock, which serves every model answer a harness's tests need, as in CI's `python-harness`.
+      - name: Install aimock
+        working-directory: scripts/aimock-install
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          echo "OPENBOT_AIMOCK_CLI=$PWD/node_modules/@copilotkit/aimock/dist/cli.js" >> "$GITHUB_ENV"
+      # A venv per harness, side by side, from the locks CI installs (ci.yml's `python-harness`). The
+      # harnesses are scripts/ci-changes.ts's, which CI's own list is held to.
+      - name: Install the Python harnesses
+        run: |
+          mapfile -t harnesses < <(bun -e 'import { PYTHON_HARNESSES } from "./scripts/ci-changes.ts"; console.log(PYTHON_HARNESSES.join("\n"))')
+          [ "${#harnesses[@]}" -gt 0 ] || { echo "::error::scripts/ci-changes.ts named no Python harness"; exit 1; }
+          echo "HARNESSES=${harnesses[*]}" >> "$GITHUB_ENV"
+          venvs="$RUNNER_TEMP/python-harnesses"
+          mkdir -p "$venvs"
+          pids=()
+          for harness in "${harnesses[@]}"; do
+            (
+              python -m venv "$venvs/$harness"
+              "$venvs/$harness/bin/python" -m pip install --quiet --require-hashes --no-deps --requirement "$harness/requirements.txt" --requirement "$harness/requirements-test.txt"
+              "$venvs/$harness/bin/python" -m pip install --quiet --require-hashes --no-deps --requirement scripts/pytest-reruns.txt
+            ) &
+            pids+=($!)
+          done
+          for pid in "${pids[@]}"; do wait "$pid"; done
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          artifact: flaky-tests-quarantine
+      - uses: $/.github/actions/date-bomb
+        with:
+          days: ${{ matrix.days }}
+      - name: Node and Python read the moved clock
+        run: |
+          bun "$DATE_BOMB" run --days "$DAYS" --probe -- bun "$DATE_BOMB" probe --clock -- node -e 'console.log(Date.now())'
+          bun "$DATE_BOMB" run --days "$DAYS" --probe -- bun "$DATE_BOMB" probe --clock -- python -c 'import time; print(int(time.time() * 1000))'
+      # Each list runs whatever the one before it said, so a red night names every failure.
+      - name: The desktop window's list, with the clock moved
+        if: ${{ !cancelled() && hashFiles('scripts/date-bomb.ts') != '' }}
+        run: |
+          mapfile -t files < <(bun scripts/browser-files.ts app-browser-desktop)
+          [ "${#files[@]}" -gt 0 ] || { echo "::error::scripts/browser-files.ts found no files for app-browser-desktop"; exit 1; }
+          TEST_CONCURRENCY=$(( $(nproc) / 2 ))
+          bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
+          bun "$DATE_BOMB" run --days "$DAYS" --label "desktop setup window (real browser)" --root desktop --limit 12 \
+            --out "$RUNNER_TEMP/date-bomb/desktop-window.json" -- \
+            bun scripts/flaky-tests.ts run --root desktop -- \
+            docker run --rm --pull=never --ipc=host \
+              --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE/desktop" \
+              --volume "$(bun -p process.execPath):/usr/local/bin/bun:ro" \
+              --volume "$DATE_BOMB_LIB:$DATE_BOMB_LIB:ro" \
+              --env-file "$DATE_BOMB_ENV_FILE" --env OPENBOT_APP_BROWSER=1 \
+              "$PLAYWRIGHT_IMAGE" \
+              bun test --parallel --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
+      - name: The phone's list, with the clock moved
+        if: ${{ !cancelled() && hashFiles('scripts/date-bomb.ts') != '' }}
+        run: |
+          bun "$DATE_BOMB" run --days "$DAYS" --label "phone (test:packages)" --root mobile --limit 5 \
+            --out "$RUNNER_TEMP/date-bomb/phone.json" -- \
+            npm run --prefix mobile test:packages
+      - name: The TypeScript LangGraph engine's list, with the clock moved
+        if: ${{ !cancelled() && hashFiles('scripts/date-bomb.ts') != '' }}
+        working-directory: agent-langgraph-ts
+        run: |
+          bun "$DATE_BOMB" run --days "$DAYS" --label "typescript langgraph engine" --limit 5 \
+            --out "$RUNNER_TEMP/date-bomb/langgraph-ts.json" -- \
+            npm test
+      # One harness after another, each named in an error of its own when it fails.
+      - name: The Python harnesses' lists, with the clock moved
+        if: ${{ !cancelled() && hashFiles('scripts/date-bomb.ts') != '' }}
+        run: |
+          read -r -a harnesses <<< "$HARNESSES"
+          bun "$DATE_BOMB" run --days "$DAYS" --label "python harnesses" --limit 15 \
+            --out "$RUNNER_TEMP/date-bomb/python-harnesses.json" -- \
+            bash scripts/date-bomb-harnesses.sh "${harnesses[@]}"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: date-bomb-${{ matrix.days }}-others
+          path: ${{ runner.temp }}/date-bomb/*.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The one date-bomb issue, from every leg's result: 30 shards (6 offsets and times of day), 12
+  # browser shards, and 4 other lists at each of 3 offsets.
   issue:
     name: date-bomb issue
-    needs: [tests, browser]
+    needs: [tests, browser, others]
     if: always() && github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 5
@@ -233,5 +475,5 @@ jobs:
       - uses: $/.github/actions/date-bomb-file
         with:
           results: ${{ runner.temp }}/date-bomb-results
-          expect: "27"
+          expect: "54"
           dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}

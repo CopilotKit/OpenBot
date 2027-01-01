@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import AgentOrb from "@/components/agents/orb/agent-orb";
+import { OpenBotOrb } from "@/components/agents/openbot-orb";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -15,7 +15,7 @@ export function SupportRefusedPage({ said }: { said: string }) {
       data-support-refused=""
     >
       <div className="-mt-12 flex w-full max-w-82 flex-col items-center p-4">
-        <AgentOrb size="56px" />
+        <OpenBotOrb size="56px" />
         <h1 className="mt-8 text-balance text-center font-medium text-2xl tracking-tight">
           Not open to support
         </h1>

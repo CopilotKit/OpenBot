@@ -15,6 +15,7 @@ import { PlanBanner } from "@/components/layout/plan-banner";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { SupportSessionBanner } from "@/components/layout/support-session-banner";
+import { BillingBanner } from "@/components/licence/billing-bar";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
 import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
@@ -92,6 +93,7 @@ function AppFrame({ botAdmin }: { botAdmin: boolean }) {
       <AppSidebar />
       <SidebarInset className="min-h-0 overflow-hidden">
         <SupportSessionBanner />
+        <BillingBanner />
         <ConnectionBanner />
         <LeftOrganizationBanner />
         <PlanBanner />

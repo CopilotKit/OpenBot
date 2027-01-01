@@ -1,5 +1,6 @@
 import { describe, expect } from "bun:test";
 import { test } from "../../tests/support/browser-test";
+import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import {
@@ -419,6 +420,170 @@ describe.concurrent.skipIf(!asked)(
           }, 30_000);
         }
       }
+
+    /*
+     * Seen on a Mac (1000x632 on a 1024x768 screen): right after the move, "Before your earlier
+     * OpenBot is removed" showed its notes squeezed to a line and Save a copy and Remove earlier
+     * OpenBot below the window, and the wheel scrolled nothing. Its foot says more here than after
+     * a relaunch (the skills lines), and the move's own page frames it. Scrolled with the wheel as
+     * a person would, both buttons come whole into view, uncovered.
+     */
+    for (const [width, height] of [
+      [1000, 800],
+      [1000, 760],
+      [1000, 632],
+      [720, 560],
+    ] as const)
+      test(`at ${width}x${height}, the screen before the removal reaches Save a copy and Remove with the wheel`, async () => {
+        const page = await browser.newPage({ viewport: { width, height } });
+        try {
+          await open(page, "#move-done-confirm", cloudBuilt);
+          await page.getByRole("list", { name: "What moves" }).waitFor();
+          await page
+            .getByRole("button", { name: "Move to OpenBot Cloud" })
+            .click();
+          await page
+            .getByRole("heading", {
+              name: "Before your earlier OpenBot is removed",
+            })
+            .waitFor();
+          await page.getByRole("checkbox").waitFor();
+          for (const at of [0.3, 0.6, 0.9]) {
+            await page.mouse.move(width / 2, height * at);
+            for (let turn = 0; turn < 10; turn++)
+              await page.mouse.wheel(0, 300);
+          }
+          await page.waitForTimeout(300);
+          const reached = await page.evaluate(() =>
+            ["Save a copy", "Remove earlier OpenBot"].filter((name) => {
+              const button = [...document.querySelectorAll("button")].find(
+                (each) => each.textContent === name,
+              );
+              const box = button?.getBoundingClientRect();
+              if (!button || !box) return false;
+              const hit = document.elementFromPoint(
+                box.left + box.width / 2,
+                box.top + box.height / 2,
+              );
+              return (
+                box.top >= 0 &&
+                box.bottom <= window.innerHeight &&
+                hit !== null &&
+                button.contains(hit)
+              );
+            }),
+          );
+          expect(reached).toEqual(["Save a copy", "Remove earlier OpenBot"]);
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+
+    /*
+     * The screen before Remove, where the move will remove the earlier OpenBot: Remove earlier
+     * OpenBot, with the box that agrees to what it goes without, and no word that it stays.
+     */
+    test("the screen before Remove, where the earlier OpenBot goes, offers Remove and its box", async () => {
+      const page = await browser.newPage({
+        viewport: { width: 1000, height: 800 },
+      });
+      try {
+        await open(page, "#move-done-confirm", cloudBuilt);
+        await page.getByRole("list", { name: "What moves" }).waitFor();
+        await page
+          .getByRole("button", { name: "Move to OpenBot Cloud" })
+          .click();
+        await page
+          .getByRole("heading", {
+            name: "Before your earlier OpenBot is removed",
+          })
+          .waitFor();
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Remove earlier OpenBot" }).count(),
+        ).toBe(1);
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Finish the move" }).count(),
+        ).toBe(0);
+        await expectSettled(() => page.getByRole("checkbox").count()).toBe(1);
+        const said = await page.evaluate(
+          () => document.querySelector("main")?.textContent ?? "",
+        );
+        expect(said).not.toContain("You can remove it later in Settings");
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+
+    /*
+     * Where finishing keeps the earlier OpenBot (`sourceStays`), as this release does for every move
+     * from Regular: the screen before it says so, offers Finish the move with no box to agree to a
+     * removal, and keeps Save a copy. The result says why it stayed, that it stays stopped with its
+     * routines off, and where to remove it. Never that no move was waiting.
+     */
+    test("where the earlier OpenBot stays, the screen says so, offers Finish the move, and the result says how to remove it", async () => {
+      const page = await browser.newPage({
+        viewport: { width: 1000, height: 800 },
+      });
+      try {
+        await open(page, "#move-done-kept", cloudBuilt);
+        await page.getByRole("list", { name: "What moves" }).waitFor();
+        await page
+          .getByRole("button", { name: "Move to OpenBot Cloud" })
+          .click();
+        await page
+          .getByRole("heading", { name: "Before your move finishes" })
+          .waitFor();
+        const before = await page.evaluate(
+          () => document.querySelector("main")?.textContent ?? "",
+        );
+        expect(before).toContain(
+          "Your earlier OpenBot isn't removed: it stays stopped on this computer, with its conversations and saved keys, and its routines are off. You can remove it later in Settings > Computer > Earlier OpenBot on this computer.",
+        );
+        expect(before).not.toContain("can't be recovered");
+        await expectSettled(() => page.getByRole("checkbox").count()).toBe(0);
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Remove earlier OpenBot" }).count(),
+        ).toBe(0);
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Save a copy" }).count(),
+        ).toBe(1);
+        await page.getByRole("button", { name: "Finish the move" }).click();
+        // Whichever the finish came to: the result, or that no move was waiting.
+        let said = "";
+        for (let turn = 0; turn < 50; turn++) {
+          said = await page.evaluate(
+            () => document.querySelector("main")?.textContent ?? "",
+          );
+          if (/No move is waiting|You're on OpenBot Cloud/.test(said)) break;
+          await page.waitForTimeout(100);
+        }
+        expect(said).not.toContain(
+          "No move is waiting to finish on this computer",
+        );
+        // Nothing was removed, whatever the move counted before the person was asked.
+        expect(said).not.toContain("of OpenBot files removed");
+        // Never a way back to OpenBot here, which stays stopped: only OpenBot Cloud.
+        for (const name of [
+          "Keep OpenBot on this computer",
+          "Use OpenBot on this computer",
+        ])
+          await expectSettled(() =>
+            page.getByRole("button", { name }).count(),
+          ).toBe(0);
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Open OpenBot" }).count(),
+        ).toBe(1);
+        for (const line of [
+          "You're on OpenBot Cloud",
+          "OpenBot stays on this computer: this version keeps the earlier OpenBot and doesn't remove it. Your routines now run in OpenBot Cloud.",
+          "Your earlier OpenBot stays stopped on this computer, with its conversations and saved keys. Its routines are off.",
+          "Before you remove it, open your important files in OpenBot Cloud and check that each one is complete. Then choose Remove earlier OpenBot in Settings > Computer > Earlier OpenBot on this computer.",
+        ])
+          expect(said).toContain(line);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
 
     // Keep, pressed where it shows with nothing scrolled first, leaves the move for OpenBot here.
     for (const [width, height] of [

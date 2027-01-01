@@ -37,6 +37,8 @@
  * - ai-providers.ts and ai-provider-brands.ts: shared/ai-providers.ts and shared/ai-provider-brands.ts, word for
  *   word under a header. Both import nothing, so they are copied rather than bundled, and the phone lists the
  *   same rows first, presets, AWS Regions, names and marks as the web app and OpenBot Desktop.
+ * - app-note.ts: shared/app-note.ts, word for word, so a message OpenBot made for a Bot's model is never drawn
+ *   on the phone as the person's own, as the web app never draws it.
  * - approval-choices.ts: shared/approval-choices.ts, word for word, so an approval's answers on the phone name
  *   how far each reaches in the web app's words ("Always allow for this Bot").
  * - approval-outcomes.ts: shared/approval-outcomes.ts, word for word, so a step the person declined, or one
@@ -51,6 +53,8 @@
  *   on ChatGPT's device code sign-in) reads on the phone as it does in the web app, held to the same docs.
  * - retry-wait.ts: shared/retry-wait.ts, word for word, so every retry and poll on the phone waits a
  *   random time drawn as the web app draws it (full, equal or poll jitter), never on a fixed beat.
+ * - sign-in-wait.ts: shared/sign-in-wait.ts, word for word, so a sign-in to an AI provider that is waiting for
+ *   the person outlasts a dropped connection on the phone as it does in the web app.
  * - unread.ts: shared/unread.ts, word for word, so a conversation is unread on the phone exactly when it is
  *   in the web app and in the server's count: a Bot said the last thing after the person last read it. The
  *   phone kept a rule of its own that left out who spoke last.
@@ -75,6 +79,7 @@ const TOOL_NAME_HEADER = `/**
 
 /** The files copied word for word from shared/, by the name each has in both places. */
 export const COPIED = [
+  "app-note.ts",
   "ai-providers.ts",
   "ai-provider-brands.ts",
   "approval-choices.ts",
@@ -83,6 +88,7 @@ export const COPIED = [
   "feature-gates.ts",
   "outside-steps.ts",
   "retry-wait.ts",
+  "sign-in-wait.ts",
   "unread.ts",
   "web-address.ts",
 ] as const;

@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Fragment, useEffect, useId } from "react";
+import { Fragment, useId } from "react";
 import { IconPlug } from "@/components/icons";
 import {
   PageEmpty,
@@ -36,7 +36,6 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   type AppChange,
   chooseChiefOfStaffBotMutationOptions,
-  firstLookMutationOptions,
   pauseChiefOfStaffMutationOptions,
   updateChiefOfStaffAppsMutationOptions,
 } from "@/lib/chief-of-staff/mutations";
@@ -45,6 +44,7 @@ import {
   chiefOfStaffAppsQueryOptions,
   type ReadApp,
 } from "@/lib/chief-of-staff/queries";
+import { useReadOnly } from "@/lib/licence/read-only";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
@@ -56,40 +56,6 @@ import { queryClient } from "@/query-client";
  */
 
 type Configured = NonNullable<ChiefOfStaffAnswer["chiefOfStaff"]>;
-
-/** Chief of Staff ids whose first look this page load has already started. */
-const firstLooksStarted = new Set<string>();
-
-/**
- * A Chief of Staff that has never looked (a read made it, and nobody has opened it yet) runs its
- * first look as the page opens, live in its conversation, as Set up did. Once per Chief of Staff per
- * page load: leaving and coming back while that look runs starts no second one. Not while
- * proactivity is off for the person or they paused it.
- */
-export function useFirstLook(
-  chiefOfStaff: Configured | null,
-  off: string | null,
-) {
-  const firstLook = useMutation(firstLookMutationOptions(queryClient));
-  const due =
-    chiefOfStaff !== null &&
-    chiefOfStaff.hasLooked === false &&
-    off === null &&
-    !chiefOfStaff.paused;
-  const botId = chiefOfStaff?.botId ?? "";
-  const { mutate } = firstLook;
-  useEffect(() => {
-    if (!due || firstLooksStarted.has(botId)) return;
-    firstLooksStarted.add(botId);
-    mutate();
-  }, [due, botId, mutate]);
-  return firstLook;
-}
-
-/** Forget which first looks were started, for a test that opens the page afresh. */
-export function forgetFirstLooks() {
-  firstLooksStarted.clear();
-}
 
 /** The Pause row's label: on, it doesn't look until it is switched off again. */
 export const PAUSE_LABEL = "Pause";
@@ -106,6 +72,7 @@ export function PauseRow({
   off: string | null;
 }) {
   const pause = useMutation(pauseChiefOfStaffMutationOptions(queryClient));
+  const readOnly = useReadOnly();
   const paused = pause.isPending
     ? pause.variables
     : chiefOfStaff.paused === true;
@@ -119,7 +86,9 @@ export function PauseRow({
           <ItemDescription>
             {paused
               ? "It doesn't look until you switch this off. Your Bots look on their own schedules."
-              : "It looks on its schedule. Pause it to stop for a while."}
+              : readOnly
+                ? "It doesn't look while OpenBot is read-only."
+                : "It looks on its schedule. Pause it to stop for a while."}
           </ItemDescription>
           {pause.error ? (
             <p className="text-destructive text-sm" role="alert">

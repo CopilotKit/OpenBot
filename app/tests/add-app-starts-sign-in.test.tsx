@@ -313,7 +313,9 @@ describe("Connect in the personal edition", () => {
     await waitFor(() => {
       expect(history.location.pathname).toBe("/connections/composio-posthog");
     });
-    expect(history.location.search).toContain("connect=true");
+    // The press goes on in router state, never the address a link could carry.
+    expect(history.location.state.connectPressed).toBe(true);
+    expect(history.location.search).not.toContain("connect");
     expect(writes).toEqual(["add posthog"]);
     expect(tabs).toHaveLength(0);
   });

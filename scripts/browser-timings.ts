@@ -18,8 +18,11 @@
  * A file a record does not name counts as the record's median, so a new file needs no entry first.
  * But a record that misses many files cuts the shards by guesses: on 10 December it named 143 of
  * the list's 242 files, and Chromium's shards ran 9 to 10 minutes against the 8 a job is held to.
- * scripts/browser-timings.test.ts fails once a record misses more than a tenth of the list, and
- * when a shard's share of the record would run past the budget.
+ * scripts/browser-timings.test.ts fails when a record misses a file the run it was last refreshed
+ * from ran (REFRESHED), and when a shard's share of the record would run past the budget. A file
+ * added since that run waits on the median for the next refresh. Before, it failed once a record
+ * missed more than a tenth of the list, however new the files: on 1 January 2027 redesign-1.5, whose
+ * browser files run in no CI job, had 80 of 415 unrecorded, all new, and its guards went red for it.
  */
 import {
   existsSync,
@@ -131,6 +134,7 @@ export function engineRecord(
   engine: Engine,
   count = WEBKIT_SHARDS,
 ): string {
+  // ci-reads: none (the folder of artifacts a run downloaded)
   const shards = readdirSync(folder)
     .filter((name) => name.startsWith(`browser-timings-${engine}-`))
     .sort();
@@ -154,8 +158,91 @@ export function engineRecord(
 export const SUITE_TIMINGS = "scripts/test-timings.json";
 
 /**
- * Writes every timing record from one CI run's artifacts: each engine's, from all of its shards, and
- * the suite's when the run uploaded it. Throws, writing nothing, when any engine's shard is missing.
+ * The run the engines' records were last refreshed from, and every file its shards ran: the
+ * cross-browser list as that run found it. A listed file missing from a record is one of two kinds.
+ * Added since that run, it has had no run to be measured in, and counts as the record's median until
+ * the next refresh, as Bun counts it, and as CircleCI's and Knapsack's timing splits deal a file they
+ * have no timing for yet. In that run's list, it was measured and then lost, and
+ * scripts/browser-timings.test.ts fails on it. A branch whose browser files run in no CI job (a
+ * long-lived integration branch without browser CI, such as redesign-1.5 on 1 January 2027) keeps its
+ * new files on the median until its tree reaches a branch whose runs refresh the records.
+ */
+export const REFRESHED = "scripts/browser-timings/refreshed.json";
+
+/**
+ * The files the run the records were last refreshed from ran, from REFRESHED. None before the first
+ * refresh that writes it: the records then in the tree were put together by hand (24 December 2026),
+ * from runs no file names, so no file is known to have been measured and lost.
+ */
+export function refreshedFiles(root = "."): Set<string> {
+  const path = join(root, REFRESHED);
+  if (!existsSync(path)) return new Set();
+  const { files } = JSON.parse(readFileSync(path, "utf8")) as {
+    files: string[];
+  };
+  return new Set(files);
+}
+
+/**
+ * The listed files a record misses that the last refresh's run ran: measured, then lost. A file
+ * added since that run is left out, on the median until the next refresh.
+ */
+export function lostFromRecord(
+  list: readonly string[],
+  record: Map<string, number>,
+  refreshed: Set<string>,
+): string[] {
+  return list.filter((file) => !record.has(file) && refreshed.has(file));
+}
+
+/**
+ * Every record one CI run's artifacts make, read from `folder` (as `gh run download` leaves them),
+ * as [path, contents]: each engine's, from all of its shards, REFRESHED, and the suite's when the run
+ * uploaded it. Throws when any engine's shard is missing. `root` is the checkout the records are in.
+ */
+export function recordsFromRun(
+  folder: string,
+  run: string,
+  count = WEBKIT_SHARDS,
+  root = ".",
+): [string, string][] {
+  // Every record read before any is written, so a run missing a shard changes nothing. A file no
+  // shard ran keeps its entry while it is in the tree: one long by design runs in a job of its own
+  // (LONG_BY_DESIGN), which records nothing, and its entry is what says it is still long.
+  const ran = new Set<string>();
+  const records: [string, string][] = ENGINES.map((engine) => {
+    const fresh = engineRecord(folder, engine, count);
+    const reported = (JSON.parse(fresh) as { files: Record<string, number> })
+      .files;
+    for (const file of Object.keys(reported)) ran.add(file);
+    const kept = Object.fromEntries(
+      [...recordMinutes(engine, root)]
+        .filter(([file]) => !(file in reported) && existsSync(join(root, file)))
+        .map(([file, minutes]) => [file, Math.round(minutes * 60000)]),
+    );
+    return [
+      browserTimingsFile(engine),
+      mergeTimings([JSON.stringify({ files: kept }), fresh]),
+    ];
+  });
+  records.push([
+    REFRESHED,
+    `${JSON.stringify({ run, files: [...ran].sort() }, null, 2)}\n`,
+  ]);
+  try {
+    records.push([
+      SUITE_TIMINGS,
+      readFileSync(join(folder, "test-timings", "test-timings.json"), "utf8"),
+    ]);
+  } catch {
+    // The suite did not run whole in that run: its record stays as it is.
+  }
+  return records;
+}
+
+/**
+ * Writes every timing record from one CI run's artifacts (recordsFromRun). Throws, writing nothing,
+ * when any engine's shard is missing.
  */
 export function refreshFromRun(run: string, count = WEBKIT_SHARDS): string[] {
   const folder = mkdtempSync(join(tmpdir(), "browser-timings-"));
@@ -177,29 +264,7 @@ export function refreshFromRun(run: string, count = WEBKIT_SHARDS): string[] {
     );
     if (download.exitCode !== 0)
       throw new Error(`Could not download run ${run}'s timings.`);
-    // Every record read before any is written, so a run missing a shard changes nothing. A file no
-    // shard ran keeps its entry while it is in the tree: one long by design runs in a job of its own
-    // (LONG_BY_DESIGN), which records nothing, and its entry is what says it is still long.
-    const records: [string, string][] = ENGINES.map((engine) => {
-      const fresh = engineRecord(folder, engine, count);
-      const reported = (JSON.parse(fresh) as { files: Record<string, number> })
-        .files;
-      const kept = Object.fromEntries(
-        [...recordMinutes(engine)]
-          .filter(([file]) => !(file in reported) && existsSync(file))
-          .map(([file, minutes]) => [file, Math.round(minutes * 60000)]),
-      );
-      return [
-        browserTimingsFile(engine),
-        mergeTimings([JSON.stringify({ files: kept }), fresh]),
-      ];
-    });
-    const suite = join(folder, "test-timings", "test-timings.json");
-    try {
-      records.push([SUITE_TIMINGS, readFileSync(suite, "utf8")]);
-    } catch {
-      // The suite did not run whole in that run: its record stays as it is.
-    }
+    const records = recordsFromRun(folder, run, count);
     for (const [path, record] of records) {
       writeFileSync(path, record);
       console.log(`${path}: from run ${run}.`);

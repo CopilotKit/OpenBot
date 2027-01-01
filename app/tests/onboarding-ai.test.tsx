@@ -175,13 +175,17 @@ test("the compact provider list keeps less common options behind a disclosure", 
   expect(list).not.toBeNull();
   expect(list?.querySelectorAll("[data-slot=item]")).toHaveLength(4);
   expect(openAi.getAttribute("data-size")).toBe("xs");
-  // Gemini and Grok publish no mark we may show (shared/marks/README.md): their letter, not a logo.
-  expect(
-    (await button(view, "Gemini")).querySelector("[data-provider-letter]"),
-  ).not.toBeNull();
-  expect(
-    (await button(view, "Grok")).querySelector("[data-provider-letter]"),
-  ).not.toBeNull();
+  /*
+   * Gemini and Grok publish no mark we may show (shared/marks/README.md): OpenBot's neutral icon,
+   * never their letter, which reads as a logo we drew (OB-DESIGN-11).
+   */
+  for (const name of ["Gemini", "Grok"]) {
+    const tile = (await button(view, name)).querySelector(
+      "[data-provider-no-mark]",
+    );
+    expect(tile?.querySelector("svg")).not.toBeNull();
+    expect(tile?.textContent).toBe("");
+  }
   expect(view.queryByRole("button", { name: "OpenRouter" })).toBeNull();
 
   const more = await button(view, "More providers");
@@ -420,4 +424,71 @@ test("the connected summary has Back to the step before", async () => {
       (view.router.state.location.search as { step?: string }).step,
     ).not.toBe("ai"),
   );
+});
+
+/*
+ * A provider can take a key and still refuse to run anything: no credit, or its limit used up. The
+ * step said "Your AI is connected", and the person found out from their first task.
+ */
+const detail =
+  "OpenAI says this account is out of credit or over its spending limit. Add credit or raise the limit, then check again.";
+const outOfCredit = () => ({
+  id: "openai",
+  provider: "openai" as const,
+  login: "api-key" as const,
+  ready: false,
+  isDefault: true,
+  problem: { code: "out-of-credit" as const, detail },
+  model: null,
+  endpointHost: null,
+  connectedAt: "2026-12-16T00:00:00Z",
+});
+
+test("a person whose organization's AI runs their Bots is connected, and still told what is wrong with their own", async () => {
+  serveOnboarding("cloud-owner", {
+    personalAi: { uses: "organization", required: true, available: true },
+    personalConnections: [outOfCredit()],
+  });
+  const view = openOnboarding("/onboarding?step=ai");
+  await view.findByText(detail);
+  await view.findByRole("heading", { name: "Your AI is connected" });
+});
+
+// The server never puts the organization's AI in place of a person's own, stopped or not.
+test("a person's own AI that can't run needs attention, though the organization's works", async () => {
+  serveOnboarding("cloud-owner", {
+    personalAi: { uses: "personal", required: true, available: true },
+    personalConnections: [outOfCredit()],
+    organizationAi: { ready: true, editable: true, source: "stored" },
+  });
+  const view = openOnboarding("/onboarding?step=ai");
+  await view.findByText(detail);
+  await view.findByRole("heading", { name: "Your AI needs attention" });
+});
+
+test("a connection that can't run says why, and is connected once Check again finds it fixed", async () => {
+  const server = serveOnboarding("cloud-owner", {
+    personalAi: { uses: "personal", required: true, available: true },
+    personalConnections: [outOfCredit()],
+  });
+  const view = openOnboarding("/onboarding?step=ai");
+  await view.findByText(detail);
+  expect(
+    view.queryByRole("heading", { name: "Your AI is connected" }),
+  ).toBeNull();
+  // The ways on: fix it and check, connect another provider, or go on.
+  await button(view, "Add more");
+  expect((await button(view, "Continue")).disabled).toBe(false);
+
+  // Still out of credit: it goes on saying so.
+  fireEvent.click(await button(view, "Check again"));
+  await waitFor(() => expect(server.checks).toBe(1));
+  expect((await button(view, "Check again")).disabled).toBe(false);
+  await view.findByText(detail);
+
+  server.fixed = true;
+  fireEvent.click(await button(view, "Check again"));
+  await view.findByRole("heading", { name: "Your AI is connected" });
+  expect(view.queryByText(detail)).toBeNull();
+  expect(view.queryByRole("button", { name: "Check again" })).toBeNull();
 });

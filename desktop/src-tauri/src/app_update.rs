@@ -52,6 +52,16 @@ const LARGEST: u64 = 1024 * 1024;
 /// The version this person closed the banner on, in the app's config directory.
 pub const DISMISSED_FILE: &str = "app-update.json";
 
+/// Whether the images a build compiles in hold it to no updates: the `pinned` that `Feed::of` takes.
+///
+/// A stock build with compiled images (a candidate or beta) runs its own release and nothing else.
+/// A native build compiles in its own release's images too, because its engines run only from them
+/// (`native_engine_image`), and still updates: as a whole app from its own feed, each update the
+/// next release's app with that release's images. So a compiled pin holds a stock build only.
+pub fn held_by_pin(pinned_images: bool, native: bool) -> bool {
+    pinned_images && !native
+}
+
 /// The version this build is offered newer ones against, or `None` when it is offered none.
 ///
 /// The builds the updater serves: a stable release that is not pinned, and a test build
@@ -1004,6 +1014,10 @@ pub struct Status {
     /// person moves it nothing downloads, so a page keeps Update and restart as it was, and the
     /// dialog says how it went.
     pub moves_first: bool,
+    /// Whether the OpenBot running here has an update downloaded and ready, which its Restart
+    /// applies (native: a runtime or Computer image an update check got ready, `update_waiting`).
+    /// Regular, and a native one with nothing ready, never has one.
+    pub restart_to_update: bool,
 }
 
 /**
@@ -1058,6 +1072,7 @@ pub fn status(
         installing,
         updates_itself,
         moves_first,
+        restart_to_update: false,
     }
 }
 
@@ -1976,6 +1991,23 @@ mod tests {
         let _ = std::fs::remove_dir_all(&config);
     }
 
+    /// A native stable release compiles in its own release's images (its engines run only from
+    /// them) and keeps its updater: each update is the next release's app with that release's
+    /// images. Only a stock build is held to no updates by a compiled pin.
+    #[test]
+    fn a_native_stable_build_with_compiled_images_is_still_offered_updates() {
+        let url = reqwest::Url::parse("http://127.0.0.1:9/latest.json").unwrap();
+        let release = release_updater(&url);
+        let native = Feed::of(&v("0.3.2"), held_by_pin(true, true), Some(&release));
+        assert_eq!(native.map(|feed| feed.current), Some(v("0.3.2")));
+        assert_eq!(
+            Feed::of(&v("0.3.2"), held_by_pin(true, false), Some(&release)),
+            None
+        );
+        assert!(!held_by_pin(false, true));
+        assert!(!held_by_pin(false, false));
+    }
+
     /// Internal builds, and builds without the updater (every test build signed before they
     /// carried it, rc.5 among them), say so, and never read a feed.
     #[test]
@@ -2014,6 +2046,7 @@ mod tests {
                 "updatesItself": false,
                 "ready": null,
                 "movesFirst": false,
+                "restartToUpdate": false,
             })
         );
         let release = status(&Known::default(), &v("0.3.2"), None, true, false);

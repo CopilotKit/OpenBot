@@ -29,7 +29,7 @@ Nothing here logs or returns a token, a code or a verifier. A failure's detail i
 OAuth error code or a transport error.
 */
 
-use super::address::Metadata;
+use super::address::{Issuer, Metadata};
 use super::credentials::Store;
 use super::{host_of, http, kind_of, transport, Kind, CLIENT_ID};
 use crate::problem::Problem;
@@ -352,7 +352,7 @@ pub fn sign_in(
     open(authorize.as_str())
         .map_err(|error| failed(format!("could not open the browser: {error}")))?;
 
-    let (code, mut tab) = wait_for_code(&listener, &state, attempt, wait, &host)?;
+    let (code, mut tab) = wait_for_code(&listener, &state, &metadata.issuer, attempt, wait, &host)?;
     drop(listener);
 
     // The browser's request is held while the code is exchanged and the OpenBot is asked whether
@@ -1253,12 +1253,13 @@ fn token_request(endpoint: &str, form: &[(&str, &str)]) -> Result<Granted, Refus
     })
 }
 
-/// Wait for the browser to come back to the listener with this sign-in's code. The code comes
+/// Wait for the browser to come back to the listener with this sign-in's code, from `issuer`. The code comes
 /// with the browser's request, still unanswered: the tab's page is chosen once the app knows how
 /// the sign-in ended.
 pub(crate) fn wait_for_code(
     listener: &TcpListener,
     state: &str,
+    issuer: &Issuer,
     attempt: &Attempt,
     wait: Duration,
     host: &str,
@@ -1274,7 +1275,7 @@ pub(crate) fn wait_for_code(
             );
         }
         match listener.accept() {
-            Ok((mut stream, _)) => match callback(&mut stream, state) {
+            Ok((mut stream, _)) => match callback(&mut stream, state, issuer) {
                 Callback::Code(code) => return Ok((code, stream)),
                 Callback::Refused(error) if error == "access_denied" => {
                     return Err(Kind::SignInCancelled.problem(host, "consent was not given"))
@@ -1287,6 +1288,12 @@ pub(crate) fn wait_for_code(
                 Callback::Refused(error) => {
                     return Err(Kind::SignInFailed
                         .problem(host, format!("the sign-in came back with {error}")))
+                }
+                Callback::AnotherOpenBot => {
+                    return Err(Kind::SignInFailed.problem(
+                        host,
+                        "the answer did not name the OpenBot the sign-in was sent to",
+                    ))
                 }
                 // Not this sign-in's answer. Whoever sent it does not get to end the wait.
                 Callback::NotOurs => {}
@@ -1308,12 +1315,14 @@ enum Callback {
     Code(String),
     /// The OpenBot sent the browser back with an OAuth error code.
     Refused(String),
+    /// This sign-in was answered, and not by the OpenBot it was sent to (`Issuer::answered`).
+    AnotherOpenBot,
     NotOurs,
 }
 
 /// Read one request to the listener, and answer the browser tab unless it brought this sign-in's
 /// code (`sign_in` answers that one).
-fn callback(stream: &mut TcpStream, state: &str) -> Callback {
+fn callback(stream: &mut TcpStream, state: &str, issuer: &Issuer) -> Callback {
     let Ok(request) = read_callback_request(stream, Duration::from_secs(2)) else {
         return Callback::NotOurs;
     };
@@ -1328,6 +1337,11 @@ fn callback(stream: &mut TcpStream, state: &str) -> Callback {
     if query.get("state").map(String::as_str) != Some(state) {
         page(stream, "400 Bad Request", Ending::NotSignedIn);
         return Callback::NotOurs;
+    }
+    // Before anything it says is used, a code or an error.
+    if !issuer.answered(query.get("iss").map(String::as_str)) {
+        page(stream, "400 Bad Request", Ending::NotSignedIn);
+        return Callback::AnotherOpenBot;
     }
     if let Some(error) = query.get("error") {
         page(stream, "200 OK", Ending::NotSignedIn);
@@ -1658,6 +1672,87 @@ mod tests {
         // One exchange, for the real code; the forged one never reached the token endpoint.
         assert_eq!(openbot.token_requests().len(), 1);
         assert!(openbot.honours(&session.access().unwrap()));
+    }
+
+    /// One sign-in to `openbot` with `metadata`, and what became of it: the kind of problem, if
+    /// any. A sign-in that failed leaves nothing kept.
+    fn try_sign_in(address: &str, metadata: &Metadata, browser: &Browser) -> Option<Kind> {
+        let store = in_memory();
+        let signed_in = sign_in(
+            address,
+            metadata,
+            store.clone(),
+            &Attempt::default(),
+            Duration::from_secs(20),
+            browser.opener(),
+        );
+        let tab = browser.tab();
+        assert_eq!(tab.contains(SIGNED_IN_PAGE), signed_in.is_ok(), "{tab}");
+        assert_eq!(store.get(address).unwrap().is_some(), signed_in.is_ok());
+        signed_in.err().map(|problem| kind_of(&problem).unwrap())
+    }
+
+    /// The OpenBot's own sign-in page sends the browser on to another OpenBot, which answers. The
+    /// sign-in does not finish, and neither is asked to exchange a code, whether or not the first
+    /// says it always names itself.
+    #[test]
+    fn a_sign_in_answered_by_another_openbot_is_not_finished_and_exchanges_nothing() {
+        let openbot = FakeOpenBot::start(Shape::Current);
+        let another = FakeOpenBot::start(Shape::Current);
+        openbot.sign_in_leads_to(Some(&another));
+        for always in [true, false] {
+            openbot.describes(
+                "authorization_response_iss_parameter_supported",
+                always.into(),
+            );
+            let (address, metadata) = check(&openbot);
+            for browser in [Browser::approves(), Browser::denies()] {
+                assert_eq!(
+                    try_sign_in(&address, &metadata, &browser),
+                    Some(Kind::SignInFailed)
+                );
+            }
+            assert_eq!(openbot.token_requests().len(), 0);
+            assert_eq!(another.token_requests().len(), 0);
+        }
+        openbot.sign_in_leads_to(None);
+        let (address, metadata) = check(&openbot);
+        assert_eq!(try_sign_in(&address, &metadata, &Browser::approves()), None);
+    }
+
+    /// The answer carries exactly the name in the metadata, a code and an error alike, and an
+    /// OpenBot that says it always does has to. One on two names, as OpenBot Cloud is, names itself
+    /// by the one people's browsers use.
+    #[test]
+    fn a_sign_in_is_answered_by_exactly_the_openbots_name() {
+        let openbot = FakeOpenBot::start(Shape::Current);
+        let (address, metadata) = check(&openbot);
+        let name = metadata.issuer.name.clone();
+        for iss in [None, Some(""), Some(&*format!("{name}/")), Some(&*address)] {
+            openbot.answers_as(iss);
+            for browser in [Browser::approves(), Browser::denies()] {
+                assert_eq!(
+                    try_sign_in(&address, &metadata, &browser),
+                    Some(Kind::SignInFailed),
+                    "{iss:?}"
+                );
+            }
+        }
+        assert_eq!(openbot.token_requests().len(), 0);
+
+        // One that doesn't say it always names itself may leave its name out.
+        let mut unsaid = metadata.clone();
+        unsaid.issuer.always_named = false;
+        openbot.answers_as(None);
+        assert_eq!(try_sign_in(&address, &unsaid, &Browser::approves()), None);
+
+        let mut two_names = metadata;
+        two_names.issuer.name = "https://my.openbot.example/api/auth".into();
+        openbot.answers_as(Some("https://my.openbot.example/api/auth"));
+        assert_eq!(
+            try_sign_in(&address, &two_names, &Browser::approves()),
+            None
+        );
     }
 
     /// The tab's pages are OpenBot's: its orb and name on a card, in light and dark as the

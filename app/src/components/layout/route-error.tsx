@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ErrorComponentProps, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import AgentOrb from "@/components/agents/orb/agent-orb";
+import { OpenBotOrb } from "@/components/agents/openbot-orb";
 import { Button } from "@/components/ui/button";
 import {
   isChunkLoadError,
@@ -108,7 +108,7 @@ function RouteErrorScreen({
   return (
     <div className="flex min-h-dvh w-full flex-1 flex-col items-center justify-center in-data-[slot=sidebar-inset]:min-h-0">
       <div className="-mt-12 flex w-full max-w-82 flex-col items-center p-4 text-center">
-        <AgentOrb size="56px" />
+        <OpenBotOrb size="56px" />
         <h1 className="mt-8 text-balance font-medium text-2xl tracking-tight">
           {chunk ? "This page didn't load" : "This page couldn't be shown"}
         </h1>

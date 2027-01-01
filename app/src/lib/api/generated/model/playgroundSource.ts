@@ -4,7 +4,7 @@
 import type { PlaygroundSourceArgumentSchema } from "./playgroundSourceArgumentSchema";
 
 /**
- * The published source of a component written in Playground. It runs in an isolated frame and reaches nothing but the arguments it is drawn with.
+ * The published source of a component an admin wrote. It runs in an isolated frame and reaches nothing but the arguments it is drawn with.
  */
 export interface PlaygroundSource {
   html: string;

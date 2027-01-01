@@ -73,12 +73,7 @@ pub fn cli_images(source: &str) -> Option<CliImages> {
         "define_CLI_LOCAL_EVALUATION_SUPPORT_default = ",
     )?)?)
     .ok()?;
-    let left_out: Vec<String> = serde_json::from_str(between(
-        source,
-        ".filter(([name]) => !",
-        ".includes(name))",
-    )?)
-    .ok()?;
+    let left_out = names_left_out(source)?;
     let services: BTreeMap<String, String> =
         serde_json::from_str(&json_of(literal_after(source, "runtimeServices = ")?)?).ok()?;
     let prefix = between(source, "const repository = `", "${service}`;")?;
@@ -123,16 +118,19 @@ pub fn cli_cluster_images(source: &str) -> Option<Vec<String>> {
         "define_CLI_LOCAL_EVALUATION_SUPPORT_default = ",
     )?)?)
     .ok()?;
-    let left_out: Vec<String> = serde_json::from_str(between(
-        source,
-        ".filter(([name]) => !",
-        ".includes(name))",
-    )?)
-    .ok()?;
+    let left_out = names_left_out(source)?;
     left_out
         .iter()
         .map(|name| support.images.get(name)?.reference())
         .collect()
+}
+
+/// The names the install's pull leaves out: `.filter(([name]) => !["k3s", ...].includes(name))`. The
+/// bundle has other filters over names, so it is the one over a list.
+fn names_left_out(source: &str) -> Option<Vec<String>> {
+    let marker = ".filter(([name]) => !";
+    let at = source.find(&format!("{marker}["))?;
+    serde_json::from_str(between(&source[at..], marker, ".includes(name))")?).ok()
 }
 
 #[derive(Deserialize)]

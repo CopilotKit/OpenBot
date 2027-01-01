@@ -18,14 +18,10 @@ test("counts read as words", () => {
 });
 
 test("sharing names the audience", () => {
-  expect(sharingSummary(undefined, "private")).toBe("Not shared");
+  expect(sharingSummary("private")).toBe("Not shared");
   // The wire's `team` is everybody: a person reads "organization", never "team", for it.
-  expect(sharingSummary({ audience: "team" }, "private")).toBe(
-    "Everyone in the organization",
-  );
-  expect(sharingSummary({ audience: "people" }, "private")).toBe(
-    "Specific people and teams",
-  );
+  expect(sharingSummary("everyone")).toBe("Everyone in the organization");
+  expect(sharingSummary("people")).toBe("Specific people and teams");
 });
 
 test("setup names where a connected Bot runs, and says nothing for one that runs inside OpenBot", () => {
@@ -74,15 +70,15 @@ test("the personal edition names what runs a Bot instead of its address", () => 
 });
 
 test("a public Bot nobody published is open to everyone in the organization, not 'Not shared'", () => {
-  expect(sharingSummary(undefined, "public")).toBe(
+  expect(sharingSummary("everyone", true)).toBe(
     "Everyone in the organization (public)",
   );
-  expect(
-    sharingSummary(undefined, "public", { organizationName: "Acme" }),
-  ).toBe("Everyone in Acme (public)");
+  expect(sharingSummary("everyone", true, { organizationName: "Acme" })).toBe(
+    "Everyone in Acme (public)",
+  );
   // The organization's only member is told it's only them.
   expect(
-    sharingSummary(undefined, "public", {
+    sharingSummary("everyone", true, {
       organizationName: "Sam's organization",
       alone: true,
     }),

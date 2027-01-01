@@ -22,14 +22,28 @@
  *   `x86_64-apple-darwin` for Intel, `aarch64-apple-darwin` for Apple silicon. The bundle is then
  *   under `src-tauri/target/<target>/release/bundle`. The CLI bundle and its Node runtime are
  *   assembled for the same architecture.
+ * - A native Self-Contained build (Apple silicon, or Windows x64) is named by its parts policy:
+ *   OPENBOT_NATIVE_PARTS_POLICY (a path) and OPENBOT_NATIVE_PARTS_POLICY_SHA256. build.rs compiles
+ *   the policy into the app; the installer carries no backend runtime and no Computer image, which
+ *   the app downloads at setup. The build adds the native identifier and, for Windows, names
+ *   `x86_64-pc-windows-msvc`, so a Mac can cross-build it.
+ * - A native stable release compiles in its own release's `container-images.json` too, since a
+ *   native engine runs only from the images the build carries, and keeps its updater: an update is
+ *   the next release's app with that release's images. Its record names them as `pinnedImages`,
+ *   never `pinned`, which means "no updater" to the signing and attach scripts.
+ * - A native build with the updater carries the stock key and archives, on a feed of its own
+ *   (`native/desktop/<host_target>/latest/latest.json` on the downloads mirror), so native and
+ *   stock never update into each other.
  *
  * Usage, from anywhere, after desktop-version.ts has written desktop/build-version.json:
  *
  *   bun desktop/scripts/signed-build.ts <darwin|win32> <arm64|x64> <overlay> [tauri build args...]
  *
  * `overlay` is the signing overlay, relative to desktop/. Writes `pinned` (the release tag, or
- * empty) and `updater` (`true` or `false`) to $GITHUB_OUTPUT when it is set.
+ * empty), `images` (the release whose images it carries, or empty) and `updater` (`true` or
+ * `false`) to $GITHUB_OUTPUT when it is set.
  */
+import { createHash } from "node:crypto";
 import {
   appendFileSync,
   existsSync,
@@ -38,7 +52,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { isPrerelease } from "../../scripts/release-version";
 import { fullJitter } from "../../shared/retry-wait";
 import { plan as helperPlan } from "./onepassword-helper";
@@ -54,11 +68,16 @@ export type Runner = (
 export type Plan = {
   /** The Rust target triple Tauri builds for, or null to build for the runner's own. */
   target: string | null;
-  /** The release this build is pinned to, or null for an ordinary build. */
+  /** The release this build is pinned to, with no updater, or null for an ordinary build. */
   pinned: string | null;
+  /**
+   * The release whose images the build compiles in (OPENBOT_PINNED_DEPLOYMENT), or null for none:
+   * a pinned build's, or a native stable release's, which keeps its updater.
+   */
+  images: string | null;
   /** Whether the build carries the updater and makes updater archives. */
   updater: boolean;
-  /** The `--config` overlays, relative to desktop/, in the order Tauri merges them. */
+  /** The config paths and inline overrides in the order Tauri merges them. */
   configs: string[];
   /** Set for the build. */
   env: Record<string, string>;
@@ -70,6 +89,18 @@ export const CLI_OVERLAY = "src-tauri/tauri.bundled-cli.conf.json";
 export const HELPER_OVERLAY = "src-tauri/tauri.onepassword-helper.conf.json";
 export const PINNED_OVERLAY = "src-tauri/tauri.signed-pinned.conf.json";
 const BUILD_VERSION_OVERLAY = "src-tauri/tauri.build-version.conf.json";
+const NATIVE_MAC_OVERLAY = "src-tauri/tauri.native-vnext-macos.conf.json";
+const NATIVE_WINDOWS_OVERLAY = "src-tauri/tauri.native-vnext-windows.conf.json";
+/** The parts policy a native build compiles in (build.rs `native_parts_policy`), and its pin. */
+const NATIVE_POLICY = "OPENBOT_NATIVE_PARTS_POLICY";
+const NATIVE_POLICY_PIN = "OPENBOT_NATIVE_PARTS_POLICY_SHA256";
+const PROOF_BUILD = "OPENBOT_NATIVE_PROOF_BUILD";
+const NATIVE_TARGET = "aarch64-apple-darwin";
+const NATIVE_WINDOWS_TARGET = "x86_64-pc-windows-msvc";
+const NATIVE_PROVIDER = "embedded-postgres";
+// The Windows native build is the same native product, under the same identifier as the Mac one.
+const NATIVE_IDENTIFIER = `ai.copilotkit.openbot.desktop.native.${NATIVE_PROVIDER}`;
+const SHA256 = /^[0-9a-f]{64}$/;
 const UPDATER_KEYS = [
   "TAURI_SIGNING_PRIVATE_KEY",
   "TAURI_SIGNING_PRIVATE_KEY_PASSWORD",
@@ -93,9 +124,87 @@ function object(value: unknown): value is Json {
 }
 
 function readJson(path: string): Json {
-  const value: unknown = JSON.parse(readFileSync(path, "utf8"));
+  return parseJson(readFileSync(path, "utf8"), path);
+}
+
+function parseJson(bytes: string, path: string): Json {
+  const value: unknown = JSON.parse(bytes);
   if (!object(value)) throw new Error(`${path} is not a JSON object.`);
   return value;
+}
+
+/** A native Self-Contained build: its host target and the parts policy it compiles in. */
+export type NativeBuild = {
+  /** `aarch64-apple-darwin` or `x86_64-pc-windows-msvc`. */
+  target: string;
+  /** The policy file, as an absolute path: build.rs reads it from `src-tauri/`. */
+  policy: string;
+  /** Its approved SHA-256. */
+  pin: string;
+};
+
+/** The host target a native build of this platform and architecture is for, if there is one. */
+function nativeTargetFor(platform: Platform, arch: Arch): string | undefined {
+  if (platform === "darwin" && arch === "arm64") return NATIVE_TARGET;
+  if (platform === "win32" && arch === "x64") return NATIVE_WINDOWS_TARGET;
+  return undefined;
+}
+
+/**
+ * The native build this job asks for, or undefined for a stock build. A native build names its
+ * parts policy and that policy's approved SHA-256 (OPENBOT_NATIVE_PARTS_POLICY and
+ * OPENBOT_NATIVE_PARTS_POLICY_SHA256). The policy is all the installer carries of the native
+ * product: the app downloads its backend runtime and its Computer at setup. So it is checked here,
+ * before anything is built: both named, the pin a SHA-256, the bytes the approved ones, and the
+ * policy for the build's own host target. build.rs checks the digest and the shape again and
+ * compiles the policy in.
+ */
+export function nativeBuild(
+  platform: Platform,
+  arch: Arch,
+  env: Record<string, string | undefined>,
+): NativeBuild | undefined {
+  // A proof build is a local proof feed's (build.rs `native_parts_policy`), never shipped: a
+  // signed build that is named as one fails here, set to any value.
+  if (env[PROOF_BUILD] !== undefined) {
+    throw new Error(
+      `A signed build is never a proof build: unset ${PROOF_BUILD}.`,
+    );
+  }
+  const policy = env[NATIVE_POLICY];
+  const pin = env[NATIVE_POLICY_PIN];
+  if (!policy && !pin) return;
+  if (!policy || !pin || !SHA256.test(pin)) {
+    throw new Error(
+      "A native build needs both a parts policy and its approved SHA-256.",
+    );
+  }
+  const target = nativeTargetFor(platform, arch);
+  if (!target) {
+    throw new Error(
+      "A native build is built for Apple silicon Macs or for Windows x64.",
+    );
+  }
+  const path = resolve(policy);
+  const bytes = readFileSync(path);
+  if (createHash("sha256").update(bytes).digest("hex") !== pin) {
+    throw new Error(
+      "The native parts policy differs from its approved SHA-256.",
+    );
+  }
+  const document = parseJson(bytes.toString("utf8"), path);
+  if ("proof_root_ca" in document) {
+    throw new Error(
+      "A signed build is never a proof build: its parts policy carries a proof root.",
+    );
+  }
+  const hostTarget = document.host_target;
+  if (hostTarget !== target) {
+    throw new Error(
+      `The native parts policy is for ${String(hostTarget)}, not ${target}.`,
+    );
+  }
+  return { target, policy: path, pin };
 }
 
 function runChecked(run: Runner, cmd: string[], cwd: string): string {
@@ -152,6 +261,49 @@ export function withoutUpdater(overlay: Json): Json {
   return copy;
 }
 
+/** Where the downloads mirror keeps the stock feed (`app_update.rs`'s `STABLE_FEED`). */
+const STOCK_FEED = "/latest/latest.json";
+
+/**
+ * The feed a native build updates from, on the same host as a stock feed, for one host target:
+ * `native/desktop/<host_target>/latest/latest.json`. Its channel is `latest`, as the stock feed's
+ * is, so a test build still finds its own channel beside it (`app_update::channel_feeds`).
+ */
+export function nativeFeed(stockFeed: string, hostTarget: string): string {
+  const url = new URL(stockFeed);
+  url.pathname = `${url.pathname.slice(0, -STOCK_FEED.length)}/native/desktop/${hostTarget}${STOCK_FEED}`;
+  return url.toString();
+}
+
+/**
+ * The overlay for a native build: the same updater, key and archives as stock, reading only the
+ * native feed (`nativeFeed`) beside each downloads-mirror feed, so a native app and a stock app
+ * never update into each other. GitHub's feed names the stock archive, so it is left out.
+ */
+export function withNativeUpdater(overlay: Json, hostTarget: string): Json {
+  const copy = structuredClone(overlay);
+  const updater = object(copy.plugins) ? copy.plugins.updater : undefined;
+  if (!object(updater)) return copy;
+  const feeds = Array.isArray(updater.endpoints) ? updater.endpoints : [];
+  const native = feeds.flatMap((feed) => {
+    const url = typeof feed === "string" ? URL.parse(feed) : null;
+    return url && !url.search && url.pathname.endsWith(STOCK_FEED)
+      ? [nativeFeed(url.href, hostTarget)]
+      : [];
+  });
+  if (native.length === 0) {
+    throw new Error(
+      `A native build updates from the downloads mirror, but the signing overlay names no ${STOCK_FEED} feed.`,
+    );
+  }
+  updater.endpoints = native;
+  // latest.json is not signed. The native app takes an update only when its signature names the
+  // version the feed announces (sign-update-archive.sh signs it so), so an older signed app is never
+  // offered as a newer one. Native has no installed base whose older signatures this would refuse.
+  updater.requireSignedVersion = true;
+  return copy;
+}
+
 /**
  * The signing settings `main` reads from the job: the Developer ID a Mac build signs with
  * (APPLE_SIGNING_IDENTITY, trimmed, so empty when unset or blank), and whether a Windows build
@@ -182,6 +334,8 @@ export function planSignedBuild(options: {
   workDir: string;
   bun: string;
   run: Runner;
+  /** A native Self-Contained build (`nativeBuild`), or undefined for a stock build. */
+  native?: NativeBuild;
   /**
    * The Developer ID a Mac build signs with. The bundled CLI's binaries and the 1Password helper are
    * signed with it. Without one, or with one that is only whitespace, the helper is still signed,
@@ -221,19 +375,32 @@ export function planSignedBuild(options: {
   const plan: Plan = {
     target: rustTarget(platform, arch),
     pinned: null,
+    images: null,
     updater: false,
     configs: [],
     env: {},
     unset: [],
   };
+  const native = options.native;
+  if (native && native.target !== nativeTargetFor(platform, arch)) {
+    throw new Error(
+      `A native ${native.target} build cannot be a ${platform}/${arch} build.`,
+    );
+  }
+  // An internal build's version is not a release version, so it is asked only of a release build.
+  const prerelease = record.channel === "release" && isPrerelease(version);
 
-  // A release build of a candidate or beta. An internal build is named after its commit and has
-  // no release to pin to.
-  if (record.channel === "release" && isPrerelease(version)) {
+  // A release build of a candidate or beta, or of a native stable release: each compiles in its own
+  // release's images. A native engine runs only from images the build compiles in
+  // (native_engine_image.rs), so a native stable build without them could Start no engine but
+  // langgraph-ts. A native stable build keeps its updater: an update is the next release's app with
+  // that release's images, so the app and its images always move together. An internal build is
+  // named after its commit and has no release to pin to.
+  if (record.channel === "release" && (prerelease || native)) {
     const tag = `v${version}`;
     if (!repository) {
       throw new Error(
-        `${tag} is a candidate, and pinning it needs GITHUB_REPOSITORY to find its release.`,
+        `${tag} is a release build, and pinning its images needs GITHUB_REPOSITORY to find its release.`,
       );
     }
     mkdirSync(workDir, { recursive: true });
@@ -269,13 +436,30 @@ export function planSignedBuild(options: {
         `The container-images.json on ${tag} was built from ${String(manifest.commit)}, but this build is ${String(record.sourceSha)}. Sign the release from its tag.`,
       );
     }
-    plan.pinned = tag;
+    plan.images = tag;
     plan.env.OPENBOT_PINNED_DEPLOYMENT = manifestPath;
-    plan.unset.push(...UPDATER_KEYS);
-    writeFileSync(
-      recordPath,
-      `${JSON.stringify({ ...record, pinned: tag }, null, 2)}\n`,
-    );
+    if (prerelease) {
+      // `pinned` in the record is what the signing and attach scripts read as "no updater".
+      plan.pinned = tag;
+      plan.unset.push(...UPDATER_KEYS);
+      writeFileSync(
+        recordPath,
+        `${JSON.stringify({ ...record, pinned: tag }, null, 2)}\n`,
+      );
+    } else {
+      writeFileSync(
+        recordPath,
+        `${JSON.stringify({ ...record, pinnedImages: tag }, null, 2)}\n`,
+      );
+    }
+  }
+
+  if (native) {
+    // Named, so build.rs checks the policy for this target wherever it is built (a Mac
+    // cross-builds the Windows installer).
+    plan.target = native.target;
+    plan.env[NATIVE_POLICY] = native.policy;
+    plan.env[NATIVE_POLICY_PIN] = native.pin;
   }
 
   const signing = readJson(join(desktop, overlay));
@@ -285,6 +469,15 @@ export function planSignedBuild(options: {
       `${JSON.stringify(withoutUpdater(signing), null, 2)}\n`,
     );
     plan.configs.push(PINNED_OVERLAY);
+  } else if (native) {
+    // The same generated file as a pinned build's: the signing overlay, here on the native feed.
+    const updating = withNativeUpdater(signing, native.target);
+    writeFileSync(
+      join(desktop, PINNED_OVERLAY),
+      `${JSON.stringify(updating, null, 2)}\n`,
+    );
+    plan.configs.push(PINNED_OVERLAY);
+    plan.updater = object(updating.plugins) && "updater" in updating.plugins;
   } else {
     plan.configs.push(overlay);
     plan.updater = object(signing.plugins) && "updater" in signing.plugins;
@@ -381,6 +574,14 @@ export function planSignedBuild(options: {
     plan.configs.push(HELPER_OVERLAY);
     plan.env.OPENBOT_ONEPASSWORD_HELPER = "1";
   }
+  if (native) {
+    plan.configs.push(
+      native.target === NATIVE_WINDOWS_TARGET
+        ? NATIVE_WINDOWS_OVERLAY
+        : NATIVE_MAC_OVERLAY,
+      JSON.stringify({ identifier: NATIVE_IDENTIFIER }),
+    );
+  }
   return plan;
 }
 
@@ -408,14 +609,24 @@ export function buildCommand(
   ];
 }
 
-/** The environment the build runs with: this one, with the plan's changes. */
+/**
+ * The environment the build runs with: this one, with the plan's changes. The parts policy reaches
+ * build.rs only from the plan, checked and as an absolute path, never as inherited. A signed build
+ * is never a proof build (local proof feed only, never shipped), so the proof flag is dropped.
+ */
 export function buildEnv(
   base: Record<string, string | undefined>,
   plan: Plan,
 ): Record<string, string> {
+  const dropped = [
+    NATIVE_POLICY,
+    NATIVE_POLICY_PIN,
+    PROOF_BUILD,
+    ...plan.unset,
+  ];
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(base)) {
-    if (value !== undefined && !plan.unset.includes(key)) env[key] = value;
+    if (value !== undefined && !dropped.includes(key)) env[key] = value;
   }
   return { ...env, ...plan.env };
 }
@@ -440,6 +651,24 @@ function main(argv: string[]) {
   if (!overlay)
     throw new Error("Name the signing overlay, relative to desktop/.");
   const desktop = join(import.meta.dir, "..");
+  build(
+    desktop,
+    platform,
+    arch,
+    overlay,
+    extra,
+    nativeBuild(platform, arch, process.env),
+  );
+}
+
+function build(
+  desktop: string,
+  platform: Platform,
+  arch: Arch,
+  overlay: string,
+  extra: string[],
+  native?: NativeBuild,
+) {
   const bun = process.execPath;
   const plan = planSignedBuild({
     desktop,
@@ -450,18 +679,26 @@ function main(argv: string[]) {
     workDir: join(process.env.RUNNER_TEMP ?? tmpdir(), "signed-build"),
     bun,
     run: realRun,
+    native,
     ...signingFromEnv(platform, process.env),
   });
+  if (native) {
+    console.log(
+      `Native ${native.target} build, parts policy SHA-256: ${native.pin}.`,
+    );
+  }
   console.log(
     plan.pinned
       ? `Pinned to ${plan.pinned}, with no updater.`
-      : `Not pinned. Updater: ${plan.updater}.`,
+      : plan.images
+        ? `Carries the images of ${plan.images}. Updater: ${plan.updater}.`
+        : `Not pinned. Updater: ${plan.updater}.`,
   );
   if (plan.target) console.log(`Rust target: ${plan.target}.`);
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(
       process.env.GITHUB_OUTPUT,
-      `pinned=${plan.pinned ?? ""}\nupdater=${plan.updater}\n`,
+      `pinned=${plan.pinned ?? ""}\nimages=${plan.images ?? ""}\nupdater=${plan.updater}\n`,
     );
   }
   const command = buildCommand(bun, plan, extra);

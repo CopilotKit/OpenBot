@@ -140,6 +140,7 @@ test("the code is read only from this sign-in's answer: its address, its state a
     back(
       `code=c1&state=s1&iss=${encodeURIComponent("https://elsewhere.example/api/auth")}`,
     ),
+    back("code=c1&state=s1&iss="),
     back("state=s1"),
     "openbotmobile://renewed?code=c1&state=s1",
     "https://my.open.bot/oauth/callback?code=c1&state=s1",

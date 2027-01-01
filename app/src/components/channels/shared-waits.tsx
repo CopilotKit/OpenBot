@@ -5,6 +5,7 @@ import {
   CommandPreview,
   commandOf,
 } from "@/components/approvals/action-details";
+import { ApprovalPictures } from "@/components/approvals/approval-pictures";
 import { DecisionCard } from "@/components/decisions/decision-card";
 import { useAppTitleOf } from "@/lib/apps/app-titles";
 import {
@@ -135,7 +136,11 @@ function MyApproval({
         submitting={decide.isPending}
         title={title.charAt(0).toUpperCase() + title.slice(1)}
       >
-        {command ? <CommandPreview command={command} /> : null}
+        {command ? (
+          <CommandPreview command={command} />
+        ) : approval.action.pictures?.length ? (
+          <ApprovalPictures request={approval} />
+        ) : null}
       </DecisionCard>
     </section>
   );

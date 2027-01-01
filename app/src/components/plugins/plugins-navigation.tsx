@@ -9,17 +9,17 @@ export function PluginsNavigation({ active }: { active: "skills" | "apps" }) {
         <TabsList aria-label="Plugins">
           <TabsTrigger
             nativeButton={false}
-            render={<Link to="/skills" />}
-            value="skills"
-          >
-            Skills
-          </TabsTrigger>
-          <TabsTrigger
-            nativeButton={false}
             render={<Link to="/connections" />}
             value="apps"
           >
             Connectors
+          </TabsTrigger>
+          <TabsTrigger
+            nativeButton={false}
+            render={<Link to="/skills" />}
+            value="skills"
+          >
+            Skills
           </TabsTrigger>
         </TabsList>
       </Tabs>

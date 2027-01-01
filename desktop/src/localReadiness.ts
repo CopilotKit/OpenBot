@@ -548,6 +548,16 @@ const failureRows: Record<LocalFailure, ReadinessRow> = {
   ),
   // Below the security floor nothing of OpenBot starts here until the app is updated.
   "below-security-floor": blocked(SECURITY_FLOOR_SENTENCE),
+  // The earlier OpenBot kept after a move to OpenBot Cloud: nothing of it started.
+  "routines-not-off": blocked(
+    "OpenBot couldn't save the settings that keep your earlier OpenBot's routines off, so it didn't start it. Retry.",
+    "retry",
+  ),
+  // What the move stopped of the earlier OpenBot's services couldn't be started again.
+  "platform-not-back": blocked(
+    "OpenBot couldn't start your earlier OpenBot's services again after the move. Retry.",
+    "retry",
+  ),
 };
 
 function intelligenceRow(

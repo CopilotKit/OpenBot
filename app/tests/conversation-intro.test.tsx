@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import type { TeamBot } from "@/lib/api/generated/model";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { currentOrganizationId } from "@/lib/organizations/current";
 import { teamBotKeys } from "@/lib/team-bots";
 import { teamBotOf } from "./bots-api";
 import { settleReactWork } from "./settle-react-work";
@@ -155,6 +156,7 @@ function draw(
   const client = new QueryClient();
   client.setQueryData(deploymentKeys.capabilities(), { edition });
   client.setQueryData(teamBotKeys.all, teamBots);
+  client.setQueryData(deploymentKeys.botAdmin(currentOrganizationId()), false);
   return render(
     <QueryClientProvider client={client}>{screen}</QueryClientProvider>,
   );

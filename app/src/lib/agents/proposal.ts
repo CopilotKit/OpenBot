@@ -32,6 +32,8 @@ import type { AgentProfile } from "./queries";
  * do next: a tool result that only reports state leaves the Bot guessing whether the turn is over.
  */
 const CREATED_MARKER = "Created.";
+const DECLINED_MARKER = "The person did not create this coworker.";
+const UNWRITABLE_MARKER = "Not created, and the person was not asked";
 
 export const botCardAnswer = {
   created: (input: {
@@ -64,11 +66,21 @@ export const botCardAnswer = {
     return parts.join(" ");
   },
   declined: () =>
-    "The person did not create this coworker. Ask what to change rather than proposing the same one again.",
+    `${DECLINED_MARKER} Ask what to change rather than proposing the same one again.`,
   /** A proposal the fields refuse, answered rather than shown as a question. See the card. */
   unwritable: (problems: readonly string[]) =>
-    `Not created, and the person was not asked, because the coworker is not valid: ${problems.join(" ")} Fix those and propose it again.`,
+    `${UNWRITABLE_MARKER}, because the coworker is not valid: ${problems.join(" ")} Fix those and propose it again.`,
 };
+
+/**
+ * Whether a finished call's result is one of this card's own answers. Any other result (the Bot
+ * refused the call, its run failed, the turn was stopped) means the card was never answered.
+ */
+export function isBotCardAnswer(result: string): boolean {
+  return [CREATED_MARKER, DECLINED_MARKER, UNWRITABLE_MARKER].some((marker) =>
+    result.startsWith(marker),
+  );
+}
 
 /** Whether a completed card's recorded answer is one that made a coworker. */
 export function wasCreated(result: string): boolean {

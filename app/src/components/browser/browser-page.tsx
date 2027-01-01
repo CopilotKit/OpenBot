@@ -23,11 +23,7 @@ import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { recorderKeys } from "@/lib/recorder/queries";
 import { queryClient } from "@/query-client";
 import { TEACH_A_BOT } from "./browser-nav-item";
-import {
-  CANT_OPEN_BROWSER,
-  OpeningBrowser,
-  ScreenBrowser,
-} from "./browser-screen";
+import { CANT_OPEN_BROWSER, ScreenBrowser } from "./browser-screen";
 import { TeachSteps } from "./teach-steps";
 import { recordingOnItsWay, YourRecordings } from "./your-recordings";
 
@@ -76,7 +72,7 @@ function TeachHeading() {
 }
 
 /**
- * The Browser page: the signed-in person's own browser, opened when they arrive, and Record and Stop for it.
+ * The Browser page: the signed-in person's own browser, opened when they press Open browser, and Record and Stop for it.
  *
  * Its state is read every second while the page is open, as the computer's control state is, because what changes
  * (the tabs, a recording's actions) changes in the browser rather than here.
@@ -159,30 +155,30 @@ export function BrowserPage() {
 
 /**
  * Shows the browser the way the server says it shows. A window on the person's desktop (`native`) opens when they press
- * Open, so arriving here opens nothing. A browser in the page is the page itself, so it opens once on arrival.
+ * Open. A browser in the page shows as it is: one already open is there to use, and one that is closed opens on Open
+ * browser.
+ *
+ * ARRIVING OPENS NOTHING; OPEN BROWSER DOES. The page used to open the person's browser the moment it was reached, so a
+ * link followed, a tab restored or a page passed through started a browser, and the computer under it, that nobody had
+ * asked for (a page load is never a request to change anything: RFC 9110's safe methods; React's "a request caused by a
+ * particular interaction goes in its event handler"). The browser's state is read (`GET .../people/me/browser`, which
+ * starts nothing), and a browser that is closed says so, with the press that opens it.
  */
 function OpenedBrowser({ state }: { state: BrowserApiState }) {
   const native = state.shows === "native";
-  // The Recorder's "See it on Teach a Bot" link (`?recordings`) is to the list, so it opens no browser on arrival.
+  // The Recorder's "See it on Teach a Bot" link (`?recordings`) is to the list: the list, and Open browser above it.
   const recordingsOnly = "recordings" in useSearch({ strict: false });
   const open = useMutation(openBrowserMutationOptions(queryClient));
-  // Its own mutation, so bringing the browser forward never blanks the page while it is asked.
-  const reopen = useMutation(openBrowserMutationOptions(queryClient));
-  // Once per arrival. A ref, not the mutation's state, because a development build runs this effect twice.
-  const asked = useRef(false);
-  const { mutate } = open;
-  useEffect(() => {
-    if (native || recordingsOnly || asked.current) return;
-    asked.current = true;
-    mutate();
-  }, [mutate, native, recordingsOnly]);
 
   // A window on the person's desktop opens with Start recording, from the page itself.
   if (native) return <NativeBrowser state={state} />;
   const opened: BrowserOpenResponse | RealBrowserOpenResponse | undefined =
-    reopen.data ?? open.data;
-  if (!opened) {
-    // A browser that is there and not answering says so while it is asked to open, rather than leaving the page empty.
+    open.data;
+  // Only an older server says nothing of where its browser shows, and it may answer with a window after all.
+  if (opened && !("window" in opened && opened.window === "screen"))
+    return <NativeBrowser state={state} />;
+  if (!opened && recordingsOnly) {
+    // A browser that is there and not answering says so, rather than leaving the page empty.
     // The refusal kept whole, not as its words, so a hold is drawn calmly (`failureSaid`).
     const said: Failure | null = state.problem
       ? { message: state.problem }
@@ -193,23 +189,7 @@ function OpenedBrowser({ state }: { state: BrowserApiState }) {
      */
     const blocked = state.problem ? null : settledRefusal(open.error);
     const retry = open.error && !blocked ? () => open.mutate() : undefined;
-    if (!recordingsOnly)
-      // Opening: the page as it will be, its browser saying it is opening (`OpeningBrowser`), or why it has not.
-      return (
-        <OpeningBrowser
-          blocked={blocked}
-          heading={<TeachHeading />}
-          onRetry={retry}
-          problem={said}
-        >
-          <YourRecordings
-            action={<LearnedLink />}
-            variant="pane"
-            waiting={recordingOnItsWay(state.recorder?.lastStopped)}
-          />
-        </OpeningBrowser>
-      );
-    // The Recorder's link to the list opens no browser on arrival: the list, and Open browser to open one.
+    // The Recorder's link to the list: the list, and Open browser to open one.
     return (
       <PageShell backButton={BACK} title={TITLE} description={DESCRIPTION}>
         {recordingsOnly && !said ? (
@@ -244,29 +224,25 @@ function OpenedBrowser({ state }: { state: BrowserApiState }) {
       </PageShell>
     );
   }
-  // The person's own everyday browser has no screen here: it is a window on their desktop.
-  if ("window" in opened && opened.window === "screen") {
-    // ScreenBrowser is deliberately not a PageShell (the browser takes the pane). The page's title goes above the
-    // browser and the list under it, in the one column the browser sets the width of.
-    return (
-      <ScreenBrowser
-        computerId={opened.computerId}
-        heading={<TeachHeading />}
-        state={state}
-        reopen={() => reopen.mutate()}
-        reopenError={reopen.error}
-        reopening={reopen.isPending}
-      >
-        <YourRecordings
-          action={<LearnedLink />}
-          variant="pane"
-          waiting={recordingOnItsWay(state.recorder?.lastStopped)}
-        />
-      </ScreenBrowser>
-    );
-  }
-  // Only an older server says nothing of where its browser shows, and it may answer with a window after all.
-  return <NativeBrowser state={state} />;
+  // ScreenBrowser is deliberately not a PageShell (the browser takes the pane). The page's title goes above the
+  // browser and the list under it, in the one column the browser sets the width of. Closed, it says so, with Open
+  // browser; open, it is the browser.
+  return (
+    <ScreenBrowser
+      computerId={opened?.computerId ?? state.computerId}
+      heading={<TeachHeading />}
+      state={state}
+      reopen={() => open.mutate()}
+      reopenError={open.error}
+      reopening={open.isPending}
+    >
+      <YourRecordings
+        action={<LearnedLink />}
+        variant="pane"
+        waiting={recordingOnItsWay(state.recorder?.lastStopped)}
+      />
+    </ScreenBrowser>
+  );
 }
 
 /**

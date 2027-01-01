@@ -35,7 +35,6 @@
     "darkColor": 1
   },
   "components/browser/browser-screen.tsx": {
-    "corner": 1,
     "shadow": 2,
     "shadowStep": 1,
     "darkColor": 1
@@ -190,11 +189,11 @@
   "routes/_authed/admin/components/index.tsx": {
     "card": 1
   },
+  "routes/_authed/admin/components/new.tsx": {
+    "card": 1
+  },
   "routes/_authed/admin/management.tsx": {
     "cornerStep": 2
-  },
-  "routes/_authed/admin/playground.tsx": {
-    "card": 1
   },
   "routes/_authed/settings/components-gallery/$name.tsx": {
     "cornerStep": 1,

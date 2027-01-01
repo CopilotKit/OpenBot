@@ -3,8 +3,8 @@ import { spawn } from "node:child_process";
 /**
  * Date bombs: tests that pass on the day they are written and fail days later, because they judge a
  * fixed or recorded date against the real clock. The nightly Date bomb workflow runs the suites with
- * the clock moved forward (+7 and +30 days) and keeps one `date-bomb` issue naming each test that
- * fails, and at which offset, before the date arrives.
+ * the clock moved forward (+7 and +30 days, and to a month's start) and keeps one `date-bomb` issue
+ * naming each test that fails, and at which offset, before the date arrives.
  *
  * THE CLOCK. libfaketime (https://github.com/wolfcw/libfaketime), loaded with LD_PRELOAD, moves the
  * wall clock every dynamically linked process reads through the C library: the test runner, every
@@ -52,6 +52,13 @@ import { spawn } from "node:child_process";
  *     fails unless every clock the probe read was moved by <n> days. With --at, every test file starts
  *     at that time of day (UTC) on the moved day (scripts/date-bomb-time-of-day.ts): a run moved by
  *     whole days keeps the time of day it ran at, so a test that only fails near midnight needs this.
+ *     With --days month-start, the command starts at 00:00:01 UTC on the first of a month, the next
+ *     one at least a week away, and its clock runs on from there: all of it runs in the month's first
+ *     minutes, where "an hour ago" is last month (and, in December, last year). Neither other kind
+ *     of leg is there: whole days keep the night's hour, and a time of day puts each file on a day of
+ *     its own (a billing usage test, red for the first hour of 1 January 2027). Steps of a job that
+ *     name the same DATE_BOMB_TIME_FILE share one clock: the first to run starts it, and a database
+ *     started in one step agrees with the tests another step runs.
  *
  *   bun scripts/date-bomb.ts probe [--browser] [--clock -- <command...>]
  *     prints the clocks it can see: its own, a spawned process's, that one's child's, a page's in
@@ -77,6 +84,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  formatOffset,
   type FileStart,
   legRealNow,
   readOffset,
@@ -86,6 +94,7 @@ import {
   startsFile,
   writeOffset,
 } from "./date-bomb-time-of-day";
+import { exitWritten } from "./exit-written";
 import { fetchWithRetry } from "./fetch-retry";
 import { identity, parseBunOutput, readableBunEnv } from "./flaky-tests";
 import { GitHub } from "./flaky-tests-watch";
@@ -326,7 +335,15 @@ export async function buildLibrary(
   return path;
 }
 
-/** The variables that move the clock of a process and of everything it starts. */
+/** The `--days` of the leg that runs in the first minutes of a month. */
+export const MONTH_START = "month-start";
+
+/** 00:00:01 UTC on the first of a month: the next one at least a week after `realNow`. */
+export function monthStart(realNow: number): number {
+  const from = new Date(realNow + 7 * DAY);
+  return Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 1, 0, 0, 1);
+}
+
 /** A leg pinned to a time of day before each test file (`run --at`). */
 export type TimeOfDay = { at: string; file: string; preload: string };
 
@@ -337,6 +354,7 @@ export function clockEnv(
   realNow: number,
   env: Record<string, string | undefined> = process.env,
   timeOfDay?: TimeOfDay,
+  offsetMs = days * DAY,
 ): Record<string, string> {
   const others = (env.LD_PRELOAD ?? "")
     .split(/[\s:]+/)
@@ -357,7 +375,10 @@ export function clockEnv(
           DATE_BOMB_AT: timeOfDay.at,
         }
       : {
-          FAKETIME: `+${days}d`,
+          FAKETIME:
+            offsetMs === days * DAY
+              ? `+${days}d`
+              : formatOffset(offsetMs).trim(),
           FAKETIME_TIMESTAMP_FILE: "",
           BUN_OPTIONS: options.join(" "),
           DATE_BOMB_AT: "",
@@ -617,6 +638,8 @@ export type LegResult = {
   failures: Failure[];
   /** Why the leg is not a clean result when no test explains its failure. */
   reason?: string;
+  /** The first of the month whose first minutes the leg ran in (`run --days month-start`). */
+  month?: string;
   /** The time of day (UTC) each test file started at, on a time-of-day leg (`run --at`). */
   at?: string;
   /** On such a leg, the first and last moved dates its test files started on. */
@@ -720,14 +743,26 @@ export function proofVerdict(
   return `exited ${leg.exitCode}, not ${expected}`;
 }
 
+/** The offset a time file holds, or undefined when no step has started one. */
+function offsetIn(file: string): number | undefined {
+  try {
+    return readOffset(readFileSync(file, "utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
 async function runLeg(own: string[], command: string[]): Promise<number> {
   const option = (name: string) => {
     const at = own.indexOf(name);
     return at >= 0 ? own[at + 1] : undefined;
   };
-  const days = Number(option("--days"));
+  const toMonthStart = option("--days") === MONTH_START;
+  let days = toMonthStart ? 0 : Number(option("--days"));
   if (!Number.isInteger(days) || days < 0) {
-    console.error("--days takes a whole number of days, 0 or more");
+    console.error(
+      `--days takes a whole number of days, 0 or more, or ${MONTH_START}`,
+    );
     return 2;
   }
   const expectExit =
@@ -755,8 +790,22 @@ async function runLeg(own: string[], command: string[]): Promise<number> {
     console.error("--at takes a time of day, UTC, as HH:MM:SS");
     return 2;
   }
+  if (at !== undefined && toMonthStart) {
+    console.error(`--at does not go with --days ${MONTH_START}`);
+    return 2;
+  }
   const library = await buildLibrary();
   const realNow = realClock();
+  let offsetMs = days * DAY;
+  if (toMonthStart) {
+    // An offset a step before this one started is kept, so the job's steps are on one clock.
+    const shared = process.env.DATE_BOMB_TIME_FILE;
+    const started = shared ? offsetIn(shared) : undefined;
+    offsetMs = started ?? monthStart(realNow) - realNow;
+    if (shared && started === undefined) writeOffset(shared, offsetMs);
+    // The days to its date, as the issue counts them.
+    days = Math.floor((realNow + offsetMs) / DAY) - Math.floor(realNow / DAY);
+  }
   // The toolchains' shims, at the front of PATH (see the top of the file).
   const shims = join(dirname(library), "real-clock-bin");
   writeShims(shims, realClockCommands());
@@ -775,19 +824,13 @@ async function runLeg(own: string[], command: string[]): Promise<number> {
     };
     // One a step before this one already started is left where it is: the clock never goes back,
     // and the database that step started has been writing on it since.
-    let started: number | undefined;
-    try {
-      started = readOffset(readFileSync(timeOfDay.file, "utf8"));
-    } catch {
-      // Not started yet.
-    }
-    if (started === undefined)
+    if (offsetIn(timeOfDay.file) === undefined)
       writeOffset(timeOfDay.file, startOffset(realNow, days, at));
   }
   const base = readableBunEnv();
   const env: Record<string, string | undefined> = {
     ...base,
-    ...clockEnv(library, days, realNow, base, timeOfDay),
+    ...clockEnv(library, days, realNow, base, timeOfDay, offsetMs),
     PATH: [
       shims,
       ...(base.PATH ?? "").split(":").filter((dir) => dir && dir !== shims),
@@ -860,7 +903,7 @@ async function runLeg(own: string[], command: string[]): Promise<number> {
       );
       return exitCode || 1;
     }
-    const wrong = unmoved(clocks, days, realNow, realClock());
+    const wrong = unmoved(clocks, offsetMs / DAY, realNow, realClock());
     if (wrong.length) {
       console.error(
         `::error title=Date bomb::The clock was not moved ${days} day(s) everywhere: ${wrong.join("; ")}.`,
@@ -868,12 +911,14 @@ async function runLeg(own: string[], command: string[]): Promise<number> {
       return 1;
     }
     console.log(
-      `Moved ${days} day(s) forward: ${Object.keys(clocks).join(", ")} all read ${new Date(realNow + days * DAY).toISOString().slice(0, 10)}.`,
+      `Moved ${days} day(s) forward: ${Object.keys(clocks).join(", ")} all read ${new Date(realNow + offsetMs).toISOString().slice(0, 10)}.`,
     );
     return 0;
   }
 
   const result = legResult(label, days, exitCode, chunks.join(""), root);
+  if (toMonthStart)
+    result.month = new Date(realNow + offsetMs).toISOString().slice(0, 10);
   if (at) {
     result.at = at;
     result.failures = withStarts(result.failures, starts, realNow);
@@ -974,7 +1019,11 @@ const cell = (text: string) =>
   text.replaceAll("|", "\\|").replaceAll("\n", " ");
 
 /** When a leg ran its tests: "+7 days", or "+7 days at 23:58:30 UTC" on a time-of-day leg. */
-export function legWhen(result: Pick<LegResult, "days" | "at">): string {
+export function legWhen(
+  result: Pick<LegResult, "days" | "at" | "month">,
+): string {
+  if (result.month)
+    return `+${result.days} days, in the first minutes of ${result.month} UTC`;
   return `+${result.days} days${result.at ? ` at ${result.at} UTC` : ""}`;
 }
 
@@ -985,7 +1034,7 @@ export function legWhen(result: Pick<LegResult, "days" | "at">): string {
  * given the leg's range of days.
  */
 export function failureWhen(
-  result: Pick<LegResult, "days" | "at" | "ran">,
+  result: Pick<LegResult, "days" | "at" | "ran" | "month">,
   failure: Pick<Failure, "ranAt" | "ranDays">,
 ): string {
   if (!result.at) return legWhen(result);
@@ -1031,7 +1080,7 @@ function renderBody(night: Night, state: State, red: boolean): string {
   }
   const unfinished = unfinishedLegs(night);
   const lines = [
-    "The nightly Date bomb workflow runs the suites with the clock moved forward (scripts/date-bomb.ts). A test named here passes today and fails once that many days have passed: it judges a fixed or recorded date against the real clock. One that fails only at a time of day fails when a run reaches it then: it reads the real clock and assumes it is not near midnight. On those legs each test file starts at that moment (UTC), on the next day that has it ahead of the clock, since the clock never goes back; the day shown is the one its file ran on. Fix the test (pin its clock, or make its dates relative to the clock it reads), not the product's dates.",
+    "The nightly Date bomb workflow runs the suites with the clock moved forward (scripts/date-bomb.ts). A test named here passes today and fails once that many days have passed: it judges a fixed or recorded date against the real clock. One that fails only at a time of day fails when a run reaches it then: it reads the real clock and assumes it is not near midnight. On those legs each test file starts at that moment (UTC), on the next day that has it ahead of the clock, since the clock never goes back; the day shown is the one its file ran on. One that fails in the first minutes of a month takes a moment just before now to be in this month. Fix the test (pin its clock, or make its dates relative to the clock it reads), not the product's dates.",
     "",
     red
       ? `**Last night: red,** in [run ${night.id}](${night.url}).`
@@ -1255,11 +1304,11 @@ if (import.meta.main) {
     case "run":
       if (!rest.length) {
         console.error(
-          "Usage: bun scripts/date-bomb.ts run --days <n> [--label <leg>] [--out <file>] [--root <dir>] [--probe] [--expect-exit <code>] -- <command...>",
+          "Usage: bun scripts/date-bomb.ts run --days <n>|month-start [--label <leg>] [--out <file>] [--root <dir>] [--probe] [--expect-exit <code>] -- <command...>",
         );
         process.exit(2);
       }
-      process.exit(await runLeg(own, rest));
+      await exitWritten(await runLeg(own, rest));
       break;
     case "probe": {
       const clocks = await probe({

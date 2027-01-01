@@ -8,6 +8,9 @@
 # working directory only, so app/bunfig.toml repeats the declaration for `bun test` run from inside
 # app/. Keep the two preload lists in agreement; tests/bunfig-preload.test.ts fails if they drift.
 #
+# tests/support/test-temp-folder.ts, first of all: the run's temporary files go in a folder of its own,
+# deleted when the run ends. tests/support/test-temp-folder.test.ts fails if a list loses it.
+#
 # tests/support/webkit-guard-preload.ts: on a Mac outside CI, the WebKit tests get will not film a
 # window, and the display stays awake while it runs, so a test run cannot crash WindowServer and log
 # the person out (tests/support/macos-webkit.ts). tests/macos-webkit.test.ts fails if a list loses it.
@@ -21,6 +24,7 @@
 # back to what they were before it, so no test passes only in the order the tests are written
 # (.github/workflows/shuffled-tests.yml runs them in a random one).
 preload = [
+  "./tests/support/test-temp-folder.ts",
   "./tests/support/network-guard.ts",
   "./tests/support/one-react.ts",
   "./tests/support/webkit-guard-preload.ts",

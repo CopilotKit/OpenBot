@@ -719,6 +719,32 @@ mod tests {
             .unwrap();
         crate::acquire::remove_machine_with(MACHINE, |args| keeping(&mut podman, args)).unwrap();
         assert_eq!(default_of(&mut podman), None, "{:#?}", podman.calls);
+
+        // Made with a record that a released app's removal then deleted with its folder, while the
+        // machine stayed: OpenBot's default goes to none, and the person's own default stays.
+        // The same connections, the person's `mine` the default again before each make.
+        for (default, after) in [("openbot-root", None), ("mine", Some("mine"))] {
+            podman
+                .run(&["system", "connection", "default", "mine"])
+                .unwrap();
+            create(&mut podman);
+            podman.kept = None;
+            podman
+                .run(&["system", "connection", "default", default])
+                .unwrap();
+            crate::acquire::remove_machine_with(MACHINE, |args| keeping(&mut podman, args))
+                .unwrap();
+            assert_eq!(
+                default_of(&mut podman).as_deref(),
+                after,
+                "{default}: {:#?}",
+                podman.calls
+            );
+            assert_eq!(
+                connections_in(&podman.list()).unwrap().names,
+                ["mine", "mine-root"]
+            );
+        }
     }
 
     /// Init and start are told to leave the default alone where Podman takes the flag, and a

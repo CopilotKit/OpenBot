@@ -8,7 +8,7 @@ setDefaultTimeout(15_000);
  * Found in review: the skin's controls moved for people who asked their system for less motion.
  * Every class list in the skin that animates (a transition, a press that scales, a spin or pulse)
  * has to say what happens under `motion-reduce:` in the same list, so a new one cannot slip in
- * without it. The orb is OpenBot's `AgentOrb`, which reads the same preference itself.
+ * without it. The orb is OpenBot's `OpenBotOrb`, whose motion reads the same preference in CSS.
  */
 
 const folder = new URL("../src/skins/openduet/", import.meta.url);

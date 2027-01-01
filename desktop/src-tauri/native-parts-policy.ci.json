@@ -1,0 +1,21 @@
+{
+  "kind": "openbot-native-parts-policy",
+  "version": 1,
+  "provider": "embedded-postgres",
+  "host_target": "aarch64-apple-darwin",
+  "channel": "ci",
+  "keys": [],
+  "ci_no_keys": true,
+  "origins": ["https://downloads.copilotkit.ai"],
+  "descriptors": {
+    "runtime": "https://downloads.copilotkit.ai/native/runtime/aarch64-apple-darwin/ci/descriptor.json",
+    "guest": "https://downloads.copilotkit.ai/native/guest/aarch64-apple-darwin/ci/descriptor.json"
+  },
+  "capabilities": {
+    "launcher": 1,
+    "database_layout": "pg18-v1",
+    "guest_data_layout": "split-data-v1"
+  },
+  "minimum_runtime_sequence": 1,
+  "minimum_guest_sequence": 1
+}

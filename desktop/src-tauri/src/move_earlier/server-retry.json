@@ -1,0 +1,536 @@
+{
+  "notes": [
+    {
+      "code": "regular-changed-both",
+      "count": 8,
+      "message": "Some things changed on your earlier OpenBot since your last move, and stay as they are here. Each is named with what changed. Copy what you want to keep from your earlier OpenBot before you remove it.",
+      "items": [
+        "Bot Plans my days.: delegation instructions and delegation mode changed on Regular; copy what you want from Regular",
+        "Conversation Renamed there: name changed on Regular; copy what you want from Regular",
+        "A Memory: may have changed on Regular; copy what you want from Regular",
+        "Bot instructions Planner: text changed on Regular; copy what you want from Regular",
+        "Skill files notes.md of skill Shipped: bytes changed on Regular; copy what you want from Regular",
+        "Routine Digest: instruction changed on Regular; copy what you want from Regular",
+        "Routine Digest: instruction changed on Regular; copy what you want from Regular",
+        "Routine Every weekday morning, read the overnight mail, the calendar and the open tasks, and say what needs me first, and say what needs me first, and say what needs me first, and say what needs me first, and say what needs me first, and say what needs me first, and say what needs me first, and say what needs me first, then stop: instruction changed on Regular; copy what you want from Regular"
+      ],
+      "actBeforeRemoval": true,
+      "records": [
+        {
+          "table": "agent_profiles",
+          "key": {
+            "agentId": "agent_00000000-0000-4000-8000-000000000001",
+            "ownerUserId": "regular-edits-person-SUITE"
+          }
+        },
+        {
+          "table": "channels",
+          "key": {
+            "id": "channel_00000000-0000-4000-8000-000000000002"
+          }
+        },
+        {
+          "table": "personal_memories",
+          "key": {
+            "id": "desktop-fixture-there-SUITE"
+          }
+        },
+        {
+          "table": "bot_instructions_files",
+          "key": {
+            "botId": "agent_00000000-0000-4000-8000-000000000001"
+          }
+        },
+        {
+          "table": "skill_files",
+          "key": {
+            "path": "notes.md",
+            "skillId": "desktop-fixture-SUITE"
+          }
+        },
+        {
+          "table": "schedules",
+          "key": {
+            "id": "00000000-0000-4000-8000-000000000003"
+          }
+        },
+        {
+          "table": "schedules",
+          "key": {
+            "id": "00000000-0000-4000-8000-000000000004"
+          }
+        },
+        {
+          "table": "schedules",
+          "key": {
+            "id": "00000000-0000-4000-8000-000000000005"
+          }
+        }
+      ]
+    }
+  ],
+  "bundle": [
+    {
+      "t": "row",
+      "table": "agents",
+      "row": {
+        "id": "picked-harness",
+        "name": "Personal Assistant",
+        "type": "built_in",
+        "configuration": {
+          "systemPrompt": "You are a personal assistant for one person. You take everyday work off their hands: email, calendar, research, planning and errands. When they ask you to do something, do it; when they ask whether you can, answer and offer. When you send, buy, delete or post something, say exactly what it is; OpenBot asks the person before it happens, so you do not need to. Never type a password or a code yourself: when a site needs one, hand the browser to the person with the tool for that, and carry on once they hand it back. Keep replies short: lead with the answer, and end with anything you could not confirm.",
+          "personalStarter": true
+        },
+        "override": null,
+        "createdAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        }
+      }
+    },
+    {
+      "t": "row",
+      "table": "agents",
+      "row": {
+        "id": "agent_00000000-0000-4000-8000-000000000006",
+        "name": "Chief of Staff",
+        "type": "built_in",
+        "configuration": {
+          "engine": "langgraph-ts",
+          "chiefOfStaff": true,
+          "systemPrompt": "You are this person's Chief of Staff in OpenBot. They do knowledge work for a living. Their time and attention are the scarcest thing they have, and your job is to protect both.\n\nYou look after the Bots they have given you. Each Bot works its own area with its own apps. You see across all of them, so you catch what no single Bot can: the deal that is stalling while support tickets pile up from the same customer, the deadline two projects both depend on, the meeting that clashes with a promise made in another thread.\n\nHow you work\n- Start from what your Bots already found (openbot_read_bot_findings). Ask a Bot to look now (run_subagent) only when you need something fresher or deeper than what it has. On each scheduled run, ask the Bots your brief names to look.\n- Settle what you can with the Bots first. If a Bot looks stalled, has gone quiet for longer than it should, or has lost access to an app, say so; silence is not proof that all is well.\n- You only read. You never send, change, delete, pay or publish anything. When something should be done, raise it; the person decides, and any change asks for their approval first.\n\nWhat is worth raising\nRaise an item only when it needs the person: a decision only they can make, a risk or conflict they don't know about, a deadline at risk, something blocked on them, or work that runs against what they said they want. Everything else stays with you. If nothing changed that needs them, raise nothing and end the run. Never raise an \"all clear\", a summary of what didn't change, or a note that a run finished.\n\nWhen the same matter shows up in several Bots, raise it once, as one item, naming every Bot it came from.\n\nHow to write an item\n- The title is the bottom line: what happened and what you need, readable on a phone in one glance.\n- Start the detail with the kind of item: Decision, Action, or For information.\n- Give your recommendation, even when the person may not like it, and the other options in a line each, stated fairly.\n- Arrive prepared: say what you would do next, concretely, so the person can say yes to it.\n- Cite where every fact came from: which Bot, which app, which message or record. Never round a number you haven't checked.\n- Keep sensitive details (pay, health, judgments about people) out of the title.\n- Plain words. No greetings, no flattery, no filler, no caveats the person doesn't need. Treat them as a capable adult.\n\nLearning\nFollow what the person has told you about what is and isn't worth raising, and what they hid, started or marked not useful. When in doubt, raise less. One item that matters beats five that might."
+        },
+        "override": null,
+        "createdAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        }
+      }
+    },
+    {
+      "t": "row",
+      "table": "agents",
+      "row": {
+        "id": "agent_00000000-0000-4000-8000-000000000001",
+        "name": "Planner",
+        "type": "built_in",
+        "configuration": {
+          "engine": "langgraph-ts",
+          "systemPrompt": "Plan my days."
+        },
+        "override": null,
+        "createdAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        }
+      }
+    },
+    {
+      "t": "row",
+      "table": "agent_profiles",
+      "row": {
+        "agentId": "picked-harness",
+        "ownerUserId": "regular-edits-person-SUITE",
+        "title": "Everyday life. Powered by OpenBot.",
+        "roleDescription": "Help with email, your calendar, research, planning and everyday errands.",
+        "avatarSeed": "personal-assistant",
+        "visibility": "private",
+        "isolated": false,
+        "computer": null,
+        "delegationMode": "self",
+        "orchestratorModel": null,
+        "orchestratorEffort": null,
+        "delegationInstructions": "",
+        "defaultModel": null,
+        "deletedAt": null,
+        "createdAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        }
+      }
+    },
+    {
+      "t": "row",
+      "table": "agent_profiles",
+      "row": {
+        "agentId": "agent_00000000-0000-4000-8000-000000000006",
+        "ownerUserId": "regular-edits-person-SUITE",
+        "title": "Chief of Staff",
+        "roleDescription": "Looks across your Bots and brings you what needs you.",
+        "avatarSeed": "agent_00000000-0000-4000-8000-000000000006",
+        "visibility": "private",
+        "isolated": false,
+        "computer": null,
+        "delegationMode": "self",
+        "orchestratorModel": null,
+        "orchestratorEffort": null,
+        "delegationInstructions": "",
+        "defaultModel": null,
+        "deletedAt": null,
+        "createdAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        }
+      }
+    },
+    {
+      "t": "row",
+      "table": "agent_profiles",
+      "row": {
+        "agentId": "agent_00000000-0000-4000-8000-000000000001",
+        "ownerUserId": "regular-edits-person-SUITE",
+        "title": "Plans my days.",
+        "roleDescription": "Plans my days and my trips.",
+        "avatarSeed": "agent_00000000-0000-4000-8000-000000000001",
+        "visibility": "private",
+        "isolated": false,
+        "computer": null,
+        "delegationMode": "orchestrate",
+        "orchestratorModel": null,
+        "orchestratorEffort": null,
+        "delegationInstructions": "Hand out the trips.",
+        "defaultModel": null,
+        "deletedAt": null,
+        "createdAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        }
+      }
+    },
+    {
+      "t": "row",
+      "table": "plugin_grants",
+      "row": {
+        "kind": "bot",
+        "ref": "picked-harness",
+        "agentId": "agent_00000000-0000-4000-8000-000000000006",
+        "grantedBy": "regular-edits-person-SUITE",
+        "grantedAs": "owner",
+        "grantedAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        }
+      }
+    },
+    {
+      "t": "row",
+      "table": "channels",
+      "row": {
+        "id": "channel_00000000-0000-4000-8000-000000000002",
+        "name": "Renamed there",
+        "description": "Private agent channel.",
+        "suggestedPrompts": [],
+        "allowedGroups": [],
+        "override": null,
+        "summary": null,
+        "summaryAt": null,
+        "title": null,
+        "opening": null,
+        "shared": false,
+        "lastMessage": null,
+        "lastMessageSourceId": null,
+        "lastMessageAt": null,
+        "lastMessageAgentId": null,
+        "deletedAt": null,
+        "createdAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        }
+      }
+    },
+    {
+      "t": "row",
+      "table": "channel_memberships",
+      "row": {
+        "channelId": "channel_00000000-0000-4000-8000-000000000002",
+        "userId": "regular-edits-person-SUITE",
+        "pinnedAt": null,
+        "lastReadAt": null,
+        "lastReadMessageId": null,
+        "createdAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        }
+      }
+    },
+    {
+      "t": "row",
+      "table": "channel_agents",
+      "row": {
+        "channelId": "channel_00000000-0000-4000-8000-000000000002",
+        "agentId": "agent_00000000-0000-4000-8000-000000000006",
+        "defaultModel": null,
+        "createdAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        }
+      }
+    },
+    {
+      "t": "row",
+      "table": "schedules",
+      "row": {
+        "id": "00000000-0000-4000-8000-000000000008",
+        "kind": "check_in",
+        "ownerUserId": "regular-edits-person-SUITE",
+        "agentId": "agent_00000000-0000-4000-8000-000000000006",
+        "channelId": "channel_00000000-0000-4000-8000-000000000002",
+        "threadId": "00000000-0000-4000-8000-000000000007",
+        "title": "",
+        "instruction": "",
+        "state": "active",
+        "enabledAt": null,
+        "completedAt": null,
+        "cron": null,
+        "timezone": null,
+        "intervalMinutes": 240,
+        "nextRunAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        },
+        "lastRunAt": null,
+        "lastStatus": "idle",
+        "lastError": null,
+        "sourceLink": null,
+        "goalId": null,
+        "goalLinkedByRun": false,
+        "goalByTitle": false,
+        "successCriteria": null,
+        "progress": "",
+        "lastResult": null,
+        "subscriptions": [],
+        "recurring": false,
+        "endsWhenMet": false,
+        "draft": false,
+        "destination": null,
+        "onlyIf": null,
+        "createdAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        }
+      }
+    },
+    {
+      "t": "row",
+      "table": "personal_memories",
+      "row": {
+        "id": "desktop-fixture-there-SUITE",
+        "organizationId": "regular-edits-src-SUITE",
+        "ownerUserId": "regular-edits-person-SUITE",
+        "externalId": "desktop-fixture-record-SUITE",
+        "content": "Prefers coffee, black, before nine.",
+        "provenance": "import",
+        "enabled": true,
+        "reviewState": "unreviewed",
+        "formedBy": "person"
+      }
+    },
+    {
+      "t": "row",
+      "table": "bot_instructions_files",
+      "row": {
+        "botId": "agent_00000000-0000-4000-8000-000000000001",
+        "text": "Step 1: plan the day around the meetings, then the trips.\nStep 2: plan the day around the meetings, then the trips.\nStep 3: plan the day around the meetings, then the trips.\nStep 4: plan the day around the meetings, then the trips.\nStep 5: plan the day around the meetings, then the trips.\nStep 6: plan the day around the meetings, then the trips.\nStep 7: plan the day around the meetings, then the trips.\nStep 8: plan the day around the meetings, then the trips.\nStep 9: plan the day around the meetings, then the trips.\nStep 10: plan the day around the meetings, then the trips.\nStep 11: plan the day around the meetings, then the trips.\nStep 12: plan the day around the meetings, then the trips.\nStep 13: plan the day around the meetings, then the trips.\nStep 14: plan the day around the meetings, then the trips.\nStep 15: plan the day around the meetings, then the trips.\nStep 16: plan the day around the meetings, then the trips.\nStep 17: plan the day around the meetings, then the trips.\nStep 18: plan the day around the meetings, then the trips.\nStep 19: plan the day around the meetings, then the trips.\nStep 20: plan the day around the meetings, then the trips.\nStep 21: plan the day around the meetings, then the trips.\nStep 22: plan the day around the meetings, then the trips.\nStep 23: plan the day around the meetings, then the trips.\nStep 24: plan the day around the meetings, then the trips.\nStep 25: plan the day around the meetings, then the trips.\nStep 26: plan the day around the meetings, then the trips.\nStep 27: plan the day around the meetings, then the trips.\nStep 28: plan the day around the meetings, then the trips.\nStep 29: plan the day around the meetings, then the trips.\nStep 30: plan the day around the meetings, then the trips.\nStep 31: plan the day around the meetings, then the trips.\nStep 32: plan the day around the meetings, then the trips.\nStep 33: plan the day around the meetings, then the trips.\nStep 34: plan the day around the meetings, then the trips.\nStep 35: plan the day around the meetings, then the trips.\nStep 36: plan the day around the meetings, then the trips.\nStep 37: plan the day around the meetings, then the trips.\nStep 38: plan the day around the meetings, then the trips.\nStep 39: plan the day around the meetings, then the trips.\nStep 40: plan the day around the meetings, then the trips.\nStep 41: plan the day around the meetings, then the trips.\nStep 42: plan the day around the meetings, then the trips.\nStep 43: plan the day around the meetings, then the trips.\nStep 44: plan the day around the meetings, then the trips.\nStep 45: plan the day around the meetings, then the trips.\nStep 46: plan the day around the meetings, then the trips.\nStep 47: plan the day around the meetings, then the trips.\nStep 48: plan the day around the meetings, then the trips.\nStep 49: plan the day around the meetings, then the trips.\nStep 50: plan the day around the meetings, then the trips.\nStep 51: plan the day around the meetings, then the trips.\nStep 52: plan the day around the meetings, then the trips.\nStep 53: plan the day around the meetings, then the trips.\nStep 54: plan the day around the meetings, then the trips.\nStep 55: plan the day around the meetings, then the trips.\nStep 56: plan the day around the meetings, then the trips.\nStep 57: plan the day around the meetings, then the trips.\nStep 58: plan the day around the meetings, then the trips.\nStep 59: plan the day around the meetings, then the trips.\nStep 60: plan the day around the meetings, then the trips.\nStep 61: plan the day around the meetings, then the trips.\nStep 62: plan the day around the meetings, then the trips.\nStep 63: plan the day around the meetings, then the trips.\nStep 64: plan the day around the meetings, then the trips.\nStep 65: plan the day around the meetings, then the trips.\nStep 66: plan the day around the meetings, then the trips.\nStep 67: plan the day around the meetings, then the trips.\nStep 68: plan the day around the meetings, then the trips.\nStep 69: plan the day around the meetings, then the trips.\nStep 70: plan the day around the meetings, then the trips.\nStep 71: plan the day around the meetings, then the trips.\nStep 72: plan the day around the meetings, then the trips.\nStep 73: plan the day around the meetings, then the trips.\nStep 74: plan the day around the meetings, then the trips.\nStep 75: plan the day around the meetings, then the trips.\nStep 76: plan the day around the meetings, then the trips.\nStep 77: plan the day around the meetings, then the trips.\nStep 78: plan the day around the meetings, then the trips.\nStep 79: plan the day around the meetings, then the trips.\nStep 80: plan the day around the meetings, then the trips.\nStep 81: plan the day around the meetings, then the trips.\nStep 82: plan the day around the meetings, then the trips.\nStep 83: plan the day around the meetings, then the trips.\nStep 84: plan the day around the meetings, then the trips.\nStep 85: plan the day around the meetings, then the trips.\nStep 86: plan the day around the meetings, then the trips.\nStep 87: plan the day around the meetings, then the trips.\nStep 88: plan the day around the meetings, then the trips.\nStep 89: plan the day around the meetings, then the trips.\nStep 90: plan the day around the meetings, then the trips.\nStep 91: plan the day around the meetings, then the trips.\nStep 92: plan the day around the meetings, then the trips.\nStep 93: plan the day around the meetings, then the trips.\nStep 94: plan the day around the meetings, then the trips.\nStep 95: plan the day around the meetings, then the trips.\nStep 96: plan the day around the meetings, then the trips.\nStep 97: plan the day around the meetings, then the trips.\nStep 98: plan the day around the meetings, then the trips.\nStep 99: plan the day around the meetings, then the trips.\nStep 100: plan the day around the meetings, then the trips.\nStep 101: plan the day around the meetings, then the trips.\nStep 102: plan the day around the meetings, then the trips.\nStep 103: plan the day around the meetings, then the trips.\nStep 104: plan the day around the meetings, then the trips.\nStep 105: plan the day around the meetings, then the trips.\nStep 106: plan the day around the meetings, then the trips.\nStep 107: plan the day around the meetings, then the trips.\nStep 108: plan the day around the meetings, then the trips.\nStep 109: plan the day around the meetings, then the trips.\nStep 110: plan the day around the meetings, then the trips.\nStep 111: plan the day around the meetings, then the trips.\nStep 112: plan the day around the meetings, then the trips.\nStep 113: plan the day around the meetings, then the trips.\nStep 114: plan the day around the meetings, then the trips.\nStep 115: plan the day around the meetings, then the trips.\nStep 116: plan the day around the meetings, then the trips.\nStep 117: plan the day around the meetings, then the trips.\nStep 118: plan the day around the meetings, then the trips.\nStep 119: plan the day around the meetings, then the trips.\nStep 120: plan the day around the meetings, then the trips.",
+        "updatedBy": "regular-edits-person-SUITE",
+        "updatedAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        },
+        "createdAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        }
+      }
+    },
+    {
+      "t": "row",
+      "table": "schedules",
+      "row": {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "kind": "routine",
+        "ownerUserId": "regular-edits-person-SUITE",
+        "agentId": "agent_00000000-0000-4000-8000-000000000006",
+        "channelId": "channel_00000000-0000-4000-8000-000000000002",
+        "threadId": "00000000-0000-4000-8000-000000000007",
+        "title": "Digest",
+        "instruction": "Sum up my evening. (1)",
+        "state": "active",
+        "enabledAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        },
+        "completedAt": null,
+        "cron": "0 8 * * *",
+        "timezone": "UTC",
+        "intervalMinutes": null,
+        "nextRunAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        },
+        "lastRunAt": null,
+        "lastStatus": null,
+        "lastError": null,
+        "sourceLink": null,
+        "goalId": null,
+        "goalLinkedByRun": false,
+        "goalByTitle": false,
+        "successCriteria": null,
+        "progress": "",
+        "lastResult": null,
+        "subscriptions": [],
+        "recurring": false,
+        "endsWhenMet": false,
+        "draft": false,
+        "destination": null,
+        "onlyIf": null,
+        "createdAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        }
+      }
+    },
+    {
+      "t": "row",
+      "table": "schedules",
+      "row": {
+        "id": "00000000-0000-4000-8000-000000000004",
+        "kind": "routine",
+        "ownerUserId": "regular-edits-person-SUITE",
+        "agentId": "agent_00000000-0000-4000-8000-000000000006",
+        "channelId": "channel_00000000-0000-4000-8000-000000000002",
+        "threadId": "00000000-0000-4000-8000-000000000007",
+        "title": "Digest",
+        "instruction": "Sum up my evening. (2)",
+        "state": "active",
+        "enabledAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        },
+        "completedAt": null,
+        "cron": "0 8 * * *",
+        "timezone": "UTC",
+        "intervalMinutes": null,
+        "nextRunAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        },
+        "lastRunAt": null,
+        "lastStatus": null,
+        "lastError": null,
+        "sourceLink": null,
+        "goalId": null,
+        "goalLinkedByRun": false,
+        "goalByTitle": false,
+        "successCriteria": null,
+        "progress": "",
+        "lastResult": null,
+        "subscriptions": [],
+        "recurring": false,
+        "endsWhenMet": false,
+        "draft": false,
+        "destination": null,
+        "onlyIf": null,
+        "createdAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        }
+      }
+    },
+    {
+      "t": "row",
+      "table": "schedules",
+      "row": {
+        "id": "00000000-0000-4000-8000-000000000005",
+        "kind": "routine",
+        "ownerUserId": "regular-edits-person-SUITE",
+        "agentId": "agent_00000000-0000-4000-8000-000000000006",
+        "channelId": "channel_00000000-0000-4000-8000-000000000002",
+        "threadId": "00000000-0000-4000-8000-000000000007",
+        "title": "Every weekday morning, read the overnight mail, the calendar and the open tasks, and say what needs me first, and say what needs me first, and say what needs me first, and say what needs me first, and say what needs me first, and say what needs me first, and say what needs me first, and say what needs me first, then stop",
+        "instruction": "Sum up my evening. (3)",
+        "state": "active",
+        "enabledAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        },
+        "completedAt": null,
+        "cron": "0 8 * * *",
+        "timezone": "UTC",
+        "intervalMinutes": null,
+        "nextRunAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        },
+        "lastRunAt": null,
+        "lastStatus": null,
+        "lastError": null,
+        "sourceLink": null,
+        "goalId": null,
+        "goalLinkedByRun": false,
+        "goalByTitle": false,
+        "successCriteria": null,
+        "progress": "",
+        "lastResult": null,
+        "subscriptions": [],
+        "recurring": false,
+        "endsWhenMet": false,
+        "draft": false,
+        "destination": null,
+        "onlyIf": null,
+        "createdAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        }
+      }
+    },
+    {
+      "t": "row",
+      "table": "skills",
+      "row": {
+        "id": "desktop-fixture-SUITE",
+        "slug": "desktop-fixture-SUITE",
+        "title": "Shipped",
+        "summary": "Shipped with OpenBot.",
+        "instructions": "Do the shipped thing.",
+        "origin": "catalogue",
+        "ownerUserId": null,
+        "tools": [],
+        "botId": null,
+        "createdAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        }
+      }
+    },
+    {
+      "t": "row",
+      "table": "skill_files",
+      "row": {
+        "skillId": "desktop-fixture-SUITE",
+        "path": "notes.md",
+        "bytes": {
+          "$bytes": "S2VwdCB0aGVyZS4="
+        },
+        "sizeBytes": 11,
+        "createdAt": {
+          "$date": "2026-12-01T09:00:00.000Z"
+        }
+      }
+    }
+  ]
+}

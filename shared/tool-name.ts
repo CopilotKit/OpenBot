@@ -251,14 +251,17 @@ export function appToolName(server: string, tool: string): ToolName {
   if (broker) {
     const appWords = wordsOf(broker);
     const toolWords = wordsOf(tool);
-    const leads = appWords.every((word, index) => toolWords[index] === word);
-    const action = leads ? toolWords.slice(appWords.length) : toolWords;
-    return {
-      label: nameInWords(
-        action.length > 0 ? humanise(action.join(" ")) : humanise(tool),
-      ),
-      detail: connectorName(server),
-    };
+    const brandWords = wordsOf(connectorName(server));
+    let action = toolWords;
+    // Once as the vendor's prefix, and now and then again in its own words
+    // (`GOOGLEDRIVE_GOOGLE_DRIVE_DELETE_FOLDER_OR_FILE_ACTION`).
+    for (const lead of [appWords, brandWords])
+      if (
+        action.length > lead.length &&
+        lead.every((word, index) => action[index] === word)
+      )
+        action = action.slice(lead.length);
+    return sayingItsApp(nameInWords(humanise(action.join(" "))), server);
   }
   /*
    * A vendor that leads its own tool names with its name (`notion-fetch`) is named once, as the
@@ -270,10 +273,10 @@ export function appToolName(server: string, tool: string): ToolName {
     toolLead.length > serverLead.length &&
     serverLead.every((word, index) => toolLead[index] === word)
   )
-    return {
-      label: nameInWords(humanise(toolLead.slice(serverLead.length).join(" "))),
-      detail: connectorName(server),
-    };
+    return sayingItsApp(
+      nameInWords(humanise(toolLead.slice(serverLead.length).join(" "))),
+      server,
+    );
   const label = humanise(tool);
 
   /*
@@ -304,8 +307,33 @@ export function appToolName(server: string, tool: string): ToolName {
   const named = containsPhrase(wordsActedOn, serverWords);
   const said = nameInWords(label);
   return named
-    ? { label: said }
+    ? { label: sayingItsApp(said, server).label }
     : { label: said, detail: connectorName(server) };
+}
+
+/**
+ * An action that names its own app, with the app's name as the app writes it and not said a second
+ * time beside it: "Upload or create a file in Slack", "Create Linear issue", "Cancel GitHub pages
+ * deployment". Any other action has its app beside it.
+ *
+ * FOUND ON AN APPROVAL CARD (31 Dec 2026): "Upload or create a file in slack on Slack". Of the 5,150
+ * actions recorded from 15 apps, 72 name their app in the middle or at the end, where the vendor's
+ * prefix rule doesn't look. The name is kept, never cut out: GitHub's Pages and Actions are products.
+ */
+function sayingItsApp(label: string, server: string): ToolName {
+  const app = connectorName(server);
+  // OpenBot's own Routines act on routines, which is a word there and not the app's name.
+  if (server === ROUTINES_APP) return { label };
+  const forms = [wordsOf(app), wordsOf(brokeredApp(server) ?? server)]
+    .filter((words) => words.length > 0)
+    .map((words) => words.map(escaped).join("\\s+"));
+  const named = new RegExp(`(?<=\\s)(?:${forms.join("|")})(?=\\s|$)`, "gi");
+  const said = label.replace(named, () => app);
+  return named.test(label) ? { label: said } : { label, detail: app };
+}
+
+function escaped(word: string): string {
+  return word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /**
@@ -1085,6 +1113,9 @@ function manageBotAsk(action: unknown, name: string, template = ""): string {
       return `stop ${name ? `${name}'s` : "a Bot's"} delegated task`;
     case "restore_computer":
       return `restore ${name ? `${name}'s` : "a Bot's"} computer from a saved copy`;
+    // The Computer beside a conversation, as its Turn on says it.
+    case "turn_on_computer":
+      return `turn on ${name ? `${name}'s` : "a Bot's"} computer`;
     default:
       return `change ${bot}`;
   }
@@ -1318,12 +1349,16 @@ function approvalParts(
   const slash = action.toolRef.indexOf("/");
   const app = action.toolRef.slice(0, slash);
   if (slash > 0 && app === action.scope) {
-    const { label } = appToolName(app, action.toolRef.slice(slash + 1));
+    const { label, detail } = appToolName(app, action.toolRef.slice(slash + 1));
     const words = lowerFirst(label);
+    const place = namedApp(app, titleOf);
+    // Said already, by the name it goes by: "create Linear issue". An app somebody named with a plain
+    // word is still named ("get request on requests"), and so is one given a name of its own.
+    const said = detail === undefined && place !== app && label.includes(place);
     return {
       action: action.account ? `${words} from ${action.account}` : words,
-      place: namedApp(app, titleOf),
-      joiner: "on",
+      place,
+      joiner: said ? null : "on",
     };
   }
   /*
@@ -2021,11 +2056,12 @@ export function ruleTitle(
         ? settingsAsk(tool, undefined, undefined)
         : undefined;
     if (ask) return { title: upper(ask), place: named };
-    const { action, place } = approvalWords(
-      { toolRef: ref, scope: app },
-      titleOf,
-    );
-    return { title: `${upper(action)} on ${place}`, place: named };
+    return {
+      title: upper(
+        approvalPhrase({ toolRef: ref, scope: app }, undefined, titleOf),
+      ),
+      place: named,
+    };
   }
   if (ref.includes("*")) return { title: rule.toolRef, place: false };
   return {

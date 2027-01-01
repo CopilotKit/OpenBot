@@ -583,6 +583,9 @@ The desktop installer bundles the Intelligence CLI and the Node runtime that run
   `https://pkg.pr.new/CopilotKit/Intelligence/<package>@<commit>`, where `<package>` is
   `copilotkit`, `copilotkit-pr` or `copilotkit-push` and `<commit>` is 7 to 40 lowercase hex
   characters, such as `https://pkg.pr.new/CopilotKit/Intelligence/copilotkit-pr@4dd2119`
+- `file:` and the name of a package kept beside `intelligence-cli.json`, such as
+  `file:copilotkit-cli.tgz`, with the package's SHA-256 in `cliSha256`. The build checks the file
+  before it unpacks it, and a wrong or missing SHA-256 stops the build
 
 pkg.pr.new also serves a preview by PR number (`copilotkit-pr@123`) or by branch
 (`copilotkit-pr@main`), and the bot comment on a PR links the PR-number form. Those move with every
@@ -614,10 +617,10 @@ same `lockfileSha256` carry the same dependency tree.
 
 Cutting a release candidate or beta pins `cli` to an exact version when it names an npm dist-tag,
 whether `latest`, `next` or another. The tag is replaced with the version it resolves to at that
-moment. An exact version and a pkg.pr.new URL are left as they are: a version cannot move, and the
-only pkg.pr.new URL a build accepts names a commit. So the candidate and the release built from it
-carry the same CLI. A final release cannot change the file. The pin stays on the release branch: the
-merge-back PR keeps main's own choice, as described under
+moment. An exact version, a pkg.pr.new URL and a file are left as they are: a version cannot move,
+the only pkg.pr.new URL a build accepts names a commit, and a file has its SHA-256. So the candidate
+and the release built from it carry the same CLI. A final release cannot change the file. The pin
+stays on the release branch: the merge-back PR keeps main's own choice, as described under
 [Finishing a candidate](#finishing-a-candidate).
 
 To assemble the bundle locally, from the repository root:
@@ -1384,7 +1387,7 @@ A job added to `ci.yml` is covered by it without anybody updating a list.
 | `native types` | a type error in the `mobile` app, which installs from its own npm lockfile |
 | `app (real browser)`, `app (real browser, Chromium) (shard N of 6)`, `app (real browser, WebKit) (shard N of 6)`, `app (real browser, desktop setup window)` | the app and desktop setup window behavior only a real browser shows, such as layout, and following the system's light or dark, in Chromium and in WebKit, the engine the Mac window draws with: the cross-browser list runs in six shards for each engine, and all twelve must pass |
 | `tests`, `tests (shard N of 5)` | a decision made wrongly, in isolation: the suite runs in five shards, and `tests` passes only when every shard did and their counts reach the floor |
-| `tests (changed files)` | the same, for a pull request that changes only tests: the changed test files and every test that names one, run on their own; and for a pull request whose own changes reach few tests by the module graph (scripts/ci-affected.ts), those tests in place of the suite's shards, the real-browser jobs and `startup`. A pull request changing a file on `.github/ci-run-everything.json` or the test harness, a release or pin pull request (labelled `release`), one labelled `full-ci`, and every push to `main` run everything; a red `main` is reverted (`main-red-revert.yml`) |
+| `tests (changed files)` | the same, for a pull request that changes only tests: the changed test files and every test that names one, run on their own; and for a pull request whose own changes reach few tests by the module graph (scripts/ci-affected.ts), those tests in place of the suite's shards, the real-browser jobs and `startup`. Either way, a test that lists a folder runs too, unless a `ci-reads` comment beside the listing says which files it reads and none of them changed. A pull request changing a file on `.github/ci-run-everything.json` or the test harness, a release or pin pull request (labelled `release`), one labelled `full-ci`, and every push to `main` run everything; a red `main` is reverted (`main-red-revert.yml`) |
 | `typescript langgraph engine` | a type error or a failing test in the TypeScript LangGraph engine, the default Bot engine |
 | `python harnesses` | a provider-boundary regression in a Python Bot harness; every harness is tested to the end and each failing one is named in its own error |
 | `compose config` | a Compose file an older Compose cannot read |
@@ -1590,8 +1593,8 @@ new person's can't. **Model lifecycle** (`.github/workflows/model-lifecycle.yml`
 [`scripts/model-lifecycle.ts`](../scripts/model-lifecycle.ts) daily, and on a pull request that
 changes the lock, a default or the recording. It checks every model ID OpenBot ships (every model the
 lock verifies, and every default: `shared/model-providers.json`, the named address rows in
-`shared/ai-providers.ts`, the Desktop's learning model, the sign-in model and the example Bots)
-against:
+`shared/ai-providers.ts`, the Desktop's learning model, the sign-in model, the example Bots and each
+example tenant package's `model.yaml`) against:
 
 - each provider's published deprecations page, read live on every run, with no key:
   Anthropic's (`https://platform.claude.com/docs/en/about-claude/model-deprecations.md`), OpenAI's
@@ -1607,6 +1610,30 @@ against:
   report names the day it was recorded. A provider with no recording is checked against its
   deprecations page alone, and the report says so.
 
+**Each plan and gateway is read by its own list.** A model can leave one route and stay on another: in
+December 2026 OpenAI took gpt-5.6-sol and gpt-5.6-terra off ChatGPT plans and kept both on its API.
+[`scripts/model-routes.ts`](../scripts/model-routes.ts) reads, live and with no key:
+
+- a ChatGPT plan: OpenAI's Codex models page (`https://learn.chatgpt.com/docs/models`), which says in
+  words which models left "Codex with ChatGPT sign-in", when, and what replaces each, and the catalogue
+  Codex ships. The catalogue alone isn't enough: it still listed both models weeks after they left.
+- a Claude plan: Anthropic's Claude Code models page. Anthropic publishes no list of what a plan can
+  run, only the models it takes off the plans' model list. Such a model still answers by its ID, so it's
+  a warning, unless it's a default.
+- OpenRouter, TrustedRouter, Cloudflare, Privatemode AI and xAI: the models each publishes. Only
+  OpenRouter gives end dates; on the others a model is seen the day it goes.
+- Amazon Bedrock: the model's card in AWS's docs, with its lifecycle state and end-of-life date.
+
+LiteLLM and any OpenAI-compatible address serve what their owner set up, so there is no list to read.
+The report says all of this under "Not checked".
+
+A default written for OpenAI's API is also what a ChatGPT plan is handed when nobody picked a model, so
+a model that left the plan is reported with those places too (the provider's default, a tenant
+package). It fails while the lock still offers the model on a plan. Once the lock refuses it there, a
+plan answers with a model of its own, and the places are listed without failing. The lock's words for
+it, "This model left ChatGPT plans", are kept apart from a retirement's, because the ID is still good
+with a key.
+
 So a shutdown a provider announces on its deprecations page turns the daily run red the same day.
 A change that shows only in a keyed catalogue (a model closed to new users with no page entry, as
 Google did to gemini-2.5-flash on 2026-12-01) is seen at the next recording. `--live` reads the
@@ -1618,7 +1645,8 @@ couldn't be read or no longer parses. Each page is read by its structure, not it
 in Markdown, HTML or Markdoc, whose header cells name a model, a shutdown or retirement date and a
 replacement, under any heading and with its columns in any order. A page that gives no rows, or
 far fewer than it should (`MIN_SCHEDULE_ROWS` in the script, about half of what each gave on
-2026-12-16), fails the check with the provider's name and the page's address. A model only the lock offers with a future shutdown date is
+2026-12-16, and `MIN_ENTRIES` for the plans and gateways), or has a heading about a retirement whose
+models can't be read, fails the check with the provider's name and the page's address. A model only the lock offers with a future shutdown date is
 listed as a warning: people may pick it until then, and the lock refresh refuses it the day it's
 retired. A failing daily run posts one line naming the IDs, with the run's link, to
 #staging-alerts. To fix one, move the default to the provider's replacement and refresh the lock.

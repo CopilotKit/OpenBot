@@ -30,6 +30,7 @@ class SocketDouble {
   onerror: (() => void) | null = null;
   onclose: (() => void) | null = null;
   constructor(readonly url: string) {
+    sockets.push(url);
     queueMicrotask(() => this.onopen?.());
   }
   send() {}
@@ -41,7 +42,11 @@ class SocketDouble {
 
 /** The computer's wheel, as the server answers for it. */
 let holder: "bot" | "human" = "bot";
+/** Where the computer is: up, unless a test turns it off. Opening the terminal's socket on one that is off starts it. */
+let computerState: "ready" | "starting" | "absent" = "ready";
 const asked: string[] = [];
+/** The sockets opened, by address. */
+const sockets: string[] = [];
 
 function controlState() {
   return {
@@ -71,6 +76,12 @@ beforeAll(() => {
     asked.push(`${init?.method ?? "GET"} ${path}`);
     if (path.endsWith("/control/take")) holder = "human";
     if (path.endsWith("/control/release")) holder = "bot";
+    if (path.endsWith("/wake") && init?.method === "POST") {
+      computerState = "starting";
+      return Response.json({ botId: "wheel-bot", state: computerState });
+    }
+    if (path.endsWith("/computers/wheel-bot"))
+      return Response.json({ botId: "wheel-bot", state: computerState });
     if (path.includes("/control")) return Response.json(controlState());
     if (path === ME_PATH)
       return meResponse({ user: { id: "ada", name: "Ada" } });
@@ -81,7 +92,9 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   holder = "bot";
+  computerState = "ready";
   asked.length = 0;
+  sockets.length = 0;
 });
 
 afterAll(() => {
@@ -191,4 +204,27 @@ test("Take control in the terminal gives the terminal the keyboard, says so in t
     ),
   );
   expect(document.querySelector('[aria-label="The Bot\'s screen"]')).toBeNull();
+});
+
+test("opening the terminal of a computer that is off opens no socket and asks nothing; Turn on starts it, and the terminal opens", async () => {
+  computerState = "absent";
+  const view = renderWithQueries(<ComputerTerminal computerId="wheel-bot" />);
+  const turnOn = await view.findByRole("button", { name: "Turn on" });
+  await Bun.sleep(50);
+  // The terminal's socket finds the computer it opens on, which starts one that is off: none is opened.
+  expect(sockets).toEqual([]);
+  expect(asked.filter((line) => !line.startsWith("GET "))).toEqual([]);
+
+  act(() => turnOn.click());
+  await waitFor(() =>
+    expect(sockets).toEqual([
+      expect.stringContaining(
+        "/api/v2/organizations/default/computers/wheel-bot/terminal",
+      ),
+    ]),
+  );
+  expect(asked.filter((line) => !line.startsWith("GET "))).toEqual([
+    "POST /api/v2/organizations/default/computers/wheel-bot/wake",
+  ]);
+  expect(view.queryByRole("button", { name: "Turn on" })).toBeNull();
 });

@@ -189,6 +189,8 @@ pub struct Facts {
     pub cli_log: Option<(PathBuf, String)>,
     /// The end of the server container's log, or None when the server isn't running.
     pub server_log: Option<String>,
+    /// Native Self-Contained: the end of each of its processes' logs (`Local::own_logs`).
+    pub own_logs: Vec<(PathBuf, String)>,
     /// The end of the speech log, oldest first: the end of the one set aside (`speech.log.1`) when
     /// the current one is shorter than the budget, then the current one. Empty when there is none.
     pub speech_log: Vec<(PathBuf, String)>,
@@ -208,11 +210,25 @@ pub struct Sources<'a> {
     pub home: Option<&'a str>,
     /// The engine to measure: the one the back end runs on, or the one answering.
     pub engine: Ask<crate::engine::Address>,
-    /// The end of the server container's log, or nothing when the server isn't running.
-    pub server_log: Ask<String>,
+    /// What the OpenBot on this computer logged, or nothing when there is none.
+    pub local: Ask<Local>,
     /// How long anything that asks the engine may take: `LIMIT`, or less in a test.
     pub limit: Duration,
 }
+
+/// What the OpenBot on this computer logged, however it runs (`LocalOpenBot`).
+#[derive(Debug, Default)]
+pub struct Local {
+    /// The end of its server's log, read for model provider errors only (`provider_refusals`):
+    /// the server container's in Regular, the server process's file in native.
+    pub server_log: Option<String>,
+    /// Native Self-Contained: the end of each of its processes' logs (`native_log`). Regular's run
+    /// in containers, whose logs the engine keeps.
+    pub own_logs: Vec<(PathBuf, String)>,
+}
+
+/// How much of the end of each native process's log goes in (`native_log`).
+pub const NATIVE_TAIL_BYTES: u64 = 64 * 1024;
 
 /// How many of the server's latest `model-provider-refused` lines go in.
 pub const SERVER_REFUSAL_LINES: usize = 50;
@@ -239,8 +255,8 @@ read here. What hasn't answered by the deadline is left out and named in `Facts:
 pub fn gather(sources: Sources) -> String {
     let limit = sources.limit;
     let deadline = Instant::now() + limit;
-    let server_log = sources.server_log;
-    let server = ask(move || server_log(deadline));
+    let local = sources.local;
+    let server = ask(move || local(deadline));
     let find_engine = sources.engine;
     let engine = ask(move || match find_engine(deadline) {
         Ok(Some(address)) => Ok(Some(measure_engine(&address, deadline))),
@@ -256,7 +272,7 @@ pub fn gather(sources: Sources) -> String {
         .home
         .and_then(|home| read(cli_log(Path::new(home)), CLI_TAIL_BYTES));
     let speech_log = crate::speech::diagnostics::path()
-        .map(|path| speech_log(&path, SPEECH_TAIL_BYTES))
+        .map(|path| rotated_log(&path, SPEECH_TAIL_BYTES))
         .unwrap_or_default();
 
     let mut missed = Vec::new();
@@ -273,11 +289,11 @@ pub fn gather(sources: Sources) -> String {
             None
         }
     };
-    let server_log = match server.by(deadline + HANDOVER) {
-        Some(Ok(log)) => log,
+    let local = match server.by(deadline + HANDOVER) {
+        Some(Ok(local)) => local.unwrap_or_default(),
         Some(Err(NoAnswer)) | None => {
             missed.push(Missed::ServerLog);
-            None
+            Local::default()
         }
     };
     if !missed.is_empty() {
@@ -298,7 +314,8 @@ pub fn gather(sources: Sources) -> String {
         engine,
         desktop_log,
         cli_log,
-        server_log,
+        server_log: local.server_log,
+        own_logs: local.own_logs,
         speech_log,
         missed,
         limit,
@@ -306,9 +323,10 @@ pub fn gather(sources: Sources) -> String {
     bundle(&facts, sources.home)
 }
 
-/// The last `max_bytes` of the speech log at `current`, oldest first: when the current file is
-/// shorter than that, the end of the one it set aside (`speech.log.1`) comes before it.
-pub fn speech_log(current: &Path, max_bytes: u64) -> Vec<(PathBuf, String)> {
+/// The last `max_bytes` of the log at `current` that sets itself aside as it grows (the speech
+/// log, a native process's log), oldest first: when the current file is shorter than that, the end
+/// of the one it set aside (`speech.log.1`) comes before it.
+pub fn rotated_log(current: &Path, max_bytes: u64) -> Vec<(PathBuf, String)> {
     let mut found = Vec::new();
     // What the current file leaves of the budget when it is read whole; nothing when it was cut.
     let mut left = max_bytes;
@@ -460,6 +478,18 @@ pub fn bundle(facts: &Facts, home: Option<&str>) -> String {
     };
     file(&mut out, "OpenBot Desktop log (end)", &facts.desktop_log);
     file(&mut out, "Backend CLI log (end)", &facts.cli_log);
+    // Native Self-Contained: the OpenBot server, the backend, the database and the Agent Computer
+    // are processes of this app, each with its own log under the installation.
+    if !facts.own_logs.is_empty() {
+        out.push_str("\n## OpenBot's own processes (end of each log)\n");
+        for (path, tail) in &facts.own_logs {
+            out.push_str(&format!(
+                "\n{}\n\n```\n{}\n```\n",
+                path.display(),
+                tail.trim_end()
+            ));
+        }
+    }
     // What a model provider really said when a Bot's turn failed: the server writes it to its own
     // log and nowhere else, and the person reads only a sentence about it.
     out.push_str("\n## Model provider errors (server log)\n\n");
@@ -1357,11 +1387,11 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let current = folder.join("speech.log");
         let set_aside = folder.join("speech.log.1");
-        assert_eq!(speech_log(&current, 1024), Vec::new());
+        assert_eq!(rotated_log(&current, 1024), Vec::new());
 
         std::fs::write(&current, "3 session=0 available(cy-GB) = Unavailable\n").unwrap();
         assert_eq!(
-            speech_log(&current, 1024),
+            rotated_log(&current, 1024),
             [(
                 current.clone(),
                 "3 session=0 available(cy-GB) = Unavailable\n".to_owned()
@@ -1370,7 +1400,7 @@ mod tests {
 
         std::fs::write(&set_aside, "1 session=7 listening\n2 session=7 end\n").unwrap();
         assert_eq!(
-            speech_log(&current, 1024),
+            rotated_log(&current, 1024),
             [
                 (
                     set_aside.clone(),
@@ -1383,7 +1413,7 @@ mod tests {
             ]
         );
         // The current one fills the budget: the set-aside one stays out, and nothing is cut short.
-        let found = speech_log(&current, 20);
+        let found = rotated_log(&current, 20);
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].0, current);
         let _ = std::fs::remove_dir_all(folder);
@@ -1430,7 +1460,7 @@ mod tests {
             "2026-11-20T18:21:25.340Z INFO  [watch] OpenBot stopped answering and is not running\n",
         )
         .unwrap();
-        let never = |_: Instant| -> Result<Option<String>, NoAnswer> {
+        let never = |_: Instant| -> Result<Option<Local>, NoAnswer> {
             std::thread::sleep(Duration::from_secs(60));
             Ok(None)
         };
@@ -1444,7 +1474,7 @@ mod tests {
                 std::thread::sleep(Duration::from_secs(60));
                 Ok(None)
             }),
-            server_log: Box::new(never),
+            local: Box::new(never),
             limit: Duration::from_secs(1),
         });
         let took = started.elapsed();

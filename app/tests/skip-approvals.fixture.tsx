@@ -112,7 +112,7 @@ const router = createRouter({
         "/bots/$agentId/approvals",
         () => (
           <PageShell title="Approvals">
-            <BotApprovalRules agentId="general-assistant" />
+            <BotApprovalRules agentId="general-assistant" mayChangeBot />
           </PageShell>
         ),
       ),

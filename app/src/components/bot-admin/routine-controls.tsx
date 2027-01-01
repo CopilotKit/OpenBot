@@ -1,3 +1,4 @@
+import { WorkButton } from "@/components/licence/work-button";
 import { useMutation } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { IconPlayerPlay } from "@/components/icons";
@@ -82,7 +83,7 @@ export function TestRoutineButton({
   };
   return (
     <>
-      <Button
+      <WorkButton
         data-routine-test=""
         onClick={() => {
           start.reset();
@@ -94,7 +95,7 @@ export function TestRoutineButton({
       >
         <IconPlayerPlay data-icon="inline-start" />
         {tested ? "Test again" : "Test"}
-      </Button>
+      </WorkButton>
       <Dialog
         onOpenChange={(next) => {
           if (!next && !start.isPending) setOpen(false);

@@ -294,6 +294,8 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "organization.member_joined": "Join an organization",
   "organization.member_removed": "Remove a member",
   "organization.member_role_changed": "Change a member's role",
+  "organization.plan_canceled": "Cancel the plan",
+  "organization.plan_kept": "Keep the plan",
   "organization.deleted": "Delete an organization",
   "team.created": "Create a team",
   "team.updated": "Change a team",

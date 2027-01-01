@@ -22,6 +22,8 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { updateChiefOfStaffScheduleMutationOptions } from "@/lib/chief-of-staff/mutations";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
+import { useReadOnly } from "@/lib/licence/read-only";
+import { NOT_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { usePersonClock } from "@/lib/schedule-clock";
 import { cn } from "@/lib/utils";
@@ -67,6 +69,7 @@ export function ChiefOfStaffScheduleScreen() {
   const off = state.data?.off ?? null;
   const id = useId();
   const clock = usePersonClock();
+  const readOnly = useReadOnly();
   const update = useMutation(
     updateChiefOfStaffScheduleMutationOptions(queryClient),
   );
@@ -130,9 +133,11 @@ export function ChiefOfStaffScheduleScreen() {
               value={
                 chief.paused
                   ? "None while it's paused."
-                  : chief.nextSweepAt
-                    ? lookWhen(chief.nextSweepAt, clock)
-                    : "None while proactivity is off."
+                  : readOnly && off === null
+                    ? `${NOT_WHILE_READ_ONLY}.`
+                    : chief.nextSweepAt
+                      ? lookWhen(chief.nextSweepAt, clock)
+                      : "None while proactivity is off."
               }
             />
           </PageRows>

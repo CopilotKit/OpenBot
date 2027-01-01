@@ -6,6 +6,7 @@ import {
   appsQueryOptions,
   catalogueQueryOptions,
 } from "@/lib/apps/queries";
+import { CONNECT_PRESSED } from "@/lib/connections/connect-press";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 
@@ -39,7 +40,8 @@ export function appPageReads(queryClient: QueryClient): Promise<unknown> {
  * it was made, with its own pending state, and goes once those reads are in. A read that fails
  * goes anyway: the page says what failed, with its own Retry.
  *
- * `connect` opens the page with the connect started on arrival: the key form for a key app.
+ * `connect` opens the page with the connect started on arrival: the key form for a key app. The
+ * press goes on in router state, never the address (`CONNECT_PRESSED`), so no link can start it.
  */
 export function useOpenAppPage() {
   const queryClient = useQueryClient();
@@ -53,7 +55,7 @@ export function useOpenAppPage() {
       await navigate({
         to: "/connections/$key",
         params: { key },
-        ...(connect ? { search: { connect: true as const } } : {}),
+        ...(connect ? { state: CONNECT_PRESSED } : {}),
       });
     } finally {
       setOpening(null);

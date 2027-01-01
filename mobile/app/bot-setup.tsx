@@ -124,12 +124,15 @@ export default function BotSetupScreen() {
   const editable = maySetUp(value);
   const dirty =
     JSON.stringify(draft) !== JSON.stringify(opened ?? setupDraftOf(value));
-  // Whether this OpenBot takes a change naming only what changes (`botUpdate`).
-  const partial = context.offers?.partialBotChanges === true;
+  // Whether this OpenBot takes a change naming only what changes (`botUpdate`); unknown while it loads,
+  // and every change waits for it (`botChangesTaken`).
+  const partial = context.partialBotChanges;
+  const loading = partial === undefined;
   const isolation = isolationRow(value, context.offers);
   const fields = FIELDS.filter(({ field }) => draft[field] !== undefined);
 
   const save = () => {
+    if (partial === undefined) return;
     const { errors: found, request } = setupRequest(value, draft, {
       ...(opened ? { opened } : {}),
       partial,
@@ -144,7 +147,8 @@ export default function BotSetupScreen() {
       await bot.refresh();
     });
   };
-  const setIsolated = (isolated: boolean) =>
+  const setIsolated = (isolated: boolean) => {
+    if (partial === undefined) return;
     void action.run("isolated", async () => {
       await updateBot(
         ORGANIZATION_ID,
@@ -153,10 +157,12 @@ export default function BotSetupScreen() {
       );
       await bot.refresh();
     });
+  };
 
   const groups = modelGroups(catalogue.data);
   const chosen = chosenModel(value.defaultModel, catalogue.data);
   const pickModel = (id: string) => {
+    if (partial === undefined) return;
     if (id === DEFAULT_MODEL) {
       if (!value.defaultModel) return;
       void action.run("model", async () => {
@@ -258,7 +264,8 @@ export default function BotSetupScreen() {
             <Button
               size="sm"
               className="self-end"
-              isDisabled={!dirty || Boolean(action.busy)}
+              isDisabled={loading || !dirty || Boolean(action.busy)}
+              accessibilityState={{ busy: loading || action.busy === "save" }}
               onPress={save}
             >
               {action.busy === "save" ? "Saving…" : "Save"}
@@ -297,7 +304,9 @@ export default function BotSetupScreen() {
                   <Toggle
                     label="Isolated"
                     value={value.isolated}
-                    disabled={!isolation.editable || Boolean(action.busy)}
+                    disabled={
+                      loading || !isolation.editable || Boolean(action.busy)
+                    }
                     onValueChange={setIsolated}
                   />
                 ) : (
@@ -321,7 +330,7 @@ export default function BotSetupScreen() {
                 catalogue.data,
               )}
               menuTitle="New conversations with this Bot start on this model."
-              disabled={!editable || Boolean(action.busy)}
+              disabled={loading || !editable || Boolean(action.busy)}
               groups={[
                 {
                   choices: [

@@ -8,6 +8,421 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.4.7
+
+**OpenBot Desktop.**
+
+- **Fixed: a move from an earlier OpenBot on an older release goes through.** Updating the earlier OpenBot during the move stops only that one, so the move no longer ends with "OpenBot isn't running on this computer." The updated one runs the new release. If it doesn't start, its previous version and its data are put back.
+
+## 1.4.6
+
+**Before upgrading.**
+
+- `GET /api/v2/organizations/{organizationId}/plan response copilotKitEmployee`: nothing replaces it; read `status` and `addCardUrl` alone. CopilotKit staff are billed like everyone, and OpenBot no longer sends it. Sunset 2028-01-31.
+- `POST /api/v2/organizations/{organizationId}/plan/cancel response copilotKitEmployee`: nothing replaces it; read `status` and `addCardUrl` alone. Sunset 2028-01-31.
+- `POST /api/v2/organizations/{organizationId}/plan/keep response copilotKitEmployee`: nothing replaces it; read `status` and `addCardUrl` alone. Sunset 2028-01-31.
+- **This release changes the database.** Take a backup before you upgrade. To go back to an earlier release afterwards, restore that backup.
+
+**Docs.**
+
+- `docs/TELEMETRY.md` says that the email address and sign-up day of every new OpenBot Cloud account go to CopilotKit's HubSpot, and exactly when the days somebody accepted and withdrew tracking go.
+
+**API.**
+
+- `recordTrackingChoice` says that a withdrawal may be sent again and an acceptance may not. Words only.
+- **Added to the description: what became of every item of an import.** `getImportVerification` may answer with `accounted`, `learnedSkills` and `noLongerHere`, and a client may send the header `OpenBot-Move-Matched`. All of them are optional. Existing clients and servers need no change.
+- An AI connection's problem can be `refuses-runs` (the AI server turns down every request a Bot sends) or `limit-too-small` (the model or the account takes less than a Bot sends).
+- **Added: account for every learned Skill of a move.** The check of an import can list each learned Skill that was not brought, with the reason, in `learnedSkills.leftOut`. The field is optional.
+- **Fixed: duplicateBot's description says the copy never carries the original's key.** The copy runs at the same address with `hasAuth` and `hasCallbackToken` false; set its key with updateBot's `auth`.
+- **Fixed: sendConversationMessage's description names the one case where a shared message that names no Bot is answered.** When the sender is the only person in the conversation and it has one Bot, that Bot answers.
+- `setUpChiefOfStaff`: the first look it runs is asked of the plan first, as `runCheckIn` is. Refused, it still answers 200 and starts no look.
+- replaceApp takes `visibility`, so a server an administrator adds at an id is for whoever it names from the one write that adds it. The deployment answer says `replaceAppVisibility` where the server takes it.
+- `getChiefOfStaff`: reading makes nothing. A person with none is answered null until OpenBot makes one on its own or they set one up.
+- Resetting a computer signs its Bots out and keeps the person's files.
+
+**OpenBot Desktop.**
+
+- **Changed: Docker Desktop's update runs from a checked copy of Docker's installer.** On Windows, the approval prompt for an all-users Docker Desktop now names Windows PowerShell instead of Docker Inc. There is nothing to do.
+- After an interrupted update, OpenBot Desktop says so, finishes the update and opens by itself. It no longer looks newly installed.
+- **Changed: when a move removes the earlier OpenBot.** It is removed only after every item in it is accounted for. Otherwise it stays on the computer, stopped, and the screen says why.
+- **Added: what a move leaves behind.** The screen lists it before the earlier OpenBot is removed, and waits for you to confirm.
+- **Added: more of what your Bots use comes along.** A move into OpenBot on this computer brings all files of your own Skills, the OpenBot Skills each Bot had on or off, and check-ins you paused.
+- **Added: going on without files that can't be read.** When a Retry stops at the same files, you can finish the move without them. The earlier OpenBot then stays, complete and stopped.
+- **Added: the earlier OpenBot in Settings.** When it stayed after a move, remove it under Settings, Computer. After a move to OpenBot Cloud you can also open it there.
+- **Added: giving up a move to OpenBot Cloud.** If the last check gets no answer, you can use OpenBot on this computer again.
+- **Fixed: moving after an update that was cut off.** OpenBot Desktop finds the earlier OpenBot and offers the move.
+- **Fixed: moving with an ended license.** The license is renewed before the move starts.
+- **Fixed: slow starts on Windows.** The Computer has 300 seconds for every start, and starts again by itself when it quits.
+- **Fixed: Self-Contained setup gets its evaluation license.** The bundled CLI now has the command that reads the agreement, and gets and renews the license.
+- **Changed: a move accounts for every learned skill.** When an earlier OpenBot moves into OpenBot on this computer, each learned skill in use there either comes along or is listed on the move's screen. If any is listed, the earlier OpenBot is removed only after you tick the box for it.
+- **Changed: the app checks which OpenBot answered a sign-in.** A sign-in finishes only when the answer comes from the OpenBot you chose.
+- **Changed: a move accounts for every learned Skill, with the reason.** A Skill the new OpenBot didn't take is listed on the move's screen with why, and your earlier OpenBot is removed only after you tick the box for it. If a Skill didn't arrive and OpenBot can't find out why, the move stops, says how many and which ones it can name, and offers Retry. Your earlier OpenBot stays.
+- **Fixed: a default app that was switched off stays off after a move.** If you switched off Exa Search, Firecrawl or Parallel Search, it stays off when OpenBot Desktop moves your earlier OpenBot into OpenBot on this computer.
+- **Fixed: OpenBot opens by itself after a later start.** On a computer set up without a container engine, only the first start waits for **Open OpenBot**.
+- **Changed: a move counts what you switched off.** When an earlier OpenBot moves into Self-Contained, the check that everything arrived also counts the skills and apps you switched off.
+- After a move to OpenBot Cloud, **Reconnect** for an app opens that app's sign-in straight away, instead of asking you to press Reconnect again in OpenBot Cloud.
+
+**OpenBot Cloud.**
+
+- When a payment page can't open, OpenBot says what to do: try again, email us, or ask an owner or an admin.
+- Accept on Invitations works for somebody who already had an account when they were invited: it signs them in to the organization and opens it.
+
+**Fixes.**
+
+- When your AI provider turns down a run, the conversation says why once, with what the provider said and one button for each way to fix it.
+- Settings, AI providers: a connection that stopped has a Check again button.
+
+**Bots.**
+
+- A long conversation is shortened, and the Bot carries on, whatever words the model provider uses to say it is too long. Ollama, Z.ai, BytePlus and other providers' wordings were not recognised before, and the run failed.
+
+**OpenBot Mobile.**
+
+- **Added: sign in to your company's own OpenBot.** On the sign-in screen, press **Use your company's OpenBot** and enter the web address you open OpenBot at. OpenBot Cloud stays the default. If you run OpenBot yourself, set `EXPO_PROJECT_ID` (`config.push.projectId` in the Helm chart) to the app's project id first: [OpenBot Mobile with your own OpenBot](https://github.com/CopilotKit/OpenBot/blob/main/docs/configuration.md#openbot-mobile-with-your-own-openbot).
+- **Changed: a server of your own signs people in on its own address.** The app accepts a sign-in page on the server's address or on a sibling name under the same parent domain, over https and on the same port, as OpenBot Desktop does. If your sign-in page is on another domain, move it to one of these.
+- **Changed: the app checks which OpenBot answered a sign-in.** A sign-in finishes only when the answer comes from the OpenBot you chose.
+- Add custom MCP connector adds the server just for you, says so, and waits until it has loaded.
+- Changing a Bot's setup waits until the page has loaded, and no longer changes who can use it.
+- Opening a Bot's computer on your phone no longer takes control from the Bot or starts its computer. Press Take control to drive it.
+
+**Web app.**
+
+- When you change two settings quickly and one change can't be saved, only that one goes back. The other keeps its new value.
+- On an iPhone with iOS 27.3 or later, the app knows when the keyboard is up again: the message box sits right on the keyboard, with no empty band between them, and the screen above it stays in view while you type.
+- Add custom MCP connector waits until it knows who you are before it can add, so it never adds a server for your whole organization because the page was still loading.
+- Reconnecting an app you used in another assistant adds it just for you.
+- Turning on an action of a shared app account waits until the Bot's approval has loaded, and starts from the audience the Bot needs, never from Everyone.
+- Renaming a Bot while its page loads no longer changes who can use it.
+- Opening a Chief of Staff's All tasks or Made, or a notification's link into them, no longer starts a look.
+- The Chief of Staff's first look, and Start task in onboarding, ask for a card first when one is needed, as Look now does.
+- Opening a Bot's computer, its terminal or Teach a Bot no longer starts a computer or opens your browser. A computer that is off says so, with Turn on. Teach a Bot says your browser is closed, with Open browser.
+- Opening a Bot's chat no longer starts a conversation; it starts when you send your first message.
+- A link to a connector's page, or to reconnect a connector after a move, no longer starts connecting by itself: the page opens with **Connect** or **Reconnect** ready, and one press connects. Pressing Connect inside OpenBot still connects in one press.
+- Opening your Chief of Staff's page never sets one up or starts a look. If you have none yet, press **Set up**.
+- Ask your Bot to turn its computer on, and its card shows whether it's starting, or why it couldn't start.
+- After you press Connect, and then Allow in a browser that isn't signed in to OpenBot, signing in takes you straight on to the app's sign-in. You no longer press Connect again.
+- A Connect or Reconnect that the terms or onboarding stop on the way goes on once you're through.
+
+## 1.4.5
+
+**Before upgrading.**
+
+- If **Only allowed models** is on, and the only models it allows are GPT-5.5, GPT-5.6 Sol or GPT-5.6 Terra, allow another one before upgrading. On a ChatGPT plan run by the `agent-langgraph-agui` engine, runs are refused until you do.
+
+**API.**
+
+- `connectApp` and `authorizeConnectionAction` can answer `browserTicket`, so OpenBot Mobile can finish connecting an app without a second sign-in to OpenBot in the phone's browser.
+- **Added: `actBeforeRemoval` on a move note.** True when the person must act in the OpenBot the move came from before it is removed. Optional; a note that names items without this field reads as true.
+- **Added: the `OpenBot-Move-Notes` header** on `createImport`, `uploadImportPart`, `applyImport`, `getImport` and `getImportVerification`. Optional: `before-remove` or `confirmed`; any other value is treated as absent. The answer echoes it when the server recognises it. Without this header, a second try of a move from a computer never matches. A first try without it doesn't match while any note names something not carried over, different, not compared or needing action; a note of a kind the server doesn't know counts. A first try with nothing changed and no notes still matches. For every move from a computer, a match with `before-remove` leaves the moved routines off, and the moved Bots held (each asks before every change and can't reach the web or apps), until `getImportVerification` is called again with `confirmed` and matches; that call is safe to repeat. Without that second call the routines stay off. Moves between organizations are not affected.
+- **Added: `hold` on `createImport`'s answer.** `held` when the server holds the Bots a move from a computer brings until the person confirms the move.
+- **Added: `records` on a move note and `notMatching` on the move check.** `records` (`MoveNoteRecord`) gives, for each item of a note in order, the record of the move's bundle it names, or null; `notMatching` (`ImportVerificationItem`) lists what doesn't match, item by item, by kind and, when the caller may see it, name. Both optional.
+- **Added: an optional `OpenBot-Connect-Attempt` header on the requests that connect an AI.** OpenBot uses it to count which step people stop at. Nothing to do: requests without it work as before.
+- `recordTrackingChoice` lets OpenBot's website tell OpenBot Cloud that a person withdrew their acceptance of tracking, or accepted again.
+- **Connected Bots, except ones connected as Mastra, get `openbotThreadId` and `openbotPerson`** in `forwardedProps`, described in `docs/agent-frameworks.md`. `send_file` refuses a path sent as content and sends the same file at most once per run.
+- `listRefusedTurns` says which messages came after a refused turn: `RefusedTurn` gains an optional `beforeMessageIds`.
+- A conversation in the list, and the live event for a new line, can say that the last line is a notice and not a message (`lastMessageIsNotice`).
+- **Added: a connected Bot's file upload and download.** `POST /api/agent-tools/files` keeps a file for the run, and `GET /api/agent-tools/files/{attachmentId}` reads one from the run's conversation. The harness signs in with the Bot's callback token and the run's `openbotRun`. A Bot that holds a callback token of its own is offered `send_file`'s `fileId` to send what it uploaded. Files a Bot uploads and files it sends with `send_file` by their contents count together: at most 100 files and 2 GB per run, and 500 files and 10 GB per person in 24 hours. An upload past a count gets 409, past the bytes 413; a `send_file` past either is refused.
+- **Changed: a body past 128 MB gets a 413 problem on every address.** It used to get Bun's bare 413 or a reset connection. The answer now carries a `detail`. A body declared larger than 1 GB still gets the bare 413.
+
+**OpenBot Desktop.**
+
+- **Changed: the Windows installer starts PowerShell by its full path.** Nothing to do.
+- **Troubleshooting logs say when the message box didn't take a click.** If you click the message box and the cursor doesn't go in it, the logs now say where the cursor was and whether something covered the box. They never hold what you wrote.
+- **Changed: the first setup screen.** OpenBot for Business shows the booking calendar right on its page, and OpenBot Cloud's page is spaced as one block. OpenBot's orb in the corner is the one on the app icon.
+- **Changed: a move to OpenBot Cloud starts only when OpenBot Cloud is ready for it.** Otherwise Desktop says so, moves and removes nothing, and you can try again later.
+
+**Conversations.**
+
+- **Fixed: a stopped answer could end with nothing said.** When Stop was pressed on a conversation opened while its Bot was working, before its messages had loaded, the Bot stopped but the conversation did not say so. It now says the turn was stopped.
+- **Send again after fixing your AI connection.** When a Bot's AI connection works again, press **Send again** to send the message it refused, with its files. If the Bot had already started, the button is **Continue**. After reloading the page, you send the message again yourself.
+- **A turn that was cut off says so again.** Open a conversation whose last turn stopped part way and the notice is back under your message, so half an answer no longer looks finished.
+- **Fixed: more pages a Bot made could keep the keyboard.** After you clicked in a page that opens a dialog or selects its own text, typing in the message box could still go to the page. The box now takes it.
+- A conversation that ends on a notice, such as a routine that failed, loads its history once and not four times.
+- **Fixed: in a group, a Bot's reply and the files made for it now arrive together,** or wait together until the reply is allowed.
+
+**Routines.**
+
+- Each run of a routine picks up where the last one left off: it is sent the runs before it, so "only what's new since last time" works and a run doesn't redo earlier work.
+- **Changed: routines wait when every model your Bot could use is at its daily limit.** Scheduled work used to start and fail all day. Now it waits until the limit resets, says so once, and starts again by itself.
+- **Changed: on OpenBot Cloud, routines wait longer when an AI provider is turning everybody away,** instead of failing within minutes. They carry on if it answers again in that time.
+- **Fixed: routines and other scheduled work could stall when the server running them got stuck.** Where OpenBot runs on more than one server, another now takes them over.
+
+**Bot browser**
+
+- The docs say what to do when a site's check that you're human keeps coming back after you take over a Bot's browser.
+
+**Docs.**
+
+- The approvals docs explain how to get a step through when Auto mode holds back something you asked for.
+- What happens to a step you allow while the Bot is busy, and what Stop does to it.
+
+**Approvals.**
+
+- **Added: the move rule.** A Bot moved from a computer to OpenBot Cloud asks before every change and can't reach the web or apps until its move is confirmed. Whoever may change the Bot can also remove the rule, on the web (a Bot's Approvals) and on the phone (Custom rules), with the organization's custom rules on or off. Every other rule works as before.
+- **Added: an organization rule marked as the move rule is shown as the move row in the organization's approval rules, and an admin can remove it there.**
+- API description: an organization's approval rule can carry `moveHold`.
+- **Fixed: Auto mode could hold back a step for leaving out something the Bot was about to do next.** It now judges one step at a time. If it still gets one wrong, tell the Bot so, and the step is checked again.
+- **Fixed: Auto mode refused steps because its own check ran out of time,** or asked for a model your plan no longer has. The check has longer now, and moves on to a model you do have.
+- **Fixed: steps you had approved could end with "couldn't carry on"** when several were waiting in one conversation. They now run one after the other.
+
+**Web app.**
+
+- A step you allow after the conversation has moved on reads as running while the Bot does it, and then as what came of it. It used to say it didn't run, and the Bot was told so too.
+- **Fixed: a Bot published to everyone says so.** Its Sharing tab and Overview said "Only the owner" after you published it to everyone in the organization. Every screen now gives the same answer about who can use a Bot, right after you change it. Who can use it hasn't changed.
+- **Changed: the Sharing tab lists who a Bot is published to.** Each person, team and group has a row under Shared with.
+- When a Bot looks up how to do something in OpenBot and has to ask again, only the guide it answered from stays in view. The earlier one folds with its steps.
+- **Changed: OpenBot's orb.** OpenBot's own mark, in the sidebar and on sign-in and error pages, is the orb on the app icon.
+- **Changed: Bots first in Admin settings.** Where Bot admin is offered, Bots is the first entry of Admin settings.
+- **Changed: the note shown when part of a Bot didn't load.** It now reads correctly while the Bot is still working, and says whether there is anything to do: nothing for most parts, and for a connector that keeps failing, to check its connection in Connectors.
+
+**Connecting your AI.**
+
+- **Fixed: a dropped connection no longer ends a sign-in that is waiting for approval.** The web app, the phone app and, for Grok, OpenBot Desktop keep waiting and ask less often until the code runs out. Nothing to do.
+
+**Setup.**
+
+- **Setup tells you when your AI can't run yet.** If your provider refuses to run anything, for example because the account is out of credit, setup now says why. Press **Check again** once you've fixed it.
+
+**Help**
+
+- Ask a Bot how to go back, or how to switch between your settings and Admin, and it finds the right page of the docs.
+
+**Managed updates.**
+
+- **Fixed: the list of what a trial shares is complete.** Admin, Managed updates and the docs now name requests for more time, and everything a bug report and the usage counts carry. What is sent hasn't changed.
+
+**Telemetry.**
+
+- **Product telemetry says how a sign-in to an AI ended.** Where product telemetry is on, connecting an AI also reports a sign-in started and ended, with a fixed reason and a random ID for the try. Never a code, a token, an address or what the provider said. Where it is off, nothing is sent. See `docs/TELEMETRY.md`.
+
+**OpenBot Mobile.**
+
+- **Fixed: a Bot's screens agree on who can use it.** They no longer call a Bot private when it may be shared.
+
+**Attachments.**
+
+- **Any file can be attached.** A file OpenBot can't read is kept as a download instead of refused. Still refused: pictures OpenBot can't show (SVG, HEIC/HEIF/AVIF, BMP, TIFF, icons, JPEG 2000), a file named as a picture, PDF or Office file that isn't one or can't be opened, empty files, and files over the limit.
+
+**OpenBot web app.**
+
+- UI components is under Organization in Admin, and **New UI component** at the top of its page replaces the Playground entry. Old links to Playground still work.
+
+**Models.**
+
+- **Changed: models offered on a ChatGPT plan.** On a ChatGPT plan run by the `agent-langgraph-agui` engine, GPT-5.5, GPT-5.6 Sol and GPT-5.6 Terra are no longer offered, because OpenAI removed them from Codex with ChatGPT sign-in. A conversation set to one moves to a model the plan still has. All three stay available with an OpenAI API key.
+- **Changed: a model that left ChatGPT plans moves to the one OpenAI names in its place,** and the conversation says so once. A model your admin doesn't allow is never used.
+- **Fixed: a run could fail instead of moving to its fallback model** when the first one was overloaded.
+- **Changed: if your own model server never says its answers have ended,** the message now says that, so you know what to fix.
+- **An answer that grows far past the length a model normally gives is stopped,** and the message says to ask for it in smaller parts.
+
+**OpenBot app.**
+
+- **Added: the Windows VMs left behind, on Admin's Computers.** Under Windows computers, **Left behind in Azure** lists the VMs OpenBot couldn't delete, with who each was for, when it was made and last tried, and why that try failed, so an admin can delete them in the Azure portal. It shows only where OpenBot manages Windows computers and has VMs it couldn't delete.
+
+**Connectors.**
+
+- **Added: an info button on each connector action.** It opens a dialog with the action's whole description, whether it reads, changes or deletes things, and what its current setting means. Actions the connector marks as destructive now say "deletes things".
+- **Fixed: a refused sign-in says why.** When a connector's sign-in comes back in a browser signed in to a different OpenBot account, or was started in an organization where you can't connect that connector now, OpenBot says which it was and what to do. This covers the web app, OpenBot Desktop and OpenBot Mobile. Connectors that sign in through Arcade give a more general reason.
+
+**AI providers.**
+
+- **Changed: Google Gemini, Grok and Amazon Bedrock show a neutral icon** in Settings and in OpenBot Desktop's setup, instead of a letter or an empty space.
+
+**Web app and OpenBot Desktop.**
+
+- **Changed: Plugins opens on Connectors.** Connectors comes first, and Skills is beside it.
+- **Fixed: a question its Bot refused no longer stays on "Sending…".** When a Bot withdraws a question,
+  fails, or is stopped before you answer, the card says "Not answered". A form no longer says
+  "Submitted" when nobody submitted it.
+- **Fixed: an answer that couldn't be sent says so.** If the Bot had already stopped waiting, the card
+  tells you to send a message instead.
+
+**Fixes**
+
+- A message with many pictures sent while OpenBot's engine restarts is answered. Before, it could end with a notice that the Bot had stopped, and wasn't sent again.
+
+**The web app.**
+
+- **Fixed: an old "Routine didn't run" no longer sits under newer replies.** A run that was refused stays where it happened in the conversation, and the newest reply is last.
+- **Fixed: an open conversation shows a refused run without being reopened.** When a routine keeps being refused, the later ones appear when you come back to the page.
+
+**Connected Bots.**
+
+- **Changed: `openbotRun` lasts 12 hours beside a Bot's own callback token.** Set the time with `AGENT_RUN_ASSERTION_SECONDS` (1 second to 7 days). Beside `AGENT_TOOL_TOKEN` it still lasts at most 10 minutes. It works only while its run is going, and for 2 minutes after: a later call is refused, as is one for a person who was suspended or removed. The 12 hours are signed into a new field beside a 10-minute `exp`; a server of an earlier release (mid-rollout, or after a rollback) reads only `exp`, so it holds the assertion to 10 minutes. A Bot that waits on a long job has to keep its stream sending events or a heartbeat: a stream with nothing on it for `AGENT_STALL_TIMEOUT_MS` (5.5 minutes by default) is ended.
+
+**Running OpenBot.**
+
+- **Changed: the Compose computer (`agent-computer` in `docker-compose.yml`) runs with the same permissions as a per-Bot computer.** It sets `no-new-privileges`, drops every capability, and adds back only `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID` and `SETGID`, which APT and dpkg need. `ping` keeps working in a Bot's shell.
+- **Fixed: programs in the computer can use ports below 1024 on Podman, as on Docker.**
+- **A file store that stops answering now fails the request after a few minutes,** instead of holding it open.
+
+**Bots.**
+
+- **Fixed: a run waiting for a helper could be stopped while the helper was still working.**
+- **Fixed: a long run could be stopped, and its last part lost, while its answer was still being saved.**
+- **Fixed: "The Bot answered without its skills" appeared when nothing was missing.**
+- **Fixed: Bots you connect that run on Amazon Nova can use your connected apps.**
+- **Changed: more answers are only for a conversation of your own.** Your memories and your license now join usage and activity, and this covers shared conversations as well as groups. In a conversation other people read, the Bot says where to ask.
+
+**Bots' computers.**
+
+- **Changed: when a website's "are you human" check keeps refusing the Bot's browser, OpenBot stops asking you to do it again.** The Bot says so and offers another way.
+- **Fixed: text typed into a form embedded from another site could go nowhere.** It now reaches the field, or the Bot is told that it didn't.
+- **Fixed: a page that keeps reloading could hold a Bot up.** Looking at a page now has a time limit.
+- **Fixed: where daily copies of computers are on, a half-finished copy could push out a complete one.**
+
+**Signing in and connecting.**
+
+- **Fixed: a sign-in page loaded a second time said OpenBot couldn't sign you in.**
+- **Fixed: connecting an app in one organization while your browser was on another is no longer refused.** The app is connected where you started.
+- **Fixed: connecting an app from an iPhone could stop at OpenBot's sign-in page.** This also needs a coming version of OpenBot Mobile, and iOS 17.4 or later.
+
+**Importing.**
+
+- **Fixed: Try again on an import now retries the conversations that failed.**
+- **Changed: very large exports from ChatGPT, Claude and Grok are read one conversation at a time.** A single conversation too large to bring over is left out, the import page says so, and the rest come in.
+
+**Organizations and accounts.**
+
+- Once an organization pays, its Bots run again at the next try.
+- **Fixed: a request to delete an account could be answered as under way without being recorded.** It is always recorded now, and finished.
+
+## 1.4.3
+
+**Moving to OpenBot Cloud.**
+
+- **Changed: moving Bots between two of your organizations is off for now, while we make it safer.**
+- **Changed: moving from OpenBot on your computer to OpenBot Cloud needs a newer OpenBot Desktop, which isn't out yet.** Nothing is removed from your computer.
+- **Fixed: a very large move uses less memory on the server.**
+
+## 1.4.2
+
+**Bots.**
+
+- **Gemini waits for a busy model.** When Google is under heavy demand, a Gemini request waits longer for its answer to start and isn't sent straight back into the same queue. Fewer Gemini runs fail with "the model provider sent nothing".
+- **Fixed: most of a very long answer could be lost.** An answer too big to save in one piece was tried again and again for a minute, and then the rest of it was dropped. It is now saved in smaller pieces, whole.
+
+**Routines and goals.**
+
+- **Fixed: a routine or a goal that moved to another server could fail.** When its run was carried on, by another server or from the conversation's page, it was sent the whole conversation instead of its own part. It now gets the same part as when it started. A run that would still be sent far more than it began with stops, and says why.
+
+**Telemetry.**
+
+- **Changed: where product telemetry is on, the end of every Bot run names its AI provider and model.** Only a provider's public model names are sent. A name you made up, such as an Azure deployment, a fine-tune or a model at your own address, is sent as `custom`, now also when a run moves to another model. [docs/TELEMETRY.md](docs/TELEMETRY.md) lists the fields.
+
+**Management.**
+
+- **Fixed: daily usage counts missed while nothing collected them are sent later.** On an install that reports to CopilotKit's management service, a day now counts as sent only once it has been read. After this upgrade the last 90 days are sent once more, a few at a time. A missed day now carries the same counts as any other day.
+
+**Running OpenBot.**
+
+- **Server logs are shorter.** OpenBot sends a Bot only the message fields AG-UI describes. A field it still has to leave out is logged once per request with a count, not once per message.
+
+## 1.4.1
+
+**API.**
+
+- **Added: who to ask, and who is waiting, on the organization's plan.** `getOrganizationPlan` answers `admins` to a member whose runs wait for a card, and `heldBack` with `heldBackCount` to an owner or an admin. Optional and additive; older apps ignore them.
+- **Added: suspend a member, and sign them out.** `suspendPerson`, `reactivatePerson` and
+  `signOutPerson` let an organization's admin pause a member's access without removing them, and end
+  their sign-ins. `Person` has an optional `suspended`. A suspended member is answered 403 with
+  `MEMBERSHIP_SUSPENDED`.
+- **A list in a query with an empty item is refused** with `400 VALIDATION_ERROR`, as the API's description says. Before, some lists dropped the empty item. The members list still accepts one in `role`.
+
+**OpenBot web app.**
+
+- On an iPhone, the message box stays above the keyboard, including in the app added to the Home Screen after switching back from another app.
+
+**Web app and OpenBot Desktop.**
+
+- **New: when your free Bot runs are used up, you see who can add a card.** The bar over every page and the Organization page name your organization's owners and admins, with their email addresses.
+- **New: admins see who can't run Bots.** The bar says how many people can't run Bots until a card is added, and who, with Add a card. The Organization page lists them.
+- **New: ask any Bot who can add a card, or who is waiting on one.**
+
+**Bots.**
+
+- A model request that never starts answering is dropped and sent again in seconds on every provider, not only OpenAI. A run no longer hangs for five minutes when a provider takes a request and sends nothing.
+- Bots on Google Gemini show the model's thinking notes as they stream, as they do on Claude.
+
+**OpenBot Mobile.**
+
+- The app covers itself while you're away from it, and checks that the phone is still signed in before it shows anything when you come back. Needs the next version of the app.
+- **Fixed: Connect your AI shows every AI you connected.** It showed only the default one, so a second provider looked as if it hadn't connected. Each now has a check, and the default says so.
+
+**Conversations.**
+
+- **Fixed: the model you picked for a message you hadn't sent went back to the default when you left the page and came back**, for example after adding a card. The model, its effort and AI connection, Skip approvals and everyone in To: now wait with the message, on that device.
+- **Fixed: on a phone, a long model name pushed Send partly out of the message box.** Long model and Bot names are now cut to fit, and every button stays whole, on Home, in a new conversation and in a conversation.
+- **Fixed: a message could take a second or two to appear after Send.** After the app sat idle for a few minutes, or came back from the background on a phone, the box emptied and nothing showed until OpenBot had answered several checks. The message and "Thinking" now appear at once.
+- **Fixed: a very long conversation could stop being summarized for good.** Writing a summary is now given up on only when the model goes quiet, never for taking long. After failures OpenBot waits and tries again, instead of never trying again.
+- **Long conversations cost less to continue.** Each run now starts a long conversation in the same place, so the model provider can reuse what it has already read.
+
+**Admin.**
+
+- **Added: suspend a member.** Admin → People → **Suspend** pauses someone's access without deleting
+  their connections, Bots or conversations. **Reactivate** gives it back.
+- **Added: sign a member out of their devices.** Admin → People → **Sign out** ends their browser and
+  app sign-ins in the organization.
+
+**Organizations.**
+
+- **Fixed: being suspended in one organization blocked your others.** The app now says your access is paused, or asks for your company sign-in, only in the organization that requires it.
+
+**OpenBot app.**
+
+- After a dropped realtime connection, the app reconnects at once with a new join token, instead of retrying the old one until it gives up.
+
+**OpenBot Cloud.**
+
+- **Admins get an email when someone runs out of free Bot runs.** It says who is waiting and links to adding a card, at most once a day for each person.
+
+**Apps.**
+
+- **Higgsfield is connected with a current setup.** Setups made before 25 December 2026 stop working on 1 January 2027, so OpenBot makes a new one the next time someone connects.
+
+**Running OpenBot.**
+
+- **Server logs hold less of your data.** A failed database query is logged with the reason, never its statement or values, and a request is logged by its route instead of the full address.
+
+## 1.4.0
+
+**OpenBot Mobile.**
+
+- The app covers itself while you're away from it, and checks that the phone is still signed in before it shows anything when you come back. Needs the next version of the app.
+- **Fixed: Connect your AI shows every AI you connected.** It showed only the default one, so a second provider looked as if it hadn't connected. Each now has a check, and the default says so.
+
+**API.**
+
+- **Added: suspend a member, and sign them out.** `suspendPerson`, `reactivatePerson` and
+  `signOutPerson` let an organization's admin pause a member's access without removing them, and end
+  their sign-ins. `Person` has an optional `suspended`. A suspended member is answered 403 with
+  `MEMBERSHIP_SUSPENDED`.
+
+**Conversations.**
+
+- **Fixed: the model you picked for a message you hadn't sent went back to the default when you left the page and came back**, for example after adding a card. The model, its effort and AI connection, Skip approvals and everyone in To: now wait with the message, on that device.
+- **Fixed: on a phone, a long model name pushed Send partly out of the message box.** Long model and Bot names are now cut to fit, and every button stays whole, on Home, in a new conversation and in a conversation.
+- **Fixed: a message could take a second or two to appear after Send.** After the app sat idle for a few minutes, or came back from the background on a phone, the box emptied and nothing showed until OpenBot had answered several checks. The message and "Thinking" now appear at once.
+
+**Admin.**
+
+- **Added: suspend a member.** Admin → People → **Suspend** pauses someone's access without deleting
+  their connections, Bots or conversations. **Reactivate** gives it back.
+- **Added: sign a member out of their devices.** Admin → People → **Sign out** ends their browser and
+  app sign-ins in the organization.
+
+**Organizations.**
+
+- **Fixed: being suspended in one organization blocked your others.** The app now says your access is paused, or asks for your company sign-in, only in the organization that requires it.
+
+**Bots.**
+
+- A Bot no longer stops summarizing a long conversation because a summary took a long time to write. It stops a summary only when the model goes quiet. If summaries keep failing, it waits and tries again rather than giving up for good.
+
+**OpenBot app.**
+
+- After a dropped realtime connection, the app reconnects at once with a new join token, instead of retrying the old one until it gives up.
+
 ## 1.3.4
 
 **OpenBot Desktop.**

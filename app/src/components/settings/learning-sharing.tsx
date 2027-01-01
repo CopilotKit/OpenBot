@@ -96,13 +96,39 @@ function emptySentence(data: PersonalLearningSharing): string {
     : "No skills yet. Write one with New skill, or teach a Bot a task.";
 }
 
+/*
+ * Over skills the person wrote, Your skills says one opens to choose which Bots use it; a learned
+ * skill opens its dialog, with no such switch. FOUND IN DOGFOODING (19 Dec 2026, OB-DESIGN-6):
+ * nothing on Skills said so, and Mark went looking for a way to keep one skill on one Bot. Here and
+ * not under the page's heading, so Plugins' toolbar sits at one height on both tabs.
+ */
+
 /** What Your skills says over the skills a person wrote alone, in the team edition: only they see them. */
 const WRITTEN_DESCRIPTION =
-  "Type / and a skill's name to give a Bot that instruction. Only you see yours.";
+  "Type / and a skill's name to give a Bot that instruction. Only you see yours. Open one to choose which Bots use it.";
 
 /** What Your skills says over its skills in the personal edition, where each opens to be read or changed. */
 const PERSONAL_DESCRIPTION =
   "Type / and a skill's name to give a Bot that instruction. Open one to read or change it.";
+
+/** The personal edition's, over skills the person wrote and nothing learned. */
+const PERSONAL_WRITTEN_DESCRIPTION =
+  "Type / and a skill's name to give a Bot that instruction. Open one to read it, change it or choose which Bots use it.";
+
+/** The personal edition's, over skills learned and skills the person wrote. */
+const PERSONAL_MIXED_DESCRIPTION =
+  "Type / and a skill's name to give a Bot that instruction. Open one to read or change it, or one you wrote to choose which Bots use it.";
+
+/** Said after who draws on them, over a list that holds learned skills and skills the person wrote. */
+const CHOOSE_BOTS = "Open one you wrote to choose which Bots use it.";
+
+/** The personal edition's line over Your skills, by what the list holds. */
+function personalDescription(written: number, learned: number): string {
+  if (written === 0) return PERSONAL_DESCRIPTION;
+  return learned === 0
+    ? PERSONAL_WRITTEN_DESCRIPTION
+    : PERSONAL_MIXED_DESCRIPTION;
+}
 
 /** What the Your Skills section says about who draws on them, in the mode chosen. */
 const SKILLS_DESCRIPTION: Record<LearningSharingMode, string> = {
@@ -214,7 +240,7 @@ export function LearningSharing({
             written.length === 0
               ? undefined
               : personal
-                ? PERSONAL_DESCRIPTION
+                ? personalDescription(written.length, 0)
                 : WRITTEN_DESCRIPTION
           }
         >
@@ -273,7 +299,11 @@ export function LearningSharing({
           action={action}
           title="Your skills"
           // Said only over skills to open: above the empty state it would point at nothing.
-          description={none ? undefined : PERSONAL_DESCRIPTION}
+          description={
+            none
+              ? undefined
+              : personalDescription(written.length, learned.length)
+          }
         >
           {none ? (
             writtenKnown ? (
@@ -375,7 +405,9 @@ export function LearningSharing({
         title="Your skills"
         description={
           learned.length > 0
-            ? SKILLS_DESCRIPTION[data.sharingAllowed ? mode : "closed"]
+            ? written.length > 0
+              ? `${SKILLS_DESCRIPTION[data.sharingAllowed ? mode : "closed"]} ${CHOOSE_BOTS}`
+              : SKILLS_DESCRIPTION[data.sharingAllowed ? mode : "closed"]
             : written.length > 0
               ? WRITTEN_DESCRIPTION
               : undefined

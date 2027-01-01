@@ -24,15 +24,16 @@ export function deleteConversationQuestion(title: string): string {
 
 /**
  * What deleting it does: the conversation and its messages go, the Bot stays, and it can't be
- * undone. Only a team has other people in a conversation, so only a team is told it goes for
- * everyone. The personal edition has one person, and an edition not known yet is told
- * nothing that could be wrong for either.
+ * undone. Only a team has other people in a conversation, and there the server's delete takes only
+ * the person out: it leaves their list, and everyone else keeps it with all its messages, as a group
+ * chat deleted in Microsoft Teams does. The personal edition has one person, and an edition not
+ * known yet is told nothing that could be wrong for either.
  */
 export function deleteConversationOutcome(
   edition: "team" | "personal" | undefined,
 ): string {
   return edition === "team"
-    ? "This deletes the conversation and all its messages for everyone in it. The Bot stays. You can't undo this."
+    ? "This deletes the conversation and all its messages. If other people are in it, it only leaves your list, and they keep it with all its messages. The Bot stays. You can't undo this."
     : "This deletes the conversation and all its messages. The Bot stays. You can't undo this.";
 }
 

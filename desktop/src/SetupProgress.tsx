@@ -93,6 +93,10 @@ export type Progress = {
    * OpenBot" reads "Unpacking OpenBot (3 of 5)." Without it the row says its detail.
    */
   unpacking?: string;
+  /** A finished row's status in place of "Complete": what it found ("Already installed"). */
+  outcome?: string;
+  /** What else the row shows under its name: a native part's stages and bar (`PartProgress`). */
+  more?: ReactNode;
 };
 
 /**
@@ -460,10 +464,14 @@ function StartedRow({
         : note
           ? note
           : step.ok
-            ? "Complete"
+            ? (step.outcome ?? "Complete")
             : "Failed";
   return (
-    <li className="step" aria-label={label(step.step)}>
+    <li
+      className="step"
+      aria-label={label(step.step)}
+      aria-current={running ? "step" : undefined}
+    >
       <span
         className={`mark ${waiting || paused ? "waiting" : running ? "active" : note ? "note" : step.ok ? "good" : "bad"}`}
         aria-hidden="true"
@@ -510,6 +518,7 @@ function StartedRow({
           Try again
         </button>
       )}
+      {step.more && <div className="step-more">{step.more}</div>}
     </li>
   );
 }

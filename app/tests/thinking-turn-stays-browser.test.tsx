@@ -479,22 +479,20 @@ async function answer(request: Request): Promise<Response | undefined> {
     return json({ sessions: [], nextCursor: null });
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
     return json({ refusedTurns: [], nextCursor: null });
-  if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
-    return json(
-      {
-        ...credentials(),
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        runId: scene.over ? null : scene.runId,
-        lastRun: scene.runId
-          ? {
-              id: scene.runId,
-              outcome: scene.over ? "succeeded" : null,
-              endedAt: scene.over ? new Date().toISOString() : null,
-            }
-          : null,
-      },
-      201,
-    );
+  if (
+    request.method === "GET" &&
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
+  )
+    return json({
+      runId: scene.over ? null : scene.runId,
+      lastRun: scene.runId
+        ? {
+            id: scene.runId,
+            outcome: scene.over ? "succeeded" : null,
+            endedAt: scene.over ? new Date().toISOString() : null,
+          }
+        : null,
+    });
   const ran = path.match(
     new RegExp(`^${ORGANIZATION}/conversations/${CONVERSATION}/runs/([^/]+)$`),
   );

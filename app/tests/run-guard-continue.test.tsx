@@ -148,19 +148,11 @@ beforeAll(() => {
         ]);
       }
       if (
+        request.method === "GET" &&
         url.pathname ===
-        `/api/v2/organizations/default/conversations/${channel.id}/join-tokens`
+          `/api/v2/organizations/default/conversations/${channel.id}/run-status`
       )
-        return NativeResponse.json(
-          {
-            joinToken: "jt",
-            expiresAt: "2026-12-14T23:20:00.000Z",
-            threadId: channel.threadId,
-            runId: null,
-            realtime: { clientUrl: "ws://localhost/client", topic: "thread" },
-          },
-          { status: 201 },
-        );
+        return NativeResponse.json({ runId: null });
       if (
         /^\/api\/v2\/organizations\/default\/conversations\/[^/]+\/runs\/[^/]+$/.test(
           url.pathname,

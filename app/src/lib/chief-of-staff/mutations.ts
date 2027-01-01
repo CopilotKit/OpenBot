@@ -154,33 +154,6 @@ export const updateChiefOfStaffCoverageMutationOptions = (
   });
 
 /**
- * Run the first look of a Chief of Staff the person has but that has never looked (one a read made):
- * the same set-up call, with nothing to change, which runs that look now, live, in its conversation.
- * The page calls this once when it opens, so nobody has to press Set up for a Chief of Staff they
- * already have.
- */
-export const firstLookMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
-    mutationFn: (): Promise<ChiefOfStaffAnswer> =>
-      setUpChiefOfStaff(
-        organizationId(),
-        ME,
-        once(),
-        {},
-        {
-          fallback: "Couldn't start its first look. Try again in a moment.",
-        },
-      ),
-    onSuccess: (state) => {
-      queryClient.setQueryData(chiefOfStaffKeys.state, state);
-      refresh(queryClient);
-      inBackground(
-        queryClient.invalidateQueries({ queryKey: channelKeys.list() }),
-      );
-    },
-  });
-
-/**
  * Pause the Chief of Staff, or start it again. Paused, it doesn't look and the Bots that report to it
  * look on their own schedules, so their check-ins are read again too. The answer is the Chief of
  * Staff as saved.

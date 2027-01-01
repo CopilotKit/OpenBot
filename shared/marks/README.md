@@ -60,8 +60,12 @@ Renamed to the harness or provider id they belong to, so a row finds its mark by
 there is no second mapping to keep in step.
 
 Each mark is its owner's trademark, used to identify that product in a picker and for nothing else.
-**Nothing here is invented.** A brand that publishes no mark shows its name alone. A monogram we
-drew would read as the vendor's own, which is the thing a trademark holder actually objects to.
+**Nothing here is invented.** A brand that publishes no mark shows its name beside OpenBot's
+neutral sparkles, in the same tile the marks sit in (the web app's `ProviderTile`, OpenBot
+Desktop's `NoMark`). Never its letter: a monogram we drew would read as the vendor's own, which is
+the thing a trademark holder actually objects to. An empty space where every other row has a mark
+read as a picture that failed to load (OB-DESIGN-11). OpenBot Mobile still leaves that space
+empty (`ProviderLogo` in `mobile/src/brand-logo.tsx`).
 
 Every row shows its name whether or not it has a mark. The mark sits beside the name and never
 replaces it.

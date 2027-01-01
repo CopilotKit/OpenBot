@@ -1,6 +1,6 @@
 {
   "name": "openbot",
-  "version": "1.3.4",
+  "version": "1.4.7",
   "license": "MIT",
   "private": true,
   "packageManager": "bun@1.4.5",
@@ -40,8 +40,8 @@
   "devDependencies": {
     "@actions/expressions": "0.3.62",
     "@biomejs/biome": "2.6.10",
-    "@copilotkit/aimock": "1.57.4",
-    "@copilotkit/runtime": "1.92.0",
+    "@copilotkit/aimock": "1.62.0",
+    "@copilotkit/runtime": "1.93.2",
     "@noble/curves": "2.4.0",
     "@octokit/plugin-rest-endpoint-methods": "18.0.0",
     "@redocly/cli": "2.72.1",
@@ -61,6 +61,42 @@
       "undici": "^6.29.2"
     },
     "fast-xml-parser": "5.12.1",
-    "lodash-es": "4.18.0"
+    "lodash-es": "4.18.0",
+    "@copilotkit/channels-core": {
+      "@ag-ui/client": "1.0.8",
+      "@ag-ui/core": "1.0.8"
+    },
+    "@copilotkit/channels-intelligence": {
+      "@ag-ui/client": "1.0.8",
+      "@ag-ui/core": "1.0.8"
+    },
+    "@copilotkit/channels-slack": {
+      "@ag-ui/client": "1.0.8",
+      "@ag-ui/core": "1.0.8"
+    },
+    "@copilotkit/channels-teams": {
+      "@ag-ui/client": "1.0.8",
+      "@ag-ui/core": "1.0.8"
+    },
+    "@copilotkit/core": {
+      "@ag-ui/client": "1.0.8",
+      "@ag-ui/core": "1.0.8"
+    },
+    "@copilotkit/react-core": {
+      "@ag-ui/client": "1.0.8",
+      "@ag-ui/core": "1.0.8"
+    },
+    "@copilotkit/runtime": {
+      "@ag-ui/client": "1.0.8",
+      "@ag-ui/core": "1.0.8"
+    },
+    "@copilotkit/shared": {
+      "@ag-ui/client": "1.0.8",
+      "@ag-ui/core": "1.0.8"
+    },
+    "@copilotkit/web-inspector": {
+      "@ag-ui/client": "1.0.8",
+      "@ag-ui/core": "1.0.8"
+    }
   }
 }

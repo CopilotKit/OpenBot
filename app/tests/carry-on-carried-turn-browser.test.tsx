@@ -109,13 +109,13 @@ type Scene = {
    * server that died says nothing more over the socket, while the queue still holds its turn.
    */
   held: unknown[] | null;
-  /** The thread's last run as a join token names it (`lastRun`); unsaid when undefined. */
+  /** The thread's last run as the conversation's run status names it (`lastRun`); unsaid when undefined. */
   lastRun?: { id: string; outcome: string | null; endedAt: string | null };
   /** A join brings nothing and stays open (see the join's answer below). */
   joinStaysOpen?: boolean;
   /** Bumped when the person's approvals change, as the socket's hint says. */
   approvals: number;
-  /** The run going on the thread, as a join token names it. */
+  /** The run going on the thread, as the conversation's run status names it. */
   going: string | null;
   /** How each run ended, as the server keeps it. */
   endings: Map<string, "succeeded" | "failed">;
@@ -395,18 +395,14 @@ async function answer(
         work: scene.held ?? scene.work,
       },
     });
-  if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
-    return json(
-      {
-        joinToken: "jt",
-        expiresAt: "2026-12-02T06:20:30.000Z",
-        threadId: THREAD,
-        runId: scene.going,
-        ...(scene.lastRun ? { lastRun: scene.lastRun } : {}),
-        realtime: { clientUrl: "ws://127.0.0.1/client", topic: "thread" },
-      },
-      201,
-    );
+  if (
+    request.method === "GET" &&
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
+  )
+    return json({
+      runId: scene.going,
+      ...(scene.lastRun ? { lastRun: scene.lastRun } : {}),
+    });
   const ran = path.match(
     new RegExp(`^${ORGANIZATION}/conversations/[^/]+/runs/([^/]+)$`),
   );
@@ -785,7 +781,7 @@ describe.concurrent.skipIf(!asked)(
               // The run was cut off: the page has asked whether one is going and been told none is.
               await page.waitForResponse(
                 (response) =>
-                  /\/conversations\/[^/]+\/join-tokens$/.test(
+                  /\/conversations\/[^/]+\/run-status$/.test(
                     new URL(response.url()).pathname,
                   ),
                 { timeout: 15_000 },

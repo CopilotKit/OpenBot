@@ -20,6 +20,7 @@ import {
   PAUSED_LABEL,
 } from "@/lib/bot-proactivity/looking";
 import { botChecks, scheduleLine } from "@/lib/bot-proactivity/queries";
+import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 
 /**
@@ -109,6 +110,8 @@ function pointerLine(looking: BotLooking): string {
       return `${OFF_FOR_ALL_LABEL[looking.by]}. ${ON_ITS_TAB}`;
     case "paused":
       return `${PAUSED_LABEL}. Turn it back on from its Proactivity tab.`;
+    case "read-only":
+      return `${OFF_WHILE_READ_ONLY}. ${ON_ITS_TAB}`;
     case "on":
       return `Proactive. ${scheduleLine(looking.checks)}. ${ON_ITS_TAB}`;
   }

@@ -14,15 +14,20 @@ export interface RefusedTurn {
   /** The thread the turn would have run in. */
   threadId: string;
   /**
-   * The id of the thread's message the turn came after, as the app that sent it held the thread; for a routine's or a task's turn, the last message of the thread's newest run before it, from the server's own record of its runs. Null where nothing before the turn is known (the first turn of a thread, or one whose earlier runs were never recorded): draw it after the thread's messages.
+   * The id of the thread's message the turn came after, as the app that sent it held the thread; for a routine's or a task's turn, the last message of the thread's newest run before it, from the server's own record of its runs. Null where nothing before the turn is known (the first turn of a thread, or one whose earlier runs were never recorded): draw it where beforeMessageIds says, or after the thread's messages where that is absent or empty.
    * @nullable
    */
   afterMessageId: string | null;
   /**
-   * The ids of the messages the turn came after, newest first, at most 50: afterMessageId, then the one before it as the app that sent it held the thread, and so on; then, from the server's own record of the thread's runs that started before the turn was refused, the last message each run left and the person's message it answered, newest run first. So a turn no app sent (a routine's or a task's) and a turn kept before this list existed are placed too, wherever a run before them was recorded. A message the app held may never have reached the thread (one whose own run failed before it started), and a reply's id may differ from the one the thread keeps, so a client draws the turn after the newest of these its thread holds: right after it where it is afterMessageId, otherwise at the end of that message's turn, before the next message the person sent. Only where the thread holds none of them is the turn drawn after the thread's messages. Empty where nothing before the turn is known. Absent from a server that keeps only afterMessageId.
+   * The ids of the messages the turn came after, newest first, at most 50: afterMessageId, then the one before it as the app that sent it held the thread, and so on; then, from the server's own record of the thread's runs that started before the turn was refused, the last message each run left and the person's message it answered, newest run first. So a turn no app sent (a routine's or a task's) and a turn kept before this list existed are placed too, wherever a run before them was recorded. A message the app held may never have reached the thread (one whose own run failed before it started), and a reply's id may differ from the one the thread keeps, so a client draws the turn after the newest of these its thread holds: right after it where it is afterMessageId, otherwise at the end of that message's turn, before the next turn starts. Where the thread holds none of them, beforeMessageIds says where the turn goes; only where that is absent or empty is it drawn after the thread's messages. Empty where nothing before the turn is known. Absent from a server that keeps only afterMessageId.
    * @maxItems 50
    */
   afterMessageIds?: string[];
+  /**
+   * The ids of messages that came after the turn, oldest first, at most 10: from the server's own record of the thread's runs, for each of the first five runs that started after the turn was refused and are known to have left a message, the person's message it answered (none for a run nobody typed, such as a routine's) and the last message it left. Read when the list is, so a run that starts later is in the next answer. A client whose thread doesn't hold afterMessageId draws the turn before the run of the first of these it holds. Where it holds none of them and has older messages still to load, the turn belongs among those, and is drawn once they are loaded. Empty where no such run is known: the turn is the newest thing in its thread. Absent from a server that doesn't say, which means nothing about what came after.
+   * @maxItems 10
+   */
+  beforeMessageIds?: string[];
   /** What the turn was for: the person's message, or what a routine or a task asked. Null when nothing was said. */
   message: RefusedTurnMessage | null;
   /** Who started the turn: the person (person), a routine, check-in or goal (routine), or a task a Bot handed the work to (task). */

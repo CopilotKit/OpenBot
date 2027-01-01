@@ -14,7 +14,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer, request as httpRequest } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, connect, type Socket } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createEngine } from "../src/server.ts";
@@ -253,6 +253,166 @@ test("Told to stop while a run is still being sent, the engine reads it whole, a
   } finally {
     server.closeAllConnections();
     server.close();
+    await model.close();
+  }
+});
+
+/** A run as it goes over a connection opened by hand, so a test orders each part of it. */
+function runBytes(): Buffer {
+  const body = JSON.stringify(conversation());
+  return Buffer.from(
+    `POST / HTTP/1.1\r\nhost: engine\r\ncontent-type: application/json\r\naccept: text/event-stream\r\nx-openbot-agent-token: ${TOKEN}\r\ncontent-length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
+  );
+}
+
+/** Everything `socket` is sent until it closes, or the error that ended it. */
+function answered(socket: Socket): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let text = "";
+    socket.on("data", (chunk) => {
+      text += String(chunk);
+    });
+    socket.on("error", reject);
+    socket.on("close", () => resolve(text));
+  });
+}
+
+test("A connection that never sends anything holds the engine no longer than the drain's bound", async () => {
+  const model = await slowModel();
+  const { server, leaving, base } = await engineOn(model.base);
+  const gone = new Promise<number>((resolve) => {
+    const leave = leaver(
+      server,
+      leaving,
+      { keepServingMs: 0, drainMs: 300 },
+      { exit: resolve, log: () => {} },
+    );
+    server.once("connection", leave);
+  });
+  const socket = connect(Number(new URL(base).port), "127.0.0.1");
+  socket.on("error", () => {});
+  try {
+    assert.equal(await gone, 0);
+  } finally {
+    socket.destroy();
+    server.closeAllConnections();
+    server.close();
+    await model.close();
+  }
+});
+
+/*
+ * A RUN WHOSE CONNECTION WAS MADE BEFORE THE ENGINE STOPPED LISTENING IS ANSWERED. A connection that
+ * had sent nothing yet was no run, so the engine left with it open: the run met a reset with nothing
+ * answered, which reads to its caller as an engine that died on it.
+ */
+test("Told to stop with a connection open that has sent nothing yet, the engine waits for its run, answers it, then leaves", async () => {
+  const model = await slowModel();
+  model.open();
+  const { server, leaving, base } = await engineOn(model.base);
+  let exited: (code: number) => void = () => {};
+  const gone = new Promise<number>((resolve) => {
+    exited = resolve;
+  });
+  const leave = leaver(
+    server,
+    leaving,
+    { keepServingMs: 0, drainMs: 10_000 },
+    { exit: exited, log: () => {} },
+  );
+  const accepted = new Promise<void>((resolve) =>
+    server.once("connection", () => resolve()),
+  );
+  const socket = connect(Number(new URL(base).port), "127.0.0.1");
+  const answer = answered(socket);
+  try {
+    await accepted;
+    leave();
+    // Told to stop, it is still there for that connection, and says it is leaving.
+    const health = await fetch(`${base}/health`);
+    assert.equal(health.status, 503);
+    await health.text();
+    socket.write(runBytes());
+    const text = await answer;
+    assert.match(text, /^HTTP\/1\.1 200 /);
+    assert.match(text, /RUN_FINISHED/);
+    assert.equal(await gone, 0);
+  } finally {
+    socket.destroy();
+    server.closeAllConnections();
+    server.close();
+    await model.close();
+  }
+});
+
+/** The engine in a process of its own, on a port the system gives it, its model at `model`. */
+function engineProcess(model: string, env: Record<string, string>) {
+  return spawn(
+    process.execPath,
+    ["--disable-warning=ExperimentalWarning", "src/main.ts"],
+    {
+      cwd: join(import.meta.dirname, ".."),
+      env: {
+        ...process.env,
+        PORT: "0",
+        MANAGED_AGENT_TOKEN: TOKEN,
+        BOT_PROVIDER: "openai",
+        BOT_MODEL: "gpt-5.2",
+        OPENAI_API_KEY: "sk-test",
+        OPENAI_BASE_URL: `${model}/v1`,
+        ...env,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+}
+
+/*
+ * Busy as its time to keep serving runs out, the engine has a whole run waiting that it has not
+ * accepted. Frozen (SIGSTOP), its process is as busy as one can be: the system takes the connection
+ * and the run for it, and its timer is due before it looks at either.
+ */
+test("A run that arrived while the engine was too busy to accept it, as its time to keep serving ran out, is answered", {
+  skip: process.platform === "win32",
+}, async () => {
+  const model = await slowModel();
+  model.open();
+  const keepServingMs = 300;
+  const engine = engineProcess(model.base, {
+    SHUTDOWN_KEEP_SERVING_SECONDS: String(keepServingMs / 1_000),
+    SHUTDOWN_DRAIN_SECONDS: "20",
+  });
+  const exited = new Promise<number | null>((resolve) =>
+    engine.on("exit", (code) => resolve(code)),
+  );
+  const listening = announcedPort(engine);
+  let socket: Socket | undefined;
+  try {
+    const port = await listening;
+    const toldToStop = new Promise<void>((resolve) => {
+      engine.stdout?.on("data", (chunk: Buffer) => {
+        if (String(chunk).includes('"keep-serving"')) resolve();
+      });
+    });
+    engine.kill("SIGTERM");
+    await toldToStop;
+    engine.kill("SIGSTOP");
+    socket = connect(port, "127.0.0.1");
+    const answer = answered(socket);
+    await new Promise<void>((resolve) => socket?.once("connect", resolve));
+    await new Promise<void>((resolve) =>
+      socket?.write(runBytes(), () => resolve()),
+    );
+    // Its time to keep serving passes while it is frozen: the timer is due the moment it goes on.
+    await new Promise((resolve) => setTimeout(resolve, keepServingMs));
+    engine.kill("SIGCONT");
+    const text = await answer;
+    assert.match(text, /^HTTP\/1\.1 200 /);
+    assert.match(text, /RUN_FINISHED/);
+    assert.equal(await exited, 0);
+  } finally {
+    socket?.destroy();
+    engine.kill("SIGKILL");
     await model.close();
   }
 });

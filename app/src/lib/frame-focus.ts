@@ -50,6 +50,48 @@ export function keepFocusWithThePerson(): void {
   window.focus = () => {
     if (allowed()) focusWindow();
   };
+
+  /*
+   * THE CALLS THAT MOVE THE FOCUS AS PART OF SOMETHING ELSE: selecting a field's text, opening or closing a
+   * dialog or a popover, clicking a label. Each still does its work. While the person isn't in the page, nothing
+   * in it can be focused for the length of the call (`inert`), so the browser has nowhere to move the focus to.
+   * An open modal dialog isn't held by `inert` on the page around it, so it is held by its own.
+   */
+  const withoutFocus = (element: HTMLElement, call: () => unknown) => {
+    if (allowed()) return call();
+    const held = [
+      document.documentElement,
+      element,
+      ...document.querySelectorAll<HTMLElement>("dialog[open]"),
+    ].filter((one) => !one.inert);
+    for (const one of held) one.inert = true;
+    try {
+      return call();
+    } finally {
+      for (const one of held) one.inert = false;
+    }
+  };
+  const movers: [object | undefined, string[]][] = [
+    [
+      window.HTMLElement?.prototype,
+      ["click", "showPopover", "hidePopover", "togglePopover"],
+    ],
+    [window.HTMLInputElement?.prototype, ["select"]],
+    [window.HTMLTextAreaElement?.prototype, ["select"]],
+    [
+      window.HTMLDialogElement?.prototype,
+      ["show", "showModal", "close", "requestClose"],
+    ],
+  ];
+  for (const [proto, names] of movers)
+    for (const name of names) {
+      const methods = proto as Record<string, unknown> | undefined;
+      const method = methods?.[name];
+      if (!methods || typeof method !== "function") continue;
+      methods[name] = function (this: HTMLElement, ...given: unknown[]) {
+        return withoutFocus(this, () => method.apply(this, given));
+      };
+    }
 }
 
 /**

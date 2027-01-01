@@ -22,6 +22,7 @@ import type { AppVisibility } from "@/lib/api/generated/model";
 import {
   AUDIENCE_MEANS,
   type AddedServerAudience,
+  addedServerVisibility,
   audienceLabel,
 } from "@/lib/apps/added-server";
 import {
@@ -30,6 +31,7 @@ import {
   setAppVisibilityMutationOptions,
   setHostTokenMutationOptions,
 } from "@/lib/apps/mutations";
+import { sendWhenLoaded } from "@/lib/audience";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -110,9 +112,16 @@ export function AddServerPage({
       : admin
         ? navigate({ to: "/admin/plugins" })
         : openServer(key);
-  const me = useQuery(currentUserQueryOptions()).data;
-  const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
+  const meQuery = useQuery(currentUserQueryOptions());
+  const me = meQuery.data;
+  const capabilitiesQuery = useQuery(deploymentCapabilitiesQueryOptions());
+  const capabilities = capabilitiesQuery.data;
   const personal = capabilities?.edition === "personal";
+  /*
+   * What decides who it's for, the edition and the person's role, not read yet: Add waits for them
+   * (lib/audience.ts). One that failed to load no longer holds it; just them is sent then.
+   */
+  const loading = capabilitiesQuery.isPending || meQuery.isPending;
   /*
    * Locked down, only an admin adds a server; with apps open (the organization's switch) anybody
    * does. Its key is always an admin's to give: a key typed here would be every Bot's, so a
@@ -128,17 +137,17 @@ export function AddServerPage({
    * organization. Just me unless they choose otherwise, and only an admin is offered everyone, as
    * only an admin publishes a connector to the whole organization in Claude, ChatGPT, Cursor and
    * Gemini Enterprise. A member is told it's just for them, with no choice drawn. The personal
-   * edition has one person: nothing is asked and nothing is sent.
+   * edition has one person: nothing is asked and nothing is sent. Anywhere else it is always sent,
+   * never left for the server to read as everyone (lib/audience.ts).
    */
   const offersEveryone = !personal && isOrganizationAdmin(me?.role);
   const [audience, setAudience] = useState<AddedServerAudience>("private");
   const organizationName = useCurrentOrganizationName();
-  const visibility: AppVisibility | undefined =
-    capabilities === undefined || personal
-      ? undefined
-      : offersEveryone
-        ? audience
-        : "private";
+  const visibility: AppVisibility | undefined = addedServerVisibility({
+    personal,
+    offersEveryone,
+    chosen: audience,
+  });
   const setVisibility = useMutation(
     setAppVisibilityMutationOptions(queryClient),
   );
@@ -224,6 +233,7 @@ export function AddServerPage({
           title: value.title.trim(),
           url: value.url.trim(),
           hostToken: { tokenEndpoint: hostTokenEndpoint },
+          ...(visibility ? { visibility } : {}),
         });
       } catch (thrown) {
         setRefusal({
@@ -233,10 +243,11 @@ export function AddServerPage({
         return;
       }
       /*
-       * Added at an id of its own (replaceApp), which doesn't take who it is for: made just the
-       * admin's next, where they chose Just me.
+       * Who it is for goes in the replaceApp that adds it, so Just me is never everyone's in
+       * between. Only a server older than that answers it everyone's after Just me: there it is
+       * made the admin's with a second request, as before.
        */
-      if (visibility === "private") {
+      if (visibility === "private" && server.visibility !== "private") {
         try {
           await setVisibility.mutateAsync({
             serverId: server.id,
@@ -357,6 +368,8 @@ export function AddServerPage({
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
+          // Enter in a field submits without the button, so the wait is kept here too.
+          if (loading) return;
           // Claimed on the press, as the sign-in may come after adding it; let go once it settles.
           consent.claim();
           void submitForm(form).finally(() => consent.drop());
@@ -376,7 +389,10 @@ export function AddServerPage({
               >
                 {([canSubmit, isSubmitting]) => (
                   <Button
-                    disabled={!canSubmit || isSubmitting || busy || !!signingIn}
+                    {...sendWhenLoaded(
+                      loading,
+                      !canSubmit || isSubmitting || busy || !!signingIn,
+                    )}
                     type="submit"
                   >
                     {signingIn

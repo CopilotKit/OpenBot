@@ -164,17 +164,8 @@ function answerApi(path: string): Response | undefined {
       joinToken: "join-token",
       realtime: { clientUrl: `ws://127.0.0.1:${port}/client`, topic: TOPIC },
     });
-  if (/\/conversations\/[^/]+\/join-tokens$/.test(path))
-    return json(
-      {
-        joinToken: "join-token",
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        threadId: THREAD,
-        runId: null,
-        realtime: { clientUrl: `ws://127.0.0.1:${port}/client`, topic: TOPIC },
-      },
-      201,
-    );
+  if (/\/conversations\/[^/]+\/run-status$/.test(path))
+    return json({ runId: null });
   if (path === `${ORGANIZATION}/bots`)
     return json({ bots: [BOT], nextCursor: null });
   if (/\/bots\/[^/]+\/grants$/.test(path)) return json(botGrantsBody());

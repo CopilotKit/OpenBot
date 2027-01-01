@@ -5,8 +5,10 @@
  * Hermes has no WebCrypto Ed25519, so the floor's signature is checked with @noble/curves, in strict
  * RFC 8032 mode like WebCrypto and the desktop app. Verifying needs no random numbers.
  *
- * The app is built for one OpenBot (EXPO_PUBLIC_SERVER_URL). The floor holds only when that OpenBot
- * is one the floor names in `cloud`, so an app built for a company's own OpenBot never stops.
+ * The app talks to one OpenBot at a time (chosen-server.ts). The floor holds only when that OpenBot
+ * is one the floor names in `cloud`, so an app on a company's own OpenBot never stops, built for it
+ * or pointed at it at sign-in. Going back to OpenBot Cloud starts the app over, and the floor holds
+ * again from that start.
  *
  * Nothing here imports React Native, so tests drive every decision as it runs on the phone.
  */
@@ -34,7 +36,7 @@ export type FloorDecision =
   | { blocked: false }
   | { blocked: true; update: string };
 
-/** Where the app is and what it is: the OpenBot it was built for, and its own release. */
+/** Where the app is and what it is: the OpenBot it talks to, and its own release. */
 export type FloorPlace = { origin: string; release: string | undefined };
 
 /** The decision a floor makes for this build. No floor, a company's OpenBot or no release: runs. */

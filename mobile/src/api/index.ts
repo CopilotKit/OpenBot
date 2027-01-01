@@ -130,7 +130,13 @@ export type RuleBehaviour = ApprovalRuleBehaviour;
 export type ApprovalRule = Pick<
   PersonApprovalRule,
   "id" | "botId" | "toolRef" | "effect" | "scope" | "behaviour"
->;
+> & {
+  /**
+   * The rule a Bot keeps after a move until the move is confirmed. Absent from servers that don't
+   * send it, where the rule reads as any other.
+   */
+  moveHold?: boolean;
+};
 export const BEHAVIOUR_LABELS: Record<RuleBehaviour, string> = {
   allow: "Take action without asking",
   pre_approved: "Take action if pre-approved",

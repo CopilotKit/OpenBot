@@ -134,7 +134,7 @@ let runs: RunAgentInput[] = [];
 let recorded: unknown[] = [];
 /** The thread's stored messages. */
 let stored: Message[] = [];
-/** How the server keeps each run's ending, by run id (getConversationRun, join tokens' lastRun). */
+/** How the server keeps each run's ending, by run id (getConversationRun, the run status's lastRun). */
 let outcomes = new Map<string, "succeeded" | "failed" | "cancelled">();
 let lastRunId: string | null = null;
 /** The run going now: its events so far, the joins following it, and how to end it. */
@@ -419,30 +419,24 @@ beforeAll(() => {
       )
         return NativeResponse.json({ sessions: [], nextCursor: null });
       if (
-        /^\/api\/v2\/organizations\/default\/conversations\/[^/]+\/join-tokens$/.test(
+        request().method === "GET" &&
+        /^\/api\/v2\/organizations\/default\/conversations\/[^/]+\/run-status$/.test(
           url.pathname,
         )
       )
-        return NativeResponse.json(
-          {
-            joinToken: "jt",
-            expiresAt: "2026-12-12T10:00:30.000Z",
-            threadId: channel.threadId,
-            runId: live?.runId ?? null,
-            lastRun:
-              lastRunId === null
-                ? null
-                : {
-                    id: lastRunId,
-                    outcome: outcomes.get(lastRunId) ?? null,
-                    endedAt: outcomes.has(lastRunId)
-                      ? "2026-12-12T09:42:59.000Z"
-                      : null,
-                  },
-            realtime: { clientUrl: "ws://localhost/client", topic: "thread" },
-          },
-          { status: 201 },
-        );
+        return NativeResponse.json({
+          runId: live?.runId ?? null,
+          lastRun:
+            lastRunId === null
+              ? null
+              : {
+                  id: lastRunId,
+                  outcome: outcomes.get(lastRunId) ?? null,
+                  endedAt: outcomes.has(lastRunId)
+                    ? "2026-12-12T09:42:59.000Z"
+                    : null,
+                },
+        });
       const asked = url.pathname.match(
         /^\/api\/v2\/organizations\/default\/conversations\/[^/]+\/runs\/([^/]+)$/,
       );

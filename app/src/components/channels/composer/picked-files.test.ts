@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  attachableFilesSentence,
   attachmentLimitsFrom,
   classifyAttachment,
   DEFAULT_ATTACHMENT_LIMITS,
@@ -8,8 +9,7 @@ import {
   MAX_FILE_BYTES,
   MAX_IMAGE_BYTES,
 } from "@/lib/channels/attachments";
-import { FILE_PICKER_ACCEPT } from "./attachments";
-import { screenPickedFiles } from "./picked-files";
+import { screenPickedFiles, unshowablePictureOf } from "./picked-files";
 
 /** A server that publishes nothing: today's 8MB and 1MB. */
 const limits = DEFAULT_ATTACHMENT_LIMITS;
@@ -65,17 +65,17 @@ describe("screenPickedFiles with the limits the server publishes", () => {
 
     expect(result.accepted).toEqual([]);
     expect(result.rejected.map((rejection) => rejection.reason)).toEqual([
-      "'drone.png' is too large for an image. The limit is 100MB.",
-      "'scan.pdf' is too large for a PDF. The limit is 100MB.",
-      "'dump.txt' is too large for a text file. The limit is 100MB.",
-      "'blob' is too large. The limit is 100MB.",
+      "'drone.png' is too large. The largest file OpenBot takes is 100MB.",
+      "'scan.pdf' is too large. The largest file OpenBot takes is 100MB.",
+      "'dump.txt' is too large. The largest file OpenBot takes is 100MB.",
+      "'blob' is too large. The largest file OpenBot takes is 100MB.",
     ]);
   });
 
-  test("a server that says nothing is held to today's 8MB and 1MB", () => {
+  test("a server that says nothing is held to today's largest limit, 8MB", () => {
     const fromAnOlderServer = attachmentLimitsFrom(undefined);
     const image = sized("photo.png", "image/png", 8 * MIB + 1);
-    const text = sized("notes.txt", "text/plain", MIB + 1);
+    const text = sized("notes.txt", "text/plain", 8 * MIB + 1);
 
     const result = screenPickedFiles([image, text], {
       alreadyStaged: 0,
@@ -84,8 +84,8 @@ describe("screenPickedFiles with the limits the server publishes", () => {
 
     expect(fromAnOlderServer).toEqual(DEFAULT_ATTACHMENT_LIMITS);
     expect(result.rejected.map((rejection) => rejection.reason)).toEqual([
-      "'photo.png' is too large for an image. The limit is 8MB.",
-      "'notes.txt' is too large for a text file. The limit is 1MB.",
+      "'photo.png' is too large. The largest file OpenBot takes is 8MB.",
+      "'notes.txt' is too large. The largest file OpenBot takes is 8MB.",
     ]);
   });
 
@@ -100,6 +100,42 @@ describe("screenPickedFiles with the limits the server publishes", () => {
     expect(attachmentLimitsFrom({ imageBytes: 100 * MIB }).documentBytes).toBe(
       MAX_DOCUMENT_BYTES,
     );
+  });
+
+  /*
+   * THE SCREEN HOLDS EVERY FILE TO THE LARGEST LIMIT AND NO OTHER. The server reads the bytes and
+   * holds each kind to its own limit; the browser's type, which is all this screen has, is often
+   * wrong about the kind (a `.csv` called `application/vnd.ms-excel`, a `.ts` called `video/mp2t`),
+   * so a per-kind screen here refused files the server takes and passed files it refuses. A file
+   * over its kind's limit but under the largest is uploaded and refused by the server, in its words.
+   */
+  test("a file over its kind's limit but under the largest is left to the server", () => {
+    const unequal = attachmentLimitsFrom({
+      imageBytes: 8 * MIB,
+      documentBytes: 20 * MIB,
+      fileBytes: 1 * MIB,
+    });
+    const picked = [
+      sized("drone.png", "image/png", 9 * MIB),
+      sized("notes.txt", "text/plain", 2 * MIB),
+      sized("results.zip", "application/zip", 2 * MIB),
+      sized("blob", "", 20 * MIB),
+      sized("bigger.pdf", "application/pdf", 20 * MIB + 1),
+    ];
+    const result = screenPickedFiles(picked, {
+      alreadyStaged: 0,
+      limits: unequal,
+    });
+
+    expect(result.accepted.map((accepted) => accepted.name)).toEqual([
+      "drone.png",
+      "notes.txt",
+      "results.zip",
+      "blob",
+    ]);
+    expect(result.rejected.map((rejection) => rejection.reason)).toEqual([
+      "'bigger.pdf' is too large. The largest file OpenBot takes is 20MB.",
+    ]);
   });
 });
 
@@ -123,68 +159,39 @@ describe("screenPickedFiles", () => {
   });
 
   /**
-   * The wording used to compare `file.type` raw while `classifyAttachment` — and the server, and
-   * the SDK's accept check — all normalise first. An SVG off a clipboard arrives as
-   * `image/svg+xml;charset=utf-8`, so it was still refused, but with the generic "an image format
-   * that is not supported" instead of the one sentence that says WHY this one in particular:
-   * an SVG can carry script. The person is left thinking their editor exported the wrong format.
+   * An SVG off a clipboard arrives as `image/svg+xml;charset=utf-8`, and a type may come in capitals.
+   * Neither decides: the composer refuses an SVG by its name, as the server claims an upload by its
+   * name (`unshowablePictureOf`), so the script-risk wording holds whatever the type carries.
    */
-  test("keeps the script-risk wording for an SVG whose type carries a charset", () => {
-    const svg = file("logo.svg", "image/svg+xml;charset=utf-8");
-    const result = screenPickedFiles([svg], { alreadyStaged: 0, limits });
-
-    expect(result.accepted).toEqual([]);
-    expect(result.rejected[0].reason).toMatch(/SVG/);
+  test("refuses an .svg by its name, with the script-risk wording, whatever charset or case its type has", () => {
+    const charset = file("logo.svg", "image/svg+xml;charset=utf-8");
+    const capitals = file("logo.svg", "image/png");
+    Object.defineProperty(capitals, "type", { value: "IMAGE/SVG+XML" });
+    for (const svg of [charset, capitals]) {
+      const result = screenPickedFiles([svg], { alreadyStaged: 0, limits });
+      expect(result.accepted).toEqual([]);
+      expect(result.rejected[0].reason).toMatch(/SVG/);
+    }
   });
 
-  test("keeps the script-risk wording for an SVG whose type differs only in case", () => {
-    const svg = file("logo.svg", "image/png");
-    Object.defineProperty(svg, "type", { value: "IMAGE/SVG+XML" });
-    const result = screenPickedFiles([svg], { alreadyStaged: 0, limits });
-
-    expect(result.accepted).toEqual([]);
-    expect(result.rejected[0].reason).toMatch(/SVG/);
-  });
-
-  test("rejects an oversized text file with a reason naming the size problem", () => {
-    const big = file("notes.md", "text/plain", MAX_FILE_BYTES + 1);
-    const result = screenPickedFiles([big], { alreadyStaged: 0, limits });
-
-    expect(result.accepted).toEqual([]);
-    expect(result.rejected[0].reason).toMatch(/too large/);
-  });
-
-  /**
-   * The Northwind story's invoice beat: a PDF invoice was refused at pick time with "isn't a file
-   * type you can attach", so the Bot never saw it. A PDF is staged like any other file, and the
-   * file dialog offers it.
+  /*
+   * The type alone refuses no SVG: a file not named .svg is the server's to judge by its bytes, as
+   * the server never reads the browser's type ("the server decides the rest").
    */
-  test("accepts a PDF invoice, and the file dialog offers PDFs", () => {
-    const invoice = file("invoice-NW-4471.pdf", "application/pdf", 200_000);
+  test("leaves a file not named .svg to the server, whatever SVG type the browser gives it", () => {
+    for (const type of ["image/svg+xml;charset=utf-8", "IMAGE/SVG+XML"])
+      expect(unshowablePictureOf({ type, name: "logo" })).toBe("");
+  });
+
+  test("accepts a PDF invoice", () => {
+    const invoice = file("invoice-4471.pdf", "application/pdf", 200_000);
     const result = screenPickedFiles([invoice], { alreadyStaged: 0, limits });
 
     expect(result.rejected).toEqual([]);
     expect(result.accepted).toEqual([invoice]);
-    expect(FILE_PICKER_ACCEPT.split(",")).toContain("application/pdf");
-    expect(FILE_PICKER_ACCEPT.split(",")).toContain(".pdf");
   });
 
-  test("rejects a PDF over its limit, naming the limit", () => {
-    const big = file("scan.pdf", "application/pdf", MAX_DOCUMENT_BYTES + 1);
-    const result = screenPickedFiles([big], { alreadyStaged: 0, limits });
-
-    expect(result.accepted).toEqual([]);
-    expect(result.rejected[0].reason).toBe(
-      "'scan.pdf' is too large for a PDF. The limit is 8MB.",
-    );
-  });
-
-  /**
-   * Word, Excel and PowerPoint files are documents: staged like a PDF, held to the document limit,
-   * and offered by the file dialog by type and by extension (a browser on a computer without Office
-   * may not know the type).
-   */
-  test("accepts Word, Excel and PowerPoint files, and the file dialog offers them", () => {
+  test("accepts Word, Excel and PowerPoint files", () => {
     const picked = [
       file(
         "memo.docx",
@@ -203,32 +210,13 @@ describe("screenPickedFiles", () => {
 
     expect(result.rejected).toEqual([]);
     expect(result.accepted).toEqual(picked);
-    const offered = FILE_PICKER_ACCEPT.split(",");
-    for (const { type, name } of picked) {
-      expect(offered).toContain(type);
-      expect(offered).toContain(name.slice(name.lastIndexOf(".")));
-    }
-  });
-
-  test("rejects an Office file over the document limit, naming its kind and the limit", () => {
-    const big = sized(
-      "budget.xlsx",
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      MAX_DOCUMENT_BYTES + 1,
-    );
-    const result = screenPickedFiles([big], { alreadyStaged: 0, limits });
-
-    expect(result.accepted).toEqual([]);
-    expect(result.rejected[0].reason).toBe(
-      "'budget.xlsx' is too large for an Excel workbook. The limit is 8MB.",
-    );
   });
 
   /*
-   * The older Office formats go to the server, which refuses them by their bytes (an OLE file, or a
-   * package naming a macro-enabled main part). The file dialog still does not offer them.
+   * The older Office formats go to the server, which keeps a genuine one as a download and refuses
+   * one named as a file it isn't, by its bytes.
    */
-  test("leaves the older Office formats to the server, and the dialog does not offer them", () => {
+  test("leaves the older Office formats to the server", () => {
     const picked = [
       file("old.doc", "application/msword"),
       file("old.xls", "application/vnd.ms-excel"),
@@ -238,28 +226,12 @@ describe("screenPickedFiles", () => {
 
     expect(result.rejected).toEqual([]);
     expect(result.accepted).toEqual(picked);
-    const offered = FILE_PICKER_ACCEPT.split(",");
-    for (const legacy of [".doc", ".xls", ".ppt", ".xlsm"])
-      expect(offered).not.toContain(legacy);
-  });
-
-  test("rejects an oversized image", () => {
-    const big = file("huge.png", "image/png", MAX_IMAGE_BYTES + 1);
-    const result = screenPickedFiles([big], { alreadyStaged: 0, limits });
-
-    expect(result.accepted).toEqual([]);
-    expect(result.rejected[0].reason).toMatch(/too large/);
   });
 
   /**
-   * THE CLIENT MUST NOT REFUSE WHAT THE SERVER ACCEPTS, AND IT DID.
-   *
-   * A browser reports `""` or `application/octet-stream` for a file it has no mapping for — a
-   * `.txt` dragged out of an editor, anything with an unfamiliar extension. `sniffMimeType`
-   * discards exactly those claims and reads the bytes instead, so the server takes such a file and
-   * stores it as `text/plain`. Screening on the claim alone refused it here first, and the person
-   * was told their plain text file "is not a file type this chat accepts" by the half of the
-   * system that had not looked at it.
+   * A browser reports `""` or `application/octet-stream` for a file it has no mapping for (a `.txt`
+   * dragged out of an editor, anything with an unfamiliar extension). The server reads the bytes,
+   * so such a file is staged for it.
    */
   test("lets a file the browser could not name through for the server to sniff", () => {
     const unnamed = file("notes.txt", "");
@@ -275,24 +247,10 @@ describe("screenPickedFiles", () => {
   });
 
   /**
-   * The loose ceiling, not the tight one, for the same reason: the client does not yet know which
-   * of the two limits applies, and guessing the tight one would put back a refusal the server would
-   * not have made. The server has the bytes and applies the right limit on arrival.
-   */
-  test("still holds a file the browser could not name to the larger ceiling", () => {
-    const huge = file("notes.txt", "", MAX_IMAGE_BYTES + 1);
-    const result = screenPickedFiles([huge], { alreadyStaged: 0, limits });
-
-    expect(result.accepted).toEqual([]);
-    expect(result.rejected[0].reason).toMatch(/too large|larger than/);
-  });
-
-  /**
-   * EvoPointBio's protein structures and molecules. Each is plain text, and the browser's type for
-   * it is whatever the computer registered for the extension: Linux calls a `.pdb`
-   * `chemical/x-pdb`, and a Windows machine with chemistry software installed names `.mol` and
-   * `.cif` too. The server takes every one of them as text, so this screen must not refuse them by
-   * that name.
+   * Protein structures and molecules. Each is plain text, and the browser's type for it is whatever
+   * the computer registered for the extension: Linux calls a `.pdb` `chemical/x-pdb`, and a Windows
+   * machine with chemistry software installed names `.mol` and `.cif` too. The server takes every
+   * one of them as text, so this screen must not refuse them by that name.
    */
   test("lets a text file the browser names as another format through for the server to read", () => {
     const picked = [
@@ -311,22 +269,131 @@ describe("screenPickedFiles", () => {
     expect(result.accepted).toEqual(picked);
   });
 
-  test("holds a file the browser names as another format to the larger ceiling", () => {
-    const huge = sized("model2.pdb", "chemical/x-pdb", MAX_IMAGE_BYTES + 1);
-    const result = screenPickedFiles([huge], { alreadyStaged: 0, limits });
+  /*
+   * A zip of results and a binary molecule file were refused, by the server, as "isn't a file type
+   * OpenBot can read". Any file that isn't a picture is attached now, and the server keeps one it
+   * doesn't read as a download.
+   */
+  test("a zip and a molecule file are staged", () => {
+    const zip = file("archive.zip", "application/zip");
+    const molecule = file("ligand.mol", "chemical/x-mdl-molfile");
+    const result = screenPickedFiles([zip, molecule], {
+      alreadyStaged: 0,
+      limits,
+    });
+
+    expect(result.rejected).toEqual([]);
+    expect(result.accepted).toEqual([zip, molecule]);
+    expect(classifyAttachment(zip.type)).toBe("file");
+  });
+
+  test("refuses an empty file when it is picked, as the server does", () => {
+    const result = screenPickedFiles(
+      [file("empty.txt", "text/plain", 0), file("blank", "", 0)],
+      { alreadyStaged: 0, limits },
+    );
+    expect(result.accepted).toEqual([]);
+    expect(result.rejected.map((rejection) => rejection.reason)).toEqual([
+      "'empty.txt' is empty. Choose a file with something in it.",
+      "'blank' is empty. Choose a file with something in it.",
+    ]);
+  });
+
+  test("refuses an empty file as empty before anything else it could be refused for", () => {
+    const result = screenPickedFiles(
+      [
+        file("logo.svg", "image/svg+xml", 0),
+        file("notes.txt", "text/plain", 0),
+      ],
+      { alreadyStaged: MAX_ATTACHMENTS_PER_MESSAGE, limits },
+    );
+    expect(result.accepted).toEqual([]);
+    expect(result.rejected.map((rejection) => rejection.reason)).toEqual([
+      "'logo.svg' is empty. Choose a file with something in it.",
+      "'notes.txt' is empty. Choose a file with something in it.",
+    ]);
+  });
+
+  /*
+   * The server claims a person's upload by its name, so it refuses an `.svg` or a `.heic` whatever
+   * type the browser gave it. A browser that names none (Windows often gives a HEIC photo no type)
+   * would otherwise let it through, to be refused only after its upload.
+   */
+  test("an SVG or a HEIC photo the browser gave no type is refused at pick time", () => {
+    const picked = [
+      file("logo.svg", ""),
+      file("logo2.SVG", "application/octet-stream"),
+      file("IMG_0042.heic", ""),
+      file("IMG_0043.HEIF", "application/octet-stream"),
+    ];
+    const result = screenPickedFiles(picked, { alreadyStaged: 0, limits });
 
     expect(result.accepted).toEqual([]);
-    expect(result.rejected[0].reason).toBe(
-      "'model2.pdb' is too large. The limit is 8MB.",
+    // Each ends with the sentence every refusal of a type ends with.
+    expect(
+      result.rejected.map(
+        (rejection) =>
+          rejection.reason.split(` ${attachableFilesSentence()}`)[0],
+      ),
+    ).toEqual([
+      "'logo.svg' can't be attached. SVG files aren't accepted.",
+      "'logo2.SVG' can't be attached. SVG files aren't accepted.",
+      "'IMG_0042.heic' can't be attached. OpenBot can't show HEIC pictures.",
+      "'IMG_0043.HEIF' can't be attached. OpenBot can't show HEIF pictures.",
+    ]);
+  });
+
+  test("refuses by name every picture format the server refuses, and a name that is only an extension", () => {
+    const picked = [
+      file("photo.avif", ""),
+      file("scan.tiff", "application/octet-stream"),
+      file("scan.bmp", ""),
+      file("favicon.ico", ""),
+      file(".heic", ""),
+    ];
+    const result = screenPickedFiles(picked, { alreadyStaged: 0, limits });
+    expect(result.accepted).toEqual([]);
+    expect(result.rejected.map((rejection) => rejection.name)).toEqual(
+      picked.map((picture) => picture.name),
     );
   });
 
-  test("a zip goes to the server, which refuses it by its bytes", () => {
-    const zip = file("archive.zip", "application/zip");
-    const result = screenPickedFiles([zip], { alreadyStaged: 0, limits });
+  /*
+   * The name is read only when the browser's type is not one OpenBot reads: a picture the browser
+   * calls a PNG is the PNG the server sniffs, whatever its name says.
+   */
+  test("a picture's name is read only when the browser's type says nothing OpenBot reads", () => {
+    expect(unshowablePictureOf({ type: "", name: "IMG_0042.heic" })).toBe(
+      "image/heic",
+    );
+    expect(unshowablePictureOf({ type: "image/png", name: "shot.heic" })).toBe(
+      "",
+    );
+    expect(unshowablePictureOf({ type: "image/heic", name: "photo.jpg" })).toBe(
+      "image/heic",
+    );
+    expect(unshowablePictureOf({ type: "", name: "results.zip" })).toBe("");
+  });
 
-    expect(result.rejected).toEqual([]);
-    expect(result.accepted).toEqual([zip]);
+  /*
+   * AN ANIMATED AVIF IS A HEIF PICTURE TOO: the server knows it by its first bytes (the `avis`
+   * brand) whatever it is called, and refuses it. A browser types it `image/avif-sequence`, and its
+   * `.avifs` name claims nothing on the server (Bun's table has no type for it), so the type decides.
+   */
+  test("an AVIF sequence the browser typed as one is refused at pick time, whatever its name", () => {
+    for (const name of ["clip.avifs", "clip"]) {
+      expect(unshowablePictureOf({ type: "image/avif-sequence", name })).toBe(
+        "image/avif-sequence",
+      );
+    }
+    const result = screenPickedFiles(
+      [file("clip.avifs", "image/avif-sequence")],
+      { alreadyStaged: 0, limits },
+    );
+    expect(result.accepted).toEqual([]);
+    expect(result.rejected.map((rejection) => rejection.reason)).toEqual([
+      `'clip.avifs' can't be attached. OpenBot can't show AVIF pictures. ${attachableFilesSentence()}`,
+    ]);
   });
 
   test("reports one rejection per bad file, each naming its own file", () => {
@@ -338,22 +405,12 @@ describe("screenPickedFiles", () => {
     expect(result.rejected[0].name).toBe("a.svg");
     expect(result.rejected[1].name).toBe("b.heic");
     expect(result.rejected[1].reason).toBe(
-      "'b.heic' isn't a supported image format. You can attach images (PNG, JPEG, GIF, WebP), PDFs, Word documents, Excel workbooks, PowerPoint presentations, and text, Markdown, CSV, JSON, HTML, diff, TSV, YAML, TOML, XML, SQL, Python, JavaScript, TypeScript, Go, Rust, Java, Ruby, C, C++, C#, PHP, shell script or CSS files.",
+      `'b.heic' can't be attached. OpenBot can't show HEIC pictures. ${attachableFilesSentence()}`,
     );
   });
 
-  /*
-   * Sam's run (2026-12-09): a .diff was not a file OpenBot took, so a Bot renamed its diff .diff.txt.
-   * A diff and a patch are text now: the file dialog offers them, and the composer stages them as
-   * text, held to the text limit the server holds them to.
-   */
-  test("a .diff and a .patch are offered by the file dialog and staged as text", () => {
-    const offered = FILE_PICKER_ACCEPT.split(",");
-    expect(offered).toContain(".diff");
-    expect(offered).toContain(".patch");
-    expect(offered).toContain("text/x-diff");
-
-    const diff = file("pr22-codex-website.diff", "text/x-diff");
+  test("a .diff and a .patch are staged as text", () => {
+    const diff = file("pr22-website.diff", "text/x-diff");
     const patch = file("fix.patch", "text/x-patch");
     const result = screenPickedFiles([diff, patch], {
       alreadyStaged: 0,
@@ -362,16 +419,11 @@ describe("screenPickedFiles", () => {
     expect(result.rejected).toEqual([]);
     expect(result.accepted).toEqual([diff, patch]);
     expect(classifyAttachment(diff.type)).toBe("text");
-
-    // Held to the text limit, as the server holds a text file, not the loose one for an unknown kind.
-    const large = file("huge.diff", "text/x-diff", limits.fileBytes + 1);
-    const refused = screenPickedFiles([large], { alreadyStaged: 0, limits });
-    expect(refused.accepted).toEqual([]);
-    expect(refused.rejected[0]?.reason).toContain("too large for a text file");
+    expect(classifyAttachment(patch.type)).toBe("text");
   });
 
   test("an HTML page OpenBot made is staged as text, beside pictures", () => {
-    // Found on 1.2.9: five .png and five .html files dragged in together, and every .html refused.
+    // Five .png and five .html files dragged in together, and every .html refused.
     const page = file("slide_1_map.html", "text/html");
     const picture = file("slide_1_map.png", "image/png");
     const result = screenPickedFiles([picture, page], {
@@ -400,21 +452,10 @@ describe("screenPickedFiles", () => {
   });
 
   /**
-   * THE ORDERING THE DOCSTRING NAMES, WHICH THE TEST ABOVE CANNOT SEE.
-   *
-   * "Counts the cap after kind and size" was pinned with two acceptable PNGs, so no file in it ever
-   * failed kind or size AND the cap — the two orderings produce identical output for that input, and
-   * hoisting the cap check to the top of the loop left the whole suite green.
-   *
-   * The observable difference is WHICH SENTENCE the person is given, and it only appears for a file
-   * that would fail both. A full composer and one SVG: judged in the documented order it is refused
-   * for being an SVG, which tells somebody what to do about it. Judged cap-first it is refused for a
-   * limit that had nothing to do with why it was never going to be accepted — and re-sending with
-   * fewer files would not help, because the SVG is still an SVG.
-   *
-   * The other half of the docstring — that a refused file must never eat a slot — is true under
-   * either ordering, because the cap counts `accepted.length`. That is exactly why the reason half
-   * is the one that needs a test.
+   * The observable difference between checking the cap first and last is WHICH SENTENCE the person
+   * is given, and it only appears for a file that would fail both. A full composer and one SVG:
+   * judged in the documented order it is refused for being an SVG, which tells somebody what to do
+   * about it; re-sending with fewer files would not help, because the SVG is still an SVG.
    */
   test("a file that fails kind is refused for its kind, not for the cap", () => {
     const svg = file("logo.svg", "image/svg+xml");
@@ -429,7 +470,7 @@ describe("screenPickedFiles", () => {
     expect(result.rejected[0].reason).not.toMatch(/at most/);
   });
 
-  /** The same, for the size ceiling: an oversized image is too large, not one file too many. */
+  /** The same, for the size ceiling: an oversized file is too large, not one file too many. */
   test("a file that fails size is refused for its size, not for the cap", () => {
     const huge = file("huge.png", "image/png", MAX_IMAGE_BYTES + 1);
     const result = screenPickedFiles([huge], {
@@ -439,7 +480,9 @@ describe("screenPickedFiles", () => {
 
     expect(result.accepted).toEqual([]);
     expect(result.rejected).toHaveLength(1);
-    expect(result.rejected[0].reason).toMatch(/too large for an image/);
+    expect(result.rejected[0].reason).toBe(
+      "'huge.png' is too large. The largest file OpenBot takes is 8MB.",
+    );
     expect(result.rejected[0].reason).not.toMatch(/at most/);
   });
 
@@ -456,5 +499,67 @@ describe("screenPickedFiles", () => {
     expect(result.accepted).toEqual([good1, good2]);
     expect(result.rejected).toHaveLength(1);
     expect(result.rejected[0].name).toBe("bad.svg");
+  });
+
+  test("a text file between the text limit and the largest is staged for the server to judge", () => {
+    const notes = sized("notes.md", "text/plain", MAX_FILE_BYTES + 1);
+    const result = screenPickedFiles([notes], { alreadyStaged: 0, limits });
+
+    expect(result.rejected).toEqual([]);
+    expect(result.accepted).toEqual([notes]);
+  });
+});
+
+describe("the screen refuses a picture as the server does, by its name", () => {
+  test("a picture format the server keeps as a download is staged whatever the browser calls it", () => {
+    // Bun's table names none of these, so the server claims nothing for them and keeps their bytes.
+    const kept = [
+      file("IMG_0001.CR2", "image/x-canon-cr2"),
+      file("shot.dng", "image/x-adobe-dng"),
+      file("layers.xcf", "image/x-xcf"),
+    ];
+    for (const picked of kept) expect(unshowablePictureOf(picked)).toBe("");
+    const result = screenPickedFiles(kept, { alreadyStaged: 0, limits });
+    expect(result.rejected).toEqual([]);
+    expect(result.accepted).toEqual(kept);
+  });
+
+  test("an .svg or a .heic the browser typed as text, or as a document, is refused by its name", () => {
+    expect(unshowablePictureOf({ type: "text/plain", name: "logo.svg" })).toBe(
+      "image/svg+xml",
+    );
+    expect(unshowablePictureOf({ type: "text/html", name: "logo.svg" })).toBe(
+      "image/svg+xml",
+    );
+    expect(
+      unshowablePictureOf({ type: "application/pdf", name: "IMG_1.heic" }),
+    ).toBe("image/heic");
+    const result = screenPickedFiles([file("logo.svg", "text/plain")], {
+      alreadyStaged: 0,
+      limits,
+    });
+    expect(result.accepted).toEqual([]);
+    expect(result.rejected.map((refused) => refused.reason)).toEqual([
+      `'logo.svg' can't be attached. SVG files aren't accepted. ${attachableFilesSentence()}`,
+    ]);
+  });
+
+  test("a HEIF picture is refused by the browser's type too, as the server refuses its bytes", () => {
+    expect(unshowablePictureOf({ type: "image/heif", name: "photo" })).toBe(
+      "image/heif",
+    );
+    expect(unshowablePictureOf({ type: "image/avif", name: "photo" })).toBe(
+      "image/avif",
+    );
+  });
+});
+
+describe("the size refusal names only what the screen knows", () => {
+  test("a file over the largest limit is told that limit is the largest, not its own", () => {
+    const huge = sized("dump.txt", "text/plain", 9 * MIB);
+    const result = screenPickedFiles([huge], { alreadyStaged: 0, limits });
+    expect(result.rejected.map((refused) => refused.reason)).toEqual([
+      "'dump.txt' is too large. The largest file OpenBot takes is 8MB.",
+    ]);
   });
 });

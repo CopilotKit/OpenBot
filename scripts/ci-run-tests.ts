@@ -11,13 +11,16 @@
  * browser tests that also want WebKit) and DESKTOP_BROWSER_TESTS (run from desktop/). CHANGED_BASE,
  * set when a pull request's suite was narrowed, runs `bun test --changed=<it>` first, Bun's own
  * module-graph selection, and then only the files of TESTS it did not run.
+ *
+ * Each group's output reaches the log as it is written, and a group gets GROUP_LIMIT_MS
+ * (CI_TEST_GROUP_LIMIT_MS overrides it): past that it is stopped with every process it started, the
+ * log names where it stood, and the job fails then rather than at its own timeout.
  */
 import { existsSync, lstatSync, mkdtempSync, readFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { BROWSER_TEST_TIMEOUT_MS } from "./browser-test-timeout";
 import { isBunTest, unusualPath } from "./ci-changes";
-import { fetchRefs, gitIn } from "./git-file";
 import {
   judge,
   parseBunOutput,
@@ -26,25 +29,199 @@ import {
   readQuarantine,
   report,
 } from "./flaky-tests";
+import { fetchRefs, gitIn } from "./git-file";
+import { inCi, processesAtOnce } from "./processes-at-once";
 import { testsRan } from "./test-floor";
 
 /**
  * The suite's files run side by side, a worker process per core, as the suite's shards run them
  * (`bun test --parallel`, which gives each file a fresh global, as --isolate does). A narrowed pull
  * request can reach a few hundred files (scripts/ci-changes.ts, NARROW_BUDGET_MS), which one after
- * another on one runner took longer than the whole suite's shards.
+ * another on one runner took longer than the whole suite's shards. On a machine a run shares, one
+ * worker, still a fresh global for each file, and PARALLEL when given (scripts/processes-at-once.ts).
  */
-export const SUITE_PARALLEL = ["--parallel"];
+export function suiteParallel(
+  env: Record<string, string | undefined>,
+): string[] {
+  const workers = processesAtOnce(env, ["PARALLEL"], "per core");
+  return [workers === "per core" ? "--parallel" : `--parallel=${workers}`];
+}
 
 /**
  * The browser files side by side as ci.yml's real-browser jobs run them: a worker for every two
  * cores (eight on Depot's 16, two on a fork's 4), and in a file that marks its groups
  * `describe.concurrent`, up to four of its tests at once (one on 4 cores). One file at a time, a
- * narrowed pull request's browser files ran up to five minutes on 16 idle cores.
+ * narrowed pull request's browser files ran up to five minutes on 16 idle cores. On a machine a run
+ * shares, one file and one test at a time, and PARALLEL files when given
+ * (scripts/processes-at-once.ts).
  */
-export function browserParallel(cores: number): string[] {
-  const workers = Math.max(1, Math.floor(cores / 2));
-  return [`--parallel=${workers}`, `--max-concurrency=${cores >= 8 ? 4 : 1}`];
+export function browserParallel(
+  cores: number,
+  env: Record<string, string | undefined>,
+): string[] {
+  const workers = processesAtOnce(
+    env,
+    ["PARALLEL"],
+    Math.max(1, Math.floor(cores / 2)),
+  );
+  const tests = inCi(env) && cores >= 8 ? 4 : 1;
+  return [`--parallel=${workers}`, `--max-concurrency=${tests}`];
+}
+
+/**
+ * How long one group may run before it is stopped: 10 minutes, where the job has 25.
+ *
+ * Bun's `--timeout` is per test, and none of Bun, Vitest or Jest limits a file or a worker, so a
+ * group that keeps failing slowly, or hangs past its tests' own limits, had only the job's 25 minutes:
+ * on 1 January 2027 a pull request's layout test waited 30 s on each click, retried, in two engines,
+ * and the job was cancelled at 25 minutes with nothing in its log to say which test. A run-wide cap
+ * that fails the run and names what was running is what Playwright (`globalTimeout`) and Go
+ * (`go test -timeout`, 10 minutes by default, whose panic lists the tests still running) do.
+ *
+ * Measured over REST on the 71 `tests (changed files)` jobs of CI's last 200 runs (1 January 2027):
+ * the slowest group that passed took 172 s (the Chromium and WebKit browser tests), and the whole
+ * step 371 s at most. 10 minutes is over three times that slowest group, for a fork's slower
+ * runner and a cold image pull, and leaves the job's setup and earlier groups room inside its 25.
+ */
+const GROUP_LIMIT_MS = 10 * 60_000;
+
+/** The group limit, or CI_TEST_GROUP_LIMIT_MS's when set: how a test sees a group stopped. */
+function groupLimitMs(value: string | undefined): number {
+  if (value === undefined || value.trim() === "") return GROUP_LIMIT_MS;
+  const ms = Number(value);
+  if (!Number.isInteger(ms) || ms <= 0) {
+    throw new Error(
+      `CI_TEST_GROUP_LIMIT_MS is ${JSON.stringify(value)}, not a whole number of milliseconds above 0`,
+    );
+  }
+  return ms;
+}
+
+/**
+ * How long a stopped group's processes get to end on SIGTERM, so a test's own cleanup (Playwright
+ * closing its browsers) can run, before the rest are killed: GitHub's runner stops a cancelled step
+ * the same way (SIGINT, then SIGTERM, then it kills the process tree;
+ * https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-cancellation).
+ */
+const GRACE_MS = 5_000;
+
+const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
+
+/**
+ * Where a group stood when it was stopped, from what Bun's console reporter had written: the last
+ * file it named, and the last test it named there. Bun names a test when it ends, not when it starts,
+ * so the test that hung is the one after that one, or the file's first when none had ended. Lines
+ * are read as scripts/flaky-tests.ts's parseBunOutput reads them; `root` is put before a file's name.
+ */
+function whereItStood(
+  stderr: string,
+  root = "",
+): { file?: string; lastFinished?: string } {
+  const prefix = root ? `${root.replace(/\/+$/, "")}/` : "";
+  let file: string | undefined;
+  const last = new Map<string, string>();
+  for (const raw of stderr.split("\n")) {
+    const line = raw
+      .replace(ANSI, "")
+      .replace(/^(::group::|##\[group\])/, "")
+      .trim();
+    const header = /^([^\s()][^\s]*\.[cm]?[jt]sx?):$/.exec(line);
+    if (header?.[1]) {
+      file = `${prefix}${header[1].replace(/^\.\//, "")}`;
+      continue;
+    }
+    const result =
+      /^\((?:pass|fail|skip|todo)\) (.+?)(?: \(attempt \d+\))?(?: \[[\d.]+m?s\])?$/.exec(
+        line,
+      );
+    if (result?.[1] && file) last.set(file, result[1]);
+  }
+  return { file, lastFinished: file ? last.get(file) : undefined };
+}
+
+/** Every process below `roots`, from a `ps -A -o pid=,ppid=,stat=` table, each once. */
+function descendants(roots: number[], table: string): number[] {
+  const children = new Map<number, number[]>();
+  for (const line of table.split("\n")) {
+    const [pid, ppid] = line.trim().split(/\s+/).map(Number);
+    if (!pid || ppid === undefined || Number.isNaN(ppid)) continue;
+    children.set(ppid, [...(children.get(ppid) ?? []), pid]);
+  }
+  const found = new Set<number>();
+  const queue = [...roots];
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    for (const child of children.get(next) ?? []) {
+      if (found.has(child) || roots.includes(child)) continue;
+      found.add(child);
+      queue.push(child);
+    }
+  }
+  return [...found];
+}
+
+/** This machine's processes: pid, parent and state, one a line. */
+function processTable(): string {
+  const ps = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid=,stat="]);
+  if (ps.exitCode !== 0) {
+    throw new Error(`ps could not list processes: ${ps.stderr.toString()}`);
+  }
+  return ps.stdout.toString();
+}
+
+/** Those of `pids` still running: listed, and not a zombie waiting for its parent to reap it. */
+function running(pids: number[], table = processTable()): number[] {
+  const alive = new Set<number>();
+  for (const line of table.split("\n")) {
+    const [pid, , stat] = line.trim().split(/\s+/);
+    if (pid && !stat?.startsWith("Z")) alive.add(Number(pid));
+  }
+  return pids.filter((pid) => alive.has(pid));
+}
+
+function signal(pids: number[], name: NodeJS.Signals) {
+  for (const pid of pids) {
+    try {
+      process.kill(pid, name);
+    } catch (error) {
+      // Gone since the table was read.
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+    }
+  }
+}
+
+/** Waits, up to GRACE_MS, for every one of `pids` to end, and returns those still running. */
+async function ended(pids: number[]): Promise<number[]> {
+  let left = running(pids);
+  for (let tries = GRACE_MS / 100; left.length > 0 && tries > 0; tries--) {
+    await Bun.sleep(100);
+    left = running(left);
+  }
+  return left;
+}
+
+/**
+ * Stops a group and every process it started, and returns any that would not stop. The whole tree
+ * is read before anything is signalled: a process whose parent ends is handed to init, and no
+ * parent leads to it any more. It follows parents, not a process group, because Playwright starts
+ * each browser in a session of its own (setsid). A browser group in Playwright's image runs in a
+ * container, whose processes are the container's and not below the `docker` client here, so the
+ * container is killed by name.
+ */
+async function stopGroup(pid: number, container?: string): Promise<number[]> {
+  const tree = [pid, ...descendants([pid], processTable())];
+  if (container) {
+    Bun.spawnSync(["docker", "kill", container], {
+      stdout: "ignore",
+      stderr: "inherit",
+    });
+  }
+  signal(tree, "SIGTERM");
+  const stubborn = await ended(tree);
+  const rest = [
+    ...new Set([...stubborn, ...descendants(stubborn, processTable())]),
+  ];
+  signal(rest, "SIGKILL");
+  return ended(rest);
 }
 
 /** A path from the changes job, held to being a test file inside this checkout. */
@@ -74,6 +251,8 @@ export function testPaths(json: string | undefined, name: string): string[] {
 
 /** The tests set aside, from the job's list (FLAKY_TESTS_QUARANTINE), read once for every group. */
 let quarantine: Quarantine | undefined;
+/** Groups started so far, for each browser group's container name. */
+let groupsStarted = 0;
 
 /**
  * A browser group's command, run in Playwright's own image (PLAYWRIGHT_IMAGE) when the job names
@@ -91,6 +270,8 @@ export function inPlaywrightImage(
     cwd?: string;
     env?: Record<string, string>;
     bun: string;
+    /** The container's name, so a group past its limit can be killed by it. */
+    name?: string;
   },
 ): string[] {
   const workdir = options.cwd
@@ -101,6 +282,7 @@ export function inPlaywrightImage(
     "run",
     "--rm",
     "--ipc=host",
+    ...(options.name ? ["--name", options.name] : []),
     "--volume",
     `${options.workspace}:${options.workspace}`,
     "--workdir",
@@ -132,33 +314,82 @@ async function runGroup(
   if (files.length === 0 && !options.selectsItsOwn) return true;
   console.log(`\n${label}: ${files.join(" ") || command.slice(1).join(" ")}`);
   quarantine ??= readQuarantine();
+  const limit = groupLimitMs(process.env.CI_TEST_GROUP_LIMIT_MS);
   const image = process.env.PLAYWRIGHT_IMAGE?.trim();
+  const container =
+    options.browser && image
+      ? `openbot-ci-tests-${process.pid}-${++groupsStarted}`
+      : undefined;
   const full = [...command, "--retry=1", ...files];
   // A failed test runs once more; one that then passes is flaky, and named in the run's notes, and
   // a test set aside does not fail the group (scripts/flaky-tests.ts).
   const proc = Bun.spawn(
-    options.browser && image
+    image && container
       ? inPlaywrightImage(full, {
           image,
           workspace: process.cwd(),
           cwd: options.cwd,
           env: options.env,
           bun: process.execPath,
+          name: container,
         })
       : full,
     {
-      cwd: options.browser && image ? undefined : options.cwd,
+      cwd: container ? undefined : options.cwd,
       env: readableBunEnv({ ...process.env, ...options.env }),
       stdout: "inherit",
       stderr: "pipe",
     },
   );
-  const stderr = await new Response(proc.stderr).text();
-  process.stderr.write(stderr);
+  // Bun's report, passed through as it is written and kept to be read after: held until the group
+  // ended, a group that never ended left nothing in the log to say where it was.
+  const chunks: string[] = [];
+  const decoder = new TextDecoder();
+  const passing = (async () => {
+    for await (const chunk of proc.stderr) {
+      process.stderr.write(chunk);
+      chunks.push(decoder.decode(chunk, { stream: true }));
+    }
+    chunks.push(decoder.decode());
+  })();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const exitCode = await Promise.race([
+    proc.exited,
+    new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), limit);
+    }),
+  ]);
+  clearTimeout(timer);
+  if (exitCode === undefined) {
+    const stuck = await stopGroup(proc.pid, container);
+    // What a process that would not stop still holds open is not waited for.
+    await Promise.race([passing, Bun.sleep(GRACE_MS)]);
+    const { file, lastFinished } = whereItStood(
+      chunks.join(""),
+      options.cwd ?? "",
+    );
+    console.error(
+      `\n::error::${label}: still running after ${Math.round(limit / 1000)} s, its limit (GROUP_LIMIT_MS in scripts/ci-run-tests.ts), so it was stopped with every process it started.`,
+    );
+    console.error(
+      file && lastFinished
+        ? `${label}: it was in ${file}, where the last test to finish was "${lastFinished}": the test after it had started and not finished.`
+        : file
+          ? `${label}: it was in ${file}, where no test had finished: its first test, or a hook before it, had started and not finished.`
+          : `${label}: Bun had named no test file yet, so it stopped while loading or starting: ${files.join(" ") || command.join(" ")}.`,
+    );
+    if (stuck.length > 0) {
+      console.error(`${label}: processes ${stuck.join(", ")} would not stop.`);
+    }
+    // The job fails here, without the groups after this one: they would only push it to its own limit.
+    process.exit(1);
+  }
+  await passing;
+  const stderr = chunks.join("");
   const setAside = quarantine;
   const verdict = judge(
     parseBunOutput(stderr, options.cwd ?? ""),
-    await proc.exited,
+    exitCode,
     setAside.tests,
   );
   process.stdout.write(report(verdict, setAside));
@@ -219,7 +450,7 @@ async function runChanged(
       "bun",
       "run",
       "test",
-      ...SUITE_PARALLEL,
+      ...suiteParallel(process.env),
       `--changed=${base}`,
       "--pass-with-no-tests",
       "--reporter=junit",
@@ -250,7 +481,8 @@ if (import.meta.main) {
   const browserEnv = { OPENBOT_APP_BROWSER: "1" };
   // A browser test's default time, as ci.yml's real-browser jobs give it (scripts/browser-test-timeout.ts).
   const browserTimeout = `--timeout=${BROWSER_TEST_TIMEOUT_MS}`;
-  const sideBySide = browserParallel(availableParallelism());
+  const sideBySide = browserParallel(availableParallelism(), process.env);
+  const suite = suiteParallel(process.env);
   const base = process.env.CHANGED_BASE ?? "";
   const results: boolean[] = [];
   if (base) {
@@ -265,7 +497,7 @@ if (import.meta.main) {
     results.push(
       await runGroup(
         "Changed tests Bun's graph does not reach",
-        ["bun", "run", "test", ...SUITE_PARALLEL],
+        ["bun", "run", "test", ...suite],
         own(rest),
       ),
     );
@@ -274,7 +506,7 @@ if (import.meta.main) {
     results.push(
       await runGroup(
         "Changed tests",
-        ["bun", "run", "test", ...SUITE_PARALLEL],
+        ["bun", "run", "test", ...suite],
         own(tests),
       ),
     );

@@ -743,6 +743,34 @@ test("Start says Starting OpenBot… until the start is over, whichever way it w
   expect(view.queryByText("Starting OpenBot…")).toBeNull();
 });
 
+test("an unrelated status refresh does not end a pending native Start", async () => {
+  const nativeStopped = {
+    ...stopped,
+    native: true,
+    engine: null,
+    intelligenceStack: null,
+  };
+  invokeHandler = answers({ desktop_status: nativeStopped });
+  const view = render(<StatusWindow readEveryMs={60_000} />);
+  const app = await view.findByRole("region", { name: "App" });
+  const reads = statusReads().length;
+  await userEvent.click(within(app).getByRole("button", { name: "Start" }));
+  await waitFor(() => expect(statusReads().length).toBeGreaterThan(reads));
+  await act(async () => said("status:refresh"));
+  await settled();
+  expect(appRow(view)).toEqual({
+    state: "Starting",
+    buttons: [{ name: "Start", disabled: true }],
+  });
+  await act(async () => said("status:native-start-ended"));
+  await waitFor(() =>
+    expect(appRow(view)).toEqual({
+      state: "Stopped",
+      buttons: [{ name: "Start", disabled: false }],
+    }),
+  );
+});
+
 /** Refresh reads everything, memory and the services' readiness: it says so while it does. */
 test("Refresh says Refreshing… while it reads, and Refresh again once it has", async () => {
   invokeHandler = answers();
@@ -767,4 +795,43 @@ test("Refresh says Refreshing… while it reads, and Refresh again once it has",
   await waitFor(() =>
     expect(view.getByRole("button", { name: "Refresh" })).toBeTruthy(),
   );
+});
+
+/**
+ * A native OpenBot never runs, offers or moves the earlier OpenBot from Status: the move runs at
+ * Start, until it is done. Even with one the shell would once have offered, the App row is this
+ * OpenBot's own, with no earlier OpenBot row and nothing asked of it.
+ */
+test("Status never offers, runs or moves the earlier OpenBot", async () => {
+  const nativeRunning = {
+    ...running,
+    native: true,
+    engine: null,
+    intelligenceStack: null,
+  };
+  invokeHandler = answers({
+    desktop_status: nativeRunning,
+    scv1_move_offered: true,
+    scv1_earlier_now: {
+      chosen: true,
+      switching: false,
+      running: true,
+      starting: false,
+      problem: null,
+    },
+  });
+  const view = render(<StatusWindow readEveryMs={60_000} />);
+  const app = await view.findByRole("region", { name: "App" });
+  await settled();
+  expect(
+    view.queryByRole("region", { name: "Your earlier OpenBot" }),
+  ).toBeNull();
+  expect(
+    within(app).queryByRole("button", {
+      name: "Move your earlier OpenBot here",
+    }),
+  ).toBeNull();
+  expect(
+    invokeCalls.filter((call) => call.command.startsWith("scv1_")),
+  ).toEqual([]);
 });

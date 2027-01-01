@@ -20,6 +20,8 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { useGoalEventSources } from "@/lib/deployment/queries";
+import { useReadOnly } from "@/lib/licence/read-only";
+import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { loadFailure } from "@/lib/load-failure";
 import {
   type ResponsibilityRecord,
@@ -59,15 +61,17 @@ function RoutineItem({
   /** The Bot whose own list this is, so the page's back link returns to it. */
   agentId?: string;
 }) {
+  const readOnly = useReadOnly();
   const lastRun = lastRunLabel(routine.lastRun);
   const outcome = routine.lastRun?.status;
   const does = routineDoes(routine);
   const line = [
     botName,
+    routine.enabled && readOnly ? OFF_WHILE_READ_ONLY : null,
     routine.enabled
       ? scheduleWords(routine)
       : "Paused. Nothing starts it until you turn it on",
-    routine.enabled ? "Acts" : null,
+    routine.enabled && !readOnly ? "Acts" : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -151,6 +155,7 @@ function GoalItem({
   const triggers = useGoalTriggers(goal.id, { enabled: triggersDecide });
   const enabled = triggers.data?.filter((trigger) => trigger.enabled);
   const matched = useGoalEventSources();
+  const readOnly = useReadOnly();
   const starts =
     goal.status === "active"
       ? goalStarts(
@@ -170,12 +175,13 @@ function GoalItem({
       : null;
   const line = [
     botName,
+    goal.status === "active" && readOnly ? OFF_WHILE_READ_ONLY : null,
     goal.status === "paused"
       ? "Paused. Nothing starts it until you resume it"
       : goal.status === "completed"
         ? "Completed"
         : starts,
-    goal.status === "active" ? "Acts" : null,
+    goal.status === "active" && !readOnly ? "Acts" : null,
   ]
     .filter(Boolean)
     .join(" · ");

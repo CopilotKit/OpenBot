@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { IconListCheck, IconPlug, IconShieldCheck } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
@@ -28,9 +28,16 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import {
   changeConnectionMutationOptions,
   moveToCloudMutationOptions,
+  openEarlierOpenBotMutationOptions,
+  removeEarlierOpenBotMutationOptions,
   signOutOfConnectedOpenBotMutationOptions,
+  stopEarlierOpenBotMutationOptions,
 } from "@/lib/desktop/mutations";
-import { desktopStatusQueryOptions } from "@/lib/desktop/queries";
+import {
+  desktopRefusalSaid,
+  desktopStatusQueryOptions,
+  earlierOpenBotQueryOptions,
+} from "@/lib/desktop/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { useCurrentOrganizationName } from "@/lib/organizations/queries";
 import { COMPUTER_SECTION } from "@/lib/settings/computer-sections";
@@ -93,6 +100,7 @@ export function ConnectionSections({ address }: { address: string }) {
           <UseThisComputerRow host={hostOf(address)} />
         </PageRows>
       </PageSection>
+      <EarlierOpenBotSection />
       {status.data && (
         <PageSection title="Details">
           <PageRows>
@@ -371,5 +379,153 @@ function UseThisComputerRow({ host }: { host: string }) {
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+/**
+ * Earlier OpenBot on this computer: the OpenBot that moved to OpenBot Cloud, kept here with its
+ * routines off. Open earlier OpenBot shows it for a look, with its warning beside the button.
+ * Both buttons ask the desktop app, which asks the person in its own dialog: a page never says
+ * yes for them. While the desktop app stops it, the section says
+ * so; one that didn't stop is said, with Try again. Nothing is drawn with none kept, or by a
+ * desktop app from before the section.
+ *
+ * `here`: OpenBot runs on this computer. The one kept after its move into this OpenBot is shown, with
+ * Remove alone. One that opens is this OpenBot itself, open for a look, and isn't.
+ */
+export function EarlierOpenBotSection({ here = false }: { here?: boolean }) {
+  const queryClient = useQueryClient();
+  const { data: kept } = useQuery(earlierOpenBotQueryOptions());
+  const earlier = here && kept?.openable !== false ? null : kept;
+  const open = useMutation(openEarlierOpenBotMutationOptions());
+  const remove = useMutation(removeEarlierOpenBotMutationOptions(queryClient));
+  const stop = useMutation(stopEarlierOpenBotMutationOptions(queryClient));
+  // Removed: what the desktop app said after it stays, with nothing more to offer.
+  if (!earlier) {
+    const said = remove.data ?? [];
+    if (said.length === 0) return null;
+    return (
+      <PageSection title="Earlier OpenBot on this computer">
+        <PageRows>
+          {said.map((line) => (
+            <Item key={line} size="sm">
+              <ItemContent>
+                <ItemDescription className="line-clamp-none" role="status">
+                  {line}
+                </ItemDescription>
+              </ItemContent>
+            </Item>
+          ))}
+        </PageRows>
+      </PageSection>
+    );
+  }
+  // Open asks in the app's own dialog; with its Open, the window shows setup, and this page goes.
+  const leaving = open.isPending;
+  const busy = leaving || remove.isPending || stop.isPending;
+  const failed =
+    earlier.problem ??
+    (open.error ? desktopRefusalSaid(open.error) : null) ??
+    (remove.error ? desktopRefusalSaid(remove.error) : null);
+  return (
+    <PageSection title="Earlier OpenBot on this computer">
+      <PageRows>
+        {earlier.stopping ? (
+          <Item size="sm">
+            <ItemContent>
+              <ItemDescription className="line-clamp-none" role="status">
+                Stopping your earlier OpenBot…
+              </ItemDescription>
+            </ItemContent>
+          </Item>
+        ) : earlier.problem ? (
+          <Item size="sm">
+            <ItemContent>
+              <ItemDescription
+                className="line-clamp-none text-destructive"
+                role="alert"
+              >
+                {earlier.problem}
+              </ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              <Button
+                disabled={busy}
+                onClick={() => stop.mutate()}
+                size="sm"
+                variant="outline"
+              >
+                Try again
+              </Button>
+            </ItemActions>
+          </Item>
+        ) : (
+          <>
+            {earlier.openable === false ? (
+              // Nothing of it opens: only what the desktop app says, then Remove.
+              <Item size="sm">
+                <ItemContent>
+                  <ItemDescription className="line-clamp-none">
+                    {earlier.said}
+                  </ItemDescription>
+                </ItemContent>
+              </Item>
+            ) : (
+              <Item size="sm">
+                <ItemContent>
+                  <ItemTitle>{earlier.said}</ItemTitle>
+                  <ItemDescription className="line-clamp-none">
+                    {earlier.warning}
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <Button
+                    disabled={busy}
+                    onClick={() => open.mutate()}
+                    size="sm"
+                    variant="outline"
+                  >
+                    {leaving ? "Opening…" : "Open earlier OpenBot"}
+                  </Button>
+                </ItemActions>
+              </Item>
+            )}
+            <Separator />
+            <Item size="sm">
+              <ItemContent>
+                <ItemTitle>Remove earlier OpenBot</ItemTitle>
+                <ItemDescription className="line-clamp-none">
+                  {here
+                    ? "Free up space on this computer once you've checked that your files are in this OpenBot."
+                    : "Free up space on this computer once your files are in OpenBot Cloud."}
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <Button
+                  disabled={busy}
+                  onClick={() => remove.mutate()}
+                  size="sm"
+                  variant="outline"
+                >
+                  Remove earlier OpenBot
+                </Button>
+              </ItemActions>
+            </Item>
+            {failed ? (
+              <Item size="sm">
+                <ItemContent>
+                  <ItemDescription
+                    className="line-clamp-none text-destructive"
+                    role="alert"
+                  >
+                    {failed}
+                  </ItemDescription>
+                </ItemContent>
+              </Item>
+            ) : null}
+          </>
+        )}
+      </PageRows>
+    </PageSection>
   );
 }
