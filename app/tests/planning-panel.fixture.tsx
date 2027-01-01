@@ -425,6 +425,25 @@ async function answer(
     ROUTINES.push(made);
     return Response.json({ routine: made }, { status: 201 });
   }
+  // createGoal: kept, so the list read after it has it.
+  if (method === "POST" && path === `${org}/goals`) {
+    const made = {
+      ...GOALS[0],
+      measure: undefined,
+      progress: "",
+      ...bodyOf(init),
+      id: "goal_made",
+    } as (typeof GOALS)[number];
+    GOALS.push(made);
+    return Response.json({ goal: made }, { status: 201 });
+  }
+  // updateGoal: the goal as it stands after.
+  const goalEdited = path.match(/\/goals\/([^/]+)$/);
+  const goal = goalEdited && GOALS.find((one) => one.id === goalEdited[1]);
+  if (goal && method === "PATCH") {
+    Object.assign(goal, bodyOf(init));
+    return Response.json({ goal });
+  }
   // updateRoutine, pauseRoutine and resumeRoutine: the routine as it stands after.
   const edited = path.match(/\/routines\/([^/]+)(?:\/(pause|resume))?$/);
   const mine = edited && ROUTINES.find((one) => one.id === edited[1]);

@@ -519,12 +519,15 @@ it, as if you had sent it there.
 - **Goals** lists the Bot's goals and how many are active. An active goal whose Bot has recorded its
   progress as numbers shows them with a bar, such as "4,400 of 5,000 signups"; otherwise it shows the
   Bot's own words for it. **Set a goal** opens New routine for this Bot the same way, with **Advanced
-  settings** open at **Done when**: what you write there makes a goal, and Create shows the Goals list.
+  settings** open at **Done when**. A goal on a schedule needs it: say what counts as reaching the
+  goal, or Create shows what's missing under the field and makes nothing. Create then shows the Goals
+  list. (A Bot can still set a goal for you without it, as the Routines page can.)
 
 Press a routine or a goal to open it in the panel: **Run now**, **Edit**, its switch (**Routine on**
 or **Goal on**), **Complete** for a goal, its conversation, its runs, and **Delete**, which asks
 first. A routine's **Edit** opens Edit routine in a window over the panel; **Save** changes it and
-closes the window. A goal's **Edit** opens the goal's page. A goal also lists its **Starts**: each
+closes the window. A goal's **Edit** opens Edit goal the same way, with its **Name**, **What to do**
+and **Done when**; **Save** changes it and the goal stays open in the panel. A goal also lists its **Starts**: each
 schedule that runs it, with a switch to turn that schedule off or on. Each run says how it went and
 when, and opens its conversation. **Back** returns to the list where you left it. Under the Routines
 and Goals lists,

@@ -365,6 +365,9 @@ function WidePanel() {
       id={PANEL_ID}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
+        // A dialog, menu or list opened from the panel is drawn elsewhere, but React still passes its
+        // keys up through here: its Escape closes it, never the panel under it.
+        if (!event.currentTarget.contains(event.target as Node)) return;
         event.preventDefault();
         host.close();
       }}
