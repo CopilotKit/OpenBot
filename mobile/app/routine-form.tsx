@@ -163,7 +163,7 @@ export default function RoutineForm() {
             <BotOrb
               seed={
                 bots.data?.find((bot) => bot.id === routine.botId)
-                  ?.avatarSeed || routine.botId
+                  ?.avatarSeed ?? null
               }
               finish={
                 bots.data?.find((bot) => bot.id === routine.botId)?.finish

@@ -290,7 +290,7 @@ function Orb({
 }) {
   return (
     <span aria-hidden="true" className="rail-orb-mark">
-      <BotOrb finish={finish} name={name} seed={seed ?? name} size={size} />
+      <BotOrb finish={finish} name={name} seed={seed ?? null} size={size} />
     </span>
   );
 }

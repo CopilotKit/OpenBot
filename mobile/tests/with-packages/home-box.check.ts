@@ -195,7 +195,9 @@ mock.module("expo-file-system", () => ({ File: PhoneFile }));
 const { setSignedInPerson } = await import("../../src/api");
 const { queryClient } = await import("../../src/query-client");
 const { sendFromHome } = await import("../../src/home-send");
-const { sendTagged, openMainChat } = await import("../../src/main-chat/api");
+const { sendTagged, openMainChat, sendNewSubthread } = await import(
+  "../../src/main-chat/api"
+);
 const { holdFilesIn } = await import("../../src/hold-files");
 type HeldFile = import("../../src/hold-files").HeldFile;
 
@@ -358,4 +360,51 @@ test("in a main chat, a message tagging Bots takes the files held there to the s
   // Let go in the main chat: its next message carries nothing it didn't pick.
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(held.get(main.id)).toEqual([]);
+});
+
+/*
+ * New subthread opens a blank subthread and makes it on the first send, as the web app's does (a blank chat made when
+ * its first message is sent). It used to start an empty subthread on the server the moment New subthread was pressed,
+ * so one pressed and left stayed in the Subthreads list with nothing in it.
+ */
+test("a new subthread is made only by its first message: one subthread from the Bot's main chat, with the message to its Bot", async () => {
+  const id = crypto.randomUUID();
+  const went = await sendNewSubthread({
+    botId: "growth",
+    text: "Draft the launch post",
+    id,
+    startKey: "blank-1",
+  });
+  const subthreads = conversations.filter((one) => one.originConversationId);
+  expect(subthreads.map((one) => one.id)).toEqual([went]);
+  expect(subthreads[0]?.originConversationId).toBe("main-growth");
+  expect(sent).toEqual([
+    {
+      conversationId: went,
+      id,
+      text: "Draft the launch post",
+      botId: "growth",
+      files: [],
+    },
+  ]);
+});
+
+test("a try again after a dropped first send is the same message in the same new subthread", async () => {
+  const main = await openMainChat("growth");
+  const id = crypto.randomUUID();
+  const send = () =>
+    sendNewSubthread({
+      botId: "growth",
+      mainId: main.id,
+      text: "Hello",
+      id,
+      startKey: "blank-2",
+    });
+  failNextSend = true;
+  await expect(send()).rejects.toThrow();
+  const went = await send();
+  expect(conversations.filter((one) => one.originConversationId)).toHaveLength(
+    1,
+  );
+  expect(sent.map((one) => [one.conversationId, one.id])).toEqual([[went, id]]);
 });

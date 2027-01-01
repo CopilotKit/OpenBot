@@ -285,7 +285,7 @@ function SharedPeople({ channelId }: { channelId: string }) {
   const botsIn = new Set(bots.map((bot) => bot.id));
   const invitable = mine.filter((bot) => !botsIn.has(bot.id));
   const seedOf = (botId: string) =>
-    mine.find((bot) => bot.id === botId)?.avatarSeed ?? botId;
+    mine.find((bot) => bot.id === botId)?.avatarSeed ?? null;
   const finishOf = (botId: string) =>
     mine.find((bot) => bot.id === botId)?.finish;
   // The server's own rule: the starter or the Bot's owner, and one Bot always stays.

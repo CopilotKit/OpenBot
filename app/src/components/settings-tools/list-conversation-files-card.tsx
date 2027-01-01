@@ -2,10 +2,11 @@ import { useNavigate, useParams } from "@tanstack/react-router";
 import { useState } from "react";
 import {
   FilesSections,
+  FoundFiles,
   NoFilesYet,
 } from "@/components/channels/conversation-files";
 import { FileViewer, type ViewedFile } from "@/components/channels/file-viewer";
-import { IconFiles } from "@/components/icons";
+import { IconFiles, IconSearch } from "@/components/icons";
 import type { ConversationFileItem } from "@/lib/api/generated/model";
 import { filesSections } from "@/lib/channels/conversation-files";
 import { showInChat } from "@/lib/channels/show-in-chat";
@@ -34,6 +35,10 @@ export function conversationFilesOf(
  * as it does there (a file in the viewer, an artifact beside the conversation, a link in a new tab),
  * and Show in chat where the list is this conversation's.
  *
+ * Asked with `name`, it found files and artifacts by name across every conversation the person is
+ * in: the card says the words, how many it found, and each row the conversation it is in, its Show in
+ * chat going there.
+ *
  * The same for a built-in Bot and a connected one: any Bot that calls OpenBot's tool gets this card.
  */
 export function ListConversationFilesCard({
@@ -52,6 +57,75 @@ export function ListConversationFilesCard({
       ? args.conversation.trim()
       : null;
   const items = conversationFilesOf(output);
+  const name =
+    typeof args.name === "string" && args.name.trim() ? args.name.trim() : null;
+  const openArtifact = (id: string) =>
+    void navigate({
+      to: ".",
+      search: (previous: Record<string, unknown>) => ({
+        ...previous,
+        artifact: id,
+        artifactVersion: undefined,
+        settings: undefined,
+        watch: undefined,
+        details: undefined,
+        canvas: undefined,
+        files: undefined,
+      }),
+    } as never);
+  const viewer = viewing ? (
+    <FileViewer
+      file={viewing}
+      onOpenChange={(next) => {
+        if (!next) setViewing(null);
+      }}
+      open
+    />
+  ) : null;
+  if (name !== null) {
+    const found = items.length;
+    const more = typeof output?.nextCursor === "string";
+    return (
+      <SettingsReadCard
+        icon={IconSearch}
+        state={state}
+        title={
+          state === "running"
+            ? `Looking for “${name}”`
+            : `Files and artifacts named “${name}”`
+        }
+        {...(state === "done"
+          ? {
+              caption:
+                found === 0
+                  ? "None in your conversations."
+                  : `${more ? "The newest " : ""}${found} found in your conversations.`,
+            }
+          : {})}
+        {...(reason ? { reason } : {})}
+      >
+        {found === 0 ? null : (
+          <FoundFiles
+            actions={{
+              openArtifact,
+              openFile: setViewing,
+              // Another conversation: go there, and its transcript takes the person to the place.
+              showInConversation: (conversationId, place) => {
+                showInChat(conversationId, place);
+                void navigate({
+                  to: "/channel/$channelId",
+                  params: { channelId: conversationId },
+                });
+              },
+            }}
+            className="-mx-2"
+            items={items}
+          />
+        )}
+        {viewer}
+      </SettingsReadCard>
+    );
+  }
   const sections = filesSections(items);
   const count =
     sections.made.length +
@@ -78,20 +152,7 @@ export function ListConversationFilesCard({
       ) : (
         <FilesSections
           actions={{
-            openArtifact: (id) =>
-              void navigate({
-                to: ".",
-                search: (previous: Record<string, unknown>) => ({
-                  ...previous,
-                  artifact: id,
-                  artifactVersion: undefined,
-                  settings: undefined,
-                  watch: undefined,
-                  details: undefined,
-                  canvas: undefined,
-                  files: undefined,
-                }),
-              } as never),
+            openArtifact,
             openFile: setViewing,
             // Only where the list is this conversation's: another's items aren't in this transcript.
             ...(other === null && channelId !== undefined
@@ -106,15 +167,7 @@ export function ListConversationFilesCard({
           sections={sections}
         />
       )}
-      {viewing ? (
-        <FileViewer
-          file={viewing}
-          onOpenChange={(next) => {
-            if (!next) setViewing(null);
-          }}
-          open
-        />
-      ) : null}
+      {viewer}
     </SettingsReadCard>
   );
 }

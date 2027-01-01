@@ -3,11 +3,12 @@ import { BotOrb } from "../components/bot-orb";
 import { Text } from "../components/text";
 import { type SendScope, sendScopeWords } from "./send-scope";
 
-/** A Bot tagged in a message box, with the finish it saved (null where it saved none). */
 export type ScopeBot = {
   id: string;
   name: string;
-  seed: string;
+  /** Its own seed; null with no record of the Bot, drawn as the neutral orb. */
+  seed: string | null;
+  /** The finish the Bot saved, drawn with its seed. */
   finish: string | null | undefined;
 };
 

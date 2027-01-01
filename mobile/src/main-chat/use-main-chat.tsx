@@ -19,7 +19,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { AccessibilityInfo, Alert } from "react-native";
+import { AccessibilityInfo } from "react-native";
 import type { ConversationMessage } from "../api";
 import type { Conversation } from "../api/generated/model";
 import type { FinishedBot } from "../bot-finish";
@@ -28,11 +28,12 @@ import type {
   ComposerMenuRow,
   ComposerTags,
 } from "../components/composer";
-import { readThroughOf, refusalSaid, startSubthread, takeOver } from "./api";
+import { readThroughOf, refusalSaid, takeOver } from "./api";
 import type { ChatMenuRowId } from "./chat-menu";
 import { canHandBack, composerLocked, type Waiting } from "./driver";
 import { DriverBar } from "./driver-bar";
 import { BackToBot, ChatMenu, MainChatTitle, SubthreadTitle } from "./heading";
+import { newSubthreadHref } from "./new-subthread";
 import { type ChatPaint, useChatPaint } from "./paint";
 import { chatPlaceOf, drivenChat } from "./place";
 import { type ScopeBot, ScopeLine } from "./scope-line";
@@ -233,10 +234,11 @@ export function useMainChat(input: MainChatInput): MainChat {
 
   const named = (id: string): ScopeBot => {
     const bot = bots?.find((one) => one.id === id);
+    // No record of the Bot: the neutral orb, never a colour worked out from its id.
     return {
       id,
       name: bot?.name ?? "Bot",
-      seed: bot?.avatarSeed || id,
+      seed: bot?.avatarSeed || null,
       finish: bot?.finish,
     };
   };
@@ -291,20 +293,8 @@ export function useMainChat(input: MainChatInput): MainChat {
         pathname: "/new-conversation",
         params: { from: conversation.id },
       });
-    else
-      startSubthread(conversation.id, [])
-        .then((made) =>
-          router.push({
-            pathname: "/conversation",
-            params: { channelId: made.id, agentId: lead.id },
-          }),
-        )
-        .catch((error: unknown) =>
-          Alert.alert(
-            "Couldn't start a subthread",
-            refusalSaid(error, "Try again."),
-          ),
-        );
+    // New subthread: a blank one with this Bot, made on its first send, as the web app's (./new-subthread.ts).
+    else router.push(newSubthreadHref(lead.id, conversation.id));
   };
   const kind = place.kind;
   const inSubthread = kind === "subthread" && conversation.originConversationId;

@@ -165,7 +165,7 @@ const SOMEONE_WHO_LEFT = "Someone who left";
 type Bot = {
   id: string;
   name: string;
-  seed: string;
+  seed: string | null;
   /** Its finish (its orb's colour); null where the server names none. */
   finish: FinishedBot["finish"] | undefined;
 };
@@ -197,7 +197,7 @@ function BotMark({
         bot={{
           id,
           name,
-          avatarSeed: bot?.seed ?? id,
+          avatarSeed: bot?.seed ?? null,
           finish: bot?.finish ?? null,
         }}
         size={size}
@@ -205,7 +205,7 @@ function BotMark({
     );
   return (
     <BotOrb
-      seed={bot?.seed ?? id}
+      seed={bot?.seed ?? null}
       finish={bot?.finish ?? null}
       name={name}
       size={size}
@@ -365,7 +365,7 @@ export function SharedConversation({
       return {
         id,
         name: member?.name?.trim() || held?.name || "Bot",
-        seed: held?.avatarSeed || id,
+        seed: held?.avatarSeed ?? null,
         finish: held?.finish ?? null,
       };
     });

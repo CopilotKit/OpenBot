@@ -15,6 +15,7 @@ import { RoutineRoutePage } from "@/components/routines/routine-page";
 import { LastRunChip, RoutineRuns } from "@/components/routines/routine-runs";
 import { TaskBoardRow, TaskRow } from "@/components/tasks/task-row";
 import { groupActivity } from "@/lib/bot-lifecycle/activity-groups";
+import { OLD_COORDINATOR_WORDS } from "@/lib/inbox/old-design-words";
 import { rowFact } from "@/lib/routines/by-bot";
 import type { RoutineRecord } from "@/lib/routines/queries";
 import { stoppedLabel } from "@/lib/run-stop";
@@ -239,6 +240,7 @@ test("on the Routines page a routine whose last run was stopped is a row worth s
       routine: ROUTINE,
     },
     null,
+    OLD_COORDINATOR_WORDS,
   );
   expect(fact.tone).toBe("warning");
   expect(fact.text).toMatch(/^Stopped /);
@@ -327,6 +329,7 @@ test("a routine whose last run waits on the person says so wherever its last run
       routine: WAITING_ROUTINE,
     },
     null,
+    OLD_COORDINATOR_WORDS,
   );
   expect(fact.tone).toBe("warning");
   expect(fact.text).toBe("Waiting for you");

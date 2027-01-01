@@ -1288,6 +1288,13 @@ Connectors, where you choose when each action asks.
 **Connectors** lists your connected accounts as rows, with **Add connector** above them to find
 another.
 
+You can also ask a Bot which connector does something ("which connector can send an email?"). It
+searches the same list Add connector does, by name, by category or by what a connector can do, and
+shows what it found as Add connector's rows: what each one can do that matched, and **Added** where
+it's already on your OpenBot. Press a row to open that connector's page, or Add connector for one
+that isn't added yet. Finding a connector adds nothing; your Bot offers the one you want with
+**Connect**.
+
 Press Esc to clear a search, then to go up a level (from an Admin page to Admin settings), then to
 leave Settings and go back to where you were. When you leave Settings, the button or box you opened
 it from has the focus again, so you can carry on with the keyboard. The search button at the top
@@ -2291,6 +2298,9 @@ and **Bot settings**. In a subthread it shows the way back to the Bot, the subth
 **...**: **Back to** the Bot, **Add people** and **Bot settings**. On a decision waiting on you, **...** at the end of
 its row has more choices; a question has a pencil after its answers, to write your own reply in the message box; and
 **Take over**, under the card beside **Later**, appears when the request comes from a subthread its Bot is running.
+
+**New subthread** opens a blank subthread with the Bot. It starts when you send your first message, so if you go back
+without sending, nothing is left behind. From the **Subthreads** tab, pick the Bot first.
 
 ## Suspend a member, or sign them out of their devices
 

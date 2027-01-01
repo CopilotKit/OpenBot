@@ -208,7 +208,7 @@ export function LookRow({ look }: { look: Look }) {
         <AbstractAvatar
           finish={look.bot.finish}
           name={look.bot.name}
-          seed={look.bot.avatarSeed || look.bot.id}
+          seed={look.bot.avatarSeed || null}
           size={28}
         />
       </ItemMedia>
@@ -248,7 +248,7 @@ export function HeldBackRow({
         <AbstractAvatar
           finish={item.fromBot.finish}
           name={item.fromBot.name}
-          seed={item.fromBot.avatarSeed || item.fromBot.id}
+          seed={item.fromBot.avatarSeed || null}
           size={28}
         />
       </ItemMedia>

@@ -76,11 +76,11 @@ export default function Home() {
   const choices: HomeChoice[] = offered.map((one) => ({
     id: one.id,
     name: one.name,
-    seed: one.avatarSeed || one.id,
+    seed: one.avatarSeed || null,
     finish: one.finish,
   }));
   const picked = choices.find((choice) => choice.id === bot?.id) ?? null;
-  const paint = bot ? finishPaint(finishOf(bot).finish, scheme) : null;
+  const paint = bot ? finishPaint(finishOf(bot)?.finish, scheme) : null;
   const none = Boolean(bots.data) && offered.length === 0;
   const unusable = !bot || Boolean(bots.error && !bots.data);
   // What goes with the message beside its words: files and tags, with the box's +, @ and microphone.

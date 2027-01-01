@@ -23,7 +23,8 @@ import { Text } from "./text";
 export type ChipBot = {
   id: string;
   name: string;
-  seed: string;
+  /** Its own seed; null with no record of the Bot, drawn as the neutral orb. */
+  seed: string | null;
   finish: string | null | undefined;
 };
 

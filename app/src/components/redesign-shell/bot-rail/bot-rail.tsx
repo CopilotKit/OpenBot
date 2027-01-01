@@ -256,13 +256,15 @@ function BotRow({
         id={`rail-bot-${botId}`}
         onClick={() => onOpen(botId)}
         type="button"
-        {...finishAttributes(profile?.avatarSeed ?? botId, profile?.finish)}
+        {...(profile
+          ? finishAttributes(profile.avatarSeed, profile.finish)
+          : {})}
       >
         <span aria-hidden="true" className="rail-orb">
           <BotOrb
             finish={profile?.finish}
             name={name}
-            seed={profile?.avatarSeed ?? botId}
+            seed={profile?.avatarSeed ?? null}
             size={28}
           />
           {signal === "input" ? (

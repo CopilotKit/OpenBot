@@ -55,7 +55,7 @@ export function BotFace({
 }) {
   return (
     <BotOrb
-      seed={bot.avatarSeed || bot.id}
+      seed={bot.avatarSeed || null}
       finish={bot.finish}
       name={bot.name}
       size={size}

@@ -215,22 +215,31 @@ export function GroupChat({
   const takesFiles = useSharedConversationAttachments() && newLook;
   const attachmentLimits = useAttachmentLimits();
   const agents = useQuery(agentListQueryOptions()).data;
+  // No record of the Bot: the neutral orb, never a colour from its id.
   const seedOf = (botId: string) =>
-    agents?.find((bot) => bot.id === botId)?.avatarSeed || botId;
+    agents?.find((bot) => bot.id === botId)?.avatarSeed ?? null;
   // The finish the Bot saved; null for a Bot the person can't list, drawn in the finish named like its seed.
   const finishOf = (botId: string) =>
     agents?.find((bot) => bot.id === botId)?.finish ?? null;
-  const bots = group.data?.bots ?? [];
+  const listed = agents;
+  // The roster names each Bot by id alone: its seed and finish come from the person's Bots list.
+  const bots = (group.data?.bots ?? []).map((bot) => {
+    const own = listed?.find((one) => one.id === bot.id);
+    return own
+      ? { ...bot, avatarSeed: own.avatarSeed, finish: own.finish }
+      : bot;
+  });
   /*
    * THE CONVERSATION'S COLOUR, in the new design: its first Bot's finish, the one that Bot saved, as a
    * group subthread takes its lead Bot's. Your own messages and everything else that takes a Bot's
    * colour (`bot-message` and the rest) read it from here. A Bot the person can't list has no record,
-   * so its finish is the one named like its seed.
+   * so the conversation takes no Bot's colour: never one worked out from its id.
    */
   const lead = bots[0];
+  const leadSeed = lead ? seedOf(lead.id) : null;
   const conversationFinish =
-    newLook && lead
-      ? finishAttributes(seedOf(lead.id), finishOf(lead.id))
+    newLook && lead && leadSeed !== null
+      ? finishAttributes(leadSeed, finishOf(lead.id))
       : undefined;
   /*
    * READ ONLY, from its Bot's sharing (Bot Admin): this person reads along live but may not post,
@@ -261,7 +270,7 @@ export function GroupChat({
       id: person.userId,
       name: person.name || person.email,
       description: person.name ? person.email : undefined,
-      avatarSeed: person.userId,
+      avatarSeed: null,
       person: { email: person.email },
     }));
   // The new design's mention list names the people first, then the Bots.
@@ -396,9 +405,7 @@ export function GroupChat({
   const askerId = shared
     ? myQuestionWait?.botId
     : (question?.conversationBotId ?? question?.botId);
-  const asker = useQuery(agentListQueryOptions()).data?.find(
-    (bot) => bot.id === askerId,
-  );
+  const asker = listed?.find((bot) => bot.id === askerId);
   const answer = useMutation(answerPersonQuestionMutationOptions(queryClient));
   const answerShared = useMutation(
     respondSharedQuestionMutationOptions(queryClient, channelId),
@@ -631,7 +638,7 @@ export function GroupChat({
     question && !readOnly ? (
       <QuestionNotice
         key={question.id}
-        avatarSeed={asker?.avatarSeed || (askerId ?? question.id)}
+        avatarSeed={asker?.avatarSeed ?? null}
         botName={(askerId && names.get(askerId)) || asker?.name || "A Bot"}
         finish={asker?.finish}
         onAnswered={(text) => answerTo(text, question)}

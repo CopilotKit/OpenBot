@@ -236,7 +236,7 @@ function BotChoices({
               <span aria-hidden="true" className="choice-mark">
                 <BotOrb
                   name={bot.name}
-                  seed={bot.avatarSeed || bot.id}
+                  seed={bot.avatarSeed || null}
                   finish={bot.finish}
                   size={24}
                 />

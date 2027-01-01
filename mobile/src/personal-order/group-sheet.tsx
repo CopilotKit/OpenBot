@@ -150,7 +150,7 @@ export function GroupSheet({
                 className="min-h-11 flex-row items-center gap-2.5 rounded-[3px] px-1 active:bg-fill"
               >
                 <BotOrb
-                  seed={bot.avatarSeed || bot.id}
+                  seed={bot.avatarSeed ?? null}
                   finish={bot.finish}
                   name=""
                   size={23}

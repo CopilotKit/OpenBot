@@ -21,7 +21,8 @@ export type AgentOption = {
   id: string;
   name: string;
   description?: string;
-  avatarSeed: string;
+  /** Its own seed; null for a Bot with no record here, drawn as the neutral orb. */
+  avatarSeed: string | null;
   /** A Bot's chosen finish, copied from its record (`toAgentOptions`); a person has none. */
   finish?: string | null;
   /**
@@ -59,8 +60,8 @@ export function toAgentOptions(
       id: profile.id,
       name: profile.name,
       description: shownSubtitle(profile.title),
-      // A group's roster carries no seed, and draws each Bot from its id; this matches it.
-      avatarSeed: profile.avatarSeed ?? profile.id,
+      // No seed: a Bot with no record here, the neutral orb, never a colour from its id.
+      avatarSeed: profile.avatarSeed ?? null,
       finish: profile.finish,
     }));
 }

@@ -48,6 +48,7 @@ import {
   seesApps,
   type Usage,
 } from "@/lib/chief-of-staff/queries";
+import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
@@ -200,6 +201,7 @@ function BotRow({
   disabled: boolean;
   onEnabled: (enabled: boolean) => void;
 }) {
+  const words = useCoordinatorWords();
   return (
     <Item data-bot-id={bot.botId} data-row="coverage-row" size="sm">
       <Link
@@ -222,7 +224,7 @@ function BotRow({
             <span className="truncate">{bot.name}</span>
           </ItemTitle>
           <ItemDescription data-covered={enabled}>
-            {coverageLine(enabled, route)}
+            {coverageLine(enabled, route, words)}
           </ItemDescription>
         </ItemContent>
       </Link>

@@ -131,7 +131,7 @@ export function SharedPeoplePanel({
   const botsIn = new Set(bots.map((bot) => bot.id));
   const invitable = mine.filter((bot) => !botsIn.has(bot.id));
   const recordOf = (botId: string) => mine.find((bot) => bot.id === botId);
-  const seedOf = (botId: string) => recordOf(botId)?.avatarSeed ?? botId;
+  const seedOf = (botId: string) => recordOf(botId)?.avatarSeed ?? null;
   // A Bot in it the person can't list (somebody else's private one) has no record here: null draws
   // it from its seed, as before a finish was chosen.
   const finishOf = (botId: string) => recordOf(botId)?.finish ?? null;

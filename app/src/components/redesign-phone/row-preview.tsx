@@ -38,7 +38,8 @@ export type PhoneRowPreviewProps = {
   /** The row that was held: focus goes back to it when the sheet closes. */
   anchor: HTMLElement | null;
   /** The Bot that owns the subthread, drawn in the finish it saved (`finish`, null for none). */
-  bot: { name: string; seed: string; finish: string | null };
+  /** Seed null with no record of the Bot, drawn as the neutral orb. */
+  bot: { name: string; seed: string | null; finish: string | null };
   /** Where it stands: "Draft", what it needs from the person, what it's doing, or a time. */
   status?: string;
   /** The subthread's title. */

@@ -22,7 +22,7 @@ import { type HomeChoice, HomeComposer } from "./home-composer";
 import { HomeField } from "./home-field";
 
 /** Sample Bots, with the finishes the design's own phone Home and Bots captures show. */
-const CHOICES: (HomeChoice & { finish: string })[] = [
+const CHOICES: (HomeChoice & { seed: string; finish: string })[] = [
   { id: "g1", name: "Growth Analyst", seed: "demo-growth-301", finish: "red" },
   { id: "g2", name: "Sales", seed: "demo-sales-1", finish: "sky" },
   { id: "g3", name: "Engineering", seed: "demo-eng-7", finish: "lilac" },

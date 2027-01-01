@@ -11,7 +11,7 @@ import { Text } from "./text";
 export type ConversationRowBot = {
   id: string;
   name: string;
-  seed: string;
+  seed: string | null;
   /** The finish somebody chose for the Bot, drawn with its seed. */
   finish: string | null | undefined;
 };
@@ -74,7 +74,7 @@ export function ConversationRow({
         <View className="size-10">
           <View className="absolute top-0 left-0">
             <BotOrb
-              seed={lead?.seed ?? ""}
+              seed={lead?.seed ?? null}
               finish={lead?.finish}
               name={lead?.name ?? name}
               size={28}
@@ -82,7 +82,7 @@ export function ConversationRow({
           </View>
           <View className="absolute right-0 bottom-0 rounded-full border-2 border-background">
             <BotOrb
-              seed={bots[1]?.seed ?? ""}
+              seed={bots[1]?.seed ?? null}
               finish={bots[1]?.finish}
               name={bots[1]?.name ?? name}
               size={26}
@@ -93,7 +93,7 @@ export function ConversationRow({
       ) : (
         <View className="pt-0.5">
           <BotOrb
-            seed={lead?.seed ?? ""}
+            seed={lead?.seed ?? null}
             finish={lead?.finish}
             name={lead?.name ?? name}
             size={40}

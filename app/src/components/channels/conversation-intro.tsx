@@ -52,7 +52,7 @@ export function ConversationIntro({
         <BotOrb
           finish={agent.finish}
           name={agent.name}
-          seed={agent.avatarSeed || agent.id}
+          seed={agent.avatarSeed || null}
           size={96}
         />
       </div>

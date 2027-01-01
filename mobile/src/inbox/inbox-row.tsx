@@ -55,14 +55,15 @@ export function InboxRow({
 }) {
   const { theme } = useUniwind();
   const holder = holderOf(entry);
-  const seed = holder?.avatarSeed || holder?.id || entry.sourceId;
+  // No record of the Bot: the neutral orb, never a colour worked out from its id.
+  const seed = holder?.avatarSeed || null;
   const paint = focused
     ? finishPaint(
         finishOf({
-          id: holder?.id ?? seed,
+          id: holder?.id ?? entry.sourceId,
           avatarSeed: seed,
           finish: holder?.finish,
-        }).finish,
+        })?.finish,
         theme === "dark" ? "dark" : "light",
       )
     : null;

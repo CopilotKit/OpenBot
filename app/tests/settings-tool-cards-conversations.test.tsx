@@ -11,6 +11,8 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { deploymentKeys } from "@/lib/deployment/queries";
+import { currentOrganizationId } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 import {
@@ -20,6 +22,7 @@ import {
   CREATOR_STAYS,
   conversationWaitingRequests,
   DELETE_UNATTENDED,
+  FILTERS,
   NOT_PINNED,
   NOT_STARTER,
 } from "./settings-tool-cards-conversations.calls";
@@ -172,6 +175,39 @@ test("the list reads as the sidebar lists it, pinned first, each row opening its
   expect(now?.hasAttribute("data-pinned")).toBe(true);
   expect(now?.querySelector("[data-slot=pinned]")).toBeTruthy();
 });
+
+for (const redesign of [false, true])
+  test(`a narrowed list says what it was narrowed by and shows what it found, ${redesign ? "in the new design's rows" : "as the sidebar lists it"}`, async () => {
+    // The new design is on where the server offers it (useRedesign): its answer, already read.
+    queryClient.setQueryData(
+      deploymentKeys.redesign(currentOrganizationId()),
+      redesign,
+    );
+    const view = draw("conversations-filtered");
+    await view.findByText("1 conversation");
+    const [card] = cardsOf(view.container);
+    if (!card) throw new Error("no card");
+    // The Bot in the title, each yes-or-no filter as a chip, in the list's order.
+    expect(
+      within(card).getByText(`Your conversations with ${FILTERS.bot}`),
+    ).toBeTruthy();
+    expect(
+      [
+        ...card.querySelectorAll<HTMLElement>("[data-filters] [data-filter]"),
+      ].map((chip) => `${chip.dataset.filter}:${chip.dataset.value}`),
+    ).toEqual(["unread:true", "shared:false", "needsInput:true"]);
+    // What it found, opening its conversation, marked as the one the Bot runs in.
+    const rows = [
+      ...card.querySelectorAll<HTMLAnchorElement>("[data-conversation]"),
+    ];
+    expect(rows.map((row) => row.dataset.conversation)).toEqual([
+      "conv-budget",
+    ]);
+    expect(rows[0]?.getAttribute("href")).toBe("/channel/conv-budget");
+    expect(rows[0]?.getAttribute("aria-current")).toBe("page");
+    // The new design draws its own list's row, led by the Bot's orb; today's, the sidebar's.
+    expect(rows[0]?.querySelector(".bot-orb") !== null).toBe(redesign);
+  });
 
 test("a rename waits with its before and after, then the conversation reads by its new name; a rename by someone who didn't start it is refused in the route's words", async () => {
   const view = draw("conversations-rename");

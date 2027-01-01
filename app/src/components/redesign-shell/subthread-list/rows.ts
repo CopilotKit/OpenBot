@@ -34,7 +34,7 @@ export function listRow(channel: ChannelSummary): ListRow {
  * saved finish once Bots carry one, its seed's until then. Nothing for a row with no Bot known.
  */
 export function rowFinish(
-  seed: string | undefined,
+  seed: string | null | undefined,
   saved: string | null | undefined,
 ): { "data-finish"?: string } {
   return seed ? finishAttributes(seed, saved) : {};
