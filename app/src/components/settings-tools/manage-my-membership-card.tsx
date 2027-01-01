@@ -13,6 +13,7 @@ import { roleInSentence, roleName } from "@/lib/organizations/words";
 import { ASK_SECTION, HELD_BACK_SECTION } from "@/lib/plan/people-words";
 import { ADDRESS_NEEDED } from "@/lib/plan/words";
 import { relativeTime } from "@/lib/relative-time";
+import { RequestToJoinCard } from "./join-request-cards";
 import { OwnRow, OwnSection } from "./own-rows";
 import type { SettingsToolCardProps } from "./registry";
 import { openScreen } from "./screen-link";
@@ -346,6 +347,15 @@ export function ManageMyMembershipCard({
   if (action === "plan")
     return (
       <PlanPeople output={read} state={state} {...(reason ? { reason } : {})} />
+    );
+  // The person's own ask: never titled with the organization, which the card never names.
+  if (action === "request_to_join")
+    return (
+      <RequestToJoinCard
+        args={args}
+        state={state}
+        {...(reason ? { reason } : {})}
+      />
     );
   if (action === "list")
     return (

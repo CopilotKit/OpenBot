@@ -571,6 +571,8 @@ export function settingsAsk(
           change_role: "change someone's role in your organization",
           remove: "remove someone from your organization",
           cancel_invitation: "cancel an invitation to your organization",
+          approve_join_request: "let someone into your organization",
+          decline_join_request: "turn down a request to join your organization",
         }[String(asked)] ?? "change people in your organization"
       );
     case "manage_teams":
@@ -729,6 +731,7 @@ export function settingsAsk(
           decline_invitation: "decline an invitation",
           leave_organization: "leave this organization",
           create_organization: "make a new organization",
+          request_to_join: "ask to join an organization",
         }[String(asked)] ?? "change which organizations you're in"
       );
     case "create_my_windows_computer":

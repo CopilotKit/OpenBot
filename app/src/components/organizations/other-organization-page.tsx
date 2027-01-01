@@ -6,7 +6,7 @@ import {
   useNavigate,
   useRouter,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { OpenBotOrb } from "@/components/agents/openbot-orb";
 import {
   FirstVisitActions,
@@ -14,14 +14,28 @@ import {
   GateHeading,
 } from "@/components/onboarding/first-visit";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/textarea";
 import { useGateRedesign } from "@/lib/deployment/gate-redesign";
+import { failureSaid } from "@/lib/load-failure";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
+import {
+  ACCESS_LOST_LINE,
+  ASK_LINE,
+  ASK_TITLE,
+  MESSAGE_LABEL,
+  MESSAGE_MAX,
+  MESSAGE_PLACEHOLDER,
+  SENT_LINE,
+  SENT_TITLE,
+} from "@/lib/organizations/join-requests";
 import {
   linkedOrganizationOf,
   linkNamesOtherOrganization,
 } from "@/lib/organizations/link-organization";
 import { ownOrganizationsQueryOptions } from "@/lib/organizations/queries";
 import { cn } from "@/lib/utils";
+import { type AskToJoin, useAskToJoin } from "./ask-to-join";
 import { OrganizationAvatar } from "./organization-avatar";
 import { useSwitchOrganization } from "./use-switch-organization";
 
@@ -56,21 +70,25 @@ export function OtherOrganizationGate({ children }: { children: ReactNode }) {
 
 /** What the page says, in either design. */
 const TITLE = "You're not in that organization";
-const LINE =
-  "This link is to an organization you're not a member of. Ask whoever sent it to invite you.";
 
 /**
  * The page for a link into an organization the person isn't in, in the layout of the app's other
  * page about organizations (`NoOrganizationPage`). Being sent a link isn't joining its organization,
- * as on Slack and Teams, so it says who can let them in.
+ * as on Slack and Teams, so it says how to be let in: ask its admins from here (`useAskToJoin`), or
+ * ask whoever sent it for an invitation.
  *
- * In the new design it is the access-lost state the design asks for: switch, or go back (Sign-in,
- * first run & deep links: "Keep a readable access-lost state without cached protected content.
- * Offer switch, request or return"). Asking to be let in is still the sentence; OpenBot has no
- * request to join an organization yet.
+ * In the new design it is the access-lost state the design asks for (Sign-in, first run & deep
+ * links: "Keep a readable access-lost state without cached protected content. Offer switch, request
+ * or return"; Privacy: "Do not confirm existence. Offer Request access only if eligible"). Anybody
+ * signed in who holds a link may ask, and the server answers them the same whether or not the
+ * organization exists, so offering it confirms nothing.
  */
 export function OtherOrganizationPage() {
-  if (useGateRedesign()) return <AccessLostCard />;
+  const linked = linkedOrganizationOf(useLocation().search ?? {});
+  const ask = useAskToJoin(linked);
+  const formId = useId();
+  if (useGateRedesign()) return <AccessLostCard ask={ask} />;
+  const sent = ask.phase === "sent";
   return (
     <div
       className="flex min-h-dvh w-full flex-col items-center"
@@ -78,23 +96,100 @@ export function OtherOrganizationPage() {
     >
       <div className="my-auto flex w-full max-w-82 flex-col items-center p-4">
         <OpenBotOrb size="56px" />
-        <h1 className="mt-8 text-center font-medium text-2xl tracking-tight">
-          {TITLE}
+        <h1
+          className="mt-8 text-center font-medium text-2xl tracking-tight outline-none"
+          data-ask-heading=""
+          tabIndex={-1}
+        >
+          {sent ? SENT_TITLE : ask.phase === "writing" ? ASK_TITLE : TITLE}
         </h1>
-        <p className="mt-3 text-pretty text-center text-muted-foreground text-sm">
-          {LINE}
+        <p
+          className="mt-3 text-pretty text-center text-muted-foreground text-sm"
+          role="status"
+        >
+          {sent
+            ? SENT_LINE
+            : ask.phase === "writing"
+              ? ASK_LINE
+              : ACCESS_LOST_LINE}
         </p>
-        <div className="mt-8 flex w-full flex-col gap-2">
-          {/* A link that looks like a button: it goes somewhere, so it is a link to assistive technology too. */}
-          <Link
-            className={cn(
-              buttonVariants({ size: "lg", variant: "outline" }),
-              "h-10 w-full tracking-tight",
-            )}
-            to="/"
+        {ask.phase === "writing" ? (
+          <form
+            className="mt-6 flex w-full flex-col gap-2"
+            id={formId}
+            onSubmit={(event) => {
+              event.preventDefault();
+              ask.send();
+            }}
           >
-            Go home
-          </Link>
+            <Field>
+              <FieldLabel htmlFor={`${formId}-message`}>
+                {MESSAGE_LABEL}
+              </FieldLabel>
+              <Textarea
+                autoFocus
+                disabled={ask.pending}
+                id={`${formId}-message`}
+                maxLength={MESSAGE_MAX}
+                onChange={(event) => ask.type(event.target.value)}
+                placeholder={MESSAGE_PLACEHOLDER}
+                rows={3}
+                value={ask.message}
+              />
+            </Field>
+            {ask.error ? (
+              <p className="text-pretty text-destructive text-sm" role="alert">
+                {failureSaid(ask.error)}
+              </p>
+            ) : null}
+          </form>
+        ) : null}
+        <div className="mt-6 flex w-full flex-col gap-2">
+          {ask.phase === "writing" ? (
+            <>
+              <Button
+                className="h-10 w-full tracking-tight"
+                disabled={ask.pending}
+                form={formId}
+                size="lg"
+                type="submit"
+              >
+                {ask.pending ? "Sending…" : "Send request"}
+              </Button>
+              <Button
+                className="h-10 w-full tracking-tight"
+                onClick={ask.cancel}
+                size="lg"
+                type="button"
+                variant="outline"
+              >
+                Cancel
+              </Button>
+            </>
+          ) : (
+            <>
+              {ask.offered && !sent ? (
+                <Button
+                  className="h-10 w-full tracking-tight"
+                  onClick={ask.open}
+                  size="lg"
+                  type="button"
+                >
+                  Request access
+                </Button>
+              ) : null}
+              {/* A link that looks like a button: it goes somewhere, so it is a link to assistive technology too. */}
+              <Link
+                className={cn(
+                  buttonVariants({ size: "lg", variant: "outline" }),
+                  "h-10 w-full tracking-tight",
+                )}
+                to="/"
+              >
+                Go home
+              </Link>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -110,21 +205,89 @@ export function OtherOrganizationPage() {
  * its items), so the card can't leak what's behind it. Notion, Google Docs and ChatGPT do the same:
  * a page you can't open says so, with a way to another account or back, and nothing of the page.
  *
- * The ways on: each of the person's own organizations (when they have more than one), where choosing
- * one works in it and goes home, as the account menu's switch does (`useSwitchOrganization`); Go
- * back, when there is somewhere to go back to; and Go home, as today.
+ * The ways on: Request access, which opens the ask in the card (`useAskToJoin`); each of the
+ * person's own organizations (when they have more than one), where choosing one works in it and goes
+ * home, as the account menu's switch does (`useSwitchOrganization`); Go back, when there is somewhere
+ * to go back to; and Go home, as today.
+ *
+ * The ask is the design's request form (a message, then the one button, Cancel beside it), drawn in
+ * the card's own field and footer. Once sent the card says "Request sent" and the way home.
  */
-function AccessLostCard() {
+function AccessLostCard({ ask }: { ask: AskToJoin }) {
   const own = useQuery(ownOrganizationsQueryOptions()).data;
   const here = useCurrentOrganizationId();
   const switching = useSwitchOrganization();
   const navigate = useNavigate();
   const router = useRouter();
   const canGoBack = useCanGoBack();
+  const formId = useId();
   const mine = own?.organizations ?? [];
+  if (ask.phase === "writing")
+    return (
+      <GateCard name="access-lost">
+        <GateHeading lead={ASK_LINE} title={ASK_TITLE} />
+        <form
+          data-ask-to-join=""
+          id={formId}
+          onSubmit={(event) => {
+            event.preventDefault();
+            ask.send();
+          }}
+        >
+          <label data-slot="field-label" htmlFor={`${formId}-message`}>
+            {MESSAGE_LABEL}
+          </label>
+          <textarea
+            // The ask is what the card is for now: the field is where the person starts.
+            autoFocus
+            disabled={ask.pending}
+            id={`${formId}-message`}
+            maxLength={MESSAGE_MAX}
+            onChange={(event) => ask.type(event.target.value)}
+            placeholder={MESSAGE_PLACEHOLDER}
+            rows={3}
+            value={ask.message}
+          />
+          {ask.error ? (
+            <p className="fv-error fv-ask-error" role="alert">
+              {failureSaid(ask.error)}
+            </p>
+          ) : null}
+        </form>
+        <FirstVisitActions>
+          <Button
+            disabled={ask.pending}
+            onClick={ask.cancel}
+            type="button"
+            variant="outline"
+          >
+            Cancel
+          </Button>
+          <Button
+            data-first-next=""
+            disabled={ask.pending}
+            form={formId}
+            type="submit"
+          >
+            {ask.pending ? "Sending…" : "Send request"}
+          </Button>
+        </FirstVisitActions>
+      </GateCard>
+    );
+  const sent = ask.phase === "sent";
   return (
     <GateCard name="access-lost">
-      <GateHeading lead={LINE} title={TITLE} />
+      <GateHeading
+        lead={sent ? SENT_LINE : ACCESS_LOST_LINE}
+        title={sent ? SENT_TITLE : TITLE}
+      />
+      {ask.offered && !sent ? (
+        <div className="fv-ways">
+          <Button onClick={ask.open} type="button" variant="outline">
+            Request access
+          </Button>
+        </div>
+      ) : null}
       {mine.length > 1 ? (
         <nav aria-label="Your organizations" className="fv-choices">
           {mine.map((organization) => {

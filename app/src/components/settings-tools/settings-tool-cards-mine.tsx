@@ -1,7 +1,9 @@
 import { CreateMyWindowsComputerCard } from "./create-my-windows-computer-card";
+import { RequestToJoinApproval } from "./join-request-cards";
 import { ManageMyConnectionsCard } from "./manage-my-connections-card";
 import { ManageMyMembershipCard } from "./manage-my-membership-card";
-import type { SettingsToolCards } from "./registry";
+import type { SettingsApprovalBodies, SettingsToolCards } from "./registry";
+import { SettingsChangeRows } from "./settings-change-card";
 
 /**
  * The cards for the person's own things (settings MCP v2, "the person's own"):
@@ -16,4 +18,21 @@ export const mineSettingsToolCards: SettingsToolCards = {
   create_my_windows_computer: (props) => (
     <CreateMyWindowsComputerCard {...props} />
   ),
+};
+
+/**
+ * Asking to join an organization draws its own body: what the person will send, and never anything
+ * about the organization, whatever the preview holds (its before and after would name the link's
+ * id). Every other change to the person's organizations draws the shared rows, as before.
+ */
+export const mineSettingsApprovalBodies: SettingsApprovalBodies = {
+  manage_my_membership: ({ args, change }) =>
+    args.action === "request_to_join" ? (
+      <RequestToJoinApproval args={args} />
+    ) : (
+      <div className="flex flex-col gap-2">
+        <p className="text-sm">{change.summary}</p>
+        <SettingsChangeRows change={change} state="waiting" />
+      </div>
+    ),
 };

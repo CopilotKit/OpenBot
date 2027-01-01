@@ -102,6 +102,7 @@ import {
 } from "@/lib/plan/words";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
+import { JoinRequestsSection } from "./join-requests-section";
 import { PersonAvatar } from "./person-avatar";
 import { SentInvitationsSection } from "./sent-invitations-section";
 
@@ -129,7 +130,7 @@ export function OrganizationSettingsPage() {
     <PageShell
       description={
         canManage
-          ? "Rename this organization, invite people to it, and remove members."
+          ? "Rename this organization, invite people, answer requests to join, and remove members."
           : "See who is in this organization. Its owner and admins manage it."
       }
       title="Organization"
@@ -141,6 +142,8 @@ export function OrganizationSettingsPage() {
         </PageRows>
       </PageSection>
       <PlanPeopleSection />
+      {/* Above the people and the invitations, as the design puts a page's requests first. */}
+      {canManage ? <JoinRequestsSection /> : null}
       <MembersSection organization={organization} />
       {canManage ? (
         <SentInvitationsSection organization={organization} />

@@ -15,6 +15,12 @@ import {
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { notificationsAllowed } from "@/lib/notifications/permission";
 import { inSight, type Notice, showNotice } from "@/lib/notifications/show";
+import {
+  JOIN_REQUESTS_HASH,
+  JOIN_REQUESTS_PATH,
+  joinRequestNotice,
+} from "@/lib/organizations/join-requests";
+import { useJoinRequests } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
 
 /** Where a notice about a request opens: its row on Admin, Apps, which the server links to as well. */
@@ -88,13 +94,61 @@ export function AccessRequestWatch() {
         request.requestedBy !== me,
     );
     if (fresh.length === 0) return;
-    void announce(fresh, (requestId) => {
-      void router.navigate({
-        to: "/admin/plugins",
-        search: { request: requestId },
-      });
-    });
+    void announce(
+      fresh.map((request) => ({
+        ...requestNotice(request),
+        onClick: () =>
+          void router.navigate({
+            to: "/admin/plugins",
+            search: { request: request.id },
+          }),
+      })),
+    );
   }, [requests, announces, me, router]);
+  return <JoinRequestWatch />;
+}
+
+/**
+ * The same for requests to join the organization: an owner's or an admin's list of them is kept
+ * fresh while OpenBot is open (`useJoinRequests`), which is what the count on the way to
+ * Organization settings and its Requests section read, and each request that arrives while OpenBot is
+ * out of sight raises one notice, by the same rules as above (the admin's own choice for requests,
+ * and notifications allowed). A request asked again keeps its id, so it is never news twice. Pressed,
+ * it opens Organization settings at its Requests.
+ */
+function JoinRequestWatch() {
+  // `answered`: until the list has answered, `requests` is an empty list, not the news.
+  const { requests, admin, organizationId, answered } = useJoinRequests();
+  const router = useRouter();
+  const seen = useRef<{ organization: string; ids: Set<string> } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!admin || organizationId === undefined || !answered) return;
+    const previous =
+      seen.current?.organization === organizationId ? seen.current.ids : null;
+    seen.current = {
+      organization: organizationId,
+      ids: new Set([...(previous ?? []), ...requests.map((one) => one.id)]),
+    };
+    // The first answer in an organization is the state on arrival, not news.
+    if (!previous) return;
+    const fresh = requests.filter((request) => !previous.has(request.id));
+    if (fresh.length === 0) return;
+    void announce(
+      fresh.map((request) => {
+        const notice = joinRequestNotice(request);
+        return {
+          ...notice,
+          onClick: () =>
+            void router.navigate({
+              to: JOIN_REQUESTS_PATH,
+              hash: JOIN_REQUESTS_HASH,
+            }),
+        };
+      }),
+    );
+  }, [requests, admin, organizationId, answered, router]);
   return null;
 }
 
@@ -107,10 +161,12 @@ export function requestStep(request: AppAccessRequest): string {
   ]);
 }
 
-async function announce(
-  fresh: AppAccessRequest[],
-  open: (requestId: string) => void,
-): Promise<void> {
+/**
+ * Raise each notice, if the admin asked for requests by push and notifications are allowed, and only
+ * while OpenBot is out of sight. Connector requests and requests to join go through here alike: they
+ * are both "requests" in the admin's notification settings (appAccessRequest).
+ */
+async function announce(notices: Notice[]): Promise<void> {
   if (inSight()) return;
   let push = false;
   try {
@@ -129,9 +185,5 @@ async function announce(
   if (!(await notificationsAllowed())) return;
   // Looked at again: the person may have come back meanwhile.
   if (inSight()) return;
-  for (const request of fresh)
-    showNotice({
-      ...requestNotice(request),
-      onClick: () => open(request.id),
-    });
+  for (const notice of notices) showNotice(notice);
 }

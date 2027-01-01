@@ -91,7 +91,10 @@ import {
   licenceSettingsApprovalBodies,
   licenceSettingsToolCards,
 } from "./settings-tool-cards-licence";
-import { mineSettingsToolCards } from "./settings-tool-cards-mine";
+import {
+  mineSettingsApprovalBodies,
+  mineSettingsToolCards,
+} from "./settings-tool-cards-mine";
 import { modelSettingsToolCards } from "./settings-tool-cards-model";
 import {
   organizationSettingsApprovalBodies,
@@ -170,6 +173,7 @@ export function settingsToolsWithApprovalBodies(): string[] {
 const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...personalSettingsApprovalBodies,
   ...adminSettingsApprovalBodies,
+  ...mineSettingsApprovalBodies,
   ...organizationSettingsApprovalBodies,
   ...skillsSettingsApprovalBodies,
   ...learnedSettingsApprovalBodies,

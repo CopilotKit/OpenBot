@@ -9,12 +9,15 @@ import type {
 } from "@/lib/api/generated/model";
 import {
   acceptInvitation,
+  approveOrganizationJoinRequest,
   cancelOrganizationInvitation,
   createOrganization,
   createOrganizationInvitation,
   declineInvitation,
+  declineOrganizationJoinRequest,
   deleteOrganization,
   removeOrganizationMember,
+  requestToJoinOrganization,
   updateOrganization,
   updateOrganizationMember,
 } from "@/lib/api/generated/organizations/organizations";
@@ -30,6 +33,7 @@ import {
 import { planKeys } from "@/lib/plan/queries";
 import { currentOrganizationId, setCurrentOrganization } from "./current";
 import {
+  type JoinRequest,
   type OrganizationMemberSummary,
   type OrganizationSummary,
   type OwnOrganizations,
@@ -50,6 +54,9 @@ const LEAVE_FALLBACK = "Couldn't leave the organization. Try again.";
 const ACCEPT_FALLBACK = "Couldn't accept the invitation. Try again.";
 const DECLINE_FALLBACK = "Couldn't decline the invitation. Try again.";
 const DELETE_FALLBACK = "Couldn't delete the organization. Try again.";
+const ASK_TO_JOIN_FALLBACK = "Couldn't send your request. Try again.";
+const APPROVE_JOIN_FALLBACK = "Couldn't let them in. Try again.";
+const DECLINE_JOIN_FALLBACK = "Couldn't turn down the request. Try again.";
 
 /**
  * Everything read about organizations is read again: the list, members and invitations alike, and
@@ -576,4 +583,86 @@ function answered(
     organizationKeys.invitation(invitationId),
     (invitation) => invitation && { ...invitation, status },
   );
+}
+
+/**
+ * Ask the admins of the organization a link names to let the person in, with what they wrote. The
+ * server answers the same whether the organization exists, whether they're in it or already asked,
+ * so nothing here learns anything about it and nothing is cached: there's nothing the person can
+ * read about an organization they're not in. Asking again while a request waits keeps that one.
+ * Past 10 asks an hour the server refuses in its own sentence (429), which the page says.
+ */
+export function requestToJoinOrganizationMutationOptions() {
+  return mutationOptions({
+    mutationFn: (variables: {
+      /** The organization the link names, by its id or its slug, as the link has it. */
+      organizationId: string;
+      message: string;
+    }): Promise<void> => {
+      const message = variables.message.trim();
+      return requestToJoinOrganization(
+        {
+          organizationId: variables.organizationId,
+          ...(message ? { message } : {}),
+        },
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: ASK_TO_JOIN_FALLBACK },
+      );
+    },
+  });
+}
+
+/** A request to join the server has answered or no longer has: off the organization's list. */
+function offJoinRequests(
+  queryClient: QueryClient,
+  organizationId: string,
+  joinRequestId: string,
+) {
+  queryClient.setQueryData<JoinRequest[]>(
+    organizationKeys.joinRequests(organizationId),
+    (list) => list?.filter((one) => one.id !== joinRequestId),
+  );
+}
+
+type JoinRequestAnswer = { organizationId: string; joinRequestId: string };
+
+/**
+ * Let in somebody who asked to join, as a member. An organization that pays for each member needs a
+ * seat for them as an invitation does (SEAT_REQUIRED, `seat.ts`). A request somebody else already
+ * answered is refused (409): the list is read again, so its row goes.
+ */
+export function approveJoinRequestMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (variables: JoinRequestAnswer): Promise<OrganizationMemberSummary> =>
+      approveOrganizationJoinRequest(
+        variables.organizationId,
+        variables.joinRequestId,
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: APPROVE_JOIN_FALLBACK },
+      ).then((answer) => answer.member),
+    onSuccess: (_member, { organizationId, joinRequestId }) => {
+      offJoinRequests(queryClient, organizationId, joinRequestId);
+      // A new member: the members, the seats and the plan are read again behind the screen.
+      refreshOrganizations(queryClient);
+    },
+    onError: () => refreshOrganizations(queryClient),
+  });
+}
+
+/** Turn down a request to join. The person is told, without the organization's name. */
+export function declineJoinRequestMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (variables: JoinRequestAnswer): Promise<void> =>
+      declineOrganizationJoinRequest(
+        variables.organizationId,
+        variables.joinRequestId,
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: DECLINE_JOIN_FALLBACK },
+      ),
+    onSuccess: (_done, { organizationId, joinRequestId }) => {
+      offJoinRequests(queryClient, organizationId, joinRequestId);
+      refreshOrganizations(queryClient);
+    },
+    onError: () => refreshOrganizations(queryClient),
+  });
 }

@@ -9,18 +9,20 @@ import type {
   Invitation,
   Organization,
   OrganizationInvitation,
+  OrganizationJoinRequest,
   OrganizationMember,
 } from "@/lib/api/generated/model";
 import {
   getInvitation,
   listInvitations,
   listOrganizationInvitations,
+  listOrganizationJoinRequests,
   listOrganizationMembers,
   listOrganizations,
   readOrganizationMembers,
 } from "@/lib/api/generated/organizations/organizations";
 import { idempotencyKey } from "@/lib/api/request";
-import { knownRole } from "@/lib/auth/roles";
+import { isOrganizationAdmin, knownRole } from "@/lib/auth/roles";
 import { signInRefused } from "@/lib/auth/signed-out";
 import { ClientError, client } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -60,6 +62,9 @@ export type SentInvitation = OrganizationInvitation;
 /** An invitation as the person it was sent to sees it. `status` is the server's verdict. */
 export type ReceivedInvitation = Invitation;
 
+/** Somebody's request to join an organization, as its owners and admins see it. */
+export type JoinRequest = OrganizationJoinRequest;
+
 /*
  * The same in every organization (query-client.ts), so a key about one organization names it: the
  * members of one are never drawn as another's.
@@ -89,6 +94,9 @@ export const organizationKeys = {
   invitations: () => ["organizations", "invitations"] as const,
   invitation: (invitationId: string) =>
     ["organizations", "invitations", invitationId] as const,
+  /** The requests to join an organization that wait for its owners' and admins' answer. */
+  joinRequests: (organizationId: string) =>
+    ["organizations", "join-requests", organizationId] as const,
 };
 
 /**
@@ -405,6 +413,8 @@ const INVITATIONS_FALLBACK =
   "Couldn't load your invitations. Try again in a moment.";
 const INVITATION_FALLBACK =
   "Couldn't load that invitation. Try again in a moment.";
+const JOIN_REQUESTS_FALLBACK =
+  "Couldn't load the requests to join. Try again in a moment.";
 
 /** How many people one readOrganizationMembers names: the API's most. */
 const NAMED_AT_ONCE = 100;
@@ -745,4 +755,70 @@ export function useWaitingInvitationCount(): number | null {
     invitations.data?.filter((invitation) => invitation.status === "pending")
       .length ?? 0
   );
+}
+
+/**
+ * How often an admin's copy of the requests to join is read again while OpenBot is open. The server
+ * sends no live hint for them, so this is what brings a new one in: modest, as the connector
+ * requests' inbox polls (`INBOX_POLL_MS`), and read again at once when the window comes back.
+ */
+export const JOIN_REQUESTS_POLL_MS = 60_000;
+
+/**
+ * Every request to join an organization that waits for an answer, the newest first. Only its owners
+ * and admins can read them; anybody else is refused in the server's sentence. An OpenBot from before
+ * people could ask has no such address, and lists none.
+ */
+export function joinRequestsQueryOptions(organizationId: string) {
+  return queryOptions({
+    queryKey: organizationKeys.joinRequests(organizationId),
+    queryFn: async ({ signal }): Promise<JoinRequest[]> => {
+      try {
+        return await everyPage(async (cursor) => {
+          const page = await listOrganizationJoinRequests(
+            organizationId,
+            { limit: 100, ...(cursor ? { cursor } : {}) },
+            { signal, fallback: JOIN_REQUESTS_FALLBACK },
+          );
+          return { items: page.joinRequests, nextCursor: page.nextCursor };
+        });
+      } catch (error) {
+        if (noSuchAddress(error)) return [];
+        throw error;
+      }
+    },
+  });
+}
+
+/**
+ * The requests to join the organization the person works in, kept fresh while OpenBot is open, for
+ * an owner or an admin only (`enabled`): the count on the way to Organization settings, the list on
+ * it, and the notice of a new one (`AccessRequestWatch`). Nothing is read for anybody else, whom the
+ * server would refuse.
+ */
+export function useJoinRequests(): {
+  organizationId: string | undefined;
+  requests: JoinRequest[];
+  admin: boolean;
+  /** Whether the list has answered: until then `requests` is empty, which isn't "none". */
+  answered: boolean;
+} {
+  const choices = useOrganizationChoices();
+  const organization = choices?.organizations.find(
+    (one) => one.id === choices.currentId,
+  );
+  const admin = isOrganizationAdmin(organization?.role);
+  const id = organization?.id;
+  const requests = useQuery({
+    ...joinRequestsQueryOptions(id ?? ""),
+    enabled: admin && id !== undefined,
+    refetchInterval: JOIN_REQUESTS_POLL_MS,
+    refetchOnWindowFocus: "always",
+  });
+  return {
+    organizationId: id,
+    requests: admin ? (requests.data ?? []) : [],
+    admin,
+    answered: admin && requests.isSuccess,
+  };
 }

@@ -1,0 +1,73 @@
+/*
+ * REQUESTS TO JOIN, on Organization settings: the design's values for a request's answer and for
+ * what the section says after one (prototype.html, `.setBtn`, `.setNotice`).
+ */
+
+/* What the section says after an answer: the design's notice, in the success tint. */
+.join-request-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 18px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  font-size: 13px;
+  line-height: 1.45;
+  letter-spacing: -0.011em;
+  color: var(--muted-foreground);
+  background: var(--muted);
+}
+
+.join-request-notice[data-done] {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 9%, transparent);
+}
+
+.join-request-notice svg {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+}
+
+/* Approve and Decline: the design's 36px button, 13px, 7px apart, on the row's right. */
+.redesign-page [data-slot="join-request-actions"] {
+  gap: 7px;
+}
+
+.redesign-page [data-slot="join-request-actions"] [data-slot="button"],
+.redesign-page [data-slot="join-request-actions"] [data-answer="add-seat"] {
+  height: auto;
+  min-height: 36px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 540;
+  border-radius: var(--radius);
+}
+
+/* What they wrote: the design's hint under the person, quoted. */
+.redesign-page [data-slot="join-request-message"] {
+  font-size: 13px;
+  line-height: 1.55;
+  letter-spacing: -0.011em;
+  color: var(--foreground);
+}
+
+/* On a phone the two answers take a line of their own under the person, the design's 44px targets. */
+@media (max-width: 640px) {
+  .redesign-page [data-slot="join-request-actions"] {
+    padding-left: 46px;
+  }
+
+  .redesign-page [data-slot="join-request-actions"] [data-slot="button"],
+  .redesign-page [data-slot="join-request-actions"] [data-answer="add-seat"] {
+    min-height: 44px;
+    flex: 1 1 0;
+  }
+}
+
+/* THE ASK, on the access-lost card: the card's own field, then its error under it. */
+.fv-ask-error {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+}

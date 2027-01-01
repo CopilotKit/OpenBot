@@ -1335,7 +1335,8 @@ change your name and the standing instructions every Bot follows. **Help**, unde
 **Report a bug**, **Get troubleshooting logs**, the keyboard shortcuts and which version of OpenBot
 you're on. ⌘/ or Ctrl+/ opens it at the shortcuts. When someone invites you to another
 organization, a number beside **Organization** shows how many invitations are waiting for your
-answer.
+answer. If you're an owner or an admin, it counts the requests to join your organization that are
+waiting for an answer too.
 
 **Every Bot** lists what you set once for all your Bots, each with what it holds now: **AI
 providers**, **Routines**, **Memory** (the facts every Bot shares), **Skills**, **Connectors**,
@@ -1383,10 +1384,42 @@ shows the next time you open this list, without signing out.
 ### A link to an organization you're not in
 
 A link to an organization you're not a member of opens a page that says so, and nothing of what
-the link points to. Ask whoever sent it to invite you. **Go home** takes you to your own home page.
-In the new design the page is a card: where you belong to more than one organization it lists
-yours, with the one you're working in marked, and choosing one switches to it and goes home.
-**Go back** returns to the page you came from, where there is one.
+the link points to. To get in, ask its admins from that page, or ask whoever sent the link to invite
+you.
+
+- **Request access.** Press **Request access**, add a message if you like (why you need access, up
+  to 500 characters), and press **Send request**. **Cancel** sends nothing. The page then says
+  **Request sent**. The organization's owners and admins see your name, your email address and your
+  message, and OpenBot tells you when they answer. The page never shows the organization's name or
+  whether it exists, before or after you ask. You can ask again later: while your request waits, a
+  new one replaces its message and nobody is told twice. You can send at most 10 requests an hour;
+  past that the page says so, and your message stays typed.
+- **Go home** takes you to your own home page. In the new design the page is a card: where you
+  belong to more than one organization it lists yours, with the one you're working in marked, and
+  choosing one switches to it and goes home. **Go back** returns to the page you came from, where
+  there is one.
+
+You can also ask a Bot to send the request for you: paste the link and say "ask to join this
+organization". Its card shows your message and **Sent**, and never the organization.
+
+### Requests to join your organization (owners and admins)
+
+When somebody asks to join your organization, it shows under **Requests** at the top of Settings,
+**Organization**, above the members and invitations, with a number beside **Organization** on the
+way there. Only owners and admins see it, and only while a request is waiting. Each request shows the
+person's name, email address, their message and when they asked.
+
+- **Approve** makes them a member, and OpenBot tells them they're in. Where your plan pays for each
+  member, approving needs a seat, as an invitation does: if there's none free, the row says so, with
+  **Add a seat**.
+- **Decline** turns the request down. They're told, without your organization's name.
+
+The row goes and the page says what you did. If another admin answered it first, the page says it
+has already been reviewed. You hear of a new request the ways you chose for requests in Settings,
+**Notifications**; while OpenBot is open but out of sight, that includes a notice that opens this
+page. You can also ask a Bot: "who's asked to join?", "let Priya in", or "turn down Sam's request".
+Letting someone in or turning them down asks you first every time, on a card that shows who and
+what changes.
 
 ## Report a bug
 

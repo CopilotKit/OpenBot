@@ -41,6 +41,8 @@
 @import "./components/admin/admin-danger.css";
 /* The new design's first visit: onboarding's card, drawn only where the new design is offered. */
 @import "./components/onboarding/first-visit.css";
+/* Requests to join on Organization settings, and the ask on the access-lost card. */
+@import "./components/organizations/join-requests.css";
 
 /*
  * Streamdown draws a Bot's prose, and Tailwind only ships classes it can see used. Its markup lives
