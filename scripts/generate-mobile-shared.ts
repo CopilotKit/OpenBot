@@ -91,11 +91,13 @@ const TOOL_NAME_HEADER = `/**
 
 /** The files copied word for word from shared/, by the name each has in both places. */
 export const COPIED = [
+  "account-places.ts",
   "ai-providers.ts",
   "ai-provider-brands.ts",
   "approval-choices.ts",
   "approval-outcomes.ts",
   "approval-settings-words.ts",
+  "bot-link.ts",
   "coordinator.ts",
   "feature-gates.ts",
   "inbox-words.ts",

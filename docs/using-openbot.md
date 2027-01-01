@@ -2399,10 +2399,26 @@ To report a problem, use **Report a problem** on Account.
 
 **Account** follows the web app's Settings. Your name and email head it: tap them to open **General**, where you set
 your name. Under **Preferences** come Appearance, **Notifications**, Account access, Import and Help. Under **Your
-Bots** come **Every Bot** and **Connectors**. Under your organization's name comes **Organization** (or
-**Organizations**, if you're in more than one). **Every Bot** opens a page with what you set once for all your Bots:
+Bots** come **Every Bot** and **Connectors**. **Every Bot** opens a page with what you set once for all your Bots:
 **AI providers**, **Routines**, **Memory**, **Skills**, **Connectors** and **Approvals**. Each opens the same screen
 it always has. Checks across Bots, which was the Chief of Staff, is under **Notifications**.
+
+Under your organization's name:
+
+- **Switch organization** lists your organizations. Tap one to work in it, or swipe to leave it (or delete it, if
+  it's yours).
+- **Organization** opens your organization's page. A number beside it says how many invitations are waiting for your
+  answer.
+- **Billing** shows where your plan stands (**Free trial**, **Active**, **Payment failed**, **Trial ended** or **No
+  plan yet**) and opens the page with your plan, card and invoices. It's there only where your OpenBot bills for
+  Bots.
+- **Usage** shows how many tokens your Bots used, where your OpenBot counts them.
+- **Admin settings**, for owners and admins only, opens Admin.
+
+Under **More** come **Explore Bots**, **Artifacts** and **Inbox**, then Report a problem, Sign out and Delete account.
+Organization, Billing, Usage, Admin settings, Explore Bots and Artifacts open in your phone's browser, in the
+organization you're working in. Sign in there first if your browser asks. Switch organization and Inbox stay in the
+app.
 
 **The bar at the top of a chat.** In a Bot's main chat, the bar shows the way back, then the Bot's name (tap it for
 the Bot's settings), then **...**: **New subthread**, **Add people** (where your OpenBot offers shared conversations)

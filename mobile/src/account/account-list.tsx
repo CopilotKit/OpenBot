@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { Icon, PersonAvatar, Text } from "../components";
 import { IconChevronRight, type TablerIcon } from "../icons";
@@ -9,11 +10,18 @@ import { IconChevronRight, type TablerIcon } from "../icons";
  * rows, 22 between groups; the person's initials in a 44-point circle, their name at 16 points.
  */
 
-/** One row of Account's list in the new design: its glyph, its name, what it is set to, and the screen it opens. */
+/**
+ * One row of Account's list in the new design: its glyph, its name, what it is set to, what sits at its end before the
+ * chevron (a pill or a count, with `spoken`, what a screen reader says of it), and the screen it opens. A row that
+ * opens a page in the phone's browser says so to a screen reader (`inBrowser`).
+ */
 export function AccountRow({
   icon,
   title,
   value,
+  after,
+  spoken,
+  inBrowser,
   onPress,
   tone = "default",
   chevron = true,
@@ -22,6 +30,9 @@ export function AccountRow({
   icon: TablerIcon;
   title: string;
   value?: string;
+  after?: ReactNode;
+  spoken?: string;
+  inBrowser?: boolean;
   onPress: () => void;
   tone?: "default" | "danger";
   chevron?: boolean;
@@ -30,8 +41,9 @@ export function AccountRow({
   const danger = tone === "danger";
   return (
     <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={value ? `${title}, ${value}` : title}
+      accessibilityRole={inBrowser ? "link" : "button"}
+      accessibilityLabel={[title, value, spoken].filter(Boolean).join(", ")}
+      {...(inBrowser ? { accessibilityHint: "Opens in your browser" } : {})}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
@@ -68,11 +80,49 @@ export function AccountRow({
             </Text>
           ) : null}
         </View>
+        {after}
         {chevron ? (
           <Icon icon={IconChevronRight} size={16} color="accent-muted" />
         ) : null}
       </View>
     </Pressable>
+  );
+}
+
+/**
+ * A pill at a row's end, as the design's Billing carries its plan's standing (`.miniState`: 12 points, weight 510,
+ * 3 by 9 padding, fully round, on the page's pale fill, muted).
+ */
+export function AccountPill({ children }: { children: string }) {
+  return (
+    <View className="rounded-full bg-fill px-[9px] py-[3px]">
+      <Text
+        tone="muted"
+        weight={510}
+        numberOfLines={1}
+        className="text-[12px] leading-[16px] tabular-nums"
+      >
+        {children}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * A quiet count at a row's end, as the design's Organization carries the invitations waiting (`.invCount`: 12 points,
+ * weight 565, at least 20 across and 20 tall, round, on the page's pale fill), gone once there are none.
+ */
+export function AccountCount({ count }: { count: number }) {
+  return (
+    <View className="h-5 min-w-5 items-center justify-center rounded-full bg-fill px-[5px]">
+      <Text
+        weight={565}
+        numberOfLines={1}
+        className="text-[12px] leading-[20px] tabular-nums"
+      >
+        {String(count)}
+      </Text>
+    </View>
   );
 }
 
