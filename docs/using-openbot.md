@@ -197,6 +197,9 @@ Home.
 - **Archive** takes a subthread out of the list without deleting it. **Undo** brings it straight
   back. Find it later in Search, under **Archived**, and unarchive it there. A routine that posts to
   an archived subthread doesn't bring it back.
+- A subthread row's options have **Move to…** for a subthread you're driving alone with its Bot
+  (see [Chat options and Subthread options](#chat-options-and-subthread-options)), and **All
+  subthread options** opens the subthread with its options open.
 - The filter at the top of the list shows the subthreads you're driving, the ones a Bot is driving,
   or both.
 
@@ -427,6 +430,32 @@ start. Choose the first to send it as your first message, **Work with another Bo
 
 You can also ask a Bot: "take over the pricing subthread" or "hand it back to Ledger and tell it to
 send the draft". The Bot shows who drives the subthread now on a card.
+
+### Chat options and Subthread options
+
+**...** at the end of the bar at the top of a chat (**Conversation options**) opens its options.
+
+- **Chat options**, in your chat with a Bot: **New Subthread** (a new subthread with the Bot),
+  **Start a group** (where your OpenBot offers shared conversations), the Bot's **Tasks**,
+  **Routines** and **Goals**, **Bot settings**, **Global settings** and **OpenBot home**. Your chat
+  with a Bot can't be deleted or moved to another Bot: it is your one chat with it.
+- **Subthread options**, in a subthread: **Back to** the Bot, **Rename** (for a subthread you
+  started), **Pin** or **Unpin**, **Move to…**, **Schedule a routine** (or **Edit routine** when one
+  posts there), **Bot settings**, **Global settings**, **Archive** and **Delete subthread**.
+  **Archive** says "Subthread archived" with **Undo** for a moment, as the list does.
+- **Move to…** moves a subthread to another Bot, with everything said in it. It is offered for a
+  subthread you're driving, with its one Bot, while no Bot is working in it and no call is on. A
+  subthread row's options in the list have it too.
+- On a phone, **Files and links**, **Open canvas** and **Computer** are in the options rather than
+  the bar, and on the narrowest phones **Start voice call** is too.
+
+### Call a Bot from the top of a chat
+
+**Call** is at the top of a chat, beside the Bot's Tasks, Routines and Goals; **Send** in the
+message box stays **Send**. While the call is on, the bar shows what the call is doing and how long
+it has run, with **Show captions**, **Mute** and **End voice call**. Call waits while you dictate
+("Finish dictation to call"), and the message box's microphone waits while you're on a call ("End
+the call to dictate a message").
 
 ## Write to a Bot while it works
 

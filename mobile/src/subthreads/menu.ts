@@ -153,6 +153,8 @@ export function subthreadMenu(
       botCount: input.botCount,
       startedByYou: input.owner,
       task: input.task,
+      // A subthread is never a Bot's main chat.
+      main: false,
     }) && !input.botDrives;
   const items: (MenuItem<SubthreadMenuId> | false)[] = [
     starter && { id: "rename", title: "Rename", image: "pencil", group: 1 },

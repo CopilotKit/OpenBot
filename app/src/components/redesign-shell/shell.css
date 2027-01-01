@@ -10,6 +10,7 @@
 @import "./subthread-list/list.css";
 @import "./side-panel/panel.css";
 @import "../planning/planning.css";
+@import "../main-chat/conversation-head.css";
 
 :root[data-redesign] {
   --shell-rail: 66px;

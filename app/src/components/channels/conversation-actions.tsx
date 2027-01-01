@@ -47,7 +47,7 @@ export function ConversationActions({
   channelId: string;
   /** The Bots in it, from the conversation's own read. */
   botIds: readonly string[];
-  /** Whether it is the person's main chat with its Bot, from the same read: never offered Delete. */
+  /** Whether it is the person's main chat with its Bot, from the same read: never offered Delete or Move to…. */
   main?: boolean;
   leave: () => Promise<unknown>;
 }) {
@@ -81,6 +81,7 @@ export function ConversationActions({
       botCount: botIds.length,
       startedByYou: row?.canRename,
       task: row?.task,
+      main: main || row?.main,
     }) && botId !== undefined;
 
   return (
