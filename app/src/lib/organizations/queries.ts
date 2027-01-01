@@ -368,11 +368,14 @@ export function useCurrentOrganizationName(): string | undefined {
 }
 
 /**
- * The name the organization is stored under, for a box that renames it (onboarding's About you),
- * never for a label: a label reads `useCurrentOrganizationName`.
+ * The organization the person is working in, for a box that renames it (onboarding's About you),
+ * which starts from what they chose for it (`chosenName`), never for a label: a label reads
+ * `useCurrentOrganizationName`.
  */
-export function useCurrentOrganizationStoredName(): string | undefined {
-  return useCurrentOrganization()?.name;
+export function useCurrentOrganizationToRename():
+  | Pick<OrganizationSummary, "personal" | "name">
+  | undefined {
+  return useCurrentOrganization();
 }
 
 /**

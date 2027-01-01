@@ -14,7 +14,9 @@ set them up. The dashes show your progress through the screens that apply to you
    agree to the Terms of Service and Acceptable Use Policy to continue. When the terms change, you
    see the updated agreement on its own.
 2. **What should we call you?** Choose your name and, if you're setting it up, your organization's
-   name. If you were invited, you'll see the organization you're joining.
+   name. If you were invited, you'll see the organization you're joining. Your own organization is
+   **Personal**: leave its name empty to keep it that way, or type one to show it beside the word,
+   as in **Personal · Acme**. You can rename it later under Settings, Organization.
 3. **Choose your AI.** If your Bots need AI, choose a provider and connect it with an available sign-in
    method or an API key. If you can set up a connection for the organization, choose **Just me** or
    **Everyone at [organization name]**. After connecting, choose **Continue** or **Add more** where
