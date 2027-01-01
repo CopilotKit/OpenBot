@@ -1,5 +1,5 @@
 /**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts and shared/desktop-step.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/orchestration.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts and shared/desktop-step.ts. Do not edit: change shared/ and run
  * `bun run mobile:shared`.
  */
 var __defProp = Object.defineProperty;
@@ -6696,6 +6696,46 @@ var DELEGATING_GUIDANCE = [
 ].join(`
 
 `);
+var TASK_REPORT_PREFIX = "task-report:";
+function readTaskReport(messageId) {
+  if (!messageId.startsWith(TASK_REPORT_PREFIX))
+    return null;
+  const [kind, taskId] = messageId.slice(TASK_REPORT_PREFIX.length).split(":");
+  if (kind !== "result" && kind !== "needs" && kind !== "failed" && kind !== "steer")
+    return null;
+  if (!taskId)
+    return null;
+  return { kind, taskId };
+}
+var REPORT_SHAPES = [
+  "stop-received",
+  "stop",
+  "partial"
+];
+function readReportShape(messageId) {
+  if (!readTaskReport(messageId))
+    return null;
+  const once = messageId.slice(TASK_REPORT_PREFIX.length).split(":")[2] ?? "";
+  return REPORT_SHAPES.find((shape) => once.startsWith(`${shape}-`)) ?? null;
+}
+function supersededStopReceipts(messageIds) {
+  const superseded = new Set;
+  const waiting = new Map;
+  for (const id of messageIds) {
+    const report = readTaskReport(id);
+    if (!report)
+      continue;
+    const shape = readReportShape(id);
+    if (shape === "stop-received") {
+      waiting.set(report.taskId, [...waiting.get(report.taskId) ?? [], id]);
+    } else if (shape === "stop") {
+      for (const receipt of waiting.get(report.taskId) ?? [])
+        superseded.add(receipt);
+      waiting.delete(report.taskId);
+    }
+  }
+  return superseded;
+}
 var BRIEF_FRAME = [
   "This is a task from your conversation with the person, handed into a thread of its own so that conversation stays short. Do the work here with your tools, as you would there, and finish it.",
   "When a component makes the answer clearer or more useful, draw it, as you always do: call the component in a step of its own, once the results it shows have come back and before you write your answer. Never write out what a component already shows: no Markdown table or list of the same rows beside it, and never a component's data as text.",
@@ -11295,6 +11335,7 @@ export {
   scheduleZoneNamed,
   settingsAsk,
   shareWords,
+  supersededStopReceipts,
   unbreakable,
   withoutOpenBotNotes,
   zoneName

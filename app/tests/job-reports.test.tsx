@@ -47,6 +47,7 @@ import {
   OUTCOME_ID,
   OUTCOME_WORDS,
   PARTIAL,
+  RECEIVED_WORDS,
   STOPPED,
 } from "./job-reports.data";
 import { settleReactWork } from "./settle-react-work";
@@ -197,16 +198,7 @@ const EXPECTED = {
       href: `/channel/${FAILED.thread}`,
       first: true,
     },
-    {
-      task: STOPPED.id,
-      kind: "failed",
-      shape: "stop-received",
-      inBubble: true,
-      receipt: "received",
-      inspect: `Subthread: Inspect work: ${STOPPED.title}`,
-      href: `/channel/${STOPPED.thread}`,
-      first: true,
-    },
+    // A Stop is one reply: its outcome, in place of its receipt.
     {
       task: STOPPED.id,
       kind: "failed",
@@ -308,17 +300,32 @@ describe("a job's report in the new design", () => {
     TEST_MS,
   );
 
+  /*
+   * A STOP IS ONE MESSAGE (the design's R12 and R88). Its receipt is drawn at once, and once the
+   * outcome is said it takes the receipt's place: one reply for the job's Stop, live and on a reload.
+   * Until 1 Jan 2027 the two were drawn one under the other.
+   */
   test(
-    "the Stop receipt is named by its job, in both its states",
+    "a Stop is one reply named by its job: its receipt until the outcome lands, then only the outcome",
     async () => {
-      const { view } = draw(history());
-      await settled();
+      const { view, update } = draw(history(null));
+      const received = await view.findAllByRole("group", {
+        name: STOPPED.title,
+      });
+      expect(
+        received.map((receipt) => receipt.getAttribute("data-state")),
+      ).toEqual(["received"]);
+      expect(view.getByText(RECEIVED_WORDS)).not.toBeNull();
+
+      update(history());
+      await view.findByText(OUTCOME_WORDS);
       const receipts = await view.findAllByRole("group", {
         name: STOPPED.title,
       });
       expect(
         receipts.map((receipt) => receipt.getAttribute("data-state")),
-      ).toEqual(["received", "outcome"]);
+      ).toEqual(["outcome"]);
+      expect(view.queryByText(RECEIVED_WORDS)).toBeNull();
       for (const receipt of receipts)
         expect(receipt.querySelector("[data-slot=stop-mark]")).not.toBeNull();
     },

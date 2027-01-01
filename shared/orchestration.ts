@@ -478,7 +478,8 @@ export function readTaskReport(
  * failed or finished report it also is, and draws it as before.
  *
  * - `stop-received`: the job's Stop reached OpenBot. Said at once, before anything about what the job
- *   had done; the outcome follows in its own message.
+ *   had done; the outcome follows in its own message, which takes its place on screen
+ *   (`supersededStopReceipts`).
  * - `stop`: what stopped and what already happened, with the changes that went out before it.
  * - `partial`: a result with part of the work held back: a step waiting on the person's approval, or
  *   an app the Bot can't reach yet.
@@ -502,6 +503,37 @@ export function readReportShape(messageId: string): TaskReportShape | null {
   if (!readTaskReport(messageId)) return null;
   const once = messageId.slice(TASK_REPORT_PREFIX.length).split(":")[2] ?? "";
   return REPORT_SHAPES.find((shape) => once.startsWith(`${shape}-`)) ?? null;
+}
+
+/**
+ * A STOP IS ONE MESSAGE. Its receipt ("I got your Stop…") is said at once and its outcome a moment
+ * later, each as a message of its own, so the conversation stays as it was said, in order, for the Bot
+ * to read back. The person sees one: a job's receipt is drawn until its outcome lands, and from then on
+ * only the outcome. The design's R12 and R88, on every screen that draws a conversation (the web app,
+ * OpenBot Mobile) and on a reload, from the ids alone, so a conversation said before this draws the
+ * same.
+ *
+ * Given a conversation's message ids in order: the receipts whose job has a Stop outcome after them.
+ */
+export function supersededStopReceipts(
+  messageIds: readonly string[],
+): Set<string> {
+  const superseded = new Set<string>();
+  // Each job's receipts said so far and not yet followed by its outcome.
+  const waiting = new Map<string, string[]>();
+  for (const id of messageIds) {
+    const report = readTaskReport(id);
+    if (!report) continue;
+    const shape = readReportShape(id);
+    if (shape === "stop-received") {
+      waiting.set(report.taskId, [...(waiting.get(report.taskId) ?? []), id]);
+    } else if (shape === "stop") {
+      for (const receipt of waiting.get(report.taskId) ?? [])
+        superseded.add(receipt);
+      waiting.delete(report.taskId);
+    }
+  }
+  return superseded;
 }
 
 /**

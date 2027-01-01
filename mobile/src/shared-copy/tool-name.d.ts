@@ -273,6 +273,15 @@ export function sayScheduleIn(schedule: string, clock?: ScheduleClock): string;
 export function withoutOpenBotNotes(text: string): string;
 
 /**
+ * A Stop is one message: the ids of the Stop receipts ("I got your Stop…") whose job has a Stop outcome after them,
+ * in a conversation's message ids in order. Drawn, the receipt gives way to its outcome, as on the web
+ * (`supersededStopReceipts` in shared/orchestration.ts).
+ */
+export function supersededStopReceipts(
+  messageIds: readonly string[],
+): Set<string>;
+
+/**
  * A date, a time, or both, never broken across lines inside the date or inside the time: "10:23 AM", never "10:23"
  * over "AM" (shared/time-text.ts). Each writes what `toLocaleString`, `toLocaleDateString` and `toLocaleTimeString`
  * do for the same options, or "" for a value that isn't a date.
