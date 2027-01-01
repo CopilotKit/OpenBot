@@ -1610,6 +1610,32 @@ export const ListChiefOfStaffClosedItemsResponse = zod.object({
                 .describe(
                   "Where Work on it made the item a task (a server that runs tasks in conversations of their own): the task, whose state getTask reads, and its conversation, where the work goes on. Null while it is open, where it became no task, and once that conversation is deleted. A server from before leaves it out.",
                 ),
+              workFailure: zod
+                .union([
+                  zod
+                    .object({
+                      reason: zod
+                        .string()
+                        .describe("Why, as the turn's failure said it."),
+                      at: zod.iso
+                        .datetime({ offset: true })
+                        .describe("When it failed."),
+                      conversationId: zod
+                        .string()
+                        .nullable()
+                        .describe(
+                          "The item's own conversation, where the turn ran, or null once it is deleted.",
+                        ),
+                    })
+                    .describe(
+                      "Why the work Work on it started on an item couldn't finish.",
+                    ),
+                  zod.null(),
+                ])
+                .optional()
+                .describe(
+                  "Where the turn Work on it started in the item's own conversation couldn't finish: why, when, and that conversation. The item is back on the person's lists, open, and Work on it tries again there. Null while nothing failed, once Work on it is pressed again, and where the item became a task (the task says its own state). A server from before leaves it out.",
+                ),
               nextSteps: zod
                 .array(
                   zod

@@ -40,6 +40,13 @@ const TITLE = "Fix the trial length in the launch analysis";
 const scene = new URLSearchParams(location.search).get("scene");
 const failedScene = scene === "failed";
 const refusedScene = scene === "refused";
+/**
+ * `?scene=itemfailed`: where the item became no task (task threads off, staging E2E 302): the turn
+ * Work on it started named the finding and couldn't finish, and the server put the item back on the
+ * lists with why (`workFailure`). Couldn't finish, with Try again, sits over the box, read from the
+ * item.
+ */
+const itemFailedScene = scene === "itemfailed";
 
 /**
  * `?scene=helper`: a helper's thread, as staging drew it (candidate 290): a task General Assistant
@@ -78,7 +85,13 @@ const said: Message[] = [
       'I changed the trial length to "14-day trial" in the summary and in the pricing table, so the analysis now matches the pricing page and the launch email.\n\nNothing else in the document mentions it.',
   } as Message,
 ];
-const messages: Message[] = helperScene ? helperSaid : failedScene ? [] : said;
+const messages: Message[] = helperScene
+  ? helperSaid
+  : failedScene
+    ? []
+    : itemFailedScene
+      ? said.slice(0, 1)
+      : said;
 // The Bot answered, in the default scene; in the others its turn couldn't finish.
 const ended = failedScene || refusedScene;
 const refusal =
@@ -106,11 +119,22 @@ queryClient.setQueryData(checkInItemKeys.detail(ITEM), {
   sourceApp: "Google Docs",
   sourceRef: null,
   sourceLink: null,
-  status: "started",
+  status: itemFailedScene ? "open" : "started",
   pingId: null,
   deliveredAt: null,
   resolvedAt: null,
   createdAt: "2026-12-30T09:00:00.000Z",
+  ...(itemFailedScene
+    ? {
+        conversationId: null,
+        task: null,
+        workFailure: {
+          reason: "your AI provider refused the request: prompt is too long",
+          at: "2026-12-30T09:05:00.000Z",
+          conversationId: "sub_trial",
+        },
+      }
+    : {}),
 });
 queryClient.setQueryData(agentListQueryOptions().queryKey, [
   {
@@ -185,38 +209,44 @@ queryClient.setQueryData(taskKeys.one(HELPER_TASK), {
   updatedAt: "2026-12-30T09:05:00.000Z",
 } satisfies BotTask);
 // Work on it's task, as the task list reads it: its conversation, its finding, and how its turn ended.
-queryClient.setQueryData(taskKeys.list, [
-  {
-    id: "task_trial",
-    agentId: "ledger",
-    channelId: "sub_trial",
-    threadId: "thread-trial",
-    title: TITLE,
-    why: null,
-    origin: "check_in",
-    suggestionId: ITEM,
-    sourceApp: "Google Docs",
-    sourceLink: null,
-    originChannelId: null,
-    status: ended ? "failed" : "ready_for_review",
-    failure: failedScene
-      ? "the AI provider didn't answer in time"
-      : refusedScene
-        ? refusal
-        : null,
-    failedAt: ended ? "2026-12-30T09:05:00.000Z" : null,
-    canTryAgain: true,
-    next: null,
-    resolvedAt: null,
-    createdAt: "2026-12-30T09:01:00.000Z",
-    updatedAt: "2026-12-30T09:05:00.000Z",
-  } satisfies BotTask,
-]);
+queryClient.setQueryData(
+  taskKeys.list,
+  itemFailedScene
+    ? []
+    : [
+        {
+          id: "task_trial",
+          agentId: "ledger",
+          channelId: "sub_trial",
+          threadId: "thread-trial",
+          title: TITLE,
+          why: null,
+          origin: "check_in",
+          suggestionId: ITEM,
+          sourceApp: "Google Docs",
+          sourceLink: null,
+          originChannelId: null,
+          status: ended ? "failed" : "ready_for_review",
+          failure: failedScene
+            ? "the AI provider didn't answer in time"
+            : refusedScene
+              ? refusal
+              : null,
+          failedAt: ended ? "2026-12-30T09:05:00.000Z" : null,
+          canTryAgain: true,
+          next: null,
+          resolvedAt: null,
+          createdAt: "2026-12-30T09:01:00.000Z",
+          updatedAt: "2026-12-30T09:05:00.000Z",
+        } satisfies BotTask,
+      ],
+);
 document.documentElement.dataset.redesign = "";
 
 function Conversation() {
   // As the conversation heads a finding's subthread, and says its failure over the box (channel-chat.tsx).
   // The helper's conversation is its own, with no finding to head it.
+  // (`tryAgain` is the failed turn's own row's Try again, where the page heard it fail: none here.)
   const { head, failure } = useFindingHead(
     helperScene ? "sub_doors" : "sub_trial",
     messages,

@@ -4,6 +4,7 @@
 import type { CheckInItemFeedback } from "./checkInItemFeedback";
 import type { CheckInItemOriginBot } from "./checkInItemOriginBot";
 import type { CheckInItemTask } from "./checkInItemTask";
+import type { CheckInItemWorkFailure } from "./checkInItemWorkFailure";
 import type { TaskListSpeed } from "./taskListSpeed";
 
 /**
@@ -67,6 +68,8 @@ export interface CheckInItem {
   conversationId?: string | null;
   /** Where Work on it made the item a task (a server that runs tasks in conversations of their own): the task, whose state getTask reads, and its conversation, where the work goes on. Null while it is open, where it became no task, and once that conversation is deleted. A server from before leaves it out. */
   task?: CheckInItemTask | null;
+  /** Where the turn Work on it started in the item's own conversation couldn't finish: why, when, and that conversation. The item is back on the person's lists, open, and Work on it tries again there. Null while nothing failed, once Work on it is pressed again, and where the item became a task (the task says its own state). A server from before leaves it out. */
+  workFailure?: CheckInItemWorkFailure | null;
   /**
    * What the Bot suggested the person reply with, in its order, written when it raised the item: an app offers each as a reply on the item's page. Empty when it wrote none. Absent from a server from before.
    * @maxItems 3
