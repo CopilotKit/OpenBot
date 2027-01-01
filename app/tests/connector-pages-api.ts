@@ -8,6 +8,7 @@ import {
   appBody,
 } from "./apps-api";
 import {
+  botAppPath,
   botAppResponse,
   botAppsPath,
   botAppsResponse,
@@ -78,9 +79,20 @@ export const CONNECTOR_DEPLOYMENT: AppsFixture = {
   redirectUri: null,
 };
 
+/** Notion on Research as Avery gave it (her own account, her own give), or as she took it back. */
+function researchNotion(given: boolean) {
+  return appAccess({
+    key: "notion",
+    displayName: "Notion",
+    granted: given,
+    givenByOwner: given,
+    state: given ? "ready" : "owner_grantable",
+  });
+}
+
 /** Each connector as it stands for Avery on Research: Notion given, the rest each a step away. */
 const B1_APPS = [
-  appAccess({ key: "notion", displayName: "Notion", granted: true }),
+  researchNotion(true),
   // The apps OpenBot runs itself, every Bot's already: no logo from the server, on purpose.
   ...[
     { key: "routines", displayName: "Routines" },
@@ -150,6 +162,60 @@ export const CONNECTOR_BOTS = [
   connectorBot({ id: "b2", name: "Drafts", avatarSeed: "d" }),
   connectorBot({ id: "b3", name: "Team helper", avatarSeed: "t", mine: false }),
 ];
+
+/** Where the server below keeps whether Research has Avery's Notion. */
+const RESEARCH_NOTION = "openbot-test:research-notion";
+
+/**
+ * The same server, where Avery's give and take back of Notion on Research stick: what the Bot's apps
+ * (listBotApps), Notion on it (getBotApp) and her Notion connection's Bots say afterwards follow the
+ * write, as the server's do. Kept in `store` (the tab's sessionStorage in a browser), so it outlasts
+ * a page load in the same tab, as the server's record does.
+ */
+export function answerConnectorPagesKeeping(
+  store: Pick<Storage, "getItem" | "setItem">,
+) {
+  return (
+    input: RequestInfo | URL,
+    init: RequestInit | undefined,
+  ): Response | undefined => {
+    const path = new URL(
+      input instanceof Request ? input.url : String(input),
+      "http://openbot.invalid",
+    ).pathname;
+    const method = (init?.method ?? "GET").toUpperCase();
+    const notion = botAppPath("b1", "notion");
+    if (method === "POST" && path === `${notion}/give`) {
+      store.setItem(RESEARCH_NOTION, "given");
+      return NativeResponse.json({ given: ["notion/search"] });
+    }
+    if (method === "POST" && path === `${notion}/take-back`) {
+      store.setItem(RESEARCH_NOTION, "taken back");
+      return NativeResponse.json({ takenBack: ["notion/search"] });
+    }
+    const given = store.getItem(RESEARCH_NOTION) !== "taken back";
+    if (method === "GET" && path === botAppsPath("b1"))
+      return botAppsResponse(
+        B1_APPS.map((app) =>
+          app.key === "notion" ? researchNotion(given) : app,
+        ).filter((app) => app.granted),
+      );
+    if (method === "GET" && path === notion)
+      return botAppResponse(researchNotion(given));
+    if (path === MY_CONNECTIONS_PATH)
+      return NativeResponse.json({
+        connections: [
+          {
+            ...connectionBody({ serverId: "notion", scope: "read" }),
+            accountName: "avery@northstar.example",
+            botIds: given ? ["b1", "b3"] : ["b3"],
+          },
+        ],
+        nextCursor: null,
+      });
+    return answerConnectorPages(input, init);
+  };
+}
 
 /**
  * What the server answers for these pages, or undefined for anything else. `custom` is the id a new
