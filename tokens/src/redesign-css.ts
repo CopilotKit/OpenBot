@@ -2,6 +2,7 @@ import { hexToRgb, rgbToOklch } from "./color";
 import { FINISHES, type FinishPaint } from "./finishes";
 import {
   ADDED,
+  BOTH_DESIGNS,
   FINISH_ROLES,
   PHONE,
   RADII,
@@ -76,6 +77,38 @@ function pairs(source: Record<string, Record<Mode, string>>, mode: Mode) {
   return Object.entries(source).map(
     ([name, value]) => `  --${name}: ${value[mode]};`,
   );
+}
+
+/**
+ * With the switch off, a part drawn in the new design's look either way keeps the design's own value
+ * of each token it `keeps` (redesign.ts, BOTH_DESIGNS), in place of the scheme's stand-in. Dark is
+ * written only where it differs from light.
+ */
+function bothDesigns(dark: (selector: string) => string) {
+  return Object.entries(BOTH_DESIGNS).flatMap(([part, { keeps }]) => {
+    const selector = `:root:not([data-redesign]) ${part}`;
+    const value = (name: string, mode: Mode) => {
+      const pair = ADDED[name];
+      if (!pair)
+        throw new Error(`${part} keeps ${name}, which isn't an added token`);
+      return pair[mode];
+    };
+    const darker = keeps.filter(
+      (name) => value(name, "dark") !== value(name, "light"),
+    );
+    return [
+      `${selector} {`,
+      ...keeps.map((name) => `  --${name}: ${value(name, "light")};`),
+      "}",
+      ...(darker.length
+        ? [
+            `${dark(selector)} {`,
+            ...darker.map((name) => `  --${name}: ${value(name, "dark")};`),
+            "}",
+          ]
+        : []),
+    ];
+  });
 }
 
 export function redesignStylesheet() {
@@ -166,6 +199,13 @@ ${pairs(SHADOWS, "light")
   .map((line) => line.replace("  --", "  --elevation-"))
   .join("\n")}
 }
+
+/*
+ * With the switch off, the parts drawn in the new design's look either way keep the design's own
+ * value of the tokens they keep (redesign.ts, BOTH_DESIGNS), as they were drawn before those were
+ * tokens.
+ */
+${bothDesigns(dark).join("\n")}
 
 /*
  * The new design's surfaces, glass and shadows, under \`data-redesign\`, in every skin
