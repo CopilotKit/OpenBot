@@ -3,6 +3,8 @@ import { http } from "msw";
 import type { setupServer } from "msw/node";
 import type { Team } from "@/lib/api/generated/model";
 
+export { answerNoTeamGrants } from "./no-team-grants-api";
+
 /**
  * What the team-grants tests share: a team as the API answers it, the addresses the two writes go
  * to, and a record of every write a screen sent.
@@ -25,31 +27,6 @@ export function skillTeamGrantsPath(skillId: string): string {
  * that needs it does at its top.
  */
 const NativeResponse = globalThis.Response;
-
-/**
- * The server's answer to what the Teams row reads, for a test that fakes `fetch` by hand and is
- * about something else on the page: an organization with no teams, and an app or a skill granted to
- * none. Undefined for any other request.
- */
-export function answerNoTeamGrants(
-  input: RequestInfo | URL,
-  init?: RequestInit,
-): Response | undefined {
-  if ((init?.method ?? "GET").toUpperCase() !== "GET") return undefined;
-  const path = new URL(String(input), "http://openbot.invalid").pathname;
-  if (path === `${ORGANIZATION}/teams`)
-    return NativeResponse.json({
-      teams: [],
-      canCreate: true,
-      nextCursor: null,
-    });
-  if (
-    path.startsWith(ORGANIZATION) &&
-    /\/(apps|skills)\/[^/]+\/team-grants$/.test(path)
-  )
-    return NativeResponse.json({ teams: [] });
-  return undefined;
-}
 
 /** One team of the organization, as listTeams answers it to an admin. */
 export function team(id: string, name: string): Team {

@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { toolName, toolSummary } from "@/lib/plugins/tool-words";
+import {
+  toolInWords,
+  toolMatches,
+  toolName,
+  toolSummary,
+} from "@/lib/plugins/tool-words";
 
 /**
  * The sentence an app's page shows under a tool in the personal edition, against descriptions as
@@ -152,7 +157,17 @@ const NAMED: ReadonlyArray<readonly [string, string, string]> = [
   // A verb a stored name puts last comes first, and settings come after what they are for.
   ["composio-gmail", "GMAIL_SETTINGS_GET_IMAP", "Get IMAP settings"],
   ["composio-gmail", "GMAIL_SETTINGS_SEND_AS_GET", "Get send-as settings"],
-  ["composio-googlecalendar", "GOOGLECALENDAR_ACL_DELETE", "Delete ACL"],
+  [
+    "composio-googlecalendar",
+    "GOOGLECALENDAR_ACL_DELETE",
+    "Delete access rule",
+  ],
+  // An API's words, said plainly: insert, patch and ACL.
+  ["composio-googlecalendar", "GOOGLECALENDAR_ACL_INSERT", "Add access rule"],
+  ["composio-googlecalendar", "GOOGLECALENDAR_ACL_PATCH", "Change access rule"],
+  ["composio-googlecalendar", "GOOGLECALENDAR_ACL_LIST", "List access rules"],
+  ["composio-googlecalendar", "GOOGLECALENDAR_PATCH_EVENT", "Change event"],
+  ["composio-gmail", "GMAIL_INSERT_MESSAGE", "Add message"],
   [
     "composio-googlecalendar",
     "GOOGLECALENDAR_CALENDAR_LIST_GET",
@@ -197,4 +212,23 @@ test("an app's tool is named as a person would name it in a list", () => {
   for (const [app, stored, reads] of NAMED) {
     expect({ stored, reads: toolName(app, stored) }).toEqual({ stored, reads });
   }
+});
+
+test("an app's own title for a tool is what a list shows, and the words made from its name still find it", () => {
+  const titled = {
+    name: "GOOGLECALENDAR_FREE_BUSY_QUERY",
+    title: "Query Calendar Availability",
+    description: "",
+  };
+  const app = "composio-googlecalendar";
+  expect(toolInWords(app, titled).label).toBe("Query Calendar Availability");
+  expect(toolInWords(app, { ...titled, title: undefined }).label).toBe(
+    toolName(app, titled.name),
+  );
+  for (const typed of ["calendar availability", "free busy", titled.name])
+    expect({ typed, found: toolMatches(app, titled, typed) }).toEqual({
+      typed,
+      found: true,
+    });
+  expect(toolMatches(app, titled, "delete")).toBe(false);
 });

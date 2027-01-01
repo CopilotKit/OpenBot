@@ -154,6 +154,33 @@ sent when the turn ends.
 When a Bot stops to ask you before it uses a tool, see
 [Approvals, "When a Bot asks by itself"](approvals.md#when-a-bot-asks-by-itself).
 
+## Review a Bot's change in one card
+
+When you ask a Bot to change many things at once, such as "Make Google Calendar read-only for
+everyone's Bots", it asks you on one card, never one card per action. The card leads with what the
+change does in a few sentences: how many actions it blocks, how many were already blocked, and what
+stays as it is. Under that, **Review 26 changes** lists every action it changes, with its setting
+before and after. The list stays closed until you open it.
+
+- **Allow once** saves the whole change at once. The card then says **Changed**, and links to the
+  connector's page, where you can check the result.
+- **Deny** saves nothing and leaves everything as it was. The Bot doesn't ask again on its own.
+
+If something changed since the Bot worked out the change, such as another admin changing one of the
+actions, nothing is saved and the Bot shows you the new review to look at. The card in the
+conversation keeps what happened, so it reads the same when you come back to it.
+
+For what Read only does and who it covers, see
+[Approvals, "Read only for a connector"](approvals.md#read-only-for-a-connector).
+
+You can also turn a whole kind of action on or off yourself, without a card. On a connector's page,
+under **Action permissions**, each kind (**Reads**, **Deleting**, **Sending**, **Sharing** and so on)
+has a switch. Off blocks every action of that kind; On puts them back. An admin sets them for
+everyone's Bots in **Admin → Connectors**, where Off also covers actions the connector adds later,
+and you set them for your own Bots under **Connectors** in the sidebar. Ask a Bot, "Turn off sharing for Google Calendar", and it asks on one
+card first. See
+[Approvals, "Turn a kind of action on or off"](approvals.md#turn-a-kind-of-action-on-or-off).
+
 ## When a question says "Not answered"
 
 A Bot can put a question in the conversation: something to approve, a choice, a form, or a Bot or

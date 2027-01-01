@@ -56,12 +56,18 @@ import {
   toolInWords,
   toolMatches,
 } from "@/lib/plugins/tool-words";
+import {
+  type ActionGroup,
+  GROUP_TITLES,
+  groupOf,
+} from "@/lib/tool-permissions/groups";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
 /** What a row of the Tools list shows of one tool. */
 type ToolRow = {
   name: string;
+  title?: string;
   ref: string;
   description: string;
   effect: string;
@@ -236,14 +242,26 @@ function TeamTools({
                   <ToolAbout appName={appName} label={label} tool={tool} />
                 </ItemTitle>
                 {summary ? <ItemDescription>{summary}</ItemDescription> : null}
+                {/* Under its words: the row's actions are full on a phone already. */}
+                {tool.blockedByReadOnly ? (
+                  <BlockedByReadOnly />
+                ) : tool.blockedByGroup ? (
+                  <BlockedByGroup group={groupOf(tool)} />
+                ) : null}
               </ItemContent>
               <ItemActions>
-                {countPending ? null : (
-                  <span className="text-muted-foreground text-xs">
-                    {reachWords(tool.grantedTo.length, botCount ?? null)}
-                  </span>
-                )}
-                <ToolKindLabel tool={tool} />
+                {/*
+                 * Each fact on one line, and on a phone one under the other: squeezed beside the
+                 * setting they broke into "1 of 7" over "Bots", and the setting read "Members cho…".
+                 */}
+                <span className="flex min-w-0 flex-wrap items-center gap-x-2 whitespace-nowrap">
+                  {countPending ? null : (
+                    <span className="text-muted-foreground text-xs">
+                      {reachWords(tool.grantedTo.length, botCount ?? null)}
+                    </span>
+                  )}
+                  <ToolKindLabel tool={tool} />
+                </span>
                 <ToolLevelSelect appId={appId} label={label} tool={tool} />
                 <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
               </ItemActions>
@@ -402,15 +420,43 @@ const TEAM_TOOL_LEVEL_MEANS: Record<TeamToolLevel, string> = {
  * stricter (Blocked under an admin's Always ask). One answer for the select and the info popover, so
  * the two never disagree.
  */
-function shownLevel(levels: ToolLevelsState, ref: string) {
+function shownLevel(
+  levels: ToolLevelsState,
+  ref: string,
+  blockedByReadOnly = false,
+  /** The kind turned off for everybody that blocks the action, if one does. */
+  blockedByGroup: ActionGroup | null = null,
+) {
   if (levels.levelsFor === "everybody") {
     const level = levels.teamLevels[ref] ?? "members_choose";
     return {
       label: TEAM_TOOL_LEVEL_LABELS[level],
       means: TEAM_TOOL_LEVEL_MEANS[level],
       adminHolds: false,
+      blockedByReadOnly,
     };
   }
+  /*
+   * Read only holds over everything set for the action, the person's own and the admin's: the action
+   * is blocked for every Bot until an admin turns read-only off. What the person set is kept.
+   */
+  if (blockedByReadOnly)
+    return {
+      level: "blocked" as ToolLevel,
+      label: TOOL_LEVEL_LABELS.blocked,
+      means: READ_ONLY_MEANS,
+      adminHolds: true,
+      blockedByReadOnly,
+    };
+  // So does a kind of action an admin turned off for everybody.
+  if (blockedByGroup)
+    return {
+      level: "blocked" as ToolLevel,
+      label: TOOL_LEVEL_LABELS.blocked,
+      means: `An admin turned off ${GROUP_TITLES[blockedByGroup]} in this connector for everyone's Bots, including actions it adds later.`,
+      adminHolds: true,
+      blockedByReadOnly,
+    };
   const byAdmin = levels.teamLevels[ref];
   const own = levels.levels[ref] ?? "needs_approval";
   const adminHolds =
@@ -423,8 +469,49 @@ function shownLevel(levels: ToolLevelsState, ref: string) {
     label: TOOL_LEVEL_LABELS[level],
     means: TOOL_LEVEL_MEANS[level],
     adminHolds,
+    blockedByReadOnly,
   };
 }
+
+/** Why an action is blocked on a member's list when the connector is read-only for everybody. */
+const READ_ONLY_MEANS =
+  "An admin made this connector read-only for everyone's Bots. No Bot can use an action that may change something.";
+
+/**
+ * On the admin's list, an action Read only blocks. Its select still shows its own setting, which
+ * applies again when read-only is turned off.
+ */
+function BlockedByReadOnly() {
+  return (
+    <span
+      className="font-medium text-muted-foreground text-xs"
+      data-blocked-by-read-only
+    >
+      Blocked by Read only
+    </span>
+  );
+}
+
+/**
+ * On the admin's list, an action blocked because its kind is turned off for everybody (Action
+ * permissions). Its select still shows its own setting, which applies again when the kind is back on.
+ */
+function BlockedByGroup({ group }: { group: ActionGroup }) {
+  return (
+    <span
+      className="font-medium text-muted-foreground text-xs"
+      data-blocked-by-group={group}
+    >
+      {`Blocked: ${GROUP_TITLES[group]} is off`}
+    </span>
+  );
+}
+
+/** The kind turned off for everybody that blocks an action, or null. */
+const blockingGroup = (tool: {
+  group?: string;
+  blockedByGroup?: boolean;
+}): ActionGroup | null => (tool.blockedByGroup ? groupOf(tool) : null);
 
 /**
  * One action's level: a select in its row. On a person's own list, an action an admin set for
@@ -438,7 +525,13 @@ function ToolLevelSelect({
   label,
 }: {
   appId: string;
-  tool: { name: string; ref: string };
+  tool: {
+    name: string;
+    ref: string;
+    blockedByReadOnly?: boolean;
+    group?: string;
+    blockedByGroup?: boolean;
+  };
   label: string;
 }) {
   const levels = React.useContext(ToolLevelsContext);
@@ -447,7 +540,7 @@ function ToolLevelSelect({
     return (
       <LabelSelect
         // Above the row's stretched link, so pressing it opens the select and not the tool's page.
-        className="relative z-10"
+        className="relative z-10 shrink-0"
         label={`${label}: permission for everybody`}
         labels={TEAM_TOOL_LEVEL_LABELS}
         onChange={(level) =>
@@ -456,13 +549,25 @@ function ToolLevelSelect({
         value={levels.teamLevels[tool.ref] ?? "members_choose"}
       />
     );
-  const { level, adminHolds } = shownLevel(levels, tool.ref);
+  const { level, adminHolds, blockedByReadOnly, means } = shownLevel(
+    levels,
+    tool.ref,
+    tool.blockedByReadOnly === true,
+    blockingGroup(tool),
+  );
   return (
-    <span className="relative z-10 flex items-center gap-2">
+    <span className="relative z-10 flex min-w-0 items-center gap-2">
       {adminHolds ? (
-        <span className="text-muted-foreground text-xs">Set by your admin</span>
+        <span
+          className="text-muted-foreground text-xs"
+          data-blocked-by-read-only={blockedByReadOnly ? "" : undefined}
+          title={blockedByReadOnly || blockingGroup(tool) ? means : undefined}
+        >
+          Set by your admin
+        </span>
       ) : null}
       <LabelSelect
+        className="shrink-0"
         disabled={levels.locked || adminHolds}
         label={`${label}: permission`}
         labels={TOOL_LEVEL_LABELS}
@@ -532,7 +637,7 @@ export function ToolKindLabel({
 }) {
   const kind = toolKind(tool);
   return (
-    <span className={cn("text-xs", TOOL_KIND_INK[kind])}>
+    <span className={cn("whitespace-nowrap text-xs", TOOL_KIND_INK[kind])}>
       {TOOL_KIND_LABEL[kind]}
     </span>
   );
@@ -561,11 +666,17 @@ function ToolAbout({
     description: string;
     effect: string;
     destructive?: boolean;
+    blockedByReadOnly?: boolean;
+    group?: string;
+    blockedByGroup?: boolean;
   };
 }) {
   const levels = React.useContext(ToolLevelsContext);
   const kind = toolKind(tool);
-  const shown = levels?.offered ? shownLevel(levels, tool.ref) : null;
+  const offGroup = blockingGroup(tool);
+  const shown = levels?.offered
+    ? shownLevel(levels, tool.ref, tool.blockedByReadOnly === true, offGroup)
+    : null;
   // A vendor often wraps its description at a fixed width: its paragraphs, each read as one line.
   const paragraphs = tool.description
     .trim()
@@ -625,6 +736,17 @@ function ToolAbout({
                   Set by your admin.
                 </span>
               ) : null}
+            </p>
+          ) : null}
+          {shown?.blockedByReadOnly && levels?.levelsFor === "everybody" ? (
+            <p className="border-border border-t pt-3">
+              <span className="font-medium">Blocked by Read only:</span>{" "}
+              {`${appName} is read-only for everyone's Bots. This action's own setting applies again when read-only is turned off.`}
+            </p>
+          ) : offGroup && levels?.levelsFor === "everybody" ? (
+            <p className="border-border border-t pt-3">
+              <span className="font-medium">{`Blocked: ${GROUP_TITLES[offGroup]} is off.`}</span>{" "}
+              {`${GROUP_TITLES[offGroup]} is turned off in ${appName} for everyone's Bots, including actions it adds later. This action's own setting applies again when it's turned back on.`}
             </p>
           ) : null}
         </DialogBody>

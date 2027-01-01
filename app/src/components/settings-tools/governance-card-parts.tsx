@@ -1,6 +1,17 @@
 import { dateTimeFormat } from "@openbot/shared/time-text";
 import { type ComponentType, Fragment, type ReactNode } from "react";
-import { type Icon, IconAlertTriangle } from "@/components/icons";
+import { useUnfold } from "@/components/gallery/fold";
+import {
+  type Icon,
+  IconAlertTriangle,
+  IconChevronDown,
+} from "@/components/icons";
+import { Button } from "@/components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import {
   type AdminCardState,
@@ -81,12 +92,16 @@ export function GovernanceReadCard({
   );
 }
 
+/** More rows than this and a change's rows start closed, behind "Review N changes". */
+export const ROWS_SHOWN_OPEN = 10;
+
 /** Which way it moves protection, and the change row by row: the approval card's body and the done card's. */
 export function GovernanceChangeDetails({
   change,
   icon,
   made,
   headline = false,
+  collapse = false,
 }: {
   change: GovernanceChange;
   icon: ComponentType<{ className?: string }>;
@@ -94,7 +109,14 @@ export function GovernanceChangeDetails({
   made: boolean;
   /** Say the change in a sentence, for the approval card, whose title names only what is asked. */
   headline?: boolean;
+  /**
+   * Start the rows closed behind "Review N changes", under the summary: a change to many actions at
+   * once (Read only on a connector, a group of its actions) is one decision, read from its summary,
+   * and its rows are there to check. A change of more than `ROWS_SHOWN_OPEN` rows always starts closed.
+   */
+  collapse?: boolean;
 }) {
+  const closed = collapse || change.changes.length > ROWS_SHOWN_OPEN;
   return (
     <div className="space-y-3" data-governance-change>
       <ProtectionNotice protection={change.protection} />
@@ -103,15 +125,56 @@ export function GovernanceChangeDetails({
           {withoutProtectionSentence(change.summary)}
         </p>
       ) : null}
-      {change.changes.length > 0 ? (
+      {change.changes.length === 0 ? null : closed ? (
+        <ClosedChangeRows changes={change.changes} icon={icon} />
+      ) : (
         <div>
           <CardLabel>
             {made ? "What changes" : "What it would change"}
           </CardLabel>
           <ChangeRows changes={change.changes} icon={icon} />
         </div>
-      ) : null}
+      )}
     </div>
+  );
+}
+
+/**
+ * A change's rows behind one press: "Review 26 changes", opened in place. Closed at first, so the
+ * summary above is what is read, and never cut: every row is there once it is open. Drawn in a card
+ * folded to fit the chat (the approval card's body), opening it opens that fold too, so one press
+ * shows every row rather than three of them over a second Show all.
+ */
+function ClosedChangeRows({
+  changes,
+  icon,
+}: {
+  changes: GovernanceChange["changes"];
+  icon: ComponentType<{ className?: string }>;
+}) {
+  const unfold = useUnfold();
+  return (
+    <Collapsible
+      data-change-rows="closed-at-first"
+      onOpenChange={(open) => {
+        if (open) unfold();
+      }}
+    >
+      <CollapsibleTrigger
+        render={<Button className="-ml-2" size="sm" variant="ghost" />}
+      >
+        {`Review ${counted(changes.length, "change")}`}
+        <IconChevronDown
+          className="transition-transform in-data-[panel-open]:rotate-180"
+          data-icon="inline-end"
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="mt-1.5">
+          <ChangeRows changes={changes} icon={icon} />
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -129,6 +192,8 @@ export function GovernanceChangeCard({
   change,
   screens,
   children,
+  summaryInBody = false,
+  collapse = false,
 }: {
   /** What was asked, said before there is a result to name it. */
   title: string;
@@ -140,6 +205,13 @@ export function GovernanceChangeCard({
   change: GovernanceChange | null;
   screens?: readonly GovernanceScreen[];
   children?: ReactNode;
+  /**
+   * Keep `title` as the card's title and say the summary as the first line of its body: a summary of
+   * several sentences (what a change to many actions does) is read, not scanned as a title.
+   */
+  summaryInBody?: boolean;
+  /** Start the change's rows closed (`GovernanceChangeDetails`). */
+  collapse?: boolean;
 }) {
   const done = state === "done";
   const links = done && screens && screens.length > 0;
@@ -153,6 +225,8 @@ export function GovernanceChangeCard({
             {change ? (
               <GovernanceChangeDetails
                 change={change}
+                collapse={collapse}
+                headline={summaryInBody}
                 icon={rowIcon ?? icon}
                 made={done}
               />
@@ -165,7 +239,11 @@ export function GovernanceChangeCard({
       icon={icon}
       message={message}
       state={state}
-      title={change ? withoutProtectionSentence(change.summary) : title}
+      title={
+        change && !summaryInBody
+          ? withoutProtectionSentence(change.summary)
+          : title
+      }
     />
   );
 }

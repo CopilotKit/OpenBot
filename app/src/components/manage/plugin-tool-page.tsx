@@ -31,7 +31,7 @@ import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { setPluginGrantMutationOptions } from "@/lib/plugins/mutations";
 import { toolKind } from "@/lib/plugins/tool-kind";
-import { toolName as toolInWordsName } from "@/lib/plugins/tool-words";
+import { listedToolName } from "@/lib/plugins/tool-words";
 
 /** Said under a connected Bot that holds the tool and has no key: see `mayNeedKey`. */
 export const KEY_FOR_OWN_CALLS =
@@ -58,11 +58,6 @@ export function PluginToolPage({
 }) {
   // Routines is every Bot's, in every edition: there is no switch to take it from one.
   const alwaysOn = key === ALWAYS_ON_APP;
-  /*
-   * The tool in words, as every list of tools names it (`toolName`): the page's title read
-   * `GITHUB_ACTIONS_DOWNLOAD_STEP_LOGS_FOR_WORKFLOW_RUN_JOB`. The stored name is a row of its own.
-   */
-  const named = toolInWordsName(key, toolName);
   const paths = useManagePaths();
   const queryClient = useQueryClient();
   const plugins = useQuery(appsQueryOptions());
@@ -99,6 +94,11 @@ export function PluginToolPage({
 
   const server = plugins.data?.find((row) => row.id === key);
   const tool = server?.tools.find((row) => row.name === toolName);
+  /*
+   * The tool in words, as every list of tools names it (`listedToolName`): the page's title read
+   * `GITHUB_ACTIONS_DOWNLOAD_STEP_LOGS_FOR_WORKFLOW_RUN_JOB`. The stored name is a row of its own.
+   */
+  const named = listedToolName(key, tool ?? { name: toolName });
 
   const back = {
     label: server?.title ?? "Connector",

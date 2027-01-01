@@ -68,15 +68,30 @@ export type TodayServer = {
   ownerGrants?: "any" | "admin";
   ownerGrantsChosen?: "any" | "admin" | null;
   everyBot?: boolean;
+  /**
+   * Whether an admin made the app read-only for everybody's Bots. Given, the app answers it and each
+   * action's `group` and `blockedByReadOnly`, as a server with read-only apps does; left out, as one
+   * from before them.
+   */
+  organizationReadOnly?: boolean;
+  /**
+   * The kinds of action an admin turned off for everybody. Given, the app answers it and each action's
+   * `blockedByGroup`, as a server that keeps kinds turned off does; left out, as one from before them.
+   */
+  organizationBlockedGroups?: string[];
   tools?: {
     name: string;
     ref?: string;
+    /** The app's own title for the action, left out where it gives none. */
+    title?: string;
     description?: string;
     effect?: "read" | "write";
     destructive?: boolean;
     grantedTo?: string[];
     serverId?: string;
     inputSchema?: Record<string, unknown>;
+    /** The server's group for the action. Left out: `read` for a read that doesn't destroy, else `other_change`. */
+    group?: string;
   }[];
   withdrawn?: { ref: string; name: string; grantedTo: string[] }[];
 };
@@ -240,13 +255,45 @@ export function appBody(server: TodayServer): App {
     tools: (server.tools ?? []).map((tool) => ({
       name: tool.name,
       ref: tool.ref ?? `${server.id}/${tool.name}`,
+      ...(tool.title ? { title: tool.title } : {}),
       description: tool.description ?? "",
       effect: tool.effect ?? "write",
       destructive: tool.destructive ?? false,
       grantedTo: tool.grantedTo ?? [],
+      ...(server.organizationReadOnly === undefined
+        ? {}
+        : {
+            group: actionGroupOf(tool),
+            // Read only blocks every action that isn't a confirmed read, as the server decides it.
+            blockedByReadOnly:
+              server.organizationReadOnly && actionGroupOf(tool) !== "read",
+          }),
+      ...(server.organizationBlockedGroups === undefined
+        ? {}
+        : {
+            blockedByGroup: server.organizationBlockedGroups.includes(
+              actionGroupOf(tool),
+            ),
+          }),
     })),
     withdrawn: server.withdrawn ?? [],
+    ...(server.organizationReadOnly === undefined
+      ? {}
+      : { organizationReadOnly: server.organizationReadOnly }),
+    ...(server.organizationBlockedGroups === undefined
+      ? {}
+      : { organizationBlockedGroups: server.organizationBlockedGroups }),
   };
+}
+
+/** The server's group for an action: a confirmed read that destroys nothing is `read`, anything else a change. */
+export function actionGroupOf(tool: {
+  effect?: "read" | "write";
+  destructive?: boolean;
+  group?: string;
+}): string {
+  if (tool.group) return tool.group;
+  return tool.effect === "read" && !tool.destructive ? "read" : "other_change";
 }
 
 /**

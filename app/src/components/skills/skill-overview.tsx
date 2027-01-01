@@ -22,7 +22,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { appsQueryOptions } from "@/lib/apps/queries";
 import { fileSize } from "@/lib/computers/sent-file";
-import { toolName } from "@/lib/plugins/tool-words";
+import { listedToolName, toolName } from "@/lib/plugins/tool-words";
 import { type Skill, skillFiles, skillOrigin } from "@/lib/skills/queries";
 
 /**
@@ -121,7 +121,7 @@ function toolGroups(
     if (app && tool) {
       // Named by the tool it matched, which may be another connector's: its own server's words.
       const own = tool.ref.slice(0, Math.max(tool.ref.indexOf("/"), 0));
-      add(connected, app.title, toolName(own || key, tool.name));
+      add(connected, app.title, listedToolName(own || key, tool));
       continue;
     }
     add(

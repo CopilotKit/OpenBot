@@ -6917,7 +6917,7 @@ function nameInWords(label) {
     words = [...words, "settings"];
   if (words[0] === "stop" && words.length === 2 && TOOL_VERBS.has(words[1] ?? ""))
     words = ["stop", ing(words[1])];
-  const said = words.map((word) => NAMES[word] ?? word).join(" ");
+  const said = inPlainWords(words).map((word) => NAMES[word] ?? word).join(" ");
   return said.charAt(0).toUpperCase() + said.slice(1);
 }
 function lowerFirst(name) {
@@ -6957,12 +6957,20 @@ function withoutFindingByName(words) {
     thing.endsWith("s") ? thing : `${thing}s`
   ];
 }
+function inPlainWords(words) {
+  const [verb = "", ...rest] = words;
+  const many = verb === "list" || verb === "watch";
+  return [PLAIN_VERBS[verb] ?? verb, ...rest].flatMap((word) => word === "acl" ? ["access", many ? "rules" : "rule"] : word === "acls" ? ["access", "rules"] : [word]);
+}
+var PLAIN_VERBS = {
+  insert: "add",
+  patch: "change"
+};
 function ing(verb) {
   return /[^e]e$/.test(verb) ? `${verb.slice(0, -1)}ing` : `${verb}ing`;
 }
 var NAMES = {
   "a/b": "A/B",
-  acl: "ACL",
   ai: "AI",
   api: "API",
   apis: "APIs",
@@ -7441,7 +7449,9 @@ function settingsAsk(tool, args, target) {
         settings: "change your organization's approval settings",
         guidance: "change the guidance for auto-review",
         reset_shared_bot_answers: "make shared Bots ask again",
-        remove_conversation_allow: "turn off something you allowed in a conversation"
+        remove_conversation_allow: "turn off something you allowed in a conversation",
+        set_read_only: args && typeof args === "object" && args.readOnly === false ? "turn off read-only for a connector" : "make a connector read-only for everyone's Bots",
+        set_tool_permissions: organization ? "change several action permissions for everyone's Bots" : "change several action permissions for your Bots"
       }[String(asked)] ?? "change approval rules";
     }
     case "manage_boundaries": {

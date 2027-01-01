@@ -171,6 +171,115 @@ On the audit trail, a decision made this way says so: **Allowed by auto mode**, 
 mode**, **Always allowed for this action**, **Blocked for this action**, **Asked a person first:
 set to always ask**, or **Allowed: approvals were skipped**.
 
+## Read only for a connector
+
+In the team edition an admin can make a connector read-only for everyone's Bots. Open **Admin →
+Connectors**, choose the connector, and find **Action permissions** above its actions. It says who
+the settings are for, **Everyone's Bots**, and whether **Read only** is on or off.
+
+1. Press **Review read-only setting**. A page shows what turning it on would do, worked out from
+   every action the connector offers and what is set now. For example: "26 more actions will be
+   blocked. 2 are already blocked. 22 read permissions stay as they are." Nothing is saved yet.
+2. Press **Review 26 changes** to see every action that gets stricter, with its setting before and
+   after.
+3. Press **Turn on read-only** to save it, or **Back** to leave without saving.
+
+While it is on, every action that isn't confirmed to only read is blocked for every Bot in the
+organization: built-in and connected Bots, routines, and Bots made later. That includes actions the
+connector adds later and actions OpenBot can't tell are reads. A read can still ask first or be
+blocked by its own setting. Read only never connects an account or gives a Bot access to anything.
+
+Read only is kept apart from each action's own setting. On the connector's page, a blocked action
+says **Blocked by Read only**, and its select still shows its own setting. Turning read-only off
+brings every action's own setting back, including actions an admin blocked one by one.
+
+To turn it off, press **Review turning off read-only** on the same row. The review says which
+actions become available again, which ask first, and which stay blocked by their own setting, and
+that new actions follow the usual defaults again. Press **Turn off read-only** to save it.
+
+If something changed after the review was worked out, such as another admin changing an action or
+the connector listing new ones, nothing is saved. The review is worked out again, and the page asks
+you to look at it before you save. If OpenBot couldn't read the connector's actions, the page says
+so and offers **Retry**. It never shows a connector with nothing to change.
+
+Read only covers this connector's actions only. A Bot can still visit the service's website in its
+browser, or reach it through another connector.
+
+Members see it on their own list of the connector's actions, under **Connectors** in the sidebar: an
+action blocked by Read only shows **Blocked**, greyed out, with **Set by your admin**. Its info button
+says why: an admin made the connector read-only for everyone's Bots.
+
+An admin can also ask a Bot: "Make Google Calendar read-only for everyone's Bots." The Bot uses
+`manage_approval_rules` (`set_read_only`), which shows the same review on one approval card: the
+summary first, then **Review 26 changes**, closed until you open it. **Allow once** saves
+everything at once, and **Deny** changes nothing. To change several actions together, such as
+blocking every deleting action, the Bot uses `set_tool_permissions`, again on one card. Neither
+runs in a routine.
+See [Using OpenBot, "Review a Bot's change in one card"](using-openbot.md#review-a-bots-change-in-one-card).
+
+## Turn a kind of action on or off
+
+Under **Action permissions** on a connector's page, each kind of action the connector has gets a row
+with a switch: **Reads**, **Deleting**, **Sending**, **Sharing**, **Publishing**, **Payments**,
+**Sign-in details**, **Security settings** and **Other changes**. A connector with no action of a
+kind has no row for it. Each row says how many actions it covers. OpenBot sorts actions into kinds
+from what the connector says about each one, the same way Read only and the Bot's changes do, never
+from an action's name on screen.
+
+An action OpenBot can't place is an **Other change**. Read only blocks it, and so does turning **Other
+changes** off. Turning off only another kind, such as **Deleting**, doesn't block it, because OpenBot
+can't tell that it deletes. To be sure nothing changes, use Read only.
+
+On **Admin → Connectors**, for everyone's Bots, the switch is a setting of the kind itself:
+
+- **Off** turns the kind off for everyone's Bots. Every action of that kind is blocked, and so is any
+  action of that kind the connector adds later. Each row says so: **Covers actions added later**.
+- **On** turns the kind back on. Each action of that kind follows its own setting under **Tools**
+  again, as it was set before.
+
+A kind that is off also stops a call that does that kind of thing, whatever kind its action is listed
+under. Creating a calendar event is an Other change, but with guests it sends them invitations. With
+**Sending** off, a Bot can still create an event for you alone, and can't create one that invites
+people. OpenBot checks each call as it is made, so a change that was already waiting for approval when
+the kind was turned off isn't made either, even if someone allows it afterwards.
+
+Turning a kind off doesn't change any action's own setting, as Read only doesn't. Under **Tools**,
+each action it blocks says **Blocked: Deleting is off** (or whichever kind), beside its own setting,
+which applies again once the kind is back on. Read only and a kind turned off hold together: an action
+either one blocks stays blocked.
+
+On **Connectors** in the sidebar, for your own Bots, the switch sets each action instead:
+
+- **Off** blocks every action of that kind for your Bots.
+- **On** puts every one back to **Needs approval**, or **Always ask** where an admin set that.
+
+Where only some of a kind are blocked, the row says **Some blocked** with how many, and the switch
+stays on. Press it once to block them all, and again to put them all back. Your setting covers the
+actions the connector has now.
+
+The switch saves at once, through the same review as a Bot's change, without a card: you are making
+the change yourself. Under the rows, a line says what changed, such as "Deleting is off for
+everyone's Bots, including actions added later." If something changed between the review and the
+save, OpenBot works the review out again once and saves that. Each action's own select stays for
+anything finer.
+
+| Where | Applies to | Off | On |
+| --- | --- | --- | --- |
+| **Admin → Connectors**, then the connector | Everyone's Bots | The kind is off: blocked for everybody, actions added later too | Each action's own setting |
+| **Connectors** in the sidebar, then the connector | Your Bots | Blocked for your Bots | **Needs approval**, or **Always ask** where an admin set that |
+
+On your own page, a row can't be switched, and says why, when something above it holds every one of
+its actions: an admin who turned the kind off for everybody (**Turned off by your admin**), Read only
+(**Blocked by Read only**), an admin who blocked them for everybody (**Set by your admin**), or an
+admin who turned off personal rules. Where only some are held, the row says how many, and the switch
+changes the rest. On Admin's page, Reads always stay switchable under Read only.
+
+A Bot can do the same for you: "Turn off sharing for Google Calendar for everyone", or "Turn deleting
+back on for everyone's Bots". It uses `manage_approval_rules` (`set_tool_permissions` with a
+`group`), and asks on one card first. For everyone's Bots, a kind set to blocked or back to
+**Members choose** is the kind's own setting, and the card says it covers actions the connector adds
+later too.
+
 ## The move rule
 
 Some Bots carry a rule marked as the move rule. Its row says: "This Bot asks before every change and

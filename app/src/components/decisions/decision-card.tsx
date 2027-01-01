@@ -36,6 +36,14 @@ export type DecisionAnswer = {
 export const OTHER = "__other__";
 
 const COLLAPSE_SECONDS = 0.22;
+
+/**
+ * As many answers as a card shows whatever the chat's height: never folded, even where the card then
+ * stands taller than the chat. An approval has at most four (Allow once, the two standing allows,
+ * Deny: `offeredChoices`), and a question with this few is answered at a glance, as Claude Code's
+ * questions show their two to four options. Only more than this (a Bot's question with ten) fold.
+ */
+export const ANSWERS_ALWAYS_SHOWN = 5;
 const CHOICE_ROW =
   "flex w-full items-center gap-2.5 rounded-md border border-transparent px-2.5 py-1.5 transition-colors duration-150 has-[:focus-visible]:border-ring has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50 data-picked:border-border data-picked:bg-accent";
 
@@ -202,12 +210,21 @@ export function DecisionCard({
             transition={fold}
           >
             {/*
-             * What to decide and the answers are folded to fit the chat it is drawn in (`ChatFold`):
-             * a dozen long answers stood taller than the window. The button that sends stays under
-             * the fold, always in view, and names the answer picked.
+             * WHAT TO DECIDE FOLDS; THE ANSWERS DON'T FOLD WITH IT. Folded together, a long body (a
+             * change to 26 actions) took the fold's whole height, and every answer but the first sat
+             * under Show all, Deny among them (found by the connector permissions journey at a
+             * phone's width, 31 December 2026). So the body folds on its own (`gives`), measured
+             * against the answers and the button that sends, and the answers are always in view.
+             * A card with few answers (`ANSWERS_ALWAYS_SHOWN`, every approval) never folds them.
+             * Only more answers than that (a Bot's question with ten) fold, in a fold of their own
+             * that may take all the room the card leaves them once the body has given way.
              */}
-            <ChatFold controlsClassName="px-3 pt-1.5">
-              {children ? <div className="px-3 pb-2.5">{children}</div> : null}
+            {children ? (
+              <ChatFold controlsClassName="px-3 pb-1.5" gives>
+                <div className="px-3 pb-2.5">{children}</div>
+              </ChatFold>
+            ) : null}
+            <AnswersFold folds={values.length > ANSWERS_ALWAYS_SHOWN}>
               {/*
                * Native radios, one group per card, styled as rows: the browser gives them the radio
                * group's keys (Tab to the picked row, Up and Down to move) and screen readers name
@@ -297,7 +314,7 @@ export function DecisionCard({
                   </div>
                 ) : null}
               </fieldset>
-            </ChatFold>
+            </AnswersFold>
             {error ? (
               <p className="px-3 pb-2 text-destructive text-sm" role="alert">
                 {failureSaid(error)}
@@ -360,6 +377,23 @@ export function DecisionCard({
 }
 
 /** The radio's dot: a ring, filled in on the picked row. */
+/** A card's answers: in a fold of their own when there are many of them, otherwise always shown. */
+function AnswersFold({
+  folds,
+  children,
+}: {
+  folds: boolean;
+  children: ReactNode;
+}) {
+  return folds ? (
+    <ChatFold controlsClassName="px-3 pt-1.5" share={1}>
+      {children}
+    </ChatFold>
+  ) : (
+    children
+  );
+}
+
 function Dot({ on }: { on: boolean }) {
   return (
     <span

@@ -438,7 +438,7 @@ test("Gmail's page says what each tool does as a person would, not as its descri
     "Permanently deletes multiple Gmail messages, bypassing Trash.",
   );
   // A name written in capitals is not a word said loudly.
-  expect(said("Insert message")).toContain(
+  expect(said("Add message")).toContain(
     "Inserts a message into the user's mailbox similar to IMAP append.",
   );
   const text = view.container.textContent ?? "";

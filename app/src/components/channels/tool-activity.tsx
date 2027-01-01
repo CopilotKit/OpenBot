@@ -2025,7 +2025,12 @@ export function StepOutput({
   const [open, setOpen] = useState(false);
   const { ref, long } = useOverflows<HTMLDivElement>();
   return (
-    <div className="rounded-md bg-muted/50 px-3 py-2">
+    /*
+     * A long unbroken token wraps inside the box: a refusal names the action it refused
+     * ("composio-googlecalendar/GOOGLECALENDAR_SYNC_CALENDAR_STATE"), and at a phone's width that
+     * ran past the box's edge (found by the connector permissions journey, 31 December 2026).
+     */
+    <div className="min-w-0 rounded-md bg-muted/50 px-3 py-2 wrap-anywhere">
       <div
         className={`relative ${open ? "" : "max-h-40 overflow-hidden"}`}
         ref={ref}

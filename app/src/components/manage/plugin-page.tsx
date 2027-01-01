@@ -25,6 +25,7 @@ import {
   AddedServerAudienceRow,
   AddedServerDeleteRow,
 } from "@/components/manage/added-server-rows";
+import { ActionPermissionsSection } from "@/components/manage/action-permissions-section";
 import { AppToolRows } from "@/components/manage/app-tool-rows";
 import { BotRows } from "@/components/manage/bot-switch-rows";
 import { ORGANIZATION_SWITCH } from "@/components/manage/organization-app-switch";
@@ -139,9 +140,9 @@ import {
 } from "@/lib/plugins/shared-use";
 import {
   byToolMatch,
+  listedToolName,
   toolInWords,
   toolMatches,
-  toolName,
 } from "@/lib/plugins/tool-words";
 import {
   listsToolsOnceConnected,
@@ -184,7 +185,12 @@ function GrantToolChecks({
   onToggle,
 }: {
   app: string;
-  tools: readonly { name: string; ref: string; description: string }[];
+  tools: readonly {
+    name: string;
+    title?: string;
+    ref: string;
+    description: string;
+  }[];
   selected: ReadonlySet<string>;
   onToggle: (ref: string) => void;
 }) {
@@ -283,12 +289,12 @@ function BotApprovalText({
  * IMAP settings" under G), not by the stored names they arrive sorted by, which put it under S as
  * `GMAIL_SETTINGS_GET_IMAP`.
  */
-function listedTools<T extends { name: string }>(
+function listedTools<T extends { name: string; title?: string }>(
   tools: readonly T[],
   app: string,
 ): readonly T[] {
   return tools
-    .map((tool) => ({ tool, name: toolName(app, tool.name) }))
+    .map((tool) => ({ tool, name: listedToolName(app, tool) }))
     .sort((a, b) => a.name.localeCompare(b.name))
     .map(({ tool }) => tool);
 }
@@ -1888,6 +1894,22 @@ export function PluginPage({
             <KeyVersionOffer appId={key} title={server.title} />
           ) : null}
         </PageSection>
+      ) : null}
+
+      {/*
+       * Read only and a switch per kind of action for everyone's Bots, above the actions they govern.
+       * Only in the team edition, where Admin sets things for everybody, and only from a server that
+       * says whether it is on.
+       */}
+      {!personal && server && server.organizationReadOnly !== undefined ? (
+        <ActionPermissionsSection
+          appId={key}
+          readOnly={server.organizationReadOnly}
+          scope="organization"
+          {...(server.organizationBlockedGroups
+            ? { blockedGroups: server.organizationBlockedGroups }
+            : {})}
+        />
       ) : null}
 
       {server ? (
