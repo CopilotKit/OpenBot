@@ -1,4 +1,10 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+} from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
@@ -9,6 +15,9 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { style } from "./page-style";
 import { test } from "./renderer-crash";
+
+// The app's bundle is built in beforeAll, and a browser is started per test.
+setDefaultTimeout(60_000);
 
 /**
  * THE BOT RAIL SCROLLS TO WHOLE BOTS. In a short window the rail's list shows a Bot or two and
