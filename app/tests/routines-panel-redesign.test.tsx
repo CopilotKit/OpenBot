@@ -140,13 +140,15 @@ const CHECK_IN = {
   updatedAt: "2026-12-01T17:00:00.000Z",
 };
 
-/** The server: the new design on or off, the person's one Bot, and its routines. */
+/** The server: the new design on or off, the person's Bots (and those they hid), and routines. */
 function serving({
   redesign = true,
   routines = [ROUTINE],
+  hidden = [],
 }: {
   redesign?: boolean;
   routines?: readonly unknown[];
+  hidden?: readonly unknown[];
 } = {}) {
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = sentRequest(input, init).path.split("?")[0];
@@ -159,7 +161,7 @@ function serving({
         partialBotChanges: true,
         redesign,
       });
-    const listed = answerBotsList(input, init, { visible: [BOT] });
+    const listed = answerBotsList(input, init, { visible: [BOT], hidden });
     if (listed) return listed;
     if (path === routineRunsPath(ROUTINE.id))
       return Response.json({ runs: [], nextCursor: null });
@@ -404,6 +406,24 @@ test("a proactive check's address opens its Bot's Proactivity in the panel", asy
     }),
   );
   expect(router.state.location.pathname).toBe("/");
+});
+
+test("a routine of a Bot the person hid is listed under that Bot's name, and one they can't see under A Bot", async () => {
+  const sales = { ...BOT, id: "sales", name: "Sales Desk", hidden: true };
+  serving({
+    hidden: [sales],
+    routines: [
+      { ...ROUTINE, id: "rt_pipeline", botId: sales.id, title: "Pipeline" },
+      { ...ROUTINE, id: "rt_unknown", botId: "gone", title: "Old digest" },
+    ],
+  });
+  document.documentElement.setAttribute("data-redesign", "");
+  const { view } = draw("/routines");
+  const panel = await view.findByRole("complementary", { name: "Routines" });
+  const hid = await within(panel).findByRole("region", { name: /Sales Desk/ });
+  await within(hid).findByText("Pipeline");
+  const unseen = await within(panel).findByRole("region", { name: /A Bot/ });
+  await within(unseen).findByText("Old digest");
 });
 
 test("where the new design isn't offered, Routines is today's page", async () => {
