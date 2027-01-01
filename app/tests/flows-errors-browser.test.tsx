@@ -132,6 +132,12 @@ describe.skipIf(!asked)(
           await make.waitFor({ timeout: STEP_MS });
           await expectSettled(() => make.isEnabled()).toBe(true);
           await styled(page);
+          await expectSettled(() =>
+            page.getByRole("main").getByRole("alert").count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            page.locator("[data-newer-messages=failed]").count(),
+          ).toBe(0);
           await make.click();
 
           // The Bot answers with artifact_create, and its card is drawn in the conversation.

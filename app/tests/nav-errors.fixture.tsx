@@ -403,6 +403,22 @@ async function answer(
   );
   if (method === "GET" && messagesOf)
     return Response.json({ messages: [], nextCursor: null });
+  // The runtime reads the same empty history as the conversation and its join.
+  // The turns sent here come through the live stream. No voice calls are stored.
+  if (
+    method === "GET" &&
+    CONVERSATIONS.some(
+      (one) => path === `/api/copilotkit/threads/${one.threadId}/messages`,
+    )
+  )
+    return Response.json({ messages: [] });
+  if (
+    method === "GET" &&
+    CONVERSATIONS.some(
+      (one) => path === `${O}/conversations/${one.id}/voice-sessions`,
+    )
+  )
+    return Response.json({ sessions: [], nextCursor: null });
   // Nothing has run in any of them: no run going, and no last run.
   const statusOf = CONVERSATIONS.find(
     (one) => path === `${O}/conversations/${one.id}/run-status`,
