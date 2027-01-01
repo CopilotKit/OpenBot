@@ -123,6 +123,7 @@ export function ConversationView({
   stoppedNotice,
   carryOn,
   onSendUnsent,
+  stoppedWay,
   onStopResume,
   continueStopped,
   stoppedDismissed,
@@ -270,6 +271,8 @@ export function ConversationView({
   carryOn?: string;
   /** Try again beside `stopped`, for a message that never reached the server (the transcript's). */
   onSendUnsent?: () => void;
+  /** The way on beside `stopped`, for a message refused for good (the transcript's `stoppedWay`). */
+  stoppedWay?: ReactNode;
   /**
    * Stops a turn that goes on by itself at a usage limit's reset, before it does (the transcript's
    * `onStopResume`), given when it would have.
@@ -1162,6 +1165,9 @@ export function ConversationView({
                 : {})}
               {...(stopped && onSendUnsent && !disabled && !readOnly
                 ? { onSendUnsent }
+                : {})}
+              {...(stopped && stoppedWay && !disabled && !readOnly
+                ? { stoppedWay }
                 : {})}
               {...(pressContinueStopped && !disabled && !readOnly
                 ? { onContinueStopped: pressContinueStopped }

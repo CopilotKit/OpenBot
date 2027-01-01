@@ -27,8 +27,9 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
 /**
- * The sends with no box of their own, for send-fails-no-box-browser.test.tsx to bundle and load in a
- * browser, each through the app's own code:
+ * The sends with no box of their own, for send-fails-no-box-browser.test.tsx and
+ * send-leaves-with-page-browser.test.tsx to bundle and load in a browser, each through the app's own
+ * code:
  * - a Bot's empty main chat (`ChannelChat`), whose first view offers the Bot's starter;
  * - a button a Bot drew: a render tool, as the app's cards are (next-step-tool.tsx), whose button
  *   speaks as the person through the conversation (`useConversation().ask`), as any card's does;

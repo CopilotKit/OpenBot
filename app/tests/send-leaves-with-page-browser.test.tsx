@@ -32,7 +32,7 @@ setDefaultTimeout(180_000);
  *
  * The page hears a failure while the server has the message: the runtime stores the run and answers
  * 502, as a proxy cut off mid-request does; the page is then loaded again. The real conversation
- * (`ChannelChat`) against `conversation-browser-scene.ts`; the page is `send-leaves-with-page.fixture.tsx`.
+ * (`ChannelChat`) against `conversation-browser-scene.ts`; the page is `send-fails-no-box.fixture.tsx`.
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/send-leaves-with-page-browser.test.tsx
  */
@@ -193,7 +193,7 @@ beforeAll(async () => {
   if (!asked) return;
   server = await startConversationServer({
     answer: ANSWER,
-    fixture: "send-leaves-with-page.fixture.tsx",
+    fixture: "send-fails-no-box.fixture.tsx",
     also: mainChatServer,
     turn: offer,
   });

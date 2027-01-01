@@ -87,6 +87,7 @@ import {
   VoiceCallSlot,
 } from "@/components/channels/voice-call-slot";
 import { VoiceCallWidget } from "@/components/channels/voice-call-widget";
+import { StartElsewhereButton } from "@/components/channels/start-elsewhere-button";
 import { HandoffResumeNotice } from "@/components/computer/handoff-resume-notice";
 import { SubthreadFirstView } from "@/components/main-chat/subthread-first-view";
 import { useDockTakeOver } from "@/components/main-chat/use-dock-take-over";
@@ -146,6 +147,7 @@ import {
 import { withRefusedTurns } from "@/lib/channels/refused-turns";
 import { rosterLineMatches, runReply } from "@/lib/channels/run-reply";
 import { onBotSaidOffTheList } from "@/lib/channels/said-off-the-list";
+import { sendRefused } from "@/lib/channels/send-refused";
 import { turnDidWork } from "@/lib/channels/turn-did-work";
 import {
   onRunStartedAway,
@@ -1434,6 +1436,16 @@ export function ChannelChat({
    * with the RUN_ERROR's code where it carried one (`BOT_KEY_REFUSED` draws the way to the key).
    */
   const [runError, setRunError] = useState<RunFailure | null>(null);
+  /**
+   * The way on a send the server refused for good offers (`sayUnsaid`, `sendRefused`): a new
+   * conversation with the Bots the message was for, carrying its words. Drawn only while the ending
+   * it was said with (`for`) is the one shown.
+   */
+  const [refusedWay, setRefusedWay] = useState<{
+    for: RunFailure;
+    botIds: string[];
+    text: string;
+  } | null>(null);
   /**
    * The person's message whose turn they stopped with Stop, so the turn says it was stopped once it
    * is over. A later turn starts from another message, so it is said only under the turn stopped.
@@ -4360,15 +4372,24 @@ export function ChannelChat({
    * button a Bot drew, a conversation's first message), so they go in this conversation's box, as a
    * typed send's go back to it (composer.tsx), and Try again sends them from there. `id`: the id the
    * message first went under, for Try again to send it under again.
+   *
+   * A STEP THE SERVER REFUSED FOR GOOD (`retryable: false`, `sendRefused`) is said by its code, with
+   * no Try again, which could only fail the same way: the one way on that helps, where there is one
+   * (a new conversation with `to`, the Bots the message was for, carrying `words`), and the words
+   * still in the box.
    */
   const sayUnsaid = (
     error: unknown,
     {
       noBox,
       id,
+      words,
+      to,
     }: {
       noBox?: { text: string; attachments?: readonly Attachment[] };
       id?: string | null;
+      words?: string;
+      to?: readonly string[];
     } = {},
   ) => {
     if (error instanceof StillWorkingError && !noBox) return;
@@ -4386,6 +4407,26 @@ export function ChannelChat({
       setComposerOpenings((count) => count + 1);
     if (typeof error === "object" && error !== null && saidOnScreen.has(error))
       return;
+    const refused = sendRefused(error);
+    if (refused) {
+      const ending: RunFailure = {
+        message: refused.message,
+        code: refused.code,
+      };
+      const text = words ?? noBox?.text;
+      setRefusedWay(
+        refused.way === "new-conversation" && text
+          ? {
+              for: ending,
+              botIds: to?.length ? [...to] : [runtimeAgentId],
+              text,
+            }
+          : null,
+      );
+      setUnsentTurn(null);
+      setRunError(ending);
+      return;
+    }
     if (id) setUnsentTurn(id);
     setRunError({ message: NOT_SENT });
   };
@@ -5949,8 +5990,16 @@ export function ChannelChat({
                   await say(draft.text, draft.attachments);
                 } catch (error) {
                   // Every step of a send that fails says so, once (`sayUnsaid`), and the words go back
-                  // in the box (composer.tsx), for Try again.
-                  sayUnsaid(error, { id: addsUnder });
+                  // in the box (composer.tsx), for Try again. The Bots it was for: the ones it tagged
+                  // to add, else this conversation's.
+                  const scope = mainChat.scope;
+                  sayUnsaid(error, {
+                    id: addsUnder,
+                    words: draft.text,
+                    ...(scope?.action === "add" || scope?.action === "message"
+                      ? { to: scope.botIds }
+                      : {}),
+                  });
                   throw error;
                 } finally {
                   // Try again's id is for this one send, whichever way it went.
@@ -6091,6 +6140,26 @@ export function ChannelChat({
                * front of it. Sent as a message typed here is, so one pressed while the Bot still has
                * the turn waits, drawn as queued, and goes once the turn is over.
                */
+              /*
+               * A SEND THE SERVER REFUSED FOR GOOD offers the way on that helps in Try again's place:
+               * a new conversation with the Bots it was for, carrying its words (`sendRefused`).
+               */
+              stoppedWay={
+                refusedWay !== null &&
+                runError === refusedWay.for &&
+                shownEnding?.message === refusedWay.for.message ? (
+                  <StartElsewhereButton
+                    botIds={refusedWay.botIds}
+                    names={refusedWay.botIds.map(
+                      (id) =>
+                        agentProfiles?.find((profile) => profile.id === id)
+                          ?.name ??
+                        (id === runtimeAgentId ? botName : undefined),
+                    )}
+                    text={refusedWay.text}
+                  />
+                ) : undefined
+              }
               /*
                * A MESSAGE THAT NEVER REACHED THE SERVER is said as not sent, with Try again, and its
                * words are back in the box: Try again sends them from there, once (`sendBoxAgain`).
