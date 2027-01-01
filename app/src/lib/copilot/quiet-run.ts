@@ -1,8 +1,9 @@
 import {
+  createConversationJoinToken,
   getConversationRun,
   getConversationRunStatus,
 } from "@/lib/api/generated/conversations/conversations";
-import { organizationId } from "@/lib/api/request";
+import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import type { RealtimeTrouble } from "./realtime-trouble";
 import { onServerSaysNoRun, runUnheard } from "./run-truth";
@@ -140,6 +141,33 @@ export type LastRun =
  * 200 with no run), as a chat client asked whether a reply is streaming says "none" (the AI SDK's
  * resume answers 204). A server that refuses anyway (a test's own `join`) still counts as no run.
  */
+/**
+ * The read, or, from a server before it that doesn't know the read's address (404 or 405), the join
+ * token asked as it was before, so an app newer than its server still tells a run going.
+ */
+async function readRunStatus(id: string, signal: AbortSignal): Promise<Joined> {
+  try {
+    return await getConversationRunStatus(organizationId(), id, undefined, {
+      signal,
+    });
+  } catch (error) {
+    if (
+      !(error instanceof ClientError) ||
+      (error.status !== 404 && error.status !== 405) ||
+      error.code === "CONVERSATION_NOT_FOUND"
+    )
+      throw error;
+    return createConversationJoinToken(
+      organizationId(),
+      id,
+      // Each ask is its own: the answer is about now.
+      { "Idempotency-Key": idempotencyKey() },
+      undefined,
+      { signal },
+    );
+  }
+}
+
 export async function askRunLiveness(
   conversationId: string,
   options: {
@@ -164,10 +192,7 @@ export async function askRunGoing(
     answerMs?: number;
   } = {},
 ): Promise<{ liveness: RunLiveness; runId: string | null; lastRun?: LastRun }> {
-  const join =
-    options.join ??
-    ((id: string, signal: AbortSignal) =>
-      getConversationRunStatus(organizationId(), id, undefined, { signal }));
+  const join = options.join ?? readRunStatus;
   const answerMs = options.answerMs ?? askTimes.answerMs;
   const giveUp = new AbortController();
   const timer = setTimeout(() => giveUp.abort(), answerMs);
