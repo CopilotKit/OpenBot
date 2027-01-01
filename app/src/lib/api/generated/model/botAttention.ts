@@ -57,4 +57,9 @@ export interface BotAttention {
    * @nullable
    */
   markSince?: string | null;
+  /**
+   * The conversations the person directs with a message from it they haven't read, oldest first, at most 50: what an unread mark stands for, so an app drops the mark once it has them all on screen or read. Empty with none.
+   * @maxItems 50
+   */
+  unreadIn?: string[];
 }

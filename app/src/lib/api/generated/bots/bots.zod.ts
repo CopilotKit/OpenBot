@@ -4910,6 +4910,8 @@ export const listBotAttentionResponseAttentionItemTasksFailedMin = 0;
 
 export const listBotAttentionResponseAttentionItemNeedsInputMin = 0;
 
+export const listBotAttentionResponseAttentionItemUnreadInMax = 50;
+
 export const listBotAttentionResponseNextCursorMax = 4096;
 
 export const listBotAttentionResponseNextCursorRegExp = new RegExp(
@@ -5015,6 +5017,13 @@ export const ListBotAttentionResponse = zod.object({
           .nullish()
           .describe(
             "When the cause of its mark began: the oldest request behind needs_input, or the oldest unread message behind unread. Null with no mark.",
+          ),
+        unreadIn: zod
+          .array(zod.string())
+          .max(listBotAttentionResponseAttentionItemUnreadInMax)
+          .optional()
+          .describe(
+            "The conversations the person directs with a message from it they haven't read, oldest first, at most 50: what an unread mark stands for, so an app drops the mark once it has them all on screen or read. Empty with none.",
           ),
       })
       .describe("What one Bot has waiting on the person."),
