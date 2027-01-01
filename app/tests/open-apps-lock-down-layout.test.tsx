@@ -184,6 +184,7 @@ async function open(
   });
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  let lockedDown = false;
   await page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/lock-down.js")
@@ -191,8 +192,20 @@ async function open(
     const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
-    if (path === APPS_SETTING_PATH)
-      return route.fulfill({ json: { lockedDown: false } });
+    if (path === APPS_SETTING_PATH) {
+      // Locking down answers what it took back: here, what the preview said. Reads after it say locked.
+      if (route.request().method() === "PATCH") {
+        lockedDown = true;
+        const answer = state === "before" ? undefined : PREVIEW[state];
+        return route.fulfill({
+          json:
+            typeof answer === "object"
+              ? { lockedDown, takenBack: answer }
+              : { lockedDown },
+        });
+      }
+      return route.fulfill({ json: { lockedDown } });
+    }
     if (path === PREVIEW_PATH && state !== "before") {
       const answer = PREVIEW[state];
       return typeof answer === "number"
@@ -308,6 +321,53 @@ describe.skipIf(!asked)("Require approval for connector access?", () => {
               if (parts.footerBottom > parts.windowHeight)
                 throw new Error(
                   `buttons end at ${parts.footerBottom}, below the window at ${parts.windowHeight}`,
+                );
+            } finally {
+              await page.close();
+            }
+          }, 90_000);
+        }
+});
+
+/*
+ * Once locked, the row under Give Bots access automatically says how many Bots lost which connectors,
+ * from what the server took back: a short list and a long one, wrapped inside the row.
+ */
+describe.skipIf(!asked)("Give Bots access automatically, once locked", () => {
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const window of WINDOWS)
+        for (const state of ["count", "many"] as const) {
+          const name = `${state}-${engine}-${theme}-${window.width}`;
+          test(`says what was taken back, ${state}, in ${engine}, ${theme}, ${window.width}px`, async () => {
+            const page = await open(engine, theme, window, state);
+            try {
+              await page
+                .getByRole("button", { name: "Require approval" })
+                .click();
+              const status = page.getByRole("status");
+              await status.waitFor({ state: "attached", timeout: 15_000 });
+              await style(page);
+              await still(page);
+              await shoot(page, `lock-down-lost-${name}`);
+              await expectSettled(() => status.isVisible()).toBe(true);
+              await expectSettled(() =>
+                page
+                  .getByRole("switch", {
+                    name: "Give Bots access automatically",
+                  })
+                  .getAttribute("aria-checked"),
+              ).toBe("false");
+              await expectSettled(() =>
+                page.evaluate(
+                  () => document.documentElement.scrollWidth > innerWidth,
+                ),
+              ).toBe(false);
+              const box = await status.boundingBox();
+              if (!box) throw new Error("the status has no box");
+              if (box.x < 0 || box.x + box.width > window.width)
+                throw new Error(
+                  `status runs from ${box.x} to ${box.x + box.width}, past a ${window.width}px window`,
                 );
             } finally {
               await page.close();
