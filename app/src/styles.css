@@ -564,6 +564,39 @@
   box-shadow: inset 0 0 0 2px var(--ring);
 }
 
+/*
+ * The new design's landing mark (its `[data-source-mark]`): what a link, a search result or Show in
+ * conversation landed on is outlined in the hero colour drawn 55% over the ink, 5px out; a message
+ * row is also tinted 5% with the design's 3px corners, and a person's own message is outlined on its
+ * bubble. It goes the moment the person moves on, as the design's does, with no fade. A waiting
+ * approval's card keeps the inset ring above, which its clip needs.
+ */
+:root:where([data-redesign])
+  [data-shown-in-chat]:not([data-approval-id] *)::after {
+  content: none;
+}
+
+:root:where([data-redesign])
+  [data-shown-in-chat=""]:not(
+    [data-approval-id] *,
+    :has([data-slot="bubble"][data-align="end"])
+  ),
+:root:where([data-redesign])
+  [data-shown-in-chat=""]
+  [data-slot="bubble"][data-align="end"]
+  [data-slot="bubble-content"] {
+  outline: 2px solid color-mix(in srgb, var(--hero) 55%, var(--foreground));
+  outline-offset: 5px;
+}
+
+:root:where([data-redesign])
+  [data-slot="message-scroller-item"][data-shown-in-chat=""]:not(
+    :has([data-slot="bubble"][data-align="end"])
+  ) {
+  border-radius: var(--radius);
+  background-color: color-mix(in srgb, var(--hero) 5%, transparent);
+}
+
 @keyframes shown-in-chat-in {
   from {
     opacity: 0;

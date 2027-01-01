@@ -161,6 +161,8 @@ import {
   type ChatPlace,
   findChatPlace,
   landOn,
+  sayPlaceGone,
+  useShowAddressedMessage,
   useShowInChat,
 } from "@/lib/channels/show-in-chat";
 import { checkInItemQueryOptions } from "@/lib/check-in-items/queries";
@@ -4576,38 +4578,51 @@ export function ChatTranscript({
   }, [pagesFrom, goToTurnStill]);
 
   /*
-   * A row the address names (`#message-<id>`, see `landing-message.ts`): the conversation lands on
-   * it, once its history is drawn, as a jump from the rail does, instead of at its end. The way back
-   * from a screen opened from a reply carries the reply, so the person is put back where they were.
-   * Once for each address: the person scrolls on from there, and a reply arriving doesn't pull
-   * them back to it.
+   * A row the address names (`#message-<id>`, see `landing-message.ts` and `conversationAt`): the
+   * conversation opens at its end, not on an unread answer, and then lands on the row by the same
+   * path as Show in chat below (`useShowAddressedMessage`). The way back from a screen opened from a
+   * reply carries the reply, so the person is put back where they were; a search result, an
+   * artifact's source, a notice or a Bot's link to a message opens there.
    */
   const landing = useLandingMessage();
-  const landedRef = useRef<string | null>(null);
-  useLayoutEffect(() => {
-    if (restoring || landing === null || landedRef.current === landing) return;
-    const index = items.findIndex((item) => item.id === landing);
-    if (index === -1) return;
-    landedRef.current = landing;
-    if (index < pagesFrom) {
-      jumpRef.current = landing;
-      drawTo(index);
-      return;
-    }
-    /*
-     * A frame after the scroller has put the opened conversation at its end, as the rail's jump
-     * waits. Not cancelled when this runs again: it has landed already, and would not try again.
-     * Unmounted by then, there is no scroller and the jump does nothing.
-     */
-    window.requestAnimationFrame(() => goToTurnStill(landing));
-  }, [restoring, landing, items, pagesFrom, drawTo, goToTurnStill]);
+  useShowAddressedMessage(conversationId);
+  /*
+   * The row a message is drawn in: its own, or, where its turn's steps are folded into the turn's
+   * line or a list of subtasks, that line or list. So a message the address names is found
+   * wherever the transcript drew it, not only when it has a row of its own.
+   */
+  const drawnPlace = (place: ChatPlace): ChatPlace => {
+    const id = place.messageId;
+    if (id === null) return place;
+    const ofIt = (itemId: string) =>
+      itemId === id || itemId.startsWith(`${id}:`);
+    const item = items.find((one) => ofIt(one.id));
+    if (item === undefined) return place;
+    for (const [atId, work] of taskWork.folds.at)
+      if (ofIt(atId) || work.rows.some((row) => ofIt(row.item.id)))
+        return { ...place, messageId: work.id };
+    if (inSubtaskList.has(item.id))
+      for (const [firstId, list] of subtaskLists)
+        if (
+          list.kind === "tools" &&
+          items.some(
+            (one) =>
+              ofIt(one.id) &&
+              one.kind === "tools" &&
+              one.steps.some((step) => list.steps.includes(step)),
+          )
+        )
+          return { ...place, messageId: firstId };
+    return place;
+  };
 
   /*
-   * SHOW IN CHAT, from the conversation's Files and links (`lib/channels/show-in-chat.ts`): every row
-   * held is drawn, the item looked for on the page, and older pages read one at a time until it is
-   * found or there are none, as Slack's and iMessage's "Show in chat" go back through a long
-   * conversation. Found, it is put in the middle of the view and ringed for a moment, and the view
-   * stops following the end, as after a jump from the rail.
+   * SHOW IN CHAT, from the conversation's Files and links (`lib/channels/show-in-chat.ts`), and any
+   * address that names a message: every row held is drawn, the item looked for on the page, and
+   * older pages read one at a time until it is found or there are none, as Slack's and iMessage's
+   * "Show in chat" go back through a long conversation. Found, it is put in the middle of the view,
+   * marked and focused, and the view stops following the end, as after a jump from the rail. Not
+   * there once every page is read: said plainly, and the view stays at the end.
    */
   const showingRef = useRef<ChatPlace | null>(null);
   const [showAsked, setShowAsked] = useState(0);
@@ -4616,6 +4631,7 @@ export function ChatTranscript({
     setShowAsked((asked) => asked + 1);
   });
   const olderLoading = older?.reading ?? false;
+  const olderFailedNow = older?.failed ?? false;
   // biome-ignore lint/correctness/useExhaustiveDependencies: looked for again as rows arrive and pages draw.
   useLayoutEffect(() => {
     const place = showingRef.current;
@@ -4627,22 +4643,40 @@ export function ChatTranscript({
     const frame = window.requestAnimationFrame(() => {
       const viewport = viewportRef.current;
       if (viewport === null || showingRef.current !== place) return;
-      const found = findChatPlace(viewport, place);
+      const found = findChatPlace(viewport, drawnPlace(place));
       if (found) {
         showingRef.current = null;
         landOn(viewport, found);
-        dispatchFollow({ type: "jump" });
+        /*
+         * Not when the landing left the view at the end: a short last row is clamped there, nothing
+         * scrolls, and nothing would ever pick following up again (`goToTurnStill`).
+         */
+        if (
+          viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight >
+          RESUME_PX
+        )
+          dispatchFollow({ type: "jump" });
         return;
       }
-      if (older !== undefined && !older.failed) {
+      // An older page that failed says so with its Try again; the place is looked for after it.
+      if (older?.failed) return;
+      if (older !== undefined) {
         if (!older.reading) older.load();
         return;
       }
-      // Not in this conversation's transcript any more: nothing to go to.
+      // Not in this conversation's transcript any more: said, and the view stays where it is.
       showingRef.current = null;
+      sayPlaceGone();
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [showAsked, items.length, pagesFrom, restoring, olderLoading]);
+  }, [
+    showAsked,
+    items.length,
+    pagesFrom,
+    restoring,
+    olderLoading,
+    olderFailedNow,
+  ]);
 
   /*
    * WHERE THE CONVERSATION OPENS WHEN THE ADDRESS NAMES NO ROW (`opening-place.ts`): where the Bot's

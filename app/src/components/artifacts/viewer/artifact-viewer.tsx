@@ -68,8 +68,10 @@ import {
 import { sourceFiles } from "@/lib/artifacts/source";
 import { kindName, sourceTabName, visibilityName } from "@/lib/artifacts/words";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { conversationAt } from "@/lib/channels/conversation-at";
 import { ClientError } from "@/lib/client";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import { KindIcon } from "../kind-icon";
@@ -215,6 +217,8 @@ function Opened({
   const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const previewRef = useRef<HTMLDivElement>(null);
+  // The new design names the way to the source as its Show in conversation does.
+  const redesign = useRedesignDrawn();
   // Comments, presence and a page's capabilities are for people in the organization alone.
   const together = !outside;
 
@@ -423,18 +427,22 @@ function Opened({
               {artifact.source && inApp ? (
                 <>
                   <DropdownMenuSeparator />
+                  {/*
+                   * At the message that made it, where the server knows it (`conversationAt`), as
+                   * the design's Show in conversation lands on the source and marks it.
+                   */}
                   <DropdownMenuItem
                     render={
                       <Link
-                        params={{
-                          channelId: artifact.source.conversationId,
-                        }}
-                        to="/channel/$channelId"
+                        {...conversationAt(
+                          artifact.source.conversationId,
+                          artifact.source.messageId,
+                        )}
                       />
                     }
                   >
                     <IconMessage />
-                    Go to conversation
+                    {redesign ? "Show in conversation" : "Go to conversation"}
                   </DropdownMenuItem>
                 </>
               ) : null}
