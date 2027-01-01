@@ -124,6 +124,36 @@ describe("the dock's order", () => {
     expect(later.order.at(-1)).toBe("other");
   });
 
+  // Staging build 282: opening a Bot's main chat, the dock went to the request it remembered from
+  // last time (3 of 9, a background check's), and the reply typed for the chat's own question
+  // answered that one.
+  test("opening a chat shows what it asks first, before a request remembered from elsewhere", () => {
+    const work = Array.from({ length: 9 }, (_, at) => ({
+      ...item(`work-${at}`, at),
+      botDriven: true,
+    }));
+    const city = { ...item("city", 20), here: true };
+    const opened = run(
+      EMPTY_DOCK,
+      sync([...work, city], { remembered: "work-6" }),
+    );
+    expect(opened.order[0]).toBe("city");
+    expect(opened.selectedId).toBe("city");
+    expect(dockPaging(opened)).toMatchObject({ position: 1, total: 10 });
+    // What the chat itself asked, remembered, stays: a subthread's dock, where everything is its own.
+    const own = [1, 2, 3].map((at) => ({
+      ...item(`own-${at}`, at),
+      here: true,
+    }));
+    expect(run(EMPTY_DOCK, sync(own, { remembered: "own-1" })).selectedId).toBe(
+      "own-1",
+    );
+    // With nothing asked here, the remembered request is shown, as before.
+    expect(
+      run(EMPTY_DOCK, sync(work, { remembered: "work-6" })).selectedId,
+    ).toBe("work-6");
+  });
+
   test("while a reply is being written it stays on its request, whatever the chat asks", () => {
     const work = [{ ...item("work", 1), botDriven: true }];
     const state = run(

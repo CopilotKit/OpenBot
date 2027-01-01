@@ -186,8 +186,15 @@ function sync(
       selectedId = next && !later.has(next) ? next : firstWaiting(order, later);
     } else selectedId = firstWaiting(order, later);
   }
-  // The chat the person is in just asked something: the dock moves to it.
-  const newHere = firstFill
+  // The chat the person is in asked something: the dock moves to it. Opening the chat, too, shows
+  // what it asks before a request remembered from elsewhere (a dock that opened on the remembered
+  // one took the reply typed for the chat's own question); one it asks that was remembered stays.
+  const rememberedHere =
+    firstFill &&
+    selectedId !== null &&
+    selectedId === action.remembered &&
+    items.get(selectedId)?.here === true;
+  const newHere = rememberedHere
     ? undefined
     : askedHere.find((id) => !later.has(id));
   // Or asked it while a reply was being written, which is done now.
