@@ -251,7 +251,11 @@ function YourApps({ agent }: { agent: AgentProfile }) {
                 {index > 0 ? <Separator /> : null}
                 <Item data-app={app.key} size="sm">
                   <ItemMedia variant="icon">
-                    <PluginLogo logo={app.logo} />
+                    <PluginLogo
+                      appId={app.key}
+                      logo={app.logo}
+                      name={app.displayName}
+                    />
                   </ItemMedia>
                   <ItemContent>
                     <ItemTitle>{app.displayName}</ItemTitle>
@@ -658,7 +662,11 @@ function Granted({
                 {index > 0 ? <Separator /> : null}
                 <Item data-app={app.key} data-state={app.state} size="sm">
                   <ItemMedia variant="icon">
-                    <PluginLogo logo={app.logo} />
+                    <PluginLogo
+                      appId={app.key}
+                      logo={app.logo}
+                      name={app.displayName}
+                    />
                   </ItemMedia>
                   <ItemContent>
                     <ItemTitle>{app.displayName}</ItemTitle>

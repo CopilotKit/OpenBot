@@ -295,7 +295,7 @@ function LiveAppAccessCard({
       variant="outline"
     >
       <ItemMedia className="self-start" variant="icon">
-        <PluginLogo logo={access?.logo} />
+        <PluginLogo appId={prompt.serverId} logo={access?.logo} name={name} />
       </ItemMedia>
       <ItemContent className="basis-44">
         <ItemTitle>{name}</ItemTitle>
@@ -345,7 +345,7 @@ function CarriedOnNotice({
       variant="outline"
     >
       <ItemMedia variant="icon">
-        <PluginLogo logo={logo} />
+        <PluginLogo appId={serverId} logo={logo} name={name} />
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle className="text-sm">

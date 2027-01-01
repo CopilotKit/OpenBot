@@ -32,11 +32,13 @@ setDefaultTimeout(120_000);
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/phone-chat-head-browser.test.tsx
  *
- * OPENBOT_APP_ENGINES=chromium,webkit adds WebKit; OPENBOT_APP_SHOTS=<dir> saves the screens.
+ * In Chromium and WebKit both, unless OPENBOT_APP_ENGINES names others: Safari floors a line of
+ * fractional height inside a clamped box where Chromium keeps it, so a name that fit in Chromium
+ * was clipped in Safari, and a Chromium-only run passed it. OPENBOT_APP_SHOTS=<dir> saves the screens.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
-const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
+const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium,webkit")
   .split(",")
   .map((name) => name.trim())
   .filter(Boolean);
@@ -136,7 +138,7 @@ beforeAll(async () => {
   });
   await launchBrowserEngines(
     await import("playwright-core"),
-    process.env.OPENBOT_APP_ENGINES,
+    engines.join(","),
     browsers,
   );
 }, 180_000);
@@ -314,6 +316,12 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
         [SUBTHREAD, SUBTHREAD_TITLE, TITLE],
       ] as const) {
         const page = await open(engine, "light", 1280, conversation);
+        // Measured once the heading is drawn, as the phone cases are (WebKit draws it later).
+        await page
+          .getByRole("heading", {
+            name: conversation === CONVERSATION ? `Chat with ${NORMAL}` : TITLE,
+          })
+          .waitFor({ timeout: 20_000 });
         await styleConversation(page);
         // A subthread's title keeps one line at a computer and may be cut at the end of its room;
         // this screen's width is not what is under test for it, only where the head starts.

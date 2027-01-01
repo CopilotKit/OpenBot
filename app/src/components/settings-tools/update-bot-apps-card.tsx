@@ -32,11 +32,12 @@ function botOf(output: Record<string, unknown> | null) {
     : null;
 }
 
-/** The app the answer names, as `{ title, logo }`, or nothing when it names none. */
+/** The app the answer names, as `{ id, title, logo }`, or nothing when it names none. */
 function appOf(output: Record<string, unknown> | null) {
   const app = (output as Output | null)?.app;
   return app && typeof app.title === "string"
     ? {
+        id: typeof app.id === "string" ? app.id : undefined,
         title: app.title,
         logo: typeof app.logo === "string" ? app.logo : null,
       }
@@ -102,11 +103,19 @@ export function botAppsAsked(
 }
 
 /** The app the rows are in: its logo and its name, as the Bot's Apps page draws it. */
-function AppLine({ title, logo }: { title: string; logo: string | null }) {
+function AppLine({
+  id,
+  title,
+  logo,
+}: {
+  id: string | undefined;
+  title: string;
+  logo: string | null;
+}) {
   return (
     <div className="flex items-center gap-2.5" data-app={title}>
       <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-background">
-        <PluginLogo logo={logo} name={title} />
+        <PluginLogo appId={id} logo={logo} name={title} />
       </div>
       <span className="min-w-0 truncate font-medium text-sm">{title}</span>
     </div>
@@ -124,11 +133,10 @@ export function UpdateBotAppsCard({
   const answered = botOf(output);
   const title =
     answered?.name ?? botNamed(roster.data, args.botId, declared) ?? "This Bot";
+  const named = typeof args.app === "string" ? args.app.trim() : "";
   const app = appOf(output) ?? {
-    title:
-      typeof args.app === "string" && args.app.trim()
-        ? connectorName(args.app.trim())
-        : "",
+    id: named || undefined,
+    title: named ? connectorName(named) : "",
     logo: null,
   };
   const asked = botAppsAsked(args, app.title || "The connector");

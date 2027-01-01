@@ -63,7 +63,8 @@ import { settleReactWork } from "./settle-react-work";
  * than the refusal says it has been put back.
  */
 
-beforeAll(() => GlobalRegistrator.register());
+// An origin, as the app has: at about:blank a shipped mark's path can't resolve, and fails to load.
+beforeAll(() => GlobalRegistrator.register({ url: "http://openbot.test/" }));
 afterEach(cleanup);
 afterAll(async () => {
   await settleReactWork();
@@ -172,6 +173,18 @@ test("not connected: names the app and offers Connect", async () => {
     "You haven't connected your Gmail account yet.",
   );
   expect(view.getByRole("button", { name: "Connect Gmail" })).toBeTruthy();
+});
+
+/*
+ * The card handed PluginLogo only the server's logo, which this app doesn't have, so it drew a plug
+ * beside "Gmail". It finds the mark the app ships by the app's key.
+ */
+test("an app the server has no logo for shows the mark the app ships for it", async () => {
+  serving(appAccess({ state: "not_connected" }));
+  const drawn = await card(mount(<AppAccessCard prompt={prompt()} />));
+  expect(
+    drawn.querySelector("[data-slot=item-media] img")?.getAttribute("src"),
+  ).toEndWith("/brands/gmail.svg");
 });
 
 test("connected since the refusal: says so and offers nothing stale", async () => {
