@@ -8,6 +8,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.4.7
+
+**OpenBot Desktop.**
+
+- **Fixed: a move from an earlier OpenBot on an older release goes through.** Updating the earlier OpenBot during the move stops only that one, so the move no longer ends with "OpenBot isn't running on this computer." The updated one runs the new release. If it doesn't start, its previous version and its data are put back.
+
 ## 1.4.6
 
 **Before upgrading.**
