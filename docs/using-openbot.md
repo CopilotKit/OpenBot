@@ -793,12 +793,13 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   nothing else: your other work and other Bots carry on. Stop in your chat with the Bot ends only the
   answer it's writing there; each piece of work it handed out keeps going until you stop it on its
   own.
-- **When the work has ended.** Once you stop the work, or it couldn't finish (for example, it waited
-  for you in the Bot's browser and that request ended before anyone answered it), nothing runs there
-  any more. The message box then says where the work stands, **Stopped** or **Couldn't finish**,
-  instead of **is driving**, and offers neither **Take over** nor **Stop**. Work you stopped isn't
-  listed in Inbox for review. To carry on, ask the Bot in your chat with it, or use **Try again** on
-  work that couldn't finish.
+- **When the work has ended.** A Bot drives its subthread only while the work there is under way.
+  Once the work has ended (it's done, you stopped it, or it couldn't finish, for example because it
+  waited for you in the Bot's browser and that request ended before anyone answered it), nothing
+  says the Bot **is driving**, and there's no **Take over** or **Stop**: the message box is yours.
+  Where the work stands shows on its line in your chat. A step your **Stop** cut off says
+  **Stopped**; a step cut off for any other reason says **interrupted**. Work you stopped isn't
+  listed in Inbox for review. Use **Try again** on work that couldn't finish.
 - **Review.** When the Bot is waiting on you in a subthread it's driving, the line that says it
   **is driving** names what it waits for instead: **Review approval** for an action it needs you to
   allow, **Review pause** for work that stopped at its limit, and **Review request** for something
@@ -813,7 +814,7 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   on finishes, and carries on with them, and your chat shows what you told it. The close button beside the title turns the box
   back to the chat and keeps your draft. **Later** saves that request for later, as the list's own
   **Later** does. **Take over** takes the work's subthread over and opens it, where its Bot drives
-  it; once the work was stopped or couldn't finish, the menu no longer offers it. **Open subthread**
+  it; once the work has ended, the menu no longer offers it. **Open subthread**
   opens it. **Stop** stops the work, its helpers included, at any stage: also
   while it waits for your approval, which then closes as stopped and never runs. The line's own
   **Stop** button (named for the work) does the same in one press. What the work waits on shows

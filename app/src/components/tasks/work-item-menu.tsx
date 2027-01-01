@@ -16,7 +16,11 @@ import { offersTakeOver } from "@/lib/main-chat/driver";
 import { useTakeOverWork } from "@/lib/main-chat/mutations";
 import { requestForWork, useWorkDock } from "@/lib/requests/drawn-once";
 import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
-import { jobEnded, jobUnderWay, taskQueryOptions } from "@/lib/tasks/queries";
+import {
+  jobKeepsItsBotDriving,
+  jobUnderWay,
+  taskQueryOptions,
+} from "@/lib/tasks/queries";
 import { queryClient } from "@/query-client";
 
 /*
@@ -80,12 +84,12 @@ export function WorkItemMenu({
   });
 
   /*
-   * Take over only while the work is still the Bot's to do: never once it ended without its result
-   * (`jobEnded`), which nothing drives any more. The design offers a work item's menu only while the
+   * Take over only while the work is still the Bot's to do (`jobKeepsItsBotDriving`): never once it
+   * has ended, which nothing drives any more. The design offers a work item's menu only while the
    * work is open.
    */
   const canTakeOver =
-    channelId && thread && !jobEnded(task ?? undefined)
+    channelId && thread && jobKeepsItsBotDriving(task)
       ? offersTakeOver(channelId, thread, [])
       : false;
   /*

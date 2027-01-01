@@ -448,8 +448,9 @@ export function stoppedByYou(
 
 /**
  * WHETHER A JOB IS UNDER WAY: handed out, at work, or waiting on the person. Only then is its Bot
- * driving it and only then is there anything to stop, so every place that says "{Bot} is driving"
- * or offers the job's Stop reads this one rule: the subthread's bar, the job's row and its menu.
+ * driving it and only then is there anything to stop, so every place that says "{Bot} is driving",
+ * offers Take over or offers the job's Stop reads this one rule: the subthread's bar and the work
+ * item's menu.
  * Read by the job's state where the server says one this app knows, else by its status, as an older
  * server says it.
  */
@@ -471,30 +472,21 @@ export function jobUnderWay(
 }
 
 /**
- * WHETHER A JOB ENDED WITHOUT ITS RESULT: the person stopped it, or it couldn't finish (its run ended,
- * or the request it waited on at the Bot's browser ended with nobody answering it). Nothing in it runs
- * or waits, so nothing says its Bot is driving it, and nothing offers to take it over or stop it: the
- * design's stopped job is over ("the old attempt is terminal"), and its menu is offered only while
- * the work is open. A job OpenBot stopped at a limit is not ended: a reply in its subthread carries it
- * on. Nor is a finished one.
+ * WHETHER A JOB'S BOT STILL DRIVES THE CONVERSATION IT WORKS IN: only while the job is under way
+ * (`jobUnderWay`). Once it has ended, however it ended (done, couldn't finish, stopped by the person
+ * or by OpenBot), nothing runs or waits there, so nothing says its Bot is driving, and nothing offers
+ * to take it over or stop it: there is no driver bar at all, and the job's row and card say where it
+ * stands. The design's stopped job is over ("the old attempt is terminal"), and a work item's menu
+ * is offered only while the work is open. With no job known (none read yet, or none there) the
+ * conversation's own driver decides, as before.
  */
-export function jobEnded(
+export function jobKeepsItsBotDriving(
   task:
     | { status?: TaskStatus; stoppedAt?: string | null; jobState?: string }
+    | null
     | undefined,
 ): boolean {
-  const job = jobStateOf(task);
-  if (job) return job === "failed" || (job === "stopped" && stoppedByYou(task));
-  return task?.status === "failed";
-}
-
-/** The word for where an ended job stands (`jobEnded`): Stopped, or Couldn't finish. */
-export function jobEndedLabel(
-  task:
-    | { status?: TaskStatus; stoppedAt?: string | null; jobState?: string }
-    | undefined,
-): string {
-  return stoppedByYou(task) ? TASK_STOPPED_LABEL : TASK_FAILED_LABEL;
+  return !task || jobUnderWay(task);
 }
 
 /** The limit a task's success record holds it to, as its label; nothing for no limit. */
