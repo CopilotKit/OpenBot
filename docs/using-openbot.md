@@ -2265,6 +2265,9 @@ sees it, and changing it changes nothing about a Bot, its chats or who can use i
 - To make a group, tap the folder button in the header, name it (up to 48 characters, a name you don't already use)
   and tick its Bots. You can have up to 50. A group's **...** button has **Edit group**, **Move up**, **Move down** and
   **Remove group**; removing it keeps every Bot and chat. Tap a group's name to fold or unfold it.
+- Bots you hid wait at the foot of the list under **Hidden · 2** (with how many). Tap it to unfold them; tap a hidden
+  Bot to open your chat with it, or **Show** to put it back on your list. Hiding a Bot, on its page, changes only your
+  own list.
 - A Bot you make with **New Bot**, or copy with **Duplicate**, starts with none of your connected apps, as on the
   web. Give it the apps it needs on its page; it keeps them until you take them back.
 

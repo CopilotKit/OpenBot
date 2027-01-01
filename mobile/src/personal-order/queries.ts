@@ -4,6 +4,7 @@
  * the order again, a `requests` change what waits.
  */
 import { everyPage, ME, ORGANIZATION_ID } from "../api";
+import { listBots } from "../api/generated/bots/bots";
 import type { BotOrder, BotRequest } from "../api/generated/model";
 import { getBotOrder } from "../api/generated/personal-order/personal-order";
 import { listRequests } from "../api/generated/requests/requests";
@@ -12,6 +13,9 @@ import { readOrder } from "./rail-order";
 
 /** The order's key: under `bots`, so a Bot changing anywhere reads it again. */
 export const BOT_ORDER_KEY = [...KINDS.bots, "order"] as const;
+
+/** The key of the Bots the person hid: under `bots`. */
+export const HIDDEN_BOTS_KEY = [...KINDS.bots, "hidden"] as const;
 
 /** The key of the requests still open, by Bot: under `requests`. */
 export const OPEN_REQUESTS_KEY = [...KINDS.requests, "open", "byBot"] as const;
@@ -37,6 +41,18 @@ export const orderQueries = {
     queryKey: BOT_ORDER_KEY,
     queryFn: async (): Promise<BotOrder> =>
       readOrder(await getBotOrder(ORGANIZATION_ID)),
+  }),
+  /**
+   * The Bots the person hid from their own list (listBots hidden=true), for the folded Hidden section at the foot of
+   * the Bots tab. Under `bots`, so hiding or showing a Bot anywhere reads it again.
+   */
+  hiddenBots: () => ({
+    queryKey: HIDDEN_BOTS_KEY,
+    queryFn: () =>
+      everyPage(
+        (page) => listBots(ORGANIZATION_ID, { hidden: true, ...page }),
+        (page) => page.bots,
+      ),
   }),
   /** Every request still open on the person, counted by Bot. Only where getDeployment says requests. */
   openRequests: () => ({

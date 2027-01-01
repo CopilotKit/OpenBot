@@ -6,6 +6,7 @@ import { IconFolderPlus, IconPlus } from "../icons";
 import type { RowBot } from "./bot-row";
 import { BotsList } from "./bots-list";
 import { GroupSheet, type GroupSheetFor } from "./group-sheet";
+import { HiddenBotsSection } from "./hidden-bots";
 import { arranged, groupsSortable, orderRows, topUnits } from "./rail-order";
 
 /**
@@ -68,6 +69,41 @@ const SAMPLE_BOTS: RowBot[] = [
   { id: "privacy", name: "Privacy", title: "Keeps data where it belongs" },
   { id: "policy", name: "Policy", title: "Knows the rules" },
 ];
+
+/** Bots the person hid, as listBots hidden=true gives them. */
+const SAMPLE_HIDDEN: RowBot[] = [
+  { id: "old-helper", name: "Old helper", avatarSeed: "old-helper" },
+  {
+    id: "travel",
+    name: "Travel planner for the offsite in Lisbon next spring",
+    avatarSeed: "travel",
+    finish: "sky",
+  },
+];
+
+/**
+ * The foot of the Bots tab, in the states the design draws: folded under "Hidden · N", and open with each hidden Bot
+ * and its Show, one of them on its way.
+ */
+export function HiddenBotsGallery() {
+  return (
+    // Edge to edge, then the page's side inset, as the tab places it.
+    <View className="-mx-4 px-2">
+      <HiddenBotsSection
+        bots={SAMPLE_HIDDEN}
+        onOpen={() => {}}
+        onShow={() => {}}
+      />
+      <HiddenBotsSection
+        bots={SAMPLE_HIDDEN}
+        startOpen
+        showing="travel"
+        onOpen={() => {}}
+        onShow={() => {}}
+      />
+    </View>
+  );
+}
 
 /** The list's height in the gallery: its rows, its top inset and its bottom room. */
 const SAMPLE_HEIGHT = 460;

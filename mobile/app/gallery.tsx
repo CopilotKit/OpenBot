@@ -20,8 +20,6 @@ import {
 } from "../src/approval-words";
 import { chatModelOptions } from "../src/chat-model";
 import { ItemCard } from "../src/check-ins";
-import { ImportGallery } from "../src/imports/gallery";
-import { InboxGallery } from "../src/inbox/inbox-gallery";
 import {
   AccessLost,
   BotOrb,
@@ -99,8 +97,15 @@ import {
   IconTool,
   IconTrash,
 } from "../src/icons";
+import { ImportGallery } from "../src/imports/gallery";
+import { InboxGallery } from "../src/inbox/inbox-gallery";
 import { MainChatGallery } from "../src/main-chat/gallery";
-import { BotsTabGallery } from "../src/personal-order/bots-gallery";
+import { FINISH_SAMPLES } from "../src/orb-samples";
+import {
+  BotsTabGallery,
+  HiddenBotsGallery,
+} from "../src/personal-order/bots-gallery";
+import { REDESIGN_OFF, type RedesignOffer } from "../src/redesign";
 import { PHONE_PROVIDERS, startingForm } from "../src/setup";
 // The new design's shared conversation (M7).
 import { DriverBar } from "../src/shared-conversation/driver-bar";
@@ -126,8 +131,6 @@ import {
 import { typingLine } from "../src/shared-conversation/words";
 import type { MembershipEvent } from "../src/shared-copy/membership-words";
 import { SubthreadsGallery } from "../src/subthreads/gallery";
-import { FINISH_SAMPLES } from "../src/orb-samples";
-import { REDESIGN_OFF, type RedesignOffer } from "../src/redesign";
 import { RedesignPreview } from "../src/use-redesign";
 
 /** The gallery's new-design orbs are drawn in the new design, signed in or not. */
@@ -626,6 +629,14 @@ export default function Gallery() {
         </Part>
         <Part only={params.only} title="Bots tab (new design)">
           <BotsTabGallery />
+        </Part>
+        <Part
+          only={params.only}
+          title="Hidden Bots, at the foot of the Bots tab"
+        >
+          <RedesignPreview offer={NEW_DESIGN}>
+            <HiddenBotsGallery />
+          </RedesignPreview>
         </Part>
         <Part only={params.only} title="Subthreads, in the new design">
           <SubthreadsGallery />

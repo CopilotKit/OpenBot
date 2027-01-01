@@ -1,3 +1,4 @@
+import { HIDDEN_BOTS_WORDS } from "@openbot/shared/bot-list-words";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -348,7 +349,7 @@ export function HiddenBots({ onOpen }: { onOpen: (botId: string) => void }) {
           aria-hidden
           className="size-[15px] group-open:rotate-90"
         />
-        {`Hidden · ${hidden.length}`}
+        {HIDDEN_BOTS_WORDS.heading(hidden.length)}
       </summary>
       {hidden.map((bot) => (
         <div className="flex items-center gap-1.5" key={bot.id}>
@@ -374,7 +375,7 @@ export function HiddenBots({ onOpen }: { onOpen: (botId: string) => void }) {
             </b>
           </button>
           <button
-            aria-label={`Show ${bot.name}`}
+            aria-label={HIDDEN_BOTS_WORDS.showBot(bot.name)}
             className={cn(
               "inline-flex min-h-11 min-w-[52px] items-center justify-center gap-[7px] rounded-md border border-border px-[11px] py-[7px] font-[510] text-14 text-muted-foreground",
               show.isPending && show.variables?.agentId === bot.id
@@ -397,7 +398,7 @@ export function HiddenBots({ onOpen }: { onOpen: (botId: string) => void }) {
             }
             type="button"
           >
-            Show
+            {HIDDEN_BOTS_WORDS.show}
           </button>
         </div>
       ))}

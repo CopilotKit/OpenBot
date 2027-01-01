@@ -39,3 +39,21 @@ export function listedBots<T extends { id: string; hidden?: boolean | null }>(
     (bot) => !bot.hidden && !(redesign && coordinator.has(bot.id)),
   );
 }
+
+/**
+ * The Bots the Bots tab's folded Hidden section draws, from listBots with hidden=true: each one the person hid, less
+ * the coordinator's in the new design, which no list draws, so Show never brings back a Bot that would not appear. Only
+ * a Bot the server marks hidden: an older server that doesn't know hidden=true answers with every Bot, and those stay
+ * on the list above, never twice.
+ */
+export function hiddenListedBots<
+  T extends { id: string; hidden?: boolean | null },
+>(
+  bots: readonly T[] | null | undefined,
+  redesign: boolean,
+  coordinator: ReadonlySet<string>,
+): T[] {
+  return (bots ?? []).filter(
+    (bot) => bot.hidden === true && !(redesign && coordinator.has(bot.id)),
+  );
+}
