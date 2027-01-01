@@ -8,7 +8,10 @@ import { selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { styler } from "./page-style";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+// It starts a browser: 5x its slowest test, never under 30 s, not bun's default 5 s (scripts/test-timeouts.ts).
+setDefaultTimeout(30_000);
 
 const style = styler({ settle: "still" });
 
@@ -23,6 +26,8 @@ const style = styler({ settle: "still" });
  * - A conversation under 790px wide, and a phone, draw no toggle and no panels.
  * - A press on a task that waits on the person opens the Bot's Tasks with that row brought forward
  *   and its answer open, in the panels' place.
+ * - A routine whose run waits on the person says so on Routines, with its skipped times and Review
+ *   run, which opens the question's conversation, on a laptop and a phone.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/work-panels-browser.test.ts
  *
@@ -273,6 +278,87 @@ describe.skipIf(!asked)("a Bot's work panels", () => {
         await save(page, `${engine}-desktop-light-task-opened`);
       } finally {
         await page.close();
+      }
+    });
+
+  /*
+   * A ROUTINE THAT WAITS ON THE PERSON IS NEVER SILENT. Its run waits on their approval, so its times
+   * are skipped until they answer, and its newest run is a skipped one. Before 1 Jan 2027 its row read
+   * its schedule, and nothing about the question that was waiting. Now the row says it waits and how
+   * many times were skipped, with Review run beside it, and its view has Review run in place of Run
+   * now, which opens the conversation the question is in.
+   */
+  for (const engine of engines)
+    test(`a routine whose run waits on the person says so on Routines, and Review run opens its question, on a laptop and a phone, in ${engine}`, async () => {
+      for (const [name, viewport] of [
+        ["desktop", DESKTOP],
+        ["phone", PHONE],
+      ] as const) {
+        const page = await open(engine, "light", viewport, false);
+        try {
+          await page.locator(".plan-heading").waitFor();
+          await style(page);
+          // Routines: from the head on a laptop, from the conversation's menu on a phone.
+          if (name === "desktop")
+            await page
+              .locator('.plan-heading-button[data-tab="routines"]')
+              .click();
+          else {
+            await page
+              .getByRole("button", { name: "Conversation options" })
+              .click();
+            await page.getByRole("menuitem", { name: "Routines" }).click();
+          }
+          await page.locator('[id^="plan-all-routines-"]').click();
+          const all = page.locator('[data-plan-view="all-routines"]');
+          const row = all.locator(".plan-record", {
+            has: page.locator("#plan-routine-rt_expenses"),
+          });
+          await row.waitFor();
+          await expectSettled(() => row.getAttribute("data-plan-waiting")).toBe(
+            "",
+          );
+          // The skip count is what is under test in its words.
+          await expectSettled(() =>
+            row.locator("#plan-routine-rt_expenses em").textContent(),
+          ).toContain("2 runs skipped");
+          const review = row.getByRole("link", {
+            name: "Review run: Send the expense report",
+          });
+          await expectSettled(() => review.getAttribute("href")).toBe(
+            "/channel/conv_expenses_asking",
+          );
+          // A routine nothing waits on has no Review run.
+          await expectSettled(() =>
+            all
+              .locator(".plan-record", {
+                has: page.locator("#plan-routine-rt_pipeline"),
+              })
+              .getByRole("link")
+              .count(),
+          ).toBe(0);
+          await style(page);
+          await save(page, `${engine}-${name}-light-routine-waiting`);
+
+          // Its view: Review run in place of Run now, and it opens the question's conversation.
+          await page.locator("#plan-routine-rt_expenses").click();
+          const view = page.locator('[data-plan-view="routine-detail"]');
+          await view.waitFor();
+          await expectSettled(() =>
+            view.getByRole("button", { name: "Run now" }).count(),
+          ).toBe(0);
+          await style(page);
+          await save(page, `${engine}-${name}-light-routine-waiting-view`);
+          await view
+            .getByRole("link", { name: "Review run: Send the expense report" })
+            .click();
+          // The app moves in place, so the address is what says where the press went.
+          await expectSettled(() => new URL(page.url()).pathname).toBe(
+            "/channel/conv_expenses_asking",
+          );
+        } finally {
+          await page.close();
+        }
       }
     });
 

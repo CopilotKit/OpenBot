@@ -51,6 +51,10 @@ export const DONE_WORDS =
 
 const NOW = new Date().toISOString();
 
+/** What the review was handed out to achieve, as its success record says it. */
+export const NEEDS_RESULT =
+  "A review comment on each open pull request, ready to post";
+
 /** The document the finished task made, in its own thread. */
 export const MADE = {
   id: "artifact-renewals",
@@ -123,6 +127,25 @@ export function apiTask(key: TaskKey, stopped = false) {
     tryingAgainAt: null,
     lastActivityAt: NOW,
     next: key === "needs" && !stopped ? NEEDS_WORDS : null,
+    /*
+     * The job record a server that keeps one sends: the review that waits on the person is on its
+     * second run (the person redirected it), and was handed out to draft only.
+     */
+    jobState: stopped
+      ? "stopped"
+      : { working: "at_work", needs: "waiting_for_you", done: "succeeded" }[
+          key
+        ],
+    runNumber: key === "needs" ? 2 : 1,
+    successRecord:
+      key === "needs"
+        ? {
+            recordedAt: NOW,
+            result: NEEDS_RESULT,
+            source: "GitHub",
+            limit: "draft_only",
+          }
+        : null,
     resolvedAt: null,
     createdAt: NOW,
     updatedAt: NOW,

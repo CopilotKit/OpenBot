@@ -1,4 +1,4 @@
-import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
+import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -45,8 +45,10 @@ async function runBun(directory: string, script: string, args: string[] = []) {
   delete env.TEST_SHARD;
   delete env.TEST_COUNT_DIR;
   // The run CI makes, even inside a Date bomb time-of-day leg, which runs one test process at a time
-  // (scripts/test-ci-lanes.ts, laneSchedule).
+  // (scripts/test-ci-lanes.ts, laneSchedule), and on a machine a run shares, which runs one worker.
   delete env.DATE_BOMB_AT;
+  delete env.TEST_WORKERS;
+  env.CI = "true";
   const proc = Bun.spawn(["bun", script, ...args], {
     cwd: directory,
     env,
@@ -220,8 +222,10 @@ test("runs in a worker", () => {
     "GITHUB_STEP_SUMMARY",
     // The lanes CI runs, even inside a Date bomb time-of-day leg (laneSchedule).
     "DATE_BOMB_AT",
+    "TEST_WORKERS",
   ])
     delete env[name];
+  env.CI = "true";
   const proc = Bun.spawn(
     ["bun", join(import.meta.dir, "test-ci.ts"), "--shard=1/1"],
     { cwd: directory, env, stdout: "pipe", stderr: "pipe" },

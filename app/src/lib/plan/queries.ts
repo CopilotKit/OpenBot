@@ -138,7 +138,28 @@ export function useSeatPrice(
   plan: PlanStatus | undefined,
   { now = false, wanted = true }: { now?: boolean; wanted?: boolean } = {},
 ): SeatPrice | null | undefined {
-  const enabled = wanted && plan?.required === true && Boolean(plan.billingUrl);
+  return useReadSeatPrice(
+    wanted && plan?.required === true && Boolean(plan.billingUrl),
+    now,
+  );
+}
+
+/**
+ * The price for a screen that only shows it (Billing's price line, the estimate and its seat
+ * rates): asked for whether or not the organization has a payment page yet (`billingUrl`), the way
+ * a pricing page shows its prices before any checkout. Paying stays with the payment page: what
+ * saves a card or adds a seat reads `useSeatPrice`. Null where the server shows no price.
+ */
+export function useShownSeatPrice(
+  plan: PlanStatus | undefined,
+): SeatPrice | null | undefined {
+  return useReadSeatPrice(plan?.required === true, false);
+}
+
+function useReadSeatPrice(
+  enabled: boolean,
+  now: boolean,
+): SeatPrice | null | undefined {
   const read = useQuery({ ...planPriceQueryOptions(), enabled });
   if (!enabled) return null;
   if (read.isPending || (now && read.isFetching)) return undefined;

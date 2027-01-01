@@ -73,7 +73,7 @@ export function InboxPage({
   frame?: InboxRowFrame;
 }) {
   const navigate = useNavigate();
-  const inbox = useInbox();
+  const inbox = useInbox({ receipts: true });
   const off = useProactivityOff();
   // Whether the person has a Bot at all: the rail reads the same list.
   const noBots = useQuery({
@@ -270,6 +270,7 @@ export function InboxPage({
           ? { onDismiss: () => take(entry) }
           : {})}
         request={inbox.requestOf.get(entry.id)}
+        closed={inbox.closedOf.get(entry.id)}
         onToggle={(byKey) => toggle(entry, byKey)}
       />
     );

@@ -434,7 +434,8 @@ provider's key). With `OPENBOT_PERSONAL_AI` set, each person can also connect an
 Settings → AI providers → Your AI. Their Bots use it ahead of this OpenBot's whenever they work for
 them, and anyone who connects none keeps using this OpenBot's, so nobody is left without an AI. A
 person's key is encrypted and kept for them alone: no admin can read it, and nobody else's runs use
-it.
+it. An admin's Admin → AI providers lists the same connections of their own under Your AI, every one
+of them, as Settings does.
 
 - `keys`: their own API key, or an OpenAI-compatible address.
 - `on`: that, plus signing in with their own ChatGPT or Claude plan or xAI account through OpenBot.

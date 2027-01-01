@@ -49,7 +49,13 @@ import { SharingAccess } from "./bot-sharing-access";
 import { BotUsageGroup, BotUsagePage } from "./bot-usage";
 import { InstructionsFilePage } from "./instructions-files";
 import { BOT_PAGE_TITLES, type BotPageScreen } from "./page-titles";
-import { ButtonRow, LinkRow, useFollow } from "./rows";
+import {
+  ButtonRow,
+  LinkRow,
+  type RowChoice,
+  SelectRow,
+  useFollow,
+} from "./rows";
 import {
   AgentUrlPage,
   AllowedModelsPage,
@@ -79,11 +85,11 @@ export type BotSectionScreen = Exclude<
 >;
 
 /** Today's levels, in the design's words for the page's choice (Notifications). */
-const NOTIFY_LEVEL: Record<BotNotify, string> = {
-  all: "Everything",
-  needs_input: "Only when it needs me",
-  none: "Nothing (badges only)",
-};
+const NOTIFY_CHOICES: readonly RowChoice<BotNotify>[] = [
+  { value: "all", label: "Everything" },
+  { value: "needs_input", label: "Only when it needs me" },
+  { value: "none", label: "Nothing (badges only)" },
+];
 
 /**
  * One page of Bot settings for `bot`. `open` opens another page of the panel, as a row that leads to
@@ -312,27 +318,16 @@ function NotifyLevel({ bot }: { bot: AgentProfile }) {
   const label = `Notifications from ${bot.name}`;
   return (
     <>
-      <label className="bot-settings-select">
-        <span>{label}</span>
-        <select
-          aria-label={label}
-          disabled={!lifecycle.data || notify.isPending}
-          onChange={(event) => {
-            notify.reset();
-            notify.mutate({
-              agentId: bot.id,
-              notify: event.target.value as BotNotify,
-            });
-          }}
-          value={lifecycle.data?.notify ?? "all"}
-        >
-          {(Object.keys(NOTIFY_LEVEL) as BotNotify[]).map((level) => (
-            <option key={level} value={level}>
-              {NOTIFY_LEVEL[level]}
-            </option>
-          ))}
-        </select>
-      </label>
+      <SelectRow
+        choices={NOTIFY_CHOICES}
+        disabled={!lifecycle.data || notify.isPending}
+        label={label}
+        onChange={(level) => {
+          notify.reset();
+          notify.mutate({ agentId: bot.id, notify: level });
+        }}
+        value={lifecycle.data?.notify ?? "all"}
+      />
       {notify.error ? (
         <p className="bot-settings-refused" role="alert">
           {failureSaid(notify.error)}

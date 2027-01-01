@@ -87,16 +87,24 @@ export function createChannelMutationOptions(queryClient: QueryClient) {
     mutationFn: async (
       variables:
         | string[]
-        | { agentIds: string[]; run?: CreateConversationRequestRun },
+        | {
+            agentIds: string[];
+            run?: CreateConversationRequestRun;
+            /**
+             * The write's own key, where a try again must get the conversation the first try made
+             * (a first message's, `startTry`); else one for this press.
+             */
+            key?: string;
+          },
     ): Promise<AgentChannel & { firstRun?: FirstRunStart }> => {
       // With its first run, when the start flow built one to go with it (`lib/copilot/first-run.ts`).
-      const { agentIds, run } = Array.isArray(variables)
-        ? { agentIds: variables, run: undefined }
+      const { agentIds, run, key } = Array.isArray(variables)
+        ? { agentIds: variables, run: undefined, key: undefined }
         : variables;
       const made = await createConversation(
         organizationId(),
         { botIds: agentIds, ...(run ? { run } : {}) },
-        once(),
+        key ? { "Idempotency-Key": key } : once(),
         { fallback: "Couldn't start a conversation." },
       );
       const channel = channelOf(made.conversation);
@@ -132,13 +140,24 @@ export function recordChannelActivityMutationOptions() {
       text: string;
       agentId: string | null;
       at: string;
+      /**
+       * The message said, by the id the conversation's messages name it, so a search that finds these
+       * words opens the conversation there. Sent only where the server says
+       * conversationActivityMessageId: an older one refuses a body with it.
+       */
+      messageId?: string;
     }) => {
       /* Still fire-and-forget: `tryClient` does not throw, and the result is not read. */
       // Best effort: the list catches up on its next read if this one is lost.
       await recordConversationActivity(
         organizationId(),
         variables.channelId,
-        { botId: variables.agentId, at: variables.at, text: variables.text },
+        {
+          botId: variables.agentId,
+          at: variables.at,
+          text: variables.text,
+          ...(variables.messageId ? { messageId: variables.messageId } : {}),
+        },
         once(),
       ).catch(() => undefined);
     },

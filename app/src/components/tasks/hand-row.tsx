@@ -1,6 +1,7 @@
 import type {
   DrawnTaskReportKind,
   LinkedThread,
+  TaskReportShape,
 } from "@openbot/shared/orchestration";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -8,6 +9,7 @@ import { type ReactNode, useId } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { useKnownBot } from "@/components/agents/known-bots";
 import { ArtifactCard } from "@/components/artifacts/artifact-card";
+import { ComputerRequestCard } from "@/components/computer/redesign-computer";
 import { IconChevronRight } from "@/components/icons";
 import {
   type CardState,
@@ -29,10 +31,14 @@ import {
   type ArtifactItem,
   conversationFilesQueryOptions,
 } from "@/lib/channels/conversation-files";
+import { jobComputerWait } from "@/lib/computers/browser-wait";
+import { useComputerControl } from "@/lib/computers/use-control";
 import { useRedesign } from "@/lib/deployment/queries";
 import { useNow } from "@/lib/elapsed";
 import {
   type BotTask,
+  successLimitLabel,
+  successLine,
   TASK_STOPPED_LABEL,
   taskQueryOptions,
   taskStateLabel,
@@ -55,8 +61,11 @@ import { cn } from "@/lib/utils";
  * - a finished task's result carries what it made, as the app's artifact card (`MadeByTask`);
  * - the title leads into the task's thread, and its state is said where the design says it: the dots,
  *   the row's description, and the hint beside it (the design's `threadHint`: who works on it, and
- *   where it stands, with how long it has worked and when it last did something);
- * - finished or stopped work is a quiet citation (16px orbs, 12.5px muted words, →).
+ *   where it stands, with how long it has worked and when it last did something; and the goal it
+ *   was handed out with, and the limit OpenBot holds it to, where the server kept one);
+ * - stopped work is a quiet citation (16px orbs, 12.5px muted words, →), and so is a finished task
+ *   in a Bot's list of threads; a hand-off's own row goes once its work succeeded, and the result's
+ *   reply carries Inspect work in its tools instead (`retireOnSuccess`, `InspectWork`).
  *
  * The switch is read here, so every place that drew the card draws the row in the new design
  * (`HandOff`, `HandOffReport`, `HandOffLinks`), and today's design is untouched.
@@ -180,6 +189,13 @@ export type HandRowProps = {
   helper?: { id: string; name: string };
   /** Drawn as a citation whatever its state: a report's or a list's mention, not the hand-off. */
   citation?: boolean;
+  /**
+   * The work's own link under the reply that handed it out (or reached it with a follow-up or a
+   * Stop): gone once the work succeeded, as the design says ("After success remove the persistent
+   * work link"). Its result's reply then carries Inspect work in its tools (`InspectWork`). It stays
+   * while the work is active, waiting, failed or stopped.
+   */
+  retireOnSuccess?: boolean;
   /** What sits directly under the row and belongs to it. */
   children?: ReactNode;
 };
@@ -196,6 +212,7 @@ export function HandRow({
   refusal,
   helper,
   citation = false,
+  retireOnSuccess = false,
   children,
 }: HandRowProps) {
   const task = useQuery({
@@ -212,6 +229,8 @@ export function HandRow({
   const describedBy = useId();
   // A task this OpenBot has no such task for: no row, rather than one that says Working for ever.
   if (taskId && task.data === null) return null;
+  // The work succeeded: its link goes, and Inspect work lives on its result's tools.
+  if (retireOnSuccess && !refusal && state === "done") return null;
   const title = data?.title ?? given;
   const to = data?.channelId ?? channelId;
   const live = !citation && !refusal && isLive(state);
@@ -222,7 +241,11 @@ export function HandRow({
       : state === "stopped_short" && data
         ? (taskStateLabel(data) ?? TASK_STOPPED_LABEL)
         : labelOf(state);
-  const described = names ? `${names} · ${caption}` : caption;
+  // What the job was handed out to achieve, and the limit OpenBot holds it to.
+  const goal = refusal ? null : successLine(data);
+  // A safety limit is never only in a hover: the row says it too, as its quiet meta words.
+  const limit = refusal ? null : successLimitLabel(data);
+  const described = [names, caption, goal].filter(Boolean).join(" · ");
   // Open work carries its menu (`WorkItemMenu`: Review request, Write a reply, Later, Take over,
   // Open subthread, Stop); finished work is a citation and has none.
   const menu = live && Boolean(taskId) && Boolean(to);
@@ -243,6 +266,16 @@ export function HandRow({
       >
         {title}
       </span>
+      {limit ? (
+        // Said once to a screen reader, in the row's description (`goal`).
+        <span
+          aria-hidden="true"
+          className="shrink-0 whitespace-nowrap font-[485] text-driver-name leading-[18px]"
+          data-slot="hand-row-limit"
+        >
+          {limit}
+        </span>
+      ) : null}
       {state === "working" && live ? <WorkingDots /> : null}
       {menu ? null : (
         <IconChevronRight
@@ -302,8 +335,18 @@ export function HandRow({
             {names ? <span>{names}</span> : null}
             <strong className="font-[535]">{caption}</strong>
             {data ? (
-              <span className="text-background/80 text-xs">
+              // Its lines take the hint's own colour: the card's muted grey is unreadable on its fill.
+              <span className="text-background/80 text-xs *:text-inherit">
                 <TaskTimes now={now} state={state} task={data} />
+              </span>
+            ) : null}
+            {goal ? (
+              <span
+                className="line-clamp-2 text-background/80 text-xs"
+                data-slot="hand-row-goal"
+                dir="auto"
+              >
+                {goal}
               </span>
             ) : null}
             {brief && state === "working" ? (
@@ -317,33 +360,69 @@ export function HandRow({
           <WorkItemMenu channelId={to} taskId={taskId} title={title} />
         ) : null}
       </div>
+      {live && state === "needs" && data ? (
+        <JobComputerWait botId={data.agentId} />
+      ) : null}
       {children}
     </div>
   );
 }
 
-/** A Bot's hand-off, where the transcript draws it: the row in the new design, the card in today's. */
-export function HandOff(props: HandRowProps) {
-  const redesign = useRedesign();
-  return redesign ? <HandRow {...props} /> : <TaskCard {...props} />;
+/**
+ * A JOB WAITING ON THE PERSON AT ITS BOT'S COMPUTER, WHERE THE MAIN CHAT SHOWS THE JOB: the computer's card, as the
+ * job's own conversation draws it (`ComputerRequestCard`), so the person can hand the computer back, or take it, from
+ * where they asked for the work. Nothing while the computer has no request open. FOUND ON STAGING (1 Jan 2027): a
+ * job's step waited for the person to hand the computer back, and the main chat said only "Needs you".
+ */
+function JobComputerWait({ botId }: { botId: string }) {
+  const { control } = useComputerControl(botId);
+  const wait = jobComputerWait(control?.request);
+  if (!wait) return null;
+  return (
+    <ComputerRequestCard
+      botId={botId}
+      reason={wait.reason}
+      toolCallId={wait.toolCallId}
+    />
+  );
 }
 
 /**
- * What a task said in the conversation that asked for it. In the new design the Bot's words stand
- * as it said them, with the task cited under them where its own row isn't directly above; today's
- * design frames them in a card (`TaskReport`).
+ * A Bot's hand-off, where the transcript draws it: the row in the new design, the card in today's.
+ * The row goes once the work succeeded (`retireOnSuccess`); today's card stays as it was.
+ */
+export function HandOff(props: HandRowProps) {
+  const redesign = useRedesign();
+  return redesign ? (
+    <HandRow retireOnSuccess {...props} />
+  ) : (
+    <TaskCard {...props} />
+  );
+}
+
+/**
+ * What a task said in the conversation that asked for it.
+ *
+ * Today's design frames the words in a card (`TaskReport`), inside the reply. The new design draws
+ * each report as a reply of its own, in the incoming bubble like any other (the design's "Deliver
+ * each materially new update in its own incoming bubble"), with the finished work's Inspect work in
+ * its tools (`InspectWork`, job-report.tsx) and never a citation under it: so here it is the frame
+ * AROUND the reply (`ReplyBubble` and its tools), with what the task made under it.
  */
 export function HandOffReport({
   taskId,
   kind,
   words,
   underCard = false,
+  shape = null,
   children,
 }: {
   taskId: string;
   kind: DrawnTaskReportKind;
   words?: string;
   underCard?: boolean;
+  /** What kind of report it is beyond its kind: a Stop's two moments, or a partial result. */
+  shape?: TaskReportShape | null;
   children: ReactNode;
 }) {
   const redesign = useRedesign();
@@ -363,10 +442,15 @@ export function HandOffReport({
       </>
     );
   return (
-    <div className="w-full" data-kind={kind} data-slot="task-report">
+    <div
+      className="w-full"
+      data-kind={kind}
+      data-shape={shape ?? undefined}
+      data-slot="task-report"
+      data-task-id={taskId}
+    >
       {children}
       {made}
-      {underCard ? null : <HandRow citation taskId={taskId} title="Task" />}
     </div>
   );
 }

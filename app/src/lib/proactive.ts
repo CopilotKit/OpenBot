@@ -345,6 +345,22 @@ const settleProactive = (queryClient: QueryClient) => () =>
   ]);
 
 /**
+ * WHERE WORK ON IT TAKES THE PERSON, whichever way the server answered: the conversation it made for
+ * the item, or the task's own conversation, where the server has already started the Bot (`started`,
+ * so nothing is sent). Null for Hide, which starts nothing. The design's Work on it "opens the
+ * returned chat" either way; the task's answer used to be dropped, so with task threads on the
+ * finding's page stayed put and said "This is done." while the Bot worked elsewhere (staging, E2E 297).
+ */
+export function workConversation(
+  work: ItemWork | undefined | null,
+): ItemConversation | null {
+  if (work?.conversation) return work.conversation;
+  if (work?.task)
+    return { id: work.task.conversationId, message: "", started: true };
+  return null;
+}
+
+/**
  * Work on an item, or Hide it. Either takes it off every list once the server has answered: the Bots
  * page, the Bot's page and the skins all read the one suggestions query, and the item leaves it then.
  * It used to stay, "Starting…", until the suggestions, the settings, every task and the badge's
@@ -367,7 +383,8 @@ export const resolveSuggestionMutationOptions = (
     mutationFn: ({ id, action }: { id: string; action: "start" | "dismiss" }) =>
       resolveSuggestion(id, action),
     onSuccess: (work, { id }) => {
-      if (work?.conversation) openConversation?.(work.conversation);
+      const opened = workConversation(work);
+      if (opened) openConversation?.(opened);
       queryClient.setQueryData<ProactiveSuggestion[]>(
         proactiveKeys.suggestions,
         (items) => items?.filter((item) => item.id !== id),

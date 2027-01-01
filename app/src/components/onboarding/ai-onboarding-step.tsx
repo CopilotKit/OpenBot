@@ -17,6 +17,7 @@ import {
   aiConnectionsQueryOptions,
   type ConnectionScope,
   desktopAiSupportQueryOptions,
+  ownAiConnections,
   personalAiConnectionQueryOptions,
 } from "@/lib/ai-connection/queries";
 import type {
@@ -136,7 +137,10 @@ export function AiOnboardingStep({
   const currentList = scope === "personal" ? mine : shared;
   const personalRows =
     kind === "personal" || canShare
-      ? connectedIn("personal", mine.data, own?.connection)
+      ? ownAiConnections(own, mine.data).map((entry) => ({
+          scope: "personal" as const,
+          entry,
+        }))
       : [];
   const organizationRows =
     kind !== "personal"

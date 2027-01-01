@@ -119,14 +119,20 @@ let leavingSince: number | undefined;
 /** Hidden for going (`pagehide`), and not shown again since. */
 let gone = false;
 
-/** The window listened on, once: the page's own, or a test's page made after this module loaded. */
+/**
+ * The page listened on, once, known by its document: the page's own, or a test's page made after
+ * this module loaded. Not by `window`: a test's page is put on the same global object each time
+ * (happy-dom's `GlobalRegistrator.register` sets `window` to `globalThis`), so the window a listener
+ * was added on looks the same as the next test's, whose events never reach it; each page has a
+ * document of its own.
+ */
 let listening: object | undefined;
 
 /** Listens for the page leaving, on the page there is now: at load, and again before each ask. */
 function listenForLeaving(): void {
   if (typeof window === "undefined" || !window.addEventListener) return;
-  if (listening === window) return;
-  listening = window;
+  if (typeof document === "undefined" || listening === document) return;
+  listening = document;
   window.addEventListener("beforeunload", () => {
     leavingSince = Date.now();
   });
@@ -154,10 +160,11 @@ export function pageGone(): boolean {
   return gone;
 }
 
-/** For a test: the page as it is when it loads, neither leaving nor gone. */
+/** For a test: the page as it is when it loads, neither leaving nor gone, and listened on. */
 export function forgetLeaving(): void {
   gone = false;
   leavingSince = undefined;
+  listenForLeaving();
 }
 
 /** A request given up because the page is leaving, noted as cancelled on purpose. */

@@ -35,6 +35,8 @@ import {
   botAppResponse,
   botAppsPath,
   botAppsResponse,
+  GIVEABLE_APPS_PATH,
+  giveableAppsResponse,
 } from "./bot-grants-api";
 import { answerBotsList } from "./bots-api";
 import { CONNECTOR_BOTS } from "./connector-pages-api";
@@ -120,9 +122,13 @@ const DEPLOYMENT = {
  * The server, for Notion standing as `notion` for Avery on Drafts until something gives it. Returns
  * every write sent, as `METHOD path`.
  */
-function serving(notion: AppAccess, connected: boolean): string[] {
+function serving(
+  notion: AppAccess,
+  connected: boolean,
+  startGiven = false,
+): string[] {
   const writes: string[] = [];
-  let given = false;
+  let given = startGiven;
   const held = () =>
     appAccess({ ...NOTION, granted: true, state: "ready", givenByOwner: true });
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -133,6 +139,13 @@ function serving(notion: AppAccess, connected: boolean): string[] {
     if (method === "POST" && path === `${botAppPath("b2", "notion")}/give`) {
       given = true;
       return NativeResponse.json({ given: ["notion/search"] });
+    }
+    if (
+      method === "POST" &&
+      path === `${botAppPath("b2", "notion")}/take-back`
+    ) {
+      given = false;
+      return NativeResponse.json({ takenBack: ["notion/search"] });
     }
     if (path === MY_CONNECTIONS_PATH)
       return NativeResponse.json({
@@ -147,6 +160,20 @@ function serving(notion: AppAccess, connected: boolean): string[] {
           : [],
         nextCursor: null,
       });
+    // What Avery could give her own Bots: her Notion, once she has an account (listGiveableApps).
+    if (path.startsWith(GIVEABLE_APPS_PATH))
+      return giveableAppsResponse(
+        connected && notion.state === "owner_grantable"
+          ? [
+              {
+                key: "notion",
+                displayName: "Notion",
+                logo: null,
+                account: "personal",
+              },
+            ]
+          : [],
+      );
     // What Drafts was given, and no more (listBotApps).
     if (path === botAppsPath("b2"))
       return botAppsResponse(given ? [held()] : []);
@@ -206,7 +233,9 @@ test("the organization allows Notion and Avery has an account: Allow access give
   // Its mark sits in the one connector tile, so its name starts where every other row's does.
   expect(notionRow()?.querySelector("[data-connector-tile]")).toBeTruthy();
   // Nothing under the Bot's name yet.
-  expect(view.queryByRole("link", { name: /Notion/ })).toBeNull();
+  expect(
+    view.queryByRole("switch", { name: "Let Drafts use Notion" }),
+  ).toBeNull();
 
   const person = userEvent.setup({ document });
   await person.click(
@@ -217,9 +246,15 @@ test("the organization allows Notion and Avery has an account: Allow access give
   await waitFor(() =>
     expect(writes).toContain(`POST ${botAppPath("b2", "notion")}/give`),
   );
-  // Notion is now the Bot's: under its name, with the connector's page behind it, and not offered.
-  const used = await view.findByRole("link", { name: /Notion/ });
-  expect(used.getAttribute("href")).toBe("/connections/notion");
+  // Notion is now the Bot's: under its name with Avery's switch on, the connector's page beside it,
+  // and not offered.
+  const used = await view.findByRole("switch", {
+    name: "Let Drafts use Notion",
+  });
+  await waitFor(() => expect(used.getAttribute("aria-checked")).toBe("true"));
+  expect(
+    view.getByRole("button", { name: "Open Notion" }).getAttribute("href"),
+  ).toBe("/connections/notion");
   await waitFor(() => expect(notionRow()).toBeNull());
 });
 
@@ -256,4 +291,56 @@ test("the organization only allows approved connectors: the step is Request acce
       name: /Request access/,
     }),
   ).toBeTruthy();
+});
+
+/*
+ * Today's Connectors page of a Bot has a switch for each of your connectors; the new design's Plugins
+ * page dropped it (only Notion's Bot access page could still turn one off). Kept: Avery's own Notion
+ * on her Drafts has its switch under the Bot's name, off takes it back through the real write and
+ * the row stays where it was, and on gives it again.
+ */
+test("Avery's own Notion on Drafts has her switch: off takes it back and stays put, on gives it again", async () => {
+  const writes = serving(
+    appAccess({ ...NOTION, state: "owner_grantable" }),
+    true,
+    true,
+  );
+  const view = draw();
+  const notion = await view.findByRole("switch", {
+    name: "Let Drafts use Notion",
+  });
+  expect(notion.getAttribute("aria-checked")).toBe("true");
+  // Its page is still a press away.
+  expect(
+    view.getByRole("button", { name: "Open Notion" }).getAttribute("href"),
+  ).toBe("/connections/notion");
+
+  const person = userEvent.setup({ document });
+  await person.click(notion);
+  await waitFor(() =>
+    expect(writes).toContain(`POST ${botAppPath("b2", "notion")}/take-back`),
+  );
+  await waitFor(() =>
+    expect(
+      view
+        .getByRole("switch", { name: "Let Drafts use Notion" })
+        .getAttribute("aria-checked"),
+    ).toBe("false"),
+  );
+  // Where it was, under the Bot's name, and not offered again under Add connector.
+  expect(notionRow()).toBeNull();
+
+  await person.click(
+    view.getByRole("switch", { name: "Let Drafts use Notion" }),
+  );
+  await waitFor(() =>
+    expect(writes).toContain(`POST ${botAppPath("b2", "notion")}/give`),
+  );
+  await waitFor(() =>
+    expect(
+      view
+        .getByRole("switch", { name: "Let Drafts use Notion" })
+        .getAttribute("aria-checked"),
+    ).toBe("true"),
+  );
 });

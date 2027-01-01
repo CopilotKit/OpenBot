@@ -14,6 +14,7 @@ import {
 } from "./bot-grants-api";
 import { browserBuild } from "./browser-bundle";
 import { still } from "./page-still";
+import { style as styleApp } from "./page-style";
 
 /**
  * What the app-presses browser tests share: the fixture's screens bundled and styled as the app's
@@ -183,9 +184,9 @@ export function presses() {
     for (const browser of browsers.values()) await browser.close();
   }
 
-  /** Styles the page for the classes on it now, as the app's build styles it. */
+  /** Styles the page with the app's stylesheet (page-style.ts), as the app's build styles it. */
   async function style(page: Page) {
-    await style(page);
+    await styleApp(page);
   }
 
   /**

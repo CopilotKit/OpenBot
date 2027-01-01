@@ -421,6 +421,8 @@ export const listConversationsResponseConversationsItemImportedFromSourceNameMin
 
 export const listConversationsResponseConversationsItemRunMin = 0;
 
+export const listConversationsResponseConversationsItemMatchedMessageIdMax = 500;
+
 export const listConversationsResponseNextCursorMax = 4096;
 
 export const listConversationsResponseNextCursorRegExp = new RegExp(
@@ -692,6 +694,32 @@ export const ListConversationsResponse = zod.object({
           .optional()
           .describe(
             "Whether something in it is new to the caller, as the server decides it: a message from a Bot or another person since they last read it. A Bot saying it took a piece of work on, or how far it has got, is never new, so it doesn't make a conversation unread; its result, a question for the caller, or a failure does. Absent from a server that predates it, where an app decides from lastMessageAt and lastReadAt as before.",
+          ),
+        matchedMessage: zod
+          .object({
+            id: zod
+              .string()
+              .max(
+                listConversationsResponseConversationsItemMatchedMessageIdMax,
+              )
+              .nullable()
+              .describe(
+                "The message's id, as the conversation's messages name it, to open the conversation at it. Null when the server can't say which message it was: words kept before the server kept their message, reported by an app that didn't name it, or a last line that is a notice (lastMessageIsNotice), which is no message. An app then opens the conversation as it would without a match, and still quotes text.",
+              ),
+            text: zod
+              .string()
+              .describe(
+                "The words to quote under the conversation: the found words in a few words of the message around them, on one line, with … where the message was cut.",
+              ),
+            part: zod
+              .string()
+              .describe(
+                "Which message it was: the person's first words in it (opening) or the last thing said in it (last). When both hold the words, opening. An app reads a value it doesn't know as a message it can't name.",
+              ),
+          })
+          .optional()
+          .describe(
+            "On a page of listConversations with q, the message the words were found in, when they were in the person's first words in it or in the last thing said in it. Absent when they were only in what it is called or its Bots' names, on a page without q, and from a server that predates it. An app opens a conversation with an id here at that message and quotes text under it, and opens one without matchedMessage as before.",
           ),
       })
       .describe("A conversation as the caller's list shows it."),
@@ -2398,6 +2426,10 @@ export const recordConversationActivityBodyBotIdMin = 1;
 export const recordConversationActivityBodyBotIdMax = 200;
 
 export const recordConversationActivityBodyBotIdRegExp = new RegExp("\\S");
+export const recordConversationActivityBodyMessageIdMin = 1;
+export const recordConversationActivityBodyMessageIdMax = 500;
+
+export const recordConversationActivityBodyMessageIdRegExp = new RegExp("\\S");
 
 export const RecordConversationActivityBody = zod.object({
   text: zod
@@ -2413,6 +2445,15 @@ export const RecordConversationActivityBody = zod.object({
     .nullable()
     .describe("The Bot that said it, or null when the person did."),
   at: zod.iso.datetime({ offset: true }).describe("When it was said."),
+  messageId: zod
+    .string()
+    .min(recordConversationActivityBodyMessageIdMin)
+    .max(recordConversationActivityBodyMessageIdMax)
+    .regex(recordConversationActivityBodyMessageIdRegExp)
+    .optional()
+    .describe(
+      "The id of the message that was said, as the conversation's messages name it, so a search that finds the conversation by these words opens it at this message (matchedMessage). Optional: left out, the words are kept as before and a search that finds them opens the conversation as it always has. A client sends it only where getDeployment says conversationActivityMessageId.",
+    ),
 });
 
 export const RecordConversationActivityResponse = zod.void();
@@ -2806,6 +2847,8 @@ export const DecideConversationApprovalBody = zod.object({
 
 export const decideConversationApprovalResponseIdMin = 1;
 
+export const decideConversationApprovalResponseActionToolTitleMax = 81;
+
 export const decideConversationApprovalResponseActionPicturesItemIdMin = 1;
 
 export const decideConversationApprovalResponseActionPicturesItemNameMin = 1;
@@ -2920,6 +2963,19 @@ export const DecideConversationApprovalResponse = zod
           .optional()
           .describe(
             "Which of the person's accounts at the app, where they hold several.",
+          ),
+        toolTitle: zod
+          .string()
+          .max(decideConversationApprovalResponseActionToolTitleMax)
+          .optional()
+          .describe(
+            "The tool's own name for people, as its app listed it: an MCP tool's title (or its annotations' title), or a broker's display name. Absent where the app gave none, and for OpenBot's own tools, whose words are their own. A client shows it in place of the tool's name.",
+          ),
+        appTitle: zod
+          .string()
+          .optional()
+          .describe(
+            "The name of the app the action calls, as the Apps page shows it. Absent for OpenBot's own tools and for an action on no app.",
           ),
         pictures: zod
           .array(
@@ -3415,6 +3471,8 @@ export const listConversationWaitsResponseWaitsItemQuestionIdMin = 1;
 
 export const listConversationWaitsResponseWaitsItemApprovalIdMin = 1;
 
+export const listConversationWaitsResponseWaitsItemApprovalActionToolTitleMax = 81;
+
 export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemIdMin = 1;
 
 export const listConversationWaitsResponseWaitsItemApprovalActionPicturesItemNameMin = 1;
@@ -3619,6 +3677,21 @@ export const ListConversationWaitsResponse = zod.object({
                     .optional()
                     .describe(
                       "Which of the person's accounts at the app, where they hold several.",
+                    ),
+                  toolTitle: zod
+                    .string()
+                    .max(
+                      listConversationWaitsResponseWaitsItemApprovalActionToolTitleMax,
+                    )
+                    .optional()
+                    .describe(
+                      "The tool's own name for people, as its app listed it: an MCP tool's title (or its annotations' title), or a broker's display name. Absent where the app gave none, and for OpenBot's own tools, whose words are their own. A client shows it in place of the tool's name.",
+                    ),
+                  appTitle: zod
+                    .string()
+                    .optional()
+                    .describe(
+                      "The name of the app the action calls, as the Apps page shows it. Absent for OpenBot's own tools and for an action on no app.",
                     ),
                   pictures: zod
                     .array(
@@ -4143,7 +4216,7 @@ export const SharePrivateAnswerResponse = zod
       .max(sharePrivateAnswerResponseFilesMax)
       .optional()
       .describe(
-        "In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. In a shared conversation, on a person's message, the files they sent with it. Each is an attachment of the conversation, read at its attachment address by anyone in it, and by nobody once they are no longer in it.",
+        "In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. In a shared conversation, on a person's message, the files they sent with it. In any other conversation, on a person's message, the files it carries, in the order it carries them, a file given in answer to a Bot's question included. Each is an attachment of the conversation, read at its attachment address by anyone in it, and by nobody once they are no longer in it.",
       ),
     origin: zod
       .object({
@@ -4610,7 +4683,7 @@ export const ListConversationMessagesResponse = zod.object({
           .max(listConversationMessagesResponseMessagesItemFilesMax)
           .optional()
           .describe(
-            "In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. In a shared conversation, on a person's message, the files they sent with it. Each is an attachment of the conversation, read at its attachment address by anyone in it, and by nobody once they are no longer in it.",
+            "In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. In a shared conversation, on a person's message, the files they sent with it. In any other conversation, on a person's message, the files it carries, in the order it carries them, a file given in answer to a Bot's question included. Each is an attachment of the conversation, read at its attachment address by anyone in it, and by nobody once they are no longer in it.",
           ),
         origin: zod
           .object({
@@ -4871,7 +4944,7 @@ export const ListConversationMessagesResponse = zod.object({
 });
 
 /**
- * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held. Where getDeployment says sharedConversationAttachments, a message in a shared conversation carries files too, the ones attachmentIds names, or without it the files held for the next message as above. They are kept on the message for everyone in the conversation to read (its files, and listConversationFiles), and go to every Bot the message names as the sender's files. Whoever is no longer in the conversation can't read them, at any address.
+ * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. A Bot is tagged in the text by its id as [@Name](openbot://bot/id), which names that Bot whatever it is called now, and a name typed as @Name alone tags the one Bot the message can reach by that name, or none where two or more of them share it. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held. Where getDeployment says sharedConversationAttachments, a message in a shared conversation carries files too, the ones attachmentIds names, or without it the files held for the next message as above. They are kept on the message for everyone in the conversation to read (its files, and listConversationFiles), and go to every Bot the message names as the sender's files. Whoever is no longer in the conversation can't read them, at any address.
  * @summary Send a message for the server to answer
  */
 export const sendConversationMessagePathOrganizationIdMin = 1;

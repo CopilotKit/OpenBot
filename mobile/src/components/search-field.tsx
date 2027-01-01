@@ -24,10 +24,13 @@ export function SearchField({
   value,
   onChangeText,
   placeholder,
+  autoFocus = false,
 }: {
   value: string;
   onChangeText: (text: string) => void;
   placeholder: string;
+  /** Focused as it opens, with the keyboard up: a screen that is only a search (the Inbox's). */
+  autoFocus?: boolean;
 }) {
   const placeholderColor = useCSSVariable("--color-muted") as
     | string
@@ -45,6 +48,7 @@ export function SearchField({
         placeholderTextColor={placeholderColor}
         returnKeyType="search"
         autoCorrect={false}
+        autoFocus={autoFocus}
         className="h-10 flex-1 py-0 font-normal text-base text-foreground"
       />
       {value ? (

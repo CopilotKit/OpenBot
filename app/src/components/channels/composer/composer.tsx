@@ -103,6 +103,7 @@ import {
   canSendDraft,
   enforceSingleAgent,
   toDraft,
+  wordsToSegments,
 } from "./draft";
 import { CONTROLS_ROW, MESSAGE_BOX_FRAME } from "./frame";
 import { type PutBack, recordPutBack, sentUnderOf } from "./kept-first-message";
@@ -441,6 +442,11 @@ export type ComposerProps = {
    */
   channelId?: string;
   /**
+   * The conversation whose Try again presses this box's Send (`sendBoxAgain`), for a box that has no
+   * `channelId` because it takes no files: a group's. Defaults to `channelId`.
+   */
+  sendAgainKey?: string;
+  /**
    * For a screen whose conversation is created by its first message: `/channel/new` and the home
    * screen. Picked, pasted and dropped files are held in this tab and shown on the strip exactly as
    * in a conversation, and `onSubmit` receives them on the draft with nothing uploaded yet. The
@@ -758,6 +764,7 @@ function MessageBox({
   pending = false,
   autoFocus = false,
   channelId,
+  sendAgainKey = channelId,
   holdsFilesUntilSent = false,
   startsConversation: startsConversationAsked = false,
   dropArea,
@@ -805,9 +812,8 @@ function MessageBox({
       : undefined;
   });
   const [value, setValue] = useState<Segment[]>(() =>
-    initialValue
-      ? [{ type: "text", text: initialValue }]
-      : (saved?.segments ?? []),
+    // A Bot link in words put back is its chip again (`wordsToSegments`).
+    initialValue ? wordsToSegments(initialValue) : (saved?.segments ?? []),
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submitInFlight = useRef(false);
@@ -2268,6 +2274,8 @@ function MessageBox({
       agents: () => agentsRef.current,
       commands: () => commandsRef.current,
       mentionHeading: () => mentionHeadingRef.current,
+      // The new design's @ offers every usable Bot: an empty list means none matched.
+      ...(mentionButton ? { mentionEmpty: "No Bots match" } : {}),
     }),
   );
   const draft = useMemo(
@@ -2385,8 +2393,11 @@ function MessageBox({
       // `overCap` is asked here as well as at the button, and not only there: Enter reaches this
       // function through prompt-area's own `onSubmit`, which has never looked at `canSend`. A gate
       // drawn on the button alone would refuse the press and accept the keystroke.
+      // In the new design a Bot picked from the @ list is sent by its id (`botTags`).
       const submitted = lockedTo(
-        toDraft(withoutLocked(segments, lockedAgent), staged),
+        toDraft(withoutLocked(segments, lockedAgent), staged, {
+          botTags: redesign,
+        }),
         lockedAgent,
       );
       if (
@@ -2587,6 +2598,7 @@ function MessageBox({
       onQueue,
       onSendHeld,
       onSubmit,
+      redesign,
       releaseStagedRows,
       removeAttachment,
       staged,
@@ -2667,9 +2679,9 @@ function MessageBox({
     return true;
   };
   useEffect(() => {
-    if (channelId === undefined) return;
-    return listenForSendAgain(channelId, () => sendAgainRef.current());
-  }, [channelId]);
+    if (sendAgainKey === undefined) return;
+    return listenForSendAgain(sendAgainKey, () => sendAgainRef.current());
+  }, [sendAgainKey]);
 
   /**
    * SEND WHILE LIVE DICTATION LISTENS STOPS IT AND SENDS, IN ONE PRESS.

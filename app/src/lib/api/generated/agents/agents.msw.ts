@@ -171,6 +171,7 @@ export const getGetBotDelegationResponseMock = (): BotDelegation => ({
     },
   ],
   canManage: true,
+  modeChosen: false,
 });
 
 export const getReplaceBotDelegationResponseMock = (): BotDelegation => ({
@@ -200,6 +201,7 @@ export const getReplaceBotDelegationResponseMock = (): BotDelegation => ({
     },
   ],
   canManage: true,
+  modeChosen: true,
 });
 
 export const getListBotAgentsMockHandler = (

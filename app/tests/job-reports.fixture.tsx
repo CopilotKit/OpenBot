@@ -1,0 +1,92 @@
+import { CopilotKitProvider } from "@copilotkit/react-core/v2";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { createRoot } from "react-dom/client";
+import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { Composer } from "@/components/channels/composer/composer";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { agentListQueryOptions } from "@/lib/agents/queries";
+import { OrchestrationTools } from "@/lib/copilot/orchestration-tools";
+import { deploymentKeys } from "@/lib/deployment/queries";
+import { finishAttributes } from "@/lib/finish";
+import { setCurrentOrganization } from "@/lib/organizations/current";
+import { queryClient } from "@/query-client";
+import { history } from "./job-reports.data";
+
+/**
+ * A Bot's main chat in the new design in which it handed out four jobs (job-reports.data.ts), as it
+ * is drawn when opened again: each report a reply of its own, a Stop's receipt and its outcome, and a
+ * result that came back in part. For job-reports-browser.test.tsx to bundle and load in a real
+ * browser; the jobs are read from the API the test answers.
+ */
+setCurrentOrganization("default");
+document.documentElement.dataset.redesign = "";
+queryClient.setDefaultOptions({ queries: { retry: false } });
+queryClient.setQueryData(deploymentKeys.redesign("default"), true);
+queryClient.setQueryData(agentListQueryOptions().queryKey, [
+  {
+    id: "growth-analyst",
+    name: "Growth Analyst",
+    avatarSeed: "growth-analyst",
+    finish: "ruby",
+  },
+] as never);
+
+function Conversation() {
+  return (
+    <div
+      className="bg-background text-foreground"
+      data-slot="conversation"
+      // The Bot's saved finish on the whole conversation, as the chat's view sets it.
+      {...finishAttributes("growth-analyst", "ruby")}
+      style={{ display: "flex", flexDirection: "column", height: "100dvh" }}
+    >
+      <div
+        data-slot="conversation-transcript"
+        style={{ flex: 1, minHeight: 0, position: "relative" }}
+      >
+        <ChatTranscript
+          label="Messages"
+          messages={history()}
+          restoring={false}
+          threadId="t-main"
+        />
+      </div>
+      <div className="mx-auto w-full max-w-3xl px-4 pb-4">
+        <Composer onSubmit={async () => {}} takesPageTyping />
+      </div>
+    </div>
+  );
+}
+
+const rootRoute = createRootRoute({ component: Conversation });
+const router = createRouter({
+  routeTree: rootRoute.addChildren([
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/channel/$channelId",
+      component: () => null,
+    }),
+  ]),
+  history: createMemoryHistory({ initialEntries: ["/"] }),
+});
+
+const root = document.getElementById("root");
+if (root) {
+  createRoot(root).render(
+    <QueryClientProvider client={queryClient}>
+      <CopilotKitProvider runtimeUrl="/api/copilotkit">
+        <OrchestrationTools />
+        <TooltipProvider>
+          <RouterProvider router={router as never} />
+        </TooltipProvider>
+      </CopilotKitProvider>
+    </QueryClientProvider>,
+  );
+}

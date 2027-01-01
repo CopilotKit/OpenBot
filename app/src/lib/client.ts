@@ -207,7 +207,8 @@ function answeredByAPage(response: Response): boolean {
  * The most requests this page has in flight to its OpenBot at once. One more waits its turn here,
  * in the order it was asked, rather than going out.
  *
- * WHY. OpenBot answers a person's requests only so many at once on each server (24 by default), and
+ * WHY. OpenBot answers a person's requests only so many at once on each server (12 on OpenBot
+ * Cloud, 24 on a server of your own unless set), and
  * refuses one more with a 429. A screen that asks one request per item it shows (every Bot's
  * skills on the home page, every team on a list) used to send them all together: in an organization
  * of 50 Bots the home page had 50 in flight and was refused (2026-12-09). Browsers used to hold a
@@ -215,16 +216,23 @@ function answeredByAPage(response: Response): boolean {
  * hundred streams at once, and nothing did. This holds every request the app sends through this
  * file, so no screen, today's or one written later, can burst past the server's limit.
  *
- * WHY 12. Half the server's 24: one page alone is never refused, and a second tab or OpenBot
- * Desktop beside it still fits. Not the browsers' old 6: a conversation opening asks for more than
- * 6 things at once, and at 6 the rest waited a whole round trip before going out.
+ * WHY 6. Half of the fewest a server takes from one person at once: OpenBot Cloud takes 12 (a
+ * server of your own, 24 unless set), so one page alone is never refused, and a second tab or
+ * OpenBot Desktop beside it still fits. The browsers' own number over HTTP/1.1 (Chrome queues a
+ * request while "there are already six TCP connections open for this origin": its DevTools network
+ * reference). A safety net only: a screen keeps well under it by asking each thing once.
+ *
+ * FOUND ON STAGING (build 332, 1 Jan 2027): at 12 (half of 24) one tab alone had as many in flight
+ * as OpenBot Cloud takes, and a person with two tabs was refused on their tasks, their requests and
+ * their conversations ("Try again in a second"). A screen opening now asks for far fewer things at
+ * once (each read once, however many parts show it), so the round trip a seventh waits is rare.
  *
  * WHAT IT COUNTS. A request from the moment it is sent until its answer's status and headers
  * arrive: the moment the server gives its place back too, since a streamed answer holds none while
  * it streams (an artifact's page asking its model). The conversation's runtime and the sockets do
  * not come through here, and the server does not count them either.
  */
-export const REQUESTS_AT_ONCE = 12;
+export const REQUESTS_AT_ONCE = 6;
 
 let inFlight = pLimit(REQUESTS_AT_ONCE);
 

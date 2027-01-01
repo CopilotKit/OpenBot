@@ -165,6 +165,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "a person dismisses a notice",
   },
+  "app/src/lib/deployment/remembered-design.ts": {
+    calls: 1,
+    when: "the server's answer on the new design differs from the one kept for the person in the organization, or they work in another organization than last time: a few bytes",
+  },
   "app/src/lib/hidden-allowances.ts": {
     calls: 1,
     when: "a person hides an allowance",
@@ -207,6 +211,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     when: "once per announcement",
   },
   "app/src/lib/plan/heads-up.ts": { calls: 1, when: "once per heads-up" },
+  "app/src/lib/planning/work-panels.ts": {
+    calls: 1,
+    when: "once per press that shows or hides the work panels",
+  },
   "app/src/lib/plugins/connect-return.ts": {
     calls: 1,
     when: "once, before connecting an app (sessionStorage)",
