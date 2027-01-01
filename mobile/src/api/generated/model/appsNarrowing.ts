@@ -5,11 +5,11 @@ import type { AppsNarrowingOwnerGrants } from "./appsNarrowingOwnerGrants";
 import type { AppsNarrowingVisibility } from "./appsNarrowingVisibility";
 
 /**
- * One narrowing of who may give an app, as previewAppsNarrowing reads it: app with ownerGrants, app with removeTeams (and any addTeams), deleteTeam alone, or, where getDeployment says appsNarrowingPreviewAllChanges, app with everyBot or app with visibility, or, where getDeployment says skillsNarrowingPreview, skill with removeTeams (and any addTeams). Any other mix is refused.
+ * One narrowing of who may give an app, as previewAppsNarrowing reads it: app with ownerGrants, app with removeTeams (and any addTeams), deleteTeam alone, or, where getDeployment says appsNarrowingPreviewAllChanges, app with everyBot or app with visibility, or, where getDeployment says skillsNarrowingPreview, skill with removeTeams (and any addTeams), or, where getDeployment says appsNarrowingPreviewFirstTeams, app with addTeams alone. Any other mix is refused.
  */
 export interface AppsNarrowing {
   /**
-   * The app whose audience narrows, as listApps names it. Sent with ownerGrants, removeTeams, everyBot or visibility.
+   * The app whose audience narrows, as listApps names it. Sent with ownerGrants, removeTeams, everyBot or visibility, or, where getDeployment says appsNarrowingPreviewFirstTeams, with addTeams alone.
    * @minLength 1
    * @maxLength 200
    * @pattern \S
@@ -38,7 +38,7 @@ export interface AppsNarrowing {
    */
   removeTeams?: string[];
   /**
-   * With app and removeTeams: teams granted that app in the same change (updateAppTeamGrants with addTeams), so a Bot whose owner is in one of them keeps it; with skill and removeTeams, the same for that skill (updateSkillTeamGrants with addTeams). Never a team also in removeTeams.
+   * With app and removeTeams: teams granted that app in the same change (updateAppTeamGrants with addTeams), so a Bot whose owner is in one of them keeps it; with skill and removeTeams, the same for that skill (updateSkillTeamGrants with addTeams). Never a team also in removeTeams. Where getDeployment says appsNarrowingPreviewFirstTeams, with app alone: the first teams granted an app no team had, so a Bot whose owner is in none of them loses it.
    * @minItems 1
    * @maxItems 100
    * @items.minLength 1
