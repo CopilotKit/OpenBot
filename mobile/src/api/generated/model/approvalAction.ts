@@ -26,6 +26,13 @@ export interface ApprovalAction {
   /** Which of the person's accounts at the app, where they hold several. */
   account?: string;
   /**
+   * The tool's own name for people, as its app listed it: an MCP tool's title (or its annotations' title), or a broker's display name. Absent where the app gave none, and for OpenBot's own tools, whose words are their own. A client shows it in place of the tool's name.
+   * @maxLength 81
+   */
+  toolTitle?: string;
+  /** The name of the app the action calls, as the Apps page shows it. Absent for OpenBot's own tools and for an action on no app. */
+  appTitle?: string;
+  /**
    * The screenshots the action would send, in the order it names them. Still listed once the approval is over, when the pictures themselves are gone. Absent when it sends none.
    * @maxItems 10
    */

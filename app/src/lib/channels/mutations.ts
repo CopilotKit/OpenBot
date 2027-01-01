@@ -132,13 +132,24 @@ export function recordChannelActivityMutationOptions() {
       text: string;
       agentId: string | null;
       at: string;
+      /**
+       * The message said, by the id the conversation's messages name it, so a search that finds these
+       * words opens the conversation there. Sent only where the server says
+       * conversationActivityMessageId: an older one refuses a body with it.
+       */
+      messageId?: string;
     }) => {
       /* Still fire-and-forget: `tryClient` does not throw, and the result is not read. */
       // Best effort: the list catches up on its next read if this one is lost.
       await recordConversationActivity(
         organizationId(),
         variables.channelId,
-        { botId: variables.agentId, at: variables.at, text: variables.text },
+        {
+          botId: variables.agentId,
+          at: variables.at,
+          text: variables.text,
+          ...(variables.messageId ? { messageId: variables.messageId } : {}),
+        },
         once(),
       ).catch(() => undefined);
     },

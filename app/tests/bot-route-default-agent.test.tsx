@@ -1,5 +1,3 @@
-import "./bot-route-default-agent.fixture";
-
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -19,8 +17,12 @@ import {
   within,
 } from "@testing-library/react";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import { drawBotPageWithoutProvider } from "./bot-route-default-agent.fixture";
 import { botPath } from "./bots-api";
-import { Route as BotRoute } from "@/routes/_authed/_app/bot";
+
+await drawBotPageWithoutProvider();
+// After the stand-ins: a static import is hoisted and would load the route against the real modules.
+const { Route: BotRoute } = await import("@/routes/_authed/_app/bot");
 
 let originalRect: typeof HTMLElement.prototype.getBoundingClientRect;
 beforeAll(() => {

@@ -4,6 +4,7 @@ import {
   beforeAll,
   beforeEach,
   expect,
+  setDefaultTimeout,
   test,
 } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -39,6 +40,9 @@ import {
   type World,
 } from "./inbox-scene";
 import { settleReactWork } from "./settle-react-work";
+
+// It reads a directory tree: 5x its slowest test, at least 15 s, not bun's default 5 s (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /*
  * EVERY FRAME IS LIVE, AND SAYS WHAT NEEDS THE PERSON.

@@ -2657,6 +2657,8 @@ components:
             - $ref: "#/components/schemas/RoutineLastRun"
             - type: "null"
           description: Its newest run, or null when it has never run.
+        waiting:
+          $ref: "#/components/schemas/RoutineWaiting"
         goalId:
           type:
             - string
@@ -2733,6 +2735,36 @@ components:
             - "null"
           format: date-time
           description: When it finished, or null while it is still open.
+    RoutineWaiting:
+      type: object
+      description: "Present while a run of the routine waits on the caller: an
+        approval, a question, a sign-in, or whether to carry on past its limit.
+        Its newest run can be a later one, so this, not lastRun, says it waits.
+        While it waits, the routine's scheduled times are skipped, and it runs as
+        usual once they answer. Pausing or changing the routine leaves the
+        question open to answer. Absent when nothing waits, and from a server
+        from before it."
+      required:
+        - runId
+        - conversationId
+        - since
+        - skippedRuns
+      properties:
+        runId:
+          type: string
+          description: The run that waits.
+        conversationId:
+          type: string
+          description: The conversation the question is in, where the caller answers it.
+        since:
+          type: string
+          format: date-time
+          description: When that run started.
+        skippedRuns:
+          type: integer
+          minimum: 0
+          description: How many of the routine's scheduled times were skipped since,
+            because it still waits.
     RoutinePage:
       type: object
       required:

@@ -171,7 +171,10 @@ you're looking at, **New Subthread**, **Inbox**, **All routines**, **Explore Bot
 settings**, and that Bot's tasks and routines. Type two characters or more and it finds Bots, your
 conversations (each naming its Bot and where the words were), files in your conversations by name,
 where your OpenBot offers it, and the pages and actions whose name matches. Use the arrow keys and
-Enter, or press a row. **Show more conversations** lists more.
+Enter, or press a row. **Show more conversations** lists more. A conversation found by its first
+message or its last one quotes the words it found ("Research · Last message · …the launch numbers")
+and, where your OpenBot offers it, opens at that message, marked. One found by its name opens as
+usual.
 
 Search looks through everything your sidebar lists (your subthreads, the work your Bots handed out,
 group and shared conversations, and your chat with each Bot), and finds each one by the title the
@@ -181,7 +184,9 @@ has named yet is **New subthread**.
 The filter button beside the search box narrows the conversations, where your OpenBot offers it:
 
 - **All Bots**, or one Bot: only conversations with it.
-- **Led by**: **You** (the default), **Bot** (subthreads a Bot started for you), or **All**.
+- **Led by**: **You** (the default), **Bot** (subthreads a Bot started for you), or **All**. Once
+  you type, the words search every conversation whoever leads it, and no choice is marked; pick one
+  to narrow them.
 - **Unread**, **For review** (waiting on you), **Pinned**, **Shared** (with another person, or with
   more than one Bot) and **Archived**.
 
@@ -789,7 +794,10 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   above the message box, never again as a line in the chat.
 - **Follow a piece of work.** The line under the Bot's reply shows both Bots' pictures and the
   work's title, with three dots while it's working; point at it to see who's on it and where it
-  stands. Press the title to open its subthread. Once the work is done or stopped, the line turns
+  stands. Work you stopped reads **Stopped**. Where the Bot said what the work should achieve when it
+  handed it out, a line starting **Goal:** says it. Work OpenBot holds to a limit shows it beside its
+  title, and on that line: **Draft only** work may read and draft, but never sends, shares,
+  publishes or pays, and **Read only** work changes nothing. Press the title to open its subthread. Once the work is done or stopped, the line turns
   quiet and has no menu. When the work made an artifact, the artifact's card shows with the result
   in your chat, as well as in the work's subthread.
 - **Answer a Bot that's driving.** In a subthread the Bot drives, the message box is locked, but you
@@ -913,7 +921,8 @@ When a Bot stops to ask you before it uses a tool, see
 ## When your message wasn't sent
 
 A message that didn't send says so under the conversation, and its words go back in the message box.
-This includes a suggestion you pressed, a button a Bot drew, and a new conversation's first message.
+This includes a suggestion you pressed, a button a Bot drew, a new conversation's or a new subthread's
+first message, and a message in a group or a shared conversation.
 
 - If sending it again may work (OpenBot couldn't be reached, or was busy), press **Try again**. It
   sends the message once, even if the first try got further than it seemed.
@@ -930,8 +939,14 @@ A Bot can put a question in the conversation: something to approve, a choice, a 
 skill to create. If the question ends before you answer it, its card says **Not answered**, whatever
 Bot asked:
 
-- **The conversation went on without an answer.** The Bot withdrew the question, its turn failed, or
-  someone pressed **Stop**.
+- **The conversation went on without an answer.** You sent something else in that conversation, the
+  Bot withdrew the question, its turn failed, or someone pressed **Stop**. A question closes only
+  when you go on in its own conversation: a routine running there, or another Bot's answer coming
+  back to it, leaves it, and one from another
+  chat, another Bot or a routine waits until you answer it. A question from a job a Bot handed to a
+  helper stays open while you talk about something else in the main chat; allow it later and the
+  helper does it in its own conversation. A closed question leaves everything that lists what waits on you at
+  once, the dock above the message box included.
 - **The Bot didn't take your answer.** You answered, and the Bot turned the answer down.
 
 If the Bot had already stopped waiting when you pressed the button, the card says it couldn't send
@@ -2142,9 +2157,10 @@ and every open invitation is a seat. Type a number into **Seats** to see what th
 each seat costs the price of its band (the first few seats at one price, the next ones at another),
 and the breakdown lists each band's seats, what one more seat would add, and the monthly total. **All
 seat rates** lists every band. Past the last listed seat you pay for that many until you agree a
-price with sales. On the free trial, **Set up billing** opens the same payment page as **Add a card**,
-and **Back to billing** goes back. Trying numbers changes nothing. Where there's no price to show,
-Billing offers **See pricing** instead.
+price with sales. The prices show even before your organization can pay by card, the way a pricing
+page shows them before you buy. On the free trial, once your organization can pay by card, **Set up
+billing** opens the same payment page as **Add a card**; **Back to billing** goes back. Trying
+numbers changes nothing. Where there's no price to show, Billing offers **See pricing** instead.
 
 You can also ask your Bot, as an owner or an admin, "What does our plan cost?" or "What would one
 more seat add?". It shows the same three numbers as Estimate your bill, with a link to open it. It
