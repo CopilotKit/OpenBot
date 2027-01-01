@@ -52,16 +52,22 @@ import {
   forgetUnsent,
   handBackUnsent,
   keepUnsent,
+  noteSentUnder,
   putBackFirstMessage,
   putBackUnsent,
   putInBox,
+  sentUnderOf,
+  takeBackDelivered,
 } from "@/components/channels/composer/kept-first-message";
 import { sendBoxAgain } from "@/components/channels/composer/send-again";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
 import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
-import { ConversationView } from "@/components/channels/conversation-view";
+import {
+  ConversationView,
+  queueBehindTurn,
+} from "@/components/channels/conversation-view";
 import { LostBotNotice } from "@/components/channels/lost-bot-notice";
 import { ProgressRow } from "@/components/channels/progress-row";
 import { useRunStatus } from "@/components/channels/run-status";
@@ -400,6 +406,9 @@ const STOP_FAILED = "Couldn't stop the Bot. Try again.";
 
 /** What a turn that never left the browser says, with the person's words back in the box. */
 const NOT_SENT = "Your message wasn't sent. Try again.";
+
+/** Where a conversation keeps what waits as queued (`queue-store.ts`), by the conversation. */
+const conversationQueueKey = (channelId: string) => `conversation:${channelId}`;
 
 /**
  * NO SEND FAILS WITHOUT A WORD. A failure already said on screen (the notice under the transcript, a
@@ -1785,6 +1794,10 @@ export function ChannelChat({
           const inThread = new Set(
             [...stored.messages, ...agent.messages].map(({ id }) => id),
           );
+          // What a failed send put in the box while its page went away, when the server had the
+          // message after all: out of the box again, by its id (`takeBackDelivered`).
+          if (takeBackDelivered(channel.id, inThread))
+            setComposerOpenings((count) => count + 1);
           const unsent = putBackUnsent(channel.id, inThread);
           if (unsent?.said === "put back")
             setComposerOpenings((count) => count + 1);
@@ -4126,6 +4139,8 @@ export function ChannelChat({
         // Queued, it waits in the queue, which keeps it; otherwise its words go back in the box.
         if (error instanceof StillWorkingError) forgetUnsent(channel.id);
         else handBackUnsent(channel.id);
+        // Whatever puts its words back in the box records them under this id (`recordPutBack`).
+        noteSentUnder(error, message.id);
         throw error;
       }
       // The turn ran: the server has the message.
@@ -4186,7 +4201,10 @@ export function ChannelChat({
     }: { noBox?: { text: string; attachments?: readonly Attachment[] } } = {},
   ) => {
     if (error instanceof StillWorkingError && !noBox) return;
-    if (noBox && putInBox(channel.id, noBox.text, noBox.attachments))
+    if (
+      noBox &&
+      putInBox(channel.id, noBox.text, noBox.attachments, sentUnderOf(error))
+    )
       setComposerOpenings((count) => count + 1);
     if (typeof error === "object" && error !== null && saidOnScreen.has(error))
       return;
@@ -4737,6 +4755,20 @@ export function ChannelChat({
     });
   };
 
+  /** Queued behind the turn this screen has going, if it has one (`askFromComponent`). */
+  const queuedBehindTurn = (text: string): boolean => {
+    const working =
+      agentRef.current.isRunning ||
+      turnsRef.current > 0 ||
+      turnsGoingAway(channel.id) > 0 ||
+      carriedByServerRef.current;
+    if (!working) return false;
+    queueBehindTurn(conversationQueueKey(channel.id), text);
+    return true;
+  };
+  const queuedBehindTurnRef = useRef(queuedBehindTurn);
+  queuedBehindTurnRef.current = queuedBehindTurn;
+
   /**
    * Component buttons speak as user turns without forcing every transcript card to re-render.
    *
@@ -4744,15 +4776,22 @@ export function ChannelChat({
    * `turnFailure`), and a voided promise with nothing on the end of it is an unhandled rejection. It
    * is said, never dropped (`sayUnsaid`): the words came from a button inside a rendered card, not
    * from a box, so they go in the conversation's box, and Try again sends them from there.
+   *
+   * EXCEPT ONE PRESSED WHILE THE BOT IS STILL WORKING: no failure, so it waits as queued, as a
+   * message typed then does, and goes once the turn is over (`queueBehindTurn`). Only while this
+   * screen has the turn going, the same turn `pending` tells the view, whose end sends the queue.
    */
   const askFromComponent = useCallback((text: string) => {
     // A button a Bot drew: Bots can't run until a card is added, and the dialog says why.
     if (stopIfNeedsCard()) return;
-    void sayRef
-      .current(text)
-      .catch((error: unknown) =>
-        sayUnsaidRef.current(error, { noBox: { text } }),
-      );
+    void sayRef.current(text).catch((error: unknown) => {
+      if (
+        error instanceof StillWorkingError &&
+        queuedBehindTurnRef.current(text)
+      )
+        return;
+      sayUnsaidRef.current(error, { noBox: { text } });
+    });
   }, []);
 
   /**
@@ -5467,7 +5506,7 @@ export function ChannelChat({
              */
             queueWhileBusy
             // And kept by the conversation, so it outlives a switch to another one and a reload.
-            queueKey={`conversation:${channel.id}`}
+            queueKey={conversationQueueKey(channel.id)}
             // Where the server takes one, a queued message also reaches the Bot at its next step.
             midTurnMessages={midTurnMessages}
             // Not while what was kept from last time is up: that is a transcript, drawn as one.
