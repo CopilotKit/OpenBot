@@ -1970,9 +1970,10 @@ providers**, **Routines**, **Memory** (the facts every Bot shares), **Skills**, 
 **Computer**, **Approvals** (your approval mode) and, in the personal edition, **Activity**. Then
 **Explore Bots**, with how many you have. **Memory** and **Skills** open inside Settings, with Back
 to Every Bot, and end with **By Bot**: each of your Bots with how many facts of its own it keeps,
-or how many skills it has, opening that Bot's page. Where your organization has Learning and
-OpenBot can run a browser for you, **Skills** starts with **Teach a Bot**, where you show a Bot a
-task once in your browser.
+or how many skills it has, opening that Bot's page. On **Memory**, **Add fact** and **Import facts**
+sit under your facts. On **Skills**, the **Every Bot** list holds your skills, with **New skill** and
+**Upload skill** under them. Where your organization has Learning and OpenBot can run a browser for
+you, **Skills** starts with **Teach a Bot**, where you show a Bot a task once in your browser.
 
 **Skin**, under General's Preferences after Appearance, changes how OpenBot looks for you, on
 every device: **OpenBot**, **OpenDuet** (one phone-width column, a menu and a Chat and Tasks bar),
