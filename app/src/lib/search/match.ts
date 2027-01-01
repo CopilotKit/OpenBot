@@ -1,4 +1,4 @@
-import { untitledLine } from "@/lib/channels/label";
+import { sidebarTitle } from "@/lib/channels/label";
 import type { ChannelSummary } from "@/lib/channels/queries";
 
 /**
@@ -6,9 +6,16 @@ import type { ChannelSummary } from "@/lib/channels/queries";
  * were, and whether the words name a place to go rather than something to find.
  */
 
-/** What the list calls a conversation. */
-export function conversationTitle(channel: ChannelSummary): string {
-  return channel.summary || untitledLine(channel) || "New conversation";
+/**
+ * What the sidebar calls a conversation, so a search shows it by the same title (`sidebarTitle`,
+ * which the server's search matches by too): a main chat "Chat with {Bot}", a subthread nobody named
+ * "New subthread". `botName` is its Bot's name as the person's list of Bots has it now.
+ */
+export function conversationTitle(
+  channel: ChannelSummary,
+  botName: string = channel.name,
+): string {
+  return sidebarTitle(channel, botName);
 }
 
 /** How much of a message is shown around the words: 12 characters before, 80 in all. */
@@ -28,8 +35,9 @@ const PART: Record<string, string> = {
  * (the name, the first message and the last), so one of them holds the words or the Bot's name did.
  *
  * THE SERVER'S WORDS WHERE IT SAYS THEM. A server that names the message it found
- * (`matchedMessage`, where getDeployment says `conversationActivityMessageId`) quotes it, and one it found by the name
- * alone quotes nothing. Only an older server's result is guessed here, from the fields it sends.
+ * (`matchedMessage`, where getDeployment says `conversationActivityMessageId`) quotes it, and one
+ * it found by the name alone quotes nothing. Only an older server's result is guessed here, from
+ * the fields it sends. The quote is never the title: the row's title is `conversationTitle`'s.
  */
 export function matchLine(
   channel: ChannelSummary,
@@ -48,7 +56,7 @@ export function matchLine(
   }
   if (serverQuotes) return name;
   const fields: [string, string | null | undefined][] = [
-    ["Title", channel.summary],
+    ["Title", conversationTitle(channel)],
     ["First message", channel.opening],
     ["Last message", channel.lastMessage],
   ];

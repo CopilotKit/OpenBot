@@ -222,6 +222,12 @@ export type ChannelSummary = AgentChannel & {
    */
   state?: string;
   /**
+   * How this member answered the newest approval asked of them in it, as the server said on a list's
+   * read (ConversationDecision): approved or declined. Absent while it waits, where none was
+   * answered, from a server that predates it, and from anything but a list or a search.
+   */
+  decision?: ConversationSummary["decision"];
+  /**
    * Whether this is a task's own conversation, which holds one piece of work started from a
    * check-in. Absent from a server that predates tasks, which reads as not one.
    */
@@ -545,13 +551,22 @@ export async function readRosterPage(cursor?: string): Promise<ChannelPage> {
  * One Bot's conversations, newest first, `limit` at a time: the Bots panel's list under a Bot, read
  * from the server (`botId` on listConversations) so a Bot's older conversations are there too, not
  * only the ones the roster happens to have loaded. Group conversations are listed under each Bot.
+ *
+ * With `sidebarSet` (only where getDeployment says `subthreadSearch`), the Bot's share of what the new
+ * design's sidebar lists, the set its search reads: its subthreads, the work it handed out and the
+ * person's main chat with it (listConversations `subthreads` with `mainChats`), archived ones too.
+ * FOUND ON STAGING (1.5): a Bot's Activity read the old list, which leaves every subthread out, so a
+ * subthread with an approval never showed there with Approved or Declined.
  */
 export function botConversationsInfiniteQueryOptions(
   botId: string,
   limit: number,
+  sidebarSet = false,
 ) {
   return infiniteQueryOptions({
-    queryKey: channelKeys.byBot(botId),
+    queryKey: sidebarSet
+      ? ([...channelKeys.byBot(botId), "sidebar-set"] as const)
+      : channelKeys.byBot(botId),
     // Patched by the socket as the roster is, and read again with it on a reconnect.
     staleTime: CONVERSATION_LIST_FRESH_MS,
     initialPageParam: "",
@@ -561,6 +576,7 @@ export function botConversationsInfiniteQueryOptions(
           organizationId(),
           {
             botId,
+            ...(sidebarSet ? { subthreads: true, mainChats: true } : {}),
             limit,
             ...(pageParam ? { cursor: pageParam as string } : {}),
           },

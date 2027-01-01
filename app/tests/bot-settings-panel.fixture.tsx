@@ -82,28 +82,130 @@ const HIDDEN = [
   },
 ];
 
-const CONVERSATIONS = [
-  ["enterprise", "Enterprise pipeline impact", "2026-12-30T10:48:00Z"],
-  ["funnel", "Weekly funnel report", "2026-12-29T16:05:00Z"],
-  ["activation", "Activation by channel", "2026-12-28T09:12:00Z"],
-].map(([id, summary, lastMessageAt]) => ({
-  id,
+/*
+ * The Bot's conversations, one in each state the server says (listConversations `state`), as the
+ * design's Activity lists them: three today (a time), the rest before (a date). Then how the person
+ * answered an approval (`decision`): approved, and declined in one that is archived; and one with a
+ * Bot's answer the person hasn't read. The layout test holds each row to them (CONVERSATION_ROWS there).
+ */
+type Row = {
+  id: string;
+  summary: string | null;
+  at: string;
+  state: string;
+  decision?: string;
+  archived?: true;
+  unread?: true;
+  main?: true;
+  lastMessage?: string;
+};
+const conversationOf = (row: Row) => ({
+  id: row.id,
+  state: row.state,
+  ...(row.decision ? { decision: row.decision } : {}),
+  ...(row.archived ? { archivedAt: "2026-12-28T09:00:00Z" } : {}),
+  ...(row.main ? { main: true } : {}),
   name: BOT.name,
   botIds: [BOT.id],
-  threadId: `thread-${id}`,
+  threadId: `thread-${row.id}`,
   active: true,
-  lastMessageAt,
-  summary,
+  lastMessageAt: row.at,
+  summary: row.summary,
   opening: null,
-  lastMessage: "Done.",
+  lastMessage: row.lastMessage ?? "Done.",
   lastMessageBotId: BOT.id,
   createdAt: "2026-12-01T09:00:00Z",
   pinned: false,
-  lastReadAt: lastMessageAt,
+  // Read when its last message came, unless the Bot's answer waits unread.
+  lastReadAt: row.unread ? "2026-12-29T09:00:00Z" : row.at,
   canRename: true,
   task: false,
   work: [],
-}));
+});
+const CONVERSATIONS = (
+  [
+    {
+      id: "enterprise",
+      summary: "Enterprise pipeline impact",
+      at: "2026-12-31T10:48:00Z",
+      state: "working",
+    },
+    {
+      id: "signups",
+      summary: "Signups after the pricing launch",
+      at: "2026-12-31T10:42:00Z",
+      state: "input",
+    },
+    {
+      id: "activation",
+      summary: "Activation by channel",
+      at: "2026-12-31T10:18:00Z",
+      state: "approval",
+    },
+    {
+      id: "trial",
+      summary: "Trial conversion by cohort",
+      at: "2026-12-30T09:56:00Z",
+      state: "idle",
+    },
+    {
+      id: "funnel",
+      summary: "Weekly funnel report",
+      at: "2026-12-29T16:05:00Z",
+      state: "done",
+      unread: true,
+    },
+    {
+      id: "pricing",
+      summary: "Pricing page review",
+      at: "2026-12-28T11:20:00Z",
+      state: "done",
+      decision: "approved",
+    },
+    {
+      id: "churn",
+      summary: "Churn by plan",
+      at: "2026-12-27T15:40:00Z",
+      state: "done",
+      decision: "declined",
+      archived: true,
+    },
+  ] satisfies Row[]
+).map(conversationOf);
+
+/*
+ * What only the new design's sidebar set holds for the Bot (listConversations `subthreads` with
+ * `mainChats`, the set its search reads), which the old list leaves out: a subthread whose approval
+ * the person approved, one nobody has named whose approval they declined (its Bot's question is its
+ * last message, never its title: "New subthread"), and the person's main chat with the Bot, listed
+ * as the sidebar lists it ("Chat with Growth Analyst"), never under a summary it once had.
+ */
+const SIDEBAR_ONLY = (
+  [
+    {
+      id: "venues",
+      summary: "Venue shortlist",
+      at: "2026-12-31T09:30:00Z",
+      state: "done",
+      decision: "approved",
+    },
+    {
+      id: "unnamed",
+      summary: null,
+      at: "2026-12-30T08:00:00Z",
+      state: "done",
+      decision: "declined",
+      lastMessage: "Which day should I check the venues?",
+    },
+    {
+      id: "main-growth",
+      summary: "Pipeline notes from March",
+      at: "2026-12-26T10:00:00Z",
+      state: "idle",
+      main: true,
+    },
+  ] satisfies Row[]
+).map(conversationOf);
 
 const MEMORIES = [
   ["weekly", "Weekly reports compare equal periods.", BOT.id],
@@ -224,6 +326,8 @@ async function answer(
       botBrowserSignIns: true,
       conversationFiles: true,
       botAdmin: true,
+      // Activity reads the sidebar's set (listConversations `subthreads` with `mainChats`).
+      subthreadSearch: true,
     });
   // Setup's kept pages: the Bots it may ask (Sales), what a reset would delete, and the models
   // people may use with it.
@@ -428,13 +532,23 @@ async function answer(
         bot: { botId: bot.id, pinned: bot.pinned, placed: true },
       })),
     });
-  // The Bot's conversations, for Activity; the frame's own list reads none.
-  if (method === "GET" && path === `${org}/conversations`)
+  // The Bot's conversations, for Activity: the sidebar's set where asked for it (`subthreads` with
+  // `mainChats`), else the old list, which leaves its subthreads and main chat out. The frame's own
+  // list reads none.
+  if (method === "GET" && path === `${org}/conversations`) {
+    const params = url.searchParams;
+    const sidebarSet =
+      params.get("subthreads") === "true" && params.get("mainChats") === "true";
     return Response.json({
       conversations:
-        url.searchParams.get("botId") === BOT.id ? CONVERSATIONS : [],
+        params.get("botId") !== BOT.id
+          ? []
+          : sidebarSet
+            ? [...CONVERSATIONS, ...SIDEBAR_ONLY]
+            : CONVERSATIONS,
       nextCursor: null,
     });
+  }
   // Who it is published to, for Sharing: nobody.
   if (method === "GET" && path === `${org}/team-bots`)
     return Response.json({ teamBots: [], nextCursor: null });

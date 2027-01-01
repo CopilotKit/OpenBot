@@ -7,12 +7,12 @@
  */
 export interface ConversationDriverCounts {
   /**
-   * The conversations a person drives (driver person).
+   * The conversations a person drives (driver person), and those waiting on the caller whoever drives them.
    * @minimum 0
    */
   person: number;
   /**
-   * The conversations a Bot drives (driver bot).
+   * The conversations a Bot drives (driver bot), and those waiting on the caller whoever drives them.
    * @minimum 0
    */
   bot: number;

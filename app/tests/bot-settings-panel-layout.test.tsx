@@ -178,6 +178,44 @@ async function open(
 /** The moment the page's clock is pinned to: midday the day after the fixture's newest change. */
 const NOW = new Date("2026-12-31T12:00:00Z");
 
+/**
+ * Activity's conversations, newest first, as the fixture's server gives them: one in each state
+ * (approval, input, working, done, idle), as the design's activity scene lists them; then how the
+ * person answered an approval in two (approved, declined), one of them archived; and one unread. With
+ * them, what the sidebar lists of the Bot's that the old list left out: two subthreads whose
+ * approvals were answered (approved, declined) and the person's main chat. Each row: its address, its
+ * state, the decision it shows, archived, unread.
+ */
+const CONVERSATION_ROWS = [
+  ["/channel/enterprise", "working", null, false, false],
+  ["/channel/signups", "input", null, false, false],
+  ["/channel/activation", "approval", null, false, false],
+  ["/channel/venues", "done", "approved", false, false],
+  ["/channel/trial", "idle", null, false, false],
+  ["/channel/unnamed", "done", "declined", false, false],
+  ["/channel/funnel", "done", null, false, true],
+  ["/channel/pricing", "done", "approved", false, false],
+  ["/channel/churn", "done", "declined", true, false],
+  ["/channel/main-growth", "idle", null, false, false],
+];
+
+/**
+ * Each of Activity's rows by the title it shows, as the sidebar and its search title it: a main chat
+ * "Chat with {Bot}", any other its name, else "New subthread", never a message.
+ */
+const CONVERSATION_TITLES = [
+  "Enterprise pipeline impact",
+  "Signups after the pricing launch",
+  "Activation by channel",
+  "Venue shortlist",
+  "Trial conversion by cohort",
+  "New subthread",
+  "Weekly funnel report",
+  "Pricing page review",
+  "Churn by plan",
+  "Chat with Growth Analyst",
+];
+
 const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 
@@ -638,6 +676,74 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
                 .w,
               22,
             );
+            // Each row, found by what carries it on the row that opens it: where it stands
+            // (`data-conversation-state`, the server's `state`), the decision it shows in its place
+            // (`data-conversation-decision`), its archived mark (`data-archived`) and its unread dot
+            // (`data-unread`, named Unread to a screen reader).
+            const rows = await page
+              .locator("[data-conversations] .bot-settings-row")
+              .evaluateAll((found) =>
+                found.map((row) => [
+                  row.getAttribute("href"),
+                  row
+                    .querySelector("[data-conversation-state]")
+                    ?.getAttribute("data-conversation-state") ?? null,
+                  row
+                    .querySelector("[data-conversation-decision]")
+                    ?.getAttribute("data-conversation-decision") ?? null,
+                  row.querySelector("[data-archived]") !== null,
+                  row.querySelector('[data-unread][role="img"][aria-label]') !==
+                    null,
+                ]),
+              );
+            expect(rows).toEqual(CONVERSATION_ROWS);
+            // Every row's line is the row's own line under its title (the activity scene's `.wRow
+            // em`: 12px, 13px on a phone), 2px under it, one line inside the row, nothing spilling
+            // out; the unread dot sits inside the row, the design's 7px.
+            const lines = await page
+              .locator("[data-conversations] .bot-settings-row")
+              .evaluateAll((found) =>
+                found.map((row) => {
+                  const line = row.querySelector(".bot-settings-text em");
+                  const words = line?.querySelector(
+                    "[data-conversation-state]",
+                  );
+                  const title = row.querySelector(".bot-settings-text b");
+                  const dot = row.querySelector("[data-unread]");
+                  if (!line || !words || !title) return null;
+                  const box = line.getBoundingClientRect();
+                  const rowBox = row.getBoundingClientRect();
+                  const css = getComputedStyle(line);
+                  return {
+                    size: Number.parseFloat(getComputedStyle(words).fontSize),
+                    gap: box.top - title.getBoundingClientRect().bottom,
+                    inside:
+                      box.left >= rowBox.left && box.right <= rowBox.right,
+                    oneLine:
+                      box.height < Number.parseFloat(css.lineHeight) * 1.5,
+                    spills: line.scrollWidth > line.clientWidth,
+                    dot: dot
+                      ? {
+                          w: dot.getBoundingClientRect().width,
+                          inside:
+                            dot.getBoundingClientRect().right <= rowBox.right,
+                        }
+                      : null,
+                  };
+                }),
+              );
+            for (const line of lines) {
+              expect(line).not.toBeNull();
+              near(line?.size ?? 0, device === "desktop" ? 12 : 13);
+              near(line?.gap ?? -1, 2);
+              expect(line?.inside).toBe(true);
+              expect(line?.oneLine).toBe(true);
+              expect(line?.spills).toBe(false);
+              if (line?.dot) {
+                near(line.dot.w, 7);
+                expect(line.dot.inside).toBe(true);
+              }
+            }
             await save(page, `bot-activity-${device}-${theme}-${engine}`);
 
             // Changes, from the audit log: each a row of two lines, padded and cornered as every
@@ -876,4 +982,63 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
           }
         }, 120_000);
       }
+});
+
+/*
+ * FOUND ON STAGING (1.5): a Bot's Activity read the old list, which leaves every subthread out, so a
+ * subthread whose approval the person answered never showed there with Approved or Declined. Activity
+ * lists the sidebar's set (listConversations `subthreads` with `mainChats`, where getDeployment says
+ * `subthreadSearch`), each row by the sidebar's title, from a server that lists subthreads only when
+ * asked for them.
+ */
+describe.skipIf(!asked)("a Bot's Activity lists what the sidebar lists", () => {
+  for (const [device, viewport] of [
+    ["desktop", DESKTOP],
+    ["phone", PHONE],
+  ] as const)
+    test(`${device}, in chromium`, async () => {
+      const page = await open("chromium", "light", viewport);
+      try {
+        // Opened as the test above opens it, styled before a press, as a person sees it.
+        await page.locator("#open-bot-settings").waitFor();
+        await style(page);
+        await page.locator("#open-bot-settings").click();
+        await page.getByRole("button", { name: /^Explore Bots/ }).waitFor();
+        await style(page);
+        await page.getByRole("button", { name: /^Activity/ }).click();
+        const rows = page.locator("[data-conversations] .bot-settings-row");
+        await expectSettled(() =>
+          rows.evaluateAll((found) =>
+            found.map((row) => row.getAttribute("href")),
+          ),
+        ).toEqual(CONVERSATION_ROWS.map(([href]) => href));
+        // Where each stands, with the decision a subthread's approval got.
+        const read = await rows.evaluateAll((found) =>
+          found.map((row) => [
+            row.getAttribute("href"),
+            row
+              .querySelector("[data-conversation-state]")
+              ?.getAttribute("data-conversation-state") ?? null,
+            row
+              .querySelector("[data-conversation-decision]")
+              ?.getAttribute("data-conversation-decision") ?? null,
+            row.querySelector("[data-archived]") !== null,
+            row.querySelector('[data-unread][role="img"][aria-label]') !== null,
+          ]),
+        );
+        expect(read).toEqual(CONVERSATION_ROWS);
+        await expectSettled(() =>
+          rows.evaluateAll((found) =>
+            found.map(
+              (row) =>
+                row.querySelector(".bot-settings-text b")?.textContent ?? null,
+            ),
+          ),
+        ).toEqual(CONVERSATION_TITLES);
+        await style(page);
+        await save(page, `bot-activity-sidebar-set-${device}-chromium`);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
 });

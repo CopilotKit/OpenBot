@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { afterAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
@@ -16,6 +16,8 @@ import { test } from "./renderer-crash";
  * - every empty state in Bot settings sits inside the panel's column, in from each side as far as
  *   its section's title (Skills and Memory). Found on the staging walk: they ran 20px past the edge,
  *   shadcn's `w-full` Empty with the panel's 10px beside it;
+ * - every subhead starts where the rows under it start their icons and words, a group's own
+ *   ("Every Bot", "Continue a conversation") included: it once sat 10px further in;
  * - Notifications draws each way as a row under Continue a conversation, with no empty box;
  * - New Bot's Connectors & computer with no accounts links the Connectors page inside the dialog.
  *
@@ -107,11 +109,12 @@ const scripts: Record<string, string> = {};
 const browsers: Browser[] = [];
 const launched = new Map<string, Promise<Browser>>();
 
-beforeAll(async () => {
-  if (!asked) return;
+// Bundled as the file loads, as the other layout tests do: a hook's 5 s limit is too short for two
+// bundles on a busy machine.
+if (asked) {
   scripts.panel = await bundle("bot-settings-empty.fixture.tsx");
   scripts.maker = await bundle("bot-maker-layout.fixture.tsx");
-});
+}
 
 afterAll(async () => {
   await Promise.all(browsers.map((browser) => browser.close()));
@@ -220,6 +223,46 @@ async function emptyInsets(
   });
 }
 
+/**
+ * Each subhead on the page with where its words start and where the next row's icon and words
+ * start (the row's edge plus its padding), in px from the page's column.
+ */
+async function subheadEdges(
+  page: Page,
+): Promise<{ subhead: string; at: number; rows: number }[]> {
+  return page.locator(".bot-settings").evaluate((column) => {
+    const edge = column.getBoundingClientRect().left;
+    const rows = [...column.querySelectorAll<HTMLElement>(".bot-settings-row")];
+    return [
+      ...column.querySelectorAll<HTMLElement>(".bot-settings-subhead"),
+    ].flatMap((subhead) => {
+      const row = rows.find(
+        (one) =>
+          subhead.compareDocumentPosition(one) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      if (!row) return [];
+      return [
+        {
+          subhead: subhead.textContent ?? "",
+          at: Math.round(subhead.getBoundingClientRect().left - edge),
+          rows: Math.round(
+            row.getBoundingClientRect().left -
+              edge +
+              Number.parseFloat(getComputedStyle(row).paddingLeft),
+          ),
+        },
+      ];
+    });
+  });
+}
+
+/** Every subhead starts where the rows under it start their icons and words. */
+async function expectSubheadsOnTheRowsEdge(page: Page) {
+  const edges = await subheadEdges(page);
+  expect(edges.map((one) => ({ ...one, at: one.rows }))).toEqual(edges);
+}
+
 describe.skipIf(!asked)(
   "A Bot with nothing yet, in Bot settings and New Bot",
   () => {
@@ -260,6 +303,7 @@ describe.skipIf(!asked)(
                 await style(page);
                 await save(page, name(`bot-${page_}-empty`));
                 expect(await overflowing(page)).toEqual([]);
+                await expectSubheadsOnTheRowsEdge(page);
                 // In from each side as far as its section's title starts, never at the edge.
                 const insets = await emptyInsets(page);
                 expect(insets.length).toBeGreaterThan(0);
@@ -286,6 +330,7 @@ describe.skipIf(!asked)(
               expect(await emptyInsets(page)).toEqual([]);
               // Every way a row of the panel's size, Microsoft Teams among them, said as not offered.
               await save(page, name("bot-notifications-rows"));
+              await expectSubheadsOnTheRowsEdge(page);
               // Whether a way not offered can be pressed depends on who is looking (whoever runs
               // OpenBot sees Set it up); either way it says so on its row.
               const rows = await ways
