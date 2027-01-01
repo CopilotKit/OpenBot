@@ -464,6 +464,11 @@ export function forgetUnsent(channelId: string): void {
   letGoOf(channelId, kept, true);
 }
 
+/** Whether this page keeps a message of the conversation's, for the server or the next page. */
+export function keepsUnsent(channelId: string): boolean {
+  return keptHere.has(channelId);
+}
+
 /**
  * The send failed and its words went back in the box, which keeps them. Kept a little longer as
  * handed back: a page gone before it could say so (reloaded while the run's request was on its way)

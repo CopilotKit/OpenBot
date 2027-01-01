@@ -56,6 +56,7 @@ import {
   forgetFirstMessage,
   forgetUnsent,
   handBackUnsent,
+  keepsUnsent,
   keepUnsent,
   noteSentUnder,
   putBackFirstMessage,
@@ -66,7 +67,10 @@ import {
 } from "@/components/channels/composer/kept-first-message";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { listenForPutBack } from "@/components/channels/composer/put-back";
-import { StillWorkingError } from "@/components/channels/composer/queue";
+import {
+  noteKeptForTheNextPage,
+  StillWorkingError,
+} from "@/components/channels/composer/queue";
 import { conversationQueueKey } from "@/components/channels/composer/queue-store";
 import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
 import { sendBoxAgain } from "@/components/channels/composer/send-on-open";
@@ -127,6 +131,7 @@ import {
   withLeftAnswers,
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { pageLeaving } from "@/lib/cancelled-reads";
 import { askAgain, wordsOf } from "@/lib/channels/ask-again";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import { useCatchUp } from "@/lib/channels/catch-up";
@@ -4420,8 +4425,14 @@ export function ChannelChat({
           replyTo,
         );
       } catch (error) {
-        // Queued, it waits in the queue, which keeps it; otherwise its words go back in the box.
-        if (error instanceof StillWorkingError) forgetUnsent(channel.id);
+        /*
+         * Queued, it waits in the queue, which keeps it; otherwise its words go back in the box. A
+         * page that is going does neither: its kept copy stays, for the next page to decide on, and
+         * is the message's one owner, so the queue doesn't park it too (`restoreFailedRun`).
+         */
+        if (pageLeaving()) {
+          if (keepsUnsent(channel.id)) noteKeptForTheNextPage(error);
+        } else if (error instanceof StillWorkingError) forgetUnsent(channel.id);
         else handBackUnsent(channel.id);
         // Whatever puts its words back in the box records them under this id (`recordPutBack`).
         noteSentUnder(error, message.id);
