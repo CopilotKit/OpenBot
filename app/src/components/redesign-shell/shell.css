@@ -142,7 +142,7 @@
   border-radius: var(--radius);
   outline: 2px solid var(--ring);
   outline-offset: 2px;
-  box-shadow: 0 2px 12px #0002;
+  box-shadow: var(--elevation-skip);
   background: var(--background);
   color: var(--foreground);
 }
