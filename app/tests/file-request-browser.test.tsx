@@ -311,10 +311,8 @@ describe.skipIf(!asked)("a Bot's request for a file", () => {
           await picker(page).waitFor();
           await shoot(page, shots, `file-request-picker-${at}`);
           // Nothing leaves before a file is chosen.
-          expect(
-            await picker(page)
-              .getByRole("button", { name: "Send file" })
-              .isDisabled(),
+          await expectSettled(() =>
+            picker(page).getByRole("button", { name: "Send file" }).isDisabled(),
           ).toBe(true);
           await picker(page)
             .locator('input[type="file"]')
