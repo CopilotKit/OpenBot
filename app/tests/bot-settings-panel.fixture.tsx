@@ -82,6 +82,7 @@ async function answer(
       personalOrder: true,
       botComputers: true,
       botBrowserSignIns: true,
+      conversationFiles: true,
     });
   // Its computer, for Computer settings: up and idle, its browser signed in to one site until it
   // is signed out, and no saved copies (the design's frame of the page).
@@ -98,6 +99,56 @@ async function answer(
     signIns = [];
     return Response.json({ signIns });
   }
+  // What today's Computer page has beyond the design's frame: this OpenBot inside OpenBot Desktop
+  // with one folder the Bot reads, the person's Windows computer, the computer losing its files in
+  // five days, and (the reader is an admin) the Bot's computer in Admin.
+  if (method === "GET" && path === `${org}/people/me/host-access`)
+    return Response.json({
+      connected: true,
+      desktop: true,
+      grants: [
+        {
+          id: "grant-1",
+          botId: BOT.id,
+          actorId: "dana",
+          displayName: "Reports",
+          ownerName: "Dana Fresh",
+        },
+      ],
+      pending: [],
+    });
+  if (method === "GET" && path === `${org}/windows-computer`)
+    return Response.json({
+      available: true,
+      connected: true,
+      enrolled: true,
+      control: null,
+      recording: { active: false },
+    });
+  if (method === "GET" && path === `${computer}/retention`)
+    return Response.json({
+      computer: `bot:${BOT.id}`,
+      removeUnusedAfterDays: 30,
+      unusedSince: new Date(Date.now() - 25 * 86_400_000).toISOString(),
+      removesAt: new Date(Date.now() + 5 * 86_400_000).toISOString(),
+      removedAt: null,
+    });
+  if (method === "GET" && path === `${org}/computers`)
+    return Response.json({
+      computers: [
+        {
+          computer: `bot:${BOT.id}`,
+          kind: "bot",
+          botId: BOT.id,
+          running: true,
+          startedAt: new Date().toISOString(),
+        },
+      ],
+      isolation: "per-person",
+      nextCursor: null,
+    });
+  if (method === "GET" && path === `${org}/conversations/chat-1/files`)
+    return Response.json({ items: [], nextCursor: null });
   if (method === "GET" && path === `${computer}/workspace-snapshots`)
     return Response.json({
       computer: "person:dana",

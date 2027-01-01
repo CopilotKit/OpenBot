@@ -1026,7 +1026,7 @@ function summaryFor(
 /** The Bot id Stop folder access is addressed to: every Bot at once. */
 const ALL_BOTS = "*";
 
-function ownerLabel(grant: { ownerName?: string; ownerEmail?: string }) {
+export function ownerLabel(grant: { ownerName?: string; ownerEmail?: string }) {
   return grant.ownerName ?? grant.ownerEmail ?? "the desktop owner";
 }
 
@@ -1038,7 +1038,7 @@ function ownerLabel(grant: { ownerName?: string; ownerEmail?: string }) {
  * person reading, so it says OpenBot Desktop is asking them, in a window. It used to say "waiting for
  * approval from the desktop owner" to the desktop's owner, and "Listing files from the desktop owner".
  */
-function pendingSentence(
+export function pendingSentence(
   request: HostAccessPendingOperation,
   personal: boolean,
 ): string {

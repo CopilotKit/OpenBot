@@ -530,10 +530,18 @@ const SIGNED_IN_AT = (() => {
   return today.toISOString();
 })();
 
+const ME_PATH = "/api/v2/organizations/default/people/me";
+
 /**
  * The server for Bot settings plus the Bot's computer: off (`absent`) or in a state and activity a
  * test names, its browser signed in to one site, and one saved copy. Sign out, Restore and Wake
  * answer as the server does, and each write is kept.
+ *
+ * What today's Computer page has beyond the design's frame is served only where a test asks for it:
+ * `desktop`, this OpenBot inside OpenBot Desktop with one folder the Bot may read (else a hosted
+ * OpenBot, which gives no Bot a folder); `windows`, the person's Windows computer; `removing`, the
+ * computer losing its files in a few days; `admin`, the person reading an admin, with the Bot's
+ * computer in Admin's list. The conversation's Files and links are served, empty.
  */
 function servingComputer(
   bot: AgentProfile,
@@ -541,12 +549,36 @@ function servingComputer(
   {
     state = "absent",
     activity = "idle",
-  }: { state?: string; activity?: string } = {},
+    desktop = false,
+    windows = false,
+    removing = false,
+    admin = false,
+  }: {
+    state?: string;
+    activity?: string;
+    desktop?: boolean;
+    windows?: boolean;
+    removing?: boolean;
+    admin?: boolean;
+  } = {},
 ) {
   serving(bot, writes);
   const rest = globalThis.fetch;
   let signIns = [{ site: "https://folio.example", signedInAt: SIGNED_IN_AT }];
   let restore: unknown = null;
+  let grants = desktop
+    ? [
+        {
+          id: "grant-1",
+          botId: bot.id,
+          actorId: "dana",
+          displayName: "Reports",
+          ownerName: "Dana Fresh",
+        },
+      ]
+    : [];
+  const inDays = (days: number) =>
+    new Date(Date.now() + days * 86_400_000).toISOString();
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const sent = sentRequest(input, init);
     const path = sent.path.split("?")[0];
@@ -560,7 +592,94 @@ function servingComputer(
         redesign: true,
         botComputers: true,
         botBrowserSignIns: true,
+        conversationFiles: true,
       });
+    if (path === "/api/v2/people/me/organizations")
+      return Response.json({
+        organizations: [
+          {
+            id: "default",
+            slug: "acme",
+            name: "Acme",
+            role: admin ? "owner" : "member",
+            active: true,
+          },
+        ],
+        canCreate: true,
+        nextCursor: null,
+      });
+    if (path === ME_PATH)
+      return Response.json({
+        person: {
+          id: "dana",
+          email: "dana@example.com",
+          name: "Dana Fresh",
+          needsName: false,
+          image: null,
+          role: admin ? "admin" : "member",
+          onboarding: null,
+        },
+        openbotVersion: "main-20261231-1",
+      });
+    if (path === `${ME_PATH}/host-access` && sent.method === "GET")
+      return Response.json({
+        connected: true,
+        desktop,
+        grants,
+        pending: [],
+      });
+    if (path === `${ME_PATH}/host-access/grants` && sent.method === "POST") {
+      writes.push(sent);
+      const grant = {
+        id: "grant-2",
+        botId: bot.id,
+        actorId: "dana",
+        displayName: "Invoices",
+        ownerName: "Dana Fresh",
+      };
+      grants = [...grants, grant];
+      return Response.json(grant);
+    }
+    if (path.startsWith(`${ME_PATH}/host-access/grants/`)) {
+      writes.push(sent);
+      const id = path.slice(`${ME_PATH}/host-access/grants/`.length);
+      grants = grants.filter((grant) => grant.id !== id);
+      return new Response(null, { status: 204 });
+    }
+    if (path === "/api/v2/organizations/default/windows-computer")
+      return windows
+        ? Response.json({
+            available: true,
+            connected: true,
+            enrolled: true,
+            control: null,
+            recording: { active: false },
+          })
+        : new Response(null, { status: 404 });
+    if (path === `${COMPUTER}/retention`)
+      return Response.json({
+        computer: `bot:${bot.id}`,
+        removeUnusedAfterDays: 30,
+        unusedSince: removing ? inDays(-25) : null,
+        removesAt: removing ? inDays(5) : null,
+        removedAt: null,
+      });
+    if (path === "/api/v2/organizations/default/computers")
+      return Response.json({
+        computers: [
+          {
+            computer: `bot:${bot.id}`,
+            kind: "bot",
+            botId: bot.id,
+            running: false,
+            startedAt: null,
+          },
+        ],
+        isolation: "per-person",
+        nextCursor: null,
+      });
+    if (path === "/api/v2/organizations/default/conversations/chat-1/files")
+      return Response.json({ items: [], nextCursor: null });
     if (path === COMPUTER && sent.method === "GET")
       return Response.json({
         botId: bot.id,
@@ -642,12 +761,13 @@ test("Computer settings opens in the panel with how the computer stands, and Res
       "Files and sign-ins on this computer carry across chats.",
     ),
   ).toBeTruthy();
-  // Files and links: the conversation Bot settings was opened from.
+  // A hosted OpenBot gives no Bot a folder, and Windows computers are off: neither is drawn.
+  expect(within(page).queryByText("Folders on this computer")).toBeNull();
   expect(
-    within(page)
-      .getByRole("link", { name: /Files and links/ })
-      .getAttribute("href"),
-  ).toBe("/channel/chat-1?files=true");
+    within(page).queryByRole("switch", {
+      name: "Work on your Windows computer",
+    }),
+  ).toBeNull();
 
   fireEvent.click(
     within(page).getByRole("button", { name: "Resume computer" }),
@@ -818,4 +938,110 @@ test("the computer panel's settings button opens the same Computer settings, wit
   expect(router.state.location.pathname).toBe("/");
   fireEvent.click(within(page).getByRole("button", { name: "Back" }));
   await view.findByRole("complementary", { name: "Computer" });
+});
+
+test("Files and links opens the conversation's list in the side panel, with Back to Computer settings", async () => {
+  servingComputer(BOT, []);
+  const view = draw(BOT.id);
+  const page = await openComputerSettingsPage(view);
+  // A press that opens a panel, not a link away to the conversation.
+  expect(
+    within(page).queryByRole("link", { name: /Files and links/ }),
+  ).toBeNull();
+  fireEvent.click(
+    await within(page).findByRole("button", { name: /^Files and links/ }),
+  );
+  const files = await view.findByRole("complementary", {
+    name: "Files and links",
+  });
+  await within(files).findByText("No files or links yet");
+  expect(shownRouter?.state.location.pathname).toBe("/");
+  fireEvent.click(within(files).getByRole("button", { name: "Back" }));
+  await view.findByRole("complementary", { name: "Computer settings" });
+});
+
+test("everything today's Computer page has is in Computer settings too, each writing through today's call", async () => {
+  const writes: SentRequest[] = [];
+  servingComputer(BOT, writes, {
+    state: "ready",
+    desktop: true,
+    windows: true,
+    removing: true,
+    admin: true,
+  });
+  const view = draw(BOT.id);
+  const page = await openComputerSettingsPage(view);
+  await within(page).findByRole("button", { name: /^Open computer\s*Ready/ });
+
+  // The computer is about to lose its files: said under how it stands.
+  expect(
+    await within(page).findByText(
+      /This computer's files and browser sign-ins will be removed on/,
+    ),
+  ).toBeTruthy();
+
+  // Its folders on this computer: Revoke asks in the page, then revokes that folder.
+  fireEvent.click(
+    await within(page).findByRole("button", { name: /^Reports/ }),
+  );
+  const revoke = within(page).getByRole("group", {
+    name: "Revoke Growth Analyst's access to Reports?",
+  });
+  fireEvent.click(within(revoke).getByRole("button", { name: "Revoke" }));
+  await waitFor(() =>
+    expect(
+      writes.find((write) =>
+        write.path.endsWith("/host-access/grants/grant-1"),
+      ),
+    ).toMatchObject({ method: "DELETE" }),
+  );
+  // Choose folder asks OpenBot Desktop for one for this Bot.
+  fireEvent.click(within(page).getByRole("button", { name: /^Choose folder/ }));
+  await waitFor(() =>
+    expect(
+      writes.find((write) => write.path.endsWith("/host-access/grants")),
+    ).toMatchObject({ method: "POST", body: { botId: BOT.id } }),
+  );
+  await within(page).findByRole("button", { name: /^Invoices/ });
+
+  // Its Windows computer: the switch saves the Bot's computer alone.
+  const onWindows = await within(page).findByRole("switch", {
+    name: "Work on your Windows computer",
+  });
+  expect(onWindows.getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(onWindows);
+  await waitFor(() =>
+    expect(
+      writes.find(
+        (write) => write.method === "PATCH" && write.path === botPath(BOT.id),
+      ),
+    ).toMatchObject({ body: { computer: "windows" } }),
+  );
+  await waitFor(() =>
+    expect(onWindows.getAttribute("aria-checked")).toBe("true"),
+  );
+
+  // For an admin, the Bot's computer in Admin, where its stop, reset and update are asked.
+  const inAdmin = await within(page).findByRole("link", {
+    name: /No browser running/,
+  });
+  expect(inAdmin.getAttribute("href")).toBe(
+    "/admin/computers/bot%3Agrowth?bot=growth",
+  );
+});
+
+test("a person who isn't an admin sees no computers in Admin in Computer settings", async () => {
+  servingComputer(BOT, [], { state: "ready", admin: false });
+  const view = draw(BOT.id);
+  const page = await openComputerSettingsPage(view);
+  await within(page).findByRole("button", { name: /^Open computer\s*Ready/ });
+  await settleReactWork();
+  expect(within(page).queryByText("Its computer")).toBeNull();
+  expect(
+    within(page)
+      .queryAllByRole("link")
+      .filter((link) =>
+        link.getAttribute("href")?.startsWith("/admin/computers"),
+      ),
+  ).toEqual([]);
 });

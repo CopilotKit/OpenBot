@@ -500,13 +500,58 @@
   gap: 6px;
   margin-top: 14px;
 }
+/*
+ * The design's hint line (`.pcSettings>p`): 13px, muted, on 1.5, 5px under what it is about. A
+ * warning (the desktop app offline, a request still waiting) in the warning ink.
+ */
+:root[data-redesign] .bot-settings-hint {
+  margin: 5px 0 0;
+  padding-inline: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+:root[data-redesign] .bot-settings-hint[data-tone="warning"] {
+  color: color-mix(in srgb, var(--warning) 72%, var(--foreground));
+}
+:root[data-redesign] .bot-settings-hint + .bot-settings-row {
+  margin-top: 4px;
+}
+/* The notice that an unused computer will lose its files: the design's inset card, not a bordered alert. */
+:root[data-redesign] .bot-settings .computer-settings-notice {
+  margin: 10px 0 4px;
+  padding: 14px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--foreground) 3.2%, var(--background));
+  font-size: 13px;
+}
+:root[data-redesign].dark .bot-settings .computer-settings-notice {
+  background: color-mix(in srgb, white 4.4%, var(--background));
+}
+/* As the design's question card: what it says in the ink at 530, then the rest muted. */
+:root[data-redesign]
+  .bot-settings
+  .computer-settings-notice
+  [data-slot="alert-title"] {
+  font-weight: 530;
+  color: var(--foreground);
+}
+:root[data-redesign]
+  .bot-settings
+  .computer-settings-notice
+  [data-slot="alert-description"] {
+  margin-top: 5px;
+  color: var(--muted-foreground);
+}
+:root[data-redesign]
+  .bot-settings[data-page="computer"]
+  > .computer-settings-notice
+  + .bot-settings-copy {
+  margin-top: 12px;
+}
 :root[data-redesign] .computer-settings-restore {
   margin: 0 10px 6px;
   font-size: 13px;
-}
-:root[data-redesign]
-  .side-panel[data-phone]
-  .bot-settings[data-page="computer"]
-  > .bot-settings-copy {
-  font-size: 15px;
 }
