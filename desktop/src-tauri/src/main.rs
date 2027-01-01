@@ -14512,7 +14512,10 @@ fn last_launched_root() -> Option<PathBuf> {
 fn recorder_root(native: Result<Option<native_vnext::NativeHost>, Problem>) -> Option<PathBuf> {
     match native {
         Ok(None) => last_launched_root(),
-        Ok(Some(host)) => host.root(None).ok().filter(|root| native_installation(root)),
+        Ok(Some(host)) => host
+            .root(None)
+            .ok()
+            .filter(|root| native_installation(root)),
         Err(problem) => {
             eprintln!(
                 "[recorder-host] this native package can't run here: {}",
