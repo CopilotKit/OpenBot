@@ -700,6 +700,21 @@ you can only read the conversation.
 - Read further up while something new arrives, and the round arrow above the message box says **New
   update**. Press it to go to the latest message. The keyboard carries on from there.
 
+#### Open a conversation at a message
+
+Some links open a conversation at one message instead of at its end: **Show in conversation** on an
+artifact or a file, a file found in search, **Show in chat** in a conversation's files and links, a
+waiting approval in your Inbox, and the notice you get when somebody mentions you in a shared
+conversation or group. The conversation loads its older messages until that one is there, puts it
+in view and outlines it. New messages don't pull you away to the end: the round arrow says **New
+update** until you go down. The outline goes as soon as you scroll, click or type.
+
+If the message has been deleted, or isn't in that conversation, OpenBot says **This message is no
+longer in the conversation.** and opens it at its end.
+
+A Bot can send you to a message too: a file it finds with **list conversation files** has **Show in
+chat** on its card. This works the same for every Bot, yours or one you connected.
+
 ### Chat options and Subthread options
 
 **...** at the end of the bar at the top of a chat (**Conversation options**) opens its options.

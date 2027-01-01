@@ -82,10 +82,10 @@ import {
   detailFitsBeside,
 } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
-import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { ConversationOptions } from "@/components/main-chat/conversation-options";
 import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
 import { chatPlaceOf } from "@/components/main-chat/use-main-chat-view";
+import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { PlanHeadingButtons } from "@/components/planning/plan-heading";
 import {
   useWorkPanelsDrawn,
@@ -936,10 +936,12 @@ function ChannelBody({
     ? undefined
     : channel.agentIds[0];
   // Two or more Bots, or a shared conversation, has its own shared transcript. Every link to a
-  // channel lands here, so this is the one redirect they all need.
+  // channel lands here, so this is the one redirect they all need. The message a link names
+  // (`#message-<id>`, `conversationAt`) goes with it, so the group lands there too.
   if (!runtimeAgentId) {
     return (
       <Navigate
+        hash={true}
         params={{ channelId: channel.id }}
         replace
         to="/group/$channelId"
