@@ -39,8 +39,8 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::move_skills_left::{
-    files_stay_of, skills_unknown_of, unowned_bots_stay, GRANTS, OF_BOT, SKILL_FILES, SKILL_NAMED,
-    STAYS,
+    files_stay_of, skills_unknown_of, unowned_bots_stay, APPS_NOT_READ, APP_OFF, GRANTS, OF_BOT,
+    SKILL_FILES, SKILL_NAMED, STAYS,
 };
 use crate::move_to_cloud::{Estimate, Export, Local, Part, Verification};
 /// The secrets among the rows, sealed again for native as they are read.
@@ -774,7 +774,7 @@ pub fn not_arrived(carried: &HashMap<String, u64>, verification: &Verification) 
             .find(|verified| verified.kind == kind)
             .map(|verified| {
                 let left_out = if learned {
-                    verified.left_out.max(skills_said_left_out(verification))
+                    skills_said_left_out(verification)
                 } else {
                     verified.left_out
                 };
@@ -797,14 +797,23 @@ pub fn not_arrived(carried: &HashMap<String, u64>, verification: &Verification) 
     said
 }
 
-/// How many learned skills the check says weren't brought (`Verification::learned_skills`). They
-/// aren't missing: they keep the earlier OpenBot another way (`move_waiting::Waiting::skills_left_out`).
-fn skills_said_left_out(verification: &Verification) -> u64 {
-    let Some(said) = &verification.learned_skills else {
-        return 0;
-    };
-    let named = said["leftOutNames"].as_array().map_or(0, Vec::len) as u64;
-    named.saturating_add(said["leftOutOthers"].as_u64().unwrap_or(0))
+/// How many learned skills the check says weren't brought: by their row count or by
+/// `Verification::learned_skills`, whichever says more. They aren't missing here: they keep the earlier
+/// OpenBot another way (`scv1_learning::unexplained`, `move_waiting::Waiting::skills_left_out`).
+pub fn skills_said_left_out(verification: &Verification) -> u64 {
+    let kind = format!("{ROWS}{LEARNED_SKILLS}");
+    let counted = verification
+        .kinds
+        .iter()
+        .filter(|verified| verified.kind == kind)
+        .map(|verified| verified.left_out)
+        .max()
+        .unwrap_or(0);
+    let said = verification.learned_skills.as_ref().map_or(0, |said| {
+        let named = said["leftOutNames"].as_array().map_or(0, Vec::len) as u64;
+        named.saturating_add(said["leftOutOthers"].as_u64().unwrap_or(0))
+    });
+    counted.max(said)
 }
 
 /// Of `keeps`, what needs no answer from the check: what no move carries, and what didn't leave.
@@ -1995,7 +2004,8 @@ impl<L: Local, R: FnMut(&str) -> Result<Vec<Value>, String>> WithRegularRows<L, 
     one the export carries itself goes once, and one whose skill the export doesn't carry would be
     dropped where it lands, so it stays, its skill named (`left`). So the skills its Bots have
     (`move_skills_left::shipped_skills`): once, only for a Bot the export carries, and what can't go
-    named. The person's own Bot not found in the export is named itself, once; those with no owner are
+    named. An app that is off (`move_skills_left::apps_off`) goes on the first of its Bots the export
+    carries. The person's own Bot not found in the export is named itself, once; those with no owner are
     counted, in one line. The export of the one person of an OpenBot on this computer has them all.
     */
     fn skills(&mut self, export: &Export, records: &mut Vec<Value>) -> Result<(), String> {
@@ -2023,9 +2033,29 @@ impl<L: Local, R: FnMut(&str) -> Result<Vec<Value>, String>> WithRegularRows<L, 
             .try_finish()
             .map_err(|error| format!("the export's data isn't readable: {error}"))?;
         let seen = decoder.get_ref();
+        // An app that is off is said on a Bot the export carries, or the move ends.
+        for record in records.iter_mut() {
+            if record["table"] != GRANTS || record["row"]["kind"] != APP_OFF {
+                continue;
+            }
+            let bots = record
+                .as_object_mut()
+                .and_then(|record| record.remove(OF_BOT))
+                .unwrap_or_default();
+            let bot = bots
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|bot| bot.as_str().is_some_and(|bot| seen.bots.contains(bot)))
+                .ok_or_else(|| format!("{APPS_NOT_READ} the export has no Bot to say it on"))?;
+            record["row"]["agentId"] = bot.clone();
+        }
         let mut without = BTreeSet::new();
         let mut unowned = HashSet::new();
         records.retain_mut(|record| {
+            if record["table"] == GRANTS && record["row"]["kind"] == APP_OFF {
+                return true;
+            }
             if record["table"] == GRANTS {
                 let of_bot = record
                     .as_object_mut()

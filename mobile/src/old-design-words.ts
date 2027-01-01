@@ -1,4 +1,5 @@
 import type { ChecksWords } from "./checks-words";
+import { OLD_CHECKS_WORDS as SHARED_OLD_CHECKS_WORDS } from "./shared-copy/old-design-words";
 import { CHIEF_OF_STAFF_WHAT_IT_IS } from "./shared-copy/tool-name";
 
 /**
@@ -16,9 +17,11 @@ export const OLD_CHECKS_WORDS: ChecksWords = {
   whatItDoes:
     "On its schedule it has the Bots it covers look, drops what doesn't need you, and raises the rest in one place. The Bots that report to it look on its schedule, not their own. A Bot that reaches you directly keeps its own schedule and still tells you itself. It never acts for you: anything it suggests asks you first.",
   setUp: "Set up a Chief of Staff",
-  reportsTo: "Reports to Chief of Staff",
-  onSchedule: "On your Chief of Staff's schedule",
-  onScheduleInLine: "on your Chief of Staff's schedule",
+  // Where it reports and whose schedule it looks on: the web app's old words, from the one source both apps read.
+  reportsTo: SHARED_OLD_CHECKS_WORDS.reportsTo,
+  onSchedule: SHARED_OLD_CHECKS_WORDS.onSchedule,
+  onScheduleInLine: SHARED_OLD_CHECKS_WORDS.onScheduleInLine,
+  looksOnSchedule: SHARED_OLD_CHECKS_WORDS.looksOnSchedule,
   closedBy: "Your Chief of Staff",
   adminOff: "Your Chief of Staff can't run until they turn it back on.",
   personOff: "Turn it back on in Notifications for your Chief of Staff to run.",

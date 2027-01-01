@@ -1,6 +1,8 @@
 import { Text as NativeText, type TextProps } from "react-native";
 import { tv, type VariantProps } from "tailwind-variants";
+import type { RedesignWeight } from "../redesign-weights";
 import { cn } from "./cn";
+import { weightStyle } from "./weight";
 
 /**
  * Text in Inter, from the type scale. Every word on a screen is one of these: React Native passes
@@ -38,15 +40,26 @@ export type TextVariant = VariantProps<typeof text>;
 export function Text({
   variant,
   tone,
+  weight,
   className,
+  style,
   ...props
-}: TextProps & TextVariant & { className?: string }) {
+}: TextProps &
+  TextVariant & {
+    className?: string;
+    /**
+     * One of the new design's weights (`560` for a Bot's name), drawn exactly from Inter's variable
+     * face (./weight.ts). Only for the new design's components; today's keep the variant's face.
+     */
+    weight?: RedesignWeight;
+  }) {
   return (
     <NativeText
       accessibilityRole={
         variant === "title" || variant === "heading" ? "header" : undefined
       }
       {...props}
+      style={weight === undefined ? style : [weightStyle(weight), style]}
       className={cn(text({ variant, tone }), className)}
     />
   );

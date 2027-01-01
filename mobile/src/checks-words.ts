@@ -1,4 +1,5 @@
 import { OLD_CHECKS_WORDS } from "./old-design-words";
+import { CHECKS_WORDS } from "./shared-copy/inbox-words";
 
 /**
  * What the Chief of Staff did across Bots is Checks across Bots in the new design (Settings → Notifications → Checks
@@ -24,6 +25,8 @@ export type ChecksWords = {
   onSchedule: string;
   /** The same, inside a sentence. */
   onScheduleInLine: string;
+  /** A covered Bot's Proactivity status, while it is on and looks on the shared schedule. */
+  looksOnSchedule: string;
   /** Who closed a Bot's finding, before when and how. */
   closedBy: string;
   /** Under "Your admin turned off proactivity for you." */
@@ -46,9 +49,11 @@ export const NEW_CHECKS_WORDS: ChecksWords = {
   whatItIs: "Choose when your Bots are checked together and what is included.",
   whatItDoes: "Checks can read and suggest. You decide whether to act.",
   setUp: "Set up checks across Bots",
-  reportsTo: "Reports to Checks across Bots",
-  onSchedule: "On the Checks across Bots schedule",
-  onScheduleInLine: "on the Checks across Bots schedule",
+  // Where it reports and whose schedule it looks on: the web app's words, from the one source both apps read.
+  reportsTo: CHECKS_WORDS.reportsTo,
+  onSchedule: CHECKS_WORDS.onSchedule,
+  onScheduleInLine: CHECKS_WORDS.onScheduleInLine,
+  looksOnSchedule: CHECKS_WORDS.looksOnSchedule,
   closedBy: CHECKS_ACROSS_BOTS,
   adminOff: "Checks across Bots can't run until they turn it back on.",
   personOff: "Turn it back on in Notifications for checks across Bots to run.",

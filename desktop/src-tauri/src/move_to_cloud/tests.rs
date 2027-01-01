@@ -1578,6 +1578,9 @@ struct ComputerListed {
     changed: Vec<String>,
     /// What the person chose to go on without (`Here::goes_on_without`).
     without: Vec<String>,
+    /// The learned Skills that left with the move, and those a check that ended it didn't show.
+    skills: crate::scv1_learning::SkillsRead,
+    missing: Vec<crate::move_waiting::SkillNotTaken>,
 }
 
 impl ComputerListed {
@@ -1604,7 +1607,15 @@ impl Here for ComputerListed {
         &mut self,
         verification: &Verification,
     ) -> Option<crate::move_waiting::SkillsLeftOut> {
-        self.here.skills_left_out(verification)
+        crate::scv1_learning::left_out(
+            Some(Default::default()),
+            self.skills.len() as u64,
+            verification,
+        )
+    }
+    fn check_short(&mut self, verification: &Verification) {
+        self.missing =
+            crate::scv1_learning::not_here(&self.skills, Some(&[]), "person", verification);
     }
     fn alone(&mut self) -> Result<bool, String> {
         Ok(true)
@@ -1684,6 +1695,17 @@ fn move_listed(
     listing: String,
     without: Vec<String>,
 ) -> (Result<Moved, Failure>, ReadsRecord, ComputerListed) {
+    move_answered(folder, listing, without, &[], |answer| answer)
+}
+
+/// `move_listed` with learned Skills in the space everyone shares, and what the check says of them.
+fn move_answered(
+    folder: &Path,
+    listing: String,
+    without: Vec<String>,
+    skills: &[&str],
+    said: impl FnOnce(Verification) -> Verification,
+) -> (Result<Moved, Failure>, ReadsRecord, ComputerListed) {
     let mut local = MemoryLocal::new(bundle(&[100, 50]));
     local.counts = [
         count("conversations", 1),
@@ -1697,7 +1719,7 @@ fn move_listed(
     .collect();
     let mut cloud = ReadsRecord(
         Confirming(MemoryCloud {
-            verification: Some(Verification {
+            verification: Some(said(Verification {
                 holds_routines: true,
                 ..verification(
                     true,
@@ -1708,7 +1730,7 @@ fn move_listed(
                         ("settings", 1, 1, 0),
                     ],
                 )
-            }),
+            })),
             ..MemoryCloud::default()
         }),
         folder.to_path_buf(),
@@ -1721,6 +1743,16 @@ fn move_listed(
         listing,
         changed: Vec::new(),
         without,
+        skills: skills
+            .iter()
+            .map(|name| {
+                (
+                    crate::scv1_learning::SHARED_CONTAINER.to_owned(),
+                    (*name).to_owned(),
+                )
+            })
+            .collect(),
+        missing: Vec::new(),
     };
     let outcome = run(
         &mut local,
@@ -1733,6 +1765,225 @@ fn move_listed(
         &mut Steps::default(),
     );
     (outcome, cloud, here)
+}
+
+/// The check's answer of `found` of `sent` learned Skills, with `reasons` for those not taken. With
+/// fewer reasons than Skills missing, only the row count says that the others are.
+fn skills_answer(
+    answer: Verification,
+    matches: bool,
+    sent: u64,
+    found: u64,
+    reasons: Option<&[(Option<&str>, &str)]>,
+) -> Verification {
+    let others = reasons.map_or(sent - found, |reasons| reasons.len() as u64);
+    let mut said = serde_json::json!({
+        "renamed": [], "leftOutNames": [], "leftOutOthers": others
+    });
+    if let Some(reasons) = reasons {
+        said["leftOut"] = reasons
+            .iter()
+            .map(|(name, reason)| match name {
+                Some(name) => serde_json::json!({ "name": name, "reason": reason }),
+                None => serde_json::json!({ "reason": reason }),
+            })
+            .collect();
+    }
+    let mut kinds = answer.kinds;
+    kinds.push(VerifiedKind {
+        kind: "rows:learned_skills".to_owned(),
+        expected: sent,
+        found,
+        left_out: if matches { sent - found } else { 0 },
+        no_longer_here: 0,
+    });
+    Verification {
+        matches,
+        kinds,
+        learned_skills: Some(said),
+        ..answer
+    }
+}
+
+/// The computer's listing with its one file as it was copied.
+fn listing_unchanged() -> String {
+    format!("3 {} /workspace/plan.md\0", hex(&Sha256::digest(b"old")))
+}
+
+/**
+Learned Skills that aren't here and that the check gives no clear reason for end the move: the window
+says how many, which and why, the log how many and why with no name, nothing is let go or removed, and
+nobody is asked to go on without them. The same for a check that says it matches beside such a Skill,
+whatever clear reasons others have.
+*/
+#[test]
+fn a_learned_skill_missing_without_a_clear_reason_ends_the_move_and_is_named() {
+    type Reasons = Option<&'static [(Option<&'static str>, &'static str)]>;
+    const SENT: [&str; 3] = ["Budget", "Trip plans", "Weekly digest"];
+    let cases: [(&str, bool, u64, Reasons, &str); 7] = [
+        (
+            "no reasons, none here",
+            false,
+            0,
+            None,
+            "3 Skills your Bots learned didn't arrive in this OpenBot, so your earlier OpenBot stays \
+             on this computer. “Budget”, “Trip plans”, “Weekly digest”: OpenBot couldn't find out \
+             why. Try again.",
+        ),
+        (
+            "matches, no reasons",
+            true,
+            2,
+            None,
+            "1 Skill your Bots learned didn't arrive in this OpenBot, so your earlier OpenBot stays \
+             on this computer. 1 not named here: OpenBot couldn't find out why. Try again.",
+        ),
+        (
+            "matches, only the row count says two are missing",
+            true,
+            1,
+            Some(&[]),
+            "2 Skills your Bots learned didn't arrive in this OpenBot, so your earlier OpenBot stays \
+             on this computer. 2 not named here: OpenBot couldn't find out why. Try again.",
+        ),
+        (
+            "not confirmed",
+            false,
+            2,
+            Some(&[(Some("Budget"), "not-confirmed")]),
+            "1 Skill your Bots learned didn't arrive in this OpenBot, so your earlier OpenBot stays \
+             on this computer. “Budget”: OpenBot couldn't find out why. Try again.",
+        ),
+        (
+            "matches, not confirmed",
+            true,
+            2,
+            Some(&[(Some("Budget"), "not-confirmed")]),
+            "1 Skill your Bots learned didn't arrive in this OpenBot, so your earlier OpenBot stays \
+             on this computer. “Budget”: OpenBot couldn't find out why. Try again.",
+        ),
+        (
+            "matches, a reason this app doesn't know",
+            true,
+            2,
+            Some(&[(Some("Budget"), "some-later-reason")]),
+            "1 Skill your Bots learned didn't arrive in this OpenBot, so your earlier OpenBot stays \
+             on this computer. “Budget”: OpenBot couldn't find out why. Try again.",
+        ),
+        (
+            "matches, not confirmed beside a name taken",
+            true,
+            1,
+            Some(&[
+                (Some("Budget"), "name-taken"),
+                (Some("Trip plans"), "not-confirmed"),
+            ]),
+            "2 Skills your Bots learned didn't arrive in this OpenBot, so your earlier OpenBot stays \
+             on this computer. “Budget”: this OpenBot already has a Skill with the same name. \
+             “Trip plans”: OpenBot couldn't find out why. Try again.",
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (case, matches, found, reasons, wanted) in cases {
+        let folder = std::env::temp_dir().join(format!("move-skills-{}", uuid::Uuid::new_v4()));
+        let (outcome, cloud, here) =
+            move_answered(&folder, listing_unchanged(), Vec::new(), &SENT, |answer| {
+                skills_answer(answer, matches, 3, found, reasons)
+            });
+        let stays_on_record = crate::move_waiting::read(&folder).unwrap().is_some();
+        let _ = std::fs::remove_dir_all(&folder);
+        let ended = matches!(&outcome, Err(Failure::Mismatch { .. }));
+        let window = crate::scv1_learning::not_here_said(&here.missing).unwrap_or_default();
+        let logged = format!(
+            "{}; {} of {} ({})",
+            outcome
+                .as_ref()
+                .err()
+                .map_or("", |failure| failure.detail()),
+            here.missing.len(),
+            SENT.len(),
+            crate::scv1_learning::reasons_counted(&here.missing)
+        );
+        println!("{case}: ended {ended}, window: {window}\n    log: {logged}");
+        if !ended
+            || window != wanted
+            || SENT.iter().any(|name| logged.contains(name))
+            || here.missing.len() as u64 != 3 - found
+            || here.here.0.removed
+            || !cloud.3.is_empty()
+            || stays_on_record
+        {
+            wrong.push(case);
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/**
+The check has a clear answer for every learned Skill it didn't take: the person reads each with its
+reason, and may have the earlier OpenBot removed with them. Nothing is removed before they say so.
+*/
+#[test]
+fn learned_skills_with_a_clear_reason_wait_for_the_persons_choice() {
+    type Reasons = &'static [(Option<&'static str>, &'static str)];
+    let cases: [(&str, u64, Reasons, &[&str]); 3] = [
+        (
+            "no shared space",
+            1,
+            &[
+                (Some("Budget"), "shared-space-not-allowed"),
+                (Some("Trip plans"), "shared-space-not-allowed"),
+            ],
+            &[
+                "“Budget”: this account can't have a shared space",
+                "“Trip plans”: this account can't have a shared space",
+            ],
+        ),
+        (
+            "a name taken beside two that came",
+            2,
+            &[(Some("Budget"), "name-taken")],
+            &["“Budget”: this OpenBot already has a Skill with the same name"],
+        ),
+        (
+            "too large and not valid",
+            1,
+            &[(None, "not-valid"), (Some("Budget"), "too-large")],
+            &[
+                "“Budget”: too large for this OpenBot, or no room left for it",
+                "A Skill not named here: this OpenBot can't read it as a Skill",
+            ],
+        ),
+    ];
+    for (case, found, reasons, wanted) in cases {
+        let folder = std::env::temp_dir().join(format!("move-skills-{}", uuid::Uuid::new_v4()));
+        let (outcome, cloud, here) = move_answered(
+            &folder,
+            listing_unchanged(),
+            Vec::new(),
+            &["Budget", "Trip plans", "Weekly digest"],
+            |answer| skills_answer(answer, true, 3, found, Some(reasons)),
+        );
+        let record = crate::move_waiting::read(&folder).unwrap().unwrap();
+        let _ = std::fs::remove_dir_all(&folder);
+        let asked = outcome.unwrap().to_confirm.expect(case);
+        println!(
+            "{case}: {:?}, log: {:?}",
+            asked.skills_not_taken, record.skills_left_out
+        );
+        assert_eq!(asked.skills_not_taken, wanted, "{case}");
+        assert!(asked.skills_choice && asked.confirm_needed, "{case}");
+        assert!(!record.skills_let_go && !record.released, "{case}");
+        assert!(!crate::move_waiting::removal_allowed(&record), "{case}");
+        assert!(!here.here.0.removed && cloud.3.is_empty(), "{case}");
+        let logged = format!("{:?}", record.skills_left_out);
+        assert!(
+            logged.contains(&format!("{} not taken", 3 - found))
+                && !logged.contains("0 o")
+                && !logged.contains("Budget"),
+            "{case}: {logged}"
+        );
+    }
 }
 
 /**

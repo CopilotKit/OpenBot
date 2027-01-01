@@ -191,7 +191,7 @@ export function SweepRow({
   children: ReactNode;
 }) {
   const windowWidth = useWindowDimensions().width;
-  const room = useRedesignColors()?.accent;
+  const room = useRedesignColors()?.sweep;
   const offset = useSharedValue(0);
   const startX = useSharedValue(0);
   const startY = useSharedValue(0);

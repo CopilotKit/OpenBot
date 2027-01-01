@@ -251,6 +251,50 @@ export const wakeComputer = async (
   });
 };
 
+export const getPauseComputerUrl = (organizationId: string, botId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/pause`;
+};
+
+/**
+ * Pause the Bot's use of the caller's own computer: the Bot's browser there closes, its files and sign-ins stay, and nothing starts, wakes or acts on it for this Bot and this person until resumeComputer. The caller's other Bots, and other people, carry on. Only the caller's own computer can be paused: an isolated Bot's computer, which everyone who uses the Bot shares, is refused, and so is a computer in use now (its activity working, waiting or held). The stop is recorded on the audit trail. Pausing one already paused answers its state as it is.
+ * @summary Pause a Bot's computer for the caller
+ */
+export const pauseComputer = async (
+  organizationId: string,
+  botId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ComputerStatus> => {
+  return apiRequest<ComputerStatus>(
+    getPauseComputerUrl(organizationId, botId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getResumeComputerUrl = (organizationId: string, botId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/resume`;
+};
+
+/**
+ * End the caller's pause of the Bot's use of their computer, so the Bot may use it again. It starts on the Bot's next action, or when the screen is opened; resuming never starts it. Resuming one that is not paused answers its state as it is.
+ * @summary Resume a Bot's paused computer for the caller
+ */
+export const resumeComputer = async (
+  organizationId: string,
+  botId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ComputerStatus> => {
+  return apiRequest<ComputerStatus>(
+    getResumeComputerUrl(organizationId, botId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
 export const getGetWorkspaceSnapshotsUrl = (
   organizationId: string,
   botId: string,

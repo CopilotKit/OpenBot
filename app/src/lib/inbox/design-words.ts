@@ -1,40 +1,29 @@
+import {
+  CHECKS_WORDS,
+  listWords,
+  type ListWords as SharedListWords,
+} from "@openbot/shared/inbox-words";
 import { useRedesign } from "@/lib/deployment/queries";
 import { OLD_COORDINATOR_WORDS, OLD_TASKS_WORDS } from "./old-design-words";
-import { INBOX_WORDS } from "./words";
 
-/** Where things stand, as a card or screen both designs share names it. */
-export type ListWords = {
-  /** needs_you */
-  review: string;
-  /** being_handled */
-  progress: string;
-  /** done, on today's list or a card of today's. */
-  doneToday: string;
-  /** A row or step waiting on the person's answer. */
-  input: string;
-  /** The same, once the person has answered. */
-  inputAnswered: string;
+/**
+ * Where things stand, as a card or screen both designs share names it: the shared words both apps read
+ * (shared/inbox-words.ts), and the web app's link to the list.
+ */
+export type ListWords = SharedListWords & {
   /** A card's link to the list, and where it goes. */
   openLabel: string;
   openPath: string;
 };
 
 const NEW_LIST_WORDS: ListWords = {
-  review: INBOX_WORDS.review,
-  progress: INBOX_WORDS.progress,
-  doneToday: INBOX_WORDS.doneToday,
-  input: INBOX_WORDS.input,
-  inputAnswered: "Needed your input",
+  ...listWords(true),
   openLabel: "Open Inbox",
   openPath: "/inbox",
 };
 
 const OLD_LIST_WORDS: ListWords = {
-  review: OLD_TASKS_WORDS.needsYou,
-  progress: OLD_TASKS_WORDS.beingHandled,
-  doneToday: INBOX_WORDS.done,
-  input: OLD_TASKS_WORDS.needsYou,
-  inputAnswered: OLD_TASKS_WORDS.neededYou,
+  ...listWords(false),
   openLabel: OLD_TASKS_WORDS.openNeedsYou,
   openPath: "/bots",
 };
@@ -76,12 +65,8 @@ export const COORDINATOR_WORDS = {
     "A check across your Bots counts once, with every Bot that looks in it.",
   openLabel: "Open Checks across Bots",
   openPath: "/settings/notifications/checks",
-  reportsTo: "Reports to Checks across Bots",
-  notIn: "Not in your checks across Bots",
-  onSchedule: "On your checks across Bots' schedule",
-  checksOnSchedule: "On your checks across Bots' schedule",
-  looksOnSchedule:
-    "Looks on your checks across Bots' schedule and tells you when something needs your attention.",
+  // The schedule and coverage lines, from the one source the phone reads too.
+  ...CHECKS_WORDS,
 } as const;
 
 export type CoordinatorWords = {

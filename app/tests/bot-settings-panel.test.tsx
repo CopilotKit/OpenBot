@@ -109,7 +109,16 @@ function serving(
   {
     refuseFinish = false,
     held,
-  }: { refuseFinish?: boolean; held?: Promise<void> } = {},
+    others = [],
+    hidden = [],
+  }: {
+    refuseFinish?: boolean;
+    held?: Promise<void>;
+    /** The person's other Bots, listed after this one. */
+    others?: AgentProfile[];
+    /** The Bots the person hid from their list. */
+    hidden?: AgentProfile[];
+  } = {},
 ) {
   let current = { ...bot };
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -136,7 +145,35 @@ function serving(
       return botResponse(current);
     }
     if (path === BOTS_PATH && sent.method === "GET")
-      return Response.json({ bots: [current], nextCursor: null });
+      return Response.json({
+        bots: sent.path.includes("hidden=true") ? hidden : [current, ...others],
+        nextCursor: null,
+      });
+    // A Bot's main chat with the person, which each Bot already has.
+    const main = path?.match(/\/bots\/([^/]+)\/main-conversation$/);
+    if (main && sent.method === "POST") {
+      writes.push(sent);
+      const botId = main[1] ?? "";
+      return Response.json({
+        conversation: {
+          id: `main-${botId}`,
+          name: botId,
+          botIds: [botId],
+          threadId: `thread-main-${botId}`,
+          active: true,
+          lastMessageAt: null,
+          main: true,
+        },
+        created: false,
+      });
+    }
+    const shown = hidden.find(
+      (other) => path === botOperationPath(other.id, "unhide"),
+    );
+    if (shown && sent.method === "POST") {
+      writes.push(sent);
+      return noContent();
+    }
     if (path === botOperationPath(bot.id, "lifecycle"))
       return lifecycleResponse(lifecycleOf(bot.id));
     if (path === botOperationPath(bot.id, "pin")) {
@@ -235,11 +272,9 @@ test("Bot settings lists the Bot's rows, in the design's order, with Pin beside 
     "Hide from my list",
     "Explore Bots",
   ]);
-  expect(
-    within(panel)
-      .getByRole("link", { name: /Routines/ })
-      .getAttribute("href"),
-  ).toBe("/bots/growth/routines");
+  // Routines and Proactivity open the Bot's plan in the panel, not today's pages.
+  expect(within(panel).queryByRole("link", { name: /Routines/ })).toBeNull();
+  expect(within(panel).queryByRole("link", { name: /Proactivity/ })).toBeNull();
 
   // Pin sits in the header, before Close, and says what it does.
   const pin = within(panel).getByRole("button", { name: "Pin Bot" });
@@ -455,6 +490,33 @@ test("every row the design opens as a page opens it in the panel, titled as the 
   ).toBe("Growth Analyst");
 });
 
+test("Routines and Proactivity open the Bot's plan in the panel, and Back returns to Bot settings", async () => {
+  serving(BOT, []);
+  const view = draw(BOT.id);
+  let panel = await openPanel(view);
+  for (const [row, title] of [
+    ["Routines", "Growth Analyst"],
+    ["Proactivity", "Proactivity"],
+  ] as const) {
+    fireEvent.click(
+      within(panel).getByRole("button", { name: new RegExp(`^${row}`) }),
+    );
+    const plan = await view.findByRole("complementary", { name: title });
+    if (row === "Routines")
+      await waitFor(() =>
+        expect(
+          within(plan)
+            .getByRole("tab", { name: "Routines" })
+            .getAttribute("aria-selected"),
+        ).toBe("true"),
+      );
+    // In place: the page under the panel stays where it was.
+    expect(shownRouter?.state.location.pathname).toBe("/");
+    fireEvent.click(within(plan).getByRole("button", { name: "Back" }));
+    panel = await view.findByRole("complementary", { name: "Bot settings" });
+  }
+});
+
 test("Approvals' Connector actions opens Plugins in the panel, and Back returns to Approvals", async () => {
   serving(BOT, []);
   const view = draw(BOT.id);
@@ -502,6 +564,88 @@ test("Notifications sets how much of the Bot's work reaches you, on the Bot's li
       ),
     ).toMatchObject({ body: { notify: "needs_input" } }),
   );
+});
+
+const SALES: AgentProfile = {
+  ...BOT,
+  id: "sales",
+  name: "Sales",
+  roleDescription: "Opportunities, accounts and pipeline",
+  avatarSeed: "s",
+  pinned: true,
+};
+const OPS: AgentProfile = {
+  ...BOT,
+  id: "ops",
+  name: "Operations",
+  roleDescription: "Vendors and purchasing",
+  avatarSeed: "o",
+  hidden: true,
+};
+
+test("Explore Bots opens in the panel: the person's Bots, their hidden ones with Show, New Bot, and a Bot opens its chat", async () => {
+  const writes: SentRequest[] = [];
+  serving(BOT, writes, { others: [SALES], hidden: [OPS] });
+  const view = draw(BOT.id);
+  const panel = await openPanel(view);
+
+  const [, back] = await opensInPanel(
+    view,
+    panel,
+    "Explore Bots",
+    "Explore Bots",
+    "Bot settings",
+  );
+  fireEvent.click(
+    within(back as HTMLElement).getByRole("button", { name: /^Explore Bots/ }),
+  );
+  const explore = await view.findByRole("complementary", {
+    name: "Explore Bots",
+  });
+
+  // Each Bot: its name over what it does, and a pin where it is pinned.
+  const growth = await within(explore).findByRole("button", {
+    name: /^Growth Analyst/,
+  });
+  expect(growth.textContent).toContain("Signups, activation and retention");
+  const sales = within(explore).getByRole("button", { name: /^Sales/ });
+  expect(sales.textContent).toContain("Opportunities, accounts and pipeline");
+  expect(sales.querySelector("[data-pin-mark]")).toBeTruthy();
+  expect(growth.querySelector("[data-pin-mark]")).toBeNull();
+  // A hidden Bot waits under the list, not in it.
+  expect(
+    within(explore).getByText("Operations").closest("[data-explore-bots]"),
+  ).toBeNull();
+
+  // Show puts it back in the person's list.
+  fireEvent.click(within(explore).getByText("Hidden · 1"));
+  fireEvent.click(
+    await within(explore).findByRole("button", { name: "Show Operations" }),
+  );
+  await waitFor(() =>
+    expect(writes.map((write) => write.path)).toContain(
+      botOperationPath(OPS.id, "unhide"),
+    ),
+  );
+
+  // New Bot opens New Bot over the page, which stays where it is.
+  fireEvent.click(within(explore).getByRole("button", { name: "New Bot" }));
+  await view.findByRole("dialog");
+  expect(shownRouter?.state.location.pathname).toBe("/");
+  closeBotMaker();
+
+  // Pressing a Bot opens its chat and closes the panel.
+  fireEvent.click(
+    within(
+      await view.findByRole("complementary", { name: "Explore Bots" }),
+    ).getByRole("button", { name: /^Sales/ }),
+  );
+  await waitFor(() =>
+    expect(shownRouter?.state.location.pathname).toBe("/channel/main-sales"),
+  );
+  expect(
+    view.queryByRole("complementary", { name: "Explore Bots" }),
+  ).toBeNull();
 });
 
 test("without the new design, today's Bot page draws none of Bot settings", async () => {

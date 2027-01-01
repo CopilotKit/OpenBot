@@ -527,87 +527,89 @@ export function ComputersPage({
                       isolation={isolation}
                     />
                   ) : (
-                  <Item size="sm">
-                    {/*
-                     * Up to three buttons sit beside the words. Held to a width a name can be read in,
-                     * so on a narrow window the buttons wrap under the words on every row alike,
-                     * instead of squeezing the name to one word a line.
-                     */}
-                    <ItemContent className="min-w-56">
-                      <ItemTitle title={computer.computer}>
-                        {titleOf(computer)}
-                      </ItemTitle>
-                      <ItemDescription>
-                        {personal ? null : `${scopeOf(computer)} · `}
-                        {stateOf(computer)}
-                        {personal
-                          ? null
-                          : ` · ${
-                              computer.egress === undefined
-                                ? "Egress not reported"
-                                : computer.egress === null
-                                  ? "Leaves directly"
-                                  : `Leaves through ${computer.egress}`
-                            }`}
-                        {computer.updateAvailable ? " · Update available" : ""}
-                      </ItemDescription>
-                    </ItemContent>
-                    <ItemActions>
-                      {restorable(computer) ? (
-                        <Button
-                          onClick={() => restoreOther.ask(computer)}
-                          size="sm"
-                          variant="outline"
-                        >
-                          Restore…
-                        </Button>
-                      ) : null}
-                      {computer.updateAvailable ? (
-                        <Button
-                          disabled={busy.includes(rowId(computer))}
-                          onClick={() => update.ask(computer)}
-                          size="sm"
-                          variant="outline"
-                        >
-                          Update computer
-                        </Button>
-                      ) : null}
-                      <Button
-                        disabled={
-                          busy.includes(rowId(computer)) || !computer.running
-                        }
-                        onClick={() => void run(computer, "stop")}
-                        size="sm"
-                        variant="outline"
-                      >
-                        {busy.includes(rowId(computer))
-                          ? "Working…"
-                          : "Stop browser"}
-                      </Button>
-                      {personal && isOwnBrowser(computer) ? (
+                    <Item size="sm">
+                      {/*
+                       * Up to three buttons sit beside the words. Held to a width a name can be read in,
+                       * so on a narrow window the buttons wrap under the words on every row alike,
+                       * instead of squeezing the name to one word a line.
+                       */}
+                      <ItemContent className="min-w-56">
+                        <ItemTitle title={computer.computer}>
+                          {titleOf(computer)}
+                        </ItemTitle>
+                        <ItemDescription>
+                          {personal ? null : `${scopeOf(computer)} · `}
+                          {stateOf(computer)}
+                          {personal
+                            ? null
+                            : ` · ${
+                                computer.egress === undefined
+                                  ? "Egress not reported"
+                                  : computer.egress === null
+                                    ? "Leaves directly"
+                                    : `Leaves through ${computer.egress}`
+                              }`}
+                          {computer.updateAvailable
+                            ? " · Update available"
+                            : ""}
+                        </ItemDescription>
+                      </ItemContent>
+                      <ItemActions>
+                        {restorable(computer) ? (
+                          <Button
+                            onClick={() => restoreOther.ask(computer)}
+                            size="sm"
+                            variant="outline"
+                          >
+                            Restore…
+                          </Button>
+                        ) : null}
+                        {computer.updateAvailable ? (
+                          <Button
+                            disabled={busy.includes(rowId(computer))}
+                            onClick={() => update.ask(computer)}
+                            size="sm"
+                            variant="outline"
+                          >
+                            Update computer
+                          </Button>
+                        ) : null}
                         <Button
                           disabled={
-                            busy.includes(rowId(computer)) ||
-                            clearOwnBrowser.isPending
+                            busy.includes(rowId(computer)) || !computer.running
                           }
-                          onClick={clearing.ask}
+                          onClick={() => void run(computer, "stop")}
                           size="sm"
                           variant="outline"
                         >
-                          Clear browser data
+                          {busy.includes(rowId(computer))
+                            ? "Working…"
+                            : "Stop browser"}
                         </Button>
-                      ) : (
-                        <Button
-                          disabled={busy.includes(rowId(computer))}
-                          onClick={() => reset.ask(computer)}
-                          size="sm"
-                          variant="outline"
-                        >
-                          Reset
-                        </Button>
-                      )}
-                    </ItemActions>
-                  </Item>
+                        {personal && isOwnBrowser(computer) ? (
+                          <Button
+                            disabled={
+                              busy.includes(rowId(computer)) ||
+                              clearOwnBrowser.isPending
+                            }
+                            onClick={clearing.ask}
+                            size="sm"
+                            variant="outline"
+                          >
+                            Clear browser data
+                          </Button>
+                        ) : (
+                          <Button
+                            disabled={busy.includes(rowId(computer))}
+                            onClick={() => reset.ask(computer)}
+                            size="sm"
+                            variant="outline"
+                          >
+                            Reset
+                          </Button>
+                        )}
+                      </ItemActions>
+                    </Item>
                   )}
                   {index !== computers.length - 1 && <Separator />}
                 </StaggerItem>

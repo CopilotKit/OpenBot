@@ -239,7 +239,9 @@ On **Checks across Bots**:
 - **Recent checks**: every check from the last 30 days, what started it, what it read, how it ended
   and what it cost, for every Bot or one. **Held back** lists what was weighed and didn't need you,
   each with **Raise anyway**. **Check now** runs one at once: it is what **Look now** was on the
-  Chief of Staff's page, a look across your Bots and connectors now, without waiting for the next. Under them, what was raised or held
+  Chief of Staff's page, a look across your Bots and connectors now, without waiting for the next.
+  A check is a run your plan pays for, so with no card on file (once any free runs are used)
+  OpenBot asks for one first, and the check waits until there is one. Under them, what was raised or held
   back of what your Bots reported, and how many checks were used.
 - **Who checks**: **Checked by**, which Bot runs these checks (OpenBot's own, or one of your own
   Bots, a Bot you connected included; its schedule and instructions carry over), and **What it has

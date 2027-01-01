@@ -17,6 +17,7 @@ import { authClient } from "../src/auth";
 import { AwayCover, useAwayCover } from "../src/away-cover";
 import { checksWords } from "../src/checks-words";
 import { useCriticalUpdate } from "../src/critical-update-gate";
+import { INTER_VARIABLE } from "../src/components/weight";
 import { DeletionGate, useDeletionGate } from "../src/deletion-gate";
 import { useDevLaunchRoute } from "../src/dev-launch-route";
 import { withSecurityFloor } from "../src/floor-gate";
@@ -471,12 +472,16 @@ const SecuredLayout = withSecurityFloor(Layout);
 export const unstable_settings = { anchor: "(tabs)" };
 
 export default function RootLayout() {
-  // Inter, the web app's face, at the four weights the type scale uses (global.css names them).
+  /*
+   * Inter, the web app's face, at the four weights the type scale uses (global.css names them), and
+   * its variable face, which draws the new design's in-between weights (src/components/weight.ts).
+   */
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
     Inter_500Medium,
     Inter_600SemiBold,
     Inter_700Bold,
+    [INTER_VARIABLE]: require("../assets/fonts/InterVariable.ttf"),
   });
   // A font that fails to load draws in the system face rather than leaving the app blank.
   const fontsReady = fontsLoaded || Boolean(fontError);

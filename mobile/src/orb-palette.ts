@@ -326,14 +326,38 @@ export const ORB_SHEEN = "#ffffff";
  * app/src/components/agents/bot-orb.tsx), so a Bot keeps one colour on every device.
  */
 
-/** The finish a Bot is drawn in, and whether it is the one the Bot saved. */
-export type BotFinish = { finish: Finish; chosen: boolean };
+/** The starters keep their folds as the designers drew them, untilted. */
+const UNTILTED = ["general-assistant", "personal-assistant"];
+
+/** The most a Bot's own folds turn, either way, in degrees. */
+const ORB_TILT = 7;
+
+/**
+ * How far a seed turns its orb's silk folds, in degrees: the web app's `orbLook(seed).tilt`
+ * (app/src/lib/orb-look.ts), the third draw of a small generator seeded by the seed's hash, so two
+ * Bots of one colour still differ, and each the same on every device.
+ */
+export function seedTilt(seed: string): number {
+  if (UNTILTED.includes(seed)) return 0;
+  let state = seedHash(seed) || 1;
+  const next = () => {
+    state = Math.imul(state ^ (state >>> 15), state | 1);
+    state ^= state + Math.imul(state ^ (state >>> 7), state | 61);
+    return ((state ^ (state >>> 14)) >>> 0) / 4294967296;
+  };
+  next();
+  next();
+  return Math.round((next() * 2 - 1) * ORB_TILT);
+}
+
+/** The finish a Bot is drawn in, how far its folds turn, and whether it is the one the Bot saved. */
+export type BotFinish = { finish: Finish; tilt: number; chosen: boolean };
 
 /**
  * The finish a Bot is drawn in: the one it saved, else the one named like the palette its seed
  * picks, so no Bot changes colour family. A saved name this app doesn't know is drawn as the seed's
- * and never written back. The web app's `botFinish`, but for the tilt, which turns the web orb's silk
- * folds, and this orb draws none.
+ * and never written back. The web app's `botFinish`, tilt and all: a chosen finish turns its folds
+ * by its own tilt, a seed's by the seed's.
  *
  * The saved finish is always passed, as on the web: `null` only where there is no Bot record.
  */
@@ -342,12 +366,12 @@ export function botFinish(
   saved: string | null | undefined,
 ): BotFinish {
   const chosen = finishNamed(saved);
-  if (chosen) return { finish: chosen, chosen: true };
+  if (chosen) return { finish: chosen, tilt: chosen.tilt, chosen: true };
   const name = orbPalette(seed).name;
   const finish = finishNamed(name);
   // Every palette a seed can pick has a finish of its name (mobile/tests/orb-palette.test.ts).
   if (!finish) throw new Error(`no finish named ${name}`);
-  return { finish, chosen: false };
+  return { finish, tilt: seedTilt(seed), chosen: false };
 }
 
 /**

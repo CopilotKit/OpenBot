@@ -1,7 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cssColorToRgb, oklchToHex, oklchToRgb, toHex } from "./color";
-import { ADDED, RADII, SHADOWS, SIZES, SURFACES, TYPE } from "./redesign";
+import {
+  ADDED,
+  RADII,
+  SHADOWS,
+  SIZES,
+  SURFACES,
+  TYPE,
+  WEIGHTS,
+} from "./redesign";
 import { redesignStylesheet } from "./redesign-css";
 import { MEANING, type Mode, scheme, TOKENS, type Token } from "./scheme";
 import { REGIONS, WHOLE_FILES } from "./targets";
@@ -223,7 +231,31 @@ const WHOLE: Record<(typeof WHOLE_FILES)[number], (root: string) => string> = {
   "mobile/src/finish-lighting.ts": (root) =>
     mobileCopy(root, "finish-lighting"),
   "mobile/src/redesign-palette.ts": () => mobileRedesignPalette(),
+  "mobile/src/redesign-weights.ts": () => mobileRedesignWeights(),
 };
+
+/**
+ * The new design's font weights for OpenBot Mobile, which can't import this package: the phone
+ * draws each from Inter's variable face (mobile/src/components/weight.ts).
+ */
+function mobileRedesignWeights() {
+  const rows: string[] = [];
+  for (let at = 0; at < WEIGHTS.length; at += 15)
+    rows.push(`  ${WEIGHTS.slice(at, at + 15).join(", ")},`);
+  return `// Written by \`bun run tokens:generate\` from tokens/src/redesign.ts. Don't edit it: change the weights there.
+
+/**
+ * Every font weight the new design uses (tokens/src/redesign.ts), each drawn exactly from Inter's
+ * variable face under the \`redesign\` switch: \`<Text weight={560}>\` (./components/weight.ts).
+ */
+export const REDESIGN_WEIGHTS = [
+${rows.join("\n")}
+] as const;
+
+/** A weight of the new design's. */
+export type RedesignWeight = (typeof REDESIGN_WEIGHTS)[number];
+`;
+}
 
 /**
  * The new design's surfaces and added colors for OpenBot Mobile, light and dark, each worked out to

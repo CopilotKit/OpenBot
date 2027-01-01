@@ -644,7 +644,6 @@ export function SwipeRow(props: SwipeRowProps) {
   }, [enabled, rowKey, release, stop, track]);
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: hears the touches and keys of the row's own controls inside it; every action is a real button, and the row's menu opens from its control's key
     <div
       ref={row}
       data-swipe-row=""
