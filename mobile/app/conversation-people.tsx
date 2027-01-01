@@ -94,10 +94,13 @@ function TodayPeople() {
   const iCreated = iStarted(people, me);
   const inIt = memberKeys(people);
   const myOwn = new Set(mine.filter((bot) => bot.mine).map((bot) => bot.id));
-  const seedOf = (botId: string) =>
-    mine.find((bot) => bot.id === botId)?.avatarSeed ?? null;
-  const finishOf = (botId: string) =>
-    mine.find((bot) => bot.id === botId)?.finish;
+  // The person's own record of a Bot, else what the members list says it is drawn from, the same for everyone in it:
+  // a Bot somebody else brought in is drawn in its own colours, as on the web app's People panel.
+  const recordOf = (botId: string) =>
+    mine.find((bot) => bot.id === botId) ??
+    inBots.find((bot) => bot.id === botId);
+  const seedOf = (botId: string) => recordOf(botId)?.avatarSeed ?? null;
+  const finishOf = (botId: string) => recordOf(botId)?.finish ?? null;
   const invitable =
     offered && typed.trim() ? botsToInvite(mine, inBots, typed) : [];
 
