@@ -20,6 +20,7 @@ import type {
 import type {
   AdminOnlyResponse,
   AppsLockDownPreview,
+  AppsNarrowing,
   AppsSetting,
   ArtifactCollaborationSetting,
   CheckSetupHeaders,
@@ -41,6 +42,7 @@ import type {
   OrganizationInstructions,
   OrganizationNotFoundResponse,
   OrganizationSettings,
+  PreviewAppsNarrowingHeaders,
   ServerErrorResponse,
   SettingsConflictResponse,
   SetupChecklist,
@@ -1559,6 +1561,137 @@ export function usePreviewAppsLockDown<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getPreviewAppsNarrowingUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/apps/narrowing-preview`;
+};
+
+/**
+ * Say what one narrowing of who may give an app, named in the body (AppsNarrowing), would take back, without changing anything, the same way previewAppsLockDown says it for locking down (AppsLockDownPreview): one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included, and with addTeams where the same change grants it to others), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to teams, when its owner is in a team that has it now and in none that will; a Bot an administrator owns keeps it. An app or a team that isn't there takes nothing back, so it answers none. Any other mix is refused. The narrowing travels in the body, so a change of any size is asked about whole. It is safe: it writes nothing and keeps no answer, and sending it again, with the same Idempotency-Key or another, reads it afresh. Only an administrator may ask. Where appsNarrowingPreview in getDeployment is absent or false, as from an older OpenBot, this is not served.
+ * @summary Preview which Bots lose an app when who may give it narrows
+ */
+export const previewAppsNarrowing = async (
+  organizationId: string,
+  appsNarrowing: AppsNarrowing,
+  headers: PreviewAppsNarrowingHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AppsLockDownPreview> => {
+  return apiRequest<AppsLockDownPreview>(
+    getPreviewAppsNarrowingUrl(organizationId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(appsNarrowing),
+    },
+  );
+};
+
+export const getPreviewAppsNarrowingMutationKey = () =>
+  ["previewAppsNarrowing"] as const;
+
+export const getPreviewAppsNarrowingMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof previewAppsNarrowing>>,
+    TError,
+    PreviewAppsNarrowingMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof previewAppsNarrowing>>,
+  TError,
+  PreviewAppsNarrowingMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPreviewAppsNarrowingMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof previewAppsNarrowing>>,
+    PreviewAppsNarrowingMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return previewAppsNarrowing(organizationId, data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PreviewAppsNarrowingMutationResult = NonNullable<
+  Awaited<ReturnType<typeof previewAppsNarrowing>>
+>;
+export type PreviewAppsNarrowingMutationBody = AppsNarrowing;
+export type PreviewAppsNarrowingMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type PreviewAppsNarrowingMutationVariables = {
+  organizationId: string;
+  data: AppsNarrowing;
+  headers: PreviewAppsNarrowingHeaders;
+};
+
+/**
+ * Say what one narrowing of who may give an app, named in the body (AppsNarrowing), would take back, without changing anything, the same way previewAppsLockDown says it for locking down (AppsLockDownPreview): one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included, and with addTeams where the same change grants it to others), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to teams, when its owner is in a team that has it now and in none that will; a Bot an administrator owns keeps it. An app or a team that isn't there takes nothing back, so it answers none. Any other mix is refused. The narrowing travels in the body, so a change of any size is asked about whole. It is safe: it writes nothing and keeps no answer, and sending it again, with the same Idempotency-Key or another, reads it afresh. Only an administrator may ask. Where appsNarrowingPreview in getDeployment is absent or false, as from an older OpenBot, this is not served.
+ * @summary Preview which Bots lose an app when who may give it narrows
+ */
+export const usePreviewAppsNarrowing = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof previewAppsNarrowing>>,
+      TError,
+      PreviewAppsNarrowingMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof previewAppsNarrowing>>,
+  TError,
+  PreviewAppsNarrowingMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getPreviewAppsNarrowingMutationOptions(options),
+    queryClient,
+  );
+};
 export const getGetOrganizationInstructionsUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/instructions`;
 };
