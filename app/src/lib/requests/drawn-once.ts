@@ -30,7 +30,15 @@ export type WorkDock = {
   startReply: (requestId: string) => void;
   /** Save one request for Later, as the dock's own Later does. */
   later: (requestId: string) => void;
+  /**
+   * Open the message box to tell a working piece of work more, in the person's own words (Redirect).
+   * Absent where this conversation can't: a server that doesn't take it, or a box that isn't here.
+   */
+  redirect?: ((work: RedirectTarget) => void) | undefined;
 };
+
+/** The work a Redirect tells more: which task, and its title, for the box to say. */
+export type RedirectTarget = { taskId: string; title: string };
 
 const WorkDockContext = createContext<WorkDock | null>(null);
 
@@ -59,10 +67,12 @@ export function useWorkDockValue(dock: {
   review: (requestId: string) => void;
   startReply: (requestId: string) => void;
   later: (requestId: string) => void;
+  redirect?: ((work: RedirectTarget) => void) | undefined;
 }): WorkDock | null {
   const latest = useRef(dock);
   latest.current = dock;
   const { on, requests } = dock;
+  const redirects = dock.redirect !== undefined;
   return useMemo(
     () =>
       on
@@ -71,9 +81,15 @@ export function useWorkDockValue(dock: {
             review: (id) => latest.current.review(id),
             startReply: (id) => latest.current.startReply(id),
             later: (id) => latest.current.later(id),
+            ...(redirects
+              ? {
+                  redirect: (work: RedirectTarget) =>
+                    latest.current.redirect?.(work),
+                }
+              : {}),
           }
         : null,
-    [on, requests],
+    [on, requests, redirects],
   );
 }
 

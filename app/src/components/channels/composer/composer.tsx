@@ -341,7 +341,7 @@ export type ComposerProps = {
   /**
    * What the @ button is called where it is (`mentionLabel` in lib/channels/message-box-words.ts):
    * "Mention someone" in a group, the default; "Work with another Bot" in a main chat; "Mention a
-   * Bot" elsewhere.
+   * Bot" elsewhere. With `mentionButton`, the list `@` opens is headed with the same words.
    */
   mentionLabel?: string;
   /**
@@ -2229,10 +2229,14 @@ function MessageBox({
   commandsRef.current = commands;
   const severalAgentsRef = useRef(severalAgents);
   severalAgentsRef.current = severalAgents;
+  // The `@` list is headed with the @'s own words where the new design draws the @ (`.pickHead`).
+  const mentionHeadingRef = useRef<string | undefined>(undefined);
+  mentionHeadingRef.current = mentionButton ? mentionLabel : undefined;
   const [triggers] = useState(() =>
     buildTriggers({
       agents: () => agentsRef.current,
       commands: () => commandsRef.current,
+      mentionHeading: () => mentionHeadingRef.current,
     }),
   );
   const draft = useMemo(

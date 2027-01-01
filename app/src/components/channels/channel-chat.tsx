@@ -36,6 +36,7 @@ import {
   SkipApprovalsLine,
 } from "@/components/approvals/skip-approvals";
 import { BotPausedNotice } from "@/components/bot-profile/pause-banner";
+import { openBotPage } from "@/components/bot-settings/bot-settings-panel";
 import { FirstGreeting } from "@/components/bots/first-greeting";
 import { BotKeyRefusedNotice } from "@/components/channels/bot-key-refused-notice";
 import { CanvasContext, CanvasHost } from "@/components/channels/canvas";
@@ -79,6 +80,7 @@ import {
 } from "@/components/channels/voice-call-slot";
 import { VoiceCallWidget } from "@/components/channels/voice-call-widget";
 import { HandoffResumeNotice } from "@/components/computer/handoff-resume-notice";
+import { SubthreadFirstView } from "@/components/main-chat/subthread-first-view";
 import { useDockTakeOver } from "@/components/main-chat/use-dock-take-over";
 import { useMainChatSend } from "@/components/main-chat/use-main-chat-send";
 import {
@@ -87,7 +89,9 @@ import {
   scopeBots,
   useMainChatView,
 } from "@/components/main-chat/use-main-chat-view";
+import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
+import { RedirectBand } from "@/components/tasks/redirect-band";
 import { BOT_KEY_REFUSED } from "@/lib/agents/key-link";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
@@ -302,6 +306,7 @@ import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { useWorkDockValue } from "@/lib/requests/drawn-once";
+import { redirectDraftKey, useRedirectScope } from "@/lib/tasks/redirect";
 import {
   askChannelAgent,
   messageText,
@@ -4784,8 +4789,14 @@ export function ChannelChat({
     onStop: () => stopTask(),
   });
   const dockReply = requestDock.reply;
+  // Redirect on a work item: the box tells that work more, once (lib/tasks/redirect.ts).
+  const redirecting = useRedirectScope();
+  const redirectTo = redirecting.target;
   // What the transcript reads of the dock: a waiting question draws there only (`drawn-once.ts`).
-  const workDock = useWorkDockValue(requestDock);
+  const workDock = useWorkDockValue({
+    ...requestDock,
+    redirect: channel.active ? redirecting.start : undefined,
+  });
   const cardsElsewhere = useContext(PendingCardsElsewhere);
   const inlineQuestion =
     !requestDock.on && question && questionUsesComposer(question);
@@ -5117,11 +5128,22 @@ export function ChannelChat({
     chatPlace === null ? null : chatPlace.kind === "main" ? "main" : "other";
   const noComputers = useNoBotComputers() === true;
   /*
+   * What heads the transcript, by the one rule every app keeps (`transcriptHead`): the Bot introduces
+   * itself in its main chat and in today's conversations, never in a subthread. A subthread opens on
+   * its heading (its subject, with Back to its Bot) and its messages; one the person started with
+   * nothing in it yet opens on a new subthread's first view, as its draft did.
+   */
+  const head = mainChat.head ?? "bot-intro";
+  const introduces = head === "bot-intro" || head === "bot-first-view";
+  // A new subthread's first view opens the Bot's pages in the side panel, where the new design has one.
+  const panel = useSidePanelIfAny();
+  /*
    * The Bot's starter tasks, over the box in a one-Bot conversation with nothing said yet. In the new
-   * design they are in the empty main chat's first view instead (Home's were moved there).
+   * design they are in the empty main chat's first view instead (Home's were moved there), and never
+   * in a subthread.
    */
   const starters =
-    channel.agentIds.length === 1 ? (
+    channel.agentIds.length === 1 && introduces ? (
       <StarterSuggestions
         bot={botProfile}
         channelId={channel.id}
@@ -5242,7 +5264,11 @@ export function ChannelChat({
               // What waits as queued goes once the conversation is free (`askFreeFirst`).
               freeToSend={freeToSend}
               // An unsent reply stays with this conversation when somebody looks at another one.
-              draftKey={dockReply?.draftKey ?? conversationDraftKey(channel.id)}
+              draftKey={
+                redirectTo
+                  ? redirectDraftKey(redirectTo.taskId)
+                  : (dockReply?.draftKey ?? conversationDraftKey(channel.id))
+              }
               composerOpening={composerOpenings}
               attachmentLimits={attachmentLimits}
               starterSuggestions={starters}
@@ -5250,7 +5276,46 @@ export function ChannelChat({
                * A Bot's empty main chat starts with its first view: its orb (where New Bot's orb
                * lands), what it does, and what to do first. Not while the history is still read.
                */
-              {...(mainChat.greets && !historyLoading && botProfile
+              {...(head === "subthread-first-view" &&
+              !historyLoading &&
+              botProfile &&
+              panel
+                ? {
+                    firstView: (
+                      <SubthreadFirstView
+                        bot={{
+                          id: botProfile.id,
+                          name: botProfile.name,
+                          avatarSeed: botProfile.avatarSeed,
+                          finish: botProfile.finish ?? null,
+                          roleDescription: botProfile.roleDescription ?? "",
+                        }}
+                        onExplore={() =>
+                          openBotPage(
+                            panel,
+                            { botId: botProfile.id, chatId: channel.id },
+                            "bots",
+                          )
+                        }
+                        onSkills={() =>
+                          openBotPage(
+                            panel,
+                            { botId: botProfile.id, chatId: channel.id },
+                            "skills",
+                          )
+                        }
+                        onStart={(text) => {
+                          void runModel
+                            .beforeSend()
+                            .then(() => sayRef.current(text))
+                            // The transcript already reports a failed turn through runError.
+                            .catch(() => undefined);
+                        }}
+                      />
+                    ),
+                  }
+                : {})}
+              {...(head === "bot-first-view" && !historyLoading && botProfile
                 ? {
                     firstView: (
                       <FirstGreeting
@@ -5280,11 +5345,16 @@ export function ChannelChat({
                   }
                 : {})}
               intro={
-                /* From the roster this screen already reads; nothing while it loads. */
-                intro ??
-                (botProfile ? (
-                  <ConversationIntro agent={botProfile} />
-                ) : undefined)
+                /*
+                 * From the roster this screen already reads; nothing while it loads, and never in a
+                 * subthread (`transcriptHead`).
+                 */
+                introduces
+                  ? (intro ??
+                    (botProfile ? (
+                      <ConversationIntro agent={botProfile} />
+                    ) : undefined))
+                  : undefined
               }
               /*
                * THE TURN, not the run. `say` waits for the runtime agent and the join before a run starts,
@@ -5341,7 +5411,7 @@ export function ChannelChat({
               disabled={
                 !channel.active ||
                 Boolean(channel.unavailableBot) ||
-                dockReply?.sendable === false
+                (!redirectTo && dockReply?.sendable === false)
               }
               messages={withVoiceChats(
                 transcript.map(shownAnswer),
@@ -5354,22 +5424,40 @@ export function ChannelChat({
               }
               attached={inlineQuestion ? undefined : questionNotice}
               // While it waits, what is sent next answers it (`onSubmit`), and the box says so.
-              {...(dockReply
+              {...(redirectTo
                 ? {
                     composerPrompt: {
-                      placeholder: dockReply.placeholder,
-                      label: dockReply.label,
+                      placeholder: `Tell ${redirectTo.title} more…`,
+                      label: `Redirect ${redirectTo.title}`,
                     },
                   }
-                : question && channel.active && !requestDock.on
-                  ? { composerPrompt: ANSWER_PROMPT }
-                  : redesign
-                    ? // The design's words: the box says who the message goes to (`syncBar`).
-                      { composerPrompt: messagePrompt(botName) }
-                    : {})}
+                : dockReply
+                  ? {
+                      composerPrompt: {
+                        placeholder: dockReply.placeholder,
+                        label: dockReply.label,
+                      },
+                    }
+                  : question && channel.active && !requestDock.on
+                    ? { composerPrompt: ANSWER_PROMPT }
+                    : redesign
+                      ? // The design's words: the box says who the message goes to (`syncBar`).
+                        { composerPrompt: messagePrompt(botName) }
+                      : {})}
               // The @ beside +, where a tag brings in another Bot: a main chat or a subthread.
               {...(boxPlace ? { mention: mentionLabel(boxPlace) } : {})}
-              {...(requestDock.dock ? { dock: requestDock.dock } : {})}
+              {...(redirectTo
+                ? {
+                    dock: (
+                      <RedirectBand
+                        onClose={redirecting.close}
+                        target={redirectTo}
+                      />
+                    ),
+                  }
+                : requestDock.dock
+                  ? { dock: requestDock.dock }
+                  : {})}
               notice={
                 /*
                  * Two things can be worth saying at once — a deleted coworker and a history with holes in
@@ -5483,6 +5571,11 @@ export function ChannelChat({
                 // An answer is words only: a draft carrying files or a `/` skill is sent as a turn. The
                 // skill stays at the start of the words as `/<command>`, where the server finds it and
                 // gives the Bot its instructions (the server).
+                // A Redirect goes to that work alone, as the person's words (`redirectTask`).
+                if (redirectTo) {
+                  await redirecting.send(draft.text);
+                  return;
+                }
                 // A reply to one request goes to that request alone, by its id.
                 if (dockReply) {
                   if (dockReply.sendable) await dockReply.send(draft.text);

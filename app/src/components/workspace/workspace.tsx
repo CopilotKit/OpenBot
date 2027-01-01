@@ -42,8 +42,8 @@ import { useRedesignDrawn } from "@/lib/redesign-drawn";
 /** The panel's name, for the side panel's Back and for whoever asks which panel is shown. */
 export const WORKSPACE_PANEL = "workspace";
 
-/** Open Workspace in the side panel. Only its button does. */
-function openWorkspace(panel: SidePanel) {
+/** Open Workspace in the side panel: its button, and an address that names it. */
+export function openWorkspace(panel: SidePanel) {
   panel.open(
     { name: WORKSPACE_PANEL, view: null, chat: null, bot: null },
     "Workspace",

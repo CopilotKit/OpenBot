@@ -219,6 +219,11 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
     });
   });
+  // A page that throws is caught by the router and said only on the console: said here, so a
+  // scene that never draws its title names why.
+  page.on("console", (message) => {
+    if (message.type() === "error") console.error(message.text());
+  });
   await page.goto(`${ORIGIN}${path}`);
   await page.locator("[data-slot=page-title]").first().waitFor();
   const key = `${path}-${window.width}`;

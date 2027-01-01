@@ -34,7 +34,8 @@
     border-radius: 50%;
     pointer-events: none;
     color: var(--muted-foreground);
-    background: color-mix(in srgb, var(--glass-base) 79%, transparent);
+    /* The design's glass face (components/ui/glass.css). */
+    background: var(--glass-face);
     box-shadow:
       inset 0 0 0 1px var(--glass-edge),
       var(--elevation-glaze);
@@ -47,21 +48,6 @@
     &[data-ready] {
       color: var(--bot-action-ink);
       background: var(--bot-action);
-    }
-  }
-}
-
-.dark:where([data-redesign]) .phone-back-cue[data-active]:not([data-ready]) {
-  @variant phone {
-    background: color-mix(in srgb, var(--glass-base) 80%, transparent);
-  }
-}
-
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more),
-  (forced-colors: active) {
-  :root[data-redesign] .phone-back-cue[data-active]:not([data-ready]) {
-    @variant phone {
-      background: var(--glass-base);
     }
   }
 }

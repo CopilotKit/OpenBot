@@ -4,7 +4,7 @@
 import type { AppsLockDownPreviewApp } from "./appsLockDownPreviewApp";
 
 /**
- * What locking the organization's apps down would take back: the apps Bots' owners gave them that, locked down, the owners may no longer give. Opening the apps again gives none of it back.
+ * What locking the organization's apps down would take back: the apps Bots' owners gave them that, locked down, the owners may no longer give. Opening the apps again gives none of it back. previewAppsNarrowing answers the same way for another narrowing.
  */
 export interface AppsLockDownPreview {
   /**

@@ -3,7 +3,7 @@
  * 5303-5340; geometry `#desk` and `#composeMenu`, phone views (chatopts, group, filters, managing,
  * permissions, artShare, returnChat).
  *
- * Glass at 79% (80% dark) for a form, 96% for a list of options, blurred 27px and saturated as the
+ * The glass face for a form (79%, 80% dark, where the blur is drawn), 96% for a list of options, blurred 27px and saturated as the
  * design's glass; 3px top corners; a backdrop of 30% black that fades as the sheet is pulled; no
  * taller than the visible screen less the top safe area and 16px, and standing on the keyboard.
  */
@@ -29,7 +29,8 @@
 }
 
 :root[data-redesign] .phone-sheet {
-  --phone-sheet-glass: 79%;
+  /* A form's sheet is the design's glass face, solid where nothing blurs (components/ui/glass.css). */
+  --phone-sheet-face: var(--glass-face);
   --phone-sheet-inset: 21px;
   position: fixed;
   z-index: 50;
@@ -52,11 +53,7 @@
   overscroll-behavior: contain;
   scroll-padding: 66px 0 var(--phone-safe-bottom, 12px);
   color: var(--foreground);
-  background: color-mix(
-    in srgb,
-    var(--glass-base) var(--phone-sheet-glass),
-    transparent
-  );
+  background: var(--phone-sheet-face);
   -webkit-backdrop-filter: blur(27px) saturate(var(--saturation));
   backdrop-filter: blur(27px) saturate(var(--saturation));
   border-radius: 3px 3px 0 0;
@@ -69,7 +66,7 @@
     transform 265ms cubic-bezier(0.23, 1, 0.32, 1);
 
   &[data-kind="menu"] {
-    --phone-sheet-glass: 96%;
+    --phone-sheet-face: color-mix(in srgb, var(--glass-base) 96%, transparent);
     --phone-sheet-inset: 8px;
   }
 
@@ -88,10 +85,6 @@
   &[data-pulling][data-ending-style] {
     transform: translateY(100%);
   }
-}
-
-.dark:where([data-redesign]) .phone-sheet:not([data-kind="menu"]) {
-  --phone-sheet-glass: 80%;
 }
 
 /* While the keyboard is up, the sheet stands on it. */
@@ -119,11 +112,7 @@
   touch-action: pan-x pinch-zoom;
   user-select: none;
   -webkit-user-select: none;
-  background: color-mix(
-    in srgb,
-    var(--glass-base) var(--phone-sheet-glass),
-    transparent
-  );
+  background: var(--phone-sheet-face);
   -webkit-backdrop-filter: blur(22px);
   backdrop-filter: blur(22px);
 
