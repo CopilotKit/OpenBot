@@ -34,6 +34,7 @@ import {
   IconUserAccount,
   IconUsers,
 } from "@/components/icons";
+import { usePlanPanel } from "@/components/planning/openers";
 import {
   type SidePanel,
   useSidePanel,
@@ -88,9 +89,10 @@ import { ButtonRow, LinkRow, SwitchRow, useFollow } from "./rows";
  *
  * Every value is read as today's Bot page reads it. Each row the design opens as a page of the panel
  * (Plugins, Memory, Skills, Activity, Setup, Approvals, Sharing, Notifications; in Setup, Edit setup,
- * Default model and Connected agent) opens there, with Back (`openBotPage`, bot-pages.tsx). A row the
- * design sends to another panel that isn't built yet (Routines and Proactivity to the planning panel,
- * Artifacts, Computer settings, Explore Bots) still opens today's page.
+ * Default model and Connected agent) opens there, with Back (`openBotPage`, bot-pages.tsx). Routines
+ * and Proactivity open the Bot's plan panel (`usePlanPanel`), with Back to here. A row the design
+ * sends to another panel that isn't built yet (Artifacts, Computer settings, Explore Bots) still
+ * opens today's page.
  */
 
 /** The panel's name, for the side panel's Back and for whoever asks which panel is shown. */
@@ -309,6 +311,8 @@ function Profile({
   chatId: string | null;
 }) {
   const follow = useFollow();
+  // Routines and Proactivity open the Bot's plan in the panel, with Back to here.
+  const plan = usePlanPanel();
   const id = bot.id;
   const here: BotAt = { botId: id, chatId };
   const personal =
@@ -401,19 +405,21 @@ function Profile({
         sub={paused ? "Work is paused for you." : undefined}
         title="Active"
       />
-      <LinkRow
+      <ButtonRow
         icon={IconRepeat}
-        link={{ to: "/bots/$agentId/routines", params: at }}
-        onFollow={follow}
+        onClick={() =>
+          plan.openRoutines({ id, name: bot.name }, { chat: chatId })
+        }
         title="Routines"
         value={
           paused ? "Paused" : activeRoutines ? `${activeRoutines} active` : ""
         }
       />
-      <LinkRow
+      <ButtonRow
         icon={IconBell}
-        link={{ to: "/bots/$agentId/proactivity", params: at }}
-        onFollow={follow}
+        onClick={() =>
+          plan.openProactivity({ id, name: bot.name }, { chat: chatId })
+        }
         title="Proactivity"
         value={
           paused || proactivityPause.data

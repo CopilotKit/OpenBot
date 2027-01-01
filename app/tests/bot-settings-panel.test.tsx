@@ -234,11 +234,9 @@ test("Bot settings lists the Bot's rows, in the design's order, with Pin beside 
     "Hide from my list",
     "Explore Bots",
   ]);
-  expect(
-    within(panel)
-      .getByRole("link", { name: /Routines/ })
-      .getAttribute("href"),
-  ).toBe("/bots/growth/routines");
+  // Routines and Proactivity open the Bot's plan in the panel, not today's pages.
+  expect(within(panel).queryByRole("link", { name: /Routines/ })).toBeNull();
+  expect(within(panel).queryByRole("link", { name: /Proactivity/ })).toBeNull();
 
   // Pin sits in the header, before Close, and says what it does.
   const pin = within(panel).getByRole("button", { name: "Pin Bot" });
@@ -450,6 +448,33 @@ test("every row the design opens as a page opens it in the panel, titled as the 
     ((await within(identity).findByLabelText("Name")) as HTMLInputElement)
       .value,
   ).toBe("Growth Analyst");
+});
+
+test("Routines and Proactivity open the Bot's plan in the panel, and Back returns to Bot settings", async () => {
+  serving(BOT, []);
+  const view = draw(BOT.id);
+  let panel = await openPanel(view);
+  for (const [row, title] of [
+    ["Routines", "Growth Analyst"],
+    ["Proactivity", "Proactivity"],
+  ] as const) {
+    fireEvent.click(
+      within(panel).getByRole("button", { name: new RegExp(`^${row}`) }),
+    );
+    const plan = await view.findByRole("complementary", { name: title });
+    if (row === "Routines")
+      await waitFor(() =>
+        expect(
+          within(plan)
+            .getByRole("tab", { name: "Routines" })
+            .getAttribute("aria-selected"),
+        ).toBe("true"),
+      );
+    // In place: the page under the panel stays where it was.
+    expect(shownRouter?.state.location.pathname).toBe("/");
+    fireEvent.click(within(plan).getByRole("button", { name: "Back" }));
+    panel = await view.findByRole("complementary", { name: "Bot settings" });
+  }
 });
 
 test("Approvals' Connector actions opens Plugins in the panel, and Back returns to Approvals", async () => {

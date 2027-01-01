@@ -18,6 +18,10 @@ import {
   PAUSED_LABEL,
 } from "@/lib/bot-proactivity/looking";
 import { scheduleLine } from "@/lib/bot-proactivity/queries";
+import {
+  type ScheduleWords,
+  useCoordinatorWords,
+} from "@/lib/inbox/design-words";
 import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { loadFailure } from "@/lib/load-failure";
 import {
@@ -136,7 +140,10 @@ export function RecordRow({
 }
 
 /** "Every 4 hours", "Off", "Paused": whether and how often the Bot looks on its own. */
-export function lookLine(looking: BotLooking | null | undefined): string {
+export function lookLine(
+  looking: BotLooking | null | undefined,
+  words: ScheduleWords,
+): string {
   if (!looking) return "";
   switch (looking.state) {
     case "off":
@@ -148,7 +155,7 @@ export function lookLine(looking: BotLooking | null | undefined): string {
     case "read-only":
       return OFF_WHILE_READ_ONLY;
     case "on":
-      return scheduleLine(looking.checks);
+      return scheduleLine(looking.checks, words);
   }
 }
 
@@ -156,6 +163,7 @@ export function lookLine(looking: BotLooking | null | undefined): string {
 function PlanPointers({ bot, chat }: { bot: PlanBot; chat: string | null }) {
   const plan = usePlanPanel();
   const looking = useBotLooking(bot.id);
+  const words = useCoordinatorWords();
   return (
     <AfterList>
       <PlanRowButton
@@ -163,7 +171,10 @@ function PlanPointers({ bot, chat }: { bot: PlanBot; chat: string | null }) {
         onClick={() => plan.openProactivity(bot, { chat })}
       >
         <IconBell aria-hidden className="plan-row-icon" />
-        <RowWords meta={lookLine(looking) || undefined} title="Proactivity" />
+        <RowWords
+          meta={lookLine(looking, words) || undefined}
+          title="Proactivity"
+        />
         <RowChevron />
       </PlanRowButton>
       <PlanRowButton
