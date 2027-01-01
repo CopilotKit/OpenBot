@@ -7,7 +7,7 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { MutationObserver, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -24,16 +24,23 @@ import type { ReactNode } from "react";
 import { useRequestDock } from "@/components/channels/requests/request-dock";
 import { InboxRow } from "@/components/inbox/row";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
-import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import type {
   BotRequest,
   BotRequestReceipt,
   TaskListEntry,
 } from "@/lib/api/generated/model";
+import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { inboxKeys, useInbox } from "@/lib/inbox/queries";
 import { applyEveryHint, applyHint } from "@/lib/live/apply-hints";
-import { currentOrganizationId } from "@/lib/organizations/current";
+import {
+  currentOrganizationId,
+  setCurrentOrganization,
+} from "@/lib/organizations/current";
+import {
+  answerRequestMutationOptions,
+  giveFileMutationOptions,
+} from "@/lib/requests/mutations";
 import { requestKeys } from "@/lib/requests/queries";
 import { queryClient } from "@/query-client";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -122,6 +129,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  server.resetHandlers();
   queryClient.clear();
 });
 afterAll(async () => {
@@ -173,6 +181,114 @@ function closedCopy(
     receipt,
   };
 }
+
+for (const back of [false, true]) {
+  test(`leaving a file request during upload never answers in a later organization visit (back: ${back})`, async () => {
+    const before = currentOrganizationId();
+    const upload = Promise.withResolvers<void>();
+    const here = request({
+      id: "board-deck",
+      subject: "Which deck?",
+      options: [],
+      question: {
+        id: "board-deck",
+        botId: BOT,
+        conversationBotId: BOT,
+        threadId: "thread",
+        question: "Which deck?",
+        wants: "file",
+        createdAt: "2026-12-31T10:00:00.000Z",
+      },
+    });
+    open = [here];
+    const uploads: string[] = [];
+    server.use(
+      http.post(
+        `${ORG}/conversations/:channelId/attachments`,
+        async ({ params }) => {
+          uploads.push(String(params.organizationId));
+          await upload.promise;
+          return HttpResponse.json(
+            {
+              id: "deck",
+              name: "board.txt",
+              mimeType: "text/plain",
+              sizeBytes: 5,
+            },
+            { status: 201 },
+          );
+        },
+      ),
+    );
+    try {
+      setCurrentOrganization("east");
+      const given = new MutationObserver(
+        queryClient,
+        giveFileMutationOptions(queryClient),
+      )
+        .mutate({
+          request: here,
+          file: new File(["Board"], "board.txt", { type: "text/plain" }),
+        })
+        .then(
+          () => "answered",
+          () => "stopped",
+        );
+      await waitFor(() => expect(uploads).toEqual(["east"]));
+      setCurrentOrganization("west");
+      if (back) setCurrentOrganization("east");
+      upload.resolve();
+      const result = await given;
+      expect(written).toEqual([]);
+      expect(result).toBe("stopped");
+      expect(
+        queryClient.getQueryData(requestKeys.one(here.id)),
+      ).toBeUndefined();
+    } finally {
+      upload.resolve();
+      setCurrentOrganization(before);
+    }
+  });
+}
+
+test("a late answer cannot replace a fresh read after leaving and returning", async () => {
+  const before = currentOrganizationId();
+  const decision = Promise.withResolvers<void>();
+  const asking = request({ id: "reports" });
+  server.use(
+    http.post(`${ORG}/people/me/requests/:id/answer`, async ({ params }) => {
+      written.push(String(params.organizationId));
+      await decision.promise;
+      return HttpResponse.json({
+        ...asking,
+        state: "answered",
+        canAnswer: false,
+      });
+    }),
+  );
+  try {
+    setCurrentOrganization("east");
+    const reply = new MutationObserver(
+      queryClient,
+      answerRequestMutationOptions(queryClient),
+    )
+      .mutate({ request: asking, answer: { response: "Yes" } })
+      .catch(() => undefined);
+    await waitFor(() => expect(written).toEqual(["east"]));
+    setCurrentOrganization("west");
+    setCurrentOrganization("east");
+    const fresh = { ...asking, version: 2 };
+    queryClient.setQueryData(requestKeys.one(asking.id), fresh);
+    decision.resolve();
+    await reply;
+    expect(
+      queryClient.getQueryData<BotRequest>(requestKeys.one(asking.id)),
+    ).toEqual(fresh);
+  } finally {
+    decision.resolve();
+    setCurrentOrganization(before);
+  }
+});
 
 function drawAt(page: () => ReactNode) {
   const organization = currentOrganizationId();

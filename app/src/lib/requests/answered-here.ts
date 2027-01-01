@@ -1,3 +1,6 @@
+import { onOrganizationChange } from "@/lib/organizations/current";
+import { keptByThePage } from "@/lib/page-memory";
+
 /*
  * WHAT THIS TAB ANSWERED ITSELF.
  *
@@ -10,6 +13,8 @@
  */
 
 const answered = new Set<string>();
+onOrganizationChange(() => answered.clear());
+keptByThePage(() => answered.clear());
 
 /** Note an answer sent from this tab, by each name it is known by. */
 export function noteAnsweredHere(
