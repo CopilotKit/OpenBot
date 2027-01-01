@@ -17,6 +17,7 @@ import {
   seedMessage,
   stashFirstMessage,
 } from "@/components/channels/transcript-messages";
+import { toast } from "@/components/ui/toast";
 import { newConversationBot } from "@/lib/agents/default-agent";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { setConversationSkip } from "@/lib/approvals";
@@ -371,6 +372,25 @@ function handOnWhatWasTyped(
  * conversation, with the message in it, for everybody when the first send's answer was lost on the way
  * back.
  */
+/** Whether a pick asks for a model or an effort of its own. */
+function pickSays(pick: ConversationModelInput | null | undefined): boolean {
+  return pick != null && (pick.model !== null || pick.effort !== null);
+}
+
+/**
+ * Said when a first message's run went with an earlier try, before a model or approvals were picked.
+ * Its try again sends that first try's body under its key (`startTry`), which the server may have
+ * started already: the picks are saved for the conversation, and apply from the next message.
+ */
+function sayFirstRunWithoutPicks() {
+  toast.add({
+    id: "first-run-without-picks",
+    type: "info",
+    title:
+      "Your first message was already on its way, so its answer doesn't use what you picked since. Your next messages do.",
+  });
+}
+
 export function failedStart(queryClient: QueryClient, messageId: string) {
   const discard = deleteChannelMutationOptions(queryClient, true);
   return {
@@ -487,9 +507,11 @@ export function useStartChannel(
       )?.firstRunInCreate === true &&
       files.length === 0 &&
       skipApprovals === null &&
-      !(pick && (pick.model !== null || pick.effort !== null));
+      !pickSays(pick);
     /** The first message's id, once its run started with the conversation. */
     let firstId: string | undefined;
+    /** The first run went, with an earlier try, without a model or approvals picked since. */
+    let ranWithoutPicks = false;
     let threadId = "";
     /*
      * What the first run is offered is read about its Bot while the conversation is made, not after:
@@ -509,18 +531,28 @@ export function useStartChannel(
       pick: pick ?? null,
       create: async () => {
         const id = attempt.messageId;
-        // A run that can't be built goes as before: the screen sends its own.
-        const first =
-          withRun && source
-            ? await attempt.body(() =>
-                firstRunFor(
+        /*
+         * Whether the run goes with the request is part of its body, so it is decided with the body,
+         * once per try (`startTry`): a try again sends what the first try sent under its key, whatever
+         * the pick, skip approvals or the capabilities say now. A pick or a choice about approvals made
+         * since is saved on the conversation once it is there (`startWithModel`), and said where the
+         * first run went without it. A run that can't be built goes as before: the screen sends its own.
+         */
+        const { first } = await attempt.body(async () => ({
+          first:
+            withRun && source
+              ? await firstRunFor(
                   source,
                   agentId,
                   seedMessage(text, id),
                   firstTaskRun,
-                ).catch(() => undefined),
-              )
-            : undefined;
+                ).catch(() => undefined)
+              : undefined,
+        }));
+        // A model or approvals picked since the first try, whose run went without them: saved for the
+        // conversation as it opens, and said.
+        if (first && !withRun && (pickSays(pick) || skipApprovals !== null))
+          ranWithoutPicks = true;
         const { firstRun, ...channel } = await createChannel
           .mutateAsync({
             agentIds: [agentId],
@@ -561,6 +593,7 @@ export function useStartChannel(
       },
       open: async (channelId) => {
         attempt.done();
+        if (ranWithoutPicks) sayFirstRunWithoutPicks();
         // Kept with its conversation from here until the server has it (`kept-first-message.ts`),
         // so the box it was typed in lets it go.
         stashFirstMessage(channelId, text, attachments, firstId, firstTaskRun);
