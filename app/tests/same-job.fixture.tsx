@@ -31,7 +31,6 @@ import {
   CONVERSATION,
   LEAD,
   PARTNERS,
-  SCENES,
   type Scene,
   TASK,
 } from "./same-job.data";
@@ -42,7 +41,7 @@ import {
  * started, one that checks an earlier one again, and corrections passed on to a running task. For
  * same-job-browser.test.tsx to bundle and load in a real browser; the requests, tasks and answers go
  * to the API the test answers. `?dock=off` draws it with no decision dock in charge; `?scene=` picks
- * which of the conversations (`SCENES`) is drawn.
+ * which of the conversations (`Scene`) is drawn.
  */
 const params = new URLSearchParams(location.search);
 const scene = (params.get("scene") ?? "ask") as Scene;

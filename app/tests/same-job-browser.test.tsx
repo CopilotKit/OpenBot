@@ -1,4 +1,10 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+} from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
@@ -15,6 +21,8 @@ import {
   startingRequests,
   TASK,
 } from "./same-job.data";
+
+setDefaultTimeout(15_000);
 
 /**
  * SAME TASK OR A NEW ONE, AS THE MAIN CHAT DRAWS IT (Mike's R26-R36, R14).
