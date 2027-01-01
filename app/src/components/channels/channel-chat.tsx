@@ -3047,7 +3047,15 @@ export function ChannelChat({
   const recordActivity = useMutation(recordChannelActivityMutationOptions());
   const selfReportedBotActivity = useRef<ChannelActivitySignature | null>(null);
 
-  const report = (text: string, agentId: string | null) => {
+  // Whether the server keeps which message each line is, so a search that finds it opens there.
+  const namesActivityMessage =
+    capabilities?.conversationActivityMessageId === true;
+  const report = (
+    text: string,
+    agentId: string | null,
+    /** The message said, as the conversation's messages name it. */
+    messageId?: string,
+  ) => {
     const trimmed = text.trim();
     if (!trimmed) return;
     const at = new Date().toISOString();
@@ -3059,6 +3067,7 @@ export function ChannelChat({
       at,
       channelId: channel.id,
       text: trimmed,
+      ...(messageId && namesActivityMessage ? { messageId } : {}),
     });
   };
   const reportRef = useRef(report);
@@ -3172,7 +3181,7 @@ export function ChannelChat({
       if (now && now.text !== reported) {
         reported = now.text;
         reportedReply.current = now.id;
-        reportRef.current(now.text, runtimeAgentId);
+        reportRef.current(now.text, runtimeAgentId, now.messageId);
       }
       if (read === null) {
         last = null;
@@ -3223,7 +3232,7 @@ export function ChannelChat({
     );
     if (!reply || reply.id === reportedReply.current) return;
     reportedReply.current = reply.id;
-    reportRef.current(reply.text, runtimeAgentId);
+    reportRef.current(reply.text, runtimeAgentId, reply.messageId);
   };
 
   /**
@@ -3357,7 +3366,7 @@ export function ChannelChat({
     target.addMessage(turnMessage);
     // The agent draws it from here on (`outgoing`).
     setOutgoing((drawn) => (drawn?.id === turnMessage.id ? null : drawn));
-    report(trimmed || describeAttachments(attachments), null);
+    report(trimmed || describeAttachments(attachments), null, turnMessage.id);
 
     // Providers reject later turns if prior tool calls have no result; repair before sending.
     const repaired = repairUnansweredToolCalls(
@@ -4097,7 +4106,11 @@ export function ChannelChat({
           assistantMessagesBeforeRun.current,
           authoredComponents(),
         );
-        reportRef.current(reply || (drawn?.text ?? ""), runtimeAgentId);
+        reportRef.current(
+          reply || (drawn?.text ?? ""),
+          runtimeAgentId,
+          drawn?.messageId,
+        );
       }
       return reply;
     }, noLongerOutgoing);
@@ -4463,7 +4476,7 @@ export function ChannelChat({
         );
         if (!reply || reply.id === reportedReply.current) return;
         reportedReply.current = reply.id;
-        reportRef.current(reply.text, runtimeAgentId);
+        reportRef.current(reply.text, runtimeAgentId, reply.messageId);
       },
     });
     return () => subscription?.unsubscribe();

@@ -194,6 +194,8 @@ export function SearchMenuBody({
     searchWords: capabilities?.conversationSearchWords === true,
   };
   const fileSearch = capabilities?.fileSearch === true;
+  // The server names the message a search found, and quotes it (`matchedMessage`).
+  const serverQuotes = capabilities?.conversationActivityMessageId === true;
   // Only a server that reads the filters is offered them.
   const chosen = serves.listFilters ? filters : NO_FILTERS;
   const filtered = isFiltered(chosen);
@@ -435,25 +437,33 @@ export function SearchMenuBody({
   const conversationResults: Result[] = [
     ...conversationRows.map((channel) => {
       const archived = Boolean(channel.archivedAt);
+      // The message the words were found in, where the server can name it: it opens there.
+      const at = trimmed ? channel.matchedMessage?.id : undefined;
       return {
         id: `conversation-${channel.id}`,
         label: conversationTitle(channel),
         detail:
           (archived ? "Archived · " : "") +
-          (trimmed ? matchLine(channel, trimmed) : channel.name),
+          (trimmed ? matchLine(channel, trimmed, serverQuotes) : channel.name),
         media: archived ? (
           <ListIcon.archive aria-hidden="true" className="search-menu-icon" />
         ) : (
           <ListIcon.chat aria-hidden="true" className="search-menu-icon" />
         ),
-        run: go(
-          () =>
-            void navigate({
-              to: opensAsGroup(channel)
-                ? "/group/$channelId"
-                : "/channel/$channelId",
-              params: { channelId: channel.id },
-            }),
+        /*
+         * At the message the words were in, marked, as Slack opens a search hit (`conversationAt`: a
+         * group's page is reached through the channel page's redirect, its hash kept). Found by what
+         * it is called, or where the message can't be named, it opens as it always has.
+         */
+        run: go(() =>
+          at
+            ? void navigate(conversationAt(channel.id, at))
+            : void navigate({
+                to: opensAsGroup(channel)
+                  ? "/group/$channelId"
+                  : "/channel/$channelId",
+                params: { channelId: channel.id },
+              }),
         ),
       };
     }),

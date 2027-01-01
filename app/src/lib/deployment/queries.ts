@@ -344,6 +344,13 @@ export type DeploymentCapabilities = {
    */
   conversationSearchWords?: boolean;
   /**
+   * Whether this OpenBot keeps which message a conversation's line is (`messageId` on
+   * recordConversationActivity) and names it on a search's results (`matchedMessage`), so a found
+   * conversation opens at that message and quotes it. False from a server that doesn't say: there the
+   * app sends no id (an older server refuses one) and guesses the quoted line itself.
+   */
+  conversationActivityMessageId?: boolean;
+  /**
    * Whether this OpenBot lists a conversation's files, artifacts, links and the sites its Bots read
    * (`conversationFiles`, listConversationFiles), so the conversation's header offers Files and
    * links. False from a server that doesn't say: there the button isn't drawn.
@@ -1007,6 +1014,8 @@ export function deploymentCapabilitiesQueryOptions() {
         partialComponentDraftChanges:
           body.partialComponentDraftChanges === true,
         conversationSearchWords: body.conversationSearchWords === true,
+        conversationActivityMessageId:
+          body.conversationActivityMessageId === true,
         conversationFiles: body.conversationFiles === true,
         goalEventSources: Array.isArray(body.goalEventSources)
           ? body.goalEventSources.filter(

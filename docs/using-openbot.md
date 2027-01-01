@@ -156,7 +156,10 @@ you're looking at, **New Subthread**, **Inbox**, **All routines**, **Explore Bot
 settings**, and that Bot's tasks and routines. Type two characters or more and it finds Bots, your
 conversations (each naming its Bot and where the words were), files in your conversations by name,
 where your OpenBot offers it, and the pages and actions whose name matches. Use the arrow keys and
-Enter, or press a row. **Show more conversations** lists more.
+Enter, or press a row. **Show more conversations** lists more. A conversation found by its first
+message or its last one quotes the words it found ("Research · Last message · …the launch numbers")
+and, where your OpenBot offers it, opens at that message, marked. One found by its name opens as
+usual.
 
 The filter button beside the search box narrows the conversations, where your OpenBot offers it:
 

@@ -11,6 +11,7 @@ import { createRoot } from "react-dom/client";
 import { CommandMenu } from "@/components/navigation/command-menu";
 import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import type { ConversationMatchedMessage } from "@/lib/api/generated/model";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -39,6 +40,7 @@ queryClient.setQueryData(deploymentKeys.capabilities(), {
   localEvaluation: false,
   edition: "team",
   listFilters: true,
+  conversationActivityMessageId: true,
 });
 queryClient.setQueryData(authKeys.currentUser(), {
   id: "u1",
@@ -70,13 +72,46 @@ const conversation = (id: string, summary: string, botId: string) => ({
   lastReadAt: now,
 });
 
-const CONVERSATIONS = [
+/** A conversation as the fixture answers it: one a search found may say what it found. */
+type ConversationFixture = Omit<
+  ReturnType<typeof conversation>,
+  "lastMessage" | "lastMessageAgentId"
+> & {
+  lastMessage: string | null;
+  lastMessageAgentId: string | null;
+  matchedMessage?: ConversationMatchedMessage;
+};
+
+const CONVERSATIONS: ConversationFixture[] = [
   conversation("c1", "Integration test results", "engineering"),
   conversation("c2", "Signups after the pricing launch", "growth"),
   conversation("c3", "Quarterly pipeline review", "sales"),
   conversation("c4", "At-risk accounts", "success"),
   conversation("c5", "West Coast accounts", "sales"),
 ];
+
+/** The Growth Analyst's last message, where the words "cohort numbers" are and the title is not. */
+const COHORT = "The cohort numbers are in: signups rose 18% the week after.";
+
+/**
+ * What the server answers a search with, as it answers it: "cohort" is in the last message of c2
+ * alone, so the server names that message (`matchedMessage`); "pipeline" is in what c3 is called,
+ * so it names none.
+ */
+function found(words: string): ConversationFixture[] {
+  if (words === "cohort")
+    return [
+      {
+        ...conversation("c2", "Signups after the pricing launch", "growth"),
+        lastMessage: COHORT,
+        lastMessageAgentId: "growth",
+        matchedMessage: { id: "m-cohort", text: COHORT, part: "last" },
+      },
+    ];
+  return CONVERSATIONS.filter((one) =>
+    one.summary.toLocaleLowerCase().includes(words.toLocaleLowerCase()),
+  );
+}
 
 const original = window.fetch.bind(window);
 window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -85,8 +120,12 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     location.origin,
   );
   if (!url.pathname.startsWith("/api/")) return original(input, init);
-  if (url.pathname.endsWith("/conversations"))
-    return Response.json(conversationPage(CONVERSATIONS));
+  if (url.pathname.endsWith("/conversations")) {
+    const words = url.searchParams.get("q");
+    return Response.json(
+      conversationPage(words ? found(words) : CONVERSATIONS),
+    );
+  }
   const bots = answerBotsList(url, init, { visible: BOTS, pageSize: 50 });
   if (bots) return bots;
   return Response.json({ detail: "Not found." }, { status: 404 });
@@ -120,6 +159,12 @@ const router = createRouter({
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/",
+      component: Page,
+    }),
+    // Where a found conversation opens: the test reads the address it was opened at.
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/channel/$channelId",
       component: Page,
     }),
   ]),

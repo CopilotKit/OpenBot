@@ -19,6 +19,12 @@ export type RunReply = {
   /** The message or call it came from, so a later run of the same turn says only what is new. */
   id: string;
   text: string;
+  /**
+   * The message it is in, as the conversation's messages name it: the message itself for words, the
+   * message that made the call for a drawing. What the roster keeps, so a search that finds the line
+   * opens the conversation there (`conversationAt`).
+   */
+  messageId: string;
 };
 
 /** The SDK's own tool for drawing an interface the Bot wrote; see `chat-messages.ts`. */
@@ -63,12 +69,13 @@ export function runReply(
     (message) =>
       typeof message.content === "string" && message.content.trim() !== "",
   );
-  if (said) return { id: said.id, text: String(said.content) };
+  if (said)
+    return { id: said.id, text: String(said.content), messageId: said.id };
   for (const message of [...fresh].reverse()) {
     const calls = Array.isArray(message.toolCalls) ? message.toolCalls : [];
     for (const call of [...calls].reverse()) {
       const text = drawnLine(call, authored);
-      if (text !== null) return { id: call.id, text };
+      if (text !== null) return { id: call.id, text, messageId: message.id };
     }
   }
   return null;

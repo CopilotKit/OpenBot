@@ -350,4 +350,59 @@ describe.skipIf(!asked)("the new design's search menu", () => {
             await page.close();
           }
         }, 60_000);
+
+  /*
+   * A FOUND MESSAGE OPENS WHERE IT WAS. The server names the message a search found in a
+   * conversation's first words or its last message (`matchedMessage`): the result quotes it, and
+   * Enter opens the conversation at it, its place in the address's hash (`conversationAt`), as Slack
+   * opens a search hit at the message. Before, every result opened at the conversation's end, the
+   * words nowhere in sight. One found by what it is called names no message: it quotes nothing and
+   * opens as it always has. Landing the message in view from that hash is the conversation's own
+   * (`useShowAddressedMessage`), held by its own tests.
+   */
+  test("a conversation found by a message opens at it; one found by its title opens as before", async () => {
+    const page = await open(engines[0] ?? "chromium", "light", WIDE);
+    const address = () =>
+      page.evaluate(() => ({ path: location.pathname, hash: location.hash }));
+    try {
+      await openSearch(page, "keys");
+      const words = page.locator("[data-search-menu] [role=combobox]");
+      await words.fill("cohort");
+      const byMessage = page.getByRole("option", {
+        name: /Signups after the pricing launch/,
+      });
+      await expectSettled(() => byMessage.innerText()).toContain(
+        "Growth Analyst · Last message · The cohort numbers are in",
+      );
+      await expectSettled(() => byMessage.getAttribute("aria-selected")).toBe(
+        "true",
+      );
+      await words.press("Enter");
+      await expectSettled(() => address()).toEqual({
+        path: "/channel/c2",
+        hash: "#message-m-cohort",
+      });
+
+      await openSearch(page, "keys");
+      await words.fill("pipeline");
+      const byTitle = page.getByRole("option", {
+        name: /Quarterly pipeline review/,
+      });
+      // Its Bot's name alone: nothing quoted.
+      await expectSettled(async () => (await byTitle.innerText()).trim()).toBe(
+        "Quarterly pipeline review\nSales",
+      );
+      await expectSettled(() => byTitle.getAttribute("aria-selected")).toBe(
+        "true",
+      );
+      await words.press("Enter");
+      await expectSettled(() => address()).toEqual({
+        path: "/channel/c3",
+        hash: "",
+      });
+    } finally {
+      await page.close();
+    }
+    // Past a read's own minute, so a read that never holds fails with what it read.
+  }, 90_000);
 });
