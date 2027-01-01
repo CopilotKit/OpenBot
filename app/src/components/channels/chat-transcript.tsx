@@ -80,6 +80,7 @@ import {
   IconBrowser,
   IconChevronDown,
   IconClock,
+  IconCornerDownLeft,
   IconCornerDownRight,
   IconDownload,
   IconEye,
@@ -285,6 +286,7 @@ import {
 import { splitChatOrigin } from "./chat-origin";
 import { ChatReportAction } from "./chat-report-action";
 import type { QueuedMessage } from "./composer";
+import { type Unconfirmed, useUnconfirmedIn } from "./composer/unconfirmed";
 import { transcriptColumn } from "./conversation-columns";
 import { drawnSurfaceIds, makeArtifactAsks } from "./drawn-answers";
 import { FileTypeIcon } from "./file-icon";
@@ -1273,7 +1275,14 @@ function Queued({
   text,
   onRemove,
   onSendNow,
+  correctionTo,
 }: {
+  /**
+   * The message it corrects, sent just before and not confirmed by the server yet (R14): named
+   * above the footer, a way back to it, and until the server confirms it, a note that the earlier
+   * words can still apply.
+   */
+  correctionTo?: Unconfirmed;
   attachments: readonly Attachment[];
   /** Send now was pressed: the turn is stopping, and this goes the moment it ends. */
   next: boolean;
@@ -1326,6 +1335,34 @@ function Queued({
               </span>
             </BubbleContent>
           </Bubble>
+        ) : null}
+        {correctionTo ? (
+          <div
+            className="flex max-w-full flex-col items-end gap-0.5 text-end text-muted-foreground text-xs"
+            data-slot="correction-to"
+          >
+            <span className="flex min-w-0 max-w-full items-center gap-1">
+              <IconCornerDownLeft aria-hidden className="size-3.5 shrink-0" />
+              <span className="shrink-0">Correction to:</span>
+              <button
+                className="min-w-0 truncate underline decoration-border underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring"
+                onClick={() =>
+                  document
+                    .querySelector(
+                      `[data-message-id="${CSS.escape(correctionTo.id)}"]`,
+                    )
+                    ?.scrollIntoView({ block: "center" })
+                }
+                type="button"
+              >
+                {correctionTo.words || "your last message"}
+              </button>
+            </span>
+            <span data-slot="correction-note">
+              Not confirmed yet. Your earlier message can still apply until the
+              Bot reads this.
+            </span>
+          </div>
         ) : null}
         <MessageFooter>
           {/*
@@ -4163,6 +4200,8 @@ export function ChatTranscript({
   // Drawn again when a step's result cut short here has been read back whole (`live-window.ts`).
   useSyncExternalStore(onReadBack, readBackCount);
   const redesign = useRedesign();
+  // A message the server hasn't confirmed yet, that a waiting correction is linked to (R14).
+  const unconfirmed = useUnconfirmedIn(conversationId);
   // A main chat leaves out what a newer word on the same job replaced, with its steps.
   // Where the dock draws what a task waits for, its "needs you" line draws nothing (`drawn-once.ts`).
   const dockOwnsQuestions = useDockOwnsQuestions();
@@ -5524,7 +5563,13 @@ export function ChatTranscript({
                             taskWork.folds.inside.has(lastItem.id)
                           ) ? (
                           <RunStatusLine
-                            saying={retryingWords ?? "Thinking"}
+                            saying={
+                              retryingWords ??
+                              // A correction waits behind a message the server hasn't confirmed.
+                              (unconfirmed && queued.length > 0
+                                ? "Not confirmed yet"
+                                : "Thinking")
+                            }
                             {...(retryingWords !== null && reconnecting
                               ? {
                                   announced: retryingAnnouncement(reconnecting),
@@ -5533,9 +5578,13 @@ export function ChatTranscript({
                           />
                         ) : null}
                         {working}
-                        {queued.map((message) => (
+                        {queued.map((message, at) => (
                           <Queued
                             attachments={message.attachments}
+                            // The first waiting correction names the message it corrects.
+                            {...(unconfirmed && at === 0
+                              ? { correctionTo: unconfirmed }
+                              : {})}
                             key={message.id}
                             next={message.next === true}
                             onRemove={

@@ -1086,10 +1086,12 @@ describe.skipIf(!asked)("the Inbox", () => {
             work.getAttribute("data-finding-work"),
           ).toBe("working");
           const link = work.getByRole("link", { name: "Open conversation" });
-          expect(await link.getAttribute("href")).toBe(
+          await expectSettled(() => link.getAttribute("href")).toBe(
             `/channel/${WORK_TASK.conversationId}`,
           );
-          expect(await page.getByText("This is done.").count()).toBe(0);
+          await expectSettled(() =>
+            page.getByText("This is done.").count(),
+          ).toBe(0);
           await still(page);
           /*
            * FOUND ON STAGING (1.5, E2E 309): the shell's rails toggle sat over the finding's Back, so
@@ -1146,13 +1148,17 @@ describe.skipIf(!asked)("the Inbox", () => {
           ).toBe("failed");
           const alert = work.locator('[data-slot="finding-turn-failed"]');
           await alert.waitFor();
-          expect(await alert.getByText("Couldn't finish").count()).toBe(1);
-          expect(await alert.textContent()).toContain(
+          await expectSettled(() =>
+            alert.getByText("Couldn't finish").count(),
+          ).toBe(1);
+          await expectSettled(() => alert.textContent()).toContain(
             "Your AI provider refused the request",
           );
-          expect(await page.getByText("This is done.").count()).toBe(0);
-          expect(
-            await work
+          await expectSettled(() =>
+            page.getByText("This is done.").count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            work
               .getByRole("link", { name: "Open conversation" })
               .getAttribute("href"),
           ).toBe(`/channel/${WORK_TASK.conversationId}`);

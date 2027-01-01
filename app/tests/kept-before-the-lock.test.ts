@@ -217,6 +217,24 @@ test("a page that is going keeps every copy, whatever its send makes of its stop
   expect(keptWith("Plan the offsite.")).toHaveLength(0);
 });
 
+/*
+ * The leaving check listens on the page there is, whichever page was listened on before: a test file
+ * run after another in one process has a page of its own, put on the same global object, and the
+ * test above failed there as its page's `pagehide` reached only the earlier page's listener.
+ */
+test("a page made after another was listened on hears its own going", () => {
+  expect(pageLeaving()).toBe(false);
+  GlobalRegistrator.unregister();
+  GlobalRegistrator.register({ url: "https://localhost/" });
+  Object.defineProperty(navigator, "locks", {
+    value: webLocks(),
+    configurable: true,
+  });
+  expect(pageLeaving()).toBe(false);
+  window.dispatchEvent(new Event("pagehide"));
+  expect(pageLeaving()).toBe(true);
+});
+
 test("a new conversation's first message is kept from the moment its conversation exists", async () => {
   keepFirstMessage(CONVERSATION, WORDS);
   // at once: before the page's lock is granted.
