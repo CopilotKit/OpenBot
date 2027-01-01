@@ -35,9 +35,11 @@ import {
 import { useDraftPicks } from "@/components/channels/composer/use-draft-picks";
 import { WorkingNow } from "@/components/channels/working-now";
 import { BusinessLink } from "@/components/edition/business-link";
+import { HomeDots } from "@/components/home/home-dots";
 import { HomeField, useHomeIntro } from "@/components/home/home-field";
 import { IconChip, IconShieldCheck } from "@/components/icons";
 import { SidebarToggleBar } from "@/components/layout/sidebar-toggle";
+import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { HomeRecipient } from "@/components/main-chat/home-recipient";
 import { useHomeMainChat } from "@/components/main-chat/use-home-main-chat";
 import { useNarrowHomeBox } from "@/components/main-chat/use-narrow-home-box";
@@ -597,7 +599,19 @@ function RouteComponent() {
 
   return (
     // All of Home takes a dropped file, as the box does (`dropArea`).
-    <div className="relative flex flex-1 min-h-0 w-full flex-col" ref={page}>
+    <div
+      className={cn(
+        "relative flex flex-1 min-h-0 w-full flex-col",
+        main.on && "isolate",
+      )}
+      data-home-dots={main.on ? "" : undefined}
+      ref={page}
+    >
+      {/*
+       * The new design's field: two sparse rings of dots round the box, over the whole page and
+       * under everything on it (`HomeDots`). Today's orb field is drawn inside the scroll below.
+       */}
+      {main.on ? <HomeDots area={area} holder={page} /> : null}
       {/*
        * The toggle bar floats over the top of the scrolling area rather than above it, so the
        * orb's field runs to the pane's top edge. Drawn above it, the field stopped 80px down
@@ -607,6 +621,8 @@ function RouteComponent() {
         <SidebarToggleBar>
           {/* In the new design OpenBot for Business is in the account menu (rail-footer.tsx). */}
           {main.on ? null : <BusinessLink />}
+          {/* The new design's corner Search (`#homeSearch`); nothing in today's design. */}
+          <HeadSearchButton />
         </SidebarToggleBar>
       </div>
       {/*
@@ -630,7 +646,7 @@ function RouteComponent() {
       >
         {/* OpenBot's orb, spread out behind the message box. On the first Home of a visit it
             draws itself in while the heading, the box and Explore Bots rise in (styles.css). */}
-        <HomeField area={area} intro={intro} />
+        {main.on ? null : <HomeField area={area} intro={intro} />}
         {/* No product-name label above the greeting: the sidebar already names the product, and a
             second heading over the first made the page open on a word that says nothing. */}
         {/* Only the heading, the hint and the box are centred in the column, by auto margins rather

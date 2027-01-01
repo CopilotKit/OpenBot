@@ -128,6 +128,12 @@ export type DeploymentCapabilities = {
    */
   listFilters?: boolean;
   /**
+   * Whether an artifact keeps the drawing it was made from (its source's `surfaceId`) and
+   * listArtifacts finds it by `conversationId` and `surfaceId`: the canvas's Open artifact. Absent
+   * from a server older than it, which keeps no drawing and lists every artifact for them.
+   */
+  artifactsFromDrawings?: boolean;
+  /**
    * Whether searchConversationFiles answers: the files and artifacts of every conversation the
    * caller is in, found by their names (the search menu's Files and artifacts). Absent from a server
    * older than it, which is never asked.
@@ -497,6 +503,8 @@ export const deploymentKeys = {
     ["deployment", "shared-conversation-attachments"] as const,
   personalOrder: (organizationId: string | undefined) =>
     ["deployment", "personal-order", organizationId ?? null] as const,
+  subthreadList: (organizationId: string | undefined) =>
+    ["deployment", "subthread-list", organizationId ?? null] as const,
   desktopSignIns: () => ["deployment", "desktop-sign-ins"] as const,
   servedPage: () => ["deployment", "served-page"] as const,
   compatibility: (app: CompatibleApp) =>
@@ -762,6 +770,29 @@ export function usePersonalOrder(): boolean {
 }
 
 /**
+ * Whether the server lists the new design's subthreads itself (`subthreadList` on getDeployment):
+ * every Bot's, or one Bot's, with the subthreads of main chats and the work Bots handed out, and how
+ * many each driver holds on the first page (listConversations `subthreads`, `driverCounts`). Absent
+ * is no: Home builds its list from the conversation list, as before.
+ */
+export function subthreadListQueryOptions() {
+  const organization = currentOrganizationId();
+  return queryOptions({
+    queryKey: deploymentKeys.subthreadList(organization),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    enabled: organization !== undefined,
+    queryFn: async ({ signal }): Promise<boolean> =>
+      (
+        await readDeployment({
+          signal,
+          fallback: "Couldn't load what OpenBot offers you.",
+        })
+      ).subthreadList === true,
+  });
+}
+
+/**
  * How large an attached file may be, as this server says, read again every so often.
  *
  * NOT ON {@link deploymentCapabilitiesQueryOptions}, BECAUSE THESE CAN CHANGE WHILE THE SERVER RUNS.
@@ -980,6 +1011,7 @@ export function deploymentCapabilitiesQueryOptions() {
         itemConversations: body.itemConversations === true,
         mainConversations: body.mainConversations === true,
         listFilters: body.listFilters === true,
+        artifactsFromDrawings: body.artifactsFromDrawings === true,
         fileSearch: body.fileSearch === true,
         auditSearch: body.auditSearch === true,
         auditFacets: body.auditFacets === true,

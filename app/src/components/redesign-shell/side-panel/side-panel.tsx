@@ -365,6 +365,16 @@ function WidePanel() {
       id={PANEL_ID}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
+        // A dialog, menu or list opened from the panel is drawn elsewhere, but React still passes its
+        // keys up through here; and just after it opens, focus can still be in the panel. Either way
+        // its Escape closes it, never the panel under it (as the Inbox's Escape does, inbox-origin.tsx).
+        if (!event.currentTarget.contains(event.target as Node)) return;
+        if (
+          document.querySelector(
+            "[role=dialog], [role=alertdialog], [role=menu], [role=listbox]",
+          )
+        )
+          return;
         event.preventDefault();
         host.close();
       }}

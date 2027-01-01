@@ -33,6 +33,7 @@ import { stopIfReadOnly, useReadOnly } from "@/lib/licence/read-only";
 import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
+import { goalStartsNote } from "@/lib/planning/goal-rules";
 import {
   goalMeasure,
   measureFilled,
@@ -62,9 +63,13 @@ import {
 import { runSourceLabel } from "@/lib/routines/run-source";
 import { type RunTone, runStatusWords } from "@/lib/routines/words";
 import { queryClient } from "@/query-client";
-import { GoalStartsAdd, GoalTriggerStarts } from "./goal-starts-slot";
+import {
+  GoalStartsAdd,
+  GoalTriggerStarts,
+  useGoalOtherStarts,
+} from "./goal-starts-slot";
 import { usePlanRecords } from "./records-view";
-import { EditRoutineDialog } from "./routine-dialogs";
+import { EditGoalDialog, EditRoutineDialog } from "./routine-dialogs";
 import {
   AfterList,
   GoalMeter,
@@ -78,8 +83,8 @@ import {
  * ONE ROUTINE'S OR GOAL'S VIEW IN THE PANEL: its title, its Bot and its one fact, what it does word for
  * word, Run now and Edit (Complete too, for a goal), its switch (Routine on, Goal on), its
  * conversation, a goal's starts, its runs, and Delete, which asks first. Every press is the same write
- * the Routines pages make. A routine's Edit opens the Edit routine form in a dialog over the panel; a
- * goal's still opens its page.
+ * the Routines pages make. Edit opens the Edit routine form, or a goal's page's Details, in a dialog
+ * over the panel.
  *
  * Read from the same lists as the panel's rows, so the row and the view are one record.
  */
@@ -311,6 +316,7 @@ function GoalActions({ record, title }: { record: GoalRow; title: string }) {
   const remove = useMutation(deleteResponsibilityMutationOptions(queryClient));
   const completed = goal.status === "completed";
   const on = recordOn(record);
+  const [editing, setEditing] = useState(false);
   return (
     <>
       <div className="plan-buttons">
@@ -336,15 +342,14 @@ function GoalActions({ record, title }: { record: GoalRow; title: string }) {
         )}
         <Button
           className="plan-act"
-          render={
-            <Link params={{ goalId: goal.id }} to="/routines/goals/$goalId" />
-          }
+          onClick={() => setEditing(true)}
           size="sm"
           variant="ghost"
         >
           <IconPencil aria-hidden />
           Edit
         </Button>
+        <EditGoalDialog goal={goal} onOpenChange={setEditing} open={editing} />
       </div>
       {completed ? null : (
         <OnRow
@@ -542,13 +547,16 @@ function GoalStarts({ goal }: { goal: GoalRow["goal"] }) {
   );
   const completed = goal.status === "completed";
   const paused = goal.status === "paused";
-  const intro = completed
-    ? "This goal is complete."
-    : paused
-      ? "Resume the goal to use these starts."
-      : routines.isSuccess && schedules.length === 0
-        ? "Run this goal when you ask, or add a start."
-        : null;
+  // Any start at all: a schedule, an app event or a trigger. Unknown until each of those is read.
+  const others = useGoalOtherStarts(goal);
+  const has =
+    schedules.length > 0 || others === true
+      ? true
+      : routines.isSuccess && others === false
+        ? false
+        : undefined;
+  const { shown, note: intro } = goalStartsNote(goal.status, has);
+  if (!shown) return null;
   return (
     <>
       <PlanLine action={<GoalStartsAdd goal={goal} />} label="Starts" />

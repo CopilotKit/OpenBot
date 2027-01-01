@@ -33,6 +33,7 @@ import {
   watchComputer,
 } from "@/lib/computers/panel-view";
 import { readScreenshot } from "@/lib/computers/screen";
+import { COMPUTER_STATE_WORDS } from "@/lib/computers/state-words";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { finishAttributes } from "@/lib/finish";
 import { INBOX_WORDS } from "@/lib/inbox/words";
@@ -260,7 +261,9 @@ export function ComputerRequestCard({
         {...finish}
       >
         <IconDeviceDesktop aria-hidden />
-        <span>{holding ? "You have control" : "Waiting for you"}</span>
+        <span>
+          {holding ? COMPUTER_STATE_WORDS.held : COMPUTER_STATE_WORDS.waiting}
+        </span>
         <IconChevronRight aria-hidden />
       </button>
     );
@@ -278,7 +281,7 @@ export function ComputerRequestCard({
             <IconDeviceDesktop aria-hidden />
             {thumbnail.host ?? "Computer"}
           </div>
-          <h3>{holding ? "You have control" : `${who} needs you`}</h3>
+          <h3>{holding ? COMPUTER_STATE_WORDS.held : `${who} needs you`}</h3>
           <p>
             {holding
               ? `${who} will wait until you hand the computer back.`
