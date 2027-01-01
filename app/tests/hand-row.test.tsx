@@ -375,7 +375,7 @@ describe.skipIf(!asked)("a Bot's hand-off in the new design", () => {
             .click();
           await page
             .locator("[data-slot=conversation][data-at='/channel/c-needs']")
-            .waitFor({ timeout: 10_000 });
+            .waitFor();
 
           // The ▾ manages it: Stop goes through the API, and the row turns a quiet citation.
           await page
@@ -386,7 +386,7 @@ describe.skipIf(!asked)("a Bot's hand-off in the new design", () => {
             .locator(
               `[data-slot=hand-row][data-title="${TITLES.working}"][data-state=stopped]:not([data-live])`,
             )
-            .waitFor({ timeout: 10_000 });
+            .waitFor();
           expect(stops).toEqual(["working"]);
         } finally {
           await page.close();

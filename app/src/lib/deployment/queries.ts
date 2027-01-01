@@ -105,6 +105,11 @@ export type DeploymentCapabilities = {
    */
   midTurnMessages?: boolean;
   /**
+   * Whether a working task can be told more in the person's words from its work item (redirectTask).
+   * Absent from a server older than it, where a work item offers no Redirect.
+   */
+  taskRedirect?: boolean;
+  /**
    * Whether an event from an app can wake a Bot's proactive check (the Event wake-ups operations).
    * Absent from a server older than it, where a check looks only on its schedule, and a Bot's
    * Proactivity tab offers no Wakes when.
@@ -320,6 +325,12 @@ export type DeploymentCapabilities = {
    */
   partialAppChanges?: boolean;
   /**
+   * Whether replaceApp takes who a server is for (`replaceAppVisibility`), written in the one write
+   * that adds it. False from a server that doesn't say, which refuses it: there the add is followed
+   * by updateApp's visibility, as before.
+   */
+  replaceAppVisibility?: boolean;
+  /**
    * Whether a network policy can be changed in part (`partialNetworkPolicyChanges`, updateNetworkPolicy),
    * every part a change leaves out keeping its value. False from a server that doesn't say: a change
    * there sets the whole policy, as the dialog holds it.
@@ -349,6 +360,20 @@ export type DeploymentCapabilities = {
    * links. False from a server that doesn't say: there the button isn't drawn.
    */
   conversationFiles?: boolean;
+  /**
+   * Whether this OpenBot says, before an admin locks the organization's apps down, how many Bots
+   * would lose which apps (`appsLockDownPreview`, previewAppsLockDown), and takes them off those
+   * Bots when it locks down. False from a server that doesn't say: there the dialog asks for no
+   * count, because none is taken back there either.
+   */
+  appsLockDownPreview?: boolean;
+  /**
+   * Whether this OpenBot says, before every other narrowing of who may give an app, how many Bots
+   * would lose which apps (`appsNarrowingPreview`, previewAppsNarrowing): an app kept to admins,
+   * teams taken off an app, and a team deleted. False from a server that doesn't say: there those
+   * changes ask for no count.
+   */
+  appsNarrowingPreview?: boolean;
   /**
    * The event sources whose events this OpenBot matches to a goal's subscriptions
    * (`goalEventSources`): all New routine offers under "When something happens", and the ones a
@@ -565,6 +590,7 @@ export const SERVED_PAGE_CHECK_MS = 5 * 60_000;
 export function servedPageQueryOptions() {
   return queryOptions({
     queryKey: deploymentKeys.servedPage(),
+    // signal not taken: one small page that never fails (`askServedBuild` answers null instead).
     queryFn: async () => (await askServedBuild())?.build ?? null,
     enabled: typeof document !== "undefined" && thisBuild() !== null,
     staleTime: 60_000,
@@ -712,6 +738,28 @@ export function useRedesign(): boolean {
       client ?? NO_CLIENT,
     ).data === true
   );
+}
+
+/**
+ * THE SERVER'S ANSWER ON THE NEW DESIGN, OR UNDEFINED WHILE IT ISN'T IN YET. For a page that goes
+ * somewhere else in one design (a page only the new design has, sent to its place in today's): it
+ * decides where to go on this, never on `useRedesign` or `useRedesignDrawn`, which both say "no"
+ * while the answer is on its way, so a page opened from a link or a reload sent itself away before
+ * the answer came. Undefined until the server answers, so the page waits (draws nothing) rather than
+ * leave; a read that failed, or none to make (no organization, no query client), is no, as
+ * `useRedesign` has it, so the page never waits for ever. The signed-in gate reads it before the
+ * first page draws (routes/_authed.tsx), so a page under it has the answer from its first draw.
+ */
+export function useRedesignAnswer(): boolean | undefined {
+  const client = useContext(QueryClientContext);
+  const options = redesignQueryOptions();
+  const query = useQuery(
+    { ...options, enabled: client !== undefined && options.enabled },
+    client ?? NO_CLIENT,
+  );
+  if (query.data !== undefined) return query.data;
+  // Asked and not answered yet (its retries after a failure, or waiting for the network): not decided.
+  return query.fetchStatus === "idle" ? false : undefined;
 }
 
 /** For a component drawn with no query client around it: it asks nothing. */
@@ -1007,6 +1055,7 @@ export function deploymentCapabilitiesQueryOptions() {
         windowConnections: body.windowConnections === true,
         hostTokenApps: body.hostTokenApps === true,
         midTurnMessages: body.midTurnMessages === true,
+        taskRedirect: body.taskRedirect === true,
         eventWakeUps: body.eventWakeUps === true,
         itemConversations: body.itemConversations === true,
         mainConversations: body.mainConversations === true,
@@ -1026,6 +1075,7 @@ export function deploymentCapabilitiesQueryOptions() {
         triggerSamples: body.triggerSamples === true,
         skillsReachEveryBot: body.skillsReachEveryBot === true,
         partialAppChanges: body.partialAppChanges === true,
+        replaceAppVisibility: body.replaceAppVisibility === true,
         partialNetworkPolicyChanges: body.partialNetworkPolicyChanges === true,
         partialWindowsAllowlistChanges:
           body.partialWindowsAllowlistChanges === true,
@@ -1033,6 +1083,8 @@ export function deploymentCapabilitiesQueryOptions() {
           body.partialComponentDraftChanges === true,
         conversationSearchWords: body.conversationSearchWords === true,
         conversationFiles: body.conversationFiles === true,
+        appsLockDownPreview: body.appsLockDownPreview === true,
+        appsNarrowingPreview: body.appsNarrowingPreview === true,
         goalEventSources: Array.isArray(body.goalEventSources)
           ? body.goalEventSources.filter(
               (source): source is string => typeof source === "string",
@@ -1210,6 +1262,28 @@ export function useOffersConversationFiles(): boolean {
   return capabilities.data?.conversationFiles === true;
 }
 
+/**
+ * Whether locking apps down here says first how many Bots lose which apps (`appsLockDownPreview`):
+ * true once the server has said so, false from a server that doesn't, and `undefined` while the
+ * answer is on its way, so the dialog never confirms before it knows whether a count is owed.
+ */
+export function useOffersAppsLockDownPreview(): boolean | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isPending) return undefined;
+  return capabilities.data?.appsLockDownPreview === true;
+}
+
+/**
+ * Whether keeping an app to admins, taking teams off an app, or deleting a team says first how many
+ * Bots lose which apps (`appsNarrowingPreview`): true once the server has said so, false from a
+ * server that doesn't, and `undefined` while the answer is on its way.
+ */
+export function useOffersAppsNarrowingPreview(): boolean | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isPending) return undefined;
+  return capabilities.data?.appsNarrowingPreview === true;
+}
+
 export function useConversationSearchWords(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.conversationSearchWords === true;
@@ -1222,6 +1296,15 @@ export function useConversationSearchWords(): boolean {
 export function useMidTurnMessages(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.midTurnMessages === true;
+}
+
+/**
+ * Whether a working task can be told more from its work item here (redirectTask): true only once the
+ * server has said so, so an older server is never offered a Redirect it can't take.
+ */
+export function useTaskRedirect(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.taskRedirect === true;
 }
 
 /**

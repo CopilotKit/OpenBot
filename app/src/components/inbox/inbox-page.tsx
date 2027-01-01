@@ -14,6 +14,7 @@ import { InboxOrigin } from "@/components/planning/inbox-origin";
 import { useProactivityOff } from "@/components/suggestions/proactive-panel";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { TaskListEntry } from "@/lib/api/generated/model";
+import { openBotMaker } from "@/lib/bot-maker";
 import { showInChat } from "@/lib/channels/show-in-chat";
 import { HISTORY_VIEWS, type HistoryView } from "@/lib/inbox/history";
 import {
@@ -282,8 +283,9 @@ export function InboxPage({
     !(tab === "review" && laterRows.length > 0);
   const actionError = dismiss.error ?? restore.error ?? bringBack.error;
 
+  // A region of the frame's one main landmark (redesign-shell/frame.tsx), never a main of its own.
   return (
-    <main
+    <section
       aria-labelledby="inbox-title"
       className="inbox-page"
       data-inbox-page=""
@@ -385,9 +387,18 @@ export function InboxPage({
                 Make a Bot, or start using one shared with you, and it joins
                 here.
               </p>
-              <Link className="inbox-act" search={{ new: true }} to="/bots">
+              {/* New Bot opens over the Inbox, as from every other place the new design draws it
+                  (new-bot-entry-points.test.ts); focus comes back here when it closes. */}
+              <button
+                className="inbox-act"
+                data-new-bot=""
+                onClick={(event) =>
+                  openBotMaker({ opener: event.currentTarget })
+                }
+                type="button"
+              >
                 New Bot
-              </Link>
+              </button>
             </div>
           ) : tab === "review" ? (
             <div className="inbox-empty" data-empty="caught-up">
@@ -471,7 +482,7 @@ export function InboxPage({
           title={undo.shown.value.title}
         />
       ) : null}
-    </main>
+    </section>
   );
 }
 

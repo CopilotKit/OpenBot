@@ -914,11 +914,10 @@ test("personal: the sheet lists every app that is turned on, with nothing to unt
     // Routines says what asking for one sounds like, and where they all are.
     "Routinese.g. “every weekday at 9, send me…”Open Routines",
   ]);
+  // Where to manage them: the Connectors page itself, linked, never where it sits.
   expect(
-    view.getByText(
-      "Enabled connectors are available to every Bot. Manage them in Connectors in the sidebar.",
-    ),
-  ).toBeTruthy();
+    view.getByRole("link", { name: "Connectors page" }).getAttribute("href"),
+  ).toBe("/connections");
   expect(
     within(list)
       .getByRole("link", { name: "Open Routines" })

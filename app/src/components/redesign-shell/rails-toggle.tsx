@@ -13,7 +13,8 @@ import {
   hotkeyHint,
   matchesHotkey,
 } from "@/lib/hotkeys/hotkeys";
-import { useActiveSkin } from "@/skins/registry";
+import { useSkinId } from "@/skins/store";
+import { skinDrawsTopBar } from "@/skins/types";
 import { LIST_ID, RAILS_ID, RAILS_TOGGLE_ID, useShell } from "./shell-state";
 import { useSidePanel } from "./side-panel/side-panel";
 
@@ -75,9 +76,10 @@ export function RailsToggle({ inHead = false }: { inHead?: boolean }) {
   const { claimToggle } = shell;
   /*
    * A skin that draws its own bar over the page (`SkinVariant.Top`) keeps the toggle there, as the
-   * frame's, and a page's head draws none of its own.
+   * frame's, and a page's head draws none of its own. Asked of the id, not the registry: this toggle
+   * is in every page's head, Settings' too, and the registry brings every skin's screens.
    */
-  const skinBar = Boolean(useActiveSkin().variant?.Top);
+  const skinBar = skinDrawsTopBar(useSkinId());
   const atHome = useRouterState({
     select: (state) => state.location.pathname === "/",
   });

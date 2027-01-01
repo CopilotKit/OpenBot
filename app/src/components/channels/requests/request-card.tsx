@@ -21,7 +21,11 @@ import {
 import { noteAnswered } from "@/lib/computers/activity";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
-import { type LiveCard, useLiveCard } from "@/lib/requests/live-cards";
+import {
+  type LiveCard,
+  liveCardKey,
+  useLiveCard,
+} from "@/lib/requests/live-cards";
 import {
   answerRequestMutationOptions,
   conflictOf,
@@ -140,7 +144,7 @@ export function RequestCard({
    * conversation's next message; anything else takes the person to it, opened at its card.
    */
   const inConversation = request.answeredIn !== "here";
-  const live = useLiveCard(inConversation ? request.toolCallId : null);
+  const live = useLiveCard(inConversation ? liveCardKey(request) : null);
   // What was pressed on a drawn card, and what it offered: held until the request leaves the list.
   const [sentToCard, setSentToCard] = useState<{
     picked: string;

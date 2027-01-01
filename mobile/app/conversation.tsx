@@ -68,6 +68,7 @@ import {
   decisionLabel,
   type PhoneDecision,
 } from "../src/approval-words";
+import { ApprovalPictures } from "../src/approval-pictures";
 import { authClient } from "../src/auth";
 import { type BrowserWait, waitStepsOf } from "../src/browser-wait";
 import { CarryOnGroup } from "../src/carry-on";
@@ -180,6 +181,7 @@ import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
 import { SharedConversation } from "../src/shared-conversation/shared-conversation";
 import { senderSaid } from "../src/shared-copy/conversation-names";
 import { readLiveCheckIn } from "../src/shared-copy/tool-name";
+import { transcriptHead } from "../src/shared-copy/transcript-head";
 import { shownMessages } from "../src/shown-messages";
 import { useSkipApprovals } from "../src/skip-approvals";
 import { StepCard } from "../src/step-card";
@@ -1278,6 +1280,15 @@ function PlainConversation({
     if (drawnAnything && !flying) setRevealed(true);
   }, [drawnAnything, flying]);
   const empty = Boolean(history.data && current) && !drawnAnything && !sending;
+  /*
+   * Whether the empty conversation opens on its Bot, by the one rule every app keeps (../src/shared-copy/transcript-head.ts):
+   * a main chat and today's conversations do, and a subthread the person started; a subthread a Bot started never does,
+   * even before its first message.
+   */
+  const opensOnBot =
+    empty &&
+    transcriptHead(mainChat.on && conversation ? conversation : null, true) !==
+      "none";
   const onReview = useCallback(
     () =>
       router.push({
@@ -1493,7 +1504,7 @@ function PlainConversation({
       return;
     }
     // The first message: the Bot's orb leaves the middle of the page and settles into the header.
-    if (empty && current && !revealed) {
+    if (opensOnBot && current && !revealed) {
       const [from, to] = await Promise.all([
         measure(introOrb.current),
         measure(headerOrb.current),
@@ -1636,7 +1647,7 @@ function PlainConversation({
               />
             </SentLook.Provider>
             {/* An empty conversation opens on the Bot: its orb, its name and what it does, in the middle of the page. */}
-            {empty && current ? (
+            {opensOnBot && current ? (
               <Animated.View
                 pointerEvents="none"
                 exiting={FadeOut.duration(180)}
@@ -2473,7 +2484,13 @@ const ApprovalHere = memo(function ApprovalHere({
       )}
       onSubmit={(choice) => void onDecide(request.id, choice as PhoneDecision)}
     >
-      <ApprovalLines card={card} />
+      <View className="gap-2">
+        <ApprovalPictures
+          approvalId={request.id}
+          pictures={request.action.pictures}
+        />
+        <ApprovalLines card={card} />
+      </View>
     </DecisionCard>
   );
 });

@@ -62,7 +62,9 @@ import {
   serverSearch,
   TRAIT_LABEL,
 } from "@/lib/search/queries";
+import { searchMenuEscape } from "./search-menu-escape";
 import { usePlanOpeners } from "./search-menu-openers";
+import { type SavedSearch, useSaveSearchForBack } from "./search-return";
 
 /**
  * THE NEW DESIGN'S SEARCH MENU (scenes `search` and `filterSearch`): the command palette's body while
@@ -155,31 +157,34 @@ function tagsOf(
   return tags;
 }
 
-/** Set while the menu is open: Escape closes the filters before the menu. */
-export const searchMenuEscape: { current: (() => boolean) | null } = {
-  current: null,
-};
-
 export function SearchMenuBody({
   onClose,
   beforeNavigate,
   navigated,
+  returnedTo,
 }: {
   onClose: () => void;
   /** Closes what must close before a page opens (the phone's sidebar). */
   beforeNavigate: () => void;
   /** Set when a row opens something, so focus follows the new page rather than going back. */
   navigated: RefObject<boolean>;
+  /** The search Back returned to (search-return.ts): opened as it was left. */
+  returnedTo?: SavedSearch | null;
 }) {
   const navigate = useNavigate();
   const id = useId();
   const field = useRef<HTMLInputElement>(null);
   const botField = useRef<HTMLSelectElement>(null);
-  const [text, setText] = useState("");
-  const [filters, setFilters] = useState<SearchFilters>(NO_FILTERS);
+  const [text, setText] = useState(returnedTo?.text ?? "");
+  const [filters, setFilters] = useState<SearchFilters>(
+    returnedTo?.filters ?? NO_FILTERS,
+  );
   const [facetsOpen, setFacetsOpen] = useState(false);
   const [limit, setLimit] = useState(FIRST_LIMIT);
-  const [active, setActive] = useState(0);
+  const [active, setActive] = useState(returnedTo?.active ?? 0);
+  /** Set once the filters are the person's: chosen, cleared, or brought back by Back. */
+  const filtersChosen = useRef(Boolean(returnedTo));
+  const saveForBack = useSaveSearchForBack();
   const narrow = useMedia("(max-width: 379px)");
   // A new opening hasn't opened anything yet.
   useEffect(() => {
@@ -236,6 +241,8 @@ export function SearchMenuBody({
 
   const go = (run: () => void) => () => {
     navigated.current = true;
+    // Back to this page opens this search again, as it is now.
+    saveForBack({ text, filters, active: shown });
     beforeNavigate();
     onClose();
     run();
@@ -369,6 +376,18 @@ export function SearchMenuBody({
 
   const botName = (botId: string) =>
     myBots.find((bot) => bot.id === botId)?.name;
+  // Opened from a Bot's chat: narrowed to that Bot, its chip one press from every Bot. Once, and
+  // never over filters the person chose or Back brought back. The page's Bot is read from the
+  // server, so this waits for it.
+  const scopeBot =
+    scope.kind === "bot" && serves.listFilters && botName(scope.botId)
+      ? scope.botId
+      : undefined;
+  useEffect(() => {
+    if (!scopeBot || filtersChosen.current) return;
+    filtersChosen.current = true;
+    setFilters({ ...NO_FILTERS, botId: scopeBot });
+  }, [scopeBot]);
   const tags = serves.listFilters ? tagsOf(filters, botName) : [];
 
   const shownActions = filtered
@@ -515,9 +534,18 @@ export function SearchMenuBody({
 
   const shown = Math.min(active, Math.max(0, results.length - 1));
   const activeResult = results[shown];
-  // Back to the top whenever the words or the filters change, so Enter opens the best match.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on the words and filters alone.
-  useEffect(() => setActive(0), [trimmed, filters]);
+  // Back to the top whenever the words or the filters change, so Enter opens the best match; not on
+  // opening, where a search Back returned to keeps its highlighted row.
+  const searched = useRef({ trimmed, filters });
+  useEffect(() => {
+    if (
+      searched.current.trimmed === trimmed &&
+      searched.current.filters === filters
+    )
+      return;
+    searched.current = { trimmed, filters };
+    setActive(0);
+  }, [trimmed, filters]);
   useEffect(() => {
     if (!activeResult) return;
     document
@@ -565,6 +593,7 @@ export function SearchMenuBody({
     };
   });
   const change = (next: SearchFilters) => {
+    filtersChosen.current = true;
     setFilters(next);
     setLimit(FIRST_LIMIT);
   };

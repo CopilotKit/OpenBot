@@ -69,6 +69,8 @@ export interface Deployment {
   conversationSearchWords?: boolean;
   /** Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then. */
   midTurnMessages?: boolean;
+  /** Whether the person can tell a working task something more in their own words (redirectTask). Absent from a server older than it, where an app offers no Redirect on a task. */
+  taskRedirect?: boolean;
   /** Whether an event from an app can wake a Bot's check-in (createEventWakeUp and the rest of the Event wake-ups tag). Absent from a server older than it, where a check-in only looks on its schedule and an app offers no event wake-ups. */
   eventWakeUps?: boolean;
   /** Whether workOnCheckInItem takes reply, so an app opens something a Bot found on a page of its own and the person's first reply there starts its conversation. Absent from a server older than it, and false where Work on it makes tasks: an app then opens items as it did before. */
@@ -150,6 +152,8 @@ export interface Deployment {
   organizationInstructions?: boolean;
   /** Whether previewAppsLockDown answers, and locking apps down takes each app off the Bots whose owners may no longer give it. Absent or false, as from an older OpenBot, it answers 404, locking down takes back only what takeBackWhatOpenGave names, and an app says no count before an administrator locks apps down. */
   appsLockDownPreview?: boolean;
+  /** Whether previewAppsNarrowing answers: what each other narrowing of who may give an app would take back, one app kept to administrators, teams taken off an app, and a team deleted. Absent or false, as from an older OpenBot, it isn't served, and an app says no count before those changes. */
+  appsNarrowingPreview?: boolean;
   /**
    * The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can't use it: when they are all newer than the app's, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.
    * @minItems 1

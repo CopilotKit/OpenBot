@@ -1,8 +1,9 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { lazyRouteComponent, useNavigate } from "@tanstack/react-router";
 import {
   type ComponentType,
   type KeyboardEvent,
+  Suspense,
   useEffect,
   useId,
   useRef,
@@ -43,7 +44,21 @@ import { useHotkey } from "@/lib/hotkeys/use-hotkey";
 import { loadFailure, loadFailureText } from "@/lib/load-failure";
 import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
-import { SearchMenuBody, searchMenuEscape } from "./search-menu";
+import { searchMenuEscape } from "./search-menu-escape";
+import { type SavedSearch, useSearchReturn } from "./search-return";
+
+/*
+ * THE NEW DESIGN'S SEARCH MENU LOADS ON ITS OWN. This palette is in every signed-in page, Settings'
+ * and Admin's too, and the new design's menu brings opening a Bot's main chat, and with it the
+ * conversation's cards (lib/main-chat/mutations.ts, lib/groups.ts): imported here, all of it was in
+ * every page's first load, in today's design as well. So it is fetched once the new design is known
+ * to be on, after the page has drawn, and is there by the time anybody presses Cmd/Ctrl+K
+ * (TanStack Router's `lazyRouteComponent`: drawn at once once loaded, and `preload` to fetch it early).
+ */
+const SearchMenuBody = lazyRouteComponent(
+  () => import("./search-menu"),
+  "SearchMenuBody",
+);
 
 /**
  * The command palette: one box that opens any page, Bot or conversation, from anywhere signed in.
@@ -64,9 +79,12 @@ import { SearchMenuBody, searchMenuEscape } from "./search-menu";
 
 /* Opened from any skin's navigation and from Cmd/Ctrl+K, so the open state lives outside them all. */
 let open = false;
+/** The search Back returned to (search-return.ts), for the opening it reopens; gone when it closes. */
+let returnedTo: SavedSearch | null = null;
 const listeners = new Set<() => void>();
-function setOpen(next: boolean) {
+function setOpen(next: boolean, saved: SavedSearch | null = null) {
   open = next;
+  returnedTo = next ? saved : null;
   for (const listener of listeners) listener();
 }
 function subscribe(listener: () => void) {
@@ -169,9 +187,18 @@ export function CommandMenu() {
   const isOpen = useSyncExternalStore(subscribe, () => open);
   const redesign = useRedesign();
   const navigated = useRef(false);
+  const saved = useSyncExternalStore(subscribe, () => returnedTo);
   // Closed when the signed-in layout goes, so it never reopens by itself later.
   useEffect(() => () => setOpen(false), []);
   useHotkey("command-menu", () => setOpen(!open));
+  // The new design's menu, fetched once the page has drawn, so it opens at once.
+  useEffect(() => {
+    if (redesign) void SearchMenuBody.preload?.();
+  }, [redesign]);
+  // Back to a page a result was opened from: its search again, as it was left.
+  useSearchReturn((search) => {
+    if (redesign) setOpen(true, search);
+  });
   return (
     <Dialog
       onOpenChange={(next, details) => {
@@ -188,13 +215,17 @@ export function CommandMenu() {
     >
       {isOpen ? (
         redesign ? (
-          <SearchMenuBody
-            beforeNavigate={() => {
-              for (const close of beforeNavigate) close();
-            }}
-            navigated={navigated}
-            onClose={() => setOpen(false)}
-          />
+          // Only if it is pressed before its fetch is in: nothing, for that moment, not the page's own wait.
+          <Suspense fallback={null}>
+            <SearchMenuBody
+              beforeNavigate={() => {
+                for (const close of beforeNavigate) close();
+              }}
+              navigated={navigated}
+              onClose={() => setOpen(false)}
+              returnedTo={saved}
+            />
+          </Suspense>
         ) : (
           <CommandMenuBody onClose={() => setOpen(false)} />
         )

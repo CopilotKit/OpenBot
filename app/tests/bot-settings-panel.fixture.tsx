@@ -41,6 +41,16 @@ const BOT = {
   keyFromOpenBot: true,
   isolationActive: false,
   isolationOffReason: null,
+  // Bot Admin is offered, so the server says what its owner may do with it (BotViewerAccess).
+  viewerAccess: {
+    role: "owner",
+    canEdit: true,
+    canDelete: true,
+    canShare: true,
+    canManageAccess: true,
+    canTransferOwnership: true,
+    canSeeAudit: true,
+  },
 };
 
 const LISTED = [
@@ -72,24 +82,88 @@ const HIDDEN = [
   },
 ];
 
-const CONVERSATIONS = [
-  ["enterprise", "Enterprise pipeline impact", "2026-12-30T10:48:00Z"],
-  ["funnel", "Weekly funnel report", "2026-12-29T16:05:00Z"],
-  ["activation", "Activation by channel", "2026-12-28T09:12:00Z"],
-].map(([id, summary, lastMessageAt]) => ({
-  id,
+/*
+ * The Bot's conversations, one in each state the server says (listConversations `state`), as the
+ * design's Activity lists them: three today (a time), the rest before (a date). Then how the person
+ * answered an approval (`decision`): approved, and declined in one that is archived; and one with a
+ * Bot's answer the person hasn't read. The layout test holds each row to them (CONVERSATION_ROWS there).
+ */
+type Row = {
+  id: string;
+  summary: string;
+  at: string;
+  state: string;
+  decision?: string;
+  archived?: true;
+  unread?: true;
+};
+const CONVERSATIONS = (
+  [
+    {
+      id: "enterprise",
+      summary: "Enterprise pipeline impact",
+      at: "2026-12-31T10:48:00Z",
+      state: "working",
+    },
+    {
+      id: "signups",
+      summary: "Signups after the pricing launch",
+      at: "2026-12-31T10:42:00Z",
+      state: "input",
+    },
+    {
+      id: "activation",
+      summary: "Activation by channel",
+      at: "2026-12-31T10:18:00Z",
+      state: "approval",
+    },
+    {
+      id: "trial",
+      summary: "Trial conversion by cohort",
+      at: "2026-12-30T09:56:00Z",
+      state: "idle",
+    },
+    {
+      id: "funnel",
+      summary: "Weekly funnel report",
+      at: "2026-12-29T16:05:00Z",
+      state: "done",
+      unread: true,
+    },
+    {
+      id: "pricing",
+      summary: "Pricing page review",
+      at: "2026-12-28T11:20:00Z",
+      state: "done",
+      decision: "approved",
+    },
+    {
+      id: "churn",
+      summary: "Churn by plan",
+      at: "2026-12-27T15:40:00Z",
+      state: "done",
+      decision: "declined",
+      archived: true,
+    },
+  ] satisfies Row[]
+).map((row: Row) => ({
+  id: row.id,
+  state: row.state,
+  ...(row.decision ? { decision: row.decision } : {}),
+  ...(row.archived ? { archivedAt: "2026-12-28T09:00:00Z" } : {}),
   name: BOT.name,
   botIds: [BOT.id],
-  threadId: `thread-${id}`,
+  threadId: `thread-${row.id}`,
   active: true,
-  lastMessageAt,
-  summary,
+  lastMessageAt: row.at,
+  summary: row.summary,
   opening: null,
   lastMessage: "Done.",
   lastMessageBotId: BOT.id,
   createdAt: "2026-12-01T09:00:00Z",
   pinned: false,
-  lastReadAt: lastMessageAt,
+  // Read when its last message came, unless the Bot's answer waits unread.
+  lastReadAt: row.unread ? "2026-12-29T09:00:00Z" : row.at,
   canRename: true,
   task: false,
   work: [],
@@ -485,14 +559,15 @@ async function answer(
     });
   /*
    * Bot Admin, which the deployment offers: who it is shared with (nobody; its owner, Dana), and
-   * its Share conversations, on, everyone with access at Read (getBotAccess, getBotSharing).
+   * its Share conversations, on, everyone with access at Read (getBotAccess, getBotSharing). Her
+   * full name is a long one, as a real directory's often is, so the owner's row must give it room.
    */
   if (method === "GET" && path === `${org}/bots/${BOT.id}/access`)
     return Response.json({
       botId: BOT.id,
       owner: {
         id: "dana",
-        name: "Dana Fresh",
+        name: "Dana Fresh Whitfield-Okonkwo",
         email: "dana@example.com",
         image: null,
       },

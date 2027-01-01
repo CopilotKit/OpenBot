@@ -88,6 +88,7 @@ export type HandoffGrants = BotHandoff;
 async function everyBot(
   hidden: boolean,
   scope: ListBotsScope,
+  signal: AbortSignal,
 ): Promise<AgentProfile[]> {
   const bots: AgentProfile[] = [];
   const seen = new Set<string>();
@@ -101,7 +102,7 @@ async function everyBot(
         limit: 100,
         ...(cursor ? { cursor } : {}),
       },
-      { fallback: "Couldn't load your Bots." },
+      { signal, fallback: "Couldn't load your Bots." },
     );
     bots.push(...page.bots);
     if (cursor) seen.add(cursor);
@@ -131,7 +132,8 @@ export function agentListQueryOptions(
 ) {
   return queryOptions({
     queryKey: agentKeys.list(hidden, scope),
-    queryFn: (): Promise<AgentProfile[]> => everyBot(hidden, scope),
+    queryFn: ({ signal }): Promise<AgentProfile[]> =>
+      everyBot(hidden, scope, signal),
     staleTime: BOT_LIST_FRESH_MS,
   });
 }
@@ -236,9 +238,10 @@ export function botsByIdQueryOptions(
 export function agentQueryOptions(agentId: string) {
   return queryOptions({
     queryKey: agentKeys.detail(agentId),
-    queryFn: async (): Promise<AgentProfile> =>
+    queryFn: async ({ signal }): Promise<AgentProfile> =>
       (
         await getBot(organizationId(), agentId, {
+          signal,
           fallback: "Couldn't load this Bot.",
         })
       ).bot,
@@ -267,8 +270,9 @@ export async function botNoLongerUsable(agentId: string): Promise<boolean> {
 export function agentHandoffQueryOptions(agentId: string) {
   return queryOptions({
     queryKey: agentKeys.handoff(agentId),
-    queryFn: (): Promise<HandoffGrants> =>
+    queryFn: ({ signal }): Promise<HandoffGrants> =>
       getBotHandoff(organizationId(), agentId, {
+        signal,
         fallback: "Could not load which Bots this one may ask",
       }),
   });
@@ -277,8 +281,9 @@ export function agentHandoffQueryOptions(agentId: string) {
 export function agentModelGatewayQueryOptions(agentId: string) {
   return queryOptions({
     queryKey: agentKeys.modelGateway(agentId),
-    queryFn: (): Promise<ModelGateway> =>
+    queryFn: ({ signal }): Promise<ModelGateway> =>
       getBotModelGateway(organizationId(), agentId, {
+        signal,
         fallback: "Couldn't load whether this Bot uses OpenBot's models.",
       }),
   });

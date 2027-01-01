@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useId } from "react";
+import { ConnectorsPageLink } from "@/components/connections/connectors-page-link";
 import { IconPlug } from "@/components/icons";
 import {
   PageEmpty,
@@ -306,9 +307,7 @@ export function AppsSection({ off }: { off: string | null }) {
                   <ItemDescription>
                     {app.needsReconnect ? (
                       <>
-                        Reconnect {app.name} in{" "}
-                        <Link to="/connections">Connectors in the sidebar</Link>
-                        .
+                        Reconnect {app.name} on <ConnectorsPageLink />.
                       </>
                     ) : reads(app) ? (
                       "It reads through this connector."

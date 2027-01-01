@@ -33,6 +33,11 @@ import {
   renewHostedSignIn,
   SIGN_IN_HEADER,
 } from "@/lib/auth/renewal";
+import {
+  givenUpRequest,
+  leftWithThePage,
+  pageGone,
+} from "@/lib/cancelled-reads";
 import { noteRefusal } from "@/lib/client-version/refusal";
 import { watchRequest } from "@/lib/desktop/problems";
 import {
@@ -355,6 +360,12 @@ async function attempt(
    */
   let watch = undefined as ReturnType<typeof watchRequest> | undefined;
   let response: Response;
+  /*
+   * A page hidden for going sends nothing it can't be answered to: WebKit refuses such a request and
+   * logs it as an access control failure. Only what is marked to outlive the page goes (`keepalive`,
+   * a last report or "I closed it"). Given up as a cancelled read is (`lib/cancelled-reads.ts`).
+   */
+  if (pageGone() && !init.keepalive) throw leftWithThePage();
   try {
     const sent: RequestInit = {
       ...init,
@@ -370,6 +381,16 @@ async function attempt(
         : fetch(apiUrl(path), sent);
     }, init.signal);
   } catch (error) {
+    /*
+     * A request given up, by its own signal or by the page leaving, got no answer because nobody
+     * waits for one: it says nothing about whether OpenBot answers, and fails as given up, with the
+     * signal's own reason, whatever words the browser rejected it with (`givenUpRequest`).
+     */
+    const gaveUp = givenUpRequest(error, init.signal);
+    if (gaveUp !== undefined) {
+      watch?.rejected(gaveUp);
+      throw gaveUp;
+    }
     watch?.rejected(error);
     noteNoAnswer(error);
     // A request the page gave up on (an AbortError) is not this, and is handed back as it is.

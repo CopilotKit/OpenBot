@@ -117,6 +117,8 @@ export function OrchestrationTools() {
           <HandOff
             brief={given?.brief}
             channelId={started?.channelId}
+            // The other Bot it went to, when the person asked the Bot to work with one.
+            {...(started?.with ? { helper: started.with } : {})}
             refusal={refusal}
             taskId={started?.taskId}
             title={started?.title ?? given?.title?.trim() ?? "New task"}

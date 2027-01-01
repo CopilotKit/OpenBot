@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
 import {
   bundle,
   ORIGIN,
@@ -13,7 +14,6 @@ import {
   WIDE,
   type Window,
 } from "./artifacts-screens.harness";
-import { expectSettled } from "../../tests/support/settled-read";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import {
@@ -76,7 +76,13 @@ afterAll(async () => {
 
 const API = "/api/v2/organizations/default";
 
-async function open(engine: string, theme: Theme, window: Window) {
+async function open(
+  engine: string,
+  theme: Theme,
+  window: Window,
+  /** The work runs and asks nothing, where the server takes a Redirect. */
+  redirect = false,
+) {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({
@@ -97,13 +103,15 @@ async function open(engine: string, theme: Theme, window: Window) {
     if (get && path === `${API}/people/me/requests`)
       return route.fulfill({
         json: {
-          requests: [apiRequest()],
-          counts: { open: 1, later: 0 },
+          requests: redirect ? [] : [apiRequest()],
+          counts: { open: redirect ? 0 : 1, later: 0 },
           nextCursor: null,
         },
       });
     if (get && path === `${API}/tasks/${TASK}`)
-      return route.fulfill({ json: { task: apiTask() } });
+      return route.fulfill({
+        json: { task: apiTask(redirect ? "working" : "needs_input") },
+      });
     if (get && path === `${API}/conversations/${SUBTHREAD}`)
       return route.fulfill({ json: { conversation: apiSubthread() } });
     if (get && path === `${API}/bots`)
@@ -117,11 +125,12 @@ async function open(engine: string, theme: Theme, window: Window) {
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
     });
   });
-  await page.goto(`${ORIGIN}/`);
+  await page.goto(`${ORIGIN}/${redirect ? "?redirect" : ""}`);
   // The dock asks the question, and the work item has read its task.
-  await page
-    .getByRole("heading", { name: QUESTION })
-    .waitFor({ timeout: 15_000 });
+  if (!redirect)
+    await page
+      .getByRole("heading", { name: QUESTION })
+      .waitFor({ timeout: 15_000 });
   await page
     .getByRole("button", { name: `Manage ${TITLE}` })
     .waitFor({ timeout: 15_000 });
@@ -240,3 +249,54 @@ describe.skipIf(!asked)(
           }, 120_000);
   },
 );
+
+describe.skipIf(!asked)("Redirect on work that runs and asks nothing", () => {
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const size of [WIDE, PHONE])
+        test(`in ${engine}, ${theme}, ${size.width}px`, async () => {
+          const name = `${engine}-${theme}-${size.width}`;
+          const page = await open(engine, theme, size, true);
+          try {
+            // Redirect where Write a reply would be: the work asks nothing.
+            await page.getByRole("button", { name: `Manage ${TITLE}` }).click();
+            const menu = page.getByRole("menu", { name: TITLE });
+            await menu
+              .getByRole("menuitem", { name: "Redirect" })
+              .waitFor({ timeout: 15_000 });
+            await restyle(page);
+            await shoot(page, `work-item-redirect-menu-${name}`);
+            await expectSettled(async () =>
+              (await menu.getByRole("menuitem").allTextContents()).map((text) =>
+                text.trim(),
+              ),
+            ).toEqual(["Redirect", "Take over", "Open subthread", "Stop"]);
+            expect(await broken(page)).toEqual({ sideways: false, cut: [] });
+
+            // The box turns to the work: the band says which, in the dock's place, as wide as the box.
+            await menu.getByRole("menuitem", { name: "Redirect" }).click();
+            const band = page.getByRole("region", {
+              name: `Redirecting ${TITLE}`,
+            });
+            await band.waitFor({ timeout: 15_000 });
+            await restyle(page);
+            await shoot(page, `work-item-redirect-band-${name}`);
+            const drawn = await band.boundingBox();
+            const box = await page
+              .locator('[data-slot="composer-stand-in"]')
+              .boundingBox();
+            expect(
+              drawn && box && Math.abs(drawn.width - box.width),
+            ).toBeLessThanOrEqual(32);
+            expect(await broken(page)).toEqual({ sideways: false, cut: [] });
+
+            // Close turns it back.
+            await page
+              .getByRole("button", { name: "Close and keep draft" })
+              .click();
+            await expectSettled(() => band.count()).toBe(0);
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+});

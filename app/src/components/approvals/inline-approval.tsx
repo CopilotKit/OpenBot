@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 import { ApprovalBody } from "@/components/approvals/approval-body";
+import { ApprovalPictures } from "@/components/approvals/approval-pictures";
 import { shareOf } from "@/components/approvals/share-details";
 import { ToolLine } from "@/components/channels/tool-line";
 import { DecisionCard } from "@/components/decisions/decision-card";
@@ -191,6 +192,10 @@ export function InlineApproval({
     request && !pending && request.decision
       ? doneWords(request.decision)
       : undefined;
+  // The screenshots it sends, above the words: what is under them may be folded, and they never are.
+  const pictures = request?.action.pictures?.length ? (
+    <ApprovalPictures request={request} />
+  ) : null;
   return (
     <>
       {/* The card leaves by folding away; what is left behind is the answer's line and the tool's own. */}
@@ -230,7 +235,14 @@ export function InlineApproval({
               title={heading}
             >
               {/* The same body the decision dock draws (approval-body.tsx), so neither drops a tool's own. */}
-              <ApprovalBody action={request.action} />
+              {pictures ? (
+                <div className="space-y-2">
+                  {pictures}
+                  <ApprovalBody action={request.action} />
+                </div>
+              ) : (
+                <ApprovalBody action={request.action} />
+              )}
             </DecisionCard>
           </motion.section>
         ) : null}
@@ -250,6 +262,7 @@ export function InlineApproval({
             options={[]}
             title={heading}
           />
+          {pictures}
         </ToolLine>
       ) : null}
       {pending ? null : fallback}

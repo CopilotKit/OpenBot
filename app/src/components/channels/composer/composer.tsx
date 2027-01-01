@@ -341,7 +341,7 @@ export type ComposerProps = {
   /**
    * What the @ button is called where it is (`mentionLabel` in lib/channels/message-box-words.ts):
    * "Mention someone" in a group, the default; "Work with another Bot" in a main chat; "Mention a
-   * Bot" elsewhere.
+   * Bot" elsewhere. With `mentionButton`, the list `@` opens is headed with the same words.
    */
   mentionLabel?: string;
   /**
@@ -2229,10 +2229,14 @@ function MessageBox({
   commandsRef.current = commands;
   const severalAgentsRef = useRef(severalAgents);
   severalAgentsRef.current = severalAgents;
+  // The `@` list is headed with the @'s own words where the new design draws the @ (`.pickHead`).
+  const mentionHeadingRef = useRef<string | undefined>(undefined);
+  mentionHeadingRef.current = mentionButton ? mentionLabel : undefined;
   const [triggers] = useState(() =>
     buildTriggers({
       agents: () => agentsRef.current,
       commands: () => commandsRef.current,
+      mentionHeading: () => mentionHeadingRef.current,
     }),
   );
   const draft = useMemo(
@@ -2556,21 +2560,51 @@ function MessageBox({
    * it, unsent.
    */
   const boxReady = draftRestored || !savedKey || !canAttach;
+  /**
+   * How many files the message asked to send on open put on the strip, while it waits for them to
+   * upload; null when none is waiting. Its effect below sends it once they are all up.
+   */
+  const sendOnceStaged = useRef<number | null>(null);
+  const [stagedForSend, setStagedForSend] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: taken once the box is ready; what it holds is read then, not watched.
   useEffect(() => {
     if (channelId === undefined || !boxReady || disabled) return;
-    const words = takeSendOnOpen(channelId);
-    if (words === undefined) return;
-    const asked = [text(words)];
+    const asked = takeSendOnOpen(channelId);
+    if (asked === undefined) return;
+    const words = asked.words ? [text(asked.words)] : [];
+    const files = asked.files.length > 0 && canAttach ? asked.files : [];
     if (!isSegmentsEmpty(value) || staged.length > 0) {
-      setValue((current) =>
-        mergeAdjacentTextSegments([...asked, text(" "), ...current]),
-      );
+      if (words.length > 0)
+        setValue((current) =>
+          mergeAdjacentTextSegments([...words, text(" "), ...current]),
+        );
+      if (files.length > 0) void stageFiles(files);
       return;
     }
-    setValue(asked);
-    void submitDraft(asked);
+    setValue(words);
+    if (files.length === 0) {
+      void submitDraft(words);
+      return;
+    }
+    void stageFiles(files).then(() => {
+      sendOnceStaged.current = files.length;
+      setStagedForSend((count) => count + 1);
+    });
   }, [channelId, boxReady, disabled]);
+  /*
+   * THE FILES ARE UP: THE MESSAGE GOES. Sent as the box's own Send, once nothing is being screened or
+   * uploaded. A file the box refused, or one that failed to upload, leaves the message in the box
+   * with the reason beside it, unsent, as a pick by hand would.
+   */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `stagedForSend` is the tick that asks again once staging (a ref) is done.
+  useEffect(() => {
+    const expected = sendOnceStaged.current;
+    if (expected === null || staging.current > 0) return;
+    if (staged.some((attachment) => attachment.status === "uploading")) return;
+    sendOnceStaged.current = null;
+    if (staged.length < expected) return;
+    void submitDraft(value);
+  }, [staged, value, stagedForSend, submitDraft]);
 
   /**
    * SEND WHILE LIVE DICTATION LISTENS STOPS IT AND SENDS, IN ONE PRESS.

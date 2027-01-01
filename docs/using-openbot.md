@@ -14,7 +14,9 @@ set them up. The dashes show your progress through the screens that apply to you
    agree to the Terms of Service and Acceptable Use Policy to continue. When the terms change, you
    see the updated agreement on its own.
 2. **What should we call you?** Choose your name and, if you're setting it up, your organization's
-   name. If you were invited, you'll see the organization you're joining.
+   name. If you were invited, you'll see the organization you're joining. Your own organization is
+   **Personal**: leave its name empty to keep it that way, or type one to show it beside the word,
+   as in **Personal · Acme**. You can rename it later under Settings, Organization.
 3. **Choose your AI.** If your Bots need AI, choose a provider and connect it with an available sign-in
    method or an API key. If you can set up a connection for the organization, choose **Just me** or
    **Everyone at [organization name]**. After connecting, choose **Continue** or **Add more** where
@@ -24,7 +26,8 @@ set them up. The dashes show your progress through the screens that apply to you
    tab when possible. On OpenBot Cloud, setup offers up to ten popular connectors available here. If you
    can add connectors to your organization, you can add a connector and sign in with one press. In an
    organization with locked-down connectors, members can connect accounts for connectors an admin has already
-   added. You can also connect accounts later in Connectors in the sidebar.
+   added. You can also connect accounts later on the Connectors page. In the new design it is in
+   Settings (the gear at the foot of the rail); in today's design, Connectors is in the sidebar.
 5. **When should I ask?** Set **Ask before** to **Every change** to approve every change a Bot makes to
    your connectors, websites and files, routine edits included. Turn on notifications to hear when a Bot finishes or needs
    your approval. The controls OpenBot can offer are also in Settings.
@@ -296,6 +299,13 @@ on a phone). New Bot opens over the page you're on; close it and you're back whe
   you've scrolled to its end. On Home the list holds every Bot's subthreads: the ones you started
   from your chats with them, the work they handed out, and the conversations you share with people.
   Your chats with your Bots themselves, and archived subthreads, aren't in it.
+- A routine's own conversation (the one New routine makes for it, or the ones it starts as it runs)
+  is a subthread of your chat with its Bot, which the Bot drives: it's under **Bots are driving**,
+  headed with the Bot and the routine's name. **Take over** to write in it yourself. A conversation
+  you chose for a routine to post in stays yours.
+- The filter never hides what a Bot asks you. A subthread that waits on you (a question, an
+  approval, a run paused at its limit) is under **For review** whichever choice you're on, even work a
+  Bot is driving. Dismiss it, or save it for **Later**, and the filter decides again.
 - The list keeps up by itself, in every window you have open: take a subthread over, or hand it
   back, and it moves to the other choice, with the counts.
 - You can ask a Bot too: "which subthreads are my Bots driving?" or "what am I driving for Atlas?"
@@ -388,8 +398,12 @@ top are the Bot's orb, its name and what it does. Under them:
 - Where Bot Admin is on, Sharing also has **Share conversations**: turn it on, then choose who can
   see the Bot's conversations, everyone with access (**Read** or **Read & reply**) or only some
   people and teams, each at their own level.
-- **Activity** lists your conversations with the Bot, the latest first, each with what it's doing
-  and when; press one to open it. For the organization's admins, where Bot Admin is on,
+- **Activity** lists your conversations with the Bot, the latest first, each with where it stands
+  and when: **Approval** (an approval waits for you), **Needs input** (a question waits for you),
+  **Working**, **Done** (the Bot said the last thing) or **Idle**. Where you answered its latest
+  approval, it says **Approved** or **Declined** instead of Done or Idle. An archived conversation
+  starts its line with **Archived**, and a dot marks one with something you haven't read. Press one
+  to open it. For the organization's admins, where Bot Admin is on,
   **Changes** follows: who changed the Bot (its settings, sharing, roles, exports) and when, newest
   first. The Bot's work follows.
 - **Memory** lists what the Bot has learned about you, then **Add fact**. A fact you add is
@@ -551,9 +565,31 @@ You can also ask a Bot to do these: "draw Scout in Gold" or "duplicate Scout". I
 changes anything.
 
 **A Bot's Plugins.** **Plugins** in Bot settings lists the connectors the Bot can use, under its
-name, each with the account it uses. Under **Add connector** are the rest, each with the step that
-gives it to this Bot: **Allow access**, **Connect account**, **Request access**, or **Requested**
-while an admin decides. Press one to open that connector. **All connectors** opens every connector.
+name, each with the account it uses; press one to open that connector. Under **Add connector** is
+every other connector your organization has, on or off, each with the step that gives it to this Bot
+and the button that takes it:
+
+- **Allow access**: you may give it, and your account is connected. Press **Allow** and the
+  connector moves up under the Bot's name.
+- **Connect account**: sign in with your own account first. **Connect and allow** opens the sign-in
+  and gives the Bot the connector once you're connected.
+- **Request access**: only an admin can turn it on or give it to this Bot, for example where your
+  organization allows only approved connectors. **Request access** asks your admins, with a note if
+  you like, and the row says **Requested** until they decide. **Withdraw** takes the request back.
+
+Where nobody can connect a connector on this OpenBot, the row says why and offers nothing to press.
+**All connectors** opens every connector.
+
+**Continue a conversation outside OpenBot.** Open **Notifications** in Bot settings. Under
+**Continue a conversation** is a row for each way: **Slack**, **Microsoft Teams** and **SMS**.
+
+- A way you haven't connected says **Connect a conversation**. Press it, choose the **Conversation**,
+  then link Slack or Teams by sending the message it shows to the OpenBot app, or type your **Phone
+  number** and the **Verification code** you're texted.
+- A connected way says the conversation it continues, or your phone number. Press it to disconnect:
+  it asks first, and the conversation stays in OpenBot.
+- A way your OpenBot doesn't offer still has its row, which says why and can't be pressed (see
+  [When a feature isn't available](#when-a-feature-isnt-available)).
 
 **A connector's page.** Once your account is connected, a connector's page shows **Your account**,
 then **Bot access** and **Tools**:
@@ -570,7 +606,9 @@ reach it. Nothing is added until you press **Add connector**; **Back** returns t
 you typed. You choose Bot access separately, on the connector's page.
 
 You can also ask a Bot: "add Figma's MCP server", "give Research my Notion" or "disconnect my
-Notion". It asks before it changes anything.
+Notion". It asks before it changes anything. For a connector only an admin can give, ask the Bot for
+it ("I need Linear here"): its card offers **Request access**. Signing in to a connector is yours
+to do: the card's **Connect** opens the sign-in.
 
 You can also ask a Bot: "show how my Bots are arranged", "move Atlas under Ledger", "group Scout and
 Atlas as Sales", "rename the Sales group to Revenue", "fold Sales", "archive this subthread",
@@ -648,6 +686,10 @@ Before anything is said in it, the chat opens on the Bot: its name, what it does
 start. Choose the first to send it as your first message, **Work with another Bot** to tag one with
 `@`, or **Open computer** to watch the Bot's computer.
 
+A subthread opens on its name at the top, with **Back to** the Bot beside it, and then its messages.
+It never opens on the Bot's introduction, a subthread a Bot started for you included. One you
+started that has nothing in it yet opens as its draft does (see **Start a subthread** below).
+
 - **Send from Home.** Home's message box shows who your message goes to, in the box, with the Bot's
   orb and name. Press it to choose another Bot: **Send to** lists your Bots in your own order, and
   **Search Bots** finds one by name or by what it does. What you typed stays. Send, and the message
@@ -670,14 +712,24 @@ start. Choose the first to send it as your first message, **Work with another Bo
   your first message, as a new chat in Claude or ChatGPT: leave the draft without sending and it
   leaves nothing in your list. Send, and the subthread of your chat with that Bot is made with your
   message in it, and opens in the draft's place. You can choose another Bot in the box before you
-  send, and **Open computer** at the top opens the Bot's computer. You drive a subthread, so **Take over** and **Hand back** work in it as in any subthread.
+  send. At the top, **Call** makes the subthread and opens it with a voice call starting, as voice
+  from a new chat does in ChatGPT and Claude; **Files and links** is empty until you send, with
+  **Attach a file** and **All artifacts**; and **Open computer** opens the Bot's computer. On a
+  phone, as on Home, the model and approvals are in **+** (**Message options**). You drive a
+  subthread, so **Take over** and **Hand back** work in it as in any subthread.
   On Home, **New Subthread** asks which Bot first, and the draft opens with that Bot in the box
   while Home stays chosen with its list; the subthread stays in Home's list once you send. A
   subthread you open from Home's list keeps Home chosen too, and one you open from a link opens in
-  its Bot's list. Or tag another Bot with `@` in your
-  chat with a Bot, and the top line of the message box says **New Subthread with** that Bot. Send,
-  and the message starts a subthread of its own, so your chat stays between you and the Bot. In a
-  subthread, tagging a Bot that isn't there yet says **Add to this subthread**, and Send adds it.
+  its Bot's list. In a subthread, tagging a Bot that isn't there yet says **Add to this subthread**,
+  and Send adds it.
+- **Working with another Bot.** In your chat with a Bot, tag another Bot with `@` (the list's
+  heading reads **Work with another Bot**), as in "Work with @Knowledge to check the pipeline", and
+  the top line of the message box says **Work with** that Bot. Send, and you stay in your chat: the
+  Bot says in a line that it will check with the other Bot and report back, and hands the work to it
+  as a piece of work of its own, shown in your chat with both Bots and a short title of the Bot's
+  own. The other Bot's answer comes back in your chat when it is ready, and the link opens the work
+  to follow it. To start a subthread with other Bots yourself, use **New Subthread** and tag them
+  there.
   From anywhere, ⌘N or Ctrl+N in OpenBot Desktop (**File → New Subthread** in a Mac's menu bar), or
   ⌘K or Ctrl+K and **New Subthread** in a browser, starts one where you choose the Bot.
 - **Work the Bot does for you.** When a Bot works on something you asked, it says so in your chat and
@@ -706,7 +758,11 @@ start. Choose the first to send it as your first message, **Work with another Bo
 - **Manage a piece of work.** Work a Bot handed out shows in your chat as a line with its title; the
   button at its end (**Manage** and the work's title) opens its menu. **Review request** brings what
   the work waits on you for forward in the list above the message box, and **Write a reply** opens
-  your answer to it in the message box. **Later** saves that request for later, as the list's own
+  your answer to it in the message box. On work that is running and asks you nothing, **Redirect**
+  takes its place: the message box says **Redirecting** and the work's title, and what you send
+  there goes to that work as your own words. It isn't stopped: it reads them as soon as the step it's
+  on finishes, and carries on with them, and your chat shows what you told it. The close button beside the title turns the box
+  back to the chat and keeps your draft. **Later** saves that request for later, as the list's own
   **Later** does. **Take over** takes the work's subthread over and opens it, where its Bot drives
   it. **Open subthread** opens it. **Stop** stops the work; it isn't offered on work that waits for
   your approval, which you allow or deny instead. What the work waits on shows once, in the list
@@ -938,6 +994,16 @@ the web app, OpenBot Desktop and OpenBot Mobile the note has **Continue**, which
 carries the work on from where it stopped. In Slack or Teams, reply in the conversation and it carries
 on the same way.
 
+## Choosing the model
+
+The model button in the message box, beside **Approvals**, says which model your next message runs
+on. Its menu opens on **Auto**: on, OpenBot picks the model, the Bot's default. Turn Auto off to
+choose one yourself, from the whole list or by size. In the new design the button is in every
+message box, on Home, in a conversation and in a new subthread, even where there is only one model
+you can use: it then says **Auto**, and Auto stays on, because there is nothing else to pick. On a
+narrow window, Home's **+** opens it under **Model**. A Bot connected from outside OpenBot runs its
+own model, so its box has no model button.
+
 ## When the model declines to answer
 
 A model's safety checks sometimes decline a message, even an ordinary one: Claude's flag some
@@ -985,7 +1051,7 @@ it may not follow your instructions or use a connector it normally would.
   itself. To get this answer with it, send your message again.
 - A part you never set up is not a problem. A Bot with no skills, or a person with no memory yet,
   gets no note.
-- The note's buttons open the screen that sets each part up: **Connectors** in the sidebar, **Skills**,
+- The note's buttons open the screen that sets each part up: the **Connectors** page, **Skills**,
   **Memory**, **Computer** in Settings, or **Settings** for your instructions and what the Bot
   knows about you. If the same part keeps not loading, check it's set up there, or ask an admin.
 - Every Bot gets the note, built in or connected. A Bot you connected can say the same of its own
@@ -995,8 +1061,8 @@ A connector can also stop answering while the Bot is working. A Bot only reaches
 it, so a connector that is down shows up then: "The Bot couldn't reach Notion, so it went on without
 it. It tries again with your next message. If this keeps happening, check the connection in
 Connectors." The note sits above what the Bot says next and names each connector once. Usually the connector is down
-for a while, or its sign-in needs renewing. If it keeps happening, open **Connectors** in the sidebar
-to check its connection and reconnect it, then ask again.
+for a while, or its sign-in needs renewing. If it keeps happening, open the **Connectors** page to
+check its connection and reconnect it, then ask again.
 
 You can also ask any Bot what the note means.
 
@@ -1156,6 +1222,36 @@ kind and size, and two buttons: **View** (the eye) and **Download**.
   instead, where you can save it to Files, open it in another app, AirDrop it or send it.
 
 An artifact opens in the panel beside the conversation, with its own download.
+
+## Send a screenshot to Slack, an email or another app
+
+A Bot can take a screenshot of its browser and attach it to what a connector sends: a Slack message,
+an email, a file in Google Drive. Ask for it in your own words, such as "take a screenshot of our
+status page and post it in #ops on Slack". The connector has to be connected, and it has to take
+files. Not every one does:
+
+- **These take a screenshot today:** Slack, Gmail, Outlook, Google Drive, OneDrive, SharePoint,
+  Dropbox, Notion, Jira, Confluence, Asana, ClickUp, monday.com and Zendesk. Microsoft Teams takes
+  one in a reply in a channel.
+- **These don't:** Linear, GitHub, HubSpot, Intercom, Google Calendar, Google Sheets and Google
+  Slides. Their connectors take text and web addresses only. The Bot tells you it couldn't attach the
+  screenshot, and can send it to you in the conversation so you can add it yourself.
+
+What to know when a Bot sends one:
+
+- **You see it first.** When the Bot asks before it sends, the approval card shows the screenshot.
+  Press it to see it full size. What you saw is exactly what is sent, however long you take to
+  answer.
+- **It isn't kept as a file.** A screenshot isn't in **Files and links**, search or an export. The
+  approval's copy is deleted once it is sent or you say no, and the card then says that OpenBot
+  didn't keep it.
+- **It works for up to 7 days.** Only the Bot that took it can send it, only for you, and only from
+  the conversation it was taken in. After that the Bot takes a new one.
+- **To keep one**, ask the Bot to send the screenshot to you in the conversation. It arrives as a
+  file, and stays like any other.
+
+One action sends up to 10 screenshots. Routines can send them too, and so can a Bot you connected
+over AG-UI that uses OpenBot's browser.
 
 ## Find a conversation's files and links
 
@@ -1906,8 +2002,12 @@ still need setting up.
 **Every Bot** lists what you set once for all your Bots, each with what it holds now: **AI
 providers**, **Routines**, **Memory** (the facts every Bot shares), **Skills**, **Connectors**,
 **Computer**, **Approvals** (your approval mode) and, in the personal edition, **Activity**. Then
-**Explore Bots**, with how many you have. **Memory** and **Skills** end with **By Bot**: each Bot
-that keeps facts or skills of its own, opening that Bot's page.
+**Explore Bots**, with how many you have. **Memory** and **Skills** open inside Settings, with Back
+to Every Bot, and end with **By Bot**: each of your Bots with how many facts of its own it keeps,
+or how many skills it has, opening that Bot's page. On **Memory**, **Add fact** and **Import facts**
+sit under your facts. On **Skills**, the **Every Bot** list holds your skills, with **New skill** and
+**Upload skill** under them. Where your organization has Learning and OpenBot can run a browser for
+you, **Skills** starts with **Teach a Bot**, where you show a Bot a task once in your browser.
 
 **Skin**, under General's Preferences after Appearance, changes how OpenBot looks for you, on
 every device: **OpenBot**, **OpenDuet** (one phone-width column, a menu and a Chat and Tasks bar),
@@ -2031,6 +2131,13 @@ before you were invited: it checks you're signed in, adds you to the organizatio
 Elsewhere you keep working where you are, and the invitation then offers the switch. You can also
 accept from the invitation's email.
 
+Opening the email's link while you're already signed in never asks you to sign in. If the
+invitation is yours, the page names the organization and who you're signed in as, with **Accept**
+(which opens the organization) and **Decline**. If you're already in that organization, **Open** it.
+If it was sent to another email address, the page says so and offers **Switch account**, which
+signs you out and brings you back to the same link to sign in as that address, and **Your
+invitations**. A link missing part of the invitation offers **Your invitations**.
+
 ## Report a bug
 
 Press your picture at the bottom of the sidebar, open **Help**, and choose **Report a bug**. Under
@@ -2140,7 +2247,10 @@ brought over. Select **Bring it over** to switch to this computer, then **Instal
 screen.
 
 The move adds your earlier Bots, conversations and files beside what you made since: nothing here
-is replaced. Before the move, OpenBot updates your earlier OpenBot and its data to this version.
+is replaced. Before the move, OpenBot updates your earlier OpenBot and its data to this version. If
+the updated one doesn't start, OpenBot puts its previous version and its data back and moves nothing.
+OpenBot also checks which version of it is running: if that isn't this version, or OpenBot can't
+tell, it moves and removes nothing.
 
 If your earlier OpenBot's license has ended, or ends within 14 days, OpenBot renews it before it
 starts the move. If CopilotKit asks for your agreement, the move's screen shows it with **Accept and
@@ -2630,6 +2740,28 @@ You can also ask your Bot, for example "Tell every Bot to sign off with 'Regards
 the change on an approval card before it saves it. Only an admin's Bot can change them; anybody's
 Bot can say what they are. [How the layers fit together](coworkers.md#instructions-for-every-bot).
 
+## See which Bots lose a connector before you take it away
+
+In the team edition, a change that narrows who may give a connector takes it off the Bots whose
+owners can no longer give it. Undoing the change doesn't give it back. So an admin is asked first,
+and the dialog says how many Bots lose which connectors, such as "3 Bots lose access to connectors
+their owners can no longer give: Notion (2), GitHub (1)." The confirm button waits until the count is
+there. If it can't be loaded, the dialog says so, says Bots still lose access, and lets you go on.
+
+It asks before each of these:
+
+- **Require approval for connector access?**, when you turn off **Give Bots access automatically**
+  on Admin → Connectors.
+- **Keep Notion to admins?**, when you turn off **Bot owners can give it to their Bots** on a
+  connector's page.
+- **Take Notion off a team?**, when you press **Save** in a connector's **Teams** dialog after
+  unticking a team. **Back** returns to the teams as you ticked them. A save that only adds teams
+  takes nothing and asks nothing.
+- **Delete team**, on a team's page.
+
+A Bot an admin owns keeps its connectors. On an older OpenBot that doesn't say the count, only
+locking connectors down asks, and the other changes take nothing off Bots.
+
 ## Look after your organization's Bots (Bot admin)
 
 Bot admin comes with OpenBot's new design, for every organization (the personal edition doesn't have
@@ -2930,9 +3062,9 @@ Tasks was, and its badge counts what's for review (99+ past 99). Every link and 
 opens the same tab under its new name. Each tab's header starts with **Home**: OpenBot's orb and one message box, with
 the Bot it goes to inside it. Tap the Bot to pick another; Send takes that Bot's colour, and your message goes to your
 chat with it. Home remembers the Bot you last sent to. Beside the Bot, **+** adds photos from your library or files,
-and **@** tags other Bots: the line at the top of the box says what Send will do, such as "New Subthread with Sales and
-Finance", and Send starts a subthread from your chat with the Bot, with the Bots you tagged, and opens it. Your files
-go with your message, wherever it goes. On a narrow phone, such as an iPhone SE, **@** is in the **+** menu as **Tag a
+and **@** tags other Bots: the line at the top of the box says what Send will do, such as "Work with Sales and
+Finance", and Send puts your message in your chat with the Bot, which works with the Bots you tagged and reports back
+there. Your files go with your message. On a narrow phone, such as an iPhone SE, **@** is in the **+** menu as **Tag a
 Bot**. Where your OpenBot doesn't keep a chat per Bot, Home has no **@**, and **+** only where your OpenBot sends files
 with a message. Home lists your Bots, for the Bot and for **@**, in the same order as the Bots tab, and until you pick
 one it sends to the first. Everywhere you pick a Bot on the phone (Home, **@** in a chat, New chat, a new routine, and
@@ -2996,9 +3128,9 @@ Bot works from the Instructions you write there; left empty, it works from what 
 5,000, counted as OpenBot counts them, so a Bot written on the web saves from the phone whole.
 
 **A Bot's chat.** Each Bot has one chat with you, the same on every device; tap its name at the top to open the Bot.
-To bring other Bots in, tap **@** in the message box and pick them: the line above the box says what Send will do,
-such as "New Subthread with Sales and Finance", and Send starts a subthread with them. In a subthread, tagging a Bot
-adds it. A subthread a Bot started for you shows "Research is driving" in place of the message box; tap **Take over**
+To have it work with other Bots, tap **@** in the message box and pick them: the line above the box says what Send will
+do, such as "Work with Sales and Finance", and Send goes to the Bot, which hands the work to them and reports back in
+its chat while you stay there. In a subthread, tagging a Bot adds it. A subthread a Bot started for you shows "Research is driving" in place of the message box; tap **Take over**
 to write in it yourself, and **+**, then **Hand back to Research**, to give it back, with what it should do next if
 you like. Taking over answers nothing: an approval or a question stays open on its own card. When you come back, a
 line marks what's new.
@@ -3011,8 +3143,12 @@ was answered elsewhere before your answer arrived, it says so and shows it as it
 or discarded, and is never sent to the changed request.
 
 **Subthreads** lists your subthreads in three parts: **Pinned**, **For review** (where a Bot waits on you) and
-**Subthreads**, with **You're driving**, **Bots are driving** or **All subthreads** at its heading. Pins keep your own
-order: sort them with the grip, or **Move up** and **Move down** in a row's menu (up to 50 pins). Swipe a row left to
+**Subthreads**, with **You're driving**, **Bots are driving** or **All subthreads** at its heading. That choice never
+hides **For review**: a subthread that waits on you is there whoever drives it. Pins keep your own
+order: sort them with the grip, or **Move up** and **Move down** in a row's menu (up to 50 pins). Every row, on Home,
+under a Bot and on your phone, is called by the subthread's name: the one you gave it, or the one OpenBot wrote, or
+for work a Bot took on, the name of that work. Until it has one, it shows your first words, or **New subthread**,
+never a message a Bot sent. Swipe a row left to
 show **Pin**, then tap it. **Archive**, in the row's menu, takes it off the list with **Undo** for a few seconds;
 search finds archived ones under **Archived**. A subthread that waits on you carries a small solid mark in its Bot's
 colour at the row's end: a shield when a Bot needs your approval, a speech bubble when it asked you a question, an

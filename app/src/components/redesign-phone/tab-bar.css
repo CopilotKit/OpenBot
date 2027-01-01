@@ -167,12 +167,15 @@
   }
 }
 
-/* At the foot of Home and the Inbox: on the page's colour, and the page keeps room for it. */
+/*
+ * At the foot of Home and the Inbox: on the page's colour, and the page keeps room for it. Above
+ * CopilotKit's badge where it shows (`--badge-room`, styles.css), as the frame is.
+ */
 :root[data-redesign] .phone-tabs-dock {
   position: fixed;
   z-index: 30;
   inset-inline: 0;
-  bottom: 0;
+  bottom: var(--badge-room, 0px);
   display: flex;
   justify-content: center;
   background: var(--background);
@@ -193,8 +196,9 @@
   :is(.inbox-body, .redesign-page [data-slot="page-scroll"]) {
   padding-bottom: 18px;
   scroll-padding-bottom: 18px;
-  -webkit-mask-image: linear-gradient(#000 calc(100% - 14px), transparent);
-  mask-image: linear-gradient(#000 calc(100% - 14px), transparent);
+  /* A mask reads only alpha: black is "fully shown", not a colour drawn. */
+  -webkit-mask-image: linear-gradient(black calc(100% - 14px), transparent);
+  mask-image: linear-gradient(black calc(100% - 14px), transparent);
 }
 
 /* Typing, or too short a window: the keyboard and the message box have the foot of the screen. */
@@ -215,7 +219,7 @@
   position: fixed;
   z-index: 55;
   left: 50%;
-  bottom: calc(var(--phone-safe-bottom, 12px) + 65px);
+  bottom: calc(var(--badge-room, 0px) + var(--phone-safe-bottom, 12px) + 65px);
   max-width: calc(100% - 32px);
   margin: 0;
   padding: 10px 16px;

@@ -4,7 +4,10 @@ import { useEffect, useState } from "react";
 import { PageSection, PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useRedesignAnswer,
+} from "@/lib/deployment/queries";
 import {
   type OrganizationSummary,
   useOrganizationChoices,
@@ -13,7 +16,6 @@ import {
   type InviteDraft,
   takeInviteAfterSeat,
 } from "@/lib/organizations/seat";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import {
   InvitationLinkToCopy,
   InviteFields,
@@ -33,12 +35,14 @@ const ORGANIZATION = "/settings/organization" as const;
  * design invites from its dialog, so there this address goes back to the organization.
  */
 export function InvitePage() {
-  const drawn = useRedesignDrawn();
+  const redesign = useRedesignAnswer();
   const choices = useOrganizationChoices();
   const organization = choices?.organizations.find(
     (one) => one.id === choices.currentId,
   );
-  if (!drawn) return <Navigate replace to={ORGANIZATION} />;
+  // Decided on the server's answer, never before it is in (`useRedesignAnswer`).
+  if (redesign === undefined) return null;
+  if (!redesign) return <Navigate replace to={ORGANIZATION} />;
   if (!organization) return null;
   if (!isOrganizationAdmin(organization.role))
     return <Navigate replace to={ORGANIZATION} />;

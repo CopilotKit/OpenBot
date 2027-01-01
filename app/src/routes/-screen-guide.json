@@ -744,7 +744,7 @@
       "notAScreen": "Agreeing to OpenBot Cloud's terms, where sign-in sends a person until they do."
     },
     "accept-invite.tsx": {
-      "notAScreen": "Where an invitation email's button lands, before sign-in."
+      "notAScreen": "Where an invitation email's button lands: signed out it goes on to sign-in; signed in it answers that one invitation, which the Invitations screen also does."
     },
     "connecting.tsx": {
       "notAScreen": "The step a connector's sign-in passes through, in the tab it opened."
