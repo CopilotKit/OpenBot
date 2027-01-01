@@ -1,24 +1,12 @@
-import { brandMark } from "@/components/onboarding/brand-marks";
-import {
-  appVendorLogo,
-  appVendorMark,
-  PluginLogo,
-} from "@/components/plugins/plugin-logo";
+import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { cn } from "@/lib/utils";
 
 /*
- * ONE PLACE A CONNECTOR'S MARK IS DRAWN IN THE NEW DESIGN, so every row shows the same mark for the
- * same service and every name starts in the same place.
- *
- * WHY A LETTER SHOWED. A row handed PluginLogo only the server's logo. The server keeps a logo for an
- * app added from the directory, and none for OpenBot's own catalogue (Exa Search, Firecrawl, Notion
- * added from the catalogue...), so those rows drew the app's initial, or a plug where no name was
- * passed, even for the ten most used services, whose marks ship in the app (onboarding's
- * `brand-marks.ts`, made for the same column of letters). And the initial was bare text of its own
- * width, so on a list beside real marks the names started further left. Now every mark goes through
- * here: the server's logo, else the mark bundled for that service, else the initial, always centred
- * in a box of one size. A catalogue service outside the ten (Exa, Firecrawl) still shows its
- * initial until the server's catalogue carries a logo for it.
+ * ONE BOX A CONNECTOR'S MARK SITS IN, IN THE NEW DESIGN, so every name starts in the same place.
+ * Which mark (the server's logo, else the one the app ships for the service, else the initial) is
+ * PluginLogo's to find, for every caller. This holds only the box: the initial was bare text of its
+ * own width, so on a list beside real marks the names started further left; here every mark is
+ * centred in a box of one size.
  *
  * Two looks, as the design draws them: `tile` is the app tile of the Settings lists and a
  * connector's account row (`.brandTile`: 37px, the page's pale fill, the scheme's corner); `glyph`
@@ -38,12 +26,6 @@ export function ConnectorTile({
   look?: "tile" | "glyph";
   className?: string;
 }) {
-  const mark =
-    logo ||
-    brandMark({ key: appId, title: name }) ||
-    appVendorLogo(appId) ||
-    appVendorMark(appId) ||
-    null;
   return (
     <span
       aria-hidden="true"
@@ -56,7 +38,7 @@ export function ConnectorTile({
       )}
       data-connector-tile={look}
     >
-      <PluginLogo logo={mark} name={name} />
+      <PluginLogo appId={appId} logo={logo} name={name} />
     </span>
   );
 }
