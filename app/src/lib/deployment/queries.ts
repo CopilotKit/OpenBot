@@ -572,7 +572,8 @@ export function sharedConversationsQueryOptions() {
       return {
         offered,
         // An older server doesn't say, and offered them wherever it offered any: as it did then.
-        start: offered && (deployment.sharedConversationsStart ?? true) === true,
+        start:
+          offered && (deployment.sharedConversationsStart ?? true) === true,
       };
     },
   });

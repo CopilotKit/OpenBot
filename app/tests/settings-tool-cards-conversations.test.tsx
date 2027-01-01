@@ -273,7 +273,9 @@ test("its owner's delete for everyone waits naming who loses it; anybody else as
   if (!waiting) throw new Error("no approval");
   const asked = within(waiting);
   expect(
-    asked.getByText('Delete "Launch plan with the field team" for everyone in it'),
+    asked.getByText(
+      'Delete "Launch plan with the field team" for everyone in it',
+    ),
   ).toBeTruthy();
   expect(waiting.querySelectorAll("[data-cant-undo]").length).toBe(1);
   expect(asked.getByText("Raj Patel")).toBeTruthy();

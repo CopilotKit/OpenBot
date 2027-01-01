@@ -519,14 +519,18 @@ test("alone in the organization there's no Add someone; a second member brings i
   queryClient.clear();
   start = true;
   view = await openPanel(PRIYA, [PRIYA]);
-  expect(await view.findByRole("button", { name: "Add someone" })).not.toBeNull();
+  expect(
+    await view.findByRole("button", { name: "Add someone" }),
+  ).not.toBeNull();
 
   // An older server, which doesn't say: offered as before.
   cleanup();
   queryClient.clear();
   start = undefined;
   view = await openPanel(PRIYA, [PRIYA]);
-  expect(await view.findByRole("button", { name: "Add someone" })).not.toBeNull();
+  expect(
+    await view.findByRole("button", { name: "Add someone" }),
+  ).not.toBeNull();
 });
 
 test("at 50 people Add someone is off, and says why", async () => {
