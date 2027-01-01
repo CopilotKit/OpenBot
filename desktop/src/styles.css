@@ -25,29 +25,29 @@
    * edge (and here the whole ground) shares; the page beside it is the canvas.
    */
   /* tokens/src/redesign.ts, light: background foreground card popover primary primary-foreground secondary muted muted-foreground soft destructive success border input ring sidebar sidebar-accent chosen-named page-field page-pale glass-base glass-edge glass-light (bun run tokens:generate) */
-  --background: #FFFFFF;
+  --background: #ffffff;
   --foreground: #101116;
-  --card: color-mix(in srgb, #101116 3.2%, #FFFFFF);
-  --popover: #FFFFFF;
+  --card: color-mix(in srgb, #101116 3.2%, #ffffff);
+  --popover: #ffffff;
   --primary: #101116;
-  --primary-foreground: #FFFFFF;
+  --primary-foreground: #ffffff;
   --secondary: oklch(0.963 0.006 272);
   --muted: oklch(0.937 0.0054 272);
-  --muted-foreground: #56585D;
-  --soft: #696B73;
+  --muted-foreground: #56585d;
+  --soft: #696b73;
   --destructive: oklch(0.46 0.173 22.6);
   --success: oklch(0.451 0.0903 168.6);
-  --border: #1011161A;
-  --input: #1011161A;
-  --ring: #5E6AD2;
-  --sidebar: #EFF0F3;
+  --border: #1011161a;
+  --input: #1011161a;
+  --ring: #5e6ad2;
+  --sidebar: #eff0f3;
   --sidebar-accent: oklch(0.767 0.0951 275.2 / 30%);
-  --chosen-named: color-mix(in srgb, #5E6AD2 16%, #EFF0F3);
+  --chosen-named: color-mix(in srgb, #5e6ad2 16%, #eff0f3);
   --page-field: color-mix(in srgb, #101116 18%, transparent);
-  --page-pale: color-mix(in srgb, #101116 4.1%, #FFFFFF);
-  --glass-base: #FFFFFF;
-  --glass-edge: #2022370B;
-  --glass-light: #FFFFFFDE;
+  --page-pale: color-mix(in srgb, #101116 4.1%, #ffffff);
+  --glass-base: #ffffff;
+  --glass-edge: #2022370b;
+  --glass-light: #ffffffde;
   /* end of tokens/src/redesign.ts */
   /* The design's one corner (tokens/src/redesign.ts `RADII.base`): rows, buttons, cards, the page. */
   --radius: 3px;
@@ -2670,11 +2670,14 @@ main > .sheet.standalone-layout.move-confirm-layout {
   font-variant-numeric: tabular-nums;
 }
 
-/* The Status window: one card per part, each with its memory and its actions. */
+/*
+ * The Status window: one group per part, each with its memory and its actions: the design's inset
+ * tint on the page, with no edge (the 1px stays, clear, so nothing moves).
+ */
 .status-part {
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: var(--r-card);
-  background: var(--background);
+  background: var(--card);
   padding: 16px;
   margin-top: 12px;
 }
@@ -2701,10 +2704,11 @@ main > .sheet.standalone-layout.move-confirm-layout {
 .status-state {
   font-size: var(--text-xs);
   line-height: 18px;
-  font-weight: 500;
+  font-weight: 495;
   color: var(--text-secondary);
-  background: var(--secondary);
-  border-radius: var(--r-full);
+  /* The canvas, a step from the part's inset tint. */
+  background: var(--background);
+  border-radius: var(--radius);
   padding: 1px 8px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -2787,28 +2791,28 @@ main > .sheet.standalone-layout.move-confirm-layout {
   :root {
     /* tokens/src/redesign.ts, dark: background foreground card popover primary primary-foreground secondary muted muted-foreground soft destructive success border input ring sidebar sidebar-accent chosen-named page-field page-pale glass-base glass-edge glass-light (bun run tokens:generate) */
     --background: #171719;
-    --foreground: #F2F2F4;
+    --foreground: #f2f2f4;
     --card: color-mix(in srgb, white 4.4%, #171719);
     --popover: #242428;
-    --primary: #F2F2F4;
+    --primary: #f2f2f4;
     --primary-foreground: #171719;
     --secondary: oklch(0.246 0.0028 286);
     --muted: oklch(0.323 0.0026 286);
-    --muted-foreground: #B7B7BC;
-    --soft: #A4A4A5;
+    --muted-foreground: #b7b7bc;
+    --soft: #a4a4a5;
     --destructive: oklch(0.77 0.135 22);
     --success: oklch(0.782 0.1307 173);
-    --border: #F2F2F421;
-    --input: #F2F2F421;
-    --ring: #9DA5F9;
-    --sidebar: #0B0B0E;
+    --border: #f2f2f421;
+    --input: #f2f2f421;
+    --ring: #9da5f9;
+    --sidebar: #0b0b0e;
     --sidebar-accent: oklch(0.832 0.0951 275.2 / 14%);
-    --chosen-named: color-mix(in srgb, #9DA5F9 16%, #0B0B0E);
-    --page-field: color-mix(in srgb, #F2F2F4 18%, transparent);
-    --page-pale: color-mix(in srgb, #F2F2F4 4.1%, #171719);
+    --chosen-named: color-mix(in srgb, #9da5f9 16%, #0b0b0e);
+    --page-field: color-mix(in srgb, #f2f2f4 18%, transparent);
+    --page-pale: color-mix(in srgb, #f2f2f4 4.1%, #171719);
     --glass-base: #242428;
-    --glass-edge: #FFFFFF08;
-    --glass-light: #FFFFFF19;
+    --glass-edge: #ffffff08;
+    --glass-light: #ffffff19;
     /* end of tokens/src/redesign.ts */
 
     --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.3);
@@ -2831,7 +2835,6 @@ main > .sheet.standalone-layout.move-confirm-layout {
   a.button-link:hover {
     background: color-mix(in srgb, var(--input) 50%, transparent);
   }
-
 
   /*
    * A destructive tint is twice light's in dark, as the app's status fills are (docs/design-system.md,

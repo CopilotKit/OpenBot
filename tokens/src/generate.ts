@@ -40,7 +40,10 @@ import { REGIONS, WHOLE_FILES } from "./targets";
 
 const START =
   /tokens\/src\/(scheme|redesign)\.ts, (light|dark): (.+?) \(bun run tokens:generate\)/;
-const END = { scheme: /end of tokens\/src\/scheme\.ts/, redesign: /end of tokens\/src\/redesign\.ts/ };
+const END = {
+  scheme: /end of tokens\/src\/scheme\.ts/,
+  redesign: /end of tokens\/src\/redesign\.ts/,
+};
 
 type Source = keyof typeof END;
 
@@ -50,11 +53,15 @@ function token(name: string): Token {
   return name as Token;
 }
 
-/** `name`'s value in `mode`: the scheme's, or the new design's where it has one. */
-function valueOf(source: Source, mode: Mode, name: string) {
+/**
+ * `name`'s value in `mode`: the scheme's, or the new design's where it has one, its hex in lower case
+ * as the formatter writes CSS.
+ */
+function tokenValue(source: Source, mode: Mode, name: string) {
   if (source === "redesign") {
     const own = (SURFACES[name] ?? ADDED[name])?.[mode];
-    if (own) return own;
+    if (own)
+      return own.replace(/#[0-9a-f]{3,8}\b/gi, (hex) => hex.toLowerCase());
   }
   return scheme[mode][token(name)];
 }
@@ -69,7 +76,7 @@ function opaque(source: Source, mode: Mode, value: string) {
   if (color.alpha === 1) return color;
   const under = cssColorToRgb(
     source === "redesign"
-      ? valueOf(source, mode, "background")
+      ? tokenValue(source, mode, "background")
       : scheme[mode].card,
   );
   const blend = (top: number, below: number) =>
@@ -92,7 +99,7 @@ function regionLines(
     const [field, name] = entry.includes("=")
       ? entry.split("=")
       : [undefined, entry];
-    const value = valueOf(source, mode, name as string);
+    const value = tokenValue(source, mode, name as string);
     if (!field) return `${indent}--${name}: ${value};`;
     // `--surface=card`: a CSS property under another library's name, holding the scheme's token.
     if (field.startsWith("--")) return `${indent}${field}: ${value};`;
@@ -113,9 +120,7 @@ export function fillRegions(text: string, file: string) {
     const start = START.exec(line);
     if (!start) continue;
     const source = start[1] as Source;
-    const end = lines.findIndex(
-      (next, j) => j > i && END[source].test(next),
-    );
+    const end = lines.findIndex((next, j) => j > i && END[source].test(next));
     if (end < 0)
       throw new Error(
         `${file}: a tokens region at line ${i + 1} has no end marker`,
