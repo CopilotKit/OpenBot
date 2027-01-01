@@ -51,7 +51,7 @@ Business opens in the card, under the offer. On a phone the card fills the scree
 Home is where you start a new conversation. To start one, press OpenBot's orb at the top of the
 sidebar, or press
 **New conversation** beside Conversations (in OpenBot Desktop, ⌘N on a Mac or Ctrl+N on Windows
-too, or File → New Conversation in the Mac's menu bar). In a browser, ⌘K or Ctrl+K and then
+too, or File → New Subthread in the Mac's menu bar). In a browser, ⌘K or Ctrl+K and then
 **New conversation** does it from the keyboard. Home greets you and holds the message box.
 Write what you want and send it: your default Bot answers, and the line above the box names it.
 Your default Bot is your own General Assistant (when OpenBot runs on your own computer, the Bot you
@@ -98,7 +98,8 @@ A link can open OpenBot with a message already typed in the box. Nothing is sent
 - `/?bot=chief-of-staff&ask=<words>` opens Home's box for the Bot that runs your own checks across
   Bots, whoever opens the link. `?bot=` also takes a Bot's id, or `general-assistant` for your own General Assistant.
 - `/chief-of-staff?ask=<words>` opens the conversation of the Bot that runs your checks across Bots,
-  with the words in its box.
+  with the words in its box. From OpenBot 1.5 it opens Home with the words in the box and no Bot
+  picked, so links already sent still hand their message over.
 - `/channel/<conversation id>?ask=<words>` does the same for any conversation of yours.
 
 ## Find a Bot or a conversation
@@ -472,7 +473,10 @@ start. Choose the first to send it as your first message, **Work with another Bo
 - **Start a subthread.** Tag another Bot with `@` in your chat with a Bot, and the top line of the
   message box says **New Subthread with** that Bot. Send, and the message starts a subthread of its
   own, so your chat stays between you and the Bot. In a subthread, tagging a Bot that isn't there yet
-  says **Add to this subthread**, and Send adds it.
+  says **Add to this subthread**, and Send adds it. **New Subthread**, above a Bot's subthreads,
+  starts one with that Bot alone. From anywhere, ⌘N or Ctrl+N in OpenBot Desktop (**File → New
+  Subthread** in a Mac's menu bar), or ⌘K or Ctrl+K and **New Subthread** in a browser, starts one
+  where you choose the Bot.
 - **Work the Bot does for you.** When a Bot works on something you asked, it says so in your chat and
   links to the work. Only its latest word on a piece of work is a live link: an older progress line
   is left out once a newer one arrives, and a question it moved past without your answer is left out
@@ -1482,12 +1486,14 @@ on Windows, go back and forward, and so do your mouse's back and forward buttons
 
 ### Keyboard shortcuts
 
-Settings → General lists every shortcut under **Keyboard shortcuts**, with
-its keys on your computer. ⌘/ on a Mac, or Ctrl+/ on Windows, opens that list from anywhere.
+Settings → **Help** lists every shortcut under **Keyboard shortcuts**, with its keys on your
+computer. ⌘/ on a Mac, or Ctrl+/ on Windows, opens Help at that list from anywhere. Where your
+organization still has the design from before OpenBot 1.5, the list is in Settings → General
+instead, and ⌘/ opens it there.
 
 | Shortcut | Keys |
 | --- | --- |
-| New conversation | ⌘N or Ctrl+N, and ⌘⇧O or Ctrl+Shift+O, in OpenBot Desktop. A browser keeps ⌘N and Ctrl+N for a new browser window: there, press ⌘K or Ctrl+K and choose **New conversation**. |
+| New Subthread | ⌘N or Ctrl+N, and ⌘⇧O or Ctrl+Shift+O, in OpenBot Desktop. A browser keeps ⌘N and Ctrl+N for a new browser window: there, press ⌘K or Ctrl+K and choose **New Subthread**. In the design from before OpenBot 1.5 it is called **New conversation**. |
 | Write in the message box | Start typing anywhere on Home or in a conversation. No shortcut is a letter on its own, or Shift and a letter, so typing is never taken as one. |
 | Command palette | ⌘K or Ctrl+K. Open a page, a Bot or a conversation by typing its name. |
 | Open Settings | ⌘, or Ctrl+, in OpenBot Desktop. |
@@ -1497,8 +1503,9 @@ its keys on your computer. ⌘/ on a Mac, or Ctrl+/ on Windows, opens that list 
 | Keyboard shortcuts | ⌘/ or Ctrl+/. |
 
 On a Mac, OpenBot Desktop's menu bar has them too, as other Mac apps do: **File → New
-Conversation** (⌘N) and **Close Window** (⌘W), **OpenBot → Settings…** (⌘,) and **Hide** (⌘H),
-and **Window → Minimize** (⌘M).
+Subthread** (⌘N) and **Close Window** (⌘W), **OpenBot → Settings…** (⌘,) and **Hide** (⌘H),
+and **Window → Minimize** (⌘M). OpenBot Desktop from before 1.5 calls the first **File → New
+Conversation**.
 
 ### Switch between Settings and Admin
 

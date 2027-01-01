@@ -30,11 +30,13 @@ import {
   isChannelSearchable,
   newestRosterRows,
 } from "@/lib/channels/queries";
+import { useRedesign } from "@/lib/deployment/queries";
 import {
   formatHotkey,
   getHotkey,
   type HotkeyId,
   hotkeyCombos,
+  hotkeyWords,
 } from "@/lib/hotkeys/hotkeys";
 import { useHotkey } from "@/lib/hotkeys/use-hotkey";
 import { loadFailure, loadFailureText } from "@/lib/load-failure";
@@ -185,6 +187,7 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
   const settledText = useDebounced(trimmed, SEARCH_DEBOUNCE_MS);
 
   const navigation = useNavigationItems().filter(isNavigationLink);
+  const redesign = useRedesign();
   const bots = useBotPicks({
     query: trimmed ? settledText : "",
     shownFor: trimmed,
@@ -216,7 +219,8 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
     {
       id: "new-conversation",
       group: "Pages" as const,
-      label: "New conversation",
+      // New Subthread in the new design, as ⌘N is named in Settings (`hotkeyWords`).
+      label: hotkeyWords(getHotkey("new-chat"), redesign).label,
       searchAliases: [],
       icon: IconPlus,
       go: go(() => void navigate({ to: "/channel/new" })),

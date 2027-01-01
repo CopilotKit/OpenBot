@@ -21,6 +21,7 @@ import { artifactQueryOptions } from "@/lib/artifacts/queries";
 import { redeemArtifactInviteMutationOptions } from "@/lib/artifacts/sharing/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { ClientError } from "@/lib/client";
+import { markRedesign } from "@/lib/deployment/redesign-root";
 import { failureSaid } from "@/lib/load-failure";
 import {
   setCurrentOrganization,
@@ -314,6 +315,12 @@ function CodeForm({ artifactId }: { artifactId: string }) {
   );
 }
 
+/**
+ * The page around the artifact, in the new design: its tokens, corners and weights (app/src/redesign.css
+ * applies under `data-redesign` on `<html>`). The host is a page of its own that most of its readers
+ * open signed in to nothing, so no server's switch can answer for them: from OpenBot 1.5 it is the new
+ * design's for everybody, as OpenBot Desktop's own windows are.
+ */
 function HostFrame({
   artifactId,
   outside,
@@ -325,15 +332,19 @@ function HostFrame({
   signIn: HostSignIn;
   children: ReactNode;
 }) {
+  useEffect(() => {
+    markRedesign(true);
+    return () => markRedesign(false);
+  }, []);
   return (
     <div className="flex h-svh min-h-0 flex-col bg-background text-foreground">
       <header className="flex h-12 shrink-0 items-center gap-2 border-border border-b px-4">
         <OpenBotLogo className="size-5" />
-        <span className="font-semibold text-sm tracking-tight">OpenBot</span>
+        <span className="font-[615] text-sm tracking-tight">OpenBot</span>
         {outside ? (
           <div className="ml-auto flex items-center gap-2">
             <span
-              className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-muted-foreground text-xs"
+              className="inline-flex items-center gap-1 rounded-sm bg-card px-2 py-0.5 font-[495] text-muted-foreground text-xs"
               data-slot="made-by-a-bot"
             >
               <IconSparkles aria-hidden className="size-3.5" />
@@ -353,7 +364,7 @@ function HostFrame({
         ) : null}
       </header>
       {outside ? (
-        <p className="border-border border-b bg-muted px-4 py-2 text-muted-foreground text-xs">
+        <p className="border-border border-b bg-card px-4 py-2 text-muted-foreground text-xs">
           A Bot made this for someone who uses OpenBot. OpenBot hasn't checked
           what it says.
         </p>

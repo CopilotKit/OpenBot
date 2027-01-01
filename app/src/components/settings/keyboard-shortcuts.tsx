@@ -15,6 +15,7 @@ import {
   type Hotkey,
   hotkeyAriaShortcuts,
   hotkeyCombos,
+  hotkeyWords,
   isHotkeyAvailable,
 } from "@/lib/hotkeys/hotkeys";
 
@@ -41,8 +42,10 @@ export function KeyboardShortcutRows() {
             size="sm"
           >
             <ItemContent>
-              <ItemTitle>{hotkey.label}</ItemTitle>
-              <ItemDescription>{hotkey.description}</ItemDescription>
+              <ItemTitle>{hotkeyWords(hotkey, redesign).label}</ItemTitle>
+              <ItemDescription>
+                {hotkeyWords(hotkey, redesign).description}
+              </ItemDescription>
             </ItemContent>
             <ItemActions>
               {/* Every set of keys that does it here, "or" between them: ⌘N, or ⌘⇧O, in OpenBot Desktop. */}
