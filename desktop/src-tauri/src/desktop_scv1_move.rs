@@ -45,6 +45,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager};
 
+pub(crate) mod earlier_version;
+
 /// What the window needs at launch: the scv1 folder, when one waits to move.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -335,14 +337,19 @@ pub(crate) async fn scv1_move_pending(app: tauri::AppHandle) -> Option<Pending> 
 /// offer Cloud or Business over an earlier OpenBot, before anything about the move is started.
 #[tauri::command]
 pub(crate) async fn scv1_found(app: tauri::AppHandle) -> bool {
-    tauri::async_runtime::spawn_blocking(move || {
-        let Ok((_, folder)) = native_places(&app) else {
-            return false;
-        };
-        scv1_move::pending(&candidates(&app), &folder).is_some()
-    })
-    .await
-    .unwrap_or(false)
+    tauri::async_runtime::spawn_blocking(move || earlier_found(&app))
+        .await
+        .unwrap_or(false)
+}
+
+/// `scv1_found`'s answer. None where it can't move here, on a Mac too old for this OpenBot's
+/// runtime, while the app is connected elsewhere: it stays connected.
+fn earlier_found<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    if crate::mac_runtime::too_old() && crate::desktop_connected::is_connected(app) {
+        return false;
+    }
+    native_places(app)
+        .is_ok_and(|(_, folder)| scv1_move::pending(&candidates(app), &folder).is_some())
 }
 
 /// What carrying scv1's licence and AI over came to.
@@ -363,13 +370,7 @@ the OpenBot here shown in its place left the question or the failure unseen (a M
 A read of the folders and the move's journal, as `scv1_found`.
 */
 pub(crate) fn holds_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    if MOVING.load(std::sync::atomic::Ordering::SeqCst) {
-        return true;
-    }
-    let Ok((_, folder)) = native_places(app) else {
-        return false;
-    };
-    scv1_move::pending(&candidates(app), &folder).is_some()
+    MOVING.load(std::sync::atomic::Ordering::SeqCst) || earlier_found(app)
 }
 
 /// Once native Prepare is done: scv1's licence, AI keys and sign-ins into scv2, each once.

@@ -114,6 +114,20 @@ pub fn channel_feeds(version: &Version, endpoints: &[reqwest::Url]) -> Vec<reqwe
         .collect()
 }
 
+/// The regular app's own feeds, beside the Latest release's, in the order they are read: what Use
+/// the earlier version installs (`desktop_scv1_move::earlier_version`).
+const REGULAR_FEEDS: [&str; 2] = [
+    "https://downloads.copilotkit.ai/latest/regular.json",
+    "https://github.com/CopilotKit/OpenBot/releases/latest/download/regular.json",
+];
+
+pub fn regular_feeds() -> Vec<reqwest::Url> {
+    REGULAR_FEEDS
+        .iter()
+        .map(|feed| feed.parse().expect("a written address"))
+        .collect()
+}
+
 /// Where the downloads mirror keeps the Latest release's feed.
 const STABLE_FEED: &str = "/latest/latest.json";
 

@@ -61,6 +61,8 @@ pub enum Blocker {
     /// Native Self-Contained only: the Windows Hypervisor Platform feature is off, and QEMU's only
     /// accelerator there is WHPX (`native_computer_vm`), so the Computer cannot start.
     HypervisorPlatformDisabled,
+    /// Native Self-Contained on a Mac only: macOS is older than its runtime needs.
+    MacosTooOld,
 }
 
 impl Blocker {
@@ -123,6 +125,10 @@ impl Blocker {
                  as an administrator, run `dism.exe /online /enable-feature \
                  /featurename:HypervisorPlatform /all /norestart`, restart Windows, and start \
                  OpenBot again."
+            }
+            Blocker::MacosTooOld => {
+                "This version of OpenBot needs macOS 15 or later. Update macOS in System Settings, \
+                 then open OpenBot again."
             }
         }
     }
@@ -1168,7 +1174,9 @@ impl Blocker {
                 elevated: true,
                 restart: true,
             }),
-            Blocker::VirtualizationDisabled | Blocker::NestedVirtualizationUnavailable => None,
+            Blocker::VirtualizationDisabled
+            | Blocker::NestedVirtualizationUnavailable
+            | Blocker::MacosTooOld => None,
         }
     }
 }
