@@ -167,7 +167,8 @@ export function AdminRoutinesView({
       <p className="plan-intro">
         Everything that starts {bot.name} on its own, whoever set it up.
       </p>
-      <div className="mx-2.5 mb-3 flex flex-col gap-2" data-plan-admin-draft="">
+      {/* A grid, not a column: the composer's own flex basis (a row's, on today's tab) is no height. */}
+      <div className="mx-2.5 mb-3 grid gap-2" data-plan-admin-draft="">
         <RoutineComposer botId={bot.id} onDrafted={opened} />
         <RoutineEventPicker botId={bot.id} onMade={opened} />
       </div>
@@ -270,7 +271,7 @@ function AdminItemRow({
         <Switch
           aria-label={`${control.on ? "Pause" : "Turn on"} ${item.name}`}
           checked={control.on}
-          className="mt-3.5 mr-1.5"
+          className="mt-3.5 mr-2.5"
           disabled={control.pending}
           onCheckedChange={control.toggle}
         />

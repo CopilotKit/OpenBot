@@ -133,8 +133,11 @@ export function GoalTriggerStarts({
             >
               {/* Saved before such events were refused: said plainly, with what to do instead. */}
               {starts === false ? (
-                <em className="text-destructive" data-never-starts="">
-                  {neverStartsWords(subscription)}
+                <em data-never-starts="">
+                  {/* Its own colour on the words: the panel's line colour is set on the em itself. */}
+                  <span className="text-destructive">
+                    {neverStartsWords(subscription)}
+                  </span>
                 </em>
               ) : null}
             </RowWords>

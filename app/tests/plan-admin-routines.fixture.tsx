@@ -8,6 +8,7 @@ import {
 import { createRoot } from "react-dom/client";
 import { usePlanPanel } from "@/components/planning/openers";
 import { RedesignFrame } from "@/components/redesign-shell/frame";
+import { getGetBotRoutineResponseMock } from "@/lib/api/generated/bot-routine-drafts/bot-routine-drafts.msw";
 import {
   getListBotRoutineOrTriggerRunsResponseMock,
   getListBotRoutinesAndTriggersResponseMock,
@@ -197,6 +198,17 @@ async function answer(
     /\/routines-and-triggers\/[^/]+\/[^/]+\/runs$/.test(path)
   )
     return Response.json(getListBotRoutineOrTriggerRunsResponseMock());
+  // getBotRoutine: a routine's own details, its Posts in and Only if.
+  if (
+    method === "GET" &&
+    new RegExp(`^${org}/bots/${BOT.id}/routines/[^/]+$`).test(path)
+  ) {
+    const routine = getGetBotRoutineResponseMock().routine;
+    const id = path.slice(path.lastIndexOf("/") + 1);
+    return Response.json({
+      routine: { ...routine, item: { ...routine.item, id } },
+    });
+  }
   if (method === "POST" && /\/(pause|resume|enable|disable)$/.test(path))
     return Response.json({});
   unanswered.push(`${method} ${path}`);

@@ -207,6 +207,10 @@ describe.skipIf(!asked)(
             try {
               await page.locator("#open-routines").click();
               const panel = page.locator("#side-panel");
+              // The Bot's Routines, with Routines & triggers under them.
+              await panel.locator("[data-plan-admin-routines]").waitFor();
+              await style(page);
+              await save(page, `routines-${size}-${theme}-${engine}`);
               await panel.locator("[data-plan-admin-routines]").click();
               await panel.locator("[data-plan-admin-item]").first().waitFor();
               await style(page);
@@ -214,6 +218,17 @@ describe.skipIf(!asked)(
                 page,
                 "[data-item-kind], [data-plan-admin-draft]",
               );
+              // The box and More triggers sit together: no empty band between them.
+              const band = await page.evaluate(() => {
+                const box = document.querySelector("[data-routine-composer]");
+                const next = box?.nextElementSibling;
+                if (!box || !next) return Number.POSITIVE_INFINITY;
+                return (
+                  next.getBoundingClientRect().top -
+                  box.getBoundingClientRect().bottom
+                );
+              });
+              expect(band).toBeLessThan(16);
               // Each item has its switch beside it.
               expect(
                 await panel.locator("[data-item-kind] [role=switch]").count(),
@@ -224,6 +239,9 @@ describe.skipIf(!asked)(
               await panel
                 .locator("[data-plan-view=bot-admin-routine]")
                 .waitFor();
+              // Styled once its details and run history are drawn.
+              await panel.locator("[data-run-status]").first().waitFor();
+              await panel.getByText("Posts in").first().waitFor();
               await style(page);
               await save(page, `admin-routine-${size}-${theme}-${engine}`);
 
@@ -240,6 +258,17 @@ describe.skipIf(!asked)(
                 .scrollIntoViewIfNeeded();
               await style(page);
               await expectInside(page, "[data-trigger-id], [data-event]");
+              // The warning stands out from the quiet line above it.
+              const colours = await page.evaluate(() => {
+                const row = document.querySelector("[data-starts=never]");
+                const quiet = row?.querySelector(".plan-row-words > em");
+                const warning = row?.querySelector("[data-never-starts] span");
+                return [quiet, warning].map((one) =>
+                  one ? getComputedStyle(one).color : null,
+                );
+              });
+              expect(colours[1]).not.toBeNull();
+              expect(colours[1]).not.toBe(colours[0]);
               await save(page, `goal-starts-${size}-${theme}-${engine}`);
 
               await panel
