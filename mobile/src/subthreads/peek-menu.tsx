@@ -34,11 +34,13 @@ export function PeekMenu({
       <ContextMenu>
         <ContextMenu.Trigger>
           <RNHostView matchContents boundedByHost>
+            {/* biome-ignore lint/complexity/noUselessFragments: RNHostView takes one element, and children is any node. */}
             <>{children}</>
           </RNHostView>
         </ContextMenu.Trigger>
         <ContextMenu.Preview>
           <RNHostView matchContents>
+            {/* biome-ignore lint/complexity/noUselessFragments: RNHostView takes one element, and peek is any node. */}
             <>{peek}</>
           </RNHostView>
         </ContextMenu.Preview>
