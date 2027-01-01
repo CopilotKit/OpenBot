@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { REPLY_TO_PROP } from "@openbot/shared/orchestration";
 import type { Browser, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { expectSettled } from "../../tests/support/settled-read";
@@ -125,6 +126,20 @@ const AT_LIMIT = raised("p-limit", 7, {
     steps: 25,
     host: { kind: "conversation", title: null },
     summary: "Compared 4 of the 6 plans on the pricing page.",
+  },
+});
+/** An approval a task waits on: a reply to it goes to the conversation, marked for that task (R33). */
+const TASK_ASKS = raised("a-billing", 8, {
+  kind: "approval",
+  subject: "Send the billing summary to Finance",
+  message: "Sending something to other people asks you first.",
+  allowedDecisions: ["allow_once", "deny"],
+  job: {
+    taskId: "task-billing",
+    runId: null,
+    title: "Billing review",
+    state: "waiting",
+    canStop: false,
   },
 });
 const YOURS_TO_DO = raised("a-sign-in", 6, {
@@ -751,6 +766,51 @@ describe.skipIf(!asked)(
       }
   },
 );
+
+/**
+ * R33: A REPLY IN THE DOCK TO WHAT A TASK WAITS ON IS MARKED FOR THAT TASK. The message goes to the
+ * conversation, as any reply that decides nothing does, with the task it answers in the run's
+ * forwarded props (`REPLY_TO_PROP`), so the Bot passes it to that task, never to another one the
+ * words happen to fit; the next message, typed in the box, carries no such mark.
+ */
+describe.skipIf(!asked)("a reply in the dock to a task's request", () => {
+  test("names the task in that one run, and only that one", async () => {
+    try {
+      waitingNow = [TASK_ASKS];
+      server.reset();
+      const page = await open("chromium", LAPTOP, "light");
+      const dock = page.getByRole("region", { name: "Pending requests" });
+      await dock.waitFor({ timeout: 20_000 });
+      await dock.getByRole("button", { name: "Write a reply" }).click();
+      const reply = page.getByRole("textbox", {
+        name: `Reply to ${TASK_ASKS.subject}`,
+      });
+      await reply.click();
+      await page.keyboard.type("Use the EU prices instead");
+      await page.keyboard.press("Enter");
+      await expectSettled(() => server.scene().posted.length).toBe(1);
+      const marked = server.scene().posted[0] as {
+        forwardedProps?: Record<string, unknown>;
+      };
+      expect(marked.forwardedProps?.[REPLY_TO_PROP]).toEqual({
+        taskId: "task-billing",
+      });
+      // The next message, from the box, is the person's own: no task named for them.
+      waitingNow = [];
+      await box(page).click();
+      await page.keyboard.type("And thanks");
+      await page.keyboard.press("Enter");
+      await expectSettled(() => server.scene().posted.length).toBe(2);
+      const plain = server.scene().posted[1] as {
+        forwardedProps?: Record<string, unknown>;
+      };
+      expect(plain.forwardedProps?.[REPLY_TO_PROP]).toBeUndefined();
+      await page.close();
+    } finally {
+      waitingNow = [WAITING];
+    }
+  });
+});
 
 /** Whether the header is out of the way: the layer says it is reading. */
 const reading = (page: Page) =>

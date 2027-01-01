@@ -37,6 +37,9 @@ setDefaultTimeout(180_000);
  * narrow). Dismiss had dropped to a line of its own under the icon: the row's grid (ui/item.css)
  * placed its parts and left any control after them to fall into the next row.
  *
+ * And a message typed in the box is said as not sent only when the server never had it: one the
+ * server took, whose run then went quiet here with the thread unreadable after it, is never said so.
+ *
  * The real conversation (`ChannelChat`), against the server in `conversation-browser-scene.ts`, whose
  * runtime answers 503 while `runsFail`; the page is `send-fails-no-box.fixture.tsx`.
  *
@@ -92,6 +95,13 @@ const wordsOf = (said: Said | undefined) =>
 let runsFail = false;
 /** The id of the person's message in each run that failed so. */
 let failedIds: (string | undefined)[] = [];
+/** The thread's stored messages can't be read from here on: the store answers 500. */
+let threadUnreadable = false;
+/** How many reads of the thread the store refused so. */
+let unreadableReads = 0;
+
+/** What the Bot answers a message with no button to draw. */
+const ANSWER = "On it.";
 
 async function mainChatServer(request: Request): Promise<Response | undefined> {
   const url = new URL(request.url);
@@ -99,6 +109,10 @@ async function mainChatServer(request: Request): Promise<Response | undefined> {
   if (runsFail && path.endsWith("/run")) {
     failedIds.push(lastSaid(await request.json())?.id);
     return json({ detail: "The runtime is unavailable." }, 503);
+  }
+  if (threadUnreadable && /\/threads\/[^/]+\/messages$/.test(path)) {
+    unreadableReads += 1;
+    return json({ detail: "The store failed." }, 500);
   }
   if (path === `${ORGANIZATION}/deployment`)
     return json({
@@ -191,7 +205,7 @@ const browsers: [string, Browser][] = [];
 beforeAll(async () => {
   if (!asked) return;
   server = await startConversationServer({
-    answer: "On it.",
+    answer: ANSWER,
     fixture: "send-fails-no-box.fixture.tsx",
     also: mainChatServer,
     turn: offer,
@@ -213,6 +227,8 @@ beforeEach(() => {
   server?.holdsRuns(false);
   runsFail = false;
   failedIds = [];
+  threadUnreadable = false;
+  unreadableReads = 0;
 });
 
 const LAPTOP = { width: 1280, height: 800 };
@@ -224,10 +240,13 @@ async function open(
     window = LAPTOP,
     theme = "light",
     path = `/channel/${CONVERSATION}`,
+    query = "",
   }: {
     window?: { width: number; height: number };
     theme?: "light" | "dark";
     path?: string;
+    /** More of the page's address after its theme, such as `&quietMs=400`. */
+    query?: string;
   } = {},
 ): Promise<Page> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
@@ -241,7 +260,7 @@ async function open(
   });
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
-  await page.goto(`${server.origin}${path}?theme=${theme}`);
+  await page.goto(`${server.origin}${path}?theme=${theme}${query}`);
   await page.evaluate(() =>
     document.documentElement.setAttribute("data-redesign", ""),
   );
@@ -408,6 +427,17 @@ describe.skipIf(!asked)("a send with no box of its own that fails", () => {
       await button.click();
       await saidKeptAndSentOnce(page, words, { typedBefore: draft });
     });
+
+    test(`a button a Bot drew, with words already typed in the box: both kept, the failed message first, in ${engine}`, async () => {
+      const draft = "Keep it under a hundred words.";
+      const page = await open(engine);
+      const { button, words } = await offered(page);
+      await box(page).click();
+      await page.keyboard.type(draft);
+      runsFail = true;
+      await button.click();
+      await saidKeptAndSentOnce(page, words, { typedBefore: draft });
+    });
   }
 
   for (const engine of engines)
@@ -521,4 +551,65 @@ describe.skipIf(!asked)("a send with no box of its own that fails", () => {
           await page.close();
         }
       });
+});
+
+/*
+ * A MESSAGE TYPED IN THE BOX IS SAID AS NOT SENT ONLY WHEN THE SERVER NEVER HAD IT. Once its run was
+ * asked for and the server took it, nothing after it makes it "not sent": a run that went quiet here,
+ * and a thread that then can't be read, leave the box empty and the message sent once. One the
+ * server never got is said once, keeps its words, and Try again sends it once, under its id.
+ */
+describe.skipIf(!asked)("a message typed in the box", () => {
+  const WORDS = "Check the Northwind renewal date.";
+  /** The ids the person's message went under, in the runs that carried it. */
+  const idsSent = () =>
+    runsWith(WORDS).map((run) => lastSaid(run as { messages?: Said[] })?.id);
+
+  for (const engine of engines) {
+    test(`which the server took, its run gone quiet here and the thread unreadable after it, is never said as not sent, and went once, in ${engine}`, async () => {
+      server.holdsRuns(true);
+      const page = await open(engine, { query: "&quietMs=400" });
+      await send(page, WORDS);
+      await expectSettled(() => runsWith(WORDS).length).toBe(1);
+      await page
+        .getByRole("log")
+        .getByText(ANSWER, { exact: true })
+        .waitFor({ timeout: 30_000 });
+      // The run ends on the server, and nothing more of it reaches this page; nor can the thread be read.
+      threadUnreadable = true;
+      const run = server.scene().current;
+      if (run) run.over = true;
+      await expectSettled(() =>
+        page.locator('[data-slot="composer-stop"]').count(),
+      ).toBe(0);
+      // The turn went quiet here and was read back from the thread, which the store refused.
+      expect(unreadableReads).toBeGreaterThan(0);
+      await expectSettled(async () => (await typed(page)).trim()).toBe("");
+      // The sentence is what is under test: this one says the message never went.
+      await expectSettled(() =>
+        page.getByText("Your message wasn't sent", { exact: false }).count(),
+      ).toBe(0);
+      // at once: the turn is over (above), so anything it offers is drawn.
+      expect(
+        await page.getByRole("button", { name: "Try again" }).count(),
+      ).toBe(0);
+      expect(idsSent()).toHaveLength(1);
+      expect(idsSent()[0]).toBeString();
+    });
+
+    test(`which never reached the server, says so once, keeps its words, and Try again sends it once, in ${engine}`, async () => {
+      runsFail = true;
+      const page = await open(engine);
+      await send(page, WORDS);
+      const row = notice(page);
+      await row
+        .getByRole("button", { name: "Try again" })
+        .waitFor({ timeout: 30_000 });
+      // at once: the notice and its Try again are drawn (above); said once, not twice.
+      expect(await page.getByRole("alert").count()).toBe(1);
+      await saidKeptAndSentOnce(page, WORDS);
+      // at once: sent (above), and the notice for the failed send is gone with it.
+      expect(await row.getByRole("alert").count()).toBe(0);
+    });
+  }
 });

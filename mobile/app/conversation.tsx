@@ -60,6 +60,7 @@ import {
 import type { Approval, Task } from "../src/api/generated/model";
 import { appPromptOf } from "../src/app-access";
 import { ApprovalLines } from "../src/approval-lines";
+import { ApprovalPictures } from "../src/approval-pictures";
 import {
   approvalCard,
   approvalChoices,
@@ -68,7 +69,6 @@ import {
   decisionLabel,
   type PhoneDecision,
 } from "../src/approval-words";
-import { ApprovalPictures } from "../src/approval-pictures";
 import { authClient } from "../src/auth";
 import { type BrowserWait, waitStepsOf } from "../src/browser-wait";
 import { CarryOnGroup } from "../src/carry-on";
@@ -101,6 +101,7 @@ import {
   AppCardsContext,
   TeamBotConsentCard,
 } from "../src/components/app-access-card";
+import { MentionableContext } from "../src/components/mention-words";
 import { formerIn, namedBots, namedPeople } from "../src/conversation-names";
 import { readConversation } from "../src/conversation-read";
 import { RequestDock, useDockReply } from "../src/dock";
@@ -152,7 +153,6 @@ import { type LiveStore, liveStore, useLive } from "../src/live-store";
 import { sendTagged } from "../src/main-chat/api";
 import { withoutHidden } from "../src/main-chat/hidden-messages";
 import { SentLine, SentLook } from "../src/main-chat/sent-bubble";
-import { MentionableContext } from "../src/components/mention-words";
 import { BelowUnreadLine } from "../src/main-chat/unread-line";
 import { useMainChat } from "../src/main-chat/use-main-chat";
 import { joined, moved, type Seam } from "../src/message-pages";
@@ -179,7 +179,9 @@ import { connectAiRouteFor } from "../src/setup";
 import { useShareDetails } from "../src/share-details";
 import { savedCards } from "../src/shared-conversation/line-draws";
 import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
+import { MessageFiles } from "../src/shared-conversation/message-files";
 import { SharedConversation } from "../src/shared-conversation/shared-conversation";
+import { filesOn } from "../src/shared-conversation/shared-files";
 import { senderSaid } from "../src/shared-copy/conversation-names";
 import {
   GROUP_PROMPT,
@@ -313,6 +315,7 @@ type MessageItem = Extract<Item, { kind: "message" }>;
 
 const NO_ITEMS: Item[] = [];
 const NO_BOTS: readonly string[] = [];
+const NO_BOTS_NAMED: readonly { id: string; name: string }[] = [];
 const NO_MESSAGES: readonly ConversationMessage[] = [];
 const NO_PAGES: readonly { messages: readonly ConversationMessage[] }[] = [];
 
@@ -1562,6 +1565,8 @@ function PlainConversation({
           conversationId: channelId,
           members: conversation?.botIds ?? NO_BOTS,
           text: pendingText,
+          // Each Bot tagged goes in the words by its id (`withBotTags`).
+          named: mainChat.tags?.tagged ?? NO_BOTS_NAMED,
           // The files held here go with it, to the subthread it starts.
           files: chatFiles.held(),
         });
@@ -2269,12 +2274,23 @@ const MessageLine = memo(function MessageLine({
         text="Looking across your connectors and Bots for what needs your input."
       />
     );
-  if (message.role === "person")
-    return named ? (
+  if (message.role === "person") {
+    const said = named ? (
       <PersonHere message={message} />
     ) : (
       <SentLine text={message.text} />
     );
+    // The files the message carries, a file given in answer to a Bot's question included, as the
+    // shared conversation draws them (MessageFiles); none on a server from before it served them.
+    const files = filesOn(message);
+    if (!files.length) return said;
+    return (
+      <View className="items-end" style={{ gap: 5 }}>
+        <MessageFiles files={files} />
+        {message.text ? said : null}
+      </View>
+    );
+  }
   // OpenBot's own note on a run it stopped: the app's notice, never more of what the Bot said, in a group too.
   if (message.role === "bot" && isRunGuardNotice(message.id))
     return message.text ? <StoppedNote message={message} /> : null;

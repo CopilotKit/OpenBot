@@ -3,8 +3,8 @@ import {
   createConversation,
   sendConversationMessage,
 } from "./api/generated/conversations/conversations";
-import { homeDestination } from "./home";
 import { type HeldFile, holdFilesIn } from "./hold-files";
+import { homeDestination } from "./home";
 import { openMainChat, sendTagged } from "./main-chat/api";
 import { sendScope } from "./main-chat/send-scope";
 
@@ -28,6 +28,7 @@ export async function sendFromHome({
   id,
   mainConversations,
   tagged = [],
+  named = [],
   files = [],
   startKey,
   made,
@@ -38,6 +39,8 @@ export async function sendFromHome({
   text: string;
   id: string;
   mainConversations: boolean;
+  /** The Bots Home offers, by name: each tagged one goes in the words by its id (main-chat/api.ts `withBotTags`). */
+  named?: readonly { id: string; name: string }[];
   /** The Bots tagged in the box, where main chats are served. */
   tagged?: readonly string[];
   files?: readonly HeldFile[];
@@ -60,6 +63,7 @@ export async function sendFromHome({
         text,
         id,
         files,
+        named,
         ...(onHeld ? { onHeld } : {}),
         ...(startKey ? { startKey } : {}),
       });
