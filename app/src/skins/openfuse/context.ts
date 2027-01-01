@@ -1,5 +1,7 @@
 import { createContext, useContext } from "react";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { useFuseCentre } from "./centre";
+import { setFuseSheet } from "./sheet-store";
 
 export type FuseSheetKind = "menu" | "notifications" | "bots";
 
@@ -18,9 +20,19 @@ export type FuseContextValue = {
 
 export const FuseContext = createContext<FuseContextValue | null>(null);
 
+/**
+ * The centre Bot and the sheets. Inside today's frame, what that frame provides. In the new design's
+ * frame (variant.tsx) the skin's header and its screens are siblings, so the same answer is worked out
+ * from the same reads (`useFuseCentre`), and a sheet opens through the header's store.
+ */
 export function useFuse(): FuseContextValue {
   const context = useContext(FuseContext);
-  if (!context)
-    throw new Error("useFuse must be used inside the skin's frame.");
-  return context;
+  const centre = useFuseCentre();
+  if (context) return context;
+  return {
+    bot: centre.bot,
+    roster: centre.roster,
+    userId: centre.userId,
+    openSheet: setFuseSheet,
+  };
 }

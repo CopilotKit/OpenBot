@@ -30,8 +30,10 @@ import {
 import { AdminSettingsIndex } from "@/components/settings-frame/admin-index";
 import { GeneralRows } from "@/components/settings-frame/general-rows";
 import { SettingsFrame } from "@/components/settings-frame/settings-frame";
+import { SwitchOrganizationPage } from "@/components/settings-frame/switch-organization-page";
 import { ThemeProvider } from "@/components/theme-provider";
-import { Field, FieldLabel } from "@/components/ui/field";
+import { Button } from "@/components/ui/button";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   Item,
@@ -41,13 +43,16 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { UsagePage } from "@/components/usage/usage-report";
 import { type AppAccessInbox, appAccessKeys } from "@/lib/app-access/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { type BotAdminSummary, botAdminKeys } from "@/lib/bot-admin/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import {
+  type OwnOrganizations,
   organizationKeys,
   type ReceivedInvitation,
 } from "@/lib/organizations/queries";
@@ -58,6 +63,7 @@ import {
   type SetupRow,
   setupKeys,
 } from "@/lib/setup/queries";
+import { usageSearch } from "@/lib/token-usage/view";
 import { queryClient } from "@/query-client";
 import { Route as Help } from "@/routes/_authed/settings/help";
 
@@ -82,7 +88,8 @@ queryClient.setQueryData(deploymentKeys.redesign("default"), true);
 queryClient.setQueryData(deploymentKeys.capabilities(), {
   generativeUi: true,
   selfHostBanner: false,
-  localEvaluation: true,
+  // Only the person on their own computer runs locally; everyone else has a sign-in to end.
+  localEvaluation: as === "alone",
   edition: as === "personal" ? "personal" : "team",
   tokenUsage: as !== "no-tokens",
 });
@@ -92,11 +99,34 @@ queryClient.setQueryData(authKeys.currentUser(), {
   email: "avery@northstar.example",
   role: as === "alone" ? "member" : "admin",
 });
+/*
+ * The person's organizations: Northstar, where they're an admin and work to start with, and their
+ * own. The server's list names the one it works in, which a switch changes (below).
+ */
+let workingIn = "default";
+const organizations = () =>
+  as === "personal"
+    ? []
+    : [
+        {
+          id: "default",
+          name: "Northstar",
+          role: "admin",
+          active: workingIn === "default",
+        },
+        {
+          id: "own",
+          name: "Avery's organization",
+          personal: true,
+          role: "owner",
+          active: workingIn === "own",
+        },
+      ];
 queryClient.setQueryData(organizationKeys.mine(), {
-  currentId: "default",
-  organizations:
-    as === "personal" ? [] : [{ id: "default", name: "Northstar" }],
-});
+  currentId: workingIn,
+  canCreate: false,
+  organizations: organizations(),
+} as OwnOrganizations);
 
 // Setup: two rows that need setup and say how, one ready. Two to fix.
 const setupRow = (
@@ -181,6 +211,19 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     location.origin,
   );
   if (!url.pathname.startsWith("/api/")) return original(input, init);
+  // Switching organization: the server works in the one asked for, and its list says so.
+  if (url.pathname === "/api/auth/organization/set-active") {
+    const body =
+      input instanceof Request ? await input.text() : String(init?.body ?? "");
+    workingIn = JSON.parse(body).organizationId;
+    return Response.json({});
+  }
+  if (url.pathname === "/api/v2/people/me/organizations")
+    return Response.json({
+      organizations: organizations(),
+      canCreate: false,
+      nextCursor: null,
+    });
   return Response.json({ detail: "Not found." }, { status: 404 });
 }) as typeof fetch;
 
@@ -272,6 +315,15 @@ function General() {
           <Input defaultValue="Avery Chen" id="name" />
         </Field>
       </PageSection>
+      {/* A text box with what went wrong under it, and a delete: today's primitives, as pages draw them. */}
+      <PageSection title="Standing instructions">
+        <Field data-invalid>
+          <FieldLabel htmlFor="instructions">Instructions</FieldLabel>
+          <Textarea aria-invalid id="instructions" />
+          <FieldError>Say what your Bots should always do.</FieldError>
+        </Field>
+        <Button variant="destructive">Delete instructions</Button>
+      </PageSection>
     </PageShell>
   );
 }
@@ -334,6 +386,13 @@ function NotificationsPage() {
 const Titled = (title: string) => () => (
   <PageShell title={title}>{null}</PageShell>
 );
+
+/** Usage as the app draws it: a page whose head has an action, Export CSV. */
+function UsageWithAction() {
+  return (
+    <UsagePage onSearch={() => {}} scope="mine" search={usageSearch({})} />
+  );
+}
 
 /**
  * Home, where Settings is opened from: its launcher, an inert box focus must skip, and the message
@@ -399,7 +458,9 @@ const router = createRouter({
       page("/settings/help", HelpPage),
       page("/settings/vault"),
       page("/settings/organization"),
+      page("/settings/organizations", SwitchOrganizationPage),
       page("/settings/usage"),
+      page("/settings/usage/tokens", UsageWithAction),
       page("/settings/billing"),
       page("/settings/setup"),
       page("/settings/components-gallery"),

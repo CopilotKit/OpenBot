@@ -13,7 +13,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { mayDeleteConversation } from "@/lib/channels/delete";
+import { ownsConversation } from "@/lib/channels/owner";
 import { countSaid } from "@/lib/channels/unread";
+import { ATTENTION_WORDS } from "@/lib/sidebar-layout/review-waits";
+import {
+  type Attention,
+  inReview,
+} from "@/lib/sidebar-layout/subthread-sections";
 import { ListIcon } from "./icons";
 import { type ListRow, rowFinish } from "./rows";
 
@@ -35,6 +41,18 @@ export type RowActions = {
   leave: (row: ListRow) => void;
   /** Move a pinned row up (-1) or down (1) among the pins shown. */
   shift: (row: ListRow, delta: -1 | 1) => void;
+  /** Dismiss from review and Restore to review, where the server offers them (it serves Inbox). */
+  dismiss?: (row: ListRow) => void;
+  restore?: (row: ListRow) => void;
+};
+
+/** The mark a row draws for what it waits on, as the design's `attention` table draws it. */
+const WAIT_MARK: Record<Attention, (typeof ListIcon)[keyof typeof ListIcon]> = {
+  approval: ListIcon.approvalMark,
+  input: ListIcon.replyMark,
+  error: ListIcon.attentionInfo,
+  offline: ListIcon.attentionInfo,
+  paused: ListIcon.paused,
 };
 
 /** One of a row's options: its menu's item anywhere, a phone sheet's item when held on a phone. */
@@ -44,6 +62,8 @@ export type RowOption = {
     | "open"
     | "pin"
     | "rename"
+    | "dismiss"
+    | "restore"
     | "move"
     | "up"
     | "down"
@@ -61,11 +81,32 @@ export type RowOption = {
 };
 
 /**
- * Whether somebody else started the conversation: the server says it isn't the person's to rename
- * (`canRename` is whether they started it). Absent, from a server that predates it, keeps today's menu.
+ * Whether somebody else owns the conversation (`ownsConversation`: who started it, until somebody
+ * else is made its owner). Unknown, from a server that says neither, keeps today's menu.
  */
-export function startedByOther(row: ListRow): boolean {
-  return row.channel.canRename === false;
+export function ownedByOther(row: ListRow): boolean {
+  return ownsConversation(row.channel) === false;
+}
+
+/**
+ * Whether Leave is in its menu: for anybody in a conversation somebody else owns, and for the owner
+ * of a shared conversation, whose Leave asks first and, while others are in it, says to make somebody
+ * else the owner (LeaveConversationDialog). Slack, Google Chat and Teams all offer the owner Leave
+ * beside Delete.
+ */
+export function offersLeave(row: ListRow): boolean {
+  return (
+    ownedByOther(row) ||
+    (row.channel.shared === true && ownsConversation(row.channel) === true)
+  );
+}
+
+/**
+ * Whether Delete is in its menu: never for somebody who doesn't own it (which would only take them
+ * out, as Leave says plainly); for the owner of a shared conversation it deletes it for everyone.
+ */
+function offersDelete(row: ListRow): boolean {
+  return !ownedByOther(row) && mayDeleteConversation(row.channel);
 }
 
 /** A row's options, in its menu's order: the one list the menu and a phone's preview both draw. */
@@ -99,12 +140,31 @@ export function rowOptions({
       label: row.pinned ? "Unpin" : "Pin",
       run: () => actions.togglePin(row),
     },
-    row.channel.canRename === true && {
+    ownsConversation(row.channel) === true && {
       key: "rename",
       icon: <ListIcon.draft />,
       label: "Rename",
       run: () => actions.rename(row),
     },
+    inReview(row) &&
+      actions.dismiss !== undefined && {
+        key: "dismiss",
+        icon: <ListIcon.close />,
+        label: "Dismiss from review",
+        run: () => {
+          actions.dismiss?.(row);
+        },
+      },
+    !inReview(row) &&
+      row.dismissed === true &&
+      actions.restore !== undefined && {
+        key: "restore",
+        icon: <ListIcon.restore />,
+        label: "Restore to review",
+        run: () => {
+          actions.restore?.(row);
+        },
+      },
     // Move to… another Bot: a subthread the person drives, alone with its Bot and idle (P:9558).
     actions.moveTo !== undefined &&
       actions.canMoveTo?.(row) === true && {
@@ -142,26 +202,25 @@ export function rowOptions({
       run: () => actions.archive(row),
       ruleBefore: true,
     },
-    // Somebody else started it: no Delete, which would only take this person out; Leave says so, and
-    // asks first (the design's row and Subthread options menus for a group somebody else started).
-    startedByOther(row)
-      ? {
-          key: "leave",
-          icon: <ListIcon.leave />,
-          label: "Leave conversation",
-          run: () => actions.leave(row),
-          danger: true,
-          ruleBefore: !archive,
-        }
-      : mayDeleteConversation(row.channel) && {
-          key: "remove",
-          icon: <ListIcon.remove />,
-          // A shared conversation its owner deletes goes for everyone in it, and says so.
-          label: row.channel.shared === true ? "Delete for everyone" : "Delete",
-          run: () => actions.remove(row),
-          danger: true,
-          ruleBefore: !archive,
-        },
+    // Leave, asking first (the design's row and Subthread options menus for a group somebody else
+    // owns), and for a shared conversation's owner beside Delete for everyone.
+    offersLeave(row) && {
+      key: "leave",
+      icon: <ListIcon.leave />,
+      label: "Leave conversation",
+      run: () => actions.leave(row),
+      danger: true,
+      ruleBefore: !archive,
+    },
+    offersDelete(row) && {
+      key: "remove",
+      icon: <ListIcon.remove />,
+      // A shared conversation its owner deletes goes for everyone in it, and says so.
+      label: row.channel.shared === true ? "Delete for everyone" : "Delete",
+      run: () => actions.remove(row),
+      danger: true,
+      ruleBefore: !archive && !offersLeave(row),
+    },
   ];
   return options.filter((option): option is RowOption => option !== false);
 }
@@ -216,6 +275,7 @@ export const SubthreadRowView = memo(function SubthreadRowView({
   unread,
   mentions = 0,
   working,
+  status,
   draft,
   botName,
   seed,
@@ -235,6 +295,11 @@ export const SubthreadRowView = memo(function SubthreadRowView({
   /** How many messages @mentioned the person since they last read it, drawn as a count. */
   mentions?: number;
   working: boolean;
+  /**
+   * What the working row is on, said with it ("Waiting on Research", "Waiting on another Bot",
+   * "Running a routine"); "Working" when not given.
+   */
+  status?: string | null;
   draft: boolean;
   /** Its Bot's name, said at Home where every Bot's subthreads are listed together. */
   botName: string | undefined;
@@ -248,14 +313,22 @@ export const SubthreadRowView = memo(function SubthreadRowView({
 }) {
   const [menu, setMenu] = useState(false);
   const pinned = row.pinned;
-  const flag = draft && !pinned && !current && !unread && !mentions;
+  // What it waits on the person for, with what is asked ("Needs a reply", the question): the mark
+  // stands in for the working dots and the draft flag, as the design's does.
+  const waiting = row.wait && !row.dismissed ? row.wait : undefined;
+  const mark = waiting?.attention;
+  const Mark = mark ? WAIT_MARK[mark] : undefined;
+  const flag = draft && !pinned && !current && !unread && !mentions && !mark;
+  const dismissable = inReview(row) && actions.dismiss !== undefined;
   const name = [
     row.title,
     botName ?? "",
     unread ? "Unread" : "",
     mentions ? `${mentions} ${mentions === 1 ? "mention" : "mentions"}` : "",
     pinned ? "Pinned" : "",
-    working ? "Working" : "",
+    mark ? ATTENTION_WORDS[mark] : "",
+    waiting?.lead.title ?? "",
+    working && !mark ? (status ?? "Working") : "",
     flag ? "Draft" : "",
   ]
     .filter(Boolean)
@@ -304,6 +377,7 @@ export const SubthreadRowView = memo(function SubthreadRowView({
         className={unread ? "is-unread" : undefined}
         data-driver={row.driver}
         data-ref={row.id}
+        data-state-key={mark}
         data-topic=""
         onClick={() => actions.open(row)}
         onContextMenu={(event) => {
@@ -317,19 +391,24 @@ export const SubthreadRowView = memo(function SubthreadRowView({
         <span className="topic-title" dir="auto">
           {row.title}
         </span>
-        {working && !flag ? (
-          <span aria-hidden="true" className="working-mark">
+        {working && !flag && !mark ? (
+          <span
+            aria-hidden="true"
+            className="working-mark"
+            title={status ?? "Working"}
+          >
             <span className="typing-dot" />
             <span className="typing-dot" />
             <span className="typing-dot" />
           </span>
         ) : null}
-        {flag || unread || mentions ? (
+        {Mark || flag || unread || mentions ? (
           <span
             aria-hidden="true"
             className="row-flag"
-            title={flag ? "Draft" : undefined}
+            title={mark ? ATTENTION_WORDS[mark] : flag ? "Draft" : undefined}
           >
+            {Mark ? <Mark /> : null}
             {flag ? <ListIcon.draft /> : null}
             {mentions ? (
               <span className="mention-count" data-mentions={mentions}>
@@ -375,16 +454,30 @@ export const SubthreadRowView = memo(function SubthreadRowView({
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
-        <button
-          aria-label={`${pinned ? "Unpin" : "Pin"} ${row.title}`}
-          className="pin-shortcut"
-          data-row-pin=""
-          onClick={() => actions.togglePin(row)}
-          title={pinned ? "Unpin" : "Pin"}
-          type="button"
-        >
-          <ListIcon.pin aria-hidden="true" />
-        </button>
+        {dismissable ? (
+          // In For review the end slot dismisses it, where Pin is on every other row.
+          <button
+            aria-label={`Dismiss ${row.title} from review`}
+            className="chat-dismiss"
+            data-row-dismiss=""
+            onClick={() => actions.dismiss?.(row)}
+            title="Dismiss from review"
+            type="button"
+          >
+            <ListIcon.close aria-hidden="true" />
+          </button>
+        ) : (
+          <button
+            aria-label={`${pinned ? "Unpin" : "Pin"} ${row.title}`}
+            className="pin-shortcut"
+            data-row-pin=""
+            onClick={() => actions.togglePin(row)}
+            title={pinned ? "Unpin" : "Pin"}
+            type="button"
+          >
+            <ListIcon.pin aria-hidden="true" />
+          </button>
+        )}
       </div>
     </div>
   );

@@ -5,11 +5,11 @@ import {
   FINISH_ROLES,
   PHONE,
   RADII,
-  TAP,
-  TOUCH,
   SHADOWS,
   SIZES,
   SURFACES,
+  TAP,
+  TOUCH,
   TYPE,
 } from "./redesign";
 import type { Mode } from "./scheme";
@@ -17,19 +17,20 @@ import type { Mode } from "./scheme";
 /*
  * app/src/redesign.css, written whole from redesign.ts and finishes.ts.
  *
- * WHERE IT APPLIES. Only under `data-redesign` on <html> (the server's `redesign` switch) and only in
- * the default skin: another skin keeps its identity. The selectors are `:root:where(...)` and
- * `.dark:where(...)`, the same weight as theme.css's `:root` and `.dark`, so this file wins over
- * theme.css by coming after it, and a customer's theme and the skins, which come after this file,
- * still win over it.
+ * WHERE IT APPLIES. Only under `data-redesign` on <html> (the server's `redesign` switch), in every
+ * skin: a skin is a variant of the new design's frame, drawn from these tokens, and keeps its
+ * identity through its layout, type and shapes, never its own colors. The selectors are
+ * `:root:where(...)` and `.dark:where(...)`, the same weight as theme.css's `:root` and `.dark`, so
+ * this file wins over theme.css by coming after it, and a customer's theme and the skins, which come
+ * after this file, still win over it.
  *
  * FINISH ROLES. `--bot` and the rest are set on any element marked `data-finish="<name>"`, light and
- * dark. Outside a finish (Home, Inbox, another skin) they fall back to the scheme's own tokens, so a
- * component that reads them draws something sensible anywhere.
+ * dark. Outside a finish (Home, Inbox) they fall back to the scheme's own tokens, so a component that
+ * reads them draws something sensible anywhere.
  */
 
-const ON = ":root:where([data-redesign]:not([data-skin]))";
-const ON_DARK = ".dark:where([data-redesign]:not([data-skin]))";
+const ON = ":root:where([data-redesign])";
+const ON_DARK = ".dark:where([data-redesign])";
 
 /** A finish's value for a role: a dotted path into its paint, with the design's own fallbacks. */
 function roleValue(paint: FinishPaint, field: string): string {
@@ -122,6 +123,7 @@ export function redesignStylesheet() {
   --soft: var(--muted-foreground);
   --rail: var(--sidebar);
   --enabled: var(--primary);
+  --hero: var(--primary);
   --alert: var(--destructive);
   --page-danger: var(--destructive);
   --composer-face: var(--card);
@@ -130,6 +132,7 @@ export function redesignStylesheet() {
   --glass-base: var(--popover);
   --glass-light: transparent;
   --glass-edge: var(--border);
+  --maker-face: var(--popover);
   --draft-edge: var(--border);
   --float-tint: var(--card);
   --float-rim: transparent;
@@ -137,7 +140,23 @@ export function redesignStylesheet() {
   --page-pale: var(--muted);
   --page-line: var(--border);
   --page-field: var(--input);
+  --page-accent: var(--primary);
+  --meter-empty: var(--muted);
+  --run-gauge-glow: transparent;
+  --bill-hero-cyan: transparent;
+  --bill-hero-violet: transparent;
+  --bill-hero-from: var(--card);
+  --bill-hero-mid: var(--card);
+  --bill-hero-to: var(--card);
+  --day-column: var(--primary);
+  --day-column-end: var(--primary);
+  --day-column-picked: var(--primary);
+  --day-column-picked-end: var(--primary);
+  --near-limit: var(--warning);
+  --end-call: var(--destructive);
   --switch-thumb: var(--background);
+  --switch-off: color-mix(in srgb, var(--muted-foreground) 64%, var(--background));
+  --initials: color-mix(in srgb, var(--ring) 18%, var(--background));
   --sweep: var(--muted);
   --chosen: var(--sidebar-accent);
   --chosen-named: var(--sidebar-accent);
@@ -149,7 +168,7 @@ ${pairs(SHADOWS, "light")
 }
 
 /*
- * The new design's surfaces, glass and shadows, under \`data-redesign\` in the default skin only
+ * The new design's surfaces, glass and shadows, under \`data-redesign\`, in every skin
  * (tokens/src/redesign-css.ts says why the selectors are written this way).
  */
 ${ON} {

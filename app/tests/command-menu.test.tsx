@@ -278,16 +278,20 @@ test("Cmd/Ctrl+K opens it, and empty it lists pages, the first Bots by name and 
 });
 
 /*
- * The new design calls a new conversation with a Bot a subthread, so ⌘K's first page reads New
- * Subthread there, as the Help page's shortcuts and OpenBot Desktop's File menu do; today's design
- * keeps New conversation (above). One place names it (hotkeys.ts `inRedesign`).
+ * The new design calls a new conversation with a Bot a subthread, so ⌘K opens the new design's search
+ * there (search-menu.test.tsx), whose actions read New Subthread, as the Help page's shortcuts and
+ * OpenBot Desktop's File menu do; today's design keeps New conversation (above).
  */
-test("in the new design the first page is New Subthread", async () => {
+test("in the new design ⌘K opens the new search, with New Subthread", async () => {
   await draw({ redesign: true });
   await pressShortcut();
-  await within(document.body).findByRole("dialog", { name: "Command palette" });
-  await waitFor(() => expect(options("Pages")[0]).toBe("New Subthread"));
-  expect(options("Pages")).not.toContain("New conversation");
+  await within(document.body).findByRole("dialog", { name: "Search" });
+  expect(
+    await within(document.body).findByRole("option", { name: /New Subthread/ }),
+  ).toBeTruthy();
+  expect(
+    within(document.body).queryByRole("option", { name: /New conversation/ }),
+  ).toBeNull();
 });
 
 test.each(["app", "apps", "connector", "connectors", "connections"])(

@@ -25,12 +25,14 @@ export const MORE_ROWS = {
 } as const;
 
 /**
- * The web app's page for each row a phone opens in the browser, by the web app's own routes. Billing is the
- * organization's page: the web app keeps the plan, the card and the invoices there.
+ * The web app's page for each row a phone opens in the browser, by the web app's own routes. Billing is Settings'
+ * Billing page, where the web app's new design keeps the plan, the card and the invoices; the phone draws these rows
+ * only in the new design, which an OpenBot turns on only where its web app serves that page. Home's trial chip opens
+ * it too.
  */
 export const WEB_APP_PAGES = {
   organization: "/settings/organization",
-  billing: "/settings/organization",
+  billing: "/settings/billing",
   usage: "/settings/usage",
   admin: "/admin",
   explore: "/bots",

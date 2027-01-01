@@ -1,4 +1,10 @@
-import { coordinatorBotIds, showsBot } from "@openbot/shared/coordinator";
+import {
+  coordinatorBotIds,
+  coordinatorConversationId,
+  fromName,
+  showsBot,
+  showsConversation,
+} from "@openbot/shared/coordinator";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import {
@@ -76,19 +82,95 @@ export function useCoordinator() {
  * `ready` is false until that answer is in: a list waits for it, so the Bot is never drawn and then
  * taken away. A read that fails counts as answered, and the list shows every Bot rather than none.
  */
-export function useListedBot(): {
-  shows: (botId: string) => boolean;
-  ready: boolean;
-} {
+export function useListedBot(): Listed {
   const redesign = useRedesign();
   const state = useQuery({ ...chiefOfStaffQueryOptions(), enabled: redesign });
   const coordinator = state.data?.chiefOfStaff ?? null;
   // The rule itself is shared with the phone (shared/coordinator.ts); this only reads it in.
   const ids = useMemo(() => coordinatorBotIds(coordinator), [coordinator]);
+  const conversationId = coordinatorConversationId(coordinator);
   const shows = useCallback(
     (botId: string) => showsBot(botId, redesign, ids),
     [redesign, ids],
   );
+  const showsChannel = useCallback(
+    (channel: ListedChannel) =>
+      showsConversation(
+        {
+          id: channel.id,
+          botIds: channel.agentIds ?? channel.botIds,
+          people: channel.shared === true,
+        },
+        redesign,
+        ids,
+        conversationId,
+      ),
+    [redesign, ids, conversationId],
+  );
   const ready = !redesign || !state.isPending;
-  return useMemo(() => ({ shows, ready }), [shows, ready]);
+  return useMemo(
+    () => ({
+      shows,
+      showsConversation: showsChannel,
+      from: (botId: string, name: string) =>
+        fromName(botId, name, redesign, ids),
+      ready,
+    }),
+    [shows, showsChannel, redesign, ids, ready],
+  );
+}
+
+/** A conversation as a list holds it: a summary (`agentIds`) or the API's conversation (`botIds`). */
+export type ListedChannel = {
+  id: string;
+  agentIds?: readonly string[] | null;
+  botIds?: readonly string[] | null;
+  shared?: boolean | null;
+};
+
+/**
+ * WHICH BOTS AND CONVERSATIONS A LIST SHOWS. `shows` takes a Bot; `showsConversation` a
+ * conversation, less the coordinator's own in the new design (shared/coordinator.ts). `ready` is
+ * false until the coordinator's state is in.
+ */
+export type Listed = {
+  shows: (botId: string) => boolean;
+  showsConversation: (channel: ListedChannel) => boolean;
+  /** Who a row is from: the Bot's name, or "Checks across Bots" for the coordinator's. */
+  from: (botId: string, name: string) => string;
+  ready: boolean;
+};
+
+/**
+ * A list of Bots as a list or picker draws it: the ones it shows, or undefined while the Bots or the
+ * coordinator's state are still on its way.
+ */
+export function useListedBots<T extends { id: string }>(
+  bots: readonly T[] | undefined,
+): T[] | undefined {
+  const listed = useListedBot();
+  return useMemo(
+    () =>
+      bots && listed.ready
+        ? bots.filter((bot) => listed.shows(bot.id))
+        : undefined,
+    [bots, listed],
+  );
+}
+
+/**
+ * The same rule for a list of conversations: the ones it draws, or undefined while the list or the
+ * coordinator's state is still on its way, so its conversation is never drawn and then taken away.
+ */
+export function useListedConversations<T extends ListedChannel>(
+  channels: readonly T[] | undefined,
+): T[] | undefined {
+  const listed = useListedBot();
+  return useMemo(
+    () =>
+      channels && listed.ready
+        ? channels.filter(listed.showsConversation)
+        : undefined,
+    [channels, listed],
+  );
 }

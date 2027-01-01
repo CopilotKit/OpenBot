@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -55,6 +56,19 @@ const SCENES = [
 ] as const;
 /** The scenes whose footer carries the finish's action. */
 const WITH_ACTION = new Set<string>(["new-bot", "orb", "template"]);
+
+/**
+ * A computed colour's red, green, blue (0 to 255) and alpha, whichever way the browser spells it:
+ * `rgba(255, 255, 255, 0.965)` for a colour written out, `color(srgb 1 1 1 / 0.965)` for one made
+ * from a token (`rgb(from var(--popover) r g b / 0.965)`).
+ */
+function rgba(css: string): number[] {
+  const numbers = (css.match(/[\d.]+/g) ?? []).map(Number);
+  const [r = 0, g = 0, b = 0, a = 1] = numbers;
+  return css.startsWith("color(srgb")
+    ? [r * 255, g * 255, b * 255, a].map((n) => Math.round(n * 1000) / 1000)
+    : [r, g, b, a];
+}
 
 async function bundle(): Promise<string> {
   const built = await browserBuild({
@@ -274,7 +288,7 @@ describe.skipIf(!asked)("New Bot in the new design", () => {
             expect(drawn?.centred).toBe(true);
             expect(drawn?.inside).toBe(true);
             expect(drawn?.radius).toBe("3px");
-            expect(drawn?.fill).toBe(FACE[theme].fill);
+            expect(rgba(drawn?.fill ?? "")).toEqual(rgba(FACE[theme].fill));
             expect(drawn?.ink).toBe(FACE[theme].ink);
             expect(drawn?.blur).toBe("blur(26px) saturate(1.12)");
             expect(drawn?.size).toBe("14px");
@@ -286,6 +300,23 @@ describe.skipIf(!asked)("New Bot in the new design", () => {
             if (shots) {
               mkdirSync(shots, { recursive: true });
               await page.screenshot({ path: join(shots, `${at}.png`) });
+            }
+            if (scene === "browse") {
+              // The template search is the shared search box (search-clear-guard.test.ts), drawn as
+              // the maker's own field: 44 tall, and its x empties it with the cursor left in it.
+              const search = page.getByRole("searchbox", {
+                name: "Search templates",
+              });
+              const box = await page
+                .locator(".mk-search")
+                .evaluate((one) => one.getBoundingClientRect().height);
+              expect(box).toBeGreaterThanOrEqual(44);
+              await search.fill("status");
+              await page.getByRole("button", { name: "Clear search" }).click();
+              await expectSettled(() => search.inputValue()).toBe("");
+              await expectSettled(() =>
+                search.evaluate((one) => one === document.activeElement),
+              ).toBe(true);
             }
             await page.close();
           }, 90_000);

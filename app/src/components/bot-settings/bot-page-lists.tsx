@@ -1,20 +1,7 @@
 import { formatDateTime } from "@openbot/shared/time-text";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
-import {
-  IconBuilding,
-  IconCheck,
-  IconClock,
-  IconHistory,
-  IconMemory,
-  IconPlus,
-  IconPresentation,
-  IconSquareLock,
-  IconStack2,
-  IconStickyNote,
-  IconUsers,
-  IconX,
-} from "@/components/icons";
+import { ArtifactsList } from "@/components/artifacts/panel/artifacts-panel";
 import { useSharingAudience } from "@/components/bot-admin/sharing/bot-admin-sharing-section";
 import {
   CARD_SUMMARY,
@@ -25,6 +12,19 @@ import {
   PERSON_LEVELS,
   SHARE_CONVERSATIONS,
 } from "@/components/bot-admin/sharing/words";
+import {
+  IconBuilding,
+  IconCheck,
+  IconClock,
+  IconHistory,
+  IconLink,
+  IconMemory,
+  IconPlus,
+  IconSquareLock,
+  IconStickyNote,
+  IconUsers,
+  IconX,
+} from "@/components/icons";
 import { SharedAppNotice } from "@/components/plugins/shared-app-notice";
 import { PeopleTypeahead } from "@/components/teams/people-typeahead";
 import { noTeamsAtAll, TeamChecklist } from "@/components/teams/team-checklist";
@@ -35,8 +35,6 @@ import { botChange } from "@/lib/agents/form";
 import { updateAgentMutationOptions } from "@/lib/agents/mutations";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { useBotSharing } from "@/lib/agents/sharing";
-import { artifactListQueryOptions } from "@/lib/artifacts/queries";
-import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSeesAudit } from "@/lib/bot-admin/access";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
@@ -60,16 +58,17 @@ import {
   type ChannelSummary,
 } from "@/lib/channels/queries";
 import { hasUnseenActivity } from "@/lib/channels/unread";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 import {
   createMemoryMutationOptions,
   memoriesQueryOptions,
 } from "@/lib/memory";
 import { useOrganizationAudience } from "@/lib/organizations/queries";
+import { ONLY_ON_THIS_COMPUTER, useOutsideLink } from "@/lib/public-address";
 import {
   publishTeamBotMutationOptions,
   type TeamBot,
+  teamBotLink,
   teamBotsQueryOptions,
   unpublishTeamBotMutationOptions,
 } from "@/lib/team-bots";
@@ -147,10 +146,9 @@ export function SharingChoices({
 }) {
   const sharing = useBotSharing(bot);
   const audience = useOrganizationAudience();
-  const published = useQuery({
-    ...teamBotsQueryOptions(),
-    enabled: bot.mine,
-  }).data?.find((one) => one.botId === bot.id);
+  const published = useQuery(teamBotsQueryOptions()).data?.find(
+    (one) => one.botId === bot.id,
+  );
   const update = useMutation(updateAgentMutationOptions(queryClient));
   const unpublish = useMutation(unpublishTeamBotMutationOptions(queryClient));
   const busy = update.isPending || unpublish.isPending;
@@ -205,11 +203,7 @@ export function SharingChoices({
             <ButtonRow
               icon={IconUsers}
               onClick={() => open("grants")}
-              sub={
-                published?.audience === "people"
-                  ? grantedTo(published)
-                  : "Choose who can use this Bot."
-              }
+              sub={publicationWords(published, bot.visibility, audience)}
               title="People and teams"
             />
           ) : null}
@@ -227,6 +221,8 @@ export function SharingChoices({
           This Bot is shared with you. Its owner manages access.
         </p>
       )}
+      {/* Whoever reads it published gets its link, as today's Published section gives it. */}
+      {published ? <CopyLinkRow botId={bot.id} /> : null}
       {refused ? (
         <p className="bot-settings-refused" role="alert">
           {failureSaid(refused)}
@@ -236,6 +232,53 @@ export function SharingChoices({
         Your private conversations stay private.
       </p>
     </>
+  );
+}
+
+/**
+ * What People and teams says under its name, as today's Published and Audience rows said it: who it
+ * is published to, that other people can't see it until it has a real name and a description, or,
+ * on a public Bot not yet published, that publishing it gives a link to share.
+ */
+function publicationWords(
+  published: TeamBot | undefined,
+  visibility: AgentProfile["visibility"],
+  audience: { organizationName?: string },
+): string {
+  if (!published)
+    return visibility === "public"
+      ? "It's public already. Publish it to get a link to share."
+      : "Choose who can use this Bot.";
+  if (!published.visibleToTeam)
+    return "Other people can't see it until it has a real name and a description.";
+  return published.audience === "team"
+    ? everyoneWords(audience.organizationName)
+    : grantedTo(published);
+}
+
+/**
+ * The published Bot's link, which opens a private conversation with it, copied with one press: today's
+ * Published section's Link row, as a row of the panel.
+ */
+function CopyLinkRow({ botId }: { botId: string }) {
+  const link = useOutsideLink(teamBotLink(botId, null));
+  const [copied, setCopied] = useState(false);
+  return (
+    <ButtonRow
+      chevron={false}
+      icon={IconLink}
+      onClick={() =>
+        void navigator.clipboard
+          .writeText(link.href)
+          .then(() => setCopied(true))
+      }
+      sub={
+        link.onlyHere
+          ? `Opens a private conversation with it. ${ONLY_ON_THIS_COMPUTER}`
+          : "Opens a private conversation with it."
+      }
+      title={copied ? "Copied" : "Copy link"}
+    />
   );
 }
 
@@ -414,9 +457,11 @@ function grantedTo(
 }
 
 /**
- * People and teams: who the Bot is published to, chosen in the page and saved with Save. Everyone
- * else loses access, so a public Bot is made private with it. Nobody chosen takes the publication
- * back. Directory groups it was published to before there were teams stay as they are.
+ * People and teams: who the Bot is published to, chosen in the page and saved with Save, as today's
+ * Audience offers it. To the whole organization publishes it with its link and changes nobody's
+ * access. To people and teams, everyone else loses access, so a public Bot is made private with it;
+ * nobody chosen takes the publication back. Directory groups it was published to before there were
+ * teams stay as they are.
  */
 export function GrantsPage({
   bot,
@@ -453,7 +498,12 @@ function GrantsForm({
 }) {
   const id = useId();
   const audience = useOrganizationAudience();
-  const search = useTeamSearch({ enabled: true });
+  // Who it is published to, as today's Audience offers it: the whole organization (with its link),
+  // or the people and teams chosen here.
+  const [to, setTo] = useState<"team" | "people">(
+    current?.audience ?? "people",
+  );
+  const search = useTeamSearch({ enabled: to === "people" });
   const named = current?.audience === "people";
   const [emails, setEmails] = useState<readonly string[]>(() =>
     named ? (current?.people ?? []) : [],
@@ -480,6 +530,18 @@ function GrantsForm({
     unpublish.reset();
     update.reset();
     try {
+      if (to === "team") {
+        // The whole organization: published with its link, and nobody loses access.
+        await publish.mutateAsync({
+          botId: bot.id,
+          audience: "team",
+          emails: [],
+          groups: [],
+          teams: [],
+        });
+        back();
+        return;
+      }
       if (emails.length === 0 && chosen.size === 0 && groups.length === 0) {
         if (current) await unpublish.mutateAsync(bot.id);
       } else
@@ -509,67 +571,91 @@ function GrantsForm({
         void save();
       }}
     >
-      <p className="bot-settings-copy">
-        Choose people or teams in{" "}
-        {audience.organizationName?.trim() || "the organization"}. Everyone else
-        loses access.
-      </p>
-      {noTeamsAtAll(search) && chosen.size === 0 ? null : (
-        <TeamChecklist
-          chosen={[...chosen]}
-          label="Teams"
-          listGone
-          onToggle={toggle}
-          search={search}
-          variant="compact"
-        />
-      )}
-      <fieldset
-        aria-labelledby={`${id}-people`}
-        className="bot-settings-people"
-      >
-        <p className="bot-settings-label" id={`${id}-people`}>
-          People
-        </p>
-        {emails.length > 0 ? (
-          <ul aria-label="People who can use this Bot">
-            {emails.map((email) => (
-              <li key={email}>
-                <span>{email}</span>
-                <Button
-                  aria-label={`Remove ${email}`}
-                  onClick={() =>
-                    setEmails((now) => now.filter((one) => one !== email))
-                  }
-                  size="icon-xs"
-                  type="button"
-                  variant="ghost"
-                >
-                  <IconX />
-                </Button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        <PeopleTypeahead
-          autoFocus={false}
-          label="People who can use this Bot"
-          name="People"
-          onChoose={(person) => setEmails((now) => [...now, person.email])}
-          unavailable={(person) =>
-            chosenEmails.has(person.email.toLowerCase())
-              ? "Chosen"
-              : person.email.trim()
-                ? null
-                : "Hasn't signed in yet"
+      <label className="bot-settings-select">
+        <span id={`${id}-to`}>Published to</span>
+        <select
+          aria-labelledby={`${id}-to`}
+          onChange={(event) =>
+            setTo(event.target.value === "team" ? "team" : "people")
           }
-        />
-      </fieldset>
-      {groups.length > 0 ? (
+          value={to}
+        >
+          <option value="people">Specific people or teams</option>
+          <option value="team">
+            {everyoneWords(audience.organizationName)}
+          </option>
+        </select>
+      </label>
+      {to === "team" ? (
         <p className="bot-settings-copy">
-          It stays published to {groups.join(", ")}.
+          Everyone in {audience.organizationName?.trim() || "the organization"}{" "}
+          can use it, with a link to share.
         </p>
-      ) : null}
+      ) : (
+        <>
+          <p className="bot-settings-copy">
+            Choose people or teams in{" "}
+            {audience.organizationName?.trim() || "the organization"}. Everyone
+            else loses access.
+          </p>
+          {noTeamsAtAll(search) && chosen.size === 0 ? null : (
+            <TeamChecklist
+              chosen={[...chosen]}
+              label="Teams"
+              listGone
+              onToggle={toggle}
+              search={search}
+              variant="compact"
+            />
+          )}
+          <fieldset
+            aria-labelledby={`${id}-people`}
+            className="bot-settings-people"
+          >
+            <p className="bot-settings-label" id={`${id}-people`}>
+              People
+            </p>
+            {emails.length > 0 ? (
+              <ul aria-label="People who can use this Bot">
+                {emails.map((email) => (
+                  <li key={email}>
+                    <span>{email}</span>
+                    <Button
+                      aria-label={`Remove ${email}`}
+                      onClick={() =>
+                        setEmails((now) => now.filter((one) => one !== email))
+                      }
+                      size="icon-xs"
+                      type="button"
+                      variant="ghost"
+                    >
+                      <IconX />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <PeopleTypeahead
+              autoFocus={false}
+              label="People who can use this Bot"
+              name="People"
+              onChoose={(person) => setEmails((now) => [...now, person.email])}
+              unavailable={(person) =>
+                chosenEmails.has(person.email.toLowerCase())
+                  ? "Chosen"
+                  : person.email.trim()
+                    ? null
+                    : "Hasn't signed in yet"
+              }
+            />
+          </fieldset>
+          {groups.length > 0 ? (
+            <p className="bot-settings-copy">
+              It stays published to {groups.join(", ")}.
+            </p>
+          ) : null}
+        </>
+      )}
       <SharedAppNotice botId={bot.id} reason="publish" />
       {refused ? (
         <p className="bot-settings-refused" role="alert">
@@ -883,79 +969,10 @@ export function AddFactPage({ back }: { back: () => void }) {
 /* Artifacts: the Bot's library                                                                     */
 /* ---------------------------------------------------------------------------------------------- */
 
-/** Who can open an artifact, in a few words. One the app doesn't know reads as private. */
-function openedBy(visibility: string, mine: boolean): string {
-  if (visibility === "organization") return "Your organization";
-  if (visibility === "public") return "Anyone with the link";
-  return mine ? "Only you" : "Private";
-}
-
 /**
- * The artifacts made in the person's conversations with this Bot (`botId` on listArtifacts), each
- * opening the artifact, then All artifacts. A server that can't narrow the list by Bot (before
- * `listFilters`) would list every artifact as this Bot's, so there only All artifacts is offered.
+ * The artifacts made in the person's conversations with this Bot, each opening in the panel with Back
+ * to here, then All artifacts: the artifacts panel's own list (artifacts-panel.tsx).
  */
 export function BotLibrary({ bot }: { bot: AgentProfile }) {
-  const follow = useFollow();
-  const narrows =
-    useQuery(deploymentCapabilitiesQueryOptions()).data?.listFilters === true;
-  const me = useQuery(currentUserQueryOptions()).data;
-  const read = useInfiniteQuery({
-    ...artifactListQueryOptions({ view: "all", botId: bot.id }),
-    enabled: narrows,
-  });
-  const artifacts = read.data?.pages.flatMap((page) => page.artifacts) ?? [];
-  return (
-    <>
-      {narrows ? (
-        <>
-          <h3 className="bot-settings-subhead">{bot.name}</h3>
-          {read.error ? (
-            <p className="bot-settings-refused" role="alert">
-              {failureSaid(read.error)}
-            </p>
-          ) : read.isPending ? null : artifacts.length === 0 ? (
-            <p className="bot-settings-copy" data-empty="">
-              Artifacts from your conversations with this Bot will appear here.
-            </p>
-          ) : (
-            artifacts.map((artifact) => (
-              <LinkRow
-                chevron={false}
-                icon={IconPresentation}
-                key={artifact.id}
-                link={{
-                  to: "/artifacts/$artifactId",
-                  params: { artifactId: artifact.id },
-                }}
-                onFollow={follow}
-                sub={openedBy(
-                  artifact.visibility,
-                  artifact.owner.id === me?.id,
-                )}
-                title={artifact.title}
-              />
-            ))
-          )}
-          {read.hasNextPage ? (
-            <ButtonRow
-              chevron={false}
-              disabled={read.isFetchingNextPage}
-              icon={IconPlus}
-              onClick={() => void read.fetchNextPage()}
-              title="Show more"
-            />
-          ) : null}
-        </>
-      ) : null}
-      <div className="bot-settings-group">
-        <LinkRow
-          icon={IconStack2}
-          link={{ to: "/artifacts" }}
-          onFollow={follow}
-          title="All artifacts"
-        />
-      </div>
-    </>
-  );
+  return <ArtifactsList botId={bot.id} botName={bot.name} />;
 }

@@ -144,6 +144,11 @@ const PARENTS: readonly { under: string; back: Back }[] = [
     under: "/admin/",
     back: { label: "Admin settings", linkProps: { to: "/admin" } },
   },
+  // Bot admin, opened from Admin settings' Bots row: the navigation marks Admin settings.
+  {
+    under: "/bot-admin",
+    back: { label: "Admin settings", linkProps: { to: "/admin" } },
+  },
   {
     under: "/settings/profile",
     back: { label: "General", linkProps: { to: "/settings" } },
@@ -158,6 +163,11 @@ const PARENTS: readonly { under: string; back: Back }[] = [
   },
   {
     under: "/settings/account-access",
+    back: { label: "General", linkProps: { to: "/settings" } },
+  },
+  // Switch organization, the end of General's list on a phone.
+  {
+    under: "/settings/organizations",
     back: { label: "General", linkProps: { to: "/settings" } },
   },
   // Setup: General's row for somebody running OpenBot alone; Admin settings' row for an admin.

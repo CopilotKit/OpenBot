@@ -83,7 +83,7 @@ export const KIND_ICON: Record<TriggerKind, typeof IconWebhook> = {
   email: IconMail,
   slack: IconBrandSlack,
 };
-const KIND_HELP: Record<TriggerKind, string> = {
+export const KIND_HELP: Record<TriggerKind, string> = {
   webhook:
     "POST JSON to this URL with the Authorization header, or with Standard Webhooks signature headers. A 200 means it was received, not that the run finished.",
   github:
@@ -98,23 +98,118 @@ const KIND_HELP: Record<TriggerKind, string> = {
   slack:
     "Starts on Slack events this Bot receives. Messages sent before you added the trigger are ignored.",
 };
-const VENDOR_SECRET: ReadonlySet<TriggerKind> = new Set([
+export const VENDOR_SECRET: ReadonlySet<TriggerKind> = new Set([
   "linear",
   "sentry",
   "pagerduty",
 ]);
-const SLACK_MODE = {
+export const SLACK_MODE = {
   mention: "The Bot is mentioned",
   phrase: "A message contains a phrase",
   reaction: "A reaction is added",
   message: "Any message",
 } as const;
-type SlackMode = keyof typeof SLACK_MODE;
+export type SlackMode = keyof typeof SLACK_MODE;
 const list = (value: string) =>
   value
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);
+
+/** What a person types into a trigger's form, each list as one comma-separated line. */
+export type TriggerFields = {
+  kind: TriggerKind;
+  eventTypes: string;
+  fieldPath: string;
+  fieldEquals: string;
+  repository: string;
+  senders: string;
+  teamId: string;
+  mode: SlackMode;
+  phrases: string;
+  reactions: string;
+  channels: string;
+};
+
+export const EMPTY_TRIGGER_FIELDS: TriggerFields = {
+  kind: "webhook",
+  eventTypes: "",
+  fieldPath: "",
+  fieldEquals: "",
+  repository: "",
+  senders: "",
+  teamId: "",
+  mode: "mention",
+  phrases: "",
+  reactions: "",
+  channels: "",
+};
+
+/**
+ * A trigger's configuration from its form: Slack is a workspace, a mode and channels; every other
+ * kind is an event filter, plus a repository for GitHub and senders for email. One rule for the goal
+ * page's Add trigger and the plan panel's Add and Edit trigger.
+ */
+export function triggerConfigOf(fields: TriggerFields): TriggerConfig {
+  const { kind } = fields;
+  if (kind === "slack")
+    return {
+      kind,
+      teamId: fields.teamId.trim(),
+      mode: fields.mode,
+      phrases: list(fields.phrases),
+      reactions: list(fields.reactions).map((reaction) =>
+        reaction.replace(/:/g, ""),
+      ),
+      channels: list(fields.channels),
+    };
+  const filter = {
+    eventTypes: list(fields.eventTypes),
+    ...(fields.fieldPath.trim() && fields.fieldEquals.trim()
+      ? {
+          field: {
+            path: fields.fieldPath.trim(),
+            equals: fields.fieldEquals.trim(),
+          },
+        }
+      : {}),
+  };
+  if (kind === "github")
+    return {
+      kind,
+      filter,
+      ...(fields.repository.trim()
+        ? { repository: fields.repository.trim() }
+        : {}),
+    };
+  if (kind === "email")
+    return { kind, filter, allowedSenders: list(fields.senders) };
+  return { kind, filter };
+}
+
+/** A saved trigger's configuration, back in its form's fields, for Edit trigger. */
+export function triggerFieldsOf(config: TriggerConfig): TriggerFields {
+  if (config.kind === "slack")
+    return {
+      ...EMPTY_TRIGGER_FIELDS,
+      kind: "slack",
+      teamId: config.teamId,
+      mode: config.mode as SlackMode,
+      phrases: (config.phrases ?? []).join(", "),
+      reactions: (config.reactions ?? []).join(", "),
+      channels: (config.channels ?? []).join(", "),
+    };
+  return {
+    ...EMPTY_TRIGGER_FIELDS,
+    kind: config.kind,
+    eventTypes: (config.filter?.eventTypes ?? []).join(", "),
+    fieldPath: config.filter?.field?.path ?? "",
+    fieldEquals: config.filter?.field?.equals ?? "",
+    repository: config.kind === "github" ? (config.repository ?? "") : "",
+    senders:
+      config.kind === "email" ? (config.allowedSenders ?? []).join(", ") : "",
+  };
+}
 
 function CopyButton({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);
@@ -143,7 +238,7 @@ function Copyable({ children }: { children: string }) {
   );
 }
 
-function describeFilter(config: TriggerConfig) {
+export function describeFilter(config: TriggerConfig) {
   if (config.kind === "slack") {
     const channels = config.channels ?? [];
     const reactions = config.reactions ?? [];
@@ -279,40 +374,9 @@ function TriggerRow({
   /** A write that produced a new key; the triggers list itself refetches from the write. */
   onChanged: (secret: string | null) => void;
 }) {
-  const [secret, setSecret] = useState<string | null>(freshSecret);
-  const [pasted, setPasted] = useState("");
   const [confirmRemove, setConfirmRemove] = useState(false);
-  const shown = freshSecret ?? secret;
-  const reveal = useMutation(revealTriggerSecretMutationOptions());
-  const rotate = useMutation(setTriggerSecretMutationOptions(queryClient));
   const remove = useMutation(removeTriggerMutationOptions(queryClient));
   const toggle = useMutation(setTriggerEnabledMutationOptions(queryClient));
-  const publicAddress = usePublicAppAddress();
-  // Why an email trigger has no address, by the one rule for a missing feature (shared/feature-gates.ts).
-  const email = useFeatureGate("email", {
-    before: trigger.kind !== "email" || Boolean(trigger.address),
-  });
-  const rotateSecret = () =>
-    rotate.mutate(
-      {
-        trigger,
-        secret: VENDOR_SECRET.has(trigger.kind) ? pasted : undefined,
-      },
-      {
-        onSuccess: (result) => {
-          setPasted("");
-          setSecret(result.secret);
-          onChanged(result.secret);
-        },
-      },
-    );
-  // The server's whole address for it, on the address it gives programs: a sender posting to the
-  // one the app is open at can be stopped by a bot check there. A server from before `url` is
-  // reached on its own web address, never OpenBot Desktop's on this computer.
-  const url =
-    trigger.url ??
-    (trigger.path ? addressForOutside(trigger.path, publicAddress) : null);
-  const generated = trigger.kind === "webhook" || trigger.kind === "github";
   const Icon = KIND_ICON[trigger.kind];
   return (
     <Item size="sm">
@@ -368,110 +432,14 @@ function TriggerRow({
         )}
       </ItemActions>
       <ItemFooter className="flex-col items-stretch">
-        {/* An email trigger with no address has none to send to: its note below says why instead. */}
-        {(trigger.kind !== "email" || trigger.address) && (
-          <p className="text-muted-foreground text-xs">
-            {KIND_HELP[trigger.kind]}
-          </p>
-        )}
-        {url && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs">POST to</span>
-            <Copyable>{url}</Copyable>
-            <CopyButton value={url} label="Copy URL" />
-          </div>
-        )}
-        {trigger.kind === "email" &&
-          (trigger.address ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Copyable>{trigger.address}</Copyable>
-              <CopyButton value={trigger.address} label="Copy address" />
-            </div>
-          ) : (
-            <p className="text-warning text-xs">
-              {!email.pending && email.notice
-                ? email.notice.text
-                : "Email isn't available on this OpenBot yet."}{" "}
-              This trigger has no address to receive mail at.
-            </p>
-          ))}
-        {generated && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs">Key</span>
-            {shown ? (
-              <>
-                <Copyable>{shown}</Copyable>
-                <CopyButton value={shown} label="Copy key" />
-                {trigger.kind === "webhook" && (
-                  <CopyButton
-                    value={`Authorization: Bearer ${shown}`}
-                    label="Copy header"
-                  />
-                )}
-              </>
-            ) : (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={reveal.isPending}
-                onClick={() => reveal.mutate(trigger, { onSuccess: setSecret })}
-              >
-                Show key
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={rotate.isPending}
-              onClick={rotateSecret}
-            >
-              Replace key
-            </Button>
-          </div>
-        )}
-        {trigger.kind === "webhook" && shown && (
-          <Copyable>{`Authorization: Bearer ${shown}`}</Copyable>
-        )}
-        {VENDOR_SECRET.has(trigger.kind) && (
-          <form
-            className="grid gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              rotateSecret();
-            }}
-          >
-            <span
-              className={trigger.hasSecret ? "text-xs" : "text-warning text-xs"}
-            >
-              {trigger.hasSecret
-                ? "Signing secret saved"
-                : "Waiting for the signing secret"}
-            </span>
-            <div className="flex items-center gap-2">
-              <Input
-                aria-label="Signing secret"
-                type="password"
-                autoComplete="new-password"
-                placeholder={
-                  trigger.hasSecret
-                    ? "Paste a new secret to replace it"
-                    : "Paste the signing secret"
-                }
-                value={pasted}
-                onChange={(event) => setPasted(event.target.value)}
-                required
-              />
-              <Button size="sm" type="submit" disabled={rotate.isPending}>
-                Save secret
-              </Button>
-            </div>
-          </form>
-        )}
-        {(reveal.error || rotate.error || remove.error || toggle.error) && (
+        <TriggerSetup
+          freshSecret={freshSecret}
+          onChanged={onChanged}
+          trigger={trigger}
+        />
+        {(remove.error || toggle.error) && (
           <p role="alert" className="text-destructive text-xs">
-            {failureSaid(
-              reveal.error ?? rotate.error ?? remove.error ?? toggle.error,
-            )}
+            {failureSaid(remove.error ?? toggle.error)}
           </p>
         )}
       </ItemFooter>
@@ -480,11 +448,167 @@ function TriggerRow({
 }
 
 /**
+ * What it takes to wire a trigger up: how to, its URL or address to copy, its key (shown, copied,
+ * copied as a header, replaced), and the vendor's signing secret pasted or replaced. One part, drawn
+ * under the trigger's row on the goal's page and in its options sheet in the plan panel.
+ */
+export function TriggerSetup({
+  trigger,
+  freshSecret,
+  onChanged,
+}: {
+  trigger: TriggerRecord;
+  freshSecret: string | null;
+  /** A write that produced a new key; the triggers list itself refetches from the write. */
+  onChanged: (secret: string | null) => void;
+}) {
+  const [secret, setSecret] = useState<string | null>(freshSecret);
+  const [pasted, setPasted] = useState("");
+  const shown = freshSecret ?? secret;
+  const reveal = useMutation(revealTriggerSecretMutationOptions());
+  const rotate = useMutation(setTriggerSecretMutationOptions(queryClient));
+  const publicAddress = usePublicAppAddress();
+  // Why an email trigger has no address, by the one rule for a missing feature (shared/feature-gates.ts).
+  const email = useFeatureGate("email", {
+    before: trigger.kind !== "email" || Boolean(trigger.address),
+  });
+  const rotateSecret = () =>
+    rotate.mutate(
+      {
+        trigger,
+        secret: VENDOR_SECRET.has(trigger.kind) ? pasted : undefined,
+      },
+      {
+        onSuccess: (result) => {
+          setPasted("");
+          setSecret(result.secret);
+          onChanged(result.secret);
+        },
+      },
+    );
+  // The server's whole address for it, on the address it gives programs: a sender posting to the
+  // one the app is open at can be stopped by a bot check there. A server from before `url` is
+  // reached on its own web address, never OpenBot Desktop's on this computer.
+  const url =
+    trigger.url ??
+    (trigger.path ? addressForOutside(trigger.path, publicAddress) : null);
+  const generated = trigger.kind === "webhook" || trigger.kind === "github";
+  return (
+    <>
+      {/* An email trigger with no address has none to send to: its note below says why instead. */}
+      {(trigger.kind !== "email" || trigger.address) && (
+        <p className="text-muted-foreground text-xs">
+          {KIND_HELP[trigger.kind]}
+        </p>
+      )}
+      {url && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs">POST to</span>
+          <Copyable>{url}</Copyable>
+          <CopyButton value={url} label="Copy URL" />
+        </div>
+      )}
+      {trigger.kind === "email" &&
+        (trigger.address ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Copyable>{trigger.address}</Copyable>
+            <CopyButton value={trigger.address} label="Copy address" />
+          </div>
+        ) : (
+          <p className="text-warning text-xs">
+            {!email.pending && email.notice
+              ? email.notice.text
+              : "Email isn't available on this OpenBot yet."}{" "}
+            This trigger has no address to receive mail at.
+          </p>
+        ))}
+      {generated && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs">Key</span>
+          {shown ? (
+            <>
+              <Copyable>{shown}</Copyable>
+              <CopyButton value={shown} label="Copy key" />
+              {trigger.kind === "webhook" && (
+                <CopyButton
+                  value={`Authorization: Bearer ${shown}`}
+                  label="Copy header"
+                />
+              )}
+            </>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={reveal.isPending}
+              onClick={() => reveal.mutate(trigger, { onSuccess: setSecret })}
+            >
+              Show key
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={rotate.isPending}
+            onClick={rotateSecret}
+          >
+            Replace key
+          </Button>
+        </div>
+      )}
+      {trigger.kind === "webhook" && shown && (
+        <Copyable>{`Authorization: Bearer ${shown}`}</Copyable>
+      )}
+      {VENDOR_SECRET.has(trigger.kind) && (
+        <form
+          className="grid gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            rotateSecret();
+          }}
+        >
+          <span
+            className={trigger.hasSecret ? "text-xs" : "text-warning text-xs"}
+          >
+            {trigger.hasSecret
+              ? "Signing secret saved"
+              : "Waiting for the signing secret"}
+          </span>
+          <div className="flex items-center gap-2">
+            <Input
+              aria-label="Signing secret"
+              type="password"
+              autoComplete="new-password"
+              placeholder={
+                trigger.hasSecret
+                  ? "Paste a new secret to replace it"
+                  : "Paste the signing secret"
+              }
+              value={pasted}
+              onChange={(event) => setPasted(event.target.value)}
+              required
+            />
+            <Button size="sm" type="submit" disabled={rotate.isPending}>
+              Save secret
+            </Button>
+          </div>
+        </form>
+      )}
+      {(reveal.error || rotate.error) && (
+        <p role="alert" className="text-destructive text-xs">
+          {failureSaid(reveal.error ?? rotate.error)}
+        </p>
+      )}
+    </>
+  );
+}
+
+/**
  * A new trigger, in a dialog stacked over the responsibility's own. The fields follow the kind: Slack
  * is a workspace, a mode and channels; every other kind is an event filter, plus a repository for
  * GitHub, senders for email, and a signing secret for the vendors that issue their own.
  */
-function NewTriggerDialog({
+export function NewTriggerDialog({
   goalId,
   botId,
   onClose,
@@ -511,34 +635,20 @@ function NewTriggerDialog({
   const [phrases, setPhrases] = useState("");
   const [reactions, setReactions] = useState("");
   const [channels, setChannels] = useState("");
-  const config = (): TriggerConfig => {
-    if (kind === "slack")
-      return {
-        kind,
-        teamId: teamId.trim(),
-        mode,
-        phrases: list(phrases),
-        reactions: list(reactions).map((reaction) =>
-          reaction.replace(/:/g, ""),
-        ),
-        channels: list(channels),
-      };
-    const filter = {
-      eventTypes: list(eventTypes),
-      ...(fieldPath.trim() && fieldEquals.trim()
-        ? { field: { path: fieldPath.trim(), equals: fieldEquals.trim() } }
-        : {}),
-    };
-    if (kind === "github")
-      return {
-        kind,
-        filter,
-        ...(repository.trim() ? { repository: repository.trim() } : {}),
-      };
-    if (kind === "email")
-      return { kind, filter, allowedSenders: list(senders) };
-    return { kind, filter };
-  };
+  const config = (): TriggerConfig =>
+    triggerConfigOf({
+      kind,
+      eventTypes,
+      fieldPath,
+      fieldEquals,
+      repository,
+      senders,
+      teamId,
+      mode,
+      phrases,
+      reactions,
+      channels,
+    });
   // The triggers list and the shared-app requests both refetch from the write itself.
   const create = useMutation(createTriggerMutationOptions(queryClient));
   const placeholder: Record<TriggerKind, string> = {

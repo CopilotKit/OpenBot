@@ -31,6 +31,7 @@ import {
   newestRosterRows,
 } from "@/lib/channels/queries";
 import { useRedesign } from "@/lib/deployment/queries";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import {
   formatHotkey,
   getHotkey,
@@ -42,6 +43,7 @@ import { useHotkey } from "@/lib/hotkeys/use-hotkey";
 import { loadFailure, loadFailureText } from "@/lib/load-failure";
 import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
+import { SearchMenuBody, searchMenuEscape } from "./search-menu";
 
 /**
  * The command palette: one box that opens any page, Bot or conversation, from anywhere signed in.
@@ -165,12 +167,38 @@ function useDebounced(value: string, ms: number) {
 
 export function CommandMenu() {
   const isOpen = useSyncExternalStore(subscribe, () => open);
+  const redesign = useRedesign();
+  const navigated = useRef(false);
   // Closed when the signed-in layout goes, so it never reopens by itself later.
   useEffect(() => () => setOpen(false), []);
   useHotkey("command-menu", () => setOpen(!open));
   return (
-    <Dialog onOpenChange={setOpen} open={isOpen}>
-      {isOpen ? <CommandMenuBody onClose={() => setOpen(false)} /> : null}
+    <Dialog
+      onOpenChange={(next, details) => {
+        // The new design's search closes its filters first, then itself.
+        if (
+          !next &&
+          details.reason === "escape-key" &&
+          searchMenuEscape.current?.()
+        )
+          return;
+        setOpen(next);
+      }}
+      open={isOpen}
+    >
+      {isOpen ? (
+        redesign ? (
+          <SearchMenuBody
+            beforeNavigate={() => {
+              for (const close of beforeNavigate) close();
+            }}
+            navigated={navigated}
+            onClose={() => setOpen(false)}
+          />
+        ) : (
+          <CommandMenuBody onClose={() => setOpen(false)} />
+        )
+      ) : null}
     </Dialog>
   );
 }
@@ -207,6 +235,7 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
   });
   // The debounce hasn't caught up with the box yet: the last answer is for different words.
   const searchSettling = searching && settledText !== trimmed;
+  const listed = useListedBot();
 
   const go = (run: () => void) => () => {
     navigated.current = true;
@@ -266,13 +295,18 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
     ),
   }));
 
-  const channels: ChannelSummary[] = searching
-    ? searchSettling
-      ? []
-      : (search.data ?? [])
-    : trimmed
-      ? []
-      : (recent.data ?? []).slice(0, RECENT);
+  const channels: ChannelSummary[] = (
+    searching
+      ? searchSettling
+        ? []
+        : (search.data ?? [])
+      : trimmed
+        ? []
+        : (recent.data ?? [])
+  )
+    // Never the coordinator's own conversation, in the new design (the one rule every list reads).
+    .filter((channel) => listed.ready && listed.showsConversation(channel))
+    .slice(0, searching ? undefined : RECENT);
   const conversationResults: Result[] = channels.map((channel) => ({
     id: `conversation-${channel.id}`,
     group: "Conversations" as const,

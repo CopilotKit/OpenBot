@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
+import { useSignOut } from "@/components/app-sidebar/use-sign-out";
 import {
   type Icon,
   IconAdjustments,
   IconAnalytics,
+  IconArrowsExchange,
   IconBell,
   IconCanvas,
   IconChevronRight,
@@ -13,6 +15,7 @@ import {
   IconHelpCircle,
   IconLayoutGrid,
   IconListCheck,
+  IconLogout,
   IconOrganization,
   IconPlug,
   IconShield,
@@ -30,8 +33,14 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
+import { embedConfig } from "@/lib/embed/config";
+import {
+  useCurrentOrganizationName,
+  useOrganizationChoices,
+} from "@/lib/organizations/queries";
 import { initialsOf } from "@/lib/organizations/words";
+import { SkinPicker } from "@/skins/skin-picker";
 import { setupWords, useSectionFacts, useSetup } from "./access";
 import { InvitationCount } from "./invitation-count";
 import {
@@ -226,7 +235,14 @@ export function GeneralRows() {
         </PageRows>
       </PageSection>
       <PageSection title="Preferences">
-        {draw(preferences, <ThemeRow />)}
+        {draw(
+          preferences,
+          <>
+            <ThemeRow />
+            {/* The skin beside Appearance, where the design puts how OpenBot looks. */}
+            <SkinPicker />
+          </>,
+        )}
       </PageSection>
       {bots ? (
         <PageSection className="hidden phone:block" title="Your Bots">
@@ -236,6 +252,60 @@ export function GeneralRows() {
       <PageSection title={organizationName ?? "Organization"}>
         {draw(organization)}
       </PageSection>
+      <AccountEnd />
     </>
+  );
+}
+
+/**
+ * THE LIST'S END ON A PHONE, where there is no rail and so no account menu: Switch organization and
+ * Sign out, the design's last rows (`organizations` and `rail-signout`). Switch organization opens
+ * its own page of the person's organizations (switch-organization-page.tsx); it is left out
+ * where there is no list to switch in (embedded, or while it loads). Sign out is left out where there
+ * is no sign-in to end (`useSignOutOffered`). Nothing at all when neither is there.
+ */
+function AccountEnd() {
+  const choices = useOrganizationChoices();
+  const signOut = useSignOut();
+  const signOutOffered = useSignOutOffered();
+  const canSwitch = choices !== undefined && embedConfig() === undefined;
+  if (!canSwitch && !signOutOffered) return null;
+  return (
+    <PageSection className="hidden phone:block">
+      <PageRows>
+        {canSwitch ? (
+          <Item
+            data-pref="switch-organization"
+            render={(props) => <Link {...props} to="/settings/organizations" />}
+            size="sm"
+          >
+            <ItemMedia variant="icon">
+              <IconArrowsExchange />
+            </ItemMedia>
+            <ItemContent>
+              <ItemTitle>Switch organization</ItemTitle>
+            </ItemContent>
+            <IconChevronRight className="icon-chevron-right" />
+          </Item>
+        ) : null}
+        {signOutOffered ? (
+          <Item
+            data-pref="sign-out"
+            onClick={signOut.run}
+            render={<button disabled={signOut.pending} type="button" />}
+            size="sm"
+          >
+            <ItemMedia variant="icon">
+              <IconLogout />
+            </ItemMedia>
+            <ItemContent>
+              <ItemTitle>
+                {signOut.pending ? "Signing out…" : "Sign out"}
+              </ItemTitle>
+            </ItemContent>
+          </Item>
+        ) : null}
+      </PageRows>
+    </PageSection>
   );
 }

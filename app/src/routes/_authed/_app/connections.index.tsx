@@ -957,7 +957,7 @@ function ConnectionRows({
               <ItemMedia>
                 <span
                   aria-hidden="true"
-                  className="flex size-9.25 items-center justify-center rounded-md bg-page-pale [&>img]:size-5.25 [&>svg]:size-5.25"
+                  className="flex size-9.25 items-center justify-center rounded-lg bg-page-pale [&>img]:size-5.25 [&>svg]:size-5.25"
                 >
                   <ConnectionMark mark={row.mark} name={row.title} />
                 </span>

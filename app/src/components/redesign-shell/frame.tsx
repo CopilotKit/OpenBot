@@ -6,6 +6,7 @@ import {
 } from "@/components/bot-settings/duplicate-bot";
 import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
 import { ItemDialog } from "@/components/items/item-page";
+import { SearchMenuBridge } from "@/components/navigation/search-menu-bridge";
 import { PageArrival } from "@/components/layout/page-arrival";
 import { TopBanners } from "@/components/layout/top-banners";
 import {
@@ -18,6 +19,7 @@ import {
 } from "@/components/redesign-phone";
 import { KeptStateProvider } from "@/lib/kept-state";
 import { useFollowTheKeyboard } from "@/lib/visible-screen";
+import { useActiveSkin } from "@/skins/registry";
 import { BotRail } from "./bot-rail/bot-rail";
 import { RailsToggle, useShellHotkeys } from "./rails-toggle";
 import { HiddenRailOpeners } from "./settings-openers";
@@ -67,6 +69,7 @@ export function RedesignFrame({
             <UndoProvider>
               <Shell list={list} />
             </UndoProvider>
+            <SearchMenuBridge />
           </SidePanelProvider>
         </ShellProvider>
       </DuplicateBotProvider>
@@ -152,22 +155,37 @@ function Shell({ list }: { list?: ReactNode }) {
   const panel = useSidePanel();
   const openPhoneList = useOpenPhoneList();
   useShellHotkeys();
+  // The person's skin, as a variant of this frame (skins/types.ts `SkinVariant`), or none.
+  const skin = useActiveSkin();
+  const variant = skin.variant;
+  const location = useRouterState({ select: (state) => state.location });
   // Inbox is across every Bot, so its pages have no Bot's subthread list beside them: the rail, then
   // Inbox, as the design draws it.
-  const atInbox = useRouterState({
-    select: (state) =>
-      state.location.pathname === "/inbox" ||
-      state.location.pathname.startsWith("/inbox/"),
-  });
-  const overlay = shell.small && shell.railsOpen;
+  const atInbox =
+    location.pathname === "/inbox" || location.pathname.startsWith("/inbox/");
+  /*
+   * A skin that reaches the Bots and subthreads through its own chrome never draws the Bot rail or
+   * the subthread list. Settings' navigation, which a page passes as `list`, still shows: it is how
+   * the person moves around Settings.
+   */
+  const botsHidden = variant?.rails === "hidden";
+  const railsHidden = botsHidden && list === undefined;
+  const overlay = !railsHidden && shell.small && shell.railsOpen;
   // A desktop keeps the Bot rail when the list is hidden; focus mode, and a small screen's closed
   // rails, hide both.
   const rails =
-    shell.focusMode || (shell.small && !shell.railsOpen)
+    railsHidden || shell.focusMode || (shell.small && !shell.railsOpen)
       ? "closed"
       : shell.railsOpen
         ? "open"
         : "list-closed";
+  const column = variant
+    ? (variant.column?.(
+        location.pathname,
+        location.search as Record<string, unknown>,
+      ) ?? "page")
+    : undefined;
+  const { Top, Bottom } = variant ?? {};
   return (
     <div
       className="redesign-shell"
@@ -175,6 +193,11 @@ function Shell({ list }: { list?: ReactNode }) {
       data-rails={rails}
       data-focus-mode={shell.focusMode ? "" : undefined}
       data-small={shell.small ? "" : undefined}
+      data-skin-variant={variant ? skin.id : undefined}
+      data-skin-column={column}
+      data-skin-top={Top ? "" : undefined}
+      data-skin-names={variant?.names}
+      data-rails-hidden={railsHidden ? "" : undefined}
     >
       <SkipLinks settings={list !== undefined} />
       <div
@@ -182,7 +205,7 @@ function Shell({ list }: { list?: ReactNode }) {
         data-overlay={overlay ? "" : undefined}
         id={RAILS_ID}
       >
-        <BotRail />
+        {botsHidden ? null : <BotRail />}
         <div
           className="shell-list"
           hidden={rails === "list-closed" || atInbox}
@@ -201,13 +224,19 @@ function Shell({ list }: { list?: ReactNode }) {
         />
       ) : null}
       <div className="shell-main" inert={overlay}>
+        {/* A skin's own chrome over the page (skins/types.ts `SkinVariant.Top`), above the banners. */}
+        {Top ? <Top /> : null}
         {/* Every top banner, in one strip above the lane (components/layout/top-banners.tsx). */}
         <TopBanners />
         {/* The content lane: the rails toggle and the page, under the strip, so no banner is under the toggle. */}
         <div className="shell-lane">
-          {/* The page's head draws it in its own row where it has one (`SidebarToggle`). */}
-          {shell.toggleInHead ? null : <RailsToggle />}
-          <HiddenRailOpeners />
+          {railsHidden ? null : (
+            <>
+              {/* The page's head draws it in its own row where it has one (`SidebarToggle`). */}
+              {shell.toggleInHead ? null : <RailsToggle />}
+              <HiddenRailOpeners />
+            </>
+          )}
           <div className="flex min-h-0 flex-1">
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
               <PageArrival>
@@ -218,10 +247,12 @@ function Shell({ list }: { list?: ReactNode }) {
             <ItemDialog />
           </div>
         </div>
+        {Bottom ? <Bottom /> : null}
       </div>
       <SidePanelHost />
       {shell.small ? (
         <PhoneShell
+          tabs={!variant?.ownsPhoneTabs}
           closeList={() => panel.close()}
           listShown={
             panel.current?.name === "chats" || panel.current?.name === "bots"

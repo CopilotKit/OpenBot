@@ -12,6 +12,7 @@ import {
 } from "@/components/icons";
 import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
 import { subthreadTitle } from "@/lib/channels/label";
+import { useTitledChannel } from "@/lib/channels/use-titled-channel";
 import type { AgentChannel } from "@/lib/channels/queries";
 import { useMainChats } from "@/lib/deployment/queries";
 import { BACK_TYPE, BOT_DETAILS_TYPE, HEADING_TYPE } from "./type";
@@ -41,6 +42,8 @@ export function MainChatHeading({
 }) {
   const on = useMainChats();
   const panel = useSidePanelIfAny();
+  // Its title as the list names it, or as the read itself says on a direct visit.
+  const titled = useTitledChannel(channel) ?? channel;
   const place = on ? chatPlaceOf(channel) : null;
   if (!place || !bot) return null;
   if (place.kind === "main") {
@@ -120,7 +123,7 @@ export function MainChatHeading({
           </Link>
         ) : null
       }
-      title={subthreadTitle(channel)}
+      title={subthreadTitle(titled)}
     />
   );
 }

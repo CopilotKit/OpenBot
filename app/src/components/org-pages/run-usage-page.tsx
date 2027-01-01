@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { IconChartBar, IconChevronDown } from "@/components/icons";
 import {
@@ -49,7 +49,8 @@ export function RunUsagePage({
     (one) => one.id === choices.currentId,
   );
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
-  const [days, setDays] = useState<GetRunUsageDays>(7);
+  // The design opens Usage on the last 30 days.
+  const [days, setDays] = useState<GetRunUsageDays>(30);
   const [picked, setPicked] = useState<RunUsageWho>("everyone");
 
   const admin = isOrganizationAdmin(organization?.role);
@@ -137,6 +138,52 @@ function runs(count: number): string {
   return `${exact(count)} ${count === 1 ? "run" : "runs"}`;
 }
 
+/**
+ * The total and its days (the design's `usageTop`), with what stands beside them (the range's
+ * switch on the page). Shared with get_run_usage's card, so the two read the same.
+ */
+export function RunsTotal({
+  total,
+  days,
+  children,
+}: {
+  total: number;
+  days: number;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="org-usage-top" data-slot="usage-top">
+      <div>
+        <strong>
+          {exact(total)} <span>{total === 1 ? "run" : "runs"}</span>
+        </strong>
+        <span>{`Last ${days} days`}</span>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** One bar a day, read with the keyboard: the page's chart, and the card's. */
+export function RunDays({
+  perDay,
+}: {
+  perDay: readonly { date: string; runs: number }[];
+}) {
+  const first = perDay[0];
+  return (
+    <DayBars
+      bars={perDay.map((day) => ({
+        key: day.date,
+        label: `${periodName(day.date, "day")} · ${runs(day.runs)}`,
+        value: day.runs,
+      }))}
+      chartLabel="Daily runs. Use the arrow keys to move between days."
+      ends={[first ? periodTick(first.date, "day") : "", "Today"]}
+    />
+  );
+}
+
 function Runs({
   admin,
   days,
@@ -150,34 +197,20 @@ function Runs({
   usage: RunUsage;
   who: RunUsageWho;
 }) {
-  const first = usage.perDay[0];
   return (
     <>
-      <div className="org-usage-top" data-slot="usage-top">
-        <div>
-          <strong>
-            {exact(usage.total)}{" "}
-            <span>{usage.total === 1 ? "run" : "runs"}</span>
-          </strong>
-          <span>{`Last ${usage.days} days`}</span>
-        </div>
+      <RunsTotal days={usage.days} total={usage.total}>
         <Segmented
           label="Days"
           onValueChange={(value) => onDays(DAYS[value])}
           options={DAY_CHOICES}
           value={days === 30 ? "30" : "7"}
         />
-      </div>
-      <DayBars
-        bars={usage.perDay.map((day) => ({
-          key: day.date,
-          label: `${periodName(day.date, "day")} · ${runs(day.runs)}`,
-          value: day.runs,
-        }))}
-        chartLabel="Daily runs. Use the arrow keys to move between days."
-        ends={[first ? periodTick(first.date, "day") : "", "Today"]}
+      </RunsTotal>
+      <RunDays
         // The chart's days and Bots are read afresh for each range and person.
         key={`${usage.days}-${who}-${usage.to}`}
+        perDay={usage.perDay}
       />
       <PageSection title="Runs by Bot">
         {usage.byBot.length ? (
@@ -195,10 +228,7 @@ function Runs({
           What counts as a run?
           <IconChevronDown aria-hidden />
         </summary>
-        <p>
-          A new request or a scheduled task starts a run. Approvals within that
-          run don't count again. Days start at midnight UTC.
-        </p>
+        <p>{WHAT_COUNTS}</p>
       </details>
     </>
   );
@@ -222,39 +252,83 @@ function BotRuns({
     <div data-slot="usage-rows">
       {bots.map((row) => {
         const bot = list?.find((one) => one.id === row.botId);
-        const name = row.name ?? "A deleted Bot";
+        const name = row.name ?? DELETED_BOT;
+        // A Bot the list doesn't hold is the neutral orb, never a colour made from its id.
+        const seed = bot?.avatarSeed || null;
         return (
-          <div
-            className="org-use-row"
-            data-usage-group={row.botId}
+          <BotRunRow
+            botId={row.botId}
+            count={row.runs}
+            finish={bot?.finish ?? null}
             key={row.botId}
-            title={`${name}: ${runs(row.runs)}, ${share(row.runs, total)}.`}
-            {...(bot?.avatarSeed
-              ? finishAttributes(bot.avatarSeed, bot.finish)
-              : {})}
-          >
-            <span aria-hidden className="org-use-mark">
+            name={name}
+            orb={
               <BotOrb
                 finish={bot?.finish ?? null}
                 name={name}
-                seed={bot?.avatarSeed || null}
+                seed={seed}
                 size={22}
               />
-            </span>
-            <span>{name}</span>
-            <div aria-hidden className="org-tiny-bar">
-              <span
-                style={{
-                  width: `${total > 0 ? (row.runs / total) * 100 : 0}%`,
-                  background: "var(--bot, var(--chart-1))",
-                }}
-              />
-            </div>
-            <b>{exact(row.runs)}</b>
-            <span className="sr-only">{`runs, ${share(row.runs, total)}.`}</span>
-          </div>
+            }
+            seed={seed}
+            total={total}
+          />
         );
       })}
     </div>
   );
 }
+
+/** What a Bot with no name any more is called: it ran, and was deleted since. */
+export const DELETED_BOT = "A deleted Bot";
+
+/**
+ * One Bot's runs as the design's `useRow`: its orb, its name, a small bar in its colour and its
+ * runs. `seed` null: a Bot nobody here holds a record of, whose bar is the chart's colour and whose
+ * orb the caller draws neutral. Shared with get_run_usage's card.
+ */
+export function BotRunRow({
+  botId,
+  name,
+  count,
+  total,
+  seed,
+  finish,
+  orb,
+}: {
+  botId: string;
+  name: string;
+  count: number;
+  total: number;
+  seed: string | null;
+  finish: string | null;
+  orb: ReactNode;
+}) {
+  return (
+    <div
+      className="org-use-row"
+      data-usage-group={botId}
+      title={`${name}: ${runs(count)}, ${share(count, total)}.`}
+      {...(seed ? finishAttributes(seed, finish) : {})}
+    >
+      <span aria-hidden className="org-use-mark">
+        {orb}
+      </span>
+      <span>{name}</span>
+      <div aria-hidden className="org-tiny-bar">
+        <span
+          style={{
+            width: `${total > 0 ? (count / total) * 100 : 0}%`,
+            background: "var(--bot, var(--chart-1))",
+          }}
+        />
+      </div>
+      <b>{exact(count)}</b>
+      <span className="sr-only">{`runs, ${share(count, total)}.`}</span>
+    </div>
+  );
+}
+
+/** What counts as a run, as the page says it under its rows, and the card under its own. */
+export const WHAT_COUNTS =
+  "A new request or a scheduled task starts a run. Approvals within that run don't count again. Days start at midnight UTC.";

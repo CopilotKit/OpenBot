@@ -84,10 +84,17 @@ follows them, without being asked, so a skill's one-liner should say when to use
 yourself, type `/` and choose it. A Bot you connect from elsewhere gets the same list and the same
 way to read a skill.
 
-To choose which Bots use a skill of yours, open it on **Skills** (under **Plugins** in the sidebar):
+Your own skills reach the Bots you own, new skills and new Bots included, and your own conversations
+with any of your Bots offer them. To keep a skill off one Bot, switch it off under
+**Your skills** on that Bot's **Skills** page: it stays off, in your own conversations with that Bot
+too, until you switch it on again. Your skills reach by themselves only the Bots nobody else uses.
+On a Bot you share, publish or give your team, the people who use it get a skill of yours only once
+you switch it on there, and a Bot that starts being shared stops giving them the skills it got by
+itself. What each skill was on each Bot before this came in is kept.
+
+To see which Bots use a skill of yours, open it on **Skills** (under **Plugins** in the sidebar):
 each of your Bots has a switch there. The list says how many Bots use each skill ("All Bots",
-"2 of 5 Bots"), and a Bot's own **Skills** page has a switch per skill too. The skills your admin
-wrote for everyone are the admin's to assign.
+"2 of 5 Bots"). The skills your admin wrote for everyone are the admin's to assign.
 
 ### 5. It reads the sheet through a connector
 
@@ -304,7 +311,8 @@ none.
   owner: with **Make owner** in the new design, or by asking a Bot in it to make that person the
   owner (they must be in it, and able to post there). The card shows the owner before and after and
   asks you every time; then everyone sees a line such as **Ana made Raj the owner.** The new owner
-  takes people out, and you can leave.
+  renames it, takes people out and can delete it for everyone; you can't any more, and you can leave.
+  Every menu and the **People** list go by the same owner.
 - **Deleting it for everyone.** Only its owner can delete a shared conversation for everyone in it:
   **Delete for everyone** in its menu in the list first names everyone who loses it, and then it
   goes for all of them, with everything said in it and its files. You can't undo it. Anyone else
@@ -567,4 +575,5 @@ personal edition), an organization admin can open **Admin settings**,
 then **Bots**, at the top of the menu, to manage the organization's Bots. The Admin
 settings sidebar stays in place. The Bot admin page has a **Folders** section
 for organizing Bots. If you manage an individual Bot, you can still open its
-settings from that Bot's page.
+settings from that Bot's page. Anybody else who looks after Bots has Bot admin's folders in the
+column beside its pages (on a phone, in its **Folders** section).

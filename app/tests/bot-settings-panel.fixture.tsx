@@ -140,6 +140,45 @@ function problem(status: number, code: string): Response {
   });
 }
 
+/** The Bot's INSTRUCTIONS.md and its one skill, as getBotDetermined answers. */
+const BOT_FILES = {
+  botId: BOT.id,
+  instructions: {
+    path: "INSTRUCTIONS.md",
+    supported: true,
+    text: "# Growth Analyst\n\nYou answer questions about signups, activation and retention.\n\n- Compare equal periods.\n- Lead with the number, then what moved it.\n",
+    edited: true,
+    editedBy: { id: "maya", name: "Maya Chen" },
+    editedAt: "2026-12-29T15:30:00Z",
+    maxLength: 32000,
+  },
+  skills: [
+    {
+      slug: "weekly-report",
+      title: "Weekly report",
+      summary: "When someone asks for the weekly signups report",
+      ownBot: true,
+      otherBots: 0,
+      files: [
+        {
+          path: "SKILL.md",
+          bytes: 312,
+          mediaType: "text/markdown",
+          text: true,
+        },
+        {
+          path: "channels.csv",
+          bytes: 44,
+          mediaType: "text/csv",
+          text: true,
+        },
+      ],
+      editedBy: { id: "dana", name: "Dana Fresh" },
+      editedAt: "2026-12-20T09:12:00Z",
+    },
+  ],
+};
+
 /** The sites the Bot's browser is signed in to. */
 let signIns = [
   { site: "https://folio.example", signedInAt: new Date().toISOString() },
@@ -347,6 +386,17 @@ async function answer(
       })),
       nextCursor: null,
     });
+  // The Bot's files, for Setup's files group (Bot Admin's determined/ folder): its INSTRUCTIONS.md,
+  // edited, and one skill with SKILL.md and a reference file.
+  const determined = `${org}/bots/${BOT.id}/determined`;
+  if (method === "GET" && path === determined) return Response.json(BOT_FILES);
+  if (method === "GET" && path === `${determined}/skills/weekly-report/file`)
+    return new Response(
+      url.searchParams.get("path") === "SKILL.md"
+        ? "---\nname: Weekly report\ndescription: When someone asks for the weekly signups report\n---\n# Weekly report\n\nCount signups by channel for the last seven days, then compare them with the seven before.\n\n- Lead with the total.\n- Flag any channel that moved more than 20%.\n"
+        : "channel,signups\nsearch,120\nreferral,48\n",
+      { headers: { "content-type": "text/plain" } },
+    );
   // The person's Bots, for Explore Bots: three in their list, one pinned, and one they hid.
   // Asked by section, as Explore Bots asks, each Bot is in the one section the server puts it in.
   if (method === "GET" && path === `${org}/bots`) {
@@ -387,7 +437,151 @@ async function answer(
       artifacts: url.searchParams.get("botId") === BOT.id ? ARTIFACTS : [],
       nextCursor: null,
     });
+  /*
+   * Activity's usage group, as the server answers getBotActivity (BotActivity): one routine lined
+   * up and one finished, with the reads it is drawn with, the person's tasks, routines and
+   * check-ins, each a whole page.
+   */
+  if (method === "GET" && path === `${org}/bots/${BOT.id}/activity`)
+    return Response.json({
+      inProgress: [],
+      scheduled: [
+        activityItem(
+          "routine:weekly",
+          "routine",
+          "Monday signups digest",
+          "scheduled",
+          "2027-01-04T09:00:00Z",
+        ),
+      ],
+      onDemand: [],
+      completed: [
+        activityItem(
+          "handoff:pipeline",
+          "handoff",
+          "Pipeline review for Sales",
+          "done",
+          "2026-12-30T10:48:00Z",
+          "enterprise",
+        ),
+      ],
+      completedNextCursor: null,
+    });
+  if (method === "GET" && path === `${org}/tasks`)
+    return Response.json({ tasks: [], nextCursor: null });
+  if (method === "GET" && path === `${org}/routines`)
+    return Response.json({ routines: [], nextCursor: null });
+  if (method === "GET" && path === `${org}/check-ins`)
+    return Response.json({ checkIns: [], allowed: true, nextCursor: null });
+  // People and teams' team picker: the organization's two teams, one page (listTeams, a TeamPage).
+  if (method === "GET" && path === `${org}/teams`)
+    return Response.json({
+      teams: [
+        team("team-sales", "Sales", 12, "member"),
+        team("team-growth", "Growth", 5, null),
+      ],
+      canCreate: false,
+      nextCursor: null,
+    });
+  /*
+   * Bot Admin, which the deployment offers: who it is shared with (nobody; its owner, Dana), and
+   * its Share conversations, on, everyone with access at Read (getBotAccess, getBotSharing).
+   */
+  if (method === "GET" && path === `${org}/bots/${BOT.id}/access`)
+    return Response.json({
+      botId: BOT.id,
+      owner: {
+        id: "dana",
+        name: "Dana Fresh",
+        email: "dana@example.com",
+        image: null,
+      },
+      grants: [],
+      openToEveryone: false,
+      shareConversations: true,
+      shareLearning: false,
+      defaultConversationLevel: "read",
+      defaultLearning: { teaches: false, benefits: false },
+      people: [],
+    });
+  if (method === "GET" && path === `${org}/bots/${BOT.id}/sharing`)
+    return Response.json({
+      botId: BOT.id,
+      shareConversations: true,
+      shareLearning: false,
+      conversationAudience: "everyone",
+      defaultConversationLevel: "read",
+      defaultLearning: { teaches: false, benefits: false },
+      principals: [],
+    });
+  // Its audit log's changes, for Activity's Changes: Dana is the organization's admin, who may read it.
+  if (method === "GET" && path === `${org}/bots/${BOT.id}/audit-log`)
+    return Response.json({
+      entries: [
+        ["c2", "team_bot.published", "2026-12-30T10:00:00Z", "Ana Ruiz"],
+        ["c1", "bot.updated", "2026-12-29T09:00:00Z", "Omar Haddad"],
+      ].map(([id, eventType, at, name]) => ({
+        id,
+        kind: "change",
+        eventType,
+        at,
+        actor: { type: "person", id: `user_${id}`, name },
+        runId: null,
+        conversation: null,
+        details: {},
+      })),
+      nextCursor: null,
+      total: 2,
+      totalIsAtLeast: false,
+      retention: { auditDays: 365, conversationDays: 90 },
+    });
   return problem(404, "NOT_FOUND");
+}
+
+/** One of the organization's teams, as a member who manages none of them sees it (Team). */
+function team(
+  id: string,
+  name: string,
+  memberCount: number,
+  role: "member" | "maintainer" | null,
+) {
+  return {
+    id,
+    name,
+    description: null,
+    parentTeamId: null,
+    source: "openbot",
+    memberCount,
+    role,
+    canManage: false,
+    canMove: false,
+    canDelete: false,
+    createdAt: "2026-11-02T09:00:00Z",
+  };
+}
+
+/** One item of a Bot's activity (BotActivityItem). */
+function activityItem(
+  id: string,
+  kind: string,
+  title: string,
+  status: string,
+  at: string,
+  channelId: string | null = null,
+) {
+  return {
+    id,
+    kind,
+    title,
+    detail: null,
+    status,
+    at,
+    channelId,
+    needsYou: false,
+    stoppable: false,
+    cancellable: false,
+    pausedRunId: null,
+  };
 }
 
 /** No socket: nothing here answers one. */

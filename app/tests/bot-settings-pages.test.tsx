@@ -23,8 +23,9 @@ import {
   useSidePanel,
 } from "@/components/redesign-shell/side-panel/side-panel";
 import type { AgentProfile } from "@/lib/agents/queries";
-import { seesAudit } from "@/lib/bot-admin/access";
 import type { TeamBot } from "@/lib/api/generated/model";
+import { seesAudit } from "@/lib/bot-admin/access";
+import { teamBotLink } from "@/lib/team-bots";
 import { queryClient } from "@/query-client";
 import {
   BOTS_PATH,
@@ -258,6 +259,27 @@ function serving(
       return lifecycleResponse(lifecycleOf(bot.id));
     if (path === TEAM_BOTS_PATH && sent.method === "GET")
       return Response.json({ teamBots, nextCursor: null });
+    // publishTeamBot: who it is published to, answered as the server lists it.
+    if (path === teamBotPath(bot.id) && sent.method === "PUT") {
+      writes.push(sent);
+      const publication = sent.body as {
+        audience: "team" | "people";
+        emails: string[];
+        groups: string[];
+        teams: string[];
+      };
+      const teamBot = teamBotOf(bot.id, bot.name, {
+        audience: publication.audience,
+        people: publication.emails,
+        groups: publication.groups,
+        teams: publication.teams,
+      });
+      teamBots = [...teamBots.filter((one) => one.botId !== bot.id), teamBot];
+      return Response.json({
+        teamBot,
+        sharedApps: { approved: [], needsApproval: [] },
+      });
+    }
     if (path === teamBotPath(bot.id) && sent.method === "DELETE") {
       writes.push(sent);
       teamBots = teamBots.filter((one) => one.botId !== bot.id);
@@ -560,6 +582,97 @@ test("People and teams: with nobody left chosen, Save takes back the publication
   expect(shownRouter?.state.location.pathname).toBe("/");
 });
 
+test("People and teams publishes to the whole organization, as today's Audience does, and Copy link copies the link that gives", async () => {
+  const writes: SentRequest[] = [];
+  const copied: string[] = [];
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async (text: string) => {
+        copied.push(text);
+      },
+    },
+  });
+  serving(BOT, writes);
+  const view = draw();
+  const sharing = await openPage(view, "Sharing", "Sharing");
+  // Not published: no link yet, and the old Published and Publish sections are not on the page.
+  await within(sharing).findByRole("group", { name: "Who can use this Bot" });
+  expect(
+    within(sharing).queryByRole("button", { name: /^Copy link/ }),
+  ).toBeNull();
+  expect(
+    within(sharing).queryByRole("heading", { name: "Published" }),
+  ).toBeNull();
+  expect(
+    within(sharing).queryByRole("button", { name: /^Audience/ }),
+  ).toBeNull();
+
+  fireEvent.click(
+    within(sharing).getByRole("button", { name: /^People and teams/ }),
+  );
+  const grants = await view.findByRole("complementary", {
+    name: "People and teams",
+  });
+  const to = (await within(grants).findByRole("combobox", {
+    name: "Published to",
+  })) as HTMLSelectElement;
+  expect([...to.options].map((option) => option.value)).toEqual([
+    "people",
+    "team",
+  ]);
+  fireEvent.change(to, { target: { value: "team" } });
+  fireEvent.click(within(grants).getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(writes.map((write) => [write.method, write.path])).toEqual([
+      ["PUT", teamBotPath(BOT.id)],
+    ]),
+  );
+  // Published to everyone changes nobody's access: the Bot stays as it was, no PATCH.
+  expect(writes[0]?.body).toMatchObject({
+    audience: "team",
+    emails: [],
+    teams: [],
+  });
+
+  const back = await view.findByRole("complementary", { name: "Sharing" });
+  const copy = await within(back).findByRole("button", { name: /^Copy link/ });
+  fireEvent.click(copy);
+  await waitFor(() => expect(copied).toHaveLength(1));
+  expect(copied[0]?.endsWith(teamBotLink(BOT.id, null))).toBe(true);
+  await within(back).findByRole("button", { name: /^Copied/ });
+});
+
+test("a published Bot not yet named for others says so on People and teams; a public one not published says publishing gives a link", async () => {
+  serving(BOT, [], {
+    published: [
+      teamBotOf(BOT.id, BOT.name, {
+        audience: "people",
+        people: ["ana@example.com"],
+        visibleToTeam: false,
+      }),
+    ],
+  });
+  let page = await openPage(draw(), "Sharing", "Sharing");
+  await waitFor(() =>
+    expect(
+      within(page).getByRole("button", { name: /^People and teams/ })
+        .textContent,
+    ).toContain("can't see it until it has a real name and a description"),
+  );
+  cleanup();
+  queryClient.clear();
+
+  serving({ ...BOT, visibility: "public" }, []);
+  page = await openPage(draw(), "Sharing", "Sharing");
+  await waitFor(() =>
+    expect(
+      within(page).getByRole("button", { name: /^People and teams/ })
+        .textContent,
+    ).toContain("Publish it to get a link to share."),
+  );
+});
+
 test("an isolated Bot's Sharing says its users share its computer; somebody who can't change it is told who can", async () => {
   serving({ ...BOT, isolated: true, isolationActive: true }, []);
   const view = draw();
@@ -724,26 +837,47 @@ test("Memory lists what this Bot formed; Add fact says what's wrong on the field
   await view.findByRole("complementary", { name: "Memory" });
 });
 
-test("Artifacts lists what was made with this Bot where the server narrows by Bot, and only All artifacts where it can't", async () => {
+test("Artifacts lists what was made with this Bot where the server narrows by Bot, each opening in the panel, and only All artifacts where it can't", async () => {
   const reads: string[] = [];
   serving(BOT, [], { reads });
   const view = draw();
   const page = await openPage(view, "Artifacts", "Artifacts");
-  const made = await within(page).findByRole("link", {
+  const made = await within(page).findByRole("button", {
     name: /^Activation by channel/,
   });
-  expect(made.getAttribute("href")).toBe("/artifacts/a1");
+  expect(within(page).getByRole("heading", { name: BOT.name })).toBeTruthy();
   expect(
     reads.some(
       (read) =>
         read.startsWith(`${ORG}/artifacts?`) && read.includes("botId=growth"),
     ),
   ).toBe(true);
+
+  // It opens beside the conversation, in the panel, with Back to the Bot's artifacts.
+  fireEvent.click(made);
+  const opened = await view.findByRole("complementary", {
+    name: "Activation by channel",
+  });
+  fireEvent.click(within(opened).getByRole("button", { name: "Back" }));
+  const again = await view.findByRole("complementary", { name: "Artifacts" });
+
+  // All artifacts is the panel's own list of every artifact, not this Bot's.
+  const everyBefore = reads.length;
+  fireEvent.click(within(again).getByRole("button", { name: "All artifacts" }));
+  await waitFor(() =>
+    expect(
+      reads
+        .slice(everyBefore)
+        .some(
+          (read) =>
+            read.startsWith(`${ORG}/artifacts?`) && !read.includes("botId="),
+        ),
+    ).toBe(true),
+  );
+  const every = await view.findByRole("complementary", { name: "Artifacts" });
   expect(
-    within(page)
-      .getByRole("link", { name: /All artifacts/ })
-      .getAttribute("href"),
-  ).toBe("/artifacts");
+    within(every).queryByRole("button", { name: "All artifacts" }),
+  ).toBeNull();
   cleanup();
   queryClient.clear();
 
@@ -751,7 +885,9 @@ test("Artifacts lists what was made with this Bot where the server narrows by Bo
   const older: string[] = [];
   serving(BOT, [], { reads: older, listFilters: false });
   const before = await openPage(draw(), "Artifacts", "Artifacts");
-  await within(before).findByRole("link", { name: /All artifacts/ });
-  expect(within(before).getAllByRole("link")).toHaveLength(1);
+  await within(before).findByRole("button", { name: "All artifacts" });
+  expect(
+    within(before).queryByRole("button", { name: /^Activation by channel/ }),
+  ).toBeNull();
   expect(older.some((read) => read.startsWith(`${ORG}/artifacts`))).toBe(false);
 });

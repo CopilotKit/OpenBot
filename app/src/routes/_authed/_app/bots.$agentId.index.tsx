@@ -1,6 +1,7 @@
 import {
   type BotSettingsPage,
   isBotSettingsPage,
+  skillFileOf,
   todaysBotPagePath,
 } from "@openbot/shared/bot-settings-addresses";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -11,6 +12,7 @@ import { openInBotAdmin } from "@/lib/bot-admin/redirect";
 import { useRedesign } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { openMainChatMutationOptions } from "@/lib/main-chat/mutations";
+import { searchTextEntry } from "@/lib/search-text";
 import { toBotSettings } from "./-bot-settings-address";
 import { redesignOffered } from "./-redesign-old-address";
 
@@ -21,6 +23,8 @@ import { redesignOffered } from "./-redesign-old-address";
  * design is offered it opens the person's main chat with the Bot, with Bot settings on that page
  * beside it (the chat's `?botSettings=`, which it takes off the address once the panel is open).
  * Anywhere else it opens today's page for it (`/bots/<id>/memory`), so one link works in both.
+ * With `settings=instructionsFile`, `?file=` names a skill's file (`botFilePath`): the chat's
+ * `?botFile=`, or Bot admin's Instructions & skills tab on that file today.
  *
  * Without it, this is today's Bot page, and where the new design is offered an old address: Bot
  * settings, after Bot Admin's Overview for whoever Bot Admin serves (`openInBotAdmin`).
@@ -28,8 +32,21 @@ import { redesignOffered } from "./-redesign-old-address";
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/")({
   validateSearch: (
     search: Record<string, unknown>,
-  ): { settings?: BotSettingsPage } =>
-    isBotSettingsPage(search.settings) ? { settings: search.settings } : {},
+  ): { settings?: BotSettingsPage; file?: string; item?: string } => {
+    if (!isBotSettingsPage(search.settings)) return {};
+    // A skill's file, on the Bot's files' page (`botFilePath`).
+    const file =
+      search.settings === "instructionsFile" &&
+      typeof search.file === "string" &&
+      skillFileOf(search.file)
+        ? search.file
+        : undefined;
+    // The one thing the page shows, where it shows one (a run's trace).
+    const item = searchTextEntry("item", search.item);
+    return file
+      ? { settings: search.settings, file, ...item }
+      : { settings: search.settings, ...item };
+  },
   beforeLoad: async ({ context, params, search }) => {
     const page = search.settings;
     if (page === undefined) {
@@ -44,8 +61,18 @@ export const Route = createFileRoute("/_authed/_app/bots/$agentId/")({
     }
     // The new design opens the Bot's chat (`OpenBotSettings`): never while a link is only hovered.
     if (await redesignOffered(context.queryClient)) return;
+    // A skill's file is today's Bot admin's, with the same `?file=` (where Bot admin isn't offered,
+    // its own route sends it on to the Bots list).
+    if (search.file)
+      throw redirect({
+        to: "/bot-admin/$botId/skills",
+        params: { botId: params.agentId },
+        search: { file: search.file },
+        replace: true,
+      });
+    // Today's page, with the one thing it shows where it names one (`?trace=<run>`).
     throw redirect({
-      to: todaysBotPagePath(params.agentId, page) as never,
+      href: todaysBotPagePath(params.agentId, page, search.item),
       replace: true,
     });
   },
@@ -54,10 +81,17 @@ export const Route = createFileRoute("/_authed/_app/bots/$agentId/")({
 
 function BotProfilePage() {
   const { agentId } = Route.useParams();
-  const { settings } = Route.useSearch();
+  const { settings, file, item } = Route.useSearch();
   const redesign = useRedesign();
   if (settings !== undefined && redesign)
-    return <OpenBotSettings agentId={agentId} page={settings} />;
+    return (
+      <OpenBotSettings
+        agentId={agentId}
+        file={file}
+        item={item}
+        page={settings}
+      />
+    );
   return <BotProfileRoutePage agentId={agentId} />;
 }
 
@@ -69,9 +103,15 @@ function BotProfilePage() {
 function OpenBotSettings({
   agentId,
   page,
+  file,
+  item,
 }: {
   agentId: string;
   page: BotSettingsPage;
+  /** A skill's file to open on the Bot's files' page. */
+  file?: string;
+  /** The one thing the page shows, where it shows one: a run's trace names its run. */
+  item?: string;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -83,11 +123,15 @@ function OpenBotSettings({
         void navigate({
           to: "/channel/$channelId",
           params: { channelId: channel.id },
-          search: { botSettings: page },
+          search: {
+            botSettings: page,
+            ...(file ? { botFile: file } : {}),
+            ...(item ? { botSettingsItem: item } : {}),
+          },
           replace: true,
         }),
     });
-  }, [agentId, page, mutate, navigate]);
+  }, [agentId, page, file, item, mutate, navigate]);
   if (!open.error) return null;
   return (
     <p className="p-8 text-destructive text-sm" role="alert">

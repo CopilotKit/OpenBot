@@ -31,8 +31,7 @@ import { Route as InstructionsRoute } from "@/routes/_authed/admin/instructions"
 
 /**
  * Admin settings' pages in the new design, for admin-pages-layout.test.tsx to load in a browser:
- * the app's own pages in Settings' frame, inside Admin's mark (data-admin-pages) as the admin route
- * draws them. The server answers nothing; what each page reads is already in the cache. The person
+ * the app's own pages in Settings' frame, as the admin route draws them. The server answers nothing; what each page reads is already in the cache. The person
  * is an admin of "Northstar".
  */
 setCurrentOrganization("default");
@@ -91,13 +90,9 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 const drawn = (route: { options: { component?: unknown } }) =>
   route.options.component as () => ReactNode;
 
-/** Admin's mark around Settings' frame, as routes/_authed/admin/route.tsx draws it. */
+/** Settings' frame, as routes/_authed/admin/route.tsx draws it. */
 function AdminFrame() {
-  return (
-    <div data-admin-pages="">
-      <SettingsFrame />
-    </div>
-  );
+  return <SettingsFrame />;
 }
 
 const rootRoute = createRootRoute({ component: Outlet });

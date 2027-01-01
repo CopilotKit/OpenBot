@@ -1,4 +1,7 @@
-import { isBotSettingsPage } from "@openbot/shared/bot-settings-addresses";
+import {
+  isBotSettingsPage,
+  skillFileOf,
+} from "@openbot/shared/bot-settings-addresses";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
@@ -29,6 +32,7 @@ import {
 } from "@/components/channels/canvas";
 import { CanvasPanel } from "@/components/channels/canvas-panel";
 import { useCanvasSidePanel } from "@/components/channels/canvas-side-panel";
+import { useFilesSidePanel } from "@/components/channels/files-side-panel";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import {
   conversationDraftKey,
@@ -78,6 +82,7 @@ import {
   detailFitsBeside,
 } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
+import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { ConversationOptions } from "@/components/main-chat/conversation-options";
 import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
 import { chatPlaceOf } from "@/components/main-chat/use-main-chat-view";
@@ -157,6 +162,17 @@ const chatSearchSchema = z.object({
     .optional()
     .transform((value) => (isBotSettingsPage(value) ? value : undefined))
     .catch(undefined),
+  /**
+   * With `botSettings=instructionsFile`, a skill's file to open on it, by its path in Bot admin's
+   * tree (`botFilePath`). Taken off with it.
+   */
+  botFile: z
+    .string()
+    .optional()
+    .transform((value) => (value && skillFileOf(value) ? value : undefined))
+    .catch(undefined),
+  /** The one thing that page shows, where the address named one (a run's trace). */
+  botSettingsItem: z.string().min(1).optional().catch(undefined),
   ...artifactPanelSearch,
 });
 
@@ -196,6 +212,8 @@ function RouteComponent() {
     artifactVersion,
     ask,
     botSettings,
+    botFile,
+    botSettingsItem,
     startGroup,
   } = Route.useSearch();
   /*
@@ -284,7 +302,12 @@ function RouteComponent() {
     () =>
       void navigate({
         replace: true,
-        search: (previous) => ({ ...previous, botSettings: undefined }),
+        search: (previous) => ({
+          ...previous,
+          botSettings: undefined,
+          botFile: undefined,
+          botSettingsItem: undefined,
+        }),
       }),
     [navigate],
   );
@@ -365,6 +388,8 @@ function RouteComponent() {
   // The Bot's drawn analysis, beside the conversation; an artifact opened over it wins the pane.
   const threadId = channel.data?.threadId;
   const canvasPanel = useCanvasSidePanel(threadId, channelId, agentId ?? null);
+  // In the new design Files and links opens in the side panel too (`#chatFiles`), a file as a page of it.
+  const filesPanel = useFilesSidePanel(channelId, agentId ?? null, threadId);
   const isShowingCanvas =
     canvas === true && !isShowingArtifact && threadId !== undefined;
   // The conversation's Files and links, beside it; an artifact or the canvas wins the pane.
@@ -436,6 +461,8 @@ function RouteComponent() {
           {sidePanel && botSettings && agentId ? (
             <BotSettingsFromAddress
               at={{ botId: agentId, chatId: channelId }}
+              file={botFile}
+              item={botSettingsItem}
               onOpened={settingsOpened}
               page={botSettings}
             />
@@ -551,6 +578,8 @@ function RouteComponent() {
                           <motion.div
                             animate={{ opacity: 1 }}
                             className="shrink-0"
+                            // A skin whose own bar names the page keeps this for screen readers only (skins.css).
+                            data-slot="conversation-title"
                             initial={headingEnters ? { opacity: 0 } : false}
                             key={`avatar:${named?.name ?? channelId}`}
                             transition={{
@@ -570,6 +599,7 @@ function RouteComponent() {
                                 : { opacity: 1, transform: "translateY(0px)" }
                             }
                             className="min-w-0 truncate font-medium text-sm"
+                            data-slot="conversation-title"
                             title={named?.name}
                             initial={
                               !headingEnters
@@ -681,9 +711,16 @@ function RouteComponent() {
                             conversationId={
                               channel.data ? channelId : undefined
                             }
-                            onOpenChange={(open) => show(open ? "files" : null)}
-                            open={isShowingFiles}
-                            overPanel={isShowingArtifact || isShowingCanvas}
+                            onOpenChange={(open) =>
+                              filesPanel
+                                ? filesPanel.setOpen(open)
+                                : show(open ? "files" : null)
+                            }
+                            open={filesPanel ? filesPanel.open : isShowingFiles}
+                            overPanel={
+                              !filesPanel &&
+                              (isShowingArtifact || isShowingCanvas)
+                            }
                           />
                           <CanvasButton
                             threadId={threadId}
@@ -737,7 +774,10 @@ function RouteComponent() {
                           tools={
                             toolsInOptions
                               ? {
-                                  files: () => void show("files"),
+                                  files: () =>
+                                    filesPanel
+                                      ? filesPanel.setOpen(true)
+                                      : void show("files"),
                                   canvas: () =>
                                     canvasPanel
                                       ? canvasPanel.setOpen(true)
@@ -759,10 +799,12 @@ function RouteComponent() {
                           }
                         />
                       ) : null}
+                      <HeadSearchButton />
                     </div>
                   </div>
                 </div>
-                {agentId && channel.data?.agentIds.length === 1 ? (
+                {/* The new design says it in the message box's notice zone instead (channel-chat). */}
+                {!redesign && agentId && channel.data?.agentIds.length === 1 ? (
                   <BotPausedBanner agentId={agentId} />
                 ) : null}
                 {chief && channel.data ? (

@@ -149,6 +149,16 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+/*
+ * Computer settings' confirm names what it acts on in bold. It sits here, with the other plain `b`
+ * rule, so every `b` rule comes before the more specific one in a conversations list below
+ * (Biome's noDescendingSpecificity); the two never meet on one element.
+ */
+:root[data-redesign] .computer-settings-confirm > b {
+  display: block;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
 :root[data-redesign] .bot-settings-text em {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -204,7 +214,7 @@
   height: 14px;
   border-radius: 50%;
   background: white;
-  box-shadow: 0 1px 2px #0002;
+  box-shadow: var(--elevation-thumb);
 }
 :root[data-redesign] .bot-settings-track[data-on="true"] {
   background: var(--enabled);
@@ -412,15 +422,31 @@
  * A page's form: its label, its note, its alert, and Cancel and Save at its end (margin 14, gap 8).
  */
 :root[data-redesign]
-  .bot-settings:is([data-page="reach"], [data-page="sharing"])
+  .bot-settings:is(
+    [data-page="reach"],
+    [data-page="sharing"],
+    [data-page="grants"]
+  )
   .bot-settings-select {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding-block: 5px;
 }
+/* In a form or a group, whose own edge is already the rows' text edge, a menu starts at that edge. */
+:root[data-redesign] .bot-settings[data-page="grants"] .bot-settings-select,
 :root[data-redesign]
-  .bot-settings:is([data-page="reach"], [data-page="sharing"])
+  .bot-settings[data-page="sharing"]
+  [data-conversation-sharing]
+  .bot-settings-select {
+  margin-inline: 0;
+}
+:root[data-redesign]
+  .bot-settings:is(
+    [data-page="reach"],
+    [data-page="sharing"],
+    [data-page="grants"]
+  )
   .bot-settings-select
   select {
   width: 100%;
@@ -443,9 +469,6 @@
   > .bot-settings-glyph {
   width: 22px;
   height: 22px;
-}
-:root[data-redesign] [data-conversations] .bot-settings-text b {
-  font-weight: 560;
 }
 :root[data-redesign] .bot-settings-list {
   margin: 0;
@@ -515,7 +538,8 @@
  * can't be undone, a row with its title in the alert colour (`.wRow[data-do^="ws:deleteSkill"]`)
  * opening a question page (`editor(..., 'Delete', true)`: its words as the page's first copy, 3px
  * above and below, then Cancel and the change, 8px apart at the end, 14px under it; each 13px at 510,
- * padded 7px 11px, 44px to touch; the change #ab362b with white words, padded 15px across).
+ * padded 7px 11px, 44px to touch; the change filled with a settings page's Delete colour,
+ * `--page-danger`, as the admin pages' Delete is, and its words in the page's own colour, padded 15px across).
  */
 :root[data-redesign] .bot-settings-intro p.bot-settings-whose {
   margin-top: 2px;
@@ -581,8 +605,8 @@
 :root[data-redesign] .bot-settings-act[data-danger] {
   padding-inline: 15px;
   border: 0;
-  background: #ab362b;
-  color: white;
+  background: var(--page-danger);
+  color: var(--background);
 }
 :root[data-redesign] .bot-settings-act[data-danger]:hover {
   opacity: 0.86;
@@ -665,11 +689,6 @@
 :root[data-redesign].dark .computer-settings-confirm {
   background: color-mix(in srgb, white 4.4%, var(--background));
 }
-:root[data-redesign] .computer-settings-confirm > b {
-  display: block;
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
 :root[data-redesign] .computer-settings-confirm:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
@@ -745,4 +764,48 @@
 :root[data-redesign] .computer-settings-restore {
   margin: 0 10px 6px;
   font-size: 13px;
+}
+
+/*
+ * The design's sizes on the Activity, Usage and Setup pages, kept here rather than as hand-sized
+ * utilities in the components (ui-look-guard.test.ts).
+ */
+/* A run's totals under its head: 12.5px. */
+:root[data-redesign] .bot-run-totals {
+  font-size: 12.5px;
+}
+/* A Usage tile's figure: 15px. */
+:root[data-redesign] .bot-usage-figure {
+  font-size: 15px;
+}
+/* Most active: a person's initials at 10px in their 22px mark. */
+:root[data-redesign] .org-use-mark [data-slot="avatar-fallback"] {
+  font-size: 10px;
+}
+/* A file's text (`.sampleFile`): 13px on the inset fill with the design's 3px corner. */
+:root[data-redesign] .bot-file-text {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--foreground) 3.2%, var(--background));
+  font-size: 13px;
+}
+:root[data-redesign].dark .bot-file-text {
+  background: color-mix(in srgb, black 25%, var(--background));
+}
+
+/*
+ * Activity's Conversations titles, and its Changes, a group under Conversations whose subhead and
+ * rows start where Conversations' do. Last, being the most specific rules that place a row.
+ */
+:root[data-redesign] [data-conversations] .bot-settings-text b {
+  font-weight: 560;
+}
+:root[data-redesign] .bot-settings-group[data-changes] > .bot-settings-subhead {
+  margin-inline: 0;
+}
+:root[data-redesign]
+  .bot-settings-group[data-changes]
+  .bot-settings-list
+  > .bot-settings-row {
+  width: calc(100% + 20px);
+  margin-inline: -10px;
 }

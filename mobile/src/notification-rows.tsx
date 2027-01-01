@@ -30,7 +30,7 @@ export function NotificationsFirstRows({
         title="Proactivity"
         description={
           proactivity.allowed
-            ? "Let your Bots look for work that needs you."
+            ? "Let your Bots look for work that needs your input."
             : "Turned off by your admin."
         }
         chevron={false}

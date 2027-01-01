@@ -1,5 +1,10 @@
+import {
+  botFilePath,
+  INSTRUCTIONS_FILE,
+} from "@openbot/shared/bot-settings-addresses";
 import { IconFileText, IconTrash } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
+import { useRedesign } from "@/lib/deployment/queries";
 import { cn } from "@/lib/utils";
 import { cardBotOf } from "./card-bot";
 import { InstructionsDiff } from "./manage-chief-of-staff-card";
@@ -140,12 +145,26 @@ export function EditBotDeterminedFileCard({
   const bot = str(read.bot?.name);
   // The Bot the file is in, drawn as its orb in the card's header.
   const shown = cardBotOf(read.bot) ?? null;
+  // In the new design the Bot's files are in Bot settings, under Setup: the link opens this file
+  // there (a deleted one, INSTRUCTIONS.md's page, beside the rest).
+  const redesign = useRedesign();
+  const botId = str(read.bot?.id);
   const screen =
     str(read.screen?.path) && state === "done"
-      ? {
-          to: read.screen?.path as string,
-          label: openScreen(read.screen?.label ?? "Instructions & skills"),
-        }
+      ? redesign && botId
+        ? {
+            to: botFilePath(
+              botId,
+              action === "delete" || path === "INSTRUCTIONS.md"
+                ? INSTRUCTIONS_FILE
+                : `determined/${path}`,
+            ),
+            label: openScreen("Bot settings"),
+          }
+        : {
+            to: read.screen?.path as string,
+            label: openScreen(read.screen?.label ?? "Instructions & skills"),
+          }
       : undefined;
 
   if (action === "read")

@@ -77,6 +77,13 @@ has:
 
 What any Bot raised is also in your Inbox, under **For review**.
 
+In the new design, a Bot's **Proactivity** (in its **Bot settings**) lists what it raised as its
+**Findings**: everything it found for you, newest first, each with where it stands (**For review**,
+**Opened** once you opened it, or **Dismissed**) and the app it was found in. Press one to open it in
+Inbox, where you work on it, dismiss it or say whether it was useful. **Show more** lists older ones.
+What your checks across Bots held back of it is listed after. Ask the Bot "what have you found for
+me?" and it reads the same list back, with the lines it read in each source.
+
 ## Wake a Bot when something happens
 
 A proactive check also looks when an event arrives, not only on its schedule: a new email in Gmail,
@@ -151,7 +158,15 @@ no conversation opens on its row, with **Keep going** and **Stop here**.
 message says what it found, the line under the title says which Bot raised it, what found it (the
 thing its proactive check watches, or a check across your Bots), when, and **Open in** the service it
 came from. Under the message are the replies the Bot suggests, such as "Draft a reply saying yes",
-and a box to write your own. Opening it changes nothing.
+and a box to write your own. Opening it starts nothing; it only marks the finding **Opened** in its
+Bot's **Findings** list, for you alone.
+
+**See what the Bot read.** Where the Bot quoted the lines it read in its source, the source row under
+the title opens a preview titled with the app's name ("Google Drive preview"): the source's name and
+those lines, as the Bot saw them when it raised the finding, at most 1,000 characters, with anything
+that looks like a secret taken out. **Open in** the app goes on to the source itself. A finding with
+nothing quoted opens its source in the app, in a new tab, as before. Only you see your findings and
+their previews.
 
 **Work on it.** On something a Bot found, **Work on it** is the only thing that starts work. OpenBot
 checks your plan first, then starts a new conversation with that Bot for this one thing, and the
@@ -188,8 +203,38 @@ answered, an approval you decided, something a Bot already started on or a newer
 hand-off that's over. You can also ask a Bot: "bring back the venue question I dismissed".
 
 **Read back what was done or dismissed.** However long ago, a page at a time, each under its day:
-Today, Yesterday or the date. Ask any of your Bots what was done last week, or what you dismissed.
+Today, Yesterday or the date. Under **Done today** in Inbox, press **Done before today** or
+**Dismissed** to open it, and **Load more** for the next page; press it again (**Hide done before
+today**, **Hide dismissed**) to fold it. Something you dismissed has **Bring back to review**, which
+puts it back in **For review**. Ask any of your Bots what was done last week, or what you dismissed.
 **Done today** is today in your own time zone, the same on every device.
+
+**Reconnect an app a task stopped on.** When a task stops because your account for an app is signed
+out, its row under **For review** names the app as offline and its button says **Reconnect**. Press
+it: the row opens in place with the app's sign-in. Once you're signed in again the task carries on by
+itself, and the row leaves **For review**. OpenBot knows the app is signed out from the app itself,
+never from what the Bot wrote. In a conversation's list of subthreads, the same task shows as
+**Offline** under **For review**. A Bot reading your Inbox sees which app each stopped task needs.
+
+**Reopen, Stop, Continue and Try again.** A task marked done, today or before, has **Reopen** on its
+row, which puts it back where its conversation left it. A task a Bot is working on has **Stop**, which
+keeps what it already finished. A task that didn't finish opens with **Review**: **Continue** runs a
+task you stopped again, **Try again** runs one that couldn't finish again, and one OpenBot stopped at a
+limit has **Continue** to its conversation, where your reply carries it on. A task that can't run
+again has only **Mark done**. Each is what the task's own buttons do in its conversation.
+
+**What else a row says.** In progress, a row says what its Bot is waiting on (**Waiting on a
+connector**, **Waiting on another Bot**) in place of the time. One that hit a passing problem, such as
+a service limiting requests, says **Trying again at** the time it will try again by itself. Opened, a row says what it asks of you
+where its button doesn't (a **Decision**, an **Action**, **For information**), the service it came
+from, the Bots it came from when another Bot raised it, and **Open** the page it was read from, in a
+new tab. With nothing for review, **For review** has **Check now**; with no Bots yet, **New Bot**.
+When proactive checks are off for you, **For review** says so, with **Notification settings**.
+
+**Check now.** The arrows beside Inbox's title run one check across your Bots at once. When it ends
+it says what it found, **One new finding from** the Bot that found it, or **No new findings**, and
+the arrows' label keeps it until the next check. **Raise anyway** on something your checks held back
+says **Added to Inbox** and opens Inbox, where it is in **For review**.
 
 **Only you mark a task done.** A Bot can say a task looks finished; it stays on your list, marked,
 until you mark it done or say it isn't finished.

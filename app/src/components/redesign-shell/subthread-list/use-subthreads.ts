@@ -8,7 +8,11 @@ import {
   SUBTHREAD_PAGE,
   subthreadsInfiniteQueryOptions,
 } from "@/lib/channels/queries";
-import { personalOrderQueryOptions } from "@/lib/deployment/queries";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
+import {
+  personalOrderQueryOptions,
+  useMainChats,
+} from "@/lib/deployment/queries";
 import { useDevicePreference } from "@/lib/sidebar-layout/device";
 import {
   DRIVER_FILTERS,
@@ -89,9 +93,11 @@ export function useSubthreads(
   const personalOrder = order.data === true;
   const botId = scope.kind === "bot" ? scope.botId : "";
   const driver = personalOrder ? driverParam(filter) : undefined;
+  // The Bot's subthreads and the work it handed out, on its list, where the server keeps main chats.
+  const withSubthreads = useMainChats();
 
   const ranked = useInfiniteQuery({
-    ...subthreadsInfiniteQueryOptions(botId, driver),
+    ...subthreadsInfiniteQueryOptions(botId, driver, withSubthreads),
     enabled: known && personalOrder && scope.kind === "bot",
   });
   // The Bot's plain list: its subthreads where the server keeps no personal order, and where it
@@ -106,19 +112,27 @@ export function useSubthreads(
   });
   const query = scope.kind === "home" ? roster : personalOrder ? ranked : plain;
   const addsShared = scope.kind === "bot" && personalOrder;
+  // The one rule of which conversations a list shows: never the coordinator's, in the new design
+  // (lib/chief-of-staff/coordinator.ts, shared/coordinator.ts).
+  const shown = useListedBot();
 
   const rows = useMemo(() => {
-    if (!query.data) return NO_ROWS;
-    const listed = query.data.map(listRow);
+    if (!query.data || !shown.ready) return NO_ROWS;
+    const listed = query.data.filter(shown.showsConversation).map(listRow);
     return (
       addsShared
-        ? withSharedRows(listed, plain.data, ranked.hasNextPage)
+        ? withSharedRows(
+            listed,
+            plain.data?.filter(shown.showsConversation),
+            ranked.hasNextPage,
+          )
         : listed
     ).filter(
       (row) => !personalOrder || (!row.archived && matchesDriver(filter, row)),
     );
   }, [
     query.data,
+    shown,
     personalOrder,
     addsShared,
     plain.data,
@@ -133,7 +147,11 @@ export function useSubthreads(
 
   return {
     personalOrder,
-    pending: !known || query.isPending || (addsShared && plain.isPending),
+    pending:
+      !known ||
+      !shown.ready ||
+      query.isPending ||
+      (addsShared && plain.isPending),
     error: query.error ?? (addsShared ? plain.error : null),
     rows,
     complete: done,
@@ -166,7 +184,7 @@ export function useSubthreads(
           channelListQueryOptions().queryKey,
         );
         if (complete(data) && data) {
-          const all = live(data).map(listRow);
+          const all = live(data).filter(shown.showsConversation).map(listRow);
           for (const choice of DRIVER_FILTERS)
             counts[choice] = all.filter((row) =>
               matchesDriver(choice, row),
@@ -187,13 +205,18 @@ export function useSubthreads(
         live(data).filter((channel) => channel.shared !== true);
       for (const choice of DRIVER_FILTERS) {
         const data = queryClient.getQueryData<Pages>(
-          subthreadsInfiniteQueryOptions(botId, driverParam(choice)).queryKey,
+          subthreadsInfiniteQueryOptions(
+            botId,
+            driverParam(choice),
+            withSubthreads,
+          ).queryKey,
         );
         if (complete(data) && data) counts[choice] = unshared(data).length;
       }
       // Every subthread read: the two drivers can be counted from it too.
       const all = queryClient.getQueryData<Pages>(
-        subthreadsInfiniteQueryOptions(botId, undefined).queryKey,
+        subthreadsInfiniteQueryOptions(botId, undefined, withSubthreads)
+          .queryKey,
       );
       if (complete(all) && all) {
         const every = unshared(all).map(listRow);

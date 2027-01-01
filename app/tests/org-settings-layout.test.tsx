@@ -240,6 +240,33 @@ const box = (page: Page, selector: string) =>
       };
     });
 
+/**
+ * What Usage steps down on a narrow pane: the total's size, a range option's side padding, the
+ * space above the day being read, and (in percent of what holds them) a Bot's small bar and a day's
+ * bar.
+ */
+const narrowUsage = (page: Page) =>
+  page.evaluate(() => {
+    const style = (selector: string) => {
+      const element = document.querySelector(selector);
+      return element ? getComputedStyle(element) : undefined;
+    };
+    const share = (selector: string) => {
+      const element = document.querySelector(selector);
+      const whole = element?.parentElement?.getBoundingClientRect().width ?? 0;
+      const part = element?.getBoundingClientRect().width ?? 0;
+      return whole ? Math.round((part / whole) * 100) : 0;
+    };
+    return {
+      total: style(".org-usage-top strong")?.fontSize,
+      option: style('.org-usage-top [data-slot="segmented-option"]')
+        ?.paddingLeft,
+      reading: style(".org-chart-read")?.marginTop,
+      tinyBar: share(".org-use-row > .org-tiny-bar"),
+      dayBar: share(".org-day > span"),
+    };
+  });
+
 describe.skipIf(!asked)("The organization group in the new design", () => {
   for (const scene of Object.keys(SCENES) as Scene[])
     for (const engine of engines)
@@ -339,6 +366,21 @@ describe.skipIf(!asked)("The organization group in the new design", () => {
                 await expectSettled(() =>
                   page.locator("[data-slot=price-breakdown] > div").count(),
                 ).toBe(3);
+                // `.priceBreakdown{margin-block:21px}` (prototype 1880): 21 from the words above
+                // and to the note below.
+                const gaps = () =>
+                  page.evaluate(() => {
+                    const edge = (selector: string) =>
+                      document.querySelector(selector)?.getBoundingClientRect();
+                    const lead = edge(".org-estimate-lead");
+                    const breakdown = edge("[data-slot=price-breakdown]");
+                    const note = edge(".org-estimate-note");
+                    return [
+                      Math.round((breakdown?.top ?? 0) - (lead?.bottom ?? 0)),
+                      Math.round((note?.top ?? 0) - (breakdown?.bottom ?? 0)),
+                    ];
+                  });
+                await expectSettled(gaps).toEqual([21, 21]);
               }
               if (scene === "usage" || scene === "tokens") {
                 const chart = await box(page, "[data-slot=usage-days]");
@@ -359,17 +401,45 @@ describe.skipIf(!asked)("The organization group in the new design", () => {
                     ),
                   );
                 expect(new Set(starts).size).toBe(1);
+                if (phone) {
+                  // A 390 pane: `@container preferences (max-width:540px)` (prototype 1931-1934).
+                  await expectSettled(() => narrowUsage(page)).toEqual({
+                    total: "20px",
+                    option: "7px",
+                    reading: "13px",
+                    tinyBar: 25,
+                    dayBar: 72,
+                  });
+                  // A 375 pane: `@container preferences (max-width:385px)` as well
+                  // (prototype 1947-1949).
+                  await page.setViewportSize({
+                    width: 375,
+                    height: PHONE.height,
+                  });
+                  await expectSettled(() => narrowUsage(page)).toEqual({
+                    total: "18px",
+                    option: "7px",
+                    reading: "13px",
+                    tinyBar: 19,
+                    dayBar: 66,
+                  });
+                }
               }
               if (scene === "usage") {
-                // The owner reads the whole organization's runs: seven days, one bar a day.
+                // The owner reads the whole organization's runs: thirty days, one bar a day.
                 await expectSettled(() =>
                   page
                     .getByRole("button", { name: "Everyone in Northstar" })
                     .getAttribute("aria-pressed"),
                 ).toBe("true");
                 await expectSettled(() =>
+                  page
+                    .getByRole("button", { name: "30 days" })
+                    .getAttribute("aria-pressed"),
+                ).toBe("true");
+                await expectSettled(() =>
                   page.locator(".org-day").count(),
-                ).toBe(7);
+                ).toBe(30);
               }
               if (scene === "spend") {
                 await expectSettled(() =>
@@ -380,4 +450,80 @@ describe.skipIf(!asked)("The organization group in the new design", () => {
               await page.close();
             }
           }, 60_000);
+
+  for (const engine of engines)
+    for (const theme of THEMES)
+      test(`the rail's runs ring says the used count in ${engine}, ${theme}`, async () => {
+        const page = await open(
+          SCENES.members,
+          engine,
+          theme,
+          WIDE,
+          READY.members,
+        );
+        try {
+          const count = page.locator(".bot-rail .rail-usage .runs-ring text");
+          await expectSettled(() => count.textContent()).toBe("212");
+          // `#usageShortcut .miniMeter text`: 6.25 of the ring's 20, at 600 (prototype 4918), in
+          // the middle of the ring.
+          const look = () =>
+            count.evaluate((text) => {
+              const style = getComputedStyle(text);
+              const ring = text.closest("svg")?.getBoundingClientRect();
+              const box = text.getBoundingClientRect();
+              return {
+                fontSize: style.fontSize,
+                fontWeight: style.fontWeight,
+                off: ring
+                  ? Math.round(
+                      Math.abs(
+                        box.left + box.width / 2 - (ring.left + ring.width / 2),
+                      ),
+                    )
+                  : -1,
+              };
+            });
+          await expectSettled(look).toEqual({
+            fontSize: "6.25px",
+            fontWeight: "600",
+            off: 0,
+          });
+          if (shots) {
+            mkdirSync(shots, { recursive: true });
+            await page
+              .locator(".bot-rail .rail-bottom")
+              .screenshot({ path: join(shots, `ring-${engine}-${theme}.png`) });
+          }
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+  for (const engine of engines)
+    test(`the rail's plan entry says no number when the server sends no count in ${engine}`, async () => {
+      // Billing's hero is drawn from the same plan the entry reads, so once it shows the plan is in.
+      const page = await open(
+        `${SCENES.billing}?no-runs-count`,
+        engine,
+        "light",
+        WIDE,
+        READY.billing,
+      );
+      try {
+        const entry = page.locator(".bot-rail [data-settings-opener=billing]");
+        await expectSettled(() => entry.count()).toBe(1);
+        await expectSettled(() =>
+          page.getByRole("meter", { name: "Trial runs used" }).count(),
+        ).toBe(0);
+        await expectSettled(() => entry.locator(".runs-ring").count()).toBe(0);
+        await expectSettled(() =>
+          entry.getAttribute("aria-description"),
+        ).toBeNull();
+        await expectSettled(async () =>
+          (await entry.textContent())?.trim(),
+        ).toBe("Billing");
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
 });

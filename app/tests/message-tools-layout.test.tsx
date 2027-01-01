@@ -15,9 +15,12 @@ import { test } from "./renderer-crash";
  * stylesheet as the app builds it): the Bot's request that opened it, "sent by Ledger"; messages
  * over three days under their day labels; the message box under it all.
  *
- * - An earlier reply's tools come out under the pointer without moving a word: Copy reply, Quote
- *   reply, More reply options, 26px on a laptop and 44px at a phone's width, the glyph 15px.
- * - Quote reply puts the reply in the box as a quote.
+ * - The person's own message is the design's sent bubble, in the Bot's saved finish.
+ * - Every reply's tools, the newest's too, are hidden until wanted: they come out under the pointer
+ *   on a laptop and after a tap on a touch screen, without moving a word: Copy reply, Quote reply,
+ *   More reply options, 26px on a laptop and 44px at a phone's width, the glyph 15px. A tap on the
+ *   person's own message shows its Copy and hides the reply's.
+ * - Quote reply puts the reply's first line in the box as a quote.
  * - Read further up while a reply lands, and the jump over the message box is named "New update";
  *   pressed, it goes to the latest message and the keyboard is in the transcript.
  *
@@ -135,6 +138,9 @@ async function open(
     reducedMotion: "reduce",
     hasTouch: window.width < 600,
   });
+  // The fixture writes its days off the page's clock, so the page's Date is one stated weekday's
+  // midday, never the real one; its timers run as usual.
+  await page.clock.setFixedTime(new Date("2026-12-30T12:00:00"));
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
@@ -199,24 +205,122 @@ describe.skipIf(!asked)("the new design's message tools", () => {
           const at = `${engine}-${theme}-${window.width}`;
           try {
             await shoot(page, `message-tools-end-${at}`);
+            const touch = window.width < 600;
 
-            // The first reply's tools: under the pointer on a laptop, always there on a phone.
+            // The person's own message: the sent bubble, in the Bot's finish, as the design draws it.
+            await page.waitForFunction(() => {
+              const content = document.querySelector(
+                '[data-message-id="u2"] [data-slot="bubble-content"]',
+              );
+              return (
+                content !== null &&
+                getComputedStyle(content).borderTopLeftRadius === "24px"
+              );
+            });
+            const bubble = await page
+              .locator('[data-message-id="u2"] [data-slot="bubble-content"]')
+              .evaluate((content) => {
+                const probe = (colour: string) => {
+                  const swatch = document.createElement("div");
+                  swatch.style.background = colour;
+                  content.append(swatch);
+                  const drawn = getComputedStyle(swatch).backgroundColor;
+                  swatch.remove();
+                  return drawn;
+                };
+                const style = getComputedStyle(content);
+                return {
+                  background: style.backgroundColor,
+                  finish: probe("var(--bot-message)"),
+                  grey: probe("var(--muted)"),
+                  radius: style.borderTopLeftRadius,
+                  padding: style.padding,
+                  border: style.borderTopWidth,
+                };
+              });
+            expect(bubble.background).toBe(bubble.finish);
+            expect(bubble.background).not.toBe(bubble.grey);
+            expect(bubble.radius).toBe("24px");
+            expect(bubble.padding).toBe(touch ? "11px 16px" : "11px 18px");
+            expect(bubble.border).toBe("0px");
+
+            /*
+             * Every reply's tools are hidden until wanted, the newest's too: under the pointer on a
+             * laptop, after a tap on a touch screen.
+             */
+            const shown = (id: string, slot: string) =>
+              page.waitForFunction(
+                ([id, slot]) =>
+                  getComputedStyle(
+                    document.querySelector(
+                      `[data-message-id="${id}"] ${slot}`,
+                    ) as HTMLElement,
+                  ).opacity === "1",
+                [id, slot],
+              );
+            const hidden = (id: string, slot: string) =>
+              page.waitForFunction(
+                ([id, slot]) =>
+                  getComputedStyle(
+                    document.querySelector(
+                      `[data-message-id="${id}"] ${slot}`,
+                    ) as HTMLElement,
+                  ).opacity === "0",
+                [id, slot],
+              );
+            await page.mouse.move(0, 0);
+            await hidden("r3", "[data-reply-actions]");
+            await hidden("u3", '[data-slot="own-message-copy"]');
+
             const firstReply = page.locator('[data-message-id="r1"]');
             await firstReply.scrollIntoViewIfNeeded();
             const words = firstReply.getByText("Here is where the pricing");
-            const before = await words.boundingBox();
-            if (window.width >= 600) await firstReply.hover();
+            await hidden("r1", "[data-reply-actions]");
+            /*
+             * Where the words sit in their message and the row after it: a tap may scroll the tools
+             * into view, as the design's does, but nothing is pushed about as they come out.
+             */
+            const placed = () =>
+              firstReply.evaluate((reply) => {
+                const top = reply.getBoundingClientRect().top;
+                const words = [...reply.querySelectorAll("p")].find((p) =>
+                  p.textContent?.startsWith("Here is where the pricing"),
+                );
+                const next = document.querySelector('[data-message-id="u2"]');
+                return {
+                  words: (words?.getBoundingClientRect().top ?? 0) - top,
+                  next: (next?.getBoundingClientRect().top ?? 0) - top,
+                };
+              });
+            const before = await placed();
+            if (touch) await words.tap();
+            else await firstReply.hover();
             const tools = firstReply.locator("[data-reply-actions]");
-            await page.waitForFunction(
-              () =>
-                getComputedStyle(
-                  document.querySelector(
-                    '[data-message-id="r1"] [data-reply-actions]',
-                  ) as HTMLElement,
-                ).opacity === "1",
-            );
+            await shown("r1", "[data-reply-actions]");
             // Nothing moved as they came out.
-            expect(await words.boundingBox()).toEqual(before);
+            expect(await placed()).toEqual(before);
+            if (touch) {
+              // The tap is what showed them, and a tap on the person's message moves them there.
+              await page.waitForFunction(() => {
+                const reply = document.querySelector('[data-message-id="r1"]');
+                return (
+                  document.querySelectorAll("[data-tools-open]").length === 1 &&
+                  (reply?.matches("[data-tools-open]") ||
+                    reply?.querySelector("[data-tools-open]") !== null)
+                );
+              });
+              await shoot(page, `message-tools-tapped-${at}`);
+              const mine = page.locator('[data-message-id="u2"]');
+              await mine.scrollIntoViewIfNeeded();
+              await mine.getByText("Show the yearly price").tap();
+              await shown("u2", '[data-slot="own-message-copy"]');
+              await hidden("r1", "[data-reply-actions]");
+              await shoot(page, `message-tools-tapped-own-${at}`);
+              await firstReply.scrollIntoViewIfNeeded();
+              await words.tap();
+              await shown("r1", "[data-reply-actions]");
+              await hidden("u2", '[data-slot="own-message-copy"]');
+            }
             const drawn = await tools.evaluate((row) =>
               [...row.querySelectorAll("button")].map((button) => ({
                 name: button.getAttribute("aria-label"),
@@ -245,13 +349,18 @@ describe.skipIf(!asked)("the new design's message tools", () => {
             }
             await shoot(page, `message-tools-hover-${at}`);
 
-            // Quote reply: the reply in the box, as a quote.
+            // Quote reply: the reply's first line in the box, as a quote.
             await tools.getByRole("button", { name: "Quote reply" }).click();
-            await page.waitForFunction(() =>
-              document
-                .querySelector('[data-slot="composer-input"] [role="textbox"]')
-                ?.textContent?.startsWith("> Here is where the pricing"),
-            );
+            await page.waitForFunction(() => {
+              const written = document.querySelector(
+                '[data-slot="composer-input"] [role="textbox"]',
+              )?.textContent;
+              return (
+                written?.startsWith(
+                  "> Here is where the pricing page stands.",
+                ) && !written.includes("The three plans")
+              );
+            });
             await shoot(page, `message-tools-quoted-${at}`);
 
             // Reading further up when a reply lands: the jump says New update.

@@ -44,10 +44,10 @@ import { settleReactWork } from "./settle-react-work";
 /*
  * LEAVING AND DELETING FROM THE SUBTHREAD LIST, AND STARTING A GROUP, in the new design, through the
  * list's own components on a stand-in server that answers as the spec says: a conversation somebody
- * else started says so (`canRename` false), so its row offers Archive and Leave, never Rename or
- * Delete; leaving takes the person out with their own id (removeConversationMember), and the server
- * stops listing it. A shared conversation the person started offers Delete for everyone, naming
- * who else loses it. Start a group starts a shared conversation with this Bot, the people and the
+ * else owns says so (`owner` false), so its row offers Archive and Leave, never Rename or Delete;
+ * leaving takes the person out with their own id (removeConversationMember), and the server stops
+ * listing it. A shared conversation the person owns, started by them or handed to them, offers Delete
+ * for everyone, naming who else loses it, and Leave. Start a group starts a shared conversation with this Bot, the people and the
  * other Bots ticked, and opens it.
  */
 const HERE = ORGANIZATION_PATH.split("/").at(-1) as string;
@@ -56,6 +56,7 @@ const SUCCESS = "bot_success";
 const MINE = "mine_plain";
 const OURS = "ours_shared";
 const THEIRS = "theirs_shared";
+const HANDED = "handed_shared";
 const now = Date.parse("2026-12-30T12:00:00Z");
 const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
 
@@ -94,6 +95,8 @@ function row(id: string, minutes: number, extra: Partial<Wire> = {}): Wire {
 
 let conversations: Wire[] = [];
 const writes: [string, string, unknown][] = [];
+/** Each write's Idempotency-Key, in the order written. */
+const keys: (string | null)[] = [];
 const DANA = { userId: "dana", email: "dana@example.test", name: "Dana" };
 const MAYA = { userId: "maya", email: "maya@example.test", name: "Maya" };
 const THEO = { userId: "theo", email: "theo@example.test", name: "Theo" };
@@ -199,12 +202,14 @@ beforeAll(() => {
       if (botList) return botList;
       const counts = answerBotAttention(input, init, attention);
       if (counts) return counts;
-      if (method !== "GET")
+      if (method !== "GET") {
+        keys.push(new Headers(init?.headers).get("Idempotency-Key"));
         return write(
           method,
           url.pathname,
           init?.body ? JSON.parse(String(init.body)) : undefined,
         );
+      }
       if (url.pathname.endsWith("/deployment"))
         return Response.json({
           edition: "team",
@@ -238,6 +243,26 @@ beforeAll(() => {
         messages: [],
       });
       if (ours) return ours;
+      // Maya started it; Dana is in it.
+      const theirs = answerGroupRead(url, init, THEIRS, {
+        bots: [{ id: OPS, name: "Operations" }],
+        people: [
+          { ...MAYA, creator: true },
+          { ...DANA, creator: false },
+        ],
+        messages: [],
+      });
+      if (theirs) return theirs;
+      // Theo started it and left; Dana was made the owner since.
+      const handed = answerGroupRead(url, init, HANDED, {
+        bots: [{ id: OPS, name: "Operations" }],
+        people: [
+          { ...DANA, creator: true },
+          { ...MAYA, creator: false },
+        ],
+        messages: [],
+      });
+      if (handed) return handed;
       const one = conversations.find(
         (each) => url.pathname === conversationPath(each.id),
       );
@@ -252,6 +277,7 @@ afterEach(async () => {
   cleanup();
   queryClient.clear();
   writes.length = 0;
+  keys.length = 0;
   started = undefined;
   await settleReactWork();
 });
@@ -313,9 +339,9 @@ function press(action: string) {
 
 function setUp() {
   conversations = [
-    row(MINE, 1),
-    row(OURS, 2, { shared: true, canRename: true }),
-    row(THEIRS, 3, { shared: true, canRename: false }),
+    row(MINE, 1, { owner: true }),
+    row(OURS, 2, { shared: true, canRename: true, owner: true }),
+    row(THEIRS, 3, { shared: true, canRename: false, owner: false }),
   ];
 }
 
@@ -387,7 +413,72 @@ test("Leave asks first, takes the person out with their own id, and the row leav
   expect(rowButton(container, MINE)).toBeTruthy();
 });
 
-test("a shared conversation the person started offers Delete for everyone, naming who else loses it, then deletes it", async () => {
+test("owner, not starter: made the owner of a shared conversation somebody else started, the row offers Delete for everyone and Leave, never a plain Delete, and Leave is the People panel's own question", async () => {
+  /*
+   * Found on staging (2026-12-31): Ines, made the owner of a conversation Morgan started, had Rename
+   * and Delete for everyone and no Leave, as the menu read `canRename` for who owns it. `owner` is the
+   * one field; the People panel marks the same person creator (the group read below).
+   */
+  setUp();
+  conversations = [
+    ...conversations,
+    row(HANDED, 4, { shared: true, canRename: true, owner: true }),
+  ];
+  const { container } = view(`/bot?agent=${OPS}`);
+  await waitFor(() => expect(rowButton(container, HANDED)).toBeTruthy(), {
+    timeout: 3000,
+  });
+  const handed = await menuOf(container, HANDED);
+  expect(handed).toContain("archive");
+  expect(handed).toContain("leave");
+  expect(handed).toContain("remove");
+  expect(document.querySelector('[data-action="remove"]')?.textContent).toBe(
+    "Delete for everyone",
+  );
+  press("leave");
+  const ask = await ui().findByRole("dialog", {
+    name: "Leave this conversation?",
+  });
+  // The panel's rule and words (leave-conversation.tsx OWNER_CANNOT_LEAVE), from the same dialog.
+  await waitFor(() => expect(ask.textContent).toContain("Make owner"));
+  expect(
+    ui().getByRole("button", { name: "Leave" }).hasAttribute("disabled"),
+  ).toBe(true);
+  expect(writes).toEqual([]);
+});
+
+test("starter, not owner: once the person who started a shared conversation hands it over, the row offers Archive and Leave, never Rename or Delete", async () => {
+  setUp();
+  // Dana started it and made Maya the owner. `canRename` still says who started it, as the server
+  // did before renaming followed the owner: the menu reads `owner`, never `canRename`.
+  conversations = [
+    ...conversations,
+    row(HANDED, 4, { shared: true, canRename: true, owner: false }),
+  ];
+  const { container } = view(`/bot?agent=${OPS}`);
+  await waitFor(() => expect(rowButton(container, HANDED)).toBeTruthy(), {
+    timeout: 3000,
+  });
+  const handed = await menuOf(container, HANDED);
+  expect(handed).toContain("archive");
+  expect(handed).toContain("leave");
+  expect(handed).not.toContain("rename");
+  expect(handed).not.toContain("remove");
+});
+
+test("a member, not the owner: Archive and Leave, never Rename or Delete", async () => {
+  setUp();
+  const { container } = view(`/bot?agent=${OPS}`);
+  await waitFor(() => expect(rowButton(container, THEIRS)).toBeTruthy(), {
+    timeout: 3000,
+  });
+  const theirs = await menuOf(container, THEIRS);
+  expect(theirs).toEqual(expect.arrayContaining(["archive", "leave"]));
+  expect(theirs).not.toContain("rename");
+  expect(theirs).not.toContain("remove");
+});
+
+test("a shared conversation the person owns offers Delete for everyone, naming who else loses it, then deletes it", async () => {
   setUp();
   const { container } = view(`/bot?agent=${OPS}`);
   await waitFor(() => expect(rowButton(container, OURS)).toBeTruthy(), {
@@ -395,7 +486,8 @@ test("a shared conversation the person started offers Delete for everyone, namin
   });
   const ours = await menuOf(container, OURS);
   expect(ours).toContain("remove");
-  expect(ours).not.toContain("leave");
+  // The owner leaves too, once they hand it over: Leave asks and says so (Slack, Google Chat).
+  expect(ours).toContain("leave");
   expect(document.querySelector('[data-action="remove"]')?.textContent).toBe(
     "Delete for everyone",
   );
@@ -415,6 +507,70 @@ test("a shared conversation the person started offers Delete for everyone, namin
   await waitFor(() => expect(rowButton(container, OURS)).toBeNull(), {
     timeout: 3000,
   });
+});
+
+test("on Home a subthread's row offers Delete and a main chat's row doesn't; Delete asks, deletes it once with a key of its own, takes the row out and says so", async () => {
+  /*
+   * Found on staging (2026-12-31, rc 239): Home listed a Bot's main chat as a row, and its menu had no
+   * Delete, as it must not (sweep Q1). The rows beside it, subthreads the person owns, keep Delete:
+   * last, after Archive, as the design's row menu has it (P:8534). Deleting asks "Delete subthread?",
+   * then calls the server once, and the list says "Subthread deleted." as the design's does.
+   */
+  setUp();
+  const MAIN = "main_ops";
+  conversations = [
+    row(MAIN, 0, { main: true, owner: true, canRename: false }),
+    ...conversations,
+  ];
+  const { container } = view("/");
+  await waitFor(() => expect(rowButton(container, MAIN)).toBeTruthy(), {
+    timeout: 3000,
+  });
+
+  const main = await menuOf(container, MAIN);
+  expect(main).not.toContain("remove");
+  expect(main).not.toContain("leave");
+  act(() => {
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+  });
+  await waitFor(() =>
+    expect(document.querySelectorAll("[data-action]").length).toBe(0),
+  );
+
+  const mine = await menuOf(container, MINE);
+  expect(mine.at(-2)).toBe("archive");
+  expect(mine.at(-1)).toBe("remove");
+  press("remove");
+  const ask = await ui().findByRole("dialog", { name: "Delete subthread?" });
+  // Asking writes nothing; Cancel keeps it.
+  expect(writes).toEqual([]);
+  act(() => ui().getByRole("button", { name: "Cancel" }).click());
+  await waitFor(() => expect(ask.isConnected).toBe(false));
+  expect(writes).toEqual([]);
+  expect(rowButton(container, MINE)).toBeTruthy();
+
+  await menuOf(container, MINE);
+  press("remove");
+  await ui().findByRole("dialog", { name: "Delete subthread?" });
+  act(() => ui().getByRole("button", { name: "Delete" }).click());
+  await waitFor(() =>
+    expect(writes).toEqual([["DELETE", conversationPath(MINE), undefined]]),
+  );
+  expect(keys).toHaveLength(1);
+  expect(keys[0]).toBeTruthy();
+  await waitFor(() => expect(rowButton(container, MINE)).toBeNull(), {
+    timeout: 3000,
+  });
+  await waitFor(() =>
+    expect(
+      document.querySelector("[data-shell-announcer]")?.textContent?.trim(),
+    ).toBe("Subthread deleted."),
+  );
+  expect(rowButton(container, MAIN)).toBeTruthy();
+  // Once: nothing wrote again after it went.
+  expect(writes).toHaveLength(1);
 });
 
 test("Start a group starts a shared conversation with this Bot, the people and Bots ticked, and opens it", async () => {

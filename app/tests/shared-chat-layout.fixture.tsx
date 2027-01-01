@@ -84,7 +84,7 @@ const SCENES: Record<string, GroupFixture> = {
         id: "i1",
         ownerUserId: INES.userId,
         agentId: null,
-        text: "Morning, both. The vendor list is in the shared folder.",
+        text: "Morning, @Morgan Reyes. The vendor list is in the shared folder.",
         status: "completed",
         createdAt: at(0),
       },

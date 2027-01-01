@@ -247,6 +247,51 @@ test("a shared conversation is headed Back to its Bot and its title, not its Bot
   expect(header().textContent).not.toContain("Private");
 }, 15_000);
 
+/*
+ * FOUND ON STAGING (31 Dec 2026): a shared conversation opened at its address, with no list read, was
+ * headed "New subthread", because a read by id carried no name. The read carries it now (`summary`),
+ * and the header names it from the read alone; once the list holds it, the list's newer name wins.
+ */
+test("opened at its address with no list read, it is headed by the title its read carries", async () => {
+  const view = opened();
+  await view.findByRole(
+    "heading",
+    { level: 1, name: "Launch plan" },
+    { timeout: 5_000 },
+  );
+  expect(queryClient.getQueryData(channelKeys.list())).toBeUndefined();
+  expect(header().textContent).not.toContain("New subthread");
+}, 15_000);
+
+test("renamed in the list it is held in, the header says the new name", async () => {
+  queryClient.setQueryData(channelKeys.list(), {
+    pageParams: [null],
+    pages: [
+      {
+        channels: [
+          {
+            id: CHANNEL,
+            name: "General Assistant, Courier",
+            agentIds: ["general", "courier"],
+            threadId: "t",
+            active: true,
+            lastMessageAt: null,
+            summary: "Launch plan, week two",
+            lastMessage: null,
+          },
+        ],
+        nextCursor: null,
+      },
+    ],
+  });
+  const view = opened();
+  await view.findByRole(
+    "heading",
+    { level: 1, name: "Launch plan, week two" },
+    { timeout: 5_000 },
+  );
+}, 15_000);
+
 test("a plain group is headed the same way, keeps its Private tag, and opens the design's People panel", async () => {
   shared = false;
   const view = opened();

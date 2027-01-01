@@ -9,13 +9,11 @@ import {
 } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
-import { AppMark } from "@/components/chief-of-staff/sees-more";
+import { IconArrowLeft, IconArrowUp, IconSettings } from "@/components/icons";
 import {
-  IconArrowLeft,
-  IconArrowUp,
-  IconChevronRight,
-  IconSettings,
-} from "@/components/icons";
+  FindingSource,
+  useMarkOpened,
+} from "@/components/inbox/finding-source";
 import {
   ItemFeedback,
   useItemFeedback,
@@ -26,6 +24,7 @@ import {
   checkInItemKeys,
   checkInItemQueryOptions,
 } from "@/lib/check-in-items/queries";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { finishAttributes } from "@/lib/finish";
 import { useBackTo } from "@/lib/history-trail";
 import { pressedKey } from "@/lib/hotkeys/hotkeys";
@@ -46,15 +45,6 @@ import {
 } from "@/lib/proactive";
 import { queryClient } from "@/query-client";
 
-/** The site a link goes to, for a source row with nothing else to name it by. */
-function hostOf(link: string): string {
-  try {
-    return new URL(link).hostname.replace(/^www\./, "");
-  } catch {
-    return link;
-  }
-}
-
 /**
  * A FINDING, ON A PAGE OF ITS OWN IN INBOX: who found it and when, what it is, where it came from,
  * the replies its Bot suggests, a box to reply in, Work on it and Dismiss, and Useful / Not useful.
@@ -67,10 +57,13 @@ export function FindingPage({ itemId }: { itemId: string }) {
   const navigate = useNavigate();
   const read = useQuery(checkInItemQueryOptions(itemId));
   const roster = useQuery(agentListQueryOptions());
+  const listed = useListedBot();
   // The person's day, from the list Inbox already read: what "today" means beside the time.
   const day = useQuery(inboxCountQueryOptions()).data?.day;
   const item = read.data;
   const title = useRef<HTMLHeadingElement>(null);
+  // Opened, for the Bot's Findings list: the first time this page shows it.
+  useMarkOpened(item);
 
   useEffect(() => {
     const before = document.title;
@@ -121,11 +114,15 @@ export function FindingPage({ itemId }: { itemId: string }) {
     );
 
   const botId = item.replyBotId ?? item.botId;
-  const bot = roster.data?.find((one) => one.id === botId);
-  const botName =
-    bot?.name ??
+  const named = roster.data?.find((one) => one.id === botId);
+  const ownName =
+    named?.name ??
     item.originBots?.find((one) => one.id === botId)?.name ??
     "Your Bot";
+  // What the coordinator's Bot found is from the checks across Bots in the new design, with no Bot
+  // drawn (the one rule every list reads).
+  const botName = listed.from(botId, ownName);
+  const bot = botName === ownName ? named : undefined;
   const seed = bot?.avatarSeed ?? null;
   const isOpen = item.status === "open";
   const busy = work.isPending || reply.isPending || sending.current;
@@ -191,36 +188,8 @@ export function FindingPage({ itemId }: { itemId: string }) {
         <div className="inbox-finding-body">
           <BotMarkdown>{item.detail}</BotMarkdown>
         </div>
-        {item.sourceLink ? (
-          // What it was found in, then the app, as the design's source row: "Launch email · Test
-          // send" over "Google Drive". It opens in the app, in a new tab.
-          <div className="inbox-finding-source-box">
-            <a
-              className="inbox-finding-source"
-              href={item.sourceLink}
-              rel="noreferrer"
-              target="_blank"
-            >
-              {item.sourceApp ? (
-                <span aria-hidden="true" className="inbox-finding-app">
-                  <AppMark id={item.sourceApp} name={item.sourceApp} />
-                </span>
-              ) : null}
-              <span className="inbox-finding-where">
-                <b>
-                  {item.sourceRef ?? item.sourceApp ?? "Where it was found"}
-                </b>
-                <em>
-                  {item.sourceRef && item.sourceApp
-                    ? item.sourceApp
-                    : hostOf(item.sourceLink)}
-                </em>
-              </span>
-              <span className="sr-only">(opens in a new tab)</span>
-              <IconChevronRight aria-hidden="true" />
-            </a>
-          </div>
-        ) : null}
+        {/* What it was found in, then the app: a preview of what the Bot read, or the source. */}
+        <FindingSource item={item} />
         {isOpen ? (
           <>
             {item.nextSteps?.length ? (
@@ -406,6 +375,7 @@ function Frame({
   // Back as every page's Back goes: through the history when Inbox is the page before, so it comes
   // back as it was left (its tab, its place); to Inbox otherwise.
   const backTo = useBackTo({ to: "/inbox" });
+  const listed = useListedBot();
   return (
     <main
       aria-labelledby="inbox-title"
@@ -427,7 +397,17 @@ function Frame({
         <h1 id="inbox-title" tabIndex={-1}>
           Finding
         </h1>
-        {botId ? (
+        {botId && !listed.shows(botId) ? (
+          // The coordinator's Bot is no Bot a person opens in the new design: its checks are set in
+          // Settings > Notifications > Checks across Bots.
+          <Link
+            aria-label="Proactive checks"
+            className="inbox-glyph"
+            to="/settings/notifications/checks"
+          >
+            <IconSettings aria-hidden="true" />
+          </Link>
+        ) : botId ? (
           <Link
             aria-label="Proactive checks"
             className="inbox-glyph"

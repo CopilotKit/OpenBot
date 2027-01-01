@@ -45,6 +45,7 @@ import {
 } from "@/lib/bot-agents/queries";
 import { fallbackBot, useStartChannel } from "@/lib/channels/start";
 import { useStartedFrom } from "@/lib/channels/started-from";
+import { useListedBots } from "@/lib/chief-of-staff/coordinator";
 import {
   useAttachmentLimits,
   useSharedConversationsStart,
@@ -210,8 +211,13 @@ function NewConversation({ composition }: { composition: string }) {
     isError: rosterError,
     error: rosterFailure,
   } = useQuery(agentListQueryOptions());
+  /**
+   * The Bots this page offers, in To:, with `@` and as the fallback: never the coordinator's in the
+   * new design (the one rule every list reads). A link that names it still opens it.
+   */
+  const offered = useListedBots(profiles);
   /** Who OpenBot can send to when nobody is in To:. Undefined only when the person has no Bot. */
-  const fallback = fallbackBot(profiles);
+  const fallback = fallbackBot(offered);
   const [error, setError] = useState<Failure | null>(null);
   /** Enter or Send was pressed with no Bot to send to at all. Said until a Bot is chosen. */
   const [askedForBot, setAskedForBot] = useState(false);
@@ -602,7 +608,7 @@ function NewConversation({ composition }: { composition: string }) {
           open={pickerOpen}
           people={offersShared ? people : []}
           peopleOffered={offersShared}
-          roster={profiles ?? []}
+          roster={offered ?? []}
         />
       </div>
       {startedFrom ? (
@@ -657,7 +663,7 @@ function NewConversation({ composition }: { composition: string }) {
          * sent, so the people it is with are the ones picked here, and a first message can address
          * one of them as every later one can.
          */
-        agents={toAgentOptions(selected.length ? selected : profiles)}
+        agents={toAgentOptions(selected.length ? selected : offered)}
         // The message is what the page is for, so the caret starts in it, with or without a Bot
         // in To:. A Bot the URL names is waited for first (the caret comes once it is read).
         autoFocus

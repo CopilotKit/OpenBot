@@ -31,6 +31,7 @@ import {
   detailFitsBeside,
 } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
+import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import {
   BACK,
   BackFace,
@@ -46,6 +47,7 @@ import { subthreadTitle } from "@/lib/channels/label";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
+import { useTitledChannel } from "@/lib/channels/use-titled-channel";
 import { ClientError } from "@/lib/client";
 import { useRedesign, useSharedConversations } from "@/lib/deployment/queries";
 import { groupQueryOptions } from "@/lib/groups";
@@ -279,6 +281,7 @@ function GroupBody({
                 {/* Who else has it open: a shared conversation's people only. */}
                 <HereNow channelId={channelId} enabled={shared} />
                 {filesButton}
+                <HeadSearchButton />
               </div>
             </>
           )}
@@ -343,7 +346,13 @@ function useRoundsBackIn(out: boolean): number {
  * `rails[bot].main`), an arrow, then the conversation's title. No Back where the person can't use
  * that Bot (somebody else's private one): there is no chat of theirs with it to go back to.
  */
-function GroupHeading({ channel }: { channel: AgentChannel | undefined }) {
+function GroupHeading({
+  channel: read,
+}: {
+  channel: AgentChannel | undefined;
+}) {
+  // Named as the list names it, or by the read itself on a direct visit (`useTitledChannel`).
+  const channel = useTitledChannel(read);
   const lead = useQuery(agentListQueryOptions()).data?.find(
     (bot) => bot.id === channel?.agentIds[0],
   );

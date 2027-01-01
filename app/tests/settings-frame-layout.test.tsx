@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { headOverlaps } from "./head-overlaps";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -43,6 +44,8 @@ const THEMES = ["light", "dark"] as const;
 type Theme = (typeof THEMES)[number];
 type Window = { width: number; height: number };
 const SCENES = { settings: "/settings", admin: "/admin" } as const;
+/** The widths a head is held at: the design's desktop, a small laptop's and a phone's. */
+const HEAD_SIZES = [WIDE, { width: 1024, height: 800 }, PHONE];
 type Scene = keyof typeof SCENES;
 
 async function bundle(): Promise<string> {
@@ -143,7 +146,9 @@ async function open(
     if (at === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
     const font = join(inter, at.split("/").pop() ?? "");
-    if (at.startsWith("/files/") && existsSync(font))
+    // The stylesheet names the font beside the page (`./files/`), so a page deeper than one step
+    // (`/settings/organizations`) asks for it under its own folder.
+    if (at.includes("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (at.startsWith("/api/"))
       return route.fulfill({ status: 404, json: { detail: "Not found." } });
@@ -695,4 +700,258 @@ describe.skipIf(!asked)("Settings in the new design", () => {
         await page.close();
       }
     }, 60_000);
+
+  // A head's action (Usage's Export CSV) keeps the title in the page's column and the search where
+  // it is on a page without one: it once pushed the title to x 496 against the column's 564.
+  for (const engine of engines)
+    test(`a Settings head keeps its title in its column, with an action or without, in ${engine}`, async () => {
+      const wrong: string[] = [];
+      for (const size of HEAD_SIZES) {
+        const search: Record<string, number | null> = {};
+        for (const path of ["/settings", "/admin", "/settings/usage/tokens"]) {
+          const page = await open(path, engine, "light", size);
+          try {
+            if (path === "/settings/usage/tokens")
+              await expectSettled(() =>
+                page.locator("[data-slot=page-action]").count(),
+              ).toBe(1);
+            if (shots)
+              await page.screenshot({
+                path: join(
+                  shots,
+                  `head${path.replaceAll("/", "-")}-${engine}-${size.width}.png`,
+                ),
+              });
+            for (const found of await headOverlaps(page, {
+              scope: ".redesign-page",
+              band: 150,
+              titles: "[data-slot=page-title]",
+            }))
+              wrong.push(`${path} at ${size.width}: ${found}`);
+            search[path] = await page.evaluate(() => {
+              const box = document
+                .querySelector(".redesign-page [data-slot=settings-search]")
+                ?.getBoundingClientRect();
+              return box ? Math.round(box.left) : null;
+            });
+          } finally {
+            await page.close();
+          }
+        }
+        expect({
+          width: size.width,
+          search: search["/settings/usage/tokens"],
+        }).toEqual({ width: size.width, search: search["/settings"] });
+      }
+      expect(wrong).toEqual([]);
+    }, 120_000);
+
+  // A text box is the design's 88px (106 on a phone), not a one-line field's 40; what went wrong
+  // and a delete are the settings page's danger colour, the delete filled with the canvas on it.
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const size of [WIDE, PHONE])
+        test(`text boxes and danger in ${engine}, ${theme}, ${size.width}px`, async () => {
+          const phone = size.width === PHONE.width;
+          const page = await open("/settings", engine, theme, size);
+          try {
+            const drawn = await page.evaluate(() => {
+              const color = (value: string) => {
+                const probe = document.createElement("span");
+                probe.style.color = value;
+                document.body.append(probe);
+                const said = getComputedStyle(probe).color;
+                probe.remove();
+                return said;
+              };
+              const css = (selector: string) => {
+                const element = document.querySelector(selector);
+                return element ? getComputedStyle(element) : null;
+              };
+              const box = document
+                .querySelector("textarea#instructions")
+                ?.getBoundingClientRect();
+              return {
+                danger: color("var(--page-danger)"),
+                canvas: color("var(--background)"),
+                textBox: box ? Math.round(box.height) : null,
+                textBoxEdge: css("textarea#instructions")?.borderTopColor,
+                error: css("[data-slot=field-error]")?.color,
+                fill: css("[data-button-variant=destructive]")?.backgroundColor,
+                ink: css("[data-button-variant=destructive]")?.color,
+              };
+            });
+            expect(drawn.textBox).toBe(phone ? 106 : 88);
+            expect(drawn.danger).toBe(
+              theme === "light" ? "rgb(178, 38, 54)" : "rgb(255, 152, 164)",
+            );
+            expect(drawn.textBoxEdge).toBe(drawn.danger);
+            expect(drawn.error).toBe(drawn.danger);
+            expect(drawn.fill).toBe(drawn.danger);
+            expect(drawn.ink).toBe(drawn.canvas);
+            if (shots) {
+              await page
+                .locator("textarea#instructions")
+                .scrollIntoViewIfNeeded();
+              await page.screenshot({
+                path: join(
+                  shots,
+                  `text-box-${engine}-${theme}-${size.width}.png`,
+                ),
+              });
+            }
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+  // A phone's Settings list ends as the design's does: Switch organization, which lists the
+  // person's organizations with the current one checked, then Sign out. Neither on a desktop,
+  // where the rail's account menu holds them.
+  for (const engine of engines)
+    for (const size of [WIDE, PHONE])
+      test(`the list's end, Switch organization and Sign out, in ${engine}, ${size.width}px`, async () => {
+        const phone = size.width === PHONE.width;
+        const page = await open("/settings", engine, "light", size);
+        try {
+          const switchRow = page.locator(
+            "[data-slot=page-body] [data-pref=switch-organization]",
+          );
+          const signOut = page.getByRole("button", { name: "Sign out" });
+          await expectSettled(() => switchRow.isVisible()).toBe(phone);
+          await expectSettled(() => signOut.isVisible()).toBe(phone);
+          if (!phone) return;
+          // The two are the last rows of the list, Sign out last.
+          const last = await page.evaluate(() => {
+            const sections = [
+              ...document.querySelectorAll(
+                "[data-slot=page-body] [data-slot=page-section]",
+              ),
+            ].filter((section) => section.querySelector("[data-pref]"));
+            return [
+              ...(sections.at(-1)?.querySelectorAll("[data-pref]") ?? []),
+            ].map((row) => row.getAttribute("data-pref"));
+          });
+          expect(last).toEqual(["switch-organization", "sign-out"]);
+          // Drawn as the list's rows are: the same left edge and 48px pitch as Organization's.
+          const rows = await page.evaluate(() =>
+            ["organization", "switch-organization", "sign-out"].map((pref) => {
+              const box = document
+                .querySelector(`[data-slot=page-body] [data-pref=${pref}]`)
+                ?.getBoundingClientRect();
+              return box
+                ? [Math.round(box.left), Math.round(box.height)]
+                : null;
+            }),
+          );
+          expect(rows).toEqual([rows[0], rows[0], rows[0]]);
+          expect(rows[0]?.[1]).toBe(48);
+          if (shots) {
+            await switchRow.scrollIntoViewIfNeeded();
+            await page.screenshot({
+              path: join(shots, `mobileAccount-end-${engine}-390.png`),
+            });
+          }
+          // Switch organization opens its own page, Northstar ticked.
+          await switchRow.click();
+          await page.waitForURL(`${ORIGIN}/settings/organizations`);
+          const option = (id: string) =>
+            page.locator(`[data-slot=page-body] [data-organization-id=${id}]`);
+          await expectSettled(() =>
+            option("default").getAttribute("aria-current"),
+          ).toBe("true");
+          // Choosing Personal switches the server to it, and the app lands at home there.
+          await option("own").click();
+          await page.waitForURL(`${ORIGIN}/`);
+          // Back on the page, the one worked in now is Personal.
+          await page.goBack();
+          await page.waitForURL(`${ORIGIN}/settings/organizations`);
+          await expectSettled(() =>
+            option("own").getAttribute("aria-current"),
+          ).toBe("true");
+          await expectSettled(() =>
+            option("default").getAttribute("aria-current"),
+          ).toBe(null);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+  // Switch organization, the design's `organizations` page on a phone: the organizations, the one
+  // worked in ticked and doing nothing, each other one a row that works in it; then, under the
+  // current organization's name, Organization settings, Invite members (an admin of a shared one)
+  // and Your invitations with how many wait. Back goes to General.
+  for (const engine of engines)
+    for (const theme of THEMES)
+      test(`Switch organization's page in ${engine}, ${theme}, 390px`, async () => {
+        const page = await open(
+          "/settings/organizations",
+          engine,
+          theme,
+          PHONE,
+        );
+        try {
+          if (shots)
+            await page.screenshot({
+              path: join(shots, `organizations-${engine}-${theme}-390.png`),
+            });
+          expect(await broken(page)).toEqual({ sideways: false, cut: [] });
+          await expectSettled(() =>
+            page
+              .getByRole("heading", { name: "Switch organization" })
+              .isVisible(),
+          ).toBe(true);
+          const drawn = await page.evaluate(() =>
+            [
+              ...document.querySelectorAll(
+                "[data-slot=page-body] [data-slot=item]",
+              ),
+            ].map((row) => ({
+              words: row.textContent?.trim(),
+              tag: row.localName,
+              current: row.getAttribute("aria-current"),
+              height: Math.round(row.getBoundingClientRect().height),
+              // Drawn as General's rows: the design's 15px at 535.
+              weight: getComputedStyle(
+                row.querySelector("[data-slot=item-title]") ?? row,
+              ).fontWeight,
+            })),
+          );
+          // In the design's own font, not a fallback drawn heavier.
+          expect(
+            await page.evaluate(() =>
+              document.fonts.check("535 15px 'Inter Variable'"),
+            ),
+          ).toBe(true);
+          expect(drawn.map((row) => row.weight)).toEqual(
+            drawn.map(() => "535"),
+          );
+          expect(drawn.map(({ weight: _, ...row }) => row)).toEqual([
+            { words: "Northstar", tag: "div", current: "true", height: 48 },
+            { words: "Personal", tag: "button", current: null, height: 48 },
+            {
+              words: "Organization settings",
+              tag: "a",
+              current: null,
+              height: 48,
+            },
+            { words: "Invite members", tag: "a", current: null, height: 48 },
+            { words: "Your invitations1", tag: "a", current: null, height: 48 },
+          ]);
+          // The second list is under the organization's name.
+          await expectSettled(() =>
+            page
+              .locator("[data-slot=page-body] [data-slot=page-section]")
+              .nth(1)
+              .getByText("Northstar", { exact: true })
+              .isVisible(),
+          ).toBe(true);
+          // Back goes to General.
+          await expectSettled(() =>
+            page.locator(".settings-back").first().getAttribute("href"),
+          ).toBe("/settings");
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 });

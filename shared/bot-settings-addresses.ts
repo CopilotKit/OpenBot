@@ -17,28 +17,45 @@
  *
  * ONE LIST, READ BY BOTH SIDES. The app opens each page from it, and redirects today's addresses to
  * it; the server writes every link to a Bot's page through it (the server's bot-page-links.ts). A page
- * of the panel without an entry here fails app/tests/bot-settings-addresses.test.ts, so a new page
- * is one line here.
+ * of the panel without an entry here fails the app's build (a check in
+ * app/src/components/bot-settings/from-address.tsx), so a new page is one line here.
  */
 
 /** The query parameter that names the page of Bot settings an address opens. */
 export const BOT_SETTINGS_PARAM = "settings";
 
+/**
+ * The query parameter that names the one thing a page of Bot settings shows, where it shows one: a
+ * run's Agent trace names its run (`/bots/<id>?settings=trace&item=<run>`).
+ */
+export const BOT_SETTINGS_ITEM_PARAM = "item";
+
 type PageEntry = {
   /** The page the panel opens first, so Back from this one leads there. Null: Bot settings itself. */
   parent: string | null;
-  /**
-   * Today's page for it, after `/bots/<id>`, where an address opens in today's design. An absolute
-   * path is a page that isn't the Bot's own (Explore Bots is today's Bots list).
-   */
+  /** Today's page for it, after `/bots/<id>`, where an address opens in today's design. */
   today: string;
+  /**
+   * Set where today's page isn't the Bot's own, so `today` is a whole path: Explore Bots is today's
+   * Bots list, a Bot's Artifacts today's Artifacts.
+   */
+  outside?: true;
+  /** Set where today's page is the Bot's in Bot Admin, so `today` follows `/bot-admin/<id>`. */
+  botAdmin?: true;
+  /**
+   * Where the page shows one thing (`item`): the query parameter today's page names it with. A
+   * run's trace is today's Bot Admin Activity with `?trace=<run>`.
+   */
+  todayItem?: string;
 };
 
 /**
  * Every page of Bot settings: the panel's own (`profile`), each page its rows open (bot-pages.tsx,
  * Setup's pages, Computer settings, Explore Bots, Sharing's People and teams, Memory's Add fact, and
- * Artifacts, which has no page of today's Bot and opens its profile), and the Bot's plan panel's
- * Routines and Proactivity, which Bot settings opens with Back to it.
+ * Artifacts, which today's design has only across every Bot, at `/artifacts`), and the Bot's plan
+ * panel's Routines and Proactivity, which Bot settings opens with Back to it, and Bot Admin's
+ * Routines & triggers under Routines (`adminRoutines`, where today's Bot Admin tab lands in the new
+ * design).
  */
 export const BOT_SETTINGS_PAGES = {
   profile: { parent: null, today: "" },
@@ -47,25 +64,37 @@ export const BOT_SETTINGS_PAGES = {
   model: { parent: "setup", today: "/setup" },
   agent: { parent: "setup", today: "/setup" },
   allowedModels: { parent: "model", today: "/setup" },
-  agentUrl: { parent: "agent", today: "/setup" },
+  agentUrl: { parent: "agent", today: "/setup/agent-url" },
   key: { parent: "agent", today: "/setup/key" },
-  removeKey: { parent: "agent", today: "/setup/key" },
-  handoffs: { parent: "setup", today: "" },
+  // Remove key asks on a page of its own, opened from Key.
+  removeKey: { parent: "key", today: "/setup/key" },
+  // Bots it can ask is on today's Setup; Reset and Delete on today's Bot page, under Manage.
+  handoffs: { parent: "setup", today: "/setup" },
   reset: { parent: "setup", today: "" },
   delete: { parent: "setup", today: "" },
+  instructionsFile: { parent: "setup", today: "/instructions" },
   computer: { parent: "profile", today: "/computer" },
   connectors: { parent: "profile", today: "/apps" },
   memory: { parent: "profile", today: "/memory" },
+  fact: { parent: "memory", today: "/memory" },
   skills: { parent: "profile", today: "/skills" },
   activity: { parent: "profile", today: "/activity" },
   approvals: { parent: "profile", today: "/approvals" },
   sharing: { parent: "profile", today: "/sharing" },
   grants: { parent: "sharing", today: "/sharing" },
-  fact: { parent: "memory", today: "/memory" },
-  library: { parent: "profile", today: "" },
+  usage: { parent: "activity", today: "/activity" },
+  // A run's Agent trace, opened from a conversation in Activity's Changes.
+  trace: {
+    parent: "activity",
+    today: "/activity",
+    botAdmin: true,
+    todayItem: "trace",
+  },
   reach: { parent: "profile", today: "/reach" },
-  bots: { parent: "profile", today: "/bots" },
+  library: { parent: "profile", today: "/artifacts", outside: true },
+  bots: { parent: "profile", today: "/bots", outside: true },
   routines: { parent: "profile", today: "/routines" },
+  adminRoutines: { parent: "routines", today: "/routines" },
   proactivity: { parent: "profile", today: "/proactivity" },
 } as const satisfies Record<string, PageEntry>;
 
@@ -88,28 +117,72 @@ export function botSettingsTrail(page: BotSettingsPage): BotSettingsPage[] {
 }
 
 /**
- * The address of a page of a Bot's settings: `/bots/<id>?settings=<page>`, and the organization the
- * Bot is in when it is known (shared/bot-link.ts: a link names where its page is).
+ * The address of a page of a Bot's settings: `/bots/<id>?settings=<page>`, the one thing it shows
+ * where it shows one (`&item=<run>`), and the organization the Bot is in when it is known
+ * (shared/bot-link.ts: a link names where its page is).
  */
 export function botSettingsPath(
   botId: string,
   page: BotSettingsPage,
   organizationId?: string,
+  item?: string,
 ): string {
   const query = new URLSearchParams({ [BOT_SETTINGS_PARAM]: page });
+  if (item) query.set(BOT_SETTINGS_ITEM_PARAM, item);
   if (organizationId) query.set("organization", organizationId);
   return `/bots/${encodeURIComponent(botId)}?${query.toString()}`;
 }
 
-/** Today's page for a page of Bot settings: where its address opens in today's design. */
+/**
+ * ONE OF A BOT'S FILES HAS AN ADDRESS TOO. Its INSTRUCTIONS.md and each file of the skills its Bot
+ * admins wrote are pages of Bot settings under Setup. `?file=` names one by its path in Bot admin's
+ * Instructions & skills tree, the same path that tab's own `?file=` takes, so a link to the tab's file
+ * lands on the same file: `determined/INSTRUCTIONS.md`, `determined/skills/<skill>/<file>`.
+ */
+export const BOT_FILE_PARAM = "file";
+
+/** INSTRUCTIONS.md's path in Bot admin's tree: the files page itself. */
+export const INSTRUCTIONS_FILE = "determined/INSTRUCTIONS.md";
+
+/**
+ * The address of one of a Bot's files: INSTRUCTIONS.md's page of Bot settings, with `?file=` for a
+ * skill's file.
+ */
+export function botFilePath(
+  botId: string,
+  file: string,
+  organizationId?: string,
+): string {
+  const path = botSettingsPath(botId, "instructionsFile", organizationId);
+  if (file === INSTRUCTIONS_FILE) return path;
+  return `${path}&${new URLSearchParams({ [BOT_FILE_PARAM]: file }).toString()}`;
+}
+
+/** The skill and its file a path of Bot admin's tree names, or null for any other path. */
+export function skillFileOf(
+  file: string,
+): { slug: string; path: string } | null {
+  const match = /^determined\/skills\/([^/]+)\/(.+)$/.exec(file);
+  return match?.[1] && match[2] ? { slug: match[1], path: match[2] } : null;
+}
+
+/**
+ * Today's page for a page of Bot settings: where its address opens in today's design, with the one
+ * thing it shows (a run's trace is today's Bot Admin Activity with `?trace=<run>`).
+ */
 export function todaysBotPagePath(
   botId: string,
   page: BotSettingsPage,
+  item?: string,
 ): string {
-  const today: string = BOT_SETTINGS_PAGES[page].today;
-  return today.startsWith("/bots")
-    ? today
-    : `/bots/${encodeURIComponent(botId)}${today}`;
+  const entry: PageEntry = BOT_SETTINGS_PAGES[page];
+  const id = encodeURIComponent(botId);
+  const path = entry.outside
+    ? entry.today
+    : `${entry.botAdmin ? `/bot-admin/${id}` : `/bots/${id}`}${entry.today}`;
+  return item && entry.todayItem
+    ? `${path}?${new URLSearchParams({ [entry.todayItem]: item }).toString()}`
+    : path;
 }
 
 /**
@@ -123,7 +196,7 @@ export const TODAYS_BOT_PAGES = {
   "/agents": "profile",
   "/setup": "setup",
   "/instructions": "setup",
-  "/setup/key": "agent",
+  "/setup/key": "key",
   "/computer": "computer",
   "/apps": "connectors",
   "/access": "connectors",
@@ -146,10 +219,11 @@ export const TODAYS_BOT_PAGES = {
 
 /**
  * The page of Bot settings one of today's Setup fields (`/bots/<id>/setup/<field>`) is edited on: the
- * agent's address on Connected agent, the rest (name, title, what it does, instructions) on Edit setup.
+ * agent's address on its own page, Agent URL, the rest (name, title, what it does, instructions) on
+ * Edit setup.
  */
 export function setupFieldPage(field: string): BotSettingsPage {
-  return field === "agent-url" ? "agent" : "identity";
+  return field === "agent-url" ? "agentUrl" : "identity";
 }
 
 /**

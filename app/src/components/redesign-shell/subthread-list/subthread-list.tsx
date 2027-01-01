@@ -18,6 +18,7 @@ import { BotOrb } from "@/components/agents/bot-orb";
 import {
   isWorking,
   NONE_DELEGATING,
+  workStatus,
 } from "@/components/app-sidebar/conversations-panel";
 import {
   BOT_SETTINGS_PANEL,
@@ -29,25 +30,27 @@ import {
   savedDraftKey,
 } from "@/components/channels/composer/saved-draft";
 import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
-import { MoveConversationDialog } from "@/components/channels/move-conversation-dialog";
 import { DeleteForEveryoneDialog } from "@/components/channels/delete-for-everyone-dialog";
-import { LeaveConversationDialog } from "@/components/channels/leave-conversation-dialog";
+import { MoveConversationDialog } from "@/components/channels/move-conversation-dialog";
 import { RenameConversationDialog } from "@/components/channels/rename-conversation-dialog";
 import { askForOptions } from "@/components/main-chat/conversation-options-request";
 import { useStartSubthread } from "@/components/main-chat/use-start-subthread";
+import { LeaveConversationDialog } from "@/components/shared-conversation/leave-conversation";
 import { toast } from "@/components/ui/toast";
 import { useFocusBand } from "@/hooks/use-focus-band";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { maySubthreadMove } from "@/lib/channels/move";
+import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
+import { ownsConversation } from "@/lib/channels/owner";
 import { channelQueryOptions } from "@/lib/channels/queries";
-import {
-  setChannelArchivedMutationOptions,
-  setChannelPinnedMutationOptions,
-} from "@/lib/channels/mutations";
 import { isUnread, mentionCount } from "@/lib/channels/unread";
 import { useChangesConversationBots } from "@/lib/deployment/queries";
+import {
+  dismissEntriesMutationOptions,
+  restoreEntriesMutationOptions,
+} from "@/lib/inbox/mutations";
 import { INBOX_WORDS } from "@/lib/inbox/words";
 import {
   failureToastType,
@@ -57,6 +60,7 @@ import {
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
 import { relativeTimeShort } from "@/lib/relative-time";
 import { movePinMutationOptions } from "@/lib/sidebar-layout/mutations";
+import { ATTENTION_WORDS } from "@/lib/sidebar-layout/review-waits";
 import {
   DRIVER_FILTER_EMPTY,
   type DriverFilter,
@@ -88,9 +92,10 @@ import {
   SubthreadRowView,
   type WrapRow,
 } from "./row";
-import { type ListRow, orderOf, rowFinish } from "./rows";
+import { type ListRow, orderOf, rowFinish, withWaits } from "./rows";
 import { DriverFilterMenu, Section } from "./section";
 import { useArchive, useSharedUndo, useUndoToast } from "./undo-toast";
+import { useReview } from "./use-review";
 import { scopeKey, useDriverFilter, useSubthreads } from "./use-subthreads";
 
 /** A row's height, and the space between rows, as the design draws them. */
@@ -126,6 +131,55 @@ function useMainChatOpen(botId: string): boolean {
   );
 }
 
+/** Whether a new subthread's draft for this Bot is the page open (`/new-subthread`). */
+function useDraftOpen(botId: string | undefined): boolean {
+  return useRouterState({
+    select: (state) =>
+      botId !== undefined &&
+      state.location.pathname === "/new-subthread" &&
+      (state.location.search as { agent?: unknown }).agent === botId,
+  });
+}
+
+/**
+ * THE DRAFT'S ROW, as the design lists a new subthread while it is open: "New Subthread", selected,
+ * at the top of Subthreads. It is drawn from the page alone, not from the server, which has nothing
+ * until the first send: leave the draft and the row is gone. Pressing it puts the caret in the draft.
+ */
+function DraftRow({
+  seed,
+  finish,
+}: {
+  seed: string | undefined;
+  finish: string | null | undefined;
+}) {
+  return (
+    <div
+      className="railItem"
+      data-chat-key="new-subthread"
+      data-draft=""
+      data-group="rest"
+      {...rowFinish(seed, finish)}
+    >
+      <button
+        aria-current="page"
+        data-topic=""
+        onClick={() =>
+          document
+            .querySelector<HTMLElement>(
+              "[data-slot='composer'] [contenteditable]",
+            )
+            ?.focus()
+        }
+        title="New Subthread"
+        type="button"
+      >
+        <span className="topic-title">New Subthread</span>
+      </button>
+    </div>
+  );
+}
+
 /** The subthread on screen, if any. */
 function useOpenSubthread(): string | undefined {
   return useParams({
@@ -151,6 +205,8 @@ function rowPreview(
   facts: {
     bot: AgentProfile | undefined;
     working: boolean;
+    /** What the working row is on ("Waiting on Research"), or null for plain Working. */
+    workStatus: string | null;
     open: () => void;
     options: RowOption[];
   },
@@ -160,6 +216,8 @@ function rowPreview(
   const draft = saved ? segmentsToPlainText(saved.segments).trim() : "";
   const channel = row.channel;
   const at = channel.lastMessageAt ?? channel.createdAt;
+  // What it waits on the person for, in the design's words, with what is asked as its text.
+  const waiting = row.wait && !row.dismissed ? row.wait : undefined;
   return {
     bot: {
       name: facts.bot?.name ?? "",
@@ -169,16 +227,19 @@ function rowPreview(
     },
     status: draft
       ? "Draft"
-      : facts.working
-        ? "Working"
-        : at
-          ? relativeTimeShort(at)
-          : undefined,
+      : waiting
+        ? ATTENTION_WORDS[waiting.attention]
+        : facts.working
+          ? (facts.workStatus ?? "Working")
+          : at
+            ? relativeTimeShort(at)
+            : undefined,
     title: row.title,
-    text: draft || channel.lastMessage || "",
+    text: draft || waiting?.lead.title || channel.lastMessage || "",
     // The person's own words: no Bot, no one else, and not a notice.
     byYou:
       !draft &&
+      !waiting &&
       Boolean(channel.lastMessage) &&
       !channel.lastMessageAgentId &&
       !channel.lastMessagePersonId &&
@@ -237,6 +298,9 @@ export function ScopedList({
   const { personalOrder } = subthreads;
   const shownFilter: DriverFilter = personalOrder ? filter : "all";
   const openId = useOpenSubthread();
+  const draftOpen = useDraftOpen(
+    scope.kind === "bot" ? scope.botId : undefined,
+  );
   const delegating =
     useQuery(delegatingConversationsQueryOptions()).data ?? NONE_DELEGATING;
   const list = useRef<HTMLDivElement>(null);
@@ -266,9 +330,18 @@ export function ScopedList({
   // Move to… is offered where the server carries a conversation's history to another Bot.
   const movesBots = useChangesConversationBots();
 
+  // What each row waits on the person for, and what they dismissed: For review, live.
+  const review = useReview();
+  const rows = useMemo(
+    () => withWaits(subthreads.rows, review.waits, review.dismissed),
+    [subthreads.rows, review.waits, review.dismissed],
+  );
+  const dismissRow = useMutation(dismissEntriesMutationOptions(queryClient));
+  const restoreRow = useMutation(restoreEntriesMutationOptions(queryClient));
+
   const sections = useMemo(
-    () => subthreadSections(subthreads.rows, shownFilter),
-    [subthreads.rows, shownFilter],
+    () => subthreadSections(rows, shownFilter),
+    [rows, shownFilter],
   );
   // While a pin's move is on its way, the pins are drawn in the order it asked for.
   const pinned = useMemo(() => {
@@ -365,6 +438,8 @@ export function ScopedList({
   const [deleting, setDeleting] = useState<ListRow | null>(null);
   const [moving, setMoving] = useState<ListRow | null>(null);
   const [leaving, setLeaving] = useState<ListRow | null>(null);
+  // Said once the server has deleted it, as the design's list says it (its `remove`).
+  const deleted = () => shell.announce("Subthread deleted.");
 
   const open = (row: ListRow) => {
     void navigate({
@@ -387,7 +462,7 @@ export function ScopedList({
       maySubthreadMove({
         offered: movesBots,
         botCount: row.channel.agentIds.length,
-        startedByYou: row.channel.canRename,
+        startedByYou: ownsConversation(row.channel),
         task: row.channel.task,
         main: row.channel.main,
         shared: row.channel.shared,
@@ -410,6 +485,29 @@ export function ScopedList({
     remove: setDeleting,
     leave: setLeaving,
     shift,
+    // Dismiss from review: for the person alone, answering nothing; Undo for 6.5 seconds. The row
+    // drops to Subthreads, and comes back by itself when its Bot asks anything new.
+    ...(review.dismissOffered
+      ? {
+          dismiss: (row: ListRow) => {
+            const entries = row.wait?.entries ?? [];
+            if (entries.length === 0) return;
+            if (lastPressWasKey())
+              focusAfter(row.pinned ? row.id : neighbour(row) || row.id);
+            dismissRow.mutate(entries, { onError: said });
+            offer("Dismissed from review", () =>
+              restoreRow.mutate(entries, { onError: said }),
+            );
+          },
+          restore: (row: ListRow) => {
+            const entries = row.dismissedEntries ?? [];
+            if (entries.length === 0) return;
+            if (lastPressWasKey()) focusAfter(row.id);
+            restoreRow.mutate(entries, { onError: said });
+            shell.announce(`${row.title} restored to review.`);
+          },
+        }
+      : {}),
   };
 
   // A new choice of filter: back to the top, and say how many it shows once that is known.
@@ -462,6 +560,7 @@ export function ScopedList({
         mentions={mentionCount(row.channel, openId)}
         unread={isUnread(row.channel, openId)}
         working={isWorking(row.channel, delegating)}
+        status={workStatus(row.channel, delegating)}
       />
     );
     return (
@@ -476,6 +575,7 @@ export function ScopedList({
                 rowPreview(row, {
                   bot: botOf(row),
                   working: isWorking(row.channel, delegating),
+                  workStatus: workStatus(row.channel, delegating),
                   open: () => actions.open(row),
                   options: rowOptions({
                     row,
@@ -585,6 +685,9 @@ export function ScopedList({
         section="recent"
         title="Subthreads"
       >
+        {draftOpen ? (
+          <DraftRow finish={bot?.finish} seed={bot?.avatarSeed} />
+        ) : null}
         {sections.rest.length > 0 ? (
           <VirtualRows
             loadingMore={subthreads.loadingMore}
@@ -594,7 +697,7 @@ export function ScopedList({
           >
             {(row, i) => rowFor(row, "rest", i)}
           </VirtualRows>
-        ) : (
+        ) : draftOpen ? null : (
           nothing
         )}
       </Section>
@@ -664,6 +767,7 @@ export function ScopedList({
       {deleting?.channel.shared === true ? (
         <DeleteForEveryoneDialog
           channelId={deleting.id}
+          onDeleted={deleted}
           leave={
             deleting.id === openId
               ? () =>
@@ -684,6 +788,7 @@ export function ScopedList({
       ) : deleting && mayDeleteConversation(deleting.channel) ? (
         <DeleteConversationDialog
           channelId={deleting.id}
+          onDeleted={deleted}
           leave={
             deleting.id === openId
               ? () =>

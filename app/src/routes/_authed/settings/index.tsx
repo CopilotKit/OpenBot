@@ -76,10 +76,8 @@ function RouteComponent() {
         <GeneralRows />
         <CompanySignInSection />
         <UsageDataSection />
+        {/* The skin is in Preferences, beside Appearance (GeneralRows). */}
         <PageSection title="Appearance">
-          <PageRows>
-            <SkinPicker />
-          </PageRows>
           <MessageListPreference />
         </PageSection>
         <PageSection title="OpenBot">

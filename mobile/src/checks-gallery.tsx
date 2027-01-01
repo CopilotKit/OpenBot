@@ -10,6 +10,7 @@ import type {
 } from "./api/generated/model";
 import { queries } from "./queries";
 import { REDESIGN_OFF, type RedesignOffer } from "./redesign";
+import { CHECKS_FROM } from "./shared-copy/coordinator";
 import { deviceTimeZone } from "./shared-copy/tool-name";
 import { RedesignPreview } from "./use-redesign";
 
@@ -23,7 +24,8 @@ const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString();
 
 export const SAMPLE_CHIEF: ChiefOfStaff = {
   botId: "chief-of-staff",
-  name: "Chief of Staff",
+  // The name the new design gives what it finds; no screen in it names the Bot behind the checks.
+  name: CHECKS_FROM,
   conversationId: "conv_chief",
   checkInId: "chk_chief",
   createdAt: at(-24 * 30),

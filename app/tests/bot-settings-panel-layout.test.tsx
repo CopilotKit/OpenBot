@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import geometry from "./bot-settings-geometry.json";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
@@ -149,8 +150,16 @@ async function open(
     viewport,
     colorScheme: theme,
     reducedMotion: "reduce",
+    timezoneId: "UTC",
   });
+  // A stated moment, so every time the panel draws (a key's age, a routine's next run) reads the
+  // same at any hour (browser-clock-pinned.test.ts).
+  await page.clock.setFixedTime(new Date("2026-12-16T12:00:00Z"));
   page.on("pageerror", (error) => console.error(error));
+  // The fixture's times are made off the page's clock (its computer's sign-ins and retention) and
+  // stated (conversations, changes, activity): pinned to a stated midday, the words each draws
+  // ("Yesterday", "in 3 days") are the same whenever the test runs (browser-clock-pinned.test.ts).
+  await page.clock.setFixedTime(NOW);
   await page.route(`${ORIGIN}/**`, (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/app.js")
@@ -166,12 +175,22 @@ async function open(
   return page;
 }
 
+/** The moment the page's clock is pinned to: midday the day after the fixture's newest change. */
+const NOW = new Date("2026-12-31T12:00:00Z");
+
 const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 
-/** An element's box and the computed values the design measures. */
+/**
+ * An element's box and the computed values the design measures.
+ *
+ * An empty box is never measured. The page's stylesheet is built from the classes drawn so far
+ * (`style`), so a page opened since the last `style` can draw its controls with no size at all: a
+ * 16px radio measured 0x0 there, and a test that waits for it to be visible, or compares sizes, then
+ * fails or passes on nothing. Measuring one throws, naming it, so the test styles the page first.
+ */
 async function measure(page: Page, selector: string) {
-  return page
+  const found = await page
     .locator(selector)
     .first()
     .evaluate((element) => {
@@ -192,6 +211,11 @@ async function measure(page: Page, selector: string) {
         ruleTop: Number.parseFloat(css.borderTopWidth),
       };
     });
+  if (found.w === 0 || found.h === 0)
+    throw new Error(
+      `${selector} is ${found.w}x${found.h}: measured before the page's classes were styled, or not drawn at all. Call style(page) after the page changes, then measure.`,
+    );
+  return found;
 }
 
 const near = (actual: number, expected: number) =>
@@ -401,7 +425,83 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
                 marks.map((mark) => getComputedStyle(mark).visibility),
               );
             expect(ticks).toEqual(["visible", "hidden"]);
+            // Today's Published and Publish sections are not on the design's page.
+            await expectSettled(() =>
+              page
+                .locator('.bot-settings[data-page="sharing"]')
+                .getByRole("heading", { name: "Published" })
+                .count(),
+            ).toBe(0);
             await save(page, `bot-sharing-${device}-${theme}-${engine}`);
+
+            // Share conversations (Bot Admin, on): its switch a row as every row, then who can
+            // see them, the label over a menu the page's width, as Notifications' menu.
+            const shareSwitch = page.getByRole("switch", {
+              name: "Share conversations",
+            });
+            await shareSwitch.scrollIntoViewIfNeeded();
+            await page
+              .getByRole("combobox", { name: "Level for everyone with access" })
+              .waitFor();
+            await style(page);
+            await expectSettled(() =>
+              shareSwitch.getAttribute("aria-checked"),
+            ).toBe("true");
+            const shareRow = await measure(
+              page,
+              '.bot-settings[data-page="sharing"] .bot-settings-row[role="switch"]',
+            );
+            near(shareRow.padTop, want.row.padTop);
+            near(shareRow.padLeft, want.row.padLeft);
+            near(shareRow.gap, want.row.gap);
+            near(shareRow.radius, want.row.radius);
+            expect(shareRow.h).toBeGreaterThanOrEqual(want.row.h - 1);
+            const who = await measure(
+              page,
+              '.bot-settings[data-page="sharing"] .bot-settings-select',
+            );
+            const whoMenu = await measure(
+              page,
+              '.bot-settings[data-page="sharing"] .bot-settings-select select',
+            );
+            near(whoMenu.w, who.w);
+            // The menu starts where the switch's words do, as Notifications' menu does.
+            near(who.x, shareRow.x + shareRow.padLeft);
+            near(who.gap, 8);
+            near(who.padTop, 5);
+            await save(
+              page,
+              `bot-share-conversations-${device}-${theme}-${engine}`,
+            );
+
+            // People and teams: who it is published to, the menu at the form's width.
+            await page
+              .getByRole("button", { name: /^People and teams/ })
+              .click();
+            await page
+              .getByRole("combobox", { name: "Published to" })
+              .waitFor();
+            await style(page);
+            const to = await measure(
+              page,
+              '.bot-settings[data-page="grants"] .bot-settings-select',
+            );
+            const form = await measure(
+              page,
+              '.bot-settings[data-page="grants"] .bot-settings-form',
+            );
+            near(to.x, form.x);
+            near(to.w, form.w);
+            // The organization's teams load, offered to tick; nothing on the page failed.
+            await page.getByRole("checkbox", { name: /Sales/ }).waitFor();
+            await expectSettled(() =>
+              page
+                .locator('.bot-settings[data-page="grants"] [role="alert"]')
+                .count(),
+            ).toBe(0);
+            await save(page, `bot-grants-${device}-${theme}-${engine}`);
+            await page.getByRole("button", { name: "Cancel" }).click();
+            await page.locator('[data-choice][aria-pressed="true"]').waitFor();
 
             // Activity: the Bot's conversations, padded 12/10 with a 22px clock.
             await page.getByRole("button", { name: "Back" }).click();
@@ -425,6 +525,47 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             );
             await save(page, `bot-activity-${device}-${theme}-${engine}`);
 
+            // Changes, from the audit log: each a row of two lines, padded and cornered as every
+            // row, under its subhead. Each entry is found by what carries it (`data-entry`, the
+            // entry's event), and its row inside it however the entry nests it.
+            const entries = page.locator("[data-changes] [data-entry]");
+            await entries.first().scrollIntoViewIfNeeded();
+            await style(page);
+            await expectSettled(() => entries.count()).toBe(2);
+            const changeRow = await measure(
+              page,
+              "[data-changes] [data-entry] .bot-settings-row",
+            );
+            near(changeRow.h, want.twoLine.h);
+            near(changeRow.padTop, want.row.padTop);
+            near(changeRow.padLeft, want.row.padLeft);
+            near(changeRow.gap, want.row.gap);
+            near(changeRow.radius, want.row.radius);
+            // Lined up with Conversations above it, subhead and rows alike.
+            near(changeRow.x, talk.x);
+            near(changeRow.w, talk.w);
+            near(
+              (await measure(page, "[data-changes] .bot-settings-subhead")).x,
+              (
+                await measure(
+                  page,
+                  "[data-conversations] .bot-settings-subhead",
+                )
+              ).x,
+            );
+            await save(page, `bot-changes-${device}-${theme}-${engine}`);
+
+            // Its usage, today's sections under it: read, not "couldn't load".
+            const usage = page.getByText("Monday signups digest");
+            await usage.scrollIntoViewIfNeeded();
+            await style(page);
+            await expectSettled(() =>
+              page
+                .locator('.bot-settings[data-page="activity"] [role="alert"]')
+                .count(),
+            ).toBe(0);
+            await save(page, `bot-activity-usage-${device}-${theme}-${engine}`);
+
             // Memory: the Bot's facts, one line each, then Add fact.
             await page.getByRole("button", { name: "Back" }).click();
             await page.getByRole("button", { name: /^Memory/ }).click();
@@ -434,7 +575,7 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             await style(page);
             const fact = await measure(
               page,
-              '.bot-settings[data-page="memory"] > a.bot-settings-row',
+              '.bot-settings[data-page="memory"] .bot-settings-row:has-text("Weekly reports compare equal periods.")',
             );
             near(fact.h, want.row.h);
             near(fact.padLeft, want.row.padLeft);
@@ -454,11 +595,13 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             await page.getByRole("button", { name: /^Artifacts/ }).click();
             await page.getByText("Weekly funnel brief").waitFor();
             await style(page);
+            // The artifacts panel's own list (artifacts-panel-layout.test.tsx holds it to the design):
+            // a list entry is 63px on a computer (the artifacts scene's `.wRow`), the phone's two lines.
             const made = await measure(
               page,
-              '.bot-settings[data-page="library"] > a.bot-settings-row',
+              '.bot-settings[data-page="library"] .artifact-entry > .artifact-row',
             );
-            near(made.h, want.twoLine.h);
+            near(made.h, device === "desktop" ? 63 : want.twoLine.h);
             near(made.padTop, want.row.padTop);
             await save(page, `bot-library-${device}-${theme}-${engine}`);
 
@@ -523,7 +666,7 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             expect(computerTitle.weight).toBe(computerWant.title.weight);
             const openRow = await measure(
               page,
-              '.bot-settings[data-page="computer"] > .bot-settings-row',
+              '.bot-settings[data-page="computer"] .bot-settings-row:has-text("Open computer")',
             );
             near(openRow.h, computerWant.row.h);
             near(openRow.padTop, want.row.padTop);
@@ -583,7 +726,7 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             near(hint.padLeft, 10);
             for (const row of [
               await measure(page, '.bot-settings-row[role="switch"]'),
-              await measure(page, 'a.bot-settings-row[href^="/admin/"]'),
+              await measure(page, '.bot-settings-row[href^="/admin/"]'),
             ]) {
               near(row.padTop, want.row.padTop);
               near(row.padLeft, want.row.padLeft);

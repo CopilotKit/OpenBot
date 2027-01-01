@@ -124,6 +124,7 @@ import {
   File01Icon,
   File02Icon,
   FileAddIcon,
+  FileAttachmentIcon,
   FileBracesIcon,
   FileRemoveIcon,
   FileScriptIcon,
@@ -330,6 +331,7 @@ import {
   forwardRef,
   type RefAttributes,
   type SVGProps,
+  useId,
 } from "react";
 
 import { cn } from "@/lib/utils";
@@ -551,6 +553,10 @@ export const IconEye = defineIcon("eye", ViewIcon);
 export const IconEyeCheck = defineIcon("eye-check", CheckmarkBadge01Icon);
 export const IconEyeOff = defineIcon("eye-off", ViewOffSlashIcon);
 export const IconFile = defineIcon("file", File01Icon);
+export const IconFileAttachment = defineIcon(
+  "file-attachment",
+  FileAttachmentIcon,
+);
 export const IconFileCheck = defineIcon("file-check", FileValidationIcon);
 export const IconFileOff = defineIcon("file-off", FileRemoveIcon);
 export const IconFilePlus = defineIcon("file-plus", FileAddIcon);
@@ -842,8 +848,92 @@ export const IconSquareLock = defineIcon("square-lock", SquareLock01Icon);
 export const IconStickyNote = defineIcon("sticky-note", StickyNote01Icon);
 
 /** The glyphs the new design's list draws, from the app's icon set, by the design's own names. */
+/**
+ * The design's approval mark (its iApprovalMark): a solid shield with a tick cut out of it, so the
+ * row's face shows through the tick. Its own drawing rather than the set's, as the design draws it;
+ * solid, so it has no line.
+ */
+const ApprovalMark: Icon = forwardRef<SVGSVGElement, IconProps>(
+  ({ className, size = 24, stroke: _stroke, ...props }, ref) => {
+    const cut = `approval-cut-${useId().replace(/[^\w-]/g, "")}`;
+    return (
+      <svg
+        aria-hidden="true"
+        className={cn("icon", "icon-approval-mark", className)}
+        fill="none"
+        height={size}
+        ref={ref}
+        viewBox="0 0 24 24"
+        width={size}
+        xmlns="http://www.w3.org/2000/svg"
+        {...props}
+      >
+        <mask
+          height="24"
+          id={cut}
+          maskUnits="userSpaceOnUse"
+          width="24"
+          x="0"
+          y="0"
+        >
+          <rect fill="white" height="24" width="24" />
+          <path
+            d="M5 14L8.5 17.5L19 6.5"
+            fill="none"
+            stroke="black"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="4.1"
+            transform="translate(4.2 3.75) scale(.65)"
+          />
+        </mask>
+        <path
+          d="M20.9922 11.1833V8.28029C20.9922 6.64029 20.9922 5.82028 20.5881 5.28529C20.184 4.75029 19.2703 4.49056 17.4429 3.9711C16.1944 3.6162 15.0938 3.18863 14.2145 2.79829C13.0156 2.2661 12.4161 2 11.9922 2C11.5682 2 10.9688 2.2661 9.7699 2.79829C8.89057 3.18863 7.79002 3.61619 6.54152 3.9711C4.71411 4.49056 3.80041 4.75029 3.3963 5.28529C2.99219 5.82028 2.99219 6.64029 2.99219 8.28029V11.1833C2.99219 16.8085 8.05496 20.1835 10.5861 21.5194C11.1932 21.8398 11.4968 22 11.9922 22C12.4876 22 12.7911 21.8398 13.3982 21.5194C15.9294 20.1835 20.9922 16.8085 20.9922 11.1833Z"
+          fill="currentColor"
+          mask={`url(#${cut})`}
+        />
+      </svg>
+    );
+  },
+);
+ApprovalMark.displayName = "Icon(approval-mark)";
+
 export const ListIcon = {
   add: defineIcon("add-01", Add01Icon),
+  /** What a row waits on (the design's `attention` marks): a solid shield, a solid bubble, an "i", a pause. */
+  approvalMark: ApprovalMark,
+  replyMark: defineIcon("reply-mark", [
+    [
+      "path",
+      {
+        d: "M12 18.0012H15C18.2998 18.0012 19.9497 18.0012 20.9749 16.9761C22 15.951 22 14.3011 22 11.0012V9.50122C22 6.20139 22 4.55147 20.9749 3.52635C19.9497 2.50122 18.2998 2.50122 15 2.50122H9C5.70017 2.50122 4.05025 2.50122 3.02513 3.52635C2 4.55147 2 6.20139 2 9.50122V14.0012C2 14.4656 2 14.6978 2.02201 14.8931C2.20484 16.5158 3.48545 17.7964 5.10812 17.9792C5.30344 18.0012 5.53563 18.0012 6 18.0012V20.0819C6 20.9044 6 21.3157 6.26407 21.457C6.52814 21.5983 6.87033 21.3702 7.5547 20.914L12 18.0012Z",
+        fill: "currentColor",
+        stroke: "none",
+        key: "bubble",
+      },
+    ],
+  ]),
+  attentionInfo: defineIcon("information-circle", InformationCircleIcon),
+  paused: defineIcon("pause", PauseIcon),
+  /** Restore to review (the design's RotateCcw). */
+  restore: defineIcon("rotate-ccw", [
+    [
+      "path",
+      {
+        d: "M3.99219 2V5.13219C3.99219 5.42605 4.35943 5.55908 4.54746 5.33333C6.37759 3.2875 9.03718 2 11.9973 2C17.5173 2 21.9922 6.47715 21.9922 12C21.9922 15.9582 19.6937 19.3793 16.3592 21",
+        key: "turn",
+        ...GLYPH_STROKE,
+      },
+    ],
+    [
+      "path",
+      {
+        d: "M11.7269 22.0003C12.1938 22.0003 12.6533 21.9691 13.1033 21.9086M2.25756 8.66699C2.14516 9.06418 2.05696 9.4656 1.99219 9.86925M2.02676 13.5383C2.09706 13.9384 2.18863 14.3345 2.30071 14.7247M3.8251 17.9966C4.06343 18.35 4.32178 18.6902 4.59928 19.0149M7.42075 21.361C7.77446 21.5634 8.14261 21.7466 8.52446 21.9086",
+        key: "dashes",
+        ...GLYPH_STROKE,
+      },
+    ],
+  ]),
   archive: defineIcon("archive-01", Archive01Icon),
   unarchive: defineIcon("archive-restore", ArchiveRestoreIcon),
   down: defineIcon("arrow-down-02", ArrowDown02Icon),

@@ -28,7 +28,7 @@
     },
     "_authed/_app/bot-admin.$botId.activity.tsx": {
       "partOf": "bot_admin_bot",
-      "why": "The Activity tab of a Bot in Bot admin: what it is doing and has finished."
+      "why": "The Activity tab of a Bot in Bot admin: what it is doing and has finished. In the new design it opens the Bot's Activity page in Bot settings (Changes and Usage)."
     },
     "_authed/_app/bot-admin.$botId.connectors.tsx": {
       "partOf": "bot_admin_bot",
@@ -43,7 +43,7 @@
     },
     "_authed/_app/bot-admin.$botId.routines.tsx": {
       "partOf": "bot_admin_bot",
-      "why": "The Routines & triggers tab of a Bot in Bot admin: its routines and proactivity."
+      "why": "The Routines & triggers tab of a Bot in Bot admin: its routines and proactivity. In the new design it opens the Bot's plan panel on Routines & triggers (?settings=adminRoutines)."
     },
     "_authed/_app/bot-admin.$botId.sharing.tsx": {
       "partOf": "bot_admin_bot",
@@ -51,7 +51,7 @@
     },
     "_authed/_app/bot-admin.$botId.skills.tsx": {
       "partOf": "bot_admin_bot",
-      "why": "The Instructions & skills tab of a Bot in Bot admin."
+      "why": "The Instructions & skills tab of a Bot in Bot admin. In the new design its address opens INSTRUCTIONS.md in Bot settings, under Setup (?settings=instructionsFile)."
     },
     "_authed/_app/bot-admin.$botId.tsx": {
       "notAScreen": "The frame a Bot's Bot admin tabs are drawn in, which opens the Bot's own page for anybody who doesn't set it up."
@@ -261,6 +261,10 @@
     "_authed/_app/memory_.import.tsx": {
       "screen": "memory_import"
     },
+    "_authed/_app/new-subthread.tsx": {
+      "partOf": "conversation",
+      "why": "A new subthread's draft, until its first message is sent."
+    },
     "_authed/_app/reachability.tsx": {
       "oldAddress": true
     },
@@ -442,6 +446,10 @@
     "_authed/admin/plugins/$key_.tools.$tool.tsx": {
       "screen": "admin_app_tool"
     },
+    "_authed/admin/plugins/$key_.turn-off.tsx": {
+      "partOf": "admin_app",
+      "why": "The page turning a connector off for everyone is confirmed on, opened from its Offer switch in the new design, saying what turning it off ends."
+    },
     "_authed/admin/plugins/arcade.tsx": {
       "screen": "admin_arcade"
     },
@@ -453,6 +461,10 @@
     },
     "_authed/admin/plugins/new.tsx": {
       "screen": "admin_new_app"
+    },
+    "_authed/admin/plugins/requests.$request.tsx": {
+      "partOf": "admin_apps",
+      "why": "One connector request's own page in the new design, opened from a row of Connectors' Requests: what was asked, what approving does, then Approve or Decline."
     },
     "_authed/admin/proactive.tsx": {
       "screen": "admin_proactivity"
@@ -486,7 +498,10 @@
     },
     "_authed/admin/spend.tsx": {
       "partOf": "bot_admin_bot",
-      "why": "Monthly spend in the new design's Admin settings: every Bot's spend this month against its limit, each row opening the Bot in Bot admin, where its limit is set."
+      "why": "Monthly spend in the new design's Admin settings: every Bot's spend this month against its limit, each row opening that Bot's limit page, where an admin sets it."
+    },
+    "_authed/admin/spend_.$botId.tsx": {
+      "screen": "admin_bot_spend_limit"
     },
     "_authed/admin/support-access.tsx": {
       "screen": "admin_support_access"
@@ -660,6 +675,10 @@
     "_authed/settings/organization_.members.$personId.tsx": {
       "partOf": "organization",
       "why": "One member's page in the new design, opened from their row on the Organization page: their role, and removing them, the jobs there."
+    },
+    "_authed/settings/organizations.tsx": {
+      "partOf": "organization",
+      "why": "Switch organization in the new design, opened from the end of General's list on a phone: the person's organizations, the current one ticked, where the switch organization job is done."
     },
     "_authed/settings/passwords.tsx": {
       "oldAddress": true
