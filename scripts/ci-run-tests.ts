@@ -21,7 +21,6 @@ import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { BROWSER_TEST_TIMEOUT_MS } from "./browser-test-timeout";
 import { isBunTest, unusualPath } from "./ci-changes";
-import { fetchRefs, gitIn } from "./git-file";
 import {
   judge,
   parseBunOutput,
@@ -30,6 +29,7 @@ import {
   readQuarantine,
   report,
 } from "./flaky-tests";
+import { fetchRefs, gitIn } from "./git-file";
 import { testsRan } from "./test-floor";
 
 /**
@@ -66,10 +66,10 @@ export function browserParallel(cores: number): string[] {
  * step 371 s at most. 10 minutes is over three times that slowest group, for a fork's slower
  * runner and a cold image pull, and leaves the job's setup and earlier groups room inside its 25.
  */
-export const GROUP_LIMIT_MS = 10 * 60_000;
+const GROUP_LIMIT_MS = 10 * 60_000;
 
 /** The group limit, or CI_TEST_GROUP_LIMIT_MS's when set: how a test sees a group stopped. */
-export function groupLimitMs(value: string | undefined): number {
+function groupLimitMs(value: string | undefined): number {
   if (value === undefined || value.trim() === "") return GROUP_LIMIT_MS;
   const ms = Number(value);
   if (!Number.isInteger(ms) || ms <= 0) {
@@ -82,8 +82,9 @@ export function groupLimitMs(value: string | undefined): number {
 
 /**
  * How long a stopped group's processes get to end on SIGTERM, so a test's own cleanup (Playwright
- * closing its browsers) can run, before the rest are killed: GitHub's runner does the same with a
- * cancelled step (SIGINT, then SIGTERM, then SIGKILL).
+ * closing its browsers) can run, before the rest are killed: GitHub's runner stops a cancelled step
+ * the same way (SIGINT, then SIGTERM, then it kills the process tree;
+ * https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-cancellation).
  */
 const GRACE_MS = 5_000;
 
@@ -95,7 +96,7 @@ const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
  * so the test that hung is the one after that one, or the file's first when none had ended. Lines
  * are read as scripts/flaky-tests.ts's parseBunOutput reads them; `root` is put before a file's name.
  */
-export function whereItStood(
+function whereItStood(
   stderr: string,
   root = "",
 ): { file?: string; lastFinished?: string } {
@@ -122,7 +123,7 @@ export function whereItStood(
 }
 
 /** Every process below `roots`, from a `ps -A -o pid=,ppid=,stat=` table, each once. */
-export function descendants(roots: number[], table: string): number[] {
+function descendants(roots: number[], table: string): number[] {
   const children = new Map<number, number[]>();
   for (const line of table.split("\n")) {
     const [pid, ppid] = line.trim().split(/\s+/).map(Number);
@@ -142,7 +143,7 @@ export function descendants(roots: number[], table: string): number[] {
 }
 
 /** This machine's processes: pid, parent and state, one a line. */
-export function processTable(): string {
+function processTable(): string {
   const ps = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid=,stat="]);
   if (ps.exitCode !== 0) {
     throw new Error(`ps could not list processes: ${ps.stderr.toString()}`);
@@ -151,7 +152,7 @@ export function processTable(): string {
 }
 
 /** Those of `pids` still running: listed, and not a zombie waiting for its parent to reap it. */
-export function running(pids: number[], table = processTable()): number[] {
+function running(pids: number[], table = processTable()): number[] {
   const alive = new Set<number>();
   for (const line of table.split("\n")) {
     const [pid, , stat] = line.trim().split(/\s+/);

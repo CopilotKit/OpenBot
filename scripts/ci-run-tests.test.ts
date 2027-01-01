@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   chmodSync,
   copyFileSync,
@@ -14,7 +14,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
 import type { Subprocess } from "bun";
-import { browserParallel, running } from "./ci-run-tests";
+import { browserParallel } from "./ci-run-tests";
 
 // It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (170 ms on a laptop), at least 15 s, not bun's default 5 s.
 setDefaultTimeout(15_000);
@@ -330,8 +330,8 @@ describe("a group's time and output", () => {
     return runner;
   }
 
-  /** The processes of process group `group` still running. */
-  function inGroup(group: number): number[] {
+  /** The processes still running (a zombie is over) that are in `pids` or in process group `group`. */
+  function stillRunning(pids: number[], group: number): number[] {
     const ps = Bun.spawnSync(["ps", "-A", "-o", "pid=,pgid=,stat="]);
     return ps.stdout
       .toString()
@@ -339,7 +339,9 @@ describe("a group's time and output", () => {
       .map((line) => line.trim().split(/\s+/))
       .filter(
         ([pid, pgid, stat]) =>
-          pid && Number(pgid) === group && !stat?.startsWith("Z"),
+          pid &&
+          !stat?.startsWith("Z") &&
+          (pids.includes(Number(pid)) || Number(pgid) === group),
       )
       .map(([pid]) => Number(pid));
   }
@@ -370,8 +372,7 @@ describe("a group's time and output", () => {
       // browser: neither is left, nor anything else the runner started.
       const left = readFileSync(pids, "utf8").split("\n").filter(Boolean);
       expect(left).toHaveLength(2);
-      expect(running(left.map(Number))).toEqual([]);
-      expect(inGroup(runner.pid)).toEqual([]);
+      expect(stillRunning(left.map(Number), runner.pid)).toEqual([]);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

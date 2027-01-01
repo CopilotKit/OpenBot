@@ -1,5 +1,5 @@
-import { existsSync } from "node:fs";
 import { expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 
 // A group that ends only once its first test's result is in the runner's log, for
 // scripts/ci-run-tests.test.ts, which copies it into a checkout of its own as a test file and makes
