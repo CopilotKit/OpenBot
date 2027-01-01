@@ -144,7 +144,9 @@ function BotSpendLimit({ botId }: { botId: string }) {
         spentUsd={limit.spentUsd}
         state={state}
       />
-      <p className="bot-spend-hint">{limitHint(limit.resetsAt)}</p>
+      <p className="bot-spend-hint">
+        {limitHint(limit.resetsAt, limit.canChange)}
+      </p>
       {limit.canChange ? (
         <LimitForm botId={botId} limit={limit} />
       ) : (

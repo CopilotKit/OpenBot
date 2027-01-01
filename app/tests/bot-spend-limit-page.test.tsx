@@ -275,6 +275,9 @@ test("somebody the server says can't change it reads the limit, with nothing to 
   open(`/admin/spend/${BOT}`);
   await page().findByRole("progressbar", { name: "Monthly spend" });
   expect(document.querySelector("[data-spend-read-only]")).toBeTruthy();
+  // The words under the bar never ask somebody who can't raise the limit to raise it.
+  expect(page().queryByText(/until you raise the limit/)).toBeNull();
+  expect(page().queryByText(/until an admin raises the limit/)).toBeTruthy();
   expect(page().queryByRole("spinbutton")).toBeNull();
   expect(page().queryByRole("button", { name: "Save" })).toBeNull();
   expect(page().queryByRole("button", { name: "Remove limit" })).toBeNull();
