@@ -23,6 +23,7 @@ import {
 } from "@/lib/channels/queries";
 import { useStartChannel } from "@/lib/channels/start";
 import { useConversation } from "@/lib/copilot/conversation";
+import { quietRunPeriod } from "@/lib/copilot/quiet-run";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
@@ -35,9 +36,18 @@ import { queryClient } from "@/query-client";
  *   speaks as the person through the conversation (`useConversation().ask`), as any card's does;
  * - Home's box starting a conversation (`useStartChannel`), whose first message the conversation it
  *   opens sends (the seed).
- * What the server answers comes from the test.
+ * And a message typed in the conversation's own box, for the test's sends the server took or never
+ * got. What the server answers comes from the test.
  */
 setCurrentOrganization("default");
+/*
+ * The quiet period is the test's (`?quietMs=`), as run-ended-unheard.fixture.tsx takes it: nothing
+ * in a browser check can wait out the three quarters of a minute the app waits before it asks the
+ * server about a quiet run.
+ */
+quietRunPeriod.ms = Number(
+  new URLSearchParams(location.search).get("quietMs") ?? quietRunPeriod.ms,
+);
 queryClient.setQueryDefaults(authKeys.currentUser(), { staleTime: Infinity });
 queryClient.setQueryData(authKeys.currentUser(), {
   id: "sam",
