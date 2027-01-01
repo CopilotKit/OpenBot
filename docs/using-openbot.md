@@ -138,6 +138,30 @@ A Bot can do the same search for you. Ask it, for example, "find the conversatio
 about the Acme invoice", and it shows the Bots and the conversations that match in the chat, each
 opening when you press it.
 
+### Search everything, and filter your conversations
+
+From OpenBot 1.5, ⌘K or Ctrl+K (or the search button at the top right) opens **Search**. Before you
+type, it lists your four most recent conversations and the places you go most: a chat with the Bot
+you're looking at, **New Subthread**, **Inbox**, **All routines**, **Explore Bots**, **Global
+settings**, and that Bot's tasks and routines. Type two characters or more and it finds Bots, your
+conversations (each naming its Bot and where the words were), files in your conversations by name,
+where your OpenBot offers it, and the pages and actions whose name matches. Use the arrow keys and
+Enter, or press a row. **Show more conversations** lists more.
+
+The filter button beside the search box narrows the conversations, where your OpenBot offers it:
+
+- **All Bots**, or one Bot: only conversations with it.
+- **Led by**: **You** (the default), **Bot** (subthreads a Bot started for you), or **All**.
+- **Unread**, **For review** (waiting on you), **Pinned**, **Shared** (with another person, or with
+  more than one Bot) and **Archived**.
+
+Filters add up, and work together with the words you type. **Show results** closes them; each filter
+you chose stays as a chip under the search box, and pressing a chip removes that filter. **Reset**
+clears them all. Esc closes the filters first, then Search.
+
+A Bot can list your conversations with the same filters. Ask it, for example, "show my shared
+conversations with Research".
+
 ## Rename, pin, delete or share a conversation
 
 A conversation's menu (its **⋯** in the sidebar, or the menu at the top of the conversation) renames,

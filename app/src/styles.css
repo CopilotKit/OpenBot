@@ -49,6 +49,8 @@
 @import "./components/org-pages/bot-spend-limit.css";
 /* The new design's first visit: onboarding's card, drawn only where the new design is offered. */
 @import "./components/onboarding/first-visit.css";
+/* The new design's search menu (Cmd/Ctrl+K), drawn only where the new design is offered. */
+@import "./components/navigation/search-menu.css";
 
 /*
  * Streamdown draws a Bot's prose, and Tailwind only ships classes it can see used. Its markup lives
