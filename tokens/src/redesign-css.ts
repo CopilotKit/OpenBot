@@ -17,19 +17,20 @@ import type { Mode } from "./scheme";
 /*
  * app/src/redesign.css, written whole from redesign.ts and finishes.ts.
  *
- * WHERE IT APPLIES. Only under `data-redesign` on <html> (the server's `redesign` switch) and only in
- * the default skin: another skin keeps its identity. The selectors are `:root:where(...)` and
- * `.dark:where(...)`, the same weight as theme.css's `:root` and `.dark`, so this file wins over
- * theme.css by coming after it, and a customer's theme and the skins, which come after this file,
- * still win over it.
+ * WHERE IT APPLIES. Only under `data-redesign` on <html> (the server's `redesign` switch), in every
+ * skin: a skin is a variant of the new design's frame, drawn from these tokens, and keeps its
+ * identity through its layout, type and shapes, never its own colors. The selectors are
+ * `:root:where(...)` and `.dark:where(...)`, the same weight as theme.css's `:root` and `.dark`, so
+ * this file wins over theme.css by coming after it, and a customer's theme and the skins, which come
+ * after this file, still win over it.
  *
  * FINISH ROLES. `--bot` and the rest are set on any element marked `data-finish="<name>"`, light and
- * dark. Outside a finish (Home, Inbox, another skin) they fall back to the scheme's own tokens, so a
- * component that reads them draws something sensible anywhere.
+ * dark. Outside a finish (Home, Inbox) they fall back to the scheme's own tokens, so a component that
+ * reads them draws something sensible anywhere.
  */
 
-const ON = ":root:where([data-redesign]:not([data-skin]))";
-const ON_DARK = ".dark:where([data-redesign]:not([data-skin]))";
+const ON = ":root:where([data-redesign])";
+const ON_DARK = ".dark:where([data-redesign])";
 
 /** A finish's value for a role: a dotted path into its paint, with the design's own fallbacks. */
 function roleValue(paint: FinishPaint, field: string): string {
@@ -149,7 +150,7 @@ ${pairs(SHADOWS, "light")
 }
 
 /*
- * The new design's surfaces, glass and shadows, under \`data-redesign\` in the default skin only
+ * The new design's surfaces, glass and shadows, under \`data-redesign\`, in every skin
  * (tokens/src/redesign-css.ts says why the selectors are written this way).
  */
 ${ON} {

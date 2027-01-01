@@ -28,6 +28,7 @@ import {
   SwipeRow,
 } from "@/components/redesign-phone";
 import { KeptStateProvider } from "@/lib/kept-state";
+import { useActiveSkin } from "@/skins/registry";
 import { BotRail } from "./bot-rail/bot-rail";
 import { RailsToggle, useShellHotkeys } from "./rails-toggle";
 import { HiddenRailOpeners } from "./settings-openers";
@@ -151,22 +152,32 @@ function Shell({ list }: { list?: ReactNode }) {
   const panel = useSidePanel();
   const openPhoneList = useOpenPhoneList();
   useShellHotkeys();
+  // The person's skin, as a variant of this frame (skins/types.ts `SkinVariant`), or none.
+  const skin = useActiveSkin();
+  const variant = skin.variant;
+  const location = useRouterState({ select: (state) => state.location });
   // Inbox is across every Bot, so its pages have no Bot's subthread list beside them: the rail, then
   // Inbox, as the design draws it.
-  const atInbox = useRouterState({
-    select: (state) =>
-      state.location.pathname === "/inbox" ||
-      state.location.pathname.startsWith("/inbox/"),
-  });
-  const overlay = shell.small && shell.railsOpen;
+  const atInbox =
+    location.pathname === "/inbox" || location.pathname.startsWith("/inbox/");
+  // A skin that reaches the Bots and subthreads through its own chrome never draws the rails.
+  const railsHidden = variant?.rails === "hidden";
+  const overlay = !railsHidden && shell.small && shell.railsOpen;
   // A desktop keeps the Bot rail when the list is hidden; focus mode, and a small screen's closed
   // rails, hide both.
   const rails =
-    shell.focusMode || (shell.small && !shell.railsOpen)
+    railsHidden || shell.focusMode || (shell.small && !shell.railsOpen)
       ? "closed"
       : shell.railsOpen
         ? "open"
         : "list-closed";
+  const column = variant
+    ? (variant.column?.(
+        location.pathname,
+        location.search as Record<string, unknown>,
+      ) ?? "page")
+    : undefined;
+  const { Top, Bottom } = variant ?? {};
   return (
     <div
       className="redesign-shell"
@@ -174,6 +185,8 @@ function Shell({ list }: { list?: ReactNode }) {
       data-rails={rails}
       data-focus-mode={shell.focusMode ? "" : undefined}
       data-small={shell.small ? "" : undefined}
+      data-skin-variant={variant ? skin.id : undefined}
+      data-skin-column={column}
     >
       <div
         className="shell-rails"
@@ -199,8 +212,13 @@ function Shell({ list }: { list?: ReactNode }) {
         />
       ) : null}
       <div className="shell-main" inert={overlay}>
-        <RailsToggle />
-        <HiddenRailOpeners />
+        {railsHidden ? null : (
+          <>
+            <RailsToggle />
+            <HiddenRailOpeners />
+          </>
+        )}
+        {Top ? <Top /> : null}
         <SupportSessionBanner />
         <BillingBanner />
         <ConnectionBanner />
@@ -222,10 +240,12 @@ function Shell({ list }: { list?: ReactNode }) {
           <NeedsYouPanel />
           <ItemDialog />
         </div>
+        {Bottom ? <Bottom /> : null}
       </div>
       <SidePanelHost />
       {shell.small ? (
         <PhoneShell
+          tabs={!variant?.ownsPhoneTabs}
           closeList={() => panel.close()}
           listShown={
             panel.current?.name === "chats" || panel.current?.name === "bots"

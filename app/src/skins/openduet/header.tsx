@@ -230,7 +230,11 @@ export function readPageFacts(root: ParentNode): PageFacts {
   const title =
     root.querySelector('[data-slot="page-title"]')?.textContent?.trim() || null;
   const bar = header?.parentElement?.parentElement?.previousElementSibling;
-  const link = bar?.querySelector<HTMLAnchorElement>("a[href]");
+  // The new design's page draws its back link in its own bar (`RedesignPage`'s `settings-bar`).
+  const link =
+    root.querySelector<HTMLAnchorElement>(
+      '[data-slot="settings-bar"] a[href]',
+    ) ?? bar?.querySelector<HTMLAnchorElement>("a[href]");
   const href = link?.getAttribute("href");
   return {
     title,
