@@ -3289,7 +3289,10 @@ that paused at its limit. It shows one at a time; tap "2 / 3" to see them all. A
 reply** to answer a question in your own words in the message box. **Later** puts a request behind the others without
 deciding anything, and **Bring back** returns it. The dock folds to one line while you type. If a request changed or
 was answered elsewhere before your answer arrived, it says so and shows it as it is now; what you wrote can be copied
-or discarded, and is never sent to the changed request.
+or discarded, and is never sent to the changed request. Something new the Bot asks while you're there never takes
+the place of what you're looking at: the count goes up, and the new one waits after it, one tap away. Open the chat
+again and the dock shows what it showed last, unless it was something from elsewhere and the chat itself asked you
+something: that comes first.
 
 **When a request closes somewhere else**, it leaves the dock with a short line that says how it closed: what was
 decided ("Allowed once", "Denied", or that it ran out of time or closed when its work was stopped), who answered and

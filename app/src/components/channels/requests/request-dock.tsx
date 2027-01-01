@@ -46,6 +46,7 @@ import {
 import { failureSaid } from "@/lib/load-failure";
 import { offersTakeOver } from "@/lib/main-chat/driver";
 import {
+  newestCounted,
   rememberedSelection,
   rememberSelection,
   replyDraftKey,
@@ -419,10 +420,12 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
         dispatch({ type: "closeReply" });
       }
     }
+    const memory = rememberedSelection(conversationId);
     dispatch({
       type: "sync",
       items,
-      remembered: rememberedSelection(conversationId),
+      remembered: memory?.id ?? null,
+      rememberedSeen: memory?.seen ?? null,
       short: shortNow(),
     });
   }, [on, reading, items, byId, botId, conversationId]);
@@ -459,10 +462,19 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     dock.setAttribute("data-spotlight", "");
   }, [spotlit]);
 
-  // Each conversation remembers the request it had selected.
+  /*
+   * Each conversation remembers the request it showed, and the newest it had counted then, through
+   * this one path: whatever changes what is shown (paging, an answer, Later) or what is counted.
+   */
   useEffect(() => {
-    if (state.selectedId) rememberSelection(conversationId, state.selectedId);
-  }, [conversationId, state.selectedId]);
+    if (!state.selectedId) return;
+    const counted = new Set(state.order);
+    rememberSelection(
+      conversationId,
+      state.selectedId,
+      newestCounted(items, counted),
+    );
+  }, [conversationId, state.selectedId, state.order, items]);
 
   /*
    * The person moved: the heading of what they opened takes the focus, never its first answer. The
