@@ -788,17 +788,48 @@ function servingComputer(
     windows = false,
     removing = false,
     admin = false,
+    pausable = true,
+    paused = false,
+    refusePause,
+    logins = [],
+    copies = [{ id: "copy-1", takenAt: "2026-12-30T03:00:00Z", kind: "daily" }],
   }: {
+    /** The computer's saved copies, as listWorkspaceSnapshots answers them. */
+    copies?: { id: string; takenAt: string; kind: string }[];
     state?: string;
     activity?: string;
     desktop?: boolean;
     windows?: boolean;
     removing?: boolean;
     admin?: boolean;
+    /** What getComputer says of pausing: this person may (their own computer), and it is paused. */
+    pausable?: boolean;
+    paused?: boolean;
+    /** pauseComputer refuses as the spec's 409 does: others share the computer, or it is in use. */
+    refusePause?: "shared" | "inUse";
+    /** The person's saved logins for the sites this Bot signed in to (listSavedLogins with botId). */
+    logins?: { id: string; origin: string; username: string }[];
   } = {},
 ) {
   serving(bot, writes);
   const rest = globalThis.fetch;
+  let saved = logins.map((login) => ({
+    ...login,
+    createdAt: "2026-12-20T10:00:00Z",
+    updatedAt: "2026-12-20T10:00:00Z",
+    lastUsedAt: null,
+  }));
+  const status = () => ({
+    botId: bot.id,
+    state,
+    activity: {
+      state: activity,
+      since: activity === "idle" ? null : "2026-12-31T10:00:00Z",
+      conversation: null,
+    },
+    pausable,
+    paused,
+  });
   let signIns = [{ site: "https://folio.example", signedInAt: SIGNED_IN_AT }];
   let restore: unknown = null;
   let grants = desktop
@@ -916,19 +947,61 @@ function servingComputer(
     if (path === "/api/v2/organizations/default/conversations/chat-1/files")
       return Response.json({ items: [], nextCursor: null });
     if (path === COMPUTER && sent.method === "GET")
-      return Response.json({
-        botId: bot.id,
-        state,
-        activity: {
-          state: activity,
-          since: activity === "idle" ? null : "2026-12-31T10:00:00Z",
-          conversation: null,
-        },
-      });
-    if (path === `${COMPUTER}/wake`) {
+      return Response.json(status());
+    if (path === `${COMPUTER}/pause`) {
       writes.push(sent);
-      state = "starting";
-      return Response.json({ botId: bot.id, state });
+      if (refusePause)
+        return Response.json(
+          refusePause === "shared"
+            ? {
+                type: "https://open.bot/errors/conflict",
+                title: "The request conflicts with the current state.",
+                status: 409,
+                detail:
+                  "Everyone who uses this Bot shares its computer, so one person can't pause it. An admin can stop it on the Computers page.",
+                code: "CONFLICT",
+                category: "conflict",
+                retryable: false,
+              }
+            : {
+                type: "https://open.bot/errors/computer-in-use",
+                title: "This computer is in use.",
+                status: 409,
+                detail:
+                  "Finish the current session before changing this computer.",
+                code: "COMPUTER_IN_USE",
+                category: "conflict",
+                retryable: true,
+              },
+          {
+            status: 409,
+            headers: { "Content-Type": "application/problem+json" },
+          },
+        );
+      // Paused: the Bot's browser closes, its files stay.
+      paused = true;
+      state = "absent";
+      return Response.json(status());
+    }
+    if (path === `${COMPUTER}/resume`) {
+      writes.push(sent);
+      // Resuming never starts it: it starts on the Bot's next action.
+      paused = false;
+      return Response.json(status());
+    }
+    if (path === `${ME_PATH}/saved-logins` && sent.method === "GET") {
+      const botId = new URL(sent.path, "http://x").searchParams.get("botId");
+      return Response.json({
+        savedLogins: botId === bot.id ? saved : [],
+        passwordManager: true,
+        nextCursor: null,
+      });
+    }
+    if (path.startsWith(`${ME_PATH}/saved-logins/`)) {
+      writes.push(sent);
+      const id = path.slice(`${ME_PATH}/saved-logins/`.length);
+      saved = saved.filter((login) => login.id !== id);
+      return new Response(null, { status: 204 });
     }
     if (path === `${COMPUTER}/browser/sign-ins` && sent.method === "GET")
       return Response.json({ signIns });
@@ -943,9 +1016,7 @@ function servingComputer(
         computer: "person:dana",
         available: true,
         canRestore: true,
-        snapshots: [
-          { id: "copy-1", takenAt: "2026-12-30T03:00:00Z", kind: "daily" },
-        ],
+        snapshots: copies,
         restore,
       });
     if (path === `${COMPUTER}/restore`) {
@@ -981,16 +1052,20 @@ async function openComputerSettingsPage(view: ReturnType<typeof render>) {
   return page;
 }
 
-test("Computer settings opens in the panel with how the computer stands, and Resume starts an off computer through the same call opening its screen makes", async () => {
+test("Computer settings opens in the panel with how the computer stands: asleep when off on its own, with nothing to resume", async () => {
   const writes: SentRequest[] = [];
   servingComputer(BOT, writes);
   const view = draw(BOT.id);
   const page = await openComputerSettingsPage(view);
 
+  // Off on its own is asleep, not paused: it starts on the Bot's next action, so nothing resumes it.
   const open = await within(page).findByRole("button", {
-    name: /^Open computer\s*Paused/,
+    name: /^Open computer\s*Asleep/,
   });
   expect(open).toBeTruthy();
+  expect(
+    within(page).queryByRole("button", { name: /^Resume computer/ }),
+  ).toBeNull();
   expect(
     within(page).getByText(
       "Files and sign-ins on this computer carry across chats.",
@@ -1004,29 +1079,128 @@ test("Computer settings opens in the panel with how the computer stands, and Res
     }),
   ).toBeNull();
 
-  fireEvent.click(
-    within(page).getByRole("button", { name: "Resume computer" }),
-  );
-  await waitFor(() =>
-    expect(writes.map((write) => [write.method, write.path])).toContainEqual([
-      "POST",
-      `${COMPUTER}/wake`,
-    ]),
-  );
-  expect(
-    writes.find((write) => write.path.endsWith("/wake"))?.key,
-  ).toBeTruthy();
-  // Starting now: the row says so, and there is nothing left to resume.
-  await within(page).findByRole("button", {
-    name: /^Open computer\s*Starting/,
-  });
-  expect(
-    within(page).queryByRole("button", { name: "Resume computer" }),
-  ).toBeNull();
+  expect(writes.filter((write) => write.method !== "GET")).toEqual([]);
 
   // Back returns to Bot settings.
   fireEvent.click(within(page).getByRole("button", { name: "Back" }));
   await view.findByRole("complementary", { name: "Bot settings" });
+});
+
+test("Pause computer pauses the Bot's computer for the person, and Resume computer resumes it without starting it", async () => {
+  const writes: SentRequest[] = [];
+  servingComputer(BOT, writes, { state: "ready" });
+  const view = draw(BOT.id);
+  const page = await openComputerSettingsPage(view);
+  await within(page).findByRole("button", { name: /^Open computer\s*Ready/ });
+
+  fireEvent.click(
+    await within(page).findByRole("button", { name: /^Pause computer/ }),
+  );
+  await waitFor(() =>
+    expect(
+      writes.find((write) => write.path === `${COMPUTER}/pause`),
+    ).toMatchObject({ method: "POST" }),
+  );
+  expect(
+    writes.find((write) => write.path === `${COMPUTER}/pause`)?.key,
+  ).toBeTruthy();
+  // The server's flag says paused: the row says so, and offers Resume in Pause's place.
+  await within(page).findByRole("button", {
+    name: /^Open computer\s*Paused/,
+  });
+  expect(
+    within(page).queryByRole("button", { name: /^Pause computer/ }),
+  ).toBeNull();
+
+  fireEvent.click(
+    within(page).getByRole("button", { name: /^Resume computer/ }),
+  );
+  await waitFor(() =>
+    expect(
+      writes.find((write) => write.path === `${COMPUTER}/resume`),
+    ).toMatchObject({ method: "POST" }),
+  );
+  // Resumed, it stays off until the Bot next needs it: asleep, never started from here.
+  await within(page).findByRole("button", {
+    name: /^Open computer\s*Asleep/,
+  });
+  await within(page).findByRole("button", { name: /^Pause computer/ });
+  expect(writes.some((write) => write.path.endsWith("/wake"))).toBe(false);
+});
+
+test("Pause says the server's own words when it refuses: others share the computer, or it is in use", async () => {
+  for (const [refusePause, said] of [
+    [
+      "shared",
+      "Everyone who uses this Bot shares its computer, so one person can't pause it. An admin can stop it on the Computers page.",
+    ],
+    ["inUse", "Finish the current session before changing this computer."],
+  ] as const) {
+    cleanup();
+    queryClient.clear();
+    globalThis.fetch = originalFetch;
+    servingComputer(BOT, [], { state: "ready", refusePause });
+    const view = draw(BOT.id);
+    const page = await openComputerSettingsPage(view);
+    fireEvent.click(
+      await within(page).findByRole("button", { name: /^Pause computer/ }),
+    );
+    expect((await within(page).findByRole("alert")).textContent).toBe(said);
+    // Nothing changed: it still stands as it did, with Pause to try again.
+    within(page).getByRole("button", { name: /^Open computer\s*Ready/ });
+  }
+});
+
+test("Pause shows only where the server says the person may pause it, and only while nothing uses the computer", async () => {
+  for (const options of [
+    { state: "ready", pausable: false },
+    { state: "ready", activity: "working" },
+    { state: "ready", activity: "held" },
+  ]) {
+    cleanup();
+    queryClient.clear();
+    globalThis.fetch = originalFetch;
+    servingComputer(BOT, [], options);
+    const view = draw(BOT.id);
+    const page = await openComputerSettingsPage(view);
+    await within(page).findByRole("button", { name: /^Open computer\s*\S/ });
+    await settleReactWork();
+    expect(
+      within(page).queryByRole("button", { name: /^Pause computer/ }),
+    ).toBeNull();
+  }
+});
+
+test("the logins saved for the sites this Bot signed in to are listed, and Forget removes one from the Vault, asked in the page", async () => {
+  const writes: SentRequest[] = [];
+  servingComputer(BOT, writes, {
+    state: "ready",
+    logins: [
+      { id: "login-1", origin: "https://www.folio.example", username: "dana" },
+    ],
+  });
+  const view = draw(BOT.id);
+  const page = await openComputerSettingsPage(view);
+  const row = await within(page).findByRole("button", {
+    name: /^folio\.example\s*dana/,
+  });
+  // Never a password: the site and the username, nothing else.
+  expect(row.textContent).not.toMatch(/password/i);
+  fireEvent.click(row);
+  const forget = within(page).getByRole("group", {
+    name: "Forget your login for folio.example?",
+  });
+  expect(writes.filter((write) => write.method !== "GET")).toEqual([]);
+  fireEvent.click(within(forget).getByRole("button", { name: "Forget" }));
+  await waitFor(() =>
+    expect(
+      writes.find((write) => write.path.endsWith("/saved-logins/login-1")),
+    ).toMatchObject({ method: "DELETE" }),
+  );
+  // Gone from the Bot's list at once, and the section with it.
+  await waitFor(() =>
+    expect(within(page).queryByText("Saved logins")).toBeNull(),
+  );
 });
 
 test("Sign out and Restore ask in the page, as the design does, and write through today's calls", async () => {
@@ -1066,11 +1240,11 @@ test("Sign out and Restore ask in the page, as the design does, and write throug
   );
   expect(within(page).queryByRole("group")).toBeNull();
   fireEvent.click(copy());
-  fireEvent.click(
-    within(
-      within(page).getByRole("group", { name: "Restore this copy?" }),
-    ).getByRole("button", { name: "Restore it" }),
-  );
+  // The confirm says, in today's words, that the whole computer goes back, for every Bot on it.
+  const asked = within(page).getByRole("group", { name: "Restore this copy?" });
+  expect(asked.textContent).toContain("for every Bot that runs on it");
+  expect(asked.textContent).toContain("so you can undo this");
+  fireEvent.click(within(asked).getByRole("button", { name: "Restore it" }));
   await waitFor(() =>
     expect(
       writes.find((write) => write.path.endsWith("/restore")),
@@ -1079,6 +1253,30 @@ test("Sign out and Restore ask in the page, as the design does, and write throug
   // The restore under way is said, and the copies wait for it.
   await within(page).findByRole("status");
   await waitFor(() => expect(copy().hasAttribute("disabled")).toBe(true));
+});
+
+/*
+ * What today's Computer page says beside its sign-ins and saved copies is said here too: what signing
+ * out doesn't do, how copies are kept, and that there are none yet, rather than no section at all.
+ */
+test("Signed in says what signing out leaves alone, and Saved copies says how copies are kept, even before the first", async () => {
+  servingComputer(BOT, [], { state: "ready", copies: [] });
+  const view = draw(BOT.id);
+  const page = await openComputerSettingsPage(view);
+  await within(page).findByRole("button", { name: /^folio\.example/ });
+  expect(
+    within(page).getByText(/^Signing out of a site doesn't sign the Bot out/),
+  ).toBeTruthy();
+  expect(
+    await within(page).findByRole("heading", { name: "Saved copies" }),
+  ).toBeTruthy();
+  expect(
+    within(page).getByText(/once a day and keeps the last 7\./),
+  ).toBeTruthy();
+  expect(within(page).getByText(/^No saved copies yet\./)).toBeTruthy();
+  expect(
+    within(page).queryByRole("button", { name: /Saved automatically/ }),
+  ).toBeNull();
 });
 
 test("while a Bot is using the computer, Sign out and Restore ask nothing and change nothing, and there is no Resume", async () => {

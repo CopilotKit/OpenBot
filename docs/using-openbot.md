@@ -382,13 +382,23 @@ at the top of the Computer panel, and **Computer settings** opens in the panel. 
 you were.
 
 - **Open computer** opens the Bot's computer beside the conversation. Under it is how the computer
-  is: Ready, Starting, In use, Waiting for you, You have control, or Paused when it's off. While it's
-  off, **Resume computer** starts it.
+  is: Ready, Starting, In use, Waiting for you, You have control, Asleep when it's off until the Bot
+  next needs it, or Paused when you've paused it.
+- **Pause computer** closes the Bot's browser there, and the Bot does nothing on the computer for you
+  until you press **Resume computer**, which lets it start again on the Bot's next action. Pause shows
+  only on your own computer and while nothing is using it; when the server refuses, the page says why.
+  See [Pause a Bot's computer](#pause-a-bots-computer).
 - Under that is who shares it: the Bot's files and sign-ins carry across your chats, or, for an
   isolated Bot, everybody who uses the Bot shares them.
 - **Signed in** lists each site the Bot's browser is signed in to. Press one, then **Sign out**, and
-  its browser forgets that sign-in. **Saved copies**, where your OpenBot keeps them, lists the
-  computer's saved copies: press one, then **Restore it**. Both ask first, in the page, and wait
+  its browser forgets that sign-in. Signing out of a site doesn't sign the Bot out of Google or
+  another account the site signed you in with. **Saved logins** lists the logins in your Vault for
+  the sites the Bot signed in to, by site and username: press one, then **Forget**.
+- **Saved copies**, where your OpenBot keeps them: OpenBot saves the computer's files and browser
+  sign-ins once a day and keeps the last 7. Press one, then **Restore it**: every file and sign-in
+  goes back to how it was then, for every Bot that runs on that computer, and OpenBot saves the
+  computer as it is now first, as "Before restore", so you can undo it. Until the first copy is
+  saved, it says there are none yet. Sign out and Restore both ask first, in the page, and wait
   while a Bot is using the computer or you have control of it.
 - If the computer hasn't been used for a while and is about to lose its files and sign-ins, a notice
   under **Open computer** says on which day. Using the Bot before then keeps everything.
@@ -1235,8 +1245,9 @@ status.
 
 ## Pause a Bot's computer
 
-To stop a Bot using its computer for you, open the Bot's page, and on its **Settings** tab open
-**Computer**, then press **Pause computer**. The Bot's browser there closes, and the Bot does nothing
+To stop a Bot using its computer for you, press the sliders beside a conversation's Bot to open
+**Bot settings**, open **Computer**, then press **Pause computer**. The Bot's browser there
+closes, and the Bot does nothing
 on the computer for you until you press **Resume computer**: a routine or a task that needs it stops
 and says the computer is paused. Its files and sign-ins stay, and your other Bots, and other people,
 carry on. Pause shows only while nothing is using the computer.
@@ -1249,11 +1260,11 @@ and waits for you to allow it.
 
 ## See a Bot's saved login
 
-When you sign a Bot in to a site and tick **Save to Vault**, the Bot's **Computer** page lists that
-login, by site and username, never its password. Press **Forget** beside it to remove it from your
-Vault: the Bot's browser stays signed in, and the next time it needs to sign in there, it asks you.
-Your Vault
-under **Account access** lists every login you've saved, for all your Bots.
+When you sign a Bot in to a site and tick **Save to Vault**, **Saved logins** in the Bot's **Computer
+settings** lists that login, by site and username, never its password. Press it, then **Forget**, to
+remove it from your Vault: the Bot's browser stays signed in, and the next time it needs to sign in
+there, it asks you. Your Vault under **Account access** lists every login you've saved, for all your
+Bots.
 
 ## Clear a Bot's browser (admins)
 

@@ -4,18 +4,18 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import type { Team } from "@/lib/api/generated/model";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { deploymentBody } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { teamBotOf } from "./bots-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 import { CALLS, waitingRequests } from "./settings-tool-cards-bots.calls";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * The Bots settings tools' cards (`manage_bot`, `share_bot`) hold their layout in a conversation, and
@@ -285,6 +285,7 @@ const APPROVAL_TITLES: Record<string, string[]> = {
     "Stop Scout's delegated task",
     "Restore Scout's computer from a saved copy",
   ],
+  "computer-pause": ["Pause Scout's computer for you"],
   computer: ["Turn on Scout's computer"],
   "model-gateway": ["Let Scout use this OpenBot's models"],
 };
@@ -364,6 +365,15 @@ const SCREENS: Screen[] = [
   {
     name: "cards-computer",
     path: "/conversation/computer",
+    cards: true,
+    ready: async (page) => {
+      await waitingFor(page);
+      await page.getByText("Open Computer").first().waitFor();
+    },
+  },
+  {
+    name: "cards-computer-pause",
+    path: "/conversation/computer-pause",
     cards: true,
     ready: async (page) => {
       await waitingFor(page);

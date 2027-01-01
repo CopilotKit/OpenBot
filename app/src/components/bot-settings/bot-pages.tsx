@@ -36,7 +36,6 @@ import {
 } from "@/lib/bot-lifecycle/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
-import { BotPluginsSections } from "./bot-plugins";
 import {
   AddFactPage,
   BotChanges,
@@ -47,6 +46,7 @@ import {
   GrantsPage,
   SharingChoices,
 } from "./bot-page-lists";
+import { BotPluginsSections } from "./bot-plugins";
 import { ButtonRow, LinkRow, useFollow } from "./rows";
 import {
   AgentUrlPage,
