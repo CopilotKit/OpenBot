@@ -334,6 +334,7 @@ import {
   cachedVoiceArchive,
   loadVoiceArchive,
   useVoiceArchive,
+  type VoiceChatEntry,
   voiceArchiveContext,
   withVoiceChats,
 } from "@/lib/voice/archive";
@@ -1211,6 +1212,16 @@ export function ChannelChat({
     });
   }
   const joinGatePromise = joinGate.current;
+  /*
+   * How many sends are waiting on the join, and how to end the join's replay for them: see the join
+   * effect's `sendWaiting`. And how many times the join has read the store onto the agent, so a send
+   * that waited through one doesn't read the same store again (`deliver`).
+   */
+  const sendsWaitingForJoin = useRef(0);
+  const cutJoinForSend = useRef<() => void>(() => {});
+  /** Whether the roster said a turn was going here as the latest message was sent (`say`). */
+  const workingWhenSent = useRef(false);
+  const joinReads = useRef(0);
 
   /**
    * Opened once the join has replayed the thread, or given up, and before history is read. Every
@@ -1567,6 +1578,19 @@ export function ChannelChat({
     const gate = joinedGate();
     joined.current = gate;
     if (previousGate) void gate.promise.then(previousGate.open);
+    /*
+     * A MESSAGE WAITING TO GO ENDS THE REPLAY THEN, NOT AT THE DEADLINE. The store's copy of the
+     * history is what a join cut short is followed by anyway (the read below), and a message waiting
+     * was held for the rest of the replay for nothing: on staging every send from Home waited the
+     * whole `JOIN_DEADLINE_MS` behind a long main chat's replay, then the read, before its run left
+     * (1.8 s in Chromium, 2 s in WebKit). Only the wait ends sooner: a join carrying a turn the Bot
+     * is still writing is kept exactly as at the deadline (`answering`), and the message waits as
+     * queued behind it. See `deliver`.
+     */
+    const sendWaiting = new Promise<void>((resolve) => {
+      cutJoinForSend.current = resolve;
+      if (sendsWaitingForJoin.current > 0) resolve();
+    });
     // Before the connect: it is handed the subscribers the agent has when it starts.
     const lastRun = followLastRun(agent);
     /*
@@ -1631,7 +1655,7 @@ export function ChannelChat({
         joined = await joinWithin({
           // A turn too: restoring a thread can run the calls it left unanswered.
           connect: whileObserved(agent, () => joinKept(copilotkit, agent)),
-          deadline: afterMs(JOIN_DEADLINE_MS),
+          deadline: Promise.race([afterMs(JOIN_DEADLINE_MS), sendWaiting]),
           detach: () => agent.detachActiveRun(),
           /*
            * A Bot still answering keeps the join, which streams the rest of its reply in. Heard from
@@ -1649,7 +1673,14 @@ export function ChannelChat({
            */
           answering: () =>
             lastRun.running() ||
-            (turnsRef.current === 0 && rosterSaysWorking(channel.id)),
+            (turnsRef.current === 0 && rosterSaysWorking(channel.id)) ||
+            /*
+             * NOR A TURN THE ROSTER KNEW OF BEFORE THIS PAGE'S OWN MESSAGE WAS SENT, WHEN THAT
+             * MESSAGE ENDS THE REPLAY EARLY. The replay may not have reached the run going yet, so
+             * it is asked about as the roster's turn always is (`reachable`): live, the join is
+             * kept and the message queues behind it, as when the replay got there first.
+             */
+            (sendsWaitingForJoin.current > 0 && workingWhenSent.current),
           /*
            * A turn the replay has carried is being heard. One only the roster knows of is checked
            * with the server, which is asked the way a quiet run is: when it cannot answer, nothing
@@ -1913,6 +1944,8 @@ export function ChannelChat({
           // Still an unanswered read for the reconnect to ask again about, whatever the retries do.
           unanswered.current = true;
         } else if (isCurrent) {
+          // The store, read just now and on the agent: a send that waited on this join doesn't read it again.
+          joinReads.current += 1;
           setUnreadable(stored.unreadable);
           setHistoryAvailability("ready");
           setHistoryReadFailed(false);
@@ -3476,6 +3509,28 @@ export function ChannelChat({
     sent?: Message,
     firstTaskRun?: FirstTaskRun,
   ) => {
+    /*
+     * NO READ WAITS BEHIND ANOTHER IN FRONT OF THE RUN. As Claude and ChatGPT send, the request leaves
+     * as soon as what it carries is known, and everything else the page does catches up beside it.
+     * A send from Home used to wait for the join, then the voice chats, then the stored thread, one
+     * after another. So every read the run needs starts here, together: the voice chats and the
+     * onboarding answer now, beside the join; the join itself is ended for this message rather than
+     * left to replay to its deadline (`sendWaiting`); and the stored thread the join has just read
+     * onto the agent is not read again. What the run carries is exactly what it carried before.
+     * send-leaves-at-once.test.tsx holds it, and send-reads-together.test.ts keeps a read from being
+     * put in front of the run again.
+     */
+    const joinReadsBefore = joinReads.current;
+    // The first message of a conversation just made here: no call has been had in it (`fresh`).
+    const first = firstOfFresh.current;
+    const voiceRead: Promise<VoiceChatEntry[]> | null = first
+      ? null
+      : loadVoiceArchive(channel.id);
+    // Not yet a rejection nobody hears: it is awaited below, or the send has failed before then.
+    voiceRead?.catch(() => undefined);
+    const onboardingRead = firstTaskRun
+      ? sharesOnboardingData()
+      : Promise.resolve(false);
     // Wait briefly for the runtime agent instance before adding the message.
     if (!isReadyRef.current) {
       await Promise.race([
@@ -3499,12 +3554,19 @@ export function ChannelChat({
        * goes once the turn is over; otherwise it is said as not sent and its words go back in the box.
        */
       let joinedInTime = false;
-      await Promise.race([
-        joinGatePromise.then(() => {
-          joinedInTime = true;
-        }),
-        afterMs(SEND_WAITS_FOR_JOIN_MS),
-      ]);
+      // The join's replay ends for this message now (`sendWaiting`), unless it carries a turn.
+      sendsWaitingForJoin.current += 1;
+      cutJoinForSend.current();
+      try {
+        await Promise.race([
+          joinGatePromise.then(() => {
+            joinedInTime = true;
+          }),
+          afterMs(SEND_WAITS_FOR_JOIN_MS),
+        ]);
+      } finally {
+        sendsWaitingForJoin.current -= 1;
+      }
       if (!joinedInTime) {
         if (agentRef.current.isRunning) throw new StillWorkingError();
         turnFailure.current = NOT_SENT;
@@ -3520,14 +3582,17 @@ export function ChannelChat({
     // used throughout, so the message, the repair and the run cannot land on two different agents.
     // Give initial voice history time to restore, while keeping ordinary chat usable on failure.
     setVoiceContextNotice(null);
-    // The first message of a conversation just made here: no call has been had in it (`fresh`).
-    const first = firstOfFresh.current;
     firstOfFresh.current = false;
+    /*
+     * Started with the send, above, and given as long from here as it always was: a read that came
+     * in by then is in the run as it was, and one slower than that is left out as it was.
+     */
     let voiceHistoryTimer: ReturnType<typeof setTimeout> | undefined;
-    const priorCalls = first
-      ? []
-      : await Promise.race([
-          loadVoiceArchive(channel.id),
+    const priorCalls =
+      voiceRead === null
+        ? []
+        : await Promise.race([
+          voiceRead,
           new Promise<never>((_resolve, reject) => {
             voiceHistoryTimer = setTimeout(
               () => reject(new Error("Voice history timed out")),
@@ -3547,8 +3612,14 @@ export function ChannelChat({
      * A call this screen holds no answer for is answered from the stored thread first, so the repair
      * further down only ever explains a call nothing answered. Before this message is added, so each
      * answer goes in beside its call rather than after the person's words. See `withStoredAnswers`.
+     *
+     * Not when the join this send waited on has just read the store onto the agent: every answer the
+     * store holds is on the agent from that read, and asking again only held the run one more read.
      */
-    if (unansweredToolCalls(target.messages).size > 0) {
+    if (
+      unansweredToolCalls(target.messages).size > 0 &&
+      joinReads.current === joinReadsBefore
+    ) {
       const stored = await readThreadMessages(
         channel.threadId,
         runtimeAgentId,
@@ -3595,7 +3666,7 @@ export function ChannelChat({
      */
 
     const voiceHistory = voiceArchiveContext(priorCalls);
-    const reportOnboarding = firstTaskRun && (await sharesOnboardingData());
+    const reportOnboarding = firstTaskRun && (await onboardingRead);
     // Older development calls used a system row, which built-in agents discard.
     const previousVoiceContextId = `voice-history:${channel.id}`;
     if (
@@ -4366,6 +4437,8 @@ export function ChannelChat({
     // On the agent by the end, or never sent (`deliver` took it off again): not drawn from here.
     const noLongerOutgoing = () =>
       setOutgoing((drawn) => (drawn?.id === message.id ? null : drawn));
+    // Before this turn lights the roster's row itself (`duringTurn`): see the join's `answering`.
+    workingWhenSent.current = rosterSaysWorking(channel.id);
     return duringTurn(async () => {
       let reply: string;
       try {
