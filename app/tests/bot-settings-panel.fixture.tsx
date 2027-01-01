@@ -610,8 +610,42 @@ async function answer(
       totalIsAtLeast: false,
       retention: { auditDays: 365, conversationDays: 90 },
     });
+  /*
+   * The person's own settings the Approvals, Memory and Notifications pages read with the Bot's, as
+   * the server answers them for someone who set nothing: approvals on, no rules of their own or the
+   * organization's, no memory sources, nowhere else to reach them, apps not locked down.
+   */
+  const settings = SETTINGS[path];
+  if (method === "GET" && settings) return Response.json(settings);
   return problem(404, "NOT_FOUND");
 }
+
+const ORG_PATH = `/api/v2/organizations/${ORG.id}`;
+const SETTINGS: Record<string, unknown> = {
+  [`${ORG_PATH}/people/me/approval-preferences`]: {
+    enabled: true,
+    autoReview: false,
+    hostCommands: "ask",
+    effectiveHostCommands: "ask",
+  },
+  [`${ORG_PATH}/people/me/approval-rules`]: {
+    approvalRules: [],
+    nextCursor: null,
+  },
+  [`${ORG_PATH}/approval-settings`]: {
+    enforceAutoReview: false,
+    customRulesEnabled: true,
+    hostCommandsCap: "allow",
+    actionKinds: {},
+  },
+  [`${ORG_PATH}/approval-rules`]: { approvalRules: [], nextCursor: null },
+  [`${ORG_PATH}/people/me/memory-sources`]: { sources: [], nextCursor: null },
+  [`${ORG_PATH}/people/me/destinations`]: {
+    destinations: [],
+    nextCursor: null,
+  },
+  [`${ORG_PATH}/settings/apps`]: { lockedDown: false },
+};
 
 /** One of the organization's teams, as a member who manages none of them sees it (Team). */
 function team(

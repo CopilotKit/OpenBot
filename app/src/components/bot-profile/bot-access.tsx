@@ -61,20 +61,20 @@ import {
 import { queryClient } from "@/query-client";
 
 /** The two roles a person or team is given, as a person reads them. */
-const ROLES: Record<BotGrantRole, string> = {
+export const ROLES: Record<BotGrantRole, string> = {
   user: "User",
   bot_admin: "Bot admin",
 };
 
 /** Any role, the owner's included, as a person reads it. */
-function roleWords(role: string | null | undefined): string {
+export function roleWords(role: string | null | undefined): string {
   if (role === "owner") return "Owner";
   if (role === "bot_admin") return "Bot admin";
   return "User";
 }
 
 /** A grant's role as one of the two a grant can have; anything else reads as User. */
-function grantRole(role: string): BotGrantRole {
+export function grantRole(role: string): BotGrantRole {
   return role === "bot_admin" ? "bot_admin" : "user";
 }
 
@@ -149,7 +149,7 @@ export function SharedWithSection({
   );
 }
 
-function alreadyShared(access: BotAccess) {
+export function alreadyShared(access: BotAccess) {
   return {
     people: new Set(
       access.grants
@@ -560,7 +560,7 @@ function OwnerRow({
 }
 
 /** Where one way of reaching a Bot comes from, as a person reads it. */
-function viaWords(via: BotAccessVia, personName: string) {
+export function viaWords(via: BotAccessVia, personName: string) {
   switch (via.source) {
     case "owner":
       return { who: personName, how: "Owner" };

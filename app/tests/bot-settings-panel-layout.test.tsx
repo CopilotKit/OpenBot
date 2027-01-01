@@ -490,10 +490,10 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               `bot-share-conversations-${device}-${theme}-${engine}`,
             );
 
-            // Shared with, its owner and Check someone's access (Bot Admin), in the panel's width:
-            // every control keeps today's place on the page, in one row pattern. Each starts at the
-            // edge the choices' glyphs start at, the owner's role and Change owner go under the
-            // owner's name so the name keeps the row's width, and nothing runs past the panel.
+            // Shared with, its owner and Check someone's access (Bot Admin), in the design's rows
+            // (bot-settings-sharing.test.tsx holds each control once and working): each starts at
+            // the edge the choices' glyphs start at, the owner's name keeps the row's width, and
+            // nothing runs past the panel.
             const sharingPage = page.locator(
               '.bot-settings[data-page="sharing"]',
             );
@@ -502,7 +502,7 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             });
             await checkHeading.scrollIntoViewIfNeeded();
             await sharingPage
-              .getByRole("button", { name: "Change owner" })
+              .getByRole("button", { name: /^Change owner/ })
               .waitFor();
             await style(page);
             for (const control of [
@@ -526,12 +526,14 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
                 );
               const heading = (name: string) =>
                 at(
-                  [...root.querySelectorAll("h2")].find(
+                  [...root.querySelectorAll("h2, h3")].find(
                     (one) => one.textContent === name,
                   ),
                 );
-              const owner = root.querySelector('[data-row="owner"]');
-              const title = owner?.querySelector('[data-slot="item-title"]');
+              const owner = root.querySelector(
+                "[data-shared-with] [data-static]",
+              );
+              const title = owner?.querySelector(".bot-settings-text b");
               const body = at(root.closest("#side-panel-body"));
               return {
                 lefts: {
@@ -545,17 +547,10 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
                   )?.x,
                   sharedWith: heading("Shared with")?.x,
                   addPeople: field("Add people or teams")?.x,
-                  owner: at(owner?.querySelector('[data-slot="item-media"]'))
-                    ?.x,
+                  owner: at(owner?.querySelector(".bot-settings-glyph"))?.x,
                   checkAccess: heading("Check someone's access")?.x,
                   checkField: field("Name or email")?.x,
                 },
-                ownerWords: at(
-                  owner?.querySelector('[data-slot="item-content"]'),
-                ),
-                ownerActions: at(
-                  owner?.querySelector('[data-slot="item-actions"]'),
-                ),
                 ownerLines: title
                   ? Math.round(
                       title.getBoundingClientRect().height /
@@ -592,16 +587,9 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
                 name,
                 off: true,
               });
-            // The owner's name on at most two lines, its role and Change owner under it, from where
-            // its words start.
+            // The owner's name on at most two lines beside its role.
             expect(shared.ownerLines).toBeGreaterThan(0);
             expect(shared.ownerLines).toBeLessThanOrEqual(2);
-            if (!shared.ownerWords || !shared.ownerActions)
-              throw new Error("the owner's row has no words or no actions");
-            near(shared.ownerActions.x, shared.ownerWords.x);
-            expect(shared.ownerActions.top).toBeGreaterThanOrEqual(
-              shared.ownerWords.bottom - 1,
-            );
             expect(shared.overflowing).toEqual([]);
             await save(page, `bot-shared-with-${device}-${theme}-${engine}`);
 
