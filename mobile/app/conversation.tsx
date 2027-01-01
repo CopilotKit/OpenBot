@@ -151,6 +151,7 @@ import { type LiveStore, liveStore, useLive } from "../src/live-store";
 import { sendTagged } from "../src/main-chat/api";
 import { withoutHidden } from "../src/main-chat/hidden-messages";
 import { SentLine, SentLook } from "../src/main-chat/sent-bubble";
+import { MentionableContext } from "../src/components/mention-words";
 import { BelowUnreadLine } from "../src/main-chat/unread-line";
 import { useMainChat } from "../src/main-chat/use-main-chat";
 import { joined, moved, type Seam } from "../src/message-pages";
@@ -1162,6 +1163,18 @@ function PlainConversation({
     () => (lookOn ? { paint: sentPaint } : null),
     [lookOn, sentPaint],
   );
+  // In the new design, the Bots a person's message can tag, each drawn as the design's chip in their bubble.
+  const mentionable = useMemo(
+    () =>
+      lookOn
+        ? (botList ?? []).map((bot) => ({
+            id: bot.id,
+            name: bot.name,
+            bot: { seed: bot.avatarSeed || null, finish: bot.finish },
+          }))
+        : [],
+    [lookOn, botList],
+  );
   // In a main chat, where the person is reading decides whether what arrives gets the unread line.
   const inMainChat = mainChat.on;
   const scrolled = mainChat.scrolled;
@@ -1612,38 +1625,40 @@ function PlainConversation({
         >
           <View className="flex-1">
             <SentLook.Provider value={sentLook}>
-              <Transcript
-                store={store}
-                list={list}
-                newest={shownNewest}
-                readRows={readRowsNow}
-                mineItems={mineItems}
-                approvalItems={approvalItems}
-                readAnswers={readAnswers}
-                readReport={readReport}
-                botName={botName}
-                botIds={botIds ?? NO_BOTS}
-                signedIn={Boolean(session)}
-                renderItem={renderItem}
-                header={header}
-                footer={footer}
-                onLoadOlder={loadOlder}
-                sending={Boolean(sending)}
-                calls={calls}
-                carryOn={carryOn}
-                botId={agentId}
-                me={person}
-                people={people}
-                refusals={refusedIn.refusals}
-                speaker={
-                  speakers.get(agentId) ??
-                  speakers.get(botsHere[0]?.id ?? "") ??
-                  NO_SPEAKER
-                }
-                scroll={scroll}
-                side={side}
-                stopped={stopped}
-              />
+              <MentionableContext.Provider value={mentionable}>
+                <Transcript
+                  store={store}
+                  list={list}
+                  newest={shownNewest}
+                  readRows={readRowsNow}
+                  mineItems={mineItems}
+                  approvalItems={approvalItems}
+                  readAnswers={readAnswers}
+                  readReport={readReport}
+                  botName={botName}
+                  botIds={botIds ?? NO_BOTS}
+                  signedIn={Boolean(session)}
+                  renderItem={renderItem}
+                  header={header}
+                  footer={footer}
+                  onLoadOlder={loadOlder}
+                  sending={Boolean(sending)}
+                  calls={calls}
+                  carryOn={carryOn}
+                  botId={agentId}
+                  me={person}
+                  people={people}
+                  refusals={refusedIn.refusals}
+                  speaker={
+                    speakers.get(agentId) ??
+                    speakers.get(botsHere[0]?.id ?? "") ??
+                    NO_SPEAKER
+                  }
+                  scroll={scroll}
+                  side={side}
+                  stopped={stopped}
+                />
+              </MentionableContext.Provider>
             </SentLook.Provider>
             {/* An empty conversation opens on the Bot: its orb, its name and what it does, in the middle of the page. */}
             {opensOnBot && current ? (

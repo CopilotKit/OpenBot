@@ -725,7 +725,9 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   as a piece of work of its own, shown in your chat with both Bots and a short title of the Bot's
   own. The other Bot's answer comes back in your chat when it is ready, and the link opens the work
   to follow it. To start a subthread with other Bots yourself, use **New Subthread** and tag them
-  there.
+  there. A Bot or person you tag shows in your sent message as it did in the box, with its picture
+  and name, in your chats, subthreads and groups, on a computer and on a phone. A Bot you can't use
+  shows as plain words, and nothing is handed to it: your Bot says so and does the work itself.
   From anywhere, ⌘N or Ctrl+N in OpenBot Desktop (**File → New Subthread** in a Mac's menu bar), or
   ⌘K or Ctrl+K and **New Subthread** in a browser, starts one where you choose the Bot.
 - **Work the Bot does for you.** When a Bot works on something you asked, it says so in your chat and
