@@ -12,6 +12,7 @@ import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { RedesignFrame } from "@/components/redesign-shell/frame";
 import { RoutinesHome } from "@/components/routines/routines-home";
 import { WorkspaceButton } from "@/components/workspace/workspace";
+import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
 /**
@@ -45,6 +46,10 @@ const BOT = {
   isolationActive: false,
   isolationOffReason: null,
 };
+
+// The person's organization, as the signed-in app sets it once its list answers: the new design is
+// asked for by organization (`redesignQueryOptions`).
+setCurrentOrganization(ORG.id);
 
 function problem(status: number, code: string): Response {
   return new Response(JSON.stringify({ status, code, title: code }), {
@@ -114,13 +119,17 @@ async function answer(
     });
   if (method === "GET" && path === `${org}/conversations`)
     return Response.json({ conversations: [], nextCursor: null });
-  // No routines, goals or proactive checks yet: Routines offers its examples.
-  if (method === "GET" && path === `${org}/routines`)
+  // No routines, goals or proactive checks yet: Routines offers its examples. Asked under the
+  // person's organization or the app's default one (schedules-api.ts), answered the same.
+  const list = /^\/api\/v2\/organizations\/[^/]+\/([a-z-]+)$/.exec(path)?.[1];
+  if (method === "GET" && list === "routines")
     return Response.json({ routines: [], nextCursor: null });
-  if (method === "GET" && path === `${org}/goals`)
+  if (method === "GET" && list === "goals")
     return Response.json({ goals: [], nextCursor: null });
-  if (method === "GET" && path === `${org}/check-ins`)
+  if (method === "GET" && list === "check-ins")
     return Response.json({ checkIns: [], allowed: true, nextCursor: null });
+  if (method === "GET" && list === "check-in-items")
+    return Response.json({ checkInItems: [], nextCursor: null });
   return problem(404, "NOT_FOUND");
 }
 

@@ -224,6 +224,11 @@ describe.skipIf(!asked)("Today's Routines address in the side panel", () => {
             expect(example.y).toBeGreaterThanOrEqual(above.y + above.h);
           }
           await save(page, `routines-address-${device}-${theme}`);
+        } catch (error) {
+          // What was drawn when it failed, for whoever reads the failure.
+          await style(page).catch(() => undefined);
+          await save(page, `failed-routines-address-${device}-${theme}`);
+          throw error;
         } finally {
           await page.close();
         }
