@@ -230,6 +230,16 @@ describe("the Tasks tab lists what the web app's Tasks tab lists", () => {
     // The badge says the server's count of the whole list, past the page the phone read.
     expect(needsYouCount(list)).toBe(page.counts.needsYou);
     expect(needsYouCount({ ...list, counts: undefined })).toBe(4);
+    /*
+     * What the person put off for Later waits and counts for nothing, as on the web's For review.
+     * Red before: the tab counted it as one more thing waiting.
+     */
+    expect(
+      needsYouCount({
+        ...list,
+        counts: { ...page.counts, needsYou: 5, later: 2 },
+      }),
+    ).toBe(3);
   });
 
   test("Proactivity 2 is read through the generated client, and an OpenBot from before each part is not an error", async () => {

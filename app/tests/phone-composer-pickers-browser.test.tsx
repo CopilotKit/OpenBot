@@ -512,42 +512,46 @@ describe.skipIf(!asked)("the message box's pickers on a phone", () => {
       }
     }, 120_000);
 
+  /*
+   * A BOT THAT HANDS WORK OUT TAKES THE PICK. Found in 1.5 (1 Jan 2027): the General Assistant nobody
+   * set hands work out, and its main chat, subthreads and Home held Auto on with nothing to pick, as
+   * the server dropped the pick on the orchestrator's own turn. The server now uses it (as Claude
+   * Code's /model sets the main conversation's model), so with two models each box draws the picker:
+   * Auto on, free to turn off for a model of the person's own, for a Bot that does the work itself and
+   * for one that hands it out alike, on a phone and on a desktop.
+   */
   for (const engine of engines)
-    test(`with two models the main chat and a subthread draw the picker, and a Bot that hands work out holds Auto, in ${engine}`, async () => {
+    test(`with two models the main chat, a subthread and Home draw the picker, for a Bot that hands work out too, at 390 and 1280, in ${engine}`, async () => {
       severalModels = true;
-      for (const place of ["main", "subthread"] as const) {
-        kind = place;
-        const page = await open(
-          engine,
-          DESKTOP,
-          "light",
-          `/channel/${CONVERSATION}`,
-          null,
-        );
-        // The picker: Auto on, and free to turn off for a model of the person's own.
-        const auto = await autoSwitch(page);
-        await expectSettled(() => said(auto)).toEqual({
-          name: null,
-          checked: "true",
-          unavailable: null,
-          focusable: true,
-        });
-        await page.close();
-      }
-      // The General Assistant nobody set hands work out: no pick is used, so Auto is held.
-      botMode = "orchestrate";
-      kind = "main";
-      const page = await open(
-        engine,
-        DESKTOP,
-        "light",
-        `/channel/${CONVERSATION}`,
-        null,
-      );
-      const held = await autoSwitch(page);
-      await expectSettled(() => said(held)).toEqual(HELD_SAYS);
-      await page.close();
-    }, 120_000);
+      for (const mode of ["self", "orchestrate"] as const)
+        for (const size of [PHONE, DESKTOP])
+          for (const [place, path] of [
+            ["main", `/channel/${CONVERSATION}`],
+            ["subthread", `/channel/${CONVERSATION}`],
+            ["home", "/"],
+          ] as const) {
+            botMode = mode;
+            kind = place === "home" ? "plain" : place;
+            const page = await open(engine, size, "light", path, null);
+            const auto = await autoSwitch(page);
+            await expectSettled(() => said(auto)).toEqual({
+              name: null,
+              checked: "true",
+              unavailable: null,
+              focusable: true,
+            });
+            await expectSettled(() =>
+              page.getByRole("switch", { name: HELD, exact: true }).count(),
+            ).toBe(0);
+            if (shots && engine === "chromium" && mode === "orchestrate")
+              await shoot(
+                page,
+                shots,
+                `picker-handsout-${place}-${size.width}-light`,
+              );
+            await page.close();
+          }
+    }, 240_000);
 
   test.if(!!shots && engines.includes("chromium"))(
     "screenshots: the box at 390 and 320 wide, light and dark",

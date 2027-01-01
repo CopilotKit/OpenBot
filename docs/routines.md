@@ -142,6 +142,18 @@ automation): each run returns to the same conversation with its context.
 Routine runs are not in your Inbox: **Done today** in your Inbox is what on that list was finished
 today, and it links here.
 
+## When a run has nothing to report
+
+A run that finds nothing you need to know stays quiet. Its Bot answers "Nothing to report.", and
+OpenBot keeps that on the run, under **Runs**, and in the conversation's history, but doesn't post it
+as news: the conversation doesn't turn unread, no notice comes, and the Bot's orb gets no mark. A run
+that finds something posts it as always. What the run asks you (an approval or a question) still waits
+for you in Inbox, whatever it reports. It works the same for every Bot, built in or connected over
+AG-UI, because the rule is in the run's own instruction. Codex's automations and ChatGPT's tasks do
+the same: they tell you when a run found something worth reporting.
+
+A run you start with **Test** always shows what it said, even when there's nothing to report.
+
 ## Creating one
 
 Three ways, and either of the first two writes a routine or a goal with the same store calls.
