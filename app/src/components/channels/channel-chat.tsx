@@ -119,6 +119,7 @@ import {
   refusedTurnsQueryOptions,
 } from "@/lib/channels/queries";
 import { withRefusedTurns } from "@/lib/channels/refused-turns";
+import { serverHasMessage } from "@/lib/channels/message-held";
 import { rosterLineMatches, runReply } from "@/lib/channels/run-reply";
 import { onBotSaidOffTheList } from "@/lib/channels/said-off-the-list";
 import { askAgain, wordsOf } from "@/lib/channels/ask-again";
@@ -1169,6 +1170,9 @@ export function ChannelChat({
   const pageSizeRef = useRef<number | undefined>(undefined);
   pageSizeRef.current =
     capabilities?.runHistoryByReference === true ? HISTORY_PAGE : undefined;
+  // Whether the conversation is shared, read when a kept message is asked of the server.
+  const sharedRef = useRef(channel.shared);
+  sharedRef.current = channel.shared;
   /**
    * Where the older messages begin when the agent holds only the newest part of the conversation
    * (`olderThan` of the read that brought it): what the next older page is read before. Undefined
@@ -1784,8 +1788,43 @@ export function ChannelChat({
           const delivered =
             stored.messages.some((message) => message.role === "user") ||
             agent.messages.some((message) => message.role === "user");
-          if (putBackFirstMessage(channel.id, delivered))
-            setComposerOpenings((count) => count + 1);
+          /*
+           * Never one a page still open is sending: a tab closed in the middle leaves it to the next
+           * page, another tab still sending keeps it. One this page waited on is decided on the
+           * thread read again, as the one read here is older than its page going.
+           */
+          const still = () => current;
+          // The newest page again, as the opening reads it: never the whole conversation.
+          const readAgain = async () => {
+            const again = await readThreadMessages(
+              channel.threadId,
+              runtimeAgentId,
+              { pageSize: pageSizeRef.current },
+            );
+            return again.availability === "ready" ? again.messages : null;
+          };
+          /*
+           * A kept message not in that page, when the page is not the whole conversation (it moved on
+           * past the message, from a phone, say): the server is asked for that one message, so a
+           * message it has is never offered to send again (`serverHasMessage`).
+           */
+          const askServer =
+            stored.olderThan !== undefined
+              ? (id: string) =>
+                  serverHasMessage(
+                    { id: channel.id, shared: sharedRef.current },
+                    runtimeAgentId,
+                    id,
+                  )
+              : undefined;
+          void putBackFirstMessage(
+            channel.id,
+            delivered,
+            still,
+            readAgain,
+          ).then((putBack) => {
+            if (putBack && still()) setComposerOpenings((count) => count + 1);
+          });
           /*
            * AND ANY MESSAGE AN EARLIER PAGE DREW AS SENT AND WAS GONE BEFORE IT LEFT (`keepUnsent`):
            * back in the box, said as not sent, unless the thread has it: the message under its own
@@ -1795,17 +1834,33 @@ export function ChannelChat({
             [...stored.messages, ...agent.messages].map(({ id }) => id),
           );
           // What a failed send put in the box while its page went away, when the server had the
-          // message after all: out of the box again, by its id (`takeBackDelivered`).
-          if (takeBackDelivered(channel.id, inThread))
-            setComposerOpenings((count) => count + 1);
-          const unsent = putBackUnsent(channel.id, inThread);
-          if (unsent?.said === "put back")
-            setComposerOpenings((count) => count + 1);
-          if (unsent !== null && turnsRef.current === 0) {
-            // Try again sends it under the id it first went under (`sendUnsentAgain`).
-            setUnsentTurn(unsent.id);
-            setRunError((shown) => shown ?? { message: NOT_SENT });
-          }
+          // message after all: out of the box again, by its id (`takeBackDelivered`). Never while
+          // the page that put it there is still open, as above.
+          void takeBackDelivered(
+            channel.id,
+            inThread,
+            still,
+            readAgain,
+            askServer,
+          ).then((changed) => {
+            if (changed && still()) setComposerOpenings((count) => count + 1);
+          });
+          void putBackUnsent(
+            channel.id,
+            inThread,
+            still,
+            readAgain,
+            askServer,
+          ).then((unsent) => {
+            if (unsent === null || !still()) return;
+            if (unsent.said === "put back")
+              setComposerOpenings((count) => count + 1);
+            if (turnsRef.current === 0) {
+              // Try again sends it under the id it first went under (`sendUnsentAgain`).
+              setUnsentTurn(unsent.id);
+              setRunError((shown) => shown ?? { message: NOT_SENT });
+            }
+          });
         }
       } finally {
         // Cleared on failure too: placeholders over an empty transcript promise messages that are

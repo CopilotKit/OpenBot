@@ -34,6 +34,28 @@ export const STAGED_FILE_HELD_MS = 24 * 60 * 60 * 1000;
 /** A draft nobody has come back to for this long is dropped, so the browser does not keep them forever. */
 const FORGOTTEN_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 
+/**
+ * THE ONE RULE FOR HOW LONG ANYTHING KEPT FOR A PERSON'S BOX LASTS: a draft, its picks, and every
+ * record kept beside it (kept-first-message.ts). Kept since `savedAt`, it is too old once nobody has
+ * come back to it for `FORGOTTEN_AFTER_MS`; a record with no date is as old as can be. Whatever
+ * reads one drops it then, and the once-a-visit sweep (`forgetOldDrafts`) drops the rest, so the
+ * person's words never stay in the browser for good under a conversation nobody opens again.
+ */
+export function keptTooLong(savedAt: unknown, now = Date.now()): boolean {
+  return typeof savedAt !== "number" || now - savedAt > FORGOTTEN_AFTER_MS;
+}
+
+/**
+ * Records kept beside drafts under a name of their own (`prefix`), dropped by the same sweep: `read`
+ * reads one, dropping it when it is too old (`keptTooLong`).
+ */
+export function sweepWithDrafts(
+  prefix: string,
+  read: (key: string) => unknown,
+): void {
+  sweeps.push({ prefix, read, done: false });
+}
+
 /** A file already uploaded for this message: enough to draw its chip and send it, never its bytes. */
 export type SavedStagedFile = {
   attachmentId: string;
@@ -131,11 +153,13 @@ export function sendingDraftLeftBehind(group: string): string | undefined {
 }
 
 export function readSavedDraft(key: string): SavedDraft | undefined {
+  // The first box read in a visit drops what nobody came back to, wherever it was kept.
+  forgetOldDrafts();
   try {
     const raw = localStore().getItem(key);
     if (!raw) return undefined;
     const draft = parseDraft(JSON.parse(raw));
-    if (!draft || Date.now() - draft.savedAt > FORGOTTEN_AFTER_MS) {
+    if (!draft || keptTooLong(draft.savedAt)) {
       localStore().removeItem(key);
       return undefined;
     }
@@ -168,7 +192,7 @@ export function readTabDraft(key: string): SavedDraft | undefined {
     const raw = sessionStore().getItem(key);
     if (!raw) return undefined;
     const draft = parseDraft(JSON.parse(raw));
-    if (!draft || Date.now() - draft.savedAt > FORGOTTEN_AFTER_MS) {
+    if (!draft || keptTooLong(draft.savedAt)) {
       sessionStore().removeItem(key);
       return undefined;
     }
@@ -244,11 +268,7 @@ function readKeptPicks(key: string): DraftPicks {
   try {
     const kept = JSON.parse(localStore().getItem(key) ?? "null");
     if (!kept) return {};
-    if (
-      typeof kept.savedAt === "number" &&
-      Date.now() - kept.savedAt <= FORGOTTEN_AFTER_MS
-    )
-      return parsePicks(kept);
+    if (!keptTooLong(kept.savedAt)) return parsePicks(kept);
     localStore().removeItem(key);
   } catch {
     /* Nothing that can be read was kept. */
@@ -345,15 +365,36 @@ function isEmptyDraft(draft: SavedDraft): boolean {
   return !words && draft.staged.length === 0 && draft.heldFiles === 0;
 }
 
-let swept = false;
-/** Once a visit: drop drafts nobody has come back to in a long while. */
+/** What the once-a-visit sweep reads: drafts, their picks, and the records kept beside them. */
+const sweeps: {
+  prefix: string;
+  read: (key: string) => unknown;
+  done: boolean;
+}[] = [
+  { prefix: PREFIX, read: readSavedDraft, done: false },
+  { prefix: PICKS_PREFIX, read: readKeptPicks, done: false },
+];
+
+/**
+ * Once a visit, on the first box read or written: drop what nobody has come back to in a long while
+ * (`keptTooLong`). A kind of record named later in the visit (`sweepWithDrafts`) is swept when it is.
+ */
 function forgetOldDrafts() {
-  if (swept) return;
-  swept = true;
-  for (let index = localStore().length - 1; index >= 0; index--) {
-    const name = localStore().key(index);
-    if (name?.startsWith(PREFIX)) readSavedDraft(name);
-    if (name?.startsWith(PICKS_PREFIX)) readKeptPicks(name);
+  const due = sweeps.filter((sweep) => !sweep.done);
+  if (due.length === 0) return;
+  for (const sweep of due) sweep.done = true;
+  try {
+    // Every name first: a browser may number what is left anew as each one goes (Chromium does).
+    const names: string[] = [];
+    for (let index = 0; index < localStore().length; index++) {
+      const name = localStore().key(index);
+      if (name !== null) names.push(name);
+    }
+    for (const name of names)
+      for (const sweep of due)
+        if (name.startsWith(sweep.prefix)) sweep.read(name);
+  } catch {
+    /* Without storage nothing was kept. */
   }
 }
 
