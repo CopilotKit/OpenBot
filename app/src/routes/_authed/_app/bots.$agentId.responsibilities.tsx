@@ -6,7 +6,11 @@ export const Route = createFileRoute(
   "/_authed/_app/bots/$agentId/responsibilities",
 )({
   beforeLoad: async ({ context, params }) => {
-    await toBotSettings(context.queryClient, params.agentId, "/responsibilities");
+    await toBotSettings(
+      context.queryClient,
+      params.agentId,
+      "/responsibilities",
+    );
     throw redirect({
       to: "/bots/$agentId/routines",
       params: { agentId: params.agentId },

@@ -19,8 +19,8 @@ import {
 } from "@/components/artifacts/artifact-panel";
 import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewer";
 import { ConversationPrivacy } from "@/components/bot-admin/sharing/conversation-privacy";
-import { BotSettingsFromAddress } from "@/components/bot-settings/from-address";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
+import { BotSettingsFromAddress } from "@/components/bot-settings/from-address";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
   CanvasButton,

@@ -4,11 +4,7 @@ import {
   todaysBotPagePath,
 } from "@openbot/shared/bot-settings-addresses";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  createFileRoute,
-  redirect,
-  useNavigate,
-} from "@tanstack/react-router";
+import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { BotProfileRoutePage } from "@/components/bot-profile/page";
 import { openInBotAdmin } from "@/lib/bot-admin/redirect";

@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ProactivityScreen } from "@/components/bot-proactivity/proactivity-screen";
-import { toBotSettings } from "./-bot-settings-address";
 import { ReportsToScreen } from "@/components/bot-proactivity/reports-to-screen";
+import { toBotSettings } from "./-bot-settings-address";
 
 /** Who a Bot tells what it finds: your Chief of Staff, or you directly. From its Proactivity tab. */
 export const Route = createFileRoute(

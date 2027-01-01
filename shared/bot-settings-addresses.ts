@@ -91,7 +91,10 @@ export function botSettingsPath(
 }
 
 /** Today's page for a page of Bot settings: where its address opens in today's design. */
-export function todaysBotPagePath(botId: string, page: BotSettingsPage): string {
+export function todaysBotPagePath(
+  botId: string,
+  page: BotSettingsPage,
+): string {
   const today: string = BOT_SETTINGS_PAGES[page].today;
   return today.startsWith("/bots")
     ? today

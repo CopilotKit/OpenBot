@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ProactivityScreen } from "@/components/bot-proactivity/proactivity-screen";
-import { toBotSettings } from "./-bot-settings-address";
 import { ScheduleScreen } from "@/components/bot-proactivity/schedule-screen";
+import { toBotSettings } from "./-bot-settings-address";
 
 /** How often a Bot looks: its own schedule, or its Chief of Staff's. From its Proactivity tab. */
 export const Route = createFileRoute(
@@ -9,11 +9,7 @@ export const Route = createFileRoute(
 )({
   // In the new design: the Bot's Proactivity, in its plan panel beside its chat.
   beforeLoad: ({ context, params }) =>
-    toBotSettings(
-      context.queryClient,
-      params.agentId,
-      "/proactivity/schedule",
-    ),
+    toBotSettings(context.queryClient, params.agentId, "/proactivity/schedule"),
   component: SchedulePage,
 });
 

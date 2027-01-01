@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ProactivityScreen } from "@/components/bot-proactivity/proactivity-screen";
-import { toBotSettings } from "./-bot-settings-address";
 import { LearnedNote } from "@/components/suggestions/proactivity-page";
+import { toBotSettings } from "./-bot-settings-address";
 
 /**
  * What a Bot has learned is and isn't worth raising for the person, on a screen of its own: a

@@ -4,8 +4,8 @@ import { InstructionsSkillsTab } from "@/components/bot-admin/instructions-skill
 import { useLearnedRoot } from "@/components/bot-admin/learned-tree";
 import { BotPage } from "@/components/bot-profile/bot-tabs";
 import { openInBotAdmin } from "@/lib/bot-admin/redirect";
-import { toBotSettings } from "./-bot-settings-address";
 import { searchTextEntry } from "@/lib/search-text";
+import { toBotSettings } from "./-bot-settings-address";
 
 /**
  * A Bot's Instructions & skills (Bot Admin): its INSTRUCTIONS.md and the skills Bot admins wrote, as a
