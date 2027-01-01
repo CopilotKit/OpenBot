@@ -44,7 +44,10 @@ Where your OpenBot offers the new design, setup is one card: OpenBot and what yo
 on the left, the screen you're on at the right, with **Back** (the arrow) and the dashes at its top
 and the screen's buttons at its foot. **Welcome** shows the Bots already in your workspace and how
 many there are. **Sign out** is at the card's top right. The demo calendar for OpenBot for
-Business opens in the card, under the offer. On a phone the card fills the screen.
+Business opens in the card, under the offer. Your first task is the card's last screen, **Start
+your first task**: pick one of the suggested tasks, each with the Bot it goes to, or change the
+message under them, then press **Start task**. Setup is then done and OpenBot opens the
+conversation with the Bot at work. On a phone the card fills the screen.
 
 ## Home
 

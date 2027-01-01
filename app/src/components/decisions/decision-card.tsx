@@ -6,6 +6,7 @@ import { Badge, type Tone } from "@/components/gallery/frame";
 import { IconCheck } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { isComposing } from "@/lib/composing";
+import { useListWords } from "@/lib/inbox/design-words";
 import { type Failure, failureSaid } from "@/lib/load-failure";
 import { EASE_OUT } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -106,6 +107,8 @@ export function DecisionCard({
   const waiting = !answer;
   const held = submitting || disabled;
   const keyed = useNewestDecision(id, waiting && !held);
+  // The chip's word: the new design's one signal for what waits on the person, or today's.
+  const listWords = useListWords();
 
   const values = [...options.map((option) => option.value)];
   if (other) values.push(OTHER);
@@ -185,7 +188,7 @@ export function DecisionCard({
             {answer ? (
               <Badge tone={answer.tone}>{answer.label}</Badge>
             ) : (
-              <Badge tone="caution">Waiting on you</Badge>
+              <Badge tone="caution">{listWords.waiting}</Badge>
             )}
           </motion.span>
         </AnimatePresence>

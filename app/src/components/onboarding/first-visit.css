@@ -239,6 +239,74 @@
   line-height: 1.4;
 }
 
+/*
+ * The first task's rows (first-visit-task.tsx), the design's choice rows: the Bot's orb, its name
+ * over the task, and a circle that is ticked on the picked row. 21 under the lead, as the lead's
+ * own margin puts what follows it.
+ */
+.fv-choices {
+  margin-top: 21px;
+}
+.fv-choice {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  gap: 14px;
+  width: 100%;
+  min-width: 44px;
+  min-height: 53px;
+  margin-top: 3px;
+  padding: 12px 13px;
+  border-radius: var(--radius);
+  text-align: left;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.fv-choice > .fv-choice-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fv-choice > :not(.fv-choice-text) {
+  flex: none;
+}
+/* The message, two lines tall as the design's, not grown to its words. */
+.fv-body textarea.fv-message {
+  field-sizing: fixed;
+}
+.fv-choice b {
+  font-size: 14.5px;
+  font-weight: 540;
+}
+.fv-choice small {
+  display: block;
+  margin-top: 1px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.fv-choice .fv-choice-mark {
+  flex: none;
+  width: 19px;
+  height: 19px;
+  color: var(--muted-foreground);
+}
+.fv-choice[aria-pressed="true"] {
+  background: var(--accent);
+}
+.fv-choice[aria-pressed="true"] .fv-choice-mark {
+  color: var(--foreground);
+}
+.fv-choice:disabled {
+  opacity: 0.76;
+  cursor: default;
+}
+.fv-error {
+  margin: 14px 0 0;
+  font-size: 14px;
+  color: var(--destructive);
+}
+
 /* A booking calendar opened from OpenBot for Business, under the step. */
 .fv-booking {
   margin-top: 21px;
@@ -309,6 +377,7 @@
 
 @media (hover: hover) {
   .fv-header-button:hover,
+  .fv-choice:hover:not(:disabled),
   .fv-sign-out:hover {
     background: var(--accent);
   }
@@ -364,6 +433,10 @@
       padding-inline: 13px;
       gap: 8px;
     }
+    & .fv-choice {
+      gap: 10px;
+      padding: 10px 11px;
+    }
   }
 }
 .fv-backdrop {
@@ -406,6 +479,10 @@
   }
   .fv-card .fv-mini {
     margin-bottom: 14px;
+  }
+  .fv-card .fv-choice {
+    padding: 7px 10px;
+    min-height: 46px;
   }
 }
 @media (max-height: 400px) {
