@@ -64,6 +64,7 @@ import {
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
 import { chatPlaceOf } from "@/components/main-chat/use-main-chat-view";
+import { PlanHeadingButtons } from "@/components/planning/plan-heading";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
@@ -536,6 +537,12 @@ function RouteComponent() {
                     ) : null}
                   </div>
                   <div className="flex shrink-0 flex-row gap-1.5">
+                    {mainHeading && leadBot ? (
+                      <PlanHeadingButtons
+                        bot={{ id: leadBot.id, name: leadBot.name }}
+                        chat={channelId}
+                      />
+                    ) : null}
                     {chief ? <ChiefOfStaffActions /> : null}
                     {task ? (
                       <Button

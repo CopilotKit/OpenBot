@@ -281,6 +281,34 @@ Atlas as Sales", "rename the Sales group to Revenue", "fold Sales", "archive thi
 "unarchive the invoices one" or "move this pin to the top". The Bot shows each change on a card,
 with the order as it is afterwards.
 
+### A Bot's tasks, routines and goals
+
+In the new design, a conversation's heading has **Tasks**, **Routines** and **Goals**. Each opens the
+same panel for that conversation's Bot, on that tab; switching tabs keeps you in the one panel. The
+panel's head has **About**, which says what the tab is for with an example, and on Tasks, **Give a
+task**: write what to ask the Bot and press **Start task**, and it goes to the Bot in your chat with
+it, as if you had sent it there.
+
+- **Tasks** lists what the Bot holds on your Tasks list. **For review** is what waits on you, with its
+  answer on the row: **Mark done** or **Keep open** for a task the Bot says looks finished, **Try
+  again** for one that couldn't finish, **Review** for an approval and **Answer** for a question, which
+  open under the row so you can answer there. A card asked in a conversation opens that conversation.
+  **In progress** is what the Bot is working on, with **Stop**. **Done** is folded; open it to
+  **Reopen** a task. **Inbox**, under the list, has what waits on you from every Bot.
+- **Routines** lists the Bot's routines and goals, each with the one thing worth knowing first:
+  waiting for your decision, running now, its conversation deleted, its last run that couldn't
+  finish, completed, paused, or when it runs. **New routine** opens New routine for this Bot.
+- **Goals** lists the Bot's goals and how many are active. An active goal whose Bot has recorded its
+  progress as numbers shows them with a bar, such as "4,400 of 5,000 signups"; otherwise it shows the
+  Bot's own words for it. **Set a goal** opens New routine for this Bot, where what you write makes a
+  goal.
+
+Press a routine or a goal to open it in the panel: **Run now**, **Edit**, its switch (**Routine on**
+or **Goal on**), **Complete** for a goal, its conversation, a routine's runs, and **Delete**, which
+asks first. **Back** returns to the list where you left it. Under the Routines and Goals lists,
+**Proactivity** opens the Bot's Proactivity, and **Routines for all Bots** lists every Bot's routines
+and goals, under the box that writes a routine from a sentence.
+
 ## Your chat with a Bot, and its subthreads
 
 Where your organization has the new design, each Bot has one chat with you: **Chat with** the Bot.
