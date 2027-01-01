@@ -142,8 +142,8 @@ export function AutoRow({
   const id = useId();
   const said = useId();
   /*
-   * HELD ON: Auto is on and there is nothing else to run (one model, or a Bot that hands work out;
-   * lib/models/model-control.ts). It stays a switch a screen reader can reach and name, says it is
+   * HELD ON: Auto is on and there is nothing else to run (one model; lib/models/model-control.ts).
+   * It stays a switch a screen reader can reach and name, says it is
    * unavailable, and nothing turns it off. Natively disabled, it lost its name and its focus.
    */
   const locked = on && !offered;

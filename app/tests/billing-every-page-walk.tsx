@@ -517,16 +517,22 @@ export async function walkEveryPage(
      * push is a press inside the app, which the new design takes over for some addresses and opens
      * what they name over the screen instead (bots-address.tsx `BotsAddressesOpenHere`): that
      * navigation is stopped and never settles, and the walk waited on it for ever.
+     *
+     * The walk waits on what the visit says, that it is done, with no clock of its own
+     * (scripts/real-clock-bounds.ts): a visit that never says so meets the wait's own limit and is
+     * named, and the walk goes on.
      */
-    const went = await act(() =>
-      Promise.race([
-        app.router
-          .navigate({ to: page, replace: true } as never)
-          .then(() => true),
-        new Promise<false>((done) => setTimeout(() => done(false), 10_000)),
-      ]),
+    let went = false;
+    act(() => {
+      void app.router
+        .navigate({ to: page, replace: true } as never)
+        .then(() => {
+          went = true;
+        });
+    });
+    await waitFor(() => expect(went).toBe(true), { timeout: 10_000 }).catch(
+      () => stuck.push(page),
     );
-    if (!went) stuck.push(page);
     const landed = app.router.state.location.pathname;
     await waitFor(() => expect(walkState(app)).toBe(said), {
       timeout: 5_000,

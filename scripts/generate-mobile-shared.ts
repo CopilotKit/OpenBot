@@ -65,6 +65,8 @@
  * - feature-gates.ts: shared/feature-gates.ts, word for word, so a feature this OpenBot doesn't have set up
  *   reads on the phone as it does in the web app ("Slack isn't available on this OpenBot yet."), never sending
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
+ * - hand-back-words.ts: shared/hand-back-words.ts, word for word, so Hand back names the Bot and the work, and says
+ *   what stays as it is, on the phone as on the web. Each app kept its own copy, and both named the Bot alone.
  * - inbox-words.ts and old-design-words.ts: shared/inbox-words.ts and shared/old-design-words.ts, word for word, so
  *   the phone says where something stands, and whose schedule a Bot looks on and where it reports, in the web app's
  *   words in either design: For review and "On your checks across Bots' schedule" in the new one, Needs you and "On
@@ -142,6 +144,7 @@ export const COPIED = [
   "conversation-state.ts",
   "coordinator.ts",
   "feature-gates.ts",
+  "hand-back-words.ts",
   "home-recipient.ts",
   "inbox-words.ts",
   "membership-words.ts",

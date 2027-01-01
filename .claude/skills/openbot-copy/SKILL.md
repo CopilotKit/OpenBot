@@ -24,7 +24,8 @@ One word for one thing, everywhere a person can see it.
 | **Bot**, **Bots** (capitalised) | What a person creates, talks to and gives work to. | agent, coworker, assistant, AI |
 | **agent** | Only an outside framework's program, in the places that are about connecting one: "an agent you already run", "AG-UI agent". | Bot, when the thing is a Bot |
 | **agent**, **Agents** | What a Bot hands work to, listed on the Agents page: OpenBot's own, a framework OpenBot runs, or one you run. Never for the Bot itself. | Bot, worker, subagent |
-| **connector** | Access to a service a Bot uses, such as Gmail, Google Drive or Notion. | app, integration, a plugin (one connector is never "a plugin") |
+| **connector** | Access to a service a Bot uses, such as Gmail, Google Drive or Notion. | app (for the connector itself), integration, a plugin (one connector is never "a plugin") |
+| **app** | The outside service a connector links to, such as Gmail or Slack: what a person searches for, signs in to and connects. Never a second name for the connector. The new design draws it four times, kept as drawn: Add connector's search, "Search apps and actions"; Duplicate Bot's "Private copy without chats, keys or app access"; onboarding's step "Connect your apps"; and its summary row "Connected apps". | the connector, "Add app", "All apps" for connectors |
 | **Connectors** (the page) | The page in the sidebar that lists the connectors and accounts every Bot uses as you: the every-Bot page of Connectors. On a Bot's page the same thing is the **Connectors** row, and in the new design's Bot settings the **Plugins** row (below). Where a sentence could mean either, say "Connectors in the sidebar". | Connections (as a page name), connected accounts, linked accounts |
 | **Plugins** | A navigation label, only ever the whole label: in the new design, the row and side panel in a Bot's settings that list its connectors; in the classic sidebar and on OpenBot Mobile, the page that holds Connectors and Skills. Everything inside it names what it holds: "Add connector", "All connectors", "No connectors yet". | "a plugin", "Add plugin", "No plugins" for a connector |
 | **account** | Who the Bot acts as when it uses a connector. A connector can support several accounts. | connector |
@@ -82,7 +83,9 @@ the title of a page, a menu entry, or a row that opens one.
 panel **Plugins** and calls that a navigation label; its sections and rows say connector. The
 design's name wins on its own screens, so the glossary follows it: "Plugins" may title a page, a
 panel or a row, and a connector is never called "a plugin". `tests/one-name-for-a-connector.test.ts`
-fails a shown string that uses "plugin" any other way, or calls a connector an integration.
+fails a shown string that uses "plugin" any other way, or calls a connector an integration. It
+does not read "app": an app is the service behind a connector, as the design draws it, and the
+word has other meanings (OpenBot Desktop's app, an authenticator app) that a scan can't tell apart.
 
 **Never say Intelligence.** To a person, admins included, it is all OpenBot. Name the part of
 OpenBot instead: "The backend is starting.", "Waiting for the backend", "Couldn't reach the
