@@ -3,7 +3,11 @@
  * finish (held to the design's own measured Send on its phone Home), and the field of dots.
  */
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { BotOrder } from "../src/api/generated/model";
 import { botFinish, finishPaint } from "../src/bot-finish";
+import { orderBots } from "../src/bot-order";
 import { FINISHES } from "../src/finishes";
 import {
   fieldOpacity,
@@ -11,10 +15,13 @@ import {
   fieldSize,
   fieldTint,
   homeDestination,
+  homeOffered,
   homeRecipient,
   mixSrgb,
   sendPaint,
 } from "../src/home";
+
+const MOBILE = join(import.meta.dir, "..");
 
 /** Bots as listBots gives them, in New chat's order. */
 const BOTS = [
@@ -39,6 +46,62 @@ test("a remembered Bot that is gone or hidden gives way to the first one offered
 test("with no Bot to offer there is no recipient", () => {
   expect(homeRecipient([], "agent_growth")).toBeNull();
   expect(homeRecipient([{ id: "x", hidden: true }], "x")).toBeNull();
+});
+
+/** Pinned-then-newest would put Growth first; the person dragged Operations to the top of their own list. */
+const NEWEST_FIRST = [
+  {
+    id: "agent_growth",
+    name: "Growth Analyst",
+    lastConversationAt: "2026-12-31T12:00:00Z",
+  },
+  {
+    id: "agent_sales",
+    name: "Sales",
+    lastConversationAt: "2026-12-30T12:00:00Z",
+  },
+  {
+    id: "agent_ops",
+    name: "Operations",
+    lastConversationAt: "2026-12-01T12:00:00Z",
+  },
+];
+const OWN_ORDER: BotOrder = {
+  entries: [
+    { kind: "bot", bot: { botId: "agent_ops", pinned: false, placed: true } },
+    { kind: "bot", bot: { botId: "agent_sales", pinned: false, placed: true } },
+  ],
+};
+
+test("Home offers the Bots in the person's own order, as the Bots tab lists them, and sends to its first", () => {
+  const offered = homeOffered(NEWEST_FIRST, OWN_ORDER, true);
+  expect(offered.map((bot) => bot.id)).toEqual([
+    "agent_ops",
+    "agent_sales",
+    "agent_growth",
+  ]);
+  expect(homeRecipient(offered, null)?.id).toBe("agent_ops");
+});
+
+test("where this OpenBot keeps no personal order, Home keeps pinned then latest", () => {
+  expect(
+    homeOffered(NEWEST_FIRST, OWN_ORDER, false).map((bot) => bot.id),
+  ).toEqual(orderBots(NEWEST_FIRST).map((bot) => bot.id));
+  expect(homeOffered(NEWEST_FIRST, undefined, true)[0]?.id).toBe(
+    "agent_growth",
+  );
+});
+
+test("Home's screen and every reader of the order use the one order and one reader", () => {
+  const home = readFileSync(join(MOBILE, "app/home.tsx"), "utf8");
+  expect(home).toContain("homeOffered(");
+  expect(home).not.toMatch(/\borderBots\(/);
+  // One key, one reader: the Bots tab's order is the shared one, so whoever reads first caches the same shape.
+  const tab = readFileSync(
+    join(MOBILE, "src/personal-order/queries.ts"),
+    "utf8",
+  );
+  expect(tab).toContain("botOrder: () => queries.botOrder()");
 });
 
 test("a message goes to the Bot's main chat only where the server serves main chats", () => {

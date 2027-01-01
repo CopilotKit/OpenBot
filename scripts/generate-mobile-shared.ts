@@ -75,6 +75,8 @@
  * - people-actions.ts: shared/people-actions.ts, word for word, so a shared conversation's People sheet offers
  *   Leave, Remove and Make owner on the same rows as the web app's people panel, only where the server would do it.
  *   The web app offered Make owner to somebody who only reads, which the phone hid (31 Dec 2026).
+ * - plan-meter-words.ts: shared/plan-meter-words.ts, word for word, so the phone's plan chip on Home counts the free
+ *   trial in the web app's words ("212 of 500 Bot runs used", "42% used"), from what the server sent.
  * - retry-wait.ts: shared/retry-wait.ts, word for word, so every retry and poll on the phone waits a
  *   random time drawn as the web app draws it (full, equal or poll jitter), never on a fixed beat.
  * - sign-in-wait.ts: shared/sign-in-wait.ts, word for word, so a sign-in to an AI provider that is waiting for
@@ -119,6 +121,7 @@ export const COPIED = [
   "old-design-words.ts",
   "outside-steps.ts",
   "people-actions.ts",
+  "plan-meter-words.ts",
   "retry-wait.ts",
   "sign-in-wait.ts",
   "unread.ts",

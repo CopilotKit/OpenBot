@@ -81,6 +81,7 @@ import {
   type DrawnSetting,
   GALLERY_SAMPLES,
 } from "../src/gallery";
+import { PlanChipGallery } from "../src/home/plan-chip";
 import { ShellGallery } from "../src/home/shell-gallery";
 import {
   IconAlertCircle,
@@ -675,7 +676,17 @@ export default function Gallery() {
             <HiddenBotsGallery />
           </RedesignPreview>
         </Part>
-        <Part only={params.only} title="Subthreads, in the new design" redesign>
+        <Part
+          only={params.only}
+          title="Subthreads, in the new design"
+          redesign
+        ></Part>
+        <Part only={params.only} title="Plan chip, in Home's header">
+          <RedesignPreview offer={NEW_DESIGN}>
+            <PlanChipGallery />
+          </RedesignPreview>
+        </Part>
+        <Part only={params.only} title="Subthreads, in the new design">
           <SubthreadsGallery />
         </Part>
         <Part only={params.only} title="Subthreads by Bot, in the new design">
