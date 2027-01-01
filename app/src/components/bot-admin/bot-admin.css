@@ -229,7 +229,7 @@
   border-radius: 0;
   background: none;
   box-shadow: none;
-  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-shadow: 0 0 transparent;
 }
 
 :root[data-redesign] [data-bot-admin] [data-bot-admin-figure] dt,

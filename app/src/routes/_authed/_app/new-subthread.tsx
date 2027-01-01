@@ -15,6 +15,7 @@ import { forgetSavedDraft } from "@/components/channels/composer/saved-draft";
 import { useDraftPicks } from "@/components/channels/composer/use-draft-picks";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { seedMessage } from "@/components/channels/transcript-messages";
+import { ComputerPanelButton } from "@/components/computer/redesign-computer";
 import { IconArrowLeft, IconArrowRight } from "@/components/icons";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { HomeRecipient } from "@/components/main-chat/home-recipient";
@@ -22,6 +23,7 @@ import { SubthreadFirstView } from "@/components/main-chat/subthread-first-view"
 import { BACK_TYPE, HEADING_TYPE } from "@/components/main-chat/type";
 import { useBotsInOwnOrder } from "@/components/main-chat/use-home-main-chat";
 import { useMainChatSend } from "@/components/main-chat/use-main-chat-send";
+import { keepHomeList } from "@/components/redesign-shell/shell-state";
 import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
@@ -33,7 +35,9 @@ import {
   redesignQueryOptions,
   useAttachmentLimits,
   useMainChats,
+  useNoBotComputers,
 } from "@/lib/deployment/queries";
+import { mentionLabel, messagePrompt } from "@/lib/channels/message-box-words";
 import { finishAttributes } from "@/lib/finish";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { openMainChatNow, useOpenMainChat } from "@/lib/main-chat/mutations";
@@ -91,6 +95,7 @@ function NewSubthread() {
   const bots = useBotsInOwnOrder(roster.data);
   const bot = roster.data?.find((one) => one.id === agent);
   const panel = useSidePanelIfAny();
+  const noComputers = useNoBotComputers() === true;
   const openMain = useOpenMainChat();
   const sendTagged = useMainChatSend();
   const kept = useDraftPicks(DRAFT_KEY);
@@ -164,10 +169,12 @@ function NewSubthread() {
           skipApprovals: skipApprovals.choice,
         });
         // In the draft's place, as ChatGPT's new chat becomes the chat: Back goes where it came from.
+        // Started from Home's list, it stays there (`keepHomeList`).
         await navigate({
           to: "/channel/$channelId",
           params: { channelId: subthread.id },
           replace: true,
+          state: keepHomeList,
         });
       }
       forgetSavedDraft(DRAFT_KEY);
@@ -251,6 +258,15 @@ function NewSubthread() {
             </h1>
           </div>
         </div>
+        {/*
+         * The head's Computer, as a subthread's head has it: the Bot's computer is there before the
+         * first send. Call and Files and links need the subthread, which the first send makes.
+         */}
+        {bot && panel && !noComputers ? (
+          <div className="conversation-head-tools flex shrink-0 flex-row items-center gap-1.5">
+            <ComputerPanelButton botId={bot.id} name={bot.name} />
+          </div>
+        ) : null}
       </div>
       <ConversationView
         // Another Bot tagged with `@` starts the subthread with them too.
@@ -285,6 +301,9 @@ function NewSubthread() {
             }
           : {})}
         holdsFilesUntilSent
+        // The box as a subthread's is in the new design: Message {Bot}…, and @ is Mention a Bot.
+        mention={mentionLabel("other")}
+        {...(bot ? { composerPrompt: messagePrompt(bot.name) } : {})}
         messages={sent ? [sent] : []}
         modelPicker={
           bot ? (
@@ -295,7 +314,11 @@ function NewSubthread() {
                 disabled={sent !== null}
                 inConversation
                 onChoose={(botId) =>
-                  void navigate({ replace: true, search: { agent: botId } })
+                  void navigate({
+                    replace: true,
+                    search: { agent: botId },
+                    state: keepHomeList,
+                  })
                 }
               />
               <ModelPicker

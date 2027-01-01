@@ -112,6 +112,32 @@ export const ADDED: Record<string, Pair> = {
     light: "color-mix(in srgb, #101116 18%, transparent)",
     dark: "color-mix(in srgb, #F2F2F4 18%, transparent)",
   },
+  /** A settings page's link and accent (the design's `--setAccent`). */
+  "page-accent": { light: "#5155BE", dark: "#B9BEFF" },
+  /** A meter's unlit part: the run gauge's unlit rays (the design's `--meterEmpty`). */
+  "meter-empty": { light: "#1418361A", dark: "#D9DEFF29" },
+  /** The glow under the run gauge's mark (the design's `.runGauge span`). One value in both modes. */
+  "run-gauge-glow": { light: "#7644EA21", dark: "#7644EA21" },
+  /**
+   * Billing's hero (the design's `.billHero`), which borrows the violet and blue of the OpenBot mark:
+   * a cyan bloom at the top right, a violet one at the bottom, over a wash from `-from` through
+   * `-mid` to `-to`.
+   */
+  "bill-hero-cyan": { light: "#A7EDFB63", dark: "#3098BC37" },
+  "bill-hero-violet": { light: "#D8C7FF86", dark: "#8A61DC36" },
+  "bill-hero-from": { light: "#F3F5FF", dark: "#23232E" },
+  "bill-hero-mid": { light: "#EBEFFF", dark: "#25283E" },
+  "bill-hero-to": { light: "#EEF6FF", dark: "#232A3F" },
+  /** Usage's day bars, top to foot (the design's `.dayColumn span`). One value in both modes. */
+  "day-column": { light: "#9B97FC", dark: "#9B97FC" },
+  "day-column-end": { light: "#686DD2", dark: "#686DD2" },
+  /** The day picked or under the pointer. */
+  "day-column-picked": { light: "#8D84FF", dark: "#8D84FF" },
+  "day-column-picked-end": { light: "#5158D3", dark: "#5158D3" },
+  /** End call: white words on the design's call red (the design's `#endCall`). One value in both modes. */
+  "end-call": { light: "#BF3936", dark: "#BF3936" },
+  /** A Bot's spend bar near its limit, from 85% (the design's spend meter). One value in both modes. */
+  "near-limit": { light: "#D28D35", dark: "#D28D35" },
   /** A switch's thumb: the canvas, so in dark it is dark on the light track that is on. */
   "switch-thumb": { light: "#FFFFFF", dark: "#171719" },
   /** A switch's track when it is off: the muted text colour at 64% over the canvas. */
@@ -172,6 +198,26 @@ export const SHADOWS: Record<string, Pair> = {
   dock: { light: "0 -3px 14px -9px #0002", dark: "0 -3px 14px -9px #0002" },
   /** A switch's thumb. A settings row's switch draws its thumb flat, with `shadow-none`. */
   thumb: { light: "0 1px 2px #0001", dark: "0 1px 2px #0001" },
+  /**
+   * The chosen tab's pill in a settings tab strip: Bot admin's and Bot settings' tabs (the design's
+   * `.setTabs .setBtn[aria-pressed=true]`).
+   */
+  "set-tabs": {
+    light: "0 1px 4px #0001, 0 0 1px #0001",
+    dark: "0 1px 4px #0001, 0 0 1px #0001",
+  },
+  /** A call's captions, under the call (the design's `#callDetail`). */
+  "call-detail": {
+    light: "0 6px 22px -6px #14152030",
+    dark: "0 6px 22px -6px #14152030",
+  },
+  /** Chat options and Subthread options (the design's `.popDesk`). */
+  "pop-desk": {
+    light: "0 9px 34px #0002, 0 2px 5px #0001",
+    dark: "0 9px 34px #0002, 0 2px 5px #0001",
+  },
+  /** A skip link, when the keyboard reaches it (the design's `.skipTo` and `.skipNav`). */
+  skip: { light: "0 2px 12px #0002", dark: "0 2px 12px #0002" },
 };
 
 /**

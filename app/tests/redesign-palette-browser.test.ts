@@ -23,15 +23,20 @@ afterAll(async () => {
   await Promise.all(browsers.map((browser) => browser.close()));
 }, BROWSER_TEARDOWN_MS);
 
-/** A computed color, `rgb(…)`, `rgba(…)` or `color(srgb …)`, as channels of 0–255 and an alpha. */
+/**
+ * A computed color, `rgb(…)`, `rgba(…)` or `color(srgb …)`, as channels of 0–255 and an alpha. An
+ * sRGB channel past the gamut (an `oklch()` the screen can't show) is clipped to it, as the phone's
+ * hex is (tokens/src/color.ts).
+ */
 function channels(computed: string): number[] {
-  const numbers = (computed.match(/[\d.]+/g) ?? []).map(Number);
+  const numbers = (computed.match(/-?[\d.]+(?:e-?\d+)?/g) ?? []).map(Number);
+  const clip = (value: number) => Math.min(255, Math.max(0, value));
   if (computed.startsWith("color(srgb")) {
     const [r = 0, g = 0, b = 0, alpha = 1] = numbers;
-    return [r * 255, g * 255, b * 255, alpha * 255];
+    return [clip(r * 255), clip(g * 255), clip(b * 255), alpha * 255];
   }
   const [r = 0, g = 0, b = 0, alpha = 1] = numbers;
-  return [r, g, b, alpha * 255];
+  return [clip(r), clip(g), clip(b), alpha * 255];
 }
 
 function hexChannels(hex: string): number[] {
@@ -51,9 +56,11 @@ describe.skipIf(!asked)("the phone's hex is the design's color", () => {
       const palette: Record<string, string> = REDESIGN_PALETTE[mode];
       for (const [name, hex] of Object.entries(palette)) {
         const value = (SURFACES[name] ?? ADDED[name])?.[mode] as string;
+        // The browser keeps an `oklch()` as it is written, so it is read through a mix in sRGB,
+        // which gives every color, whatever its space, as sRGB's channels: both sides compared in one.
         const computed = await page.evaluate((color) => {
           const probe = document.createElement("div");
-          probe.style.backgroundColor = color;
+          probe.style.backgroundColor = `color-mix(in srgb, ${color} 100%, transparent)`;
           document.body.append(probe);
           const seen = getComputedStyle(probe).backgroundColor;
           probe.remove();
