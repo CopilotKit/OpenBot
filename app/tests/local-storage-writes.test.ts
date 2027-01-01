@@ -213,7 +213,7 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
   "app/src/lib/plan/heads-up.ts": { calls: 1, when: "once per heads-up" },
   "app/src/lib/planning/work-panels.ts": {
     calls: 1,
-    when: "when the person shows or hides the work panels",
+    when: "once per press that shows or hides the work panels",
   },
   "app/src/lib/plugins/connect-return.ts": {
     calls: 1,
