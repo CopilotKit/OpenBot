@@ -221,8 +221,11 @@ describe.skipIf(!asked)("Connectors in Settings' frame", () => {
           await settings.first().click();
           await page.waitForURL(`${ORIGIN}/settings`);
 
+          // Connectors: the navigation's entry on a desktop, General's row on a phone.
           const connectors = page
-            .locator('[data-slot=page-body] a[href="/connections"]')
+            .locator(
+              'nav[aria-label=Settings] a[href="/connections"]:visible, [data-slot=page-body] a[href="/connections"]:visible',
+            )
             .first();
           await connectors.click();
           await page.waitForURL(`${ORIGIN}/connections`);
