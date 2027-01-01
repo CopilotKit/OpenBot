@@ -62,6 +62,8 @@ const TABS: { id: FuseTab; label: string; icon: FuseIcon }[] = [
 export const openfuseVariant: SkinVariant = {
   rails: "hidden",
   ownsPhoneTabs: true,
+  // The centre Bot heads its main chat: the chat's own head keeps only its tools.
+  names: "bot",
   column: (pathname, search) =>
     inColumn(pathname, search.watch === true || search.settings === true)
       ? "column"

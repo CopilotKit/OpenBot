@@ -15,6 +15,7 @@ import { mayDeleteConversation } from "@/lib/channels/delete";
 import { conversationTitle } from "@/lib/channels/label";
 import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
+import { ownsConversation } from "@/lib/channels/owner";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { useChangesConversationBots } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
@@ -61,7 +62,7 @@ export function ConversationActions({
       return {
         pinned: channel?.pinned ?? false,
         title: channel ? conversationTitle(channel) : "",
-        canRename: channel?.canRename,
+        owner: ownsConversation(channel),
         task: channel?.task,
         busy: channel?.busy === true,
         main: channel?.main === true,
@@ -79,7 +80,7 @@ export function ConversationActions({
     mayMoveConversation({
       offered: useChangesConversationBots(),
       botCount: botIds.length,
-      startedByYou: row?.canRename,
+      startedByYou: row?.owner,
       task: row?.task,
       main: main || row?.main,
     }) && botId !== undefined;

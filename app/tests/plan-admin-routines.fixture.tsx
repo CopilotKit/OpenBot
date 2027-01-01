@@ -121,6 +121,7 @@ async function answer(
       redesign: true,
       botAdmin: true,
       personalOrder: true,
+      triggerSamples: true,
     });
   if (path === "/api/v2/people/me/organizations")
     return Response.json({
@@ -211,6 +212,36 @@ async function answer(
   }
   if (method === "POST" && /\/(pause|resume|enable|disable)$/.test(path))
     return Response.json({});
+  // Edit trigger's Save and Add trigger: the trigger as saved, with what was sent.
+  const saved = (id: string, body: string) => {
+    const was: Record<string, unknown> =
+      TRIGGERS.find((one) => one.id === id) ?? TRIGGERS[0] ?? {};
+    const { config } = JSON.parse(body || "{}") as {
+      config?: { kind?: string };
+    };
+    return {
+      ...was,
+      id,
+      kind: config?.kind ?? was.kind,
+      config: config ?? was.config,
+    };
+  };
+  const body = typeof init?.body === "string" ? init.body : "";
+  const patched = new RegExp(`^${org}/goals/${GOAL.id}/triggers/([^/]+)$`).exec(
+    path,
+  );
+  if (method === "PATCH" && patched?.[1])
+    return Response.json({ trigger: saved(patched[1], body) });
+  if (method === "POST" && path === `${org}/goals/${GOAL.id}/triggers`)
+    return Response.json(
+      { trigger: saved("trg_new", body), secret: "whsec_new_key" },
+      { status: 201 },
+    );
+  if (method === "POST" && /\/triggers\/[^/]+\/sample$/.test(path))
+    return Response.json(
+      { eventId: "evt_sample", duplicate: false, runIds: ["run_sample"] },
+      { status: 202 },
+    );
   unanswered.push(`${method} ${path}`);
   return problem(404, "NOT_FOUND");
 }

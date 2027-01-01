@@ -8,6 +8,7 @@ import { applySkin, parseStoredSkin } from "@/skins/store";
 /**
  * The whole app, as main.tsx mounts it, for skins-redesign.test.tsx to bundle and load in a real
  * browser: on the real route tree, against a stand-in server whose deployment offers the new design,
+ * keeps two Bots with a main chat and two subthreads each, and answers a conversation as its page reads it,
  * with the skin `?skin=` names saved on the person's account (and cached on the device, as the page's
  * first paint reads it). Every socket or event stream the app opens is counted in `window.live`, so
  * the test can hold a skin to the one live connection the frame opens.
@@ -36,7 +37,7 @@ const at = "2026-12-30T12:00:00.000Z";
 const conversations = bots.flatMap((bot) =>
   [0, 1, 2].map((n) => ({
     id: `${bot.id}_c${n}`,
-    name: bot.id,
+    name: bot.name,
     botIds: [bot.id],
     threadId: `${bot.id}_t${n}`,
     active: true,
@@ -55,6 +56,8 @@ const conversations = bots.flatMap((bot) =>
     task: false,
     work: [],
     main: n === 0,
+    // A subthread goes back to its Bot's main chat.
+    originConversationId: n === 0 ? null : `${bot.id}_c0`,
   })),
 );
 
@@ -89,7 +92,7 @@ async function answer(
       // `&redesign=0`: today's design, for the pictures beside the new one.
       ...(params.get("redesign") === "0"
         ? {}
-        : { redesign: true, personalOrder: true }),
+        : { redesign: true, personalOrder: true, mainConversations: true }),
     });
   if (path === "/api/v2/people/me/organizations")
     return Response.json({
@@ -164,6 +167,37 @@ async function answer(
       nextCursor: null,
     });
   }
+  // One conversation, as the conversation page reads it, and opening it marks it read.
+  const read = new RegExp(`^${org}/conversations/([^/]+)/mark-read$`).exec(
+    path,
+  );
+  if (method === "POST" && read) return new Response(null, { status: 204 });
+  const one = new RegExp(`^${org}/conversations/([^/]+)$`).exec(path);
+  if (method === "GET" && one) {
+    const row = conversations.find((each) => each.id === one[1]);
+    if (!row) return problem(404, "CONVERSATION_NOT_FOUND");
+    return Response.json({ conversation: { ...row, members: [] } });
+  }
+  // What was said in it: a question and the Bot's answer, so a transcript is drawn in the skin.
+  const said = /^\/api\/copilotkit\/threads\/([^/]+)\/messages$/.exec(path);
+  if (method === "GET" && said)
+    return Response.json({
+      messages: [
+        {
+          id: `${said[1]}_ask`,
+          role: "user",
+          content: "What's on for this week?",
+        },
+        {
+          id: `${said[1]}_answer`,
+          role: "assistant",
+          content:
+            "Three things: the launch review on Tuesday, the hiring sync on Wednesday, and the quarterly numbers, due Friday.",
+        },
+      ],
+    });
+  if (method === "GET" && path.endsWith("/voice-sessions"))
+    return Response.json({ sessions: [], nextCursor: null });
   unanswered.push(`${method} ${path}`);
   return problem(404, "NOT_FOUND");
 }

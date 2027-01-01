@@ -162,7 +162,8 @@ export function routeExists(
  */
 function useLeaveSettings(wanted: boolean): BackButton | undefined {
   const router = useRouter({ warn: false });
-  const before = wanted && router ? appPageBeforeSettings(router) : null;
+  const before =
+    wanted && router ? appPageBeforeSettings(router, inSettings) : null;
   const conversation = useConversationBackLabel(before);
   if (!wanted || !router) return undefined;
   const to = before ?? "/";
@@ -171,7 +172,7 @@ function useLeaveSettings(wanted: boolean): BackButton | undefined {
     label,
     linkProps: { to } as unknown as LinkProps,
     onClick: (event: React.MouseEvent) => {
-      if (goBackToApp(router)) event.preventDefault();
+      if (goBackToApp(router, undefined, inSettings)) event.preventDefault();
     },
   };
 }

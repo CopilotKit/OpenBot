@@ -25,6 +25,8 @@ import { UnlessOnboarding } from "@/components/onboarding/connected-tab";
 import { FirstTaskArrival } from "@/components/onboarding/first-task-arrival";
 import { LeftOrganizationBanner } from "@/components/organizations/left-organization-banner";
 import { RedesignFrame } from "@/components/redesign-shell/frame";
+import { inSettings } from "@/components/settings-frame/places";
+import { SettingsFrame } from "@/components/settings-frame/settings-frame";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
@@ -59,6 +61,9 @@ function RouteComponent() {
   const botAdmin = useRouterState({
     select: (state) => isBotAdminPath(state.location.pathname),
   });
+  const settingsPage = useRouterState({
+    select: (state) => inSettings(state.location.pathname),
+  });
   const role = useQuery(currentUserQueryOptions()).data?.role;
   const redesign = useRedesign();
   /*
@@ -67,8 +72,11 @@ function RouteComponent() {
    */
   if (botAdmin && (isOrganizationAdmin(role) || redesign)) return <Outlet />;
 
-  // The new design, only where the server offers it; today's frame everywhere else.
-  if (redesign) return <RedesignFrame />;
+  /*
+   * The new design, only where the server offers it; today's frame everywhere else. The connector
+   * pages are Settings' Connectors section there, drawn in Settings' frame (`inSettings`).
+   */
+  if (redesign) return settingsPage ? <SettingsFrame /> : <RedesignFrame />;
 
   if (Frame) {
     return (

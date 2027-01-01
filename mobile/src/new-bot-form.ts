@@ -27,7 +27,7 @@ import { FINISHES, type Finish, type FinishName } from "./finishes";
 import { botFinish } from "./orb-palette";
 import { PROVIDER_BRANDS } from "./shared-copy/ai-provider-brands";
 import type { BotTemplate } from "./shared-copy/bot-templates";
-import { botTextProblem } from "./shared-copy/bot-text";
+import { BOT_TEXT_MOST, botTextProblem } from "./shared-copy/bot-text";
 import {
   BLANK_INSTRUCTIONS,
   BUILT_IN_SUBTITLE,
@@ -115,6 +115,17 @@ export function todaysNewBotRequest(
     visibility: "private",
   };
 }
+
+/**
+ * The most a person can type in New Bot's Name and Instructions: typing stops there, as the web app's New Bot stops
+ * it. Each is the server's limit for the field it is sent as (Instructions go as `roleDescription`). The phone counts
+ * typed text as the browser does, in UTF-16 units, which never come to fewer than the characters the server counts, so
+ * nothing typed up to the limit is refused.
+ */
+export const NEW_BOT_MOST = {
+  name: BOT_TEXT_MOST.name,
+  instructions: BOT_TEXT_MOST.roleDescription,
+} as const;
 
 /**
  * What Create Bot sends for the form, or the errors to show beside each field. `bots` are the person's Bots, whose

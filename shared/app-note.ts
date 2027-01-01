@@ -141,6 +141,43 @@ export function isAppNote(message: {
   return text !== undefined && isAppNoteText(text);
 }
 
+/** The end of the id a message carrying a tool's pictures takes, after the result's own id. */
+const PICTURE_MESSAGE_SUFFIX = "-images";
+
+/** The first words of a message's content: its text, or its first part's when that is text. */
+function firstText(content: unknown): string {
+  const first = Array.isArray(content) ? content[0] : undefined;
+  const text =
+    typeof content === "string"
+      ? content
+      : (first as { text?: unknown } | undefined)?.text;
+  return typeof text === "string" ? text : "";
+}
+
+/**
+ * Whether a message in the person's role is one OpenBot made for the model, which no screen draws: by
+ * the mark OpenBot gave it (its metadata, its id, or a picture message's id with its words in the
+ * tags), never by its words alone. Somebody who types `<system-reminder>` wrote it, and sees it.
+ *
+ * Narrower than {@link isAppNote}, which reads the words too: that one decides where a Bot's turn
+ * began, this one what a person's own conversation hides from them.
+ */
+export function isMadeForTheModel(message: {
+  role?: unknown;
+  id?: unknown;
+  metadata?: unknown;
+  content?: unknown;
+}): boolean {
+  const { role, id, metadata } = message;
+  if (role !== "user") return false;
+  if (isAppNote({ role, id, metadata })) return true;
+  return (
+    typeof id === "string" &&
+    id.endsWith(PICTURE_MESSAGE_SUFFIX) &&
+    firstText(message.content).trimStart().startsWith(SYSTEM_REMINDER_OPEN)
+  );
+}
+
 /** Whether a message is the person's own: in the user role, and not an app note. */
 export function isPersonMessage(message: {
   role?: unknown;
