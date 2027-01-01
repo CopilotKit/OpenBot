@@ -1397,6 +1397,7 @@ fn some_skills(waiting: &mut Waiting) {
     waiting.skills_left_out = Some(SkillsLeftOut {
         own: vec!["Trip plans".to_owned()],
         others: 2,
+        ..SkillsLeftOut::default()
     });
     waiting.skills_not_read = waiting.skills_left_out.clone();
 }
@@ -1457,7 +1458,8 @@ fn confirming_without_the_skills_takes_back_the_choice_to_remove_with_them() {
 #[test]
 fn something_new_since_the_skills_were_shown_keeps_the_earlier_openbot() {
     let said = serde_json::json!({
-        "renamed": [], "leftOutNames": ["Budget"], "leftOutOthers": 0
+        "renamed": [], "leftOutNames": ["Budget"], "leftOutOthers": 0,
+        "leftOut": [{ "name": "Budget", "reason": "name-taken" }]
     });
     let cases = [
         (

@@ -14,7 +14,7 @@ What can't be read is Err, never none.
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::move_waiting::{LeftOut, LeftOutKind, SkillsLeftOut};
-use crate::scv1_learning::SHARED_CONTAINER;
+use crate::scv1_learning::{named_to, SHARED_CONTAINER};
 use crate::scv1_tables::{literal, DATABASES_QUERY};
 
 /// Asks one of the databases of Platform's server (its name, then the question), read only, for its
@@ -386,19 +386,7 @@ impl Found {
                 read.swap_remove(came);
                 continue;
             }
-            if skill.container == SHARED_CONTAINER {
-                left.own.push(skill.name.clone());
-                continue;
-            }
-            let whose: Vec<&str> = spaces?
-                .iter()
-                .filter(|(container, _)| *container == skill.container)
-                .map(|(_, whose)| &**whose)
-                .collect();
-            if whose.is_empty() {
-                return None;
-            }
-            if whose.iter().all(|one| *one == person) {
+            if named_to(&skill.container, spaces, person)? {
                 left.own.push(skill.name.clone());
             } else {
                 left.others += 1;
@@ -818,7 +806,8 @@ mod tests {
         assert!(
             some == Some(SkillsLeftOut {
                 own: vec!["Trip plans".to_owned()],
-                others: 1
+                others: 1,
+                ..Default::default()
             })
         );
         for (case, learned, spaces) in [
@@ -1072,7 +1061,8 @@ mod tests {
         assert!(
             left == Some(SkillsLeftOut {
                 own: vec!["Elsewhere".to_owned(), "Trip \"plans\"\n = b".to_owned()],
-                others: 1
+                others: 1,
+                ..Default::default()
             })
         );
         let edit = |skill: &str, id: &str| Edit {

@@ -751,6 +751,20 @@ The card stays until you answer it, also after you leave the conversation and co
 answer it on your computer instead: answering in one place clears it everywhere. Once it's
 answered, one line under the step says what came of it.
 
+## When a Bot's computer is off
+
+A Bot's computer starts when the Bot next uses it. Looking at it never starts it: the Computer
+beside a conversation, its **Terminal** tab and a Bot's computer on your phone show a computer that
+is off as off, and it stays off.
+
+- To start it yourself, press **Turn on** in the Computer. It shows **Starting** while it comes up,
+  then its screen.
+- Or ask your Bot to turn its computer on. It asks you first, showing the computer going from
+  **Off** to **Starting**, and its card says when it's starting, or why it couldn't start.
+- On your phone, the Bot's computer opens for you to watch. Press **Take control** to take it over,
+  which starts it if it's off. Going back hands control back to the Bot.
+- On **Teach a Bot**, your browser opens when you press **Open browser**, not when you arrive.
+
 ## Restore a Bot's computer from a saved copy
 
 Where your OpenBot keeps saved copies of computers, it saves each Bot computer's files and browser
@@ -1014,6 +1028,14 @@ a name of its own, such as your company's, it shows beside it: **Personal · Acm
 the sign-in page and your organization's settings use for it too. An organization you're added to
 shows the next time you open this list, without signing out.
 
+### Accept an invitation
+
+When somebody invites you to an organization, **Invitations** shows in the menu under your name.
+Choose it, then press **Accept** or **Decline**. On OpenBot Cloud, Accept also works when you
+already had an account before you were invited: it checks you're signed in, adds you to the
+organization and opens it. Elsewhere you keep working where you are, and the invitation then offers
+the switch. You can also accept from the invitation's email.
+
 ## Report a bug
 
 Press your picture at the bottom of the sidebar, open **Help**, and choose **Report a bug**. Under
@@ -1165,8 +1187,12 @@ along, your earlier OpenBot stays on this computer. The move's screen lists your
 didn't move by name, and gives only a number for any others. To remove your earlier OpenBot anyway,
 tick the box that removes it together with those skills, then choose **Remove earlier OpenBot**. This
 can't be undone. Without the tick, choose **Finish the move**: nothing of your earlier OpenBot is
-removed. If OpenBot can't check that everything came along, the screen says so, there is no box, and
-your earlier OpenBot stays. The screen also lists how many things of each kind didn't move, are here
+removed. Beside a skill this OpenBot didn't take, the list says why: this account can't have a shared
+space, this OpenBot already has a skill with the same name, the skill is too large or there is no
+room left for it, or this OpenBot can't read it. If a skill didn't arrive and OpenBot couldn't find
+out why, the move stops, names the skill, and offers **Retry**, and your earlier OpenBot stays. If
+OpenBot can't check that everything came along, the screen says so, there is no box, and your earlier
+OpenBot stays. The screen also lists how many things of each kind didn't move, are here
 without their latest changes, or are no longer here. Check-ins you paused stay paused. Your conversations themselves move. If parts of
 recent conversations or recordings never reached your earlier OpenBot's database, the app says so
 before it asks to remove it.
@@ -1310,6 +1336,11 @@ If parts of your recent conversations or recordings never reached your earlier O
 they won't move, and removing your earlier OpenBot deletes them. The screen that asks you to remove
 it says so above its button. You can keep your earlier OpenBot for now, and copy what you need from
 it. If OpenBot can't tell whether anything is missing, the move stops before anything is sent.
+
+When the move is done, the last screen lists the apps to sign in to again, each with
+**Reconnect**. Pressing it opens that app's sign-in in OpenBot Cloud straight away, once, so you
+don't press Reconnect again there. A link to the same page, opened or pasted on its own, only
+shows the page with its **Reconnect** ready.
 
 ## When your company's OpenBot license ends
 

@@ -239,7 +239,7 @@ const NOT_NEEDED: &str = "not-needed";
 
 impl Accounted {
     /// Every item is in one of the numbers, and every one left out has a reason.
-    fn adds_up(&self) -> bool {
+    pub(crate) fn adds_up(&self) -> bool {
         let became = [
             self.imported,
             self.already_there,
@@ -388,7 +388,11 @@ impl Waiting {
         self.skills_left_out = crate::scv1_learning::left_out(
             self.skills_not_read.clone(),
             u64::from(self.skills_sent),
-            answer.learned_skills.as_ref(),
+            answer,
+        );
+        log::info!(
+            "[move] learned Skills left out, by the check: {:?}",
+            self.skills_left_out
         );
     }
 
@@ -466,17 +470,51 @@ pub struct SkillsLeftOut {
     pub own: Vec<String>,
     /// How many aren't known to be the person's own.
     pub others: u64,
+    /// Those the new OpenBot didn't take, each with its clear reason. In neither number above.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_taken: Vec<SkillNotTaken>,
+}
+
+/// A learned Skill the new OpenBot didn't take, by its check.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillNotTaken {
+    /// None: somebody else's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub why: NotTaken,
+}
+
+/// Why a learned Skill wasn't taken, as the check says it. Each but `NotConfirmed` is a clear
+/// answer, on which the person may go on without the Skill.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NotTaken {
+    SharedSpaceNotAllowed,
+    NameTaken,
+    TooLarge,
+    NotValid,
+    /// Anything else, and any reason this app doesn't know.
+    #[serde(other)]
+    NotConfirmed,
 }
 
 impl SkillsLeftOut {
     pub fn is_empty(&self) -> bool {
-        self.own.is_empty() && self.others == 0
+        self.own.is_empty() && self.others == 0 && self.not_taken.is_empty()
     }
 }
 
 /// Numbers only: no name reaches a log through this.
 impl std::fmt::Debug for SkillsLeftOut {
     fn fmt(&self, to: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if !self.not_taken.is_empty() {
+            let reasons = crate::scv1_learning::reasons_counted(&self.not_taken);
+            write!(to, "{} not taken ({reasons})", self.not_taken.len())?;
+            if self.own.is_empty() && self.others == 0 {
+                return Ok(());
+            }
+            write!(to, ", not read: ")?;
+        }
         write!(to, "{} own, {} others", self.own.len(), self.others)
     }
 }
@@ -625,6 +663,12 @@ impl Waiting {
             source_stays: false,
             numbers: self.numbers(),
             skills_left_out: self.skills_behind().cloned(),
+            skills_not_taken: self
+                .skills_behind()
+                .into_iter()
+                .flat_map(|skills| &skills.not_taken)
+                .map(crate::scv1_learning::not_taken_said)
+                .collect(),
             skills_choice: self.skills_choice(),
             stays_why: self.stays_why(),
             way_back: self.may_give_up(),
