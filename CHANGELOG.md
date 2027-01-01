@@ -8,6 +8,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+**Bug fixes.**
+
+- **Fixed: a task's thread names the Bot that sent it, and no one else.** A Bot's task thread used to open with "Sent from General Assistant to OpenBot", which read as if the work had gone to another Bot. "OpenBot" was the agent the Bot runs the work on. The line now says only which Bot sent the work, which is also the Bot doing it, in the web app and in OpenBot Mobile. The task's card still says which agent is on it.
+
 ## 1.4.5
 
 **Before upgrading.**
