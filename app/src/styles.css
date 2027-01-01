@@ -1198,6 +1198,24 @@ html[data-from-setup] body {
 }
 
 /*
+ * THE COPILOTKIT BADGE'S ROOM. Where OpenBot runs without a CopilotKit license, CopilotKit's provider
+ * draws its badge ("Powered by CopilotKit · Get a license") fixed at the foot of the window, and
+ * while it shows it sets `--copilotkit-license-banner-offset` on <html>: the room a page keeps for
+ * it (@copilotkit/react-core, license-warning-banner). `--badge-room` is that room, 0 without the
+ * badge. Every frame one screen tall stops above it, today's (`screen-frame`) and the new design's
+ * (`redesign-shell`), so the message box, the last message and everything else in the frame sit
+ * above the badge, on every screen. What stands on the foot of the window by itself (a phone's tab
+ * bar, its sheets and notices) stands on the room instead (redesign-phone/*.css).
+ */
+:root {
+  --badge-room: var(--copilotkit-license-banner-offset, 0px);
+}
+:root :is(.screen-frame, .redesign-shell) {
+  height: calc(100svh - var(--badge-room));
+  min-height: 0;
+}
+
+/*
  * While the on-screen keyboard is up (lib/visible-screen.ts), the frame one screen tall is the part of
  * the screen above it, wherever Safari has panned to, so the message box at its foot sits on the
  * keyboard. A dialog is centred in that part and no taller than it, and a sheet from the bottom stands
