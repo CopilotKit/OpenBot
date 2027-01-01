@@ -2,7 +2,8 @@
 # Attaches a signed Mac build to its release, and makes a stable release Latest once it is there.
 #
 # Run from the repository root by the `publish` job of desktop-macos-signing.yml, with both
-# architectures' signed artifacts merged into $ARTIFACTS.
+# architectures' signed artifacts merged into $ARTIFACTS, and by release-signing.yml's
+# `attach-native` with the native Apple silicon build.
 #
 # Env:
 #   RELEASE_TAG        the release to attach to, such as v0.3.0
@@ -14,6 +15,11 @@
 # A candidate or beta was built pinned to its own release (desktop/scripts/signed-build.ts), with
 # no updater, so only its .dmg files are attached: it has no updater archive and no latest.json,
 # and it never becomes Latest.
+#
+# A stable release that carries the native app (scripts/release-app.sh) takes Apple silicon from the
+# native build and Intel from the regular one, in the same latest.json. Of the regular build only
+# the Intel files are attached, and the native build only once it is this release's own
+# (scripts/release-native-build.sh), so neither ever stands in for the other.
 #
 # A stable release is created as a draft. It is published and becomes Latest, in one edit, once
 # both signing runs have attached their installers, here or in Desktop Windows signing, whichever
@@ -42,8 +48,25 @@ fi
 pinned="$(jq -r '.pinned // empty' "$artifacts/build-version.json")"
 bash "$root/scripts/gh.sh" release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" > /dev/null
 
+# The platforms this build is attached for, and the disk image of it that is left out.
+platforms=(darwin-aarch64 darwin-x86_64)
+left_out=""
+if [ -z "$pinned" ]; then
+  app="$(bash "$root/scripts/release-app.sh" "$RELEASE_TAG")"
+  if [ -n "$(jq -r '.pinnedImages // empty' "$artifacts/build-version.json")" ]; then
+    bash "$root/scripts/release-native-build.sh" "$artifacts/build-version.json"
+    platforms=(darwin-aarch64)
+    left_out="_x64.dmg"
+  elif [ "$app" = native ]; then
+    echo "$RELEASE_TAG carries the native app for Apple silicon, so only the Intel files of the regular build are attached."
+    platforms=(darwin-x86_64)
+    left_out="_aarch64.dmg"
+  fi
+fi
+
 images=()
 while IFS= read -r image; do
+  if [ -n "$left_out" ] && [[ "$image" == *"$left_out" ]]; then continue; fi
   images+=("$image")
 done < <(find "$artifacts" -maxdepth 1 -type f -name '*.dmg' | sort)
 if [ "${#images[@]}" -eq 0 ]; then
@@ -73,18 +96,19 @@ if [ -n "$pinned" ]; then
   exit 0
 fi
 
-bash "$root/scripts/gh.sh" release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" \
-  "$artifacts/OpenBot-darwin-aarch64.app.tar.gz" \
-  "$artifacts/OpenBot-darwin-aarch64.app.tar.gz.sig" \
-  "$artifacts/OpenBot-darwin-x86_64.app.tar.gz" \
-  "$artifacts/OpenBot-darwin-x86_64.app.tar.gz.sig" --clobber
+archives=()
+feed=()
+for platform in "${platforms[@]}"; do
+  archive="$artifacts/OpenBot-$platform.app.tar.gz"
+  archives+=("$archive" "$archive.sig")
+  feed+=("$platform=$archive")
+done
+bash "$root/scripts/gh.sh" release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" "${archives[@]}" --clobber
 bash "$root/scripts/gh.sh" release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" "${uploads[@]}" --clobber
 
-# Both architectures' archives into latest.json, written from their real `.sig` files, beside the
-# Windows installer that Desktop Windows signing lists there whether it ran first or runs next.
-VERSION="$version" "$root/scripts/release-update-feed.sh" \
-  "darwin-aarch64=$artifacts/OpenBot-darwin-aarch64.app.tar.gz" \
-  "darwin-x86_64=$artifacts/OpenBot-darwin-x86_64.app.tar.gz"
+# Each archive into latest.json, written from its real `.sig` file, beside the platforms another
+# attach listed there, whether it ran first or runs next.
+VERSION="$version" "$root/scripts/release-update-feed.sh" "${feed[@]}"
 
 # Latest once Windows signing has attached its installer and listed it too, and the feed check when
 # it is.

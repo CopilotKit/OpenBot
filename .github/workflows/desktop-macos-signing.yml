@@ -58,6 +58,12 @@ on:
         type: boolean
         default: false
         required: false
+      # A native release build's container-images.json, in base64: its release is a draft, which this
+      # workflow's read-only token cannot see (scripts/release-images-input.ts).
+      images:
+        type: string
+        default: ""
+        required: false
     # The macos-signing environment's secrets the signing job reads. A called workflow gets only the
     # secrets its caller passes, environment secrets included, and one not passed is an empty
     # string with no error (1.2.19's signing at the cut failed its preflight on exactly that).
@@ -602,6 +608,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           WAIT_FOR_JOB_MINUTES: "5"
         run: bash scripts/wait-for-job.sh "Release guest against its server (arm64)"
+      # The images the native build compiles in: this release's, commit and digests checked
+      # before they are used.
+      - name: The release's image list
+        id: images
+        if: steps.native.outputs.release == 'true'
+        env:
+          RELEASE_IMAGES: ${{ inputs.images }}
+          RELEASE_TAG: ${{ inputs.release-tag }}
+        run: bun scripts/release-images-input.ts "$RELEASE_TAG" "$GITHUB_SHA" "$RUNNER_TEMP/release-images"
       - name: Import the Developer ID certificate into a temporary keychain
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -661,9 +676,10 @@ jobs:
           ARCH: ${{ matrix.platform.arch }}
           OPENBOT_NATIVE_PARTS_POLICY: ${{ steps.native.outputs.policy }}
           OPENBOT_NATIVE_PARTS_POLICY_SHA256: ${{ steps.native.outputs.pin }}
-          # To read the release's container-images.json when this build is a candidate, or a native
-          # release build.
+          # To read the release's container-images.json when this build is a candidate. A native
+          # release build is handed it, checked above.
           GH_TOKEN: ${{ github.token }}
+          OPENBOT_RELEASE_IMAGES: ${{ steps.images.outputs.file }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}

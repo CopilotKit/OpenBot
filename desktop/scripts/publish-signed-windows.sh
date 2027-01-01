@@ -3,7 +3,9 @@
 #
 # Run from the repository root by the `publish` job of desktop-signing.yml, with the signing job's
 # artifact downloaded into $ARTIFACTS, and for a build with the updater the `sign-update` job's
-# `<installer>.sig` anywhere under it.
+# `<installer>.sig` anywhere under it. And by release-signing.yml's `attach-native` with the native
+# build: a stable release that carries the native app (scripts/release-app.sh) takes only that one,
+# once it is the release's own (scripts/release-native-build.sh), and never a regular one instead.
 #
 # Env:
 #   RELEASE_TAG        the release to attach to, such as v0.3.0
@@ -47,6 +49,15 @@ if [ -n "$pinned" ] && [ "$pinned" != "$RELEASE_TAG" ]; then
   exit 1
 fi
 bash "$root/scripts/gh.sh" release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" > /dev/null
+if [ -z "$pinned" ]; then
+  app="$(bash "$root/scripts/release-app.sh" "$RELEASE_TAG")"
+  if [ -n "$(jq -r '.pinnedImages // empty' "$artifacts/build-version.json")" ]; then
+    bash "$root/scripts/release-native-build.sh" "$artifacts/build-version.json"
+  elif [ "$app" = native ]; then
+    echo "::error::$RELEASE_TAG carries the native app for Windows (desktop/release-app.json), and this is the regular one. It is not attached."
+    exit 1
+  fi
+fi
 
 installers=()
 while IFS= read -r installer; do
