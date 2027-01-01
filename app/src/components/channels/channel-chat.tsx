@@ -69,7 +69,10 @@ import { StillWorkingError } from "@/components/channels/composer/queue";
 import { conversationQueueKey } from "@/components/channels/composer/queue-store";
 import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
-import { ConversationView } from "@/components/channels/conversation-view";
+import {
+  ConversationView,
+  queueBehindTurn,
+} from "@/components/channels/conversation-view";
 import { LostBotNotice } from "@/components/channels/lost-bot-notice";
 import { ProgressRow } from "@/components/channels/progress-row";
 import { useRequestDock } from "@/components/channels/requests/request-dock";
@@ -89,6 +92,7 @@ import {
   VoiceCallSlot,
 } from "@/components/channels/voice-call-slot";
 import { VoiceCallWidget } from "@/components/channels/voice-call-widget";
+import { StartElsewhereButton } from "@/components/channels/start-elsewhere-button";
 import { HandoffResumeNotice } from "@/components/computer/handoff-resume-notice";
 import { SubthreadFirstView } from "@/components/main-chat/subthread-first-view";
 import { useDockTakeOver } from "@/components/main-chat/use-dock-take-over";
@@ -148,6 +152,7 @@ import {
 import { withRefusedTurns } from "@/lib/channels/refused-turns";
 import { rosterLineMatches, runReply } from "@/lib/channels/run-reply";
 import { onBotSaidOffTheList } from "@/lib/channels/said-off-the-list";
+import { sendRefused } from "@/lib/channels/send-refused";
 import { turnDidWork } from "@/lib/channels/turn-did-work";
 import {
   onRunStartedAway,
@@ -304,6 +309,7 @@ import { useClearWhenHoldEnds } from "@/lib/held-ends";
 import { writeInMessageBox } from "@/lib/hotkeys/type-to-focus";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
+import { useComputerStepHere } from "@/lib/main-chat/computer-step";
 import { waitingFrom } from "@/lib/main-chat/driver";
 import { useBoxModelControl } from "@/lib/models/model-control";
 import { conversationModelQueryOptions } from "@/lib/models/queries";
@@ -1430,6 +1436,16 @@ export function ChannelChat({
    */
   const [runError, setRunError] = useState<RunFailure | null>(null);
   /**
+   * The way on a send the server refused for good offers (`sayUnsaid`, `sendRefused`): a new
+   * conversation with the Bots the message was for, carrying its words. Drawn only while the ending
+   * it was said with (`for`) is the one shown.
+   */
+  const [refusedWay, setRefusedWay] = useState<{
+    for: RunFailure;
+    botIds: string[];
+    text: string;
+  } | null>(null);
+  /**
    * The person's message whose turn they stopped with Stop, so the turn says it was stopped once it
    * is over. A later turn starts from another message, so it is said only under the turn stopped.
    */
@@ -1909,8 +1925,27 @@ export function ChannelChat({
           const delivered =
             stored.messages.some((message) => message.role === "user") ||
             agent.messages.some((message) => message.role === "user");
-          if (putBackFirstMessage(channel.id, delivered))
-            setComposerOpenings((count) => count + 1);
+          /*
+           * Never one a page still open is sending: a tab closed in the middle leaves it to the next
+           * page, another tab still sending keeps it. One this page waited on is decided on the
+           * thread read again, as the one read here is older than its page going.
+           */
+          const still = () => current;
+          const readAgain = async () => {
+            const again = await readThreadMessages(
+              channel.threadId,
+              runtimeAgentId,
+            );
+            return again.availability === "ready" ? again.messages : null;
+          };
+          void putBackFirstMessage(
+            channel.id,
+            delivered,
+            still,
+            readAgain,
+          ).then((putBack) => {
+            if (putBack && still()) setComposerOpenings((count) => count + 1);
+          });
           /*
            * AND ANY MESSAGE AN EARLIER PAGE DREW AS SENT AND WAS GONE BEFORE IT LEFT (`keepUnsent`):
            * back in the box, said as not sent, unless the thread has it: the message under its own
@@ -1920,17 +1955,25 @@ export function ChannelChat({
             [...stored.messages, ...agent.messages].map(({ id }) => id),
           );
           // What a failed send put in the box while its page went away, when the server had the
-          // message after all: out of the box again, by its id (`takeBackDelivered`).
-          if (takeBackDelivered(channel.id, inThread))
-            setComposerOpenings((count) => count + 1);
-          const unsent = putBackUnsent(channel.id, inThread);
-          if (unsent?.said === "put back")
-            setComposerOpenings((count) => count + 1);
-          if (unsent !== null && turnsRef.current === 0) {
-            // Try again sends it under the id it first went under (`sendUnsentAgain`).
-            setUnsentTurn(unsent.id);
-            setRunError((shown) => shown ?? { message: NOT_SENT });
-          }
+          // message after all: out of the box again, by its id (`takeBackDelivered`). Never while
+          // the page that put it there is still open, as above.
+          void takeBackDelivered(channel.id, inThread, still, readAgain).then(
+            (changed) => {
+              if (changed && still()) setComposerOpenings((count) => count + 1);
+            },
+          );
+          void putBackUnsent(channel.id, inThread, still, readAgain).then(
+            (unsent) => {
+              if (unsent === null || !still()) return;
+              if (unsent.said === "put back")
+                setComposerOpenings((count) => count + 1);
+              if (turnsRef.current === 0) {
+                // Try again sends it under the id it first went under (`sendUnsentAgain`).
+                setUnsentTurn(unsent.id);
+                setRunError((shown) => shown ?? { message: NOT_SENT });
+              }
+            },
+          );
         }
       } finally {
         // Cleared on failure too: placeholders over an empty transcript promise messages that are
@@ -2576,13 +2619,9 @@ export function ChannelChat({
    * The model this conversation's Bot answers on. Only a Bot that runs inside OpenBot uses OpenBot's
    * model, so only it gets a picker; a Bot on its own framework picks its own model.
    */
-  /*
-   * Not a Bot that hands work out either (while that is offered at all): it answers on its own
-   * model.
-   */
   // This conversation's list: only what its Bot allows, where Bot Admin narrows it. The box's control
-  // is the one rule every box shares (`useBoxModelControl`): in the new design a Bot that hands work
-  // out says Auto, held on.
+  // is the one rule every box shares (`useBoxModelControl`): a Bot that hands work out takes the pick
+  // for its own turn, as any Bot inside OpenBot does.
   const modelControl = useBoxModelControl(botProfile, {
     conversationId: channel.id,
   });
@@ -4355,15 +4394,24 @@ export function ChannelChat({
    * button a Bot drew, a conversation's first message), so they go in this conversation's box, as a
    * typed send's go back to it (composer.tsx), and Try again sends them from there. `id`: the id the
    * message first went under, for Try again to send it under again.
+   *
+   * A STEP THE SERVER REFUSED FOR GOOD (`retryable: false`, `sendRefused`) is said by its code, with
+   * no Try again, which could only fail the same way: the one way on that helps, where there is one
+   * (a new conversation with `to`, the Bots the message was for, carrying `words`), and the words
+   * still in the box.
    */
   const sayUnsaid = (
     error: unknown,
     {
       noBox,
       id,
+      words,
+      to,
     }: {
       noBox?: { text: string; attachments?: readonly Attachment[] };
       id?: string | null;
+      words?: string;
+      to?: readonly string[];
     } = {},
   ) => {
     if (error instanceof StillWorkingError && !noBox) return;
@@ -4374,6 +4422,26 @@ export function ChannelChat({
       setComposerOpenings((count) => count + 1);
     if (typeof error === "object" && error !== null && saidOnScreen.has(error))
       return;
+    const refused = sendRefused(error);
+    if (refused) {
+      const ending: RunFailure = {
+        message: refused.message,
+        code: refused.code,
+      };
+      const text = words ?? noBox?.text;
+      setRefusedWay(
+        refused.way === "new-conversation" && text
+          ? {
+              for: ending,
+              botIds: to?.length ? [...to] : [runtimeAgentId],
+              text,
+            }
+          : null,
+      );
+      setUnsentTurn(null);
+      setRunError(ending);
+      return;
+    }
     if (id) setUnsentTurn(id);
     setRunError({ message: NOT_SENT });
   };
@@ -4933,16 +5001,31 @@ export function ChannelChat({
    * `turnFailure`), and a voided promise with nothing on the end of it is an unhandled rejection. It
    * is said, never dropped (`sayUnsaid`): the words came from a button inside a rendered card, not
    * from a box, so they go in the conversation's box, and Try again sends them from there.
+   *
+   * PRESSED WHILE THE BOT STILL HAS THE TURN HERE, it waits as queued (`queueBehindTurn`), as a
+   * message typed then does, and goes once the turn is over: nothing failed. Only while this screen
+   * has the turn going (its agent running, a turn in flight or going away, or one the server carries
+   * on); a refusal for a turn elsewhere is said as any failed send is.
    */
-  const askFromComponent = useCallback((text: string) => {
-    // A button a Bot drew: Bots can't run until a card is added, and the dialog says why.
-    if (stopIfNeedsCard()) return;
-    void sayRef
-      .current(text)
-      .catch((error: unknown) =>
-        sayUnsaidRef.current(error, { noBox: { text } }),
-      );
-  }, []);
+  const askFromComponent = useCallback(
+    (text: string) => {
+      // A button a Bot drew: Bots can't run until a card is added, and the dialog says why.
+      if (stopIfNeedsCard()) return;
+      void sayRef.current(text).catch((error: unknown) => {
+        const turnHere =
+          turnsRef.current > 0 ||
+          (agentRef.current.isRunning && !replayingRef.current) ||
+          turnsGoingAway(channel.id) > 0 ||
+          carriedByServerRef.current;
+        if (error instanceof StillWorkingError && turnHere) {
+          queueBehindTurn(conversationQueueKey(channel.id), text);
+          return;
+        }
+        sayUnsaidRef.current(error, { noBox: { text } });
+      });
+    },
+    [channel.id],
+  );
 
   /**
    * The Bot carried on by the server once the apps its cards asked for are ready, with nothing said
@@ -5386,6 +5469,11 @@ export function ChannelChat({
       : null;
   // The screen's canvas, when it has one: the Bot's analysis drawn beside the conversation.
   const canvas = useContext(CanvasContext);
+  // A subthread's work waiting on the person at its Bot's computer (`useComputerStepHere`).
+  const computerStepHere = useComputerStepHere(
+    channel.originConversationId ? channel.agentIds[0] : undefined,
+    transcript,
+  );
   /*
    * A Bot's main chat or one of its subthreads, in the redesign: what it leaves out, its unread line,
    * the stack above the box and, in a subthread its Bot drives, the bar in place of the box. Nothing
@@ -5404,6 +5492,10 @@ export function ChannelChat({
         : { kind: "none" },
     // Review brings the waiting request forward in the dock, where it is decided.
     ...(requestDock.on ? { onReview: requestDock.review } : {}),
+    // A reply to one request is open: the box is that reply's, even where the Bot drives (R58).
+    replying: dockReply !== null,
+    // The work waits on the person at its Bot's computer: Hand back leaves that alone, and says so (R60).
+    computerStep: computerStepHere,
     inCall: call.active,
   });
   const sendFromMainChat = useMainChatSend();
@@ -5919,6 +6011,8 @@ export function ChannelChat({
                     return;
                   }
                   mainChat.onSent?.();
+                  // An approval still waiting comes forward in the dock: a "yes" here grants nothing.
+                  requestDock.messageSent();
                   // In a subthread, tagged Bots join this one. In a main chat they go on to its Bot,
                   // sent below as any message is, which works with them and reports back here. Under
                   // Try again's id when it is Try again (`sendAgainAs`); `say` takes it otherwise.
@@ -5937,8 +6031,16 @@ export function ChannelChat({
                   await say(draft.text, draft.attachments);
                 } catch (error) {
                   // Every step of a send that fails says so, once (`sayUnsaid`), and the words go back
-                  // in the box (composer.tsx), for Try again.
-                  sayUnsaid(error, { id: addsUnder });
+                  // in the box (composer.tsx), for Try again. The Bots it was for: the ones it tagged
+                  // to add, else this conversation's.
+                  const scope = mainChat.scope;
+                  sayUnsaid(error, {
+                    id: addsUnder,
+                    words: draft.text,
+                    ...(scope?.action === "add" || scope?.action === "message"
+                      ? { to: scope.botIds }
+                      : {}),
+                  });
                   // The box records what it puts back under the id the message went under
                   // (`recordPutBack`): `say`'s own, or, where it never got that far, this one.
                   if (addsUnder) noteSentUnder(error, addsUnder);
@@ -6082,6 +6184,26 @@ export function ChannelChat({
                * front of it. Sent as a message typed here is, so one pressed while the Bot still has
                * the turn waits, drawn as queued, and goes once the turn is over.
                */
+              /*
+               * A SEND THE SERVER REFUSED FOR GOOD offers the way on that helps in Try again's place:
+               * a new conversation with the Bots it was for, carrying its words (`sendRefused`).
+               */
+              stoppedWay={
+                refusedWay !== null &&
+                runError === refusedWay.for &&
+                shownEnding?.message === refusedWay.for.message ? (
+                  <StartElsewhereButton
+                    botIds={refusedWay.botIds}
+                    names={refusedWay.botIds.map(
+                      (id) =>
+                        agentProfiles?.find((profile) => profile.id === id)
+                          ?.name ??
+                        (id === runtimeAgentId ? botName : undefined),
+                    )}
+                    text={refusedWay.text}
+                  />
+                ) : undefined
+              }
               /*
                * A MESSAGE THAT NEVER REACHED THE SERVER is said as not sent, with Try again, and its
                * words are back in the box: Try again sends them from there, once (`sendBoxAgain`).
