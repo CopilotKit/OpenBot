@@ -2290,6 +2290,8 @@ export * from "./recordTrackingChoiceHeaders";
 export * from "./redeemArtifactInviteHeaders";
 export * from "./redeemArtifactInviteRequest";
 export * from "./redeemedArtifactInvite";
+export * from "./redirectTaskHeaders";
+export * from "./redirectTaskRequest";
 export * from "./refreshAppHeaders";
 export * from "./refreshBillingHeaders";
 export * from "./refusedTurn";

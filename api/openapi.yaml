@@ -6874,6 +6874,66 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/tasks/{taskId}/redirect:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/TaskId'
+    post:
+      tags:
+        - Tasks
+      operationId: redirectTask
+      summary: Tell a working task something more
+      description: 'Send the caller''s own words to a task that is working, without stopping it, as Cursor''s follow-up reaches a running agent. The task reads them as the caller''s message in its conversation once any turn under way ends, and carries on with them under the same approvals. Its card in the conversation that asked for it says what it was told, and that conversation''s Bot is told of it too. Only a task that is working can be redirected (409 otherwise): one waiting on the caller is answered instead, and in a subthread the caller took over they write there themselves. The same Idempotency-Key sends it once. The answer is the task as it stands now.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - tasks:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RedirectTaskRequest'
+            examples:
+              direction:
+                value:
+                  text: Check Friday's listings too, not just tonight's.
+      responses:
+        '200':
+          description: The task as it stands now.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskResponse'
+              examples:
+                example:
+                  $ref: '#/components/examples/TaskResponseExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        '409':
+          $ref: '#/components/responses/TaskConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/transcriptions:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -46028,6 +46088,9 @@ components:
         midTurnMessages:
           type: boolean
           description: Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then.
+        taskRedirect:
+          type: boolean
+          description: Whether the person can tell a working task something more in their own words (redirectTask). Absent from a server older than it, where an app offers no Redirect on a task.
         eventWakeUps:
           type: boolean
           description: Whether an event from an app can wake a Bot's check-in (createEventWakeUp and the rest of the Event wake-ups tag). Absent from a server older than it, where a check-in only looks on its schedule and an app offers no event wake-ups.
@@ -51246,6 +51309,18 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    RedirectTaskRequest:
+      type: object
+      required:
+        - text
+      additionalProperties: false
+      properties:
+        text:
+          type: string
+          description: What the task is told, in the caller's words.
+          minLength: 1
+          maxLength: 16000
+          pattern: \S
     TranscriptionUpload:
       type: object
       required:

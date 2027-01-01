@@ -218,6 +218,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then.",
       ),
+    taskRedirect: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the person can tell a working task something more in their own words (redirectTask). Absent from a server older than it, where an app offers no Redirect on a task.",
+      ),
     eventWakeUps: zod
       .boolean()
       .optional()

@@ -105,6 +105,11 @@ export type DeploymentCapabilities = {
    */
   midTurnMessages?: boolean;
   /**
+   * Whether a working task can be told more in the person's words from its work item (redirectTask).
+   * Absent from a server older than it, where a work item offers no Redirect.
+   */
+  taskRedirect?: boolean;
+  /**
    * Whether an event from an app can wake a Bot's proactive check (the Event wake-ups operations).
    * Absent from a server older than it, where a check looks only on its schedule, and a Bot's
    * Proactivity tab offers no Wakes when.
@@ -1007,6 +1012,7 @@ export function deploymentCapabilitiesQueryOptions() {
         windowConnections: body.windowConnections === true,
         hostTokenApps: body.hostTokenApps === true,
         midTurnMessages: body.midTurnMessages === true,
+        taskRedirect: body.taskRedirect === true,
         eventWakeUps: body.eventWakeUps === true,
         itemConversations: body.itemConversations === true,
         mainConversations: body.mainConversations === true,
@@ -1222,6 +1228,15 @@ export function useConversationSearchWords(): boolean {
 export function useMidTurnMessages(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.midTurnMessages === true;
+}
+
+/**
+ * Whether a working task can be told more from its work item here (redirectTask): true only once the
+ * server has said so, so an older server is never offered a Redirect it can't take.
+ */
+export function useTaskRedirect(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.taskRedirect === true;
 }
 
 /**
