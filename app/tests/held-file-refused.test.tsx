@@ -1,15 +1,3 @@
-import { answerBotsList, botPath } from "./bots-api";
-import {
-  attachmentPath,
-  CONVERSATIONS_PATH,
-  conversationOf,
-  conversationPage,
-  conversationPath,
-  problem,
-  ROUTE_PATH,
-} from "./conversations-api";
-import "./home-fallback-routing.fixture";
-
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
@@ -35,8 +23,21 @@ import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
+import { answerBotsList, botPath } from "./bots-api";
 import { botComponentsPath, botComponentsResponse } from "./components-api";
+import {
+  attachmentPath,
+  CONVERSATIONS_PATH,
+  conversationOf,
+  conversationPage,
+  conversationPath,
+  problem,
+  ROUTE_PATH,
+} from "./conversations-api";
+import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
 import { settleReactWork } from "./settle-react-work";
+
+await drawHomeWithoutSidebarToggle();
 
 /**
  * A FILE THE SERVER REFUSES AFTER SEND, ON A COMPOSER THAT HOLDS FILES, COSTS THE PERSON NOTHING ELSE.
