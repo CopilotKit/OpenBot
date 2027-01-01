@@ -122,7 +122,12 @@ beforeAll(() => {
       if (bots) return bots;
       if (url.pathname === botPath(BOT))
         return NativeResponse.json({
-          bot: { id: BOT, name: BOT_NAME, visibility: "private", canManage: true },
+          bot: {
+            id: BOT,
+            name: BOT_NAME,
+            visibility: "private",
+            canManage: true,
+          },
         });
       if (url.pathname === botComponentsPath(BOT))
         return botComponentsResponse();
@@ -278,7 +283,7 @@ test("the rule, on the fields the server sends for each place a conversation sit
   expect(transcriptHead(byPerson, true)).toBe("subthread-first-view");
   expect(transcriptHead(byPerson, false)).toBe("none");
   // Today's conversations, a group among them: the Bot's introduction, as today.
-  expect(transcriptHead({ main: false, originConversationId: null }, false)).toBe(
-    "bot-intro",
-  );
+  expect(
+    transcriptHead({ main: false, originConversationId: null }, false),
+  ).toBe("bot-intro");
 });

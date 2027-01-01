@@ -146,10 +146,7 @@ export function mainChatProps({
   taggable: _readByThePicker,
   head: _drawnByTheScreen,
   ...props
-}: MainChatView): Omit<
-  MainChatView,
-  "scope" | "onSent" | "taggable" | "head"
-> {
+}: MainChatView): Omit<MainChatView, "scope" | "onSent" | "taggable" | "head"> {
   return props;
 }
 
