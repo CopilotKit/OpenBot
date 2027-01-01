@@ -46,6 +46,14 @@ export type AgentChannel = {
    */
   lastMessageAt: string | null;
   /**
+   * What it is called, its first words and its last message, as its row in the list says them: the
+   * title (`subthreadTitle`) a screen opened on it alone is headed by. On a read by id; absent from
+   * a server that predates carrying them there. See `withListedTitle`.
+   */
+  summary?: string | null;
+  opening?: string | null;
+  lastMessage?: string | null;
+  /**
    * What this conversation is waiting on right now, oldest first. See `ChannelWork`.
    *
    * Read with the channel and replaced whole by every busy event, so a reload shows the same thing
@@ -190,6 +198,11 @@ export type ChannelSummary = AgentChannel & {
    * it enforces too. Absent from a server that predates renaming, which reads as no.
    */
   canRename?: boolean;
+  /**
+   * Whether this member owns it: who started it until somebody else is made its owner. The one field
+   * every menu reads for owner and starter, through `ownsConversation` (lib/channels/owner.ts).
+   */
+  owner?: boolean;
   /**
    * Whether a turn is running in this channel right now.
    *
@@ -708,6 +721,27 @@ export function listedChannel(
     .getQueryData<InfiniteData<ChannelPage>>(channelKeys.list())
     ?.pages.flatMap((page) => page.channels)
     .find((one) => one.id === channelId);
+}
+
+/**
+ * A conversation read by its id, named as its row in the list names it: the row's title words when
+ * the list holds it (kept live by the socket, so a rename shows at once), else the read's own.
+ *
+ * FOUND ON STAGING (2026-12-31): a shared conversation opened at its address was headed "New
+ * subthread" over its transcript, because a read by id carried no name and the one title function
+ * fell back. The read carries it now; this keeps a header current after that read.
+ */
+export function withListedTitle<T extends AgentChannel>(
+  channel: T,
+  listed: ChannelSummary | undefined,
+): T {
+  if (!listed) return channel;
+  return {
+    ...channel,
+    summary: listed.summary ?? channel.summary,
+    opening: listed.opening ?? channel.opening,
+    lastMessage: listed.lastMessage ?? channel.lastMessage,
+  };
 }
 
 /**

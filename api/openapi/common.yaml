@@ -301,6 +301,7 @@ paths:
   /api/v2/organizations/{organizationId}/settings: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings' }
   /api/v2/organizations/{organizationId}/settings/stop-inactive-computers: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1stop-inactive-computers' }
   /api/v2/organizations/{organizationId}/settings/apps: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1apps' }
+  /api/v2/organizations/{organizationId}/settings/apps/lock-down-preview: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1apps~1lock-down-preview' }
   /api/v2/organizations/{organizationId}/instructions: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1instructions' }
   /api/v2/organizations/{organizationId}/settings/model-allowlist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1model-allowlist' }
   /api/v2/organizations/{organizationId}/settings/mcp-allowlist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1mcp-allowlist' }
@@ -500,6 +501,7 @@ paths:
   /api/v2/organizations/{organizationId}/goals/{goalId}/triggers/{goalTriggerId}/disable: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1goals~1{goalId}~1triggers~1{goalTriggerId}~1disable' }
   /api/v2/organizations/{organizationId}/goals/{goalId}/triggers/{goalTriggerId}/secret: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1goals~1{goalId}~1triggers~1{goalTriggerId}~1secret' }
   /api/v2/organizations/{organizationId}/goals/{goalId}/triggers/{goalTriggerId}/replace-secret: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1goals~1{goalId}~1triggers~1{goalTriggerId}~1replace-secret' }
+  /api/v2/organizations/{organizationId}/goals/{goalId}/triggers/{goalTriggerId}/sample: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1goals~1{goalId}~1triggers~1{goalTriggerId}~1sample' }
   /api/v2/organizations/{organizationId}/github-event-sources: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1github-event-sources' }
   /api/v2/organizations/{organizationId}/github-event-sources/{githubEventSourceId}: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1github-event-sources~1{githubEventSourceId}' }
   /api/v2/organizations/{organizationId}/bots/{botId}/follow-ups/{followUpId}/cancel: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1follow-ups~1{followUpId}~1cancel' }

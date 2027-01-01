@@ -333,7 +333,7 @@ test("the new design's Notifications: its first rows, then where each kind goes,
   );
   expect(rowsShown().sort()).toEqual(
     [
-      "Proactivity: Let your Bots look for work that needs you.",
+      "Proactivity: Let your Bots look for work that needs your input.",
       "Morning brief: Weekdays · 8:00 AM",
       "Checks across Bots: Schedule, connections and recent checks.",
       "Progress: OpenBot only",

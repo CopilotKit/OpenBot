@@ -175,7 +175,8 @@ conversations with Research".
 ## Rename, pin, delete or share a conversation
 
 A conversation's menu (its **⋯** in the sidebar, or the menu at the top of the conversation) renames,
-pins and deletes it. Only the person who started a conversation can rename it. A pinned conversation
+pins and deletes it. Only a conversation's owner can rename it: the person who started it, until they
+make someone else the owner. A pinned conversation
 stays at the top of your list, for you alone. Deleting can't be undone. In a conversation other
 people are in, deleting takes only you out, as leaving does: everyone else keeps it, with everything
 said in it, and is told you left.
@@ -280,13 +281,15 @@ on a phone). New Bot opens over the page you're on; close it and you're back whe
 
 ### Leave or delete a shared conversation
 
-- A shared conversation someone else started has **Archive** and **Leave conversation** in its
-  menu, and no Rename or Delete. **Leave conversation** asks first; everyone else keeps it, with
-  everything said in it, and it goes from your list.
-- A shared conversation you started has **Delete for everyone** instead. It first names everyone
+- A shared conversation someone else owns has **Archive** and **Leave conversation** in its menu,
+  and no Rename or Delete. That includes one you started and then made someone else the owner of.
+  **Leave conversation** asks first; everyone else keeps it, with everything said in it, and it goes
+  from your list.
+- A shared conversation you own, whether you started it or were made its owner, has **Rename**,
+  **Leave conversation** and **Delete for everyone**. **Delete for everyone** first names everyone
   who loses it with you, then deletes it and all its messages for all of them. You can't undo it.
-  To leave one you own instead, make someone else the owner in **People in this conversation**
-  first.
+  **Leave conversation** asks first, and while others are in it, tells you to make someone else the
+  owner in **People in this conversation** first.
 
 ### Start a group
 
@@ -370,8 +373,10 @@ top are the Bot's orb, its name and what it does. Under them:
   first. The Bot's work follows.
 - **Memory** lists what the Bot has learned about you, then **Add fact**. A fact you add is
   remembered by every one of your Bots. **Manage shared facts** opens your memory.
-- **Artifacts** lists what was made in your conversations with the Bot; press one to open it.
-  **All artifacts** opens the Artifacts page.
+- **Artifacts** lists what was made in your conversations with the Bot, your pinned ones first;
+  press one to open it in the panel, with **Back** to the list. **All artifacts** lists every
+  artifact you can open, in the panel: **Pinned**, then **Other artifacts**. Each says its kind and
+  who can open it.
 - **Notifications** sets how much of the Bot's work reaches you: everything, only when it needs
   you, or nothing but badges. Under it are where updates go for every Bot, and the places outside
   OpenBot where you can continue a conversation with the Bot.
@@ -1198,6 +1203,27 @@ If a dashboard fails to save, expand the message in the conversation. OpenBot na
 that needs attention. If the Bot used the wrong type, the message shows what OpenBot expected
 and what it received. Ask the Bot to fix that field and save again.
 
+## An artifact in the panel
+
+An artifact opened from a Bot's **Artifacts** opens in the panel beside the conversation.
+
+- The bar at the top shows the version. Press it for **Version history**: every version, newest
+  first, with who made it and when. Press one to look at it.
+- **Edit** (the pencil, on the newest version of one you can change) renames it. Renaming makes no
+  new version.
+- **Share** chooses who can open it. Changes take effect at once.
+- **⋯** has **Version history**, **Pin artifact**, **Make a copy**, **Copy text**, **Show source**
+  (**Show code** for a page), **Open full screen**, **Page permissions** for a page, and **Delete
+  artifact** for its owner.
+- **Preview** shows it, **Comments** its open comments, and **Changes**, once it has more than one
+  version, what changed.
+- On an older version, **Restore** saves it as a new version, after asking, and **View latest** goes
+  back to the newest.
+- Under it, **Show in conversation** opens the conversation it was made in, and **Download** saves
+  it as a file.
+- In **Comments**, **Add a comment** writes one on the whole artifact, or on the words you selected
+  in the preview. **Resolved** shows the resolved ones, and **Show open** goes back.
+
 ## Ask a Bot to delete, copy or comment on an artifact
 
 What you do to an artifact on the **Artifacts** page and in its comments, a Bot can do for you when
@@ -1207,6 +1233,7 @@ you ask, as you. Every Bot can, the ones you connect included.
   was shared with. The Bot asks you every time first, and never deletes in a routine, a goal or a
   check-in, where nobody asked for it in a conversation.
 - **Make a copy.** A private copy that's yours, of the current version or an earlier one.
+- **Rename it**, where you can change it. Renaming makes no new version.
 - **Ask for access** to one you can't open or can only view, with a note for its owner. They see
   your request when they open **Share** on it.
 - **Turn down a request** for access to one you can share. The person who asked isn't told. To say
@@ -1696,6 +1723,18 @@ organization to work in; the one you're in is checked) and **Sign out**.
 are, **Connectors** how many requests are waiting, and **Setup**, under Controls, how many things
 still need setting up. **Billing** and **Usage** are under Organization.
 
+Admin settings' **Connectors** starts with **Requests** when somebody has asked for a connector:
+each row names the connector, who asked and for which Bot, and **Urgent** where they said so.
+Choose one to open it. Its page shows their reason, says approving makes the connector available
+to everyone in the organization, and, for a Bot, that the Bot will ask before making changes: every
+action of it that changes something starts at **Ask first**, which a Bot admin can change later on
+the Bot's Connectors. Press **Approve** or **Decline**; either goes back to Connectors. Asking a Bot
+to approve it shows the same **Ask first** on its card before you allow it. Below the requests is
+every connector, with a search, each saying **Available to everyone** or **Off**, then **Other
+services**: **Add custom MCP connector** and the wider directory. On a connector's page,
+**Offer** turns it on or off for everyone; turning it off opens a page that says what ends
+(everyone's connection to it and every Bot's access to its tools) before you press **Turn off**.
+
 On OpenBot Cloud, while you're on your free runs, the plan entry at the foot of the Bot rail is a
 ring that fills as you use them. Point at it to see how many you've used, such as "212 / 500 runs".
 It turns red when 50 or fewer are left. Choose it to open Billing.
@@ -2144,6 +2183,11 @@ they won't move, and removing your earlier OpenBot deletes them. The screen that
 it says so above its button. You can keep your earlier OpenBot for now, and copy what you need from
 it. If OpenBot can't tell whether anything is missing, the move stops before anything is sent.
 
+When the move is done, the last screen lists the apps to sign in to again, each with
+**Reconnect**. Pressing it opens that app's sign-in in OpenBot Cloud straight away, once, so you
+don't press Reconnect again there. A link to the same page, opened or pasted on its own, only
+shows the page with its **Reconnect** ready.
+
 ## When your company's OpenBot license ends
 
 An OpenBot your company runs itself works under a license with an end date, a trial or a paid one.
@@ -2445,7 +2489,7 @@ admin** in the sidebar lists every Bot you look after: as an admin, every Bot in
 otherwise, the Bots you can change. Over the last 30 days, it shows how many Bots there are and how
 many are active, how many conversations they ran in against the 30 days before, and how many people
 used them. An admin sees the organization's **Usage** instead, with its estimated spend (see "See how
-a Bot is used, in Bot Admin" below), and a **Spend** column in the list. Under the figures,
+a Bot is used, in Bot Admin" below), and each Bot's spend in the list. Under the figures,
 **Requests** lists the connectors people asked for on the Bots you look after, to approve or decline. Each
 Bot's row shows who it is shared with (its owner first on blue, then teams and people; hold the
 pointer over one for their name), its conversations, and whether it is **Active** (used in the last
@@ -2454,7 +2498,9 @@ Bot is listed for an admin but doesn't open.
 
 ### Bot admin's sidebar and folders
 
-Beside the list, Bot admin's sidebar has **Home**, then the **Org library** (the Bots admins curate
+Bot admin's folders sit in the column beside the list; an organization admin, who reaches Bot
+admin from **Admin settings**, finds them in the **Folders** section of Bot admin's page, and so
+does everybody on a phone. They have **Home**, then the **Org library** (the Bots admins curate
 for everyone), your own **My bots** (private until you share one) and **Shared with me**. Folders
 only organize: a folder never shares a Bot or changes who can use it. **+** on a section or a folder
 offers **New bot here** and **New folder here**. **New bot here** makes an Untitled bot, private to
@@ -2742,7 +2788,8 @@ with a message. Home lists your Bots, for the Bot and for **@**, in the same ord
 one it sends to the first. Everywhere you pick a Bot on the phone (Home, **@** in a chat, New chat, a new routine, and
 adding a Bot to a shared conversation) lists them in that order and leaves out the Bots you hid. On OpenBot Cloud, while you're on your free trial, Home's header shows how much of it you've
 used, such as **Free trial 212 / 500 runs**. From 80% used it says **Trial ending** and how many runs are left, and
-**Trial ended** once they're all used. To add a card, use Settings in the web app. **Account** follows the web app's
+**Trial ended** once they're all used. Tap it to open **Billing** in your phone's browser, where an owner or an admin
+adds a card. **Account** follows the web app's
 Settings (below).
 
 **Your Bots, in your own order.** The Bots tab lists your Bots in your order, with your groups and pins. Nobody else
@@ -2767,7 +2814,8 @@ sees it, and changing it changes nothing about a Bot, its chats or who can use i
   web. Give it the apps it needs on its page; it keeps them until you take them back.
 
 **New Bot** asks what it asks on the web: the Bot's orb, **Name** (up to 80 characters, one none of your Bots has) and
-**Instructions**, which are optional and are what the Bot works from (up to 5,000 characters). Leave them empty and it
+**Instructions**, which are optional and are what the Bot works from (up to 5,000 characters). As on the web, typing
+stops at each field's limit. Leave them empty and it
 is told to keep answers concise and to ask you before making changes or sharing anything. The orb starts in a colour
 none of your Bots has; tap it to pick from the sixteen finishes, and tap the one it has to close them. **Create Bot**
 is drawn in the colour you picked. The new Bot shows "Powered by OpenBot" under its name.
@@ -2878,7 +2926,7 @@ app at once, its bars and menus included, and stays the same the next time you o
 only: OpenBot on your computer, and on your other phones, keeps its own.
 
 **Notifications**, under Preferences, starts with **Proactivity**, a switch that lets your Bots look for work that needs
-you (an admin can turn it off for everyone, and the row then says so). Under it, **Morning brief** says when your
+your input (an admin can turn it off for everyone, and the row then says so). Under it, **Morning brief** says when your
 brief comes, such as "Weekdays · 8:00 AM", or "Off", and **Checks across Bots** opens their schedule, the Bots and
 connections they check, and what they found. Tap **Morning brief** to turn it on or off and pick its time, from 6:00 to
 11:00 AM; it's read in your own time zone, and if this phone is in another one the page offers to move it. Under

@@ -1,7 +1,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { IconKey, IconPlus } from "@/components/icons";
+import { IconChevronRight, IconKey, IconPlus } from "@/components/icons";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageAddButton,
@@ -17,6 +18,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -37,6 +39,38 @@ export function CredentialsPage() {
   const paths = useManagePaths();
   // A key, as the personal edition's Vault and its Add key page call it, wherever this page shows.
   const noun = paths.edition === "personal" ? "key" : "credential";
+  /*
+   * The new design's Vault (scene "organization-vault") adds from a row of its own above Saved
+   * credentials, rather than from the page's head.
+   */
+  const drawn = useRedesignDrawn();
+  if (drawn)
+    return (
+      <PageShell title={paths.credentialsLabel}>
+        <p className="text-muted-foreground text-sm">
+          Manage this organization’s keys and tokens. You can't view a saved
+          secret again.
+        </p>
+        <PageSection>
+          <PageRows>
+            <Item render={<Link {...paths.newCredential()} />} size="sm">
+              <ItemMedia variant="icon">
+                <IconPlus className="size-4" />
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle>Add {noun}</ItemTitle>
+              </ItemContent>
+              <ItemActions>
+                <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              </ItemActions>
+            </Item>
+          </PageRows>
+        </PageSection>
+        <PageSection title={`Saved ${noun}s`}>
+          <CredentialsList />
+        </PageSection>
+      </PageShell>
+    );
   return (
     <PageShell
       action={

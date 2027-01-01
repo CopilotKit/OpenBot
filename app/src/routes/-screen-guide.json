@@ -446,6 +446,10 @@
     "_authed/admin/plugins/$key_.tools.$tool.tsx": {
       "screen": "admin_app_tool"
     },
+    "_authed/admin/plugins/$key_.turn-off.tsx": {
+      "partOf": "admin_app",
+      "why": "The page turning a connector off for everyone is confirmed on, opened from its Offer switch in the new design, saying what turning it off ends."
+    },
     "_authed/admin/plugins/arcade.tsx": {
       "screen": "admin_arcade"
     },
@@ -457,6 +461,10 @@
     },
     "_authed/admin/plugins/new.tsx": {
       "screen": "admin_new_app"
+    },
+    "_authed/admin/plugins/requests.$request.tsx": {
+      "partOf": "admin_apps",
+      "why": "One connector request's own page in the new design, opened from a row of Connectors' Requests: what was asked, what approving does, then Approve or Decline."
     },
     "_authed/admin/proactive.tsx": {
       "screen": "admin_proactivity"

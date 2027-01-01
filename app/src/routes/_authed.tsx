@@ -1,7 +1,12 @@
 import { LINK_ORGANIZATION_PARAM } from "@openbot/shared/bot-link";
 import { equalJitter } from "@openbot/shared/retry-wait";
 import type { QueryClient } from "@tanstack/react-query";
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  isRedirect,
+  Outlet,
+  redirect,
+} from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { LastConversationProvider } from "@/lib/sections";
 import { BotLookProvider } from "../components/agents/bot-look";
@@ -44,6 +49,7 @@ import {
   type AuthenticatedUser,
   authKeys,
   authProvidersQueryOptions,
+  currentUserQueryOptions,
   needsOnboarding,
   refusedForNotBeingItsApp,
   signedInUser,
@@ -51,6 +57,7 @@ import {
 import { resumeUrlFor, signInReturnPath } from "../lib/auth/resume";
 import { fittedReturnPath } from "../lib/auth/return-address";
 import { forgetSignedIn, rememberSignedIn } from "../lib/auth/was-signed-in";
+import { keepPressAcross } from "../lib/connections/connect-press";
 import { CopilotProvider } from "../lib/copilot/provider";
 import { whenConnectionBack } from "../lib/desktop/connection-lost";
 import { noteUnreachable } from "../lib/desktop/reachability";
@@ -117,6 +124,8 @@ type GuardArgs = {
     href: string;
     /** The router always hands it; a test that calls the gate by itself may not. */
     search?: Record<string, unknown>;
+    /** The visit's router state: a press that goes on to this page carries it. */
+    state?: { connectPressed?: boolean };
   };
   preload: boolean;
 };
@@ -128,9 +137,11 @@ export const Route = createFileRoute("/_authed")({
    * Embedded, that includes renewing the session: no request renews while a hover's reads run.
    */
   beforeLoad: (args) =>
-    args.preload && embedConfig()
-      ? withoutEmbedRenewal(() => guard(args))
-      : guard(args),
+    keepingPress(args, () =>
+      args.preload && embedConfig()
+        ? withoutEmbedRenewal(() => guard(args))
+        : guard(args),
+    ),
   /*
    * Somebody who was signed in sees the app's frame from the main script's arrival, not a blank page, while the
    * checks above run. It draws nothing for a visitor who never signed in (the skeleton reads the flag itself).
@@ -177,6 +188,31 @@ export const Route = createFileRoute("/_authed")({
     </SupportSessionLayer>
   ),
 });
+
+/**
+ * A PRESS THE GATES SEND ELSEWHERE FIRST IS KEPT. A Connect or Reconnect goes on to its page in
+ * router state (lib/connections/connect-press.ts), which no redirect carries: a session that lapsed
+ * sends the visit to sign-in, and new terms or onboarding send it there first, each bringing the
+ * person back to the page with the press gone, so they had to press again. Whichever gate redirects
+ * a pressed visit, the press is kept for that page and the person who pressed, taken once on arrival.
+ * A hover keeps nothing, and neither does a press nobody is known to have made.
+ */
+async function keepingPress<T>(
+  { context, location, preload }: GuardArgs,
+  run: () => Promise<T>,
+): Promise<T> {
+  const pressedBy =
+    !preload && location.state?.connectPressed === true
+      ? context.queryClient.getQueryData(currentUserQueryOptions().queryKey)?.id
+      : undefined;
+  try {
+    return await run();
+  } catch (thrown) {
+    if (pressedBy !== undefined && isRedirect(thrown))
+      keepPressAcross(location.pathname, pressedBy);
+    throw thrown;
+  }
+}
 
 async function guard({ context, location, preload }: GuardArgs) {
   /*
