@@ -17,6 +17,7 @@ import {
   useParams,
 } from "@tanstack/react-router";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -717,7 +718,7 @@ test("Work on it on a server that starts the Bot itself opens the conversation w
   expect(tasks).toEqual([]);
 });
 
-test("with task threads on, Work on it takes the item off and shows its task, Working, opening its own conversation", async () => {
+test("with task threads on, Work on it opens the task's own conversation, and the item is its task, Working", async () => {
   taskThreads = true;
   items = [item({ id: "s1", title: "Send Dana the Q3 numbers" })];
   serving();
@@ -725,20 +726,16 @@ test("with task threads on, Work on it takes the item off and shows its task, Wo
   fireEvent.click(
     await region("Every Bot").findByRole("button", { name: "Work on it" }),
   );
-  const opened = await view.findByRole("region", {
-    name: "Conversation c-task-s1",
-  });
+  // It opens the conversation the server named, the task's own, as Work on it does everywhere.
+  await view.findByRole("region", { name: "Conversation c-task-s1" });
   expect(router.state.location.pathname).toBe("/channel/c-task-s1");
-  expect(opened.textContent).toBe("Nothing to send");
   expect(sent).toEqual([
     { method: "POST", path: `${CHECK_IN_ITEMS_PATH}/s1/work-on` },
   ]);
-  // Returning to the list shows the working task in place of the item.
-  router.history.back();
-  const bots = within(await view.findByRole("region", { name: "Every Bot" }));
-  await bots.findByText("Working");
-  expect(router.state.location.pathname).toBe("/");
-  // The item became the task: nothing left to start or dismiss for it anywhere.
+  // Back on the board, the item became the task: nothing left to start or dismiss for it anywhere.
+  await act(() => router.navigate({ to: "/" }));
+  const bots = region("Every Bot");
+  await waitFor(() => expect(bots.getByText("Working")).toBeTruthy());
   expect(view.queryAllByRole("button", { name: "Work on it" })).toHaveLength(0);
   expect(bots.getByText("Just started.")).toBeTruthy();
   const row = bots

@@ -2486,6 +2486,7 @@ export * from "./sendComputerHumanInputHeaders";
 export * from "./sendConversationMessageHeaders";
 export * from "./sendConversationMessageRequest";
 export * from "./sendConversationTypingHeaders";
+export * from "./sendHeldFor";
 export * from "./sendMidTurnMessageHeaders";
 export * from "./sendMidTurnMessageRequest";
 export * from "./sentConversationMessage";

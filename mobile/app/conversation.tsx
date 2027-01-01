@@ -104,7 +104,12 @@ import {
 import { MentionableContext } from "../src/components/mention-words";
 import { formerIn, namedBots, namedPeople } from "../src/conversation-names";
 import { readConversation } from "../src/conversation-read";
-import { RequestDock, useDockReply } from "../src/dock";
+import {
+  bringHeldForward,
+  heldForSent,
+  RequestDock,
+  useDockReply,
+} from "../src/dock";
 import {
   type Answer,
   answersIn,
@@ -1588,12 +1593,24 @@ function PlainConversation({
         return;
       }
       const id = Crypto.randomUUID();
-      await sendConversationMessage(ORGANIZATION_ID, channelId, {
+      const sent = await sendConversationMessage(ORGANIZATION_ID, channelId, {
         id,
         text: pendingText,
         // A group's message goes to every Bot in it; another conversation's to its one Bot.
         ...(isGroup ? {} : { botId: agentId }),
       });
+      /*
+       * HELD FOR A REQUEST (../src/dock/held-for.ts): a message that only agrees, while a Bot waits on the person here.
+       * Nothing was posted and nothing runs: the words stay in the box, nothing is said as a failure, and the dock
+       * brings the request forward, where only its own control answers or grants.
+       */
+      const held = heldForSent(sent);
+      if (held) {
+        if (given === undefined) setText(pendingText);
+        if (!drawnAnything) setRevealed(false);
+        bringHeldForward(channelId, held);
+        return;
+      }
       setDelivered({ id, text: pendingText });
       setAwaiting(id);
       mainChat.onSent();

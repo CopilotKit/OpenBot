@@ -1,5 +1,6 @@
 import { useRouterState } from "@tanstack/react-router";
 import type { JSX, ReactNode } from "react";
+import { IconLoader } from "@/components/icons";
 import { RedesignPlaceholder } from "@/components/layout/redesign-placeholder";
 import { SectionPanel } from "@/components/layout/section-panel";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
@@ -140,8 +141,13 @@ export function AppFrameSkeleton({
     select: (state) => state.location.pathname,
   });
   const design = useDesignToDraw();
-  if (!wasSignedIn() || ownFrame || outsideTheFrame(pathname)) return line;
+  if (ownFrame) return line;
+  /*
+   * Not knowing the design is the same wait everywhere: a first visit, and Admin's, Settings' and
+   * onboarding's pages, which draw their own frame, drew nothing here and stayed white.
+   */
   if (design === undefined) return <NeutralPending>{line}</NeutralPending>;
+  if (!wasSignedIn() || outsideTheFrame(pathname)) return line;
   if (design)
     return (
       <RedesignPlaceholder pathname={pathname}>{line}</RedesignPlaceholder>
@@ -151,17 +157,39 @@ export function AppFrameSkeleton({
   return <FrameSkeleton section={section}>{line}</FrameSkeleton>;
 }
 
-/** Neither design is known yet. Retain the connection line, without guessing a frame. */
+/**
+ * WHILE THE DESIGN ISN'T KNOWN: the page's own ground, nothing of either design's frame, and a
+ * spinner in the middle, said to a screen reader as OpenBot loading. Whichever design comes replaces
+ * it, never the other design. The connection line is drawn in it.
+ *
+ * It carries on from the page's own boot screen (index.html: the ground at once, "Loading…" after a
+ * second), which goes the moment the app draws anything: the spinner fades in after the same second,
+ * so a quick answer never flashes it. As the leaders do for a wait of one to ten seconds: an
+ * indeterminate spinner, none under a second (nngroup.com/articles/progress-indicators,
+ * primer.style/ui-patterns/loading). FOUND ON STAGING, 1 JAN 2027: with the design's answer held 5 s,
+ * the page was plain white, with no sign it was loading.
+ */
 function NeutralPending({ children }: { children?: ReactNode }) {
   return (
-    <>
-      <span role="status" className="sr-only">
-        Loading OpenBot
-      </span>
-      <div aria-busy="true" className="min-h-svh" data-slot="frame-pending">
-        {children}
+    <div
+      aria-busy="true"
+      className="flex min-h-svh flex-col bg-background"
+      data-slot="frame-pending"
+    >
+      {children}
+      <div
+        aria-label="Loading OpenBot"
+        className="flex flex-1 items-center justify-center"
+        role="status"
+      >
+        <span className="fade-in fill-mode-both animate-in delay-1000 duration-200">
+          <IconLoader
+            aria-hidden="true"
+            className="size-5 animate-spin text-muted-foreground motion-reduce:animate-none"
+          />
+        </span>
       </div>
-    </>
+    </div>
   );
 }
 

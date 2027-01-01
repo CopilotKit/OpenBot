@@ -337,14 +337,15 @@ function SearchRow({
       <Popover onOpenChange={onOpenChange} open={open}>
         <PopoverTrigger
           render={(props) => {
-            // Let Item supply its own slot so PageRows gives the trigger the same inset as its siblings.
-            const { "data-slot": _slot, ...trigger } = {
-              "data-slot": undefined,
-              ...props,
-            };
+            // A row of the list, not the popover's own trigger: the trigger's slot is left out, so
+            // the row keeps the Item's own and the page draws it as its rows.
+            const { "data-slot": _triggerSlot, ...row } =
+              props as typeof props & {
+                "data-slot"?: string;
+              };
             return (
               <Item
-                {...trigger}
+                {...row}
                 data-empty={value ? undefined : "true"}
                 data-row={part}
                 render={<button type="button" />}

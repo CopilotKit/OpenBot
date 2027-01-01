@@ -279,6 +279,10 @@ describe.skipIf(!asked)("Typing survives a hosted sign-in renewal", () => {
         viewport: { width: 1280, height: 800 },
         reducedMotion: "reduce",
       });
+      // Pop-ups blocked, so the renewal's own window doesn't open and the page makes the trip.
+      await context.addInitScript(() => {
+        window.open = () => null;
+      });
       const page = await context.newPage();
       page.on("pageerror", (error) => console.error(error));
       try {
@@ -302,6 +306,9 @@ describe.skipIf(!asked)("Typing survives a hosted sign-in renewal", () => {
           .getByRole("dialog")
           .getByRole("button", { name: "Remove" })
           .press("Enter");
+
+        // Asked in place; with its own window blocked, Continue takes the page through the sign-in.
+        await page.getByRole("button", { name: "Continue" }).press("Enter");
 
         // Away through the hosted sign-in and back, opened again from nothing.
         await opened;
