@@ -538,6 +538,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       items,
       remembered: memory?.id ?? null,
       rememberedSeen: memory?.seen ?? null,
+      rememberedOrder: memory?.order ?? null,
       short: shortNow(),
     });
   }, [on, reading, items, byId, botId, conversationId]);
@@ -585,6 +586,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       conversationId,
       state.selectedId,
       newestCounted(items, counted),
+      state.order,
     );
   }, [conversationId, state.selectedId, state.order, items]);
 
