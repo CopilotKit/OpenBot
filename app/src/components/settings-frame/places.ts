@@ -219,13 +219,18 @@ const PARENTS: readonly { under: string; back: Back }[] = [
     label: "Connectors",
     linkProps: { to: "/connections" },
   }),
-  // Every Bot's pages.
+  // Memory's and Skills' own pages (Import facts, a skill, New skill), before the two themselves.
+  ...each(["/memory/"], { label: "Memory", linkProps: { to: "/memory" } }),
+  ...each(["/skills/"], { label: "Skills", linkProps: { to: "/skills" } }),
+  // Every Bot's pages. Memory and Skills live outside /settings but are Every Bot's in Settings.
   ...each(
     [
       "/settings/providers",
       "/settings/computer",
       "/settings/approvals",
       "/settings/activity",
+      "/memory",
+      "/skills",
     ],
     { label: "Every Bot", linkProps: { to: "/settings/every-bot" } },
   ),
