@@ -2880,7 +2880,8 @@ fn scv1_server_at(
 /**
 Which version answers for the export, before anything of it is read: whether the server that runs
 (`running`) is made from the server image of the release laid out in `root`, by its name or by its
-id (`id_of`, asked only when the names differ). Written to the log.
+id (`id_of`, asked only when the names differ). Another version, or one that can't be told, ends the
+move here with nothing removed. Written to the log either way.
 
 The image is what runs. The version the server reports (`reported`, `OPENBOT_BUILD_VERSION`) is only
 what Compose was told from `.env`, and one released image serves as more than one version, so it is
@@ -2913,18 +2914,26 @@ fn scv1_answers_at_release(
             Ok(())
         }
         Ok((running, released, false)) => {
-            log::warn!(
-                "[scv1 move] its server runs {} ({}) and reports {reported}, and {laid_out} is {released}",
-                running.named,
-                running.id
+            let detail = format!(
+                "its server runs {} ({}) and reports {reported}, and {laid_out} is {released}",
+                running.named, running.id
             );
-            Ok(())
+            log::warn!("[scv1 move] {detail}");
+            Err(Problem::with(
+                "Your earlier OpenBot isn't running the version this move needs, so OpenBot moved \
+                 nothing. Nothing was removed.",
+                detail,
+            ))
         }
         Err(error) => {
-            log::warn!(
-                "[scv1 move] its server reports {reported}, and its image can't be told: {error}"
-            );
-            Ok(())
+            let detail =
+                format!("its server reports {reported}, and its image can't be told: {error}");
+            log::warn!("[scv1 move] {detail}");
+            Err(Problem::with(
+                "OpenBot couldn't tell which version of your earlier OpenBot is running, so it moved \
+                 nothing. Nothing was removed.",
+                detail,
+            ))
         }
     }
 }
