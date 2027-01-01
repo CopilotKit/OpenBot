@@ -214,13 +214,13 @@ const EVENT_ICONS = {
 } as const;
 
 /**
- * "Sent from" the Bot that sent a task, leading back to the conversation that asked for it, and the agent it went to
- * when it went to one, as the web app's line (`TaskSentFrom` in app/src/components/tasks/task-thread.tsx).
+ * "Sent from" the Bot that sent a task, leading back to the conversation that asked for it, as the web
+ * app's line (`TaskSentFrom` in app/src/components/tasks/task-thread.tsx).
  */
 function TaskSentFrom({ taskId }: { taskId: string }) {
   const task = useLoad(queries.task(taskId)).data;
   const bots = useLoad(queries.bots()).data;
-  const { label, to, conversationId } = sentFrom(task, bots);
+  const { label, conversationId } = sentFrom(task, bots);
   return (
     <>
       {conversationId ? (
@@ -244,7 +244,6 @@ function TaskSentFrom({ taskId }: { taskId: string }) {
       ) : (
         label
       )}
-      {to}
     </>
   );
 }
@@ -1133,7 +1132,10 @@ function PlainConversation({
    * conversations to, and not on a task's own conversation, as the web app's.
    */
   const addPeople = Boolean(offered && conversation && !isGroup && !aTasksOwn);
+  // Whether a Bot's computer here waits on the person now, set where that is read (`useBrowserWaits`, below).
+  const computerWaits = useRef(false);
   const mainChat = useMainChat({
+    computerStep: () => computerWaits.current,
     look: redesign.on,
     addPeople,
     mainChats: redesign.mainConversations,
@@ -1646,6 +1648,7 @@ function PlainConversation({
                   readReport={readReport}
                   botName={botName}
                   botIds={botIds ?? NO_BOTS}
+                  computerWaits={computerWaits}
                   signedIn={Boolean(session)}
                   renderItem={renderItem}
                   header={header}
@@ -1877,6 +1880,7 @@ const Transcript = memo(function Transcript({
   readReport,
   botName,
   botIds,
+  computerWaits,
   signedIn,
   renderItem,
   header,
@@ -1906,6 +1910,8 @@ const Transcript = memo(function Transcript({
   botName: (id: string) => string | undefined;
   /** The Bots in the conversation, whose computers may be waiting on the person. */
   botIds: readonly string[];
+  /** Set to whether a Bot's computer here waits on the person now: Hand back says so. */
+  computerWaits: RefObject<boolean>;
   signedIn: boolean;
   renderItem: ListRenderItem<Item>;
   header: ReactElement | undefined;
@@ -1964,6 +1970,7 @@ const Transcript = memo(function Transcript({
     [newest, runs, known],
   );
   const browser = useBrowserWaits(botIds, waitSteps, signedIn);
+  computerWaits.current = browser.waits.some((wait) => wait.state === "open");
   const waitItems = useMemo<Item[]>(
     () =>
       browser.waits.flatMap((wait) =>
