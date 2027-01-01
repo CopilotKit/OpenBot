@@ -525,8 +525,13 @@ The release also carries the regular app for these two, for an installed native 
 `OpenBot-regular-darwin-aarch64.app.tar.gz` and `OpenBot-regular_<version>_x64-setup.exe`, each with
 its `.sig`, and `regular.json`, a feed like `latest.json` that names them and the one Intel archive.
 The app reads it at `https://downloads.copilotkit.ai/latest/regular.json`, then on GitHub's Latest
-release. No download link and no `latest.json` names these builds, and the release is not complete
-without them.
+release. For a release without one, whose normal app is the regular one, Downloads sync serves its
+`latest.json` there too, so the address never names an older release. No download link and no
+`latest.json` names these builds, and the release is not complete without them.
+
+**Before the first release with the native app**, update the CloudFront Function
+`openbot-downloads-rollout` from [`scripts/downloads-rollout.js`](../scripts/downloads-rollout.js) and
+publish it. The older one does not send `regular.json` to a [staged rollout](#staged-rollout).
 
 1. **At the cut** Release signing signs the regular builds, as above.
 2. **Publish release** builds the images and creates the draft. `signed installers` starts
@@ -1185,7 +1190,8 @@ It has three parts:
 - **Rollout files.** Instead of making it Latest, that signing run starts Downloads sync with
   `rollout` set. The sync copies the release's images and `releases/<tag>/` files as for any tag,
   and puts under `rollout/<tag>/` what `latest/` would hold if it were Latest: each signed installer
-  under its fixed name and the rewritten `latest.json`, with the same checks. To run it by hand:
+  under its fixed name and the rewritten `latest.json` and `regular.json`, with the same checks. To
+  run it by hand:
   `gh workflow run downloads-sync.yml --ref main -f tag=v1.1.0 -f rollout=true`.
 - **Edge split.** The CloudFront Function `openbot-downloads-rollout`
   ([`scripts/downloads-rollout.js`](../scripts/downloads-rollout.js), cloudfront-js-2.0) runs on
