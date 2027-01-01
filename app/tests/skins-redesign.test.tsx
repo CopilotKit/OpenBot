@@ -869,6 +869,10 @@ describe.skipIf(!asked)("skins in the new design", () => {
               .evaluate((el) => getComputedStyle(el).animationName),
           ).toBe("none");
           const loading = await drawnBox(skeleton.locator(".shell-main"));
+          const previewCorner = await skeleton
+            .locator('.shell-main [data-slot="skeleton"]')
+            .last()
+            .evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
           await page.evaluate(() =>
             window.dispatchEvent(new Event("release-organizations")),
           );
@@ -876,6 +880,9 @@ describe.skipIf(!asked)("skins in the new design", () => {
           await style(page);
           await expectSettled(() => skeleton.count()).toBe(0);
           expect(loading).toEqual(await drawnBox(page.locator(".shell-main")));
+          await expectSettled(() =>
+            composer.evaluate((el) => getComputedStyle(el).borderTopLeftRadius),
+          ).toBe(previewCorner);
         } finally {
           await page.close();
         }

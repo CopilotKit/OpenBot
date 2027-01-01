@@ -65,7 +65,11 @@ export function RedesignPlaceholder({
                 <Skeleton className="h-12 w-48 rounded-full phone:h-10" />
               ) : null}
               <Skeleton
-                className={`w-full rounded-(--radius-composer) ${home ? "h-27" : "h-14 phone:h-26"}`}
+                className={
+                  home
+                    ? "h-27 w-full rounded-composer-home phone:rounded-composer-home-phone"
+                    : "h-14 w-full rounded-composer phone:h-26 phone:rounded-composer-phone"
+                }
               />
             </div>
           ) : (
