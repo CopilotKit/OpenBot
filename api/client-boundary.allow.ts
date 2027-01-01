@@ -671,12 +671,6 @@ export const ALLOWED: Allowed[] = [
     rule: "transport",
     why: "the relay that carries the window's requests to the OpenBot it is connected to: the starts of the paths it signs in, naming no address of its own",
   },
-  {
-    file: "desktop/src-tauri/src/connected/relay.rs",
-    what: /^\/api\/v2\/(people\/me\/organizations|organizations\/\{organization\}\/people\/me)$/,
-    rule: "hand-built-v2",
-    why: "who pressed Reconnect on the move's last screen (getPerson, in the window's organization or the person's own), asked by the relay's entry so the press's mark names them, from Rust, which has no generated client",
-  },
   // Path tables the server registers today's routes from.
   ...["shared/bot-browser.ts", "shared/openbot-browser.ts"].map(
     (file): Allowed => ({
