@@ -96,12 +96,12 @@ import {
   SettingsToolCall,
   settingsToolCardFor,
 } from "@/components/settings-tools/settings-tool-card";
+import { HandOffReport } from "@/components/tasks/hand-row";
 import { reportsUnderTheirCards } from "@/components/tasks/report-under-card";
 import { SteerLanded } from "@/components/tasks/task-steer";
 import {
   MessageReactions,
   SentFromBot,
-  TaskReport,
   TaskSentByBot,
   TaskSentFrom,
 } from "@/components/tasks/task-thread";
@@ -237,6 +237,10 @@ import {
   unofferedTool,
 } from "@/lib/plugins/tool-result";
 import { useResultVisibility } from "@/lib/product-telemetry";
+import {
+  useDockOwnsQuestions,
+  withoutDockQuestions,
+} from "@/lib/requests/drawn-once";
 import {
   NO_SLACK_NAMES,
   type SlackNames,
@@ -2325,7 +2329,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                      * A task the Bot handed out, saying how it went: its words, framed with the
                      * task they are about and the way into its thread. See `taskReportMessageId`.
                      */
-                    <TaskReport
+                    <HandOffReport
                       kind={report.kind}
                       taskId={report.taskId}
                       underCard={underItsCard}
@@ -2341,7 +2345,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                       >
                         {revealed}
                       </BotMarkdown>
-                    </TaskReport>
+                    </HandOffReport>
                   ) : (
                     <BotMarkdown
                       className={REPLY_TYPESET_CLASS}
@@ -4018,7 +4022,12 @@ export function ChatTranscript({
   useSyncExternalStore(onReadBack, readBackCount);
   const redesign = useRedesign();
   // A main chat leaves out what a newer word on the same job replaced, with its steps.
-  const messages = withoutHidden(allMessages, hiddenMessages);
+  // Where the dock draws what a task waits for, its "needs you" line draws nothing (`drawn-once.ts`).
+  const dockOwnsQuestions = useDockOwnsQuestions();
+  const messages = withoutDockQuestions(
+    withoutHidden(allMessages, hiddenMessages),
+    dockOwnsQuestions,
+  );
   const isDrawn = useDrawnTool();
   // Which calls draw a component, so one asked for too early is left out. See `shared/tool-steps.ts`.
   const isComponent = useComponentTest();

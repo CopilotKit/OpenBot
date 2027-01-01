@@ -18,6 +18,8 @@ import {
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FirstGreeting } from "@/components/bots/first-greeting";
+import { takeSendOnOpen } from "@/components/channels/composer/send-on-open";
+import { takeFirstMessage } from "@/components/channels/transcript-messages";
 import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
 import { useStartSubthread } from "@/components/main-chat/use-start-subthread";
 import { RailFooter } from "@/components/redesign-shell/bot-rail/rail-footer";
@@ -46,9 +48,10 @@ import { Route as NewSubthreadRoute } from "@/routes/_authed/_app/new-subthread"
  *
  * Found in the chat-area sweep of the 1.5 redesign: with the switch on, Home still started a new
  * conversation for every message, and New Subthread opened New chat, so the main chat the design is
- * built around was only half there. These hold the real paths: the page's own send through the
- * server's API, the pill that picks the Bot, the links Home keeps (`?bot=`, `?ask=`), and New
- * Subthread's subthread, whose heading leads back to its Bot.
+ * built around was only half there. These hold the real paths: the message handed to the
+ * conversation's own screen, which sends it as the browser's run with every tool the browser offers a
+ * Bot, the pill that picks the Bot, the links Home keeps (`?bot=`, `?ask=`), and New Subthread's
+ * subthread, whose heading leads back to its Bot.
  */
 beforeAll(() => {
   GlobalRegistrator.register({
@@ -145,16 +148,17 @@ type Write = {
 /**
  * The server's main chats and subthreads, as S1 serves them; every other read answers nothing. A
  * subthread asked for again under the same Idempotency-Key is the one already made, as the API
- * promises. `refuseFirstMessage` refuses the first message sent, as a server that is busy does.
+ * promises. `loseFirstSubthread` makes the first subthread asked for and loses the answer, as a
+ * dropped connection does.
  */
 function installServer(
   writes: Write[],
-  { refuseFirstMessage = false }: { refuseFirstMessage?: boolean } = {},
+  { loseFirstSubthread = false }: { loseFirstSubthread?: boolean } = {},
 ) {
   const mains = new Set<string>();
   let subthreads = 0;
   const subthreadOfKey = new Map<string, number>();
-  let refuse = refuseFirstMessage;
+  let lose = loseFirstSubthread;
   const conversation = (id: string, botIds: string[], more = {}) => ({
     id,
     name: "Conversation",
@@ -187,6 +191,13 @@ function installServer(
         const again = key ? subthreadOfKey.get(key) : undefined;
         const number = again ?? ++subthreads;
         if (key) subthreadOfKey.set(key, number);
+        if (lose) {
+          lose = false;
+          return Response.json(
+            { title: "Unavailable", detail: "Try again in a moment." },
+            { status: 503 },
+          );
+        }
         return Response.json(
           {
             conversation: conversation(`sub-${number}`, [sub[2] ?? ""], {
@@ -207,16 +218,8 @@ function installServer(
           { conversation: conversation("new-1", body.botIds ?? []) },
           { status: 201 },
         );
-      if (path.endsWith("/messages") && init?.method === "POST") {
-        if (refuse) {
-          refuse = false;
-          return Response.json(
-            { title: "Busy", detail: "Try again in a moment." },
-            { status: 409 },
-          );
-        }
+      if (path.endsWith("/messages") && init?.method === "POST")
         return Response.json({ id: body.id, queued: true }, { status: 202 });
-      }
       if (path === `${ORGANIZATION_PATH}/people/me/chief-of-staff`)
         return Response.json({
           chiefOfStaff: {
@@ -304,24 +307,18 @@ test("Home sends into the Bot's main chat, the same one every time, and opens it
   await waitFor(() =>
     expect(view.router.state.location.pathname).toBe("/channel/main-general"),
   );
+  // Started now: the main chat's screen sends it as its first message, as the browser's own run.
+  expect(takeFirstMessage("main-general")?.text).toBe("plan my week");
   await view.router.navigate({ to: "/" });
   await send(view, "and next week");
   await waitFor(() =>
     expect(view.router.state.location.pathname).toBe("/channel/main-general"),
   );
+  // Already there: its box sends it, as the browser's own run.
+  expect(takeSendOnOpen("main-general")?.words).toBe("and next week");
 
-  const sent = messages(writes);
-  expect(sent.map((write) => write.path)).toEqual([
-    `${ORGANIZATION_PATH}/conversations/main-general/messages`,
-    `${ORGANIZATION_PATH}/conversations/main-general/messages`,
-  ]);
-  expect(sent.map((write) => write.body.text)).toEqual([
-    "plan my week",
-    "and next week",
-  ]);
-  expect(sent.every((write) => write.body.botId === "general")).toBe(true);
-  // Two messages, two ids: each the message's own.
-  expect(new Set(sent.map((write) => write.body.id)).size).toBe(2);
+  // Never by the server's headless send, whose turn is offered none of the browser's tools.
+  expect(messages(writes)).toEqual([]);
   // No new conversation was made for either.
   expect(writes.some((write) => write.path.endsWith("/conversations"))).toBe(
     false,
@@ -402,14 +399,13 @@ test("?bot=chief-of-staff picks the person's own Chief of Staff, with ?ask='s wo
       name: "Send to Chief of Staff, choose a Bot",
     }),
   ).toBeTruthy();
-  expect(messages(writes)).toEqual([]);
+  expect(takeFirstMessage("main-chief")).toBeNull();
   const user = userEvent.setup({ document: view.container.ownerDocument });
   await user.click(await view.findByRole("button", { name: "Send message" }));
   await waitFor(() =>
-    expect(messages(writes).map((write) => write.path)).toEqual([
-      `${ORGANIZATION_PATH}/conversations/main-chief/messages`,
-    ]),
+    expect(view.router.state.location.pathname).toBe("/channel/main-chief"),
   );
+  expect(takeFirstMessage("main-chief")?.text).toBe("plan my week with me");
 });
 
 test("?ask= words that speak to a Bot by name pick it, as Email 1's link relies on", async () => {
@@ -439,7 +435,7 @@ test("a send the server refuses puts the words back in the box and says why", as
   const served = global.fetch;
   global.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input).endsWith("/messages"))
+      if (String(input).endsWith("/main-conversation"))
         return Response.json(
           { title: "Paused", detail: "Messages are paused for a moment." },
           { status: 503 },
@@ -701,9 +697,9 @@ test("New Subthread opens a draft that makes nothing; left untouched, nothing is
   expect(writes).toEqual([]);
 });
 
-test("a draft's first send makes the subthread of the Bot's main chat, sends in it, and opens it; a retry makes no second", async () => {
+test("a draft's first send makes the subthread of the Bot's main chat, and its screen sends the message; a retry makes no second", async () => {
   const writes: Write[] = [];
-  installServer(writes, { refuseFirstMessage: true });
+  installServer(writes, { loseFirstSubthread: true });
   const client = clientWith([GENERAL, WRITER]);
   const view = renderNewSubthread(client);
   await view.user.click(
@@ -714,7 +710,7 @@ test("a draft's first send makes the subthread of the Bot's main chat, sends in 
     "outline the launch",
   );
   await view.user.click(view.getByRole("button", { name: "Send message" }));
-  // The first try's message is refused: the words stay, the draft stays, and it says why.
+  // The first try's answer is lost: the words stay, the draft stays, and it says why.
   await waitFor(() => {
     expect(view.getByRole("alert")).toBeTruthy();
     expect(
@@ -734,18 +730,14 @@ test("a draft's first send makes the subthread of the Bot's main chat, sends in 
     `${ORGANIZATION_PATH}/conversations/main-writer/subthreads`,
   ]);
   expect(new Set(made.map((write) => write.key)).size).toBe(1);
-  const sent = messages(writes);
-  expect(sent.map((write) => write.path)).toEqual([
-    `${ORGANIZATION_PATH}/conversations/sub-1/messages`,
-    `${ORGANIZATION_PATH}/conversations/sub-1/messages`,
-  ]);
-  expect(sent.map((write) => write.body.text)).toEqual([
-    "outline the launch",
-    "outline the launch",
-  ]);
-  // The same message both times, to the Bot.
-  expect(new Set(sent.map((write) => write.body.id)).size).toBe(1);
-  expect(sent.every((write) => write.body.botId === "writer")).toBe(true);
+  /*
+   * THE SUBTHREAD'S SCREEN SENDS THE MESSAGE, AS THE BROWSER'S OWN RUN, never the server's headless
+   * send. That turn carried none of the browser's tools: in the 1.5 end-to-end test a subthread's Bot
+   * was offered 36 tools to the main chat's 42, without render_ui, generateSandboxedUi, askApproval,
+   * askChoice, askForm or read_ui_guide, and "draw it in the canvas" opened nothing.
+   */
+  expect(messages(writes)).toEqual([]);
+  expect(takeFirstMessage("sub-1")?.text).toBe("outline the launch");
   const subthread = client.getQueryData<AgentChannel>(
     channelKeys.detail("sub-1"),
   );
