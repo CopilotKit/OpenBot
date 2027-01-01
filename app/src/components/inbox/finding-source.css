@@ -1,0 +1,36 @@
+/*
+ * A finding's source preview (finding-source.tsx): the source row drawn as a button where it opens
+ * the preview, and the preview itself, as the design's `.document.sourcePreview`: the source's name
+ * as a heading, then what the Bot read, its own line breaks kept.
+ */
+.inbox-finding-source-preview {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.inbox-finding-source-preview:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.finding-source-preview {
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+}
+.finding-source-preview h3 {
+  margin: 0 0 7px;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+.finding-source-preview p {
+  max-height: 50vh;
+  overflow-y: auto;
+  white-space: pre-line;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--foreground);
+}

@@ -47,10 +47,15 @@ export function rowWhen(
  * Bot says looks done, or one that couldn't finish. As the design's `meta`: a status replaces the time.
  */
 export function rowNote(
-  entry: Pick<TaskListEntry, "state" | "kind" | "ask" | "looksDone">,
+  entry: Pick<
+    TaskListEntry,
+    "state" | "kind" | "ask" | "looksDone" | "reconnect"
+  >,
 ): string {
   if (entry.state !== "needs_you" || entry.kind !== "task") return "";
   if (entry.looksDone) return "Ready for review";
+  // Stopped on an app whose account is signed out, as the server says (`reconnect`).
+  if (entry.reconnect) return `${entry.reconnect.name} is offline`;
   if (entry.ask === "retry") return "Couldn’t finish";
   return "";
 }
@@ -161,7 +166,7 @@ export function forReviewCount(
 
 /** What the row's button says, and whether it opens in place (Review, Answer) or goes elsewhere. */
 export type RowAction = {
-  label: "Review" | "Answer" | "Open";
+  label: "Review" | "Answer" | "Open" | "Reconnect";
   /** The icon beside it, by what the entry is. */
   mark:
     | "approval"
@@ -192,6 +197,9 @@ export function rowAction(entry: TaskListEntry): RowAction {
       mark: "question",
       expands: true,
     };
+  // Its app's account is signed out: Reconnect opens in place, with the app's own Reconnect.
+  if (entry.kind === "task" && entry.reconnect)
+    return { label: "Reconnect", mark: "alert", expands: true };
   if (entry.kind === "task")
     return entry.ask === "retry"
       ? { label: "Review", mark: "alert", expands: true }

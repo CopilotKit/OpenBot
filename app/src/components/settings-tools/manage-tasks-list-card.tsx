@@ -120,7 +120,14 @@ type TaskNow = {
   botId: string;
   conversationId: string;
   failure: string | null;
+  reconnect: Reconnect | null;
 };
+
+/**
+ * The app a task stopped on because the person's account for it is signed out, as the server says
+ * it (`reconnect`), for Reconnect. Null on everything else, and from a server from before.
+ */
+type Reconnect = { appId: string; name: string };
 
 /** One entry on the list, as the tool reads it out. */
 type Entry = {
@@ -131,6 +138,7 @@ type Entry = {
   title: string;
   ask: string;
   bots: string[];
+  reconnect: Reconnect | null;
 };
 
 type Counts = { needsYou: number; beingHandled: number; done: number };
@@ -149,6 +157,12 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: unknown): string =>
   typeof value === "string" ? value : "";
+const reconnectOf = (value: unknown): Reconnect | null =>
+  isObject(value) &&
+  typeof value.appId === "string" &&
+  typeof value.name === "string"
+    ? { appId: value.appId, name: value.name }
+    : null;
 
 function taskOf(value: unknown): TaskNow | null {
   if (!isObject(value) || typeof value.id !== "string") return null;
@@ -162,6 +176,7 @@ function taskOf(value: unknown): TaskNow | null {
     botId: text(value.botId),
     conversationId: text(value.conversationId),
     failure: typeof value.failure === "string" ? value.failure : null,
+    reconnect: reconnectOf(value.reconnect),
   };
 }
 
@@ -180,6 +195,7 @@ function entriesOf(value: unknown): Entry[] {
             bots: Array.isArray(one.bots)
               ? one.bots.filter((bot): bot is string => typeof bot === "string")
               : [],
+            reconnect: reconnectOf(one.reconnect),
           },
         ]
       : [],
@@ -346,6 +362,8 @@ const STANDING_WORDS: Record<Standing, string> = {
 
 /** The row's line under its status (task-row.tsx's `nextLine`). */
 function lineOf(task: TaskNow): string | null {
+  if (task.reconnect && task.standing === "needs_input")
+    return `${task.reconnect.name} is offline. Reconnect it and this task carries on.`;
   if (task.standing === "stopped")
     return task.status === "stopped"
       ? task.failure
@@ -520,8 +538,16 @@ function TasksReadCard({
 
 function EntryRow({ entry }: { entry: Entry }) {
   const Icon = KIND_ICONS[entry.kind] ?? IconRadar;
-  const ask = entry.state === "needs_you" ? ASK_WORDS[entry.ask] : undefined;
-  const meta = [ask, entry.bots[0]].filter(Boolean).join(" · ");
+  const waits = entry.state === "needs_you";
+  // A task stopped on an app signed out asks for Reconnect, and says which app is offline.
+  const ask = !waits
+    ? undefined
+    : entry.reconnect
+      ? "Reconnect"
+      : ASK_WORDS[entry.ask];
+  const offline =
+    waits && entry.reconnect ? `${entry.reconnect.name} is offline` : undefined;
+  const meta = [ask, offline, entry.bots[0]].filter(Boolean).join(" · ");
   return (
     <Item data-entry={entry.id} data-entry-state={entry.state} size="sm">
       <ItemMedia variant="icon">

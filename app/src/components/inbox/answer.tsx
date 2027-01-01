@@ -7,6 +7,7 @@ import {
   useWaitingById,
 } from "@/components/approvals/waiting";
 import { IconCopy } from "@/components/icons";
+import { ReconnectAction } from "@/components/inbox/reconnect-action";
 import { copyText } from "@/components/settings/linked-accounts";
 import { PausedRunAnswer } from "@/components/tasks-list/paused-run-answer";
 import { PlaceLink } from "@/components/tasks-list/place-link";
@@ -190,6 +191,7 @@ function TaskBody({ entry }: { entry: TaskListEntry }) {
           {entry.title}
         </h3>
       )}
+      {isTask && entry.reconnect ? <ReconnectAction entry={entry} /> : null}
       <div className="inbox-answer-actions">
         {copy ? <CopyResult result={copy} /> : null}
         {isTask && entry.ask === "retry" ? (
