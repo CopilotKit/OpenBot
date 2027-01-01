@@ -266,6 +266,15 @@
   font-weight: 530;
   color: var(--muted-foreground);
 }
+/*
+ * In a group under a rule, its subhead and its words start at the group's edge, where its rows'
+ * icons and words start, not 10px further in (`.afterList :is(.subhead,.emptyWork,.wCopy)`).
+ */
+:root[data-redesign]
+  .bot-settings-group
+  > :is(.bot-settings-subhead, .bot-settings-copy) {
+  margin-inline: 0;
+}
 :root[data-redesign] .bot-settings-copy {
   margin: 8px 10px 14px;
   font-size: 13.5px;
@@ -804,14 +813,12 @@
 }
 
 /*
- * Activity's Conversations titles, and its Changes, a group under Conversations whose subhead and
- * rows start where Conversations' do. Last, being the most specific rules that place a row.
+ * Activity's Conversations titles, and its Changes, a group under Conversations whose rows start
+ * where Conversations' do (its subhead keeps every group's edge, above). Last, being the most
+ * specific rules that place a row.
  */
 :root[data-redesign] [data-conversations] .bot-settings-text b {
   font-weight: 560;
-}
-:root[data-redesign] .bot-settings-group[data-changes] > .bot-settings-subhead {
-  margin-inline: 0;
 }
 :root[data-redesign]
   .bot-settings-group[data-changes]
