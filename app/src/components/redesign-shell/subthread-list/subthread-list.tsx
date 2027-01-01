@@ -23,7 +23,7 @@ import {
 import {
   BOT_SETTINGS_PANEL,
   openBotSettings,
-} from "@/components/bot-settings/bot-settings-panel";
+} from "@/components/bot-settings/open-bot-settings";
 import {
   conversationDraftKey,
   readSavedDraft,
@@ -39,6 +39,11 @@ import { LeaveConversationDialog } from "@/components/shared-conversation/leave-
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { useFocusBand } from "@/hooks/use-focus-band";
+import {
+  SCROLL_ROOT,
+  useOffsetIn,
+  useScrollParent,
+} from "@/hooks/use-scroll-parent";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
@@ -66,8 +71,8 @@ import { relativeTimeShort } from "@/lib/relative-time";
 import { movePinMutationOptions } from "@/lib/sidebar-layout/mutations";
 import { ATTENTION_WORDS } from "@/lib/sidebar-layout/review-waits";
 import {
-  DRIVER_FILTER_EMPTY,
   type DriverFilter,
+  listEmptyState,
   pinMoveRequest,
   pinPositionMessage,
   reorderShown,
@@ -652,25 +657,31 @@ export function ScopedList({
     );
   };
 
-  const empty = !subthreads.pending && !subthreads.error && shown === 0;
   /*
-   * Nothing in this list at all, whoever drives it (known once the counts are): the design's empty
-   * list, in the scope's words, and on a phone centred, with New Subthread under it at All Bots.
-   * Otherwise the filter left nothing, and says so in its own words.
+   * Nothing drawn (the same rule on a phone and a computer, `listEmptyState`). Nothing in this list
+   * at all, whoever drives it (known once the counts are): the design's empty list, in the scope's
+   * words, and on a phone centred, with New Subthread under it at All Bots. Otherwise the filter left
+   * nothing: its own words, and a way to the subthreads it hides where they are counted.
    */
-  const noneAtAll =
-    empty && subthreads.countsKnown && subthreads.counts().all === 0;
-  const emptyWords =
-    scope.kind === "home" ? DRIVER_FILTER_EMPTY.all : DRIVER_FILTER_EMPTY.you;
+  const emptyState =
+    subthreads.pending || subthreads.error
+      ? ({ kind: "none" } as const)
+      : listEmptyState({
+          shown,
+          filter: shownFilter,
+          counts: subthreads.countsKnown ? subthreads.counts() : null,
+          home: scope.kind === "home",
+        });
+  const noneAtAll = emptyState.kind === "empty";
   let nothing: ReactNode = null;
-  if (empty && noneAtAll && phone)
+  if (emptyState.kind === "empty" && phone)
     nothing = (
       <div
         className="phoneEmpty"
         data-empty-list=""
         data-scoped={scope.kind === "bot" ? "" : undefined}
       >
-        <p>{emptyWords}</p>
+        <p>{emptyState.words}</p>
         {scope.kind === "home" ? (
           <Button
             data-empty-new-subthread=""
@@ -683,12 +694,31 @@ export function ScopedList({
         ) : null}
       </div>
     );
-  else if (empty)
+  else if (emptyState.kind === "empty")
     nothing = (
-      <p className="noHits" data-empty-list={noneAtAll ? "" : undefined}>
-        {noneAtAll ? emptyWords : DRIVER_FILTER_EMPTY[shownFilter]}
+      <p className="noHits" data-empty-list="">
+        {emptyState.words}
       </p>
     );
+  else if (emptyState.kind === "filtered") {
+    const show = emptyState.show;
+    nothing = (
+      <div className="filterEmpty" data-filter-empty={shownFilter}>
+        <p className="noHits">{emptyState.words}</p>
+        {show ? (
+          <Button
+            className="filterEmptyShow"
+            data-show-driver={show.filter}
+            onClick={() => choose(show.filter, lastPressWasKey())}
+            size="sm"
+            variant="outline"
+          >
+            {show.label}
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
 
   const bucket = phone ? "phoneBucket" : "railBucket";
   const botTools =
@@ -802,7 +832,6 @@ export function ScopedList({
             loadingMore={subthreads.loadingMore}
             more={subthreads.more}
             rows={sections.rest}
-            scroller={list}
           >
             {(row, i) => rowFor(row, "rest", i)}
           </VirtualRows>
@@ -816,7 +845,12 @@ export function ScopedList({
   return (
     <>
       {phone ? (
-        <div className="phone-topics" id="phoneTopics" ref={list}>
+        <div
+          className="phone-topics"
+          id="phoneTopics"
+          ref={list}
+          {...SCROLL_ROOT}
+        >
           {botTools ? (
             <PhoneBotTools
               {...botTools}
@@ -840,7 +874,7 @@ export function ScopedList({
               <span>New Subthread</span>
             </button>
             <div id="threadStack">
-              <div id="topicList" ref={list}>
+              <div id="topicList" ref={list} {...SCROLL_ROOT}>
                 {body}
               </div>
             </div>
@@ -1181,49 +1215,30 @@ function PinnedSection({
  */
 function VirtualRows({
   rows,
-  scroller,
   more,
   loadingMore,
   children,
 }: {
   rows: ListRow[];
-  scroller: RefObject<HTMLDivElement | null>;
   more: () => void;
   loadingMore: boolean;
   children: (row: ListRow, index: number) => ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const [scrollMargin, setScrollMargin] = useState(0);
-  const { rangeExtractor, focusProps } = useFocusBand(OVERSCAN);
-
+  /*
+   * What the list scrolls in (the column's list, the phone's full-screen list), found from these
+   * rows themselves: from the list's own ref it was not there yet when the list opened with its rows
+   * already read, and the phone drew none (use-scroll-parent.ts).
+   */
+  const scroller = useScrollParent(box);
   // Where these rows start in the list's scroll, under the sections above them.
-  useLayoutEffect(() => {
-    const root = scroller.current;
-    const element = box.current;
-    if (!root || !element) return;
-    const measure = () =>
-      setScrollMargin(
-        element.getBoundingClientRect().top -
-          root.getBoundingClientRect().top +
-          root.scrollTop,
-      );
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    let frame = 0;
-    const observer = new ResizeObserver(() => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(measure);
-    });
-    for (const child of Array.from(root.children)) observer.observe(child);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-    };
-  }, [scroller]);
+  const scrollMargin = useOffsetIn(box, scroller);
+  const { rangeExtractor, focusProps } = useFocusBand(OVERSCAN);
 
   const virtualizer = useVirtualizer({
     count: rows.length,
-    getScrollElement: () => scroller.current,
+    getScrollElement: () => scroller,
+    initialOffset: () => scroller?.scrollTop ?? 0,
     estimateSize: () => ROW,
     getItemKey: (index) => rows[index]?.id ?? index,
     overscan: OVERSCAN,

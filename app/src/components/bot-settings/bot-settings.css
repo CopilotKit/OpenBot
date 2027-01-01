@@ -114,6 +114,10 @@
 :root[data-redesign] .bot-settings-row:active {
   background: var(--accent);
 }
+/* A row that only says something (InfoRow): nothing to press, so no fill. */
+:root[data-redesign] .bot-settings-row[data-static]:hover {
+  background: none;
+}
 :root[data-redesign] .bot-settings-row:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
@@ -331,6 +335,20 @@
   max-width: 100%;
   margin-inline: 10px;
 }
+/*
+ * A section that is empty offers its one way to add the first thing in its empty state (Memory's
+ * Connector sources: Add source). Today's section also draws it beside its label, so in the panel,
+ * where every control is drawn once, the label's copy gives way to the empty state's.
+ */
+:root[data-redesign]
+  .bot-settings-section
+  [data-slot="page-section"]:has(
+    > [data-slot="empty"] [data-slot="empty-content"]
+  )
+  > div:has(> [data-slot="page-section-title"])
+  > :not([data-slot="page-section-title"]) {
+  display: none;
+}
 :root[data-redesign] .bot-settings-section [data-slot="page-section-title"] {
   margin: 0 10px 7px;
   font-size: 13px;
@@ -457,8 +475,8 @@
 :root[data-redesign] .bot-settings[data-page="grants"] .bot-settings-select,
 :root[data-redesign]
   .bot-settings[data-page="sharing"]
-  [data-conversation-sharing]
-  .bot-settings-select {
+  .bot-settings-group
+  :is(.bot-settings-select, .bot-settings-form) {
   margin-inline: 0;
 }
 :root[data-redesign]
@@ -858,6 +876,21 @@
 }
 
 /*
+ * Sharing's own groups (bot-sharing-access.tsx): Check someone's access's answer reaches back over
+ * the group's 10px, so its rows line up with the group's own rows. A row that ends in
+ * a button (an assignment's Remove) keeps it at its end, the words taking the rest of the width.
+ */
+:root[data-redesign] .bot-settings-group[data-check-access] > section {
+  margin-inline: -10px;
+}
+:root[data-redesign]
+  .bot-settings[data-page="sharing"]
+  .bot-settings-row
+  > .bot-settings-act {
+  flex: none;
+}
+
+/*
  * A way this OpenBot doesn't offer (Notifications' Slack, Teams, SMS): still its row, said on it, at
  * the design's .7 for a row that can't be pressed, and no fill on hover. Last: it is the most
  * particular of the rows' rules.
@@ -916,41 +949,4 @@
   > *
   [data-slot="page-rows"] {
   margin-inline: -10px;
-}
-
-/*
- * Sharing's rows in the panel's width. A row that ends in a control (a role picker, Change owner,
- * Remove access) puts its controls on a line of their own under its words, starting where the words
- * start, so a name keeps the row's width instead of wrapping beside them. A row that ends in a word
- * ("User", a role) keeps it at its end, as the design's value does.
- */
-:root[data-redesign]
-  .bot-settings[data-page="sharing"]
-  [data-slot="item"]:has(> [data-slot="item-actions"] button) {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  column-gap: 0;
-  row-gap: 8px;
-}
-:root[data-redesign]
-  .bot-settings[data-page="sharing"]
-  [data-slot="item"]:has(> [data-slot="item-actions"] button)
-  > [data-slot="item-media"] {
-  grid-column: 1;
-  grid-row: 1;
-  margin-right: 12px;
-}
-:root[data-redesign]
-  .bot-settings[data-page="sharing"]
-  [data-slot="item"]:has(> [data-slot="item-actions"] button)
-  > :not([data-slot="item-media"]) {
-  grid-column: 2;
-}
-:root[data-redesign]
-  .bot-settings[data-page="sharing"]
-  [data-slot="item"]:has(> [data-slot="item-actions"] button)
-  > [data-slot="item-actions"] {
-  flex-wrap: wrap;
-  justify-content: flex-start;
 }

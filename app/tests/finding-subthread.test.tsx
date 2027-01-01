@@ -10,8 +10,9 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { useFindingHead } from "@/components/channels/finding-origin";
 import {
   currentOrganizationId,
   setCurrentOrganization,
@@ -54,6 +55,38 @@ const FINDING = {
 const ANSWER =
   'I changed both places in the analysis to "14-day trial". Nothing else needed it.';
 
+/** The subthread Work on it made for the finding. */
+const SUBTHREAD = "sub_trial";
+
+/** Work on it's task, as listTasks answers it: its conversation, and its link to the finding. */
+function workOnIt(status: "working" | "failed", failure: string | null) {
+  return {
+    id: "task_trial",
+    botId: "ledger",
+    conversationId: SUBTHREAD,
+    threadId: "thread_trial",
+    title: FINDING.title,
+    why: FINDING.detail,
+    origin: "check_in",
+    suggestionId: ITEM,
+    sourceApp: "Google Docs",
+    sourceLink: null,
+    originConversationId: null,
+    status,
+    failure,
+    failedAt: status === "failed" ? "2026-12-31T09:05:00.000Z" : null,
+    canTryAgain: true,
+    next: null,
+    resolvedAt: null,
+    createdAt: "2026-12-31T09:01:00.000Z",
+    updatedAt: "2026-12-31T09:05:00.000Z",
+  };
+}
+
+/** What listTasks answers now, and every retryTask sent. */
+let task = workOnIt("working", null);
+const retried: string[] = [];
+
 const originalFetch = globalThis.fetch;
 let originalOrganization: string | undefined;
 
@@ -74,6 +107,16 @@ beforeAll(() => {
         });
       if (path === `${ORGANIZATION_PATH}/check-in-items/${ITEM}`)
         return Response.json({ checkInItem: FINDING });
+      if (path === `${ORGANIZATION_PATH}/tasks`)
+        return Response.json({ tasks: [task], nextCursor: null });
+      if (
+        path === `${ORGANIZATION_PATH}/tasks/${task.id}/retry` &&
+        init?.method === "POST"
+      ) {
+        retried.push(task.id);
+        task = workOnIt("working", null);
+        return Response.json({ task });
+      }
       const bots = answerBotsList(input, init, {
         visible: [
           {
@@ -100,23 +143,45 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
+/**
+ * The subthread as the conversation draws it (channel-chat.tsx): its transcript, headed, where its
+ * turn never named the finding, by the finding from its task's link (`useFindingHead`).
+ */
+function Subthread({ messages }: { messages: Message[] }) {
+  const head = useFindingHead(SUBTHREAD, messages, true, false);
+  return (
+    <ChatTranscript messages={messages} {...(head ? { intro: head } : {})} />
+  );
+}
+
 /** The subthread's transcript as the server keeps it: the app's line for the item, the Bot's answer. */
-function transcript(origin: Record<string, unknown>) {
-  const messages = [
-    {
-      id: `turn-origin:${ITEM}`,
-      role: "activity",
-      activityType: TURN_ORIGIN_ACTIVITY,
-      content: { kind: "item", itemId: ITEM, title: FINDING.title, ...origin },
-    },
-    { id: "answer", role: "assistant", content: ANSWER },
-  ] as Message[];
+function transcript(origin: Record<string, unknown> | null) {
+  const messages = (
+    origin === null
+      ? []
+      : [
+          {
+            id: `turn-origin:${ITEM}`,
+            role: "activity",
+            activityType: TURN_ORIGIN_ACTIVITY,
+            content: {
+              kind: "item",
+              itemId: ITEM,
+              title: FINDING.title,
+              ...origin,
+            },
+          },
+          { id: "answer", role: "assistant", content: ANSWER },
+        ]
+  ) as Message[];
   const router = createRouter({
-    history: createMemoryHistory({ initialEntries: ["/channel/sub_trial"] }),
+    history: createMemoryHistory({
+      initialEntries: [`/channel/${SUBTHREAD}`],
+    }),
     routeTree: createRootRoute({
       component: () => (
         <CopilotKitProvider runtimeUrl="http://openbot.invalid/api/copilotkit">
-          <ChatTranscript messages={messages} />
+          <Subthread messages={messages} />
         </CopilotKitProvider>
       ),
     }),
@@ -159,6 +224,49 @@ test("a worked finding's subthread opens on the finding: found by a proactive ch
   // Nothing in the person's name they didn't type.
   expect(view.container.querySelector('[data-role="user"]')).toBeNull();
   expect(view.queryByText("You asked it to work on")).toBeNull();
+});
+
+/*
+ * FOUND ON STAGING (1.5, E2E 277): a finding's subthread whose turn never ran held no message, so
+ * nothing named the finding, and it opened as an empty new subthread with the Bot's starter. Its task
+ * still links to the finding: the subthread is headed by the finding from that link.
+ */
+test("a finding's subthread whose turn never ran still opens on the finding, from its task's link", async () => {
+  task = workOnIt("working", null);
+  const view = transcript(null);
+  const found = await view.findByRole("link", {
+    name: "Found by a proactive check",
+  });
+  expect(found.getAttribute("href")).toBe("/bots/ledger/proactivity");
+  const words = await view.findByText("30-day trial");
+  expect(words.closest('[data-slot="finding-words"]')).toBeTruthy();
+  const sent = await view.findByRole("group", { name: "Sent by Ledger" });
+  expect(within(sent).getByText(FINDING.title)).toBeTruthy();
+  // Nothing failed, so nothing says so.
+  expect(view.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("a finding's subthread whose turn couldn't finish says so under the finding, and Try again runs it again", async () => {
+  task = workOnIt("failed", "the AI provider didn't answer");
+  retried.length = 0;
+  const view = transcript(null);
+  await view.findByText("30-day trial");
+  const failed = await view.findByText("The AI provider didn't answer.");
+  expect(failed.closest('[data-slot="finding-turn-failed"]')).toBeTruthy();
+  const again = await view.findByRole("button", { name: "Try again" });
+  again.click();
+  await waitFor(() => expect(retried).toEqual(["task_trial"]));
+});
+
+test("a subthread whose turn named the finding is headed once, by that line, not again from its task", async () => {
+  task = workOnIt("working", null);
+  const view = transcript({});
+  await view.findByText("30-day trial");
+  await settleReactWork();
+  expect(
+    view.getAllByRole("link", { name: "Found by a proactive check" }),
+  ).toHaveLength(1);
+  expect(view.container.querySelector('[data-slot="finding-head"]')).toBeNull();
 });
 
 test("a reply the person wrote on the finding's page is their own message under the finding, never the Bot's ask", async () => {

@@ -2,11 +2,11 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -85,82 +85,12 @@ function packageDir(name: string): string {
   return dir;
 }
 
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The optimiser the app's production build runs (@tailwindcss/vite's, from @tailwindcss/node). */
-async function productionOptimise(): Promise<
-  (css: string, options: { minify: boolean }) => { code: string }
-> {
-  const plugin = dirname(
-    Bun.resolveSync("@tailwindcss/vite/package.json", APP),
-  );
-  const { optimize } = await import(
-    Bun.resolveSync("@tailwindcss/node", plugin)
-  );
-  return optimize;
-}
-
-/**
- * The app's stylesheet for these classes as its production build writes it: Tailwind's build, then
- * the build's optimiser. Or the stylesheet a build already wrote, with OPENBOT_APP_CSS.
- */
-async function stylesheet(classes: string[]): Promise<string> {
-  if (builtCss) return readFileSync(builtCss, "utf8");
-  const optimise = await productionOptimise();
-  return optimise(await tailwindBuild(classes), { minify: true }).code;
-}
-
-/** Tailwind's build of the app's stylesheet for these classes, before the optimiser. */
-async function tailwindBuild(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
-/** Every class the app's source could draw, as the app's build scans it. */
-async function appClasses(): Promise<string[]> {
-  const between = /[\s"`]+/;
-  const words = new Set<string>();
-  for await (const file of new Bun.Glob("**/*.{ts,tsx}").scan(join(APP, "src")))
-    for (const word of readFileSync(join(APP, "src", file), "utf8").split(
-      between,
-    ))
-      if (word) words.add(word);
-  return [...words];
-}
-
 const browsers = new Map<string, Browser>();
 let script: string;
-let css: string;
 
 beforeAll(async () => {
   if (!asked) return;
   script = await bundle();
-  css = await stylesheet(await appClasses());
   const playwright = await import("playwright-core");
   for (const engine of engines) {
     const type: BrowserType = playwright[engine];
@@ -215,7 +145,10 @@ async function open(
   });
   await page.goto(`${ORIGIN}${path}`);
   await page.locator("[data-head-search]").waitFor();
-  await page.addStyleTag({ content: css });
+  // The production build's stylesheet (page-style.ts), or one a build already wrote.
+  if (builtCss)
+    await page.addStyleTag({ content: readFileSync(builtCss, "utf8") });
+  else await style(page);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
   return page;
@@ -231,7 +164,7 @@ async function openSearch(page: Page, by: "keys" | "button") {
 }
 
 const box = async (page: Page, selector: string) => {
-  const found = await page.locator(selector).first().boundingBox();
+  const found = await drawnBox(page.locator(selector).first());
   if (!found) throw new Error(`${selector} is not drawn`);
   return found;
 };
@@ -362,6 +295,45 @@ const highlighted = (page: Page) =>
     .textContent();
 const optionTexts = (page: Page) =>
   page.locator("[data-search-menu] [role=option]").allTextContents();
+/** The title each found conversation is shown by, in its order. */
+const conversationTitles = (page: Page) =>
+  page
+    .locator(
+      '[data-search-menu] [role=group][aria-label="Conversations"] [role=option] .search-menu-words > b',
+    )
+    .allTextContents();
+
+/*
+ * FOUND ON STAGING (1.5): a subthread's exact title from the sidebar found nothing ("No matches"), and
+ * a Bot's chip listed its main chat under an old summary. The search reads the sidebar's own set
+ * (listConversations `subthreads`, where getDeployment says so) and shows each row by the title the
+ * sidebar shows, from a server that lists subthreads only when asked for them.
+ */
+describe.skipIf(!asked)("the search finds what the sidebar lists", () => {
+  for (const engine of engines)
+    for (const size of [WIDE, PHONE])
+      test(`in ${engine}, ${size.width}px`, async () => {
+        const page = await open(engine, "light", size);
+        try {
+          await openSearch(page, "keys");
+          await page.keyboard.type("e2e canvas s9r8b");
+          await expectSettled(() => conversationTitles(page)).toEqual([
+            "e2e canvas s9r8b",
+          ]);
+          await still(page);
+          await holdsTheFrame(page, size === PHONE);
+          if (shots)
+            await page.screenshot({
+              path: join(shots, `searchSubthread-${engine}-${size.width}.png`),
+            });
+          // It opens where the sidebar's row does.
+          await page.getByRole("option", { name: /e2e canvas s9r8b/ }).click();
+          await page.waitForURL(`${ORIGIN}/channel/s-canvas`);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+});
 
 /*
  * Back to the page a result was opened from brings its search back as it was left: the words, the
@@ -430,9 +402,13 @@ describe.skipIf(!asked)("the search from a Bot's conversation", () => {
             name: "Remove filter, Sales",
           });
           await chip.waitFor();
-          await expectSettled(() => optionTexts(page)).toEqual([
-            expect.stringContaining("Quarterly pipeline review"),
-            expect.stringContaining("West Coast accounts"),
+          // Sales's list as the sidebar lists it, by the sidebar's titles: its subthreads, the work it
+          // handed out, one nobody named as "New subthread"; never its main chat under an old summary.
+          await expectSettled(() => conversationTitles(page)).toEqual([
+            "Quarterly pipeline review",
+            "West Coast accounts",
+            "Write the launch note",
+            "New subthread",
           ]);
           await still(page);
           await holdsTheFrame(page, size === PHONE);

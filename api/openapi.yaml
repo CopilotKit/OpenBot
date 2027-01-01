@@ -2777,7 +2777,7 @@ paths:
         - Organization settings
       operationId: previewAppsNarrowing
       summary: Preview which Bots lose an app when who may give it narrows
-      description: 'Say what one narrowing of who may give an app, named in the body (AppsNarrowing), would take back, without changing anything, the same way previewAppsLockDown says it for locking down (AppsLockDownPreview): one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included, and with addTeams where the same change grants it to others), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to teams, when its owner is in a team that has it now and in none that will; a Bot an administrator owns keeps it. An app or a team that isn''t there takes nothing back, so it answers none. Any other mix is refused. The narrowing travels in the body, so a change of any size is asked about whole. It is safe: it writes nothing and keeps no answer, and sending it again, with the same Idempotency-Key or another, reads it afresh. Only an administrator may ask. Where appsNarrowingPreview in getDeployment is absent or false, as from an older OpenBot, this is not served.'
+      description: 'Say what one narrowing of who may give an app, named in the body (AppsNarrowing), would take back, without changing anything, the same way previewAppsLockDown says it for locking down (AppsLockDownPreview): one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included, and with addTeams where the same change grants it to others), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to teams, when its owner is in a team that has it now and in none that will; a Bot an administrator owns keeps it. Where getDeployment says appsNarrowingPreviewAllChanges, it also says it for the other narrowings updateApp makes: an app put back to the default for who may give it (app with ownerGrants null, which takes it only where the default keeps it to administrators), an app no longer given to every Bot (app with everyBot false), and a server added by its address made just the caller''s (app with visibility private). Those last two take back what no owner gave, so every Bot that loses it counts, an administrator''s included: what giving it to every Bot gave, and the server from every Bot the caller doesn''t own. Where getDeployment says skillsNarrowingPreview, it also says it for teams taken off a skill (skill with removeTeams, and any addTeams, as updateSkillTeamGrants takes them), and a team deleted also counts the skills granted to it, each in skills: a Bot loses a skill when its owner put it there under a team they are in now and in none that will have it; a Bot an administrator owns keeps it. An app, a skill or a team that isn''t there takes nothing back, so it answers none, and so does a change updateApp would refuse or that changes nothing. Any other mix is refused. The narrowing travels in the body, so a change of any size is asked about whole. It is safe: it writes nothing and keeps no answer, and sending it again, with the same Idempotency-Key or another, reads it afresh. Only an administrator may ask, apart from app with visibility private, which whoever updateApp lets make that server just theirs may ask too. Where appsNarrowingPreview in getDeployment is absent or false, as from an older OpenBot, this is not served.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -2810,6 +2810,27 @@ paths:
                 summary: A team deleted.
                 value:
                   deleteTeam: k3J9mQ2xR7vT1nB5cW8zYp4d
+              backToDefault:
+                summary: GitHub put back to the default for who may give it.
+                value:
+                  app: github
+                  ownerGrants: null
+              everyBotOff:
+                summary: GitHub no longer given to every Bot.
+                value:
+                  app: github
+                  everyBot: false
+              justMe:
+                summary: A server added by its address made just the caller's.
+                value:
+                  app: build-status
+                  visibility: private
+              skillTeamTakenOff:
+                summary: One team taken off the standup skill.
+                value:
+                  skill: standup
+                  removeTeams:
+                    - k3J9mQ2xR7vT1nB5cW8zYp4d
       responses:
         '200':
           description: What the narrowing would take back.
@@ -2831,6 +2852,15 @@ paths:
                       - id: github
                         name: GitHub
                         bots: 2
+                oneSkill:
+                  summary: One team taken off the standup skill.
+                  value:
+                    bots: 1
+                    apps: []
+                    skills:
+                      - id: standup
+                        name: Standup
+                        bots: 1
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -4457,7 +4487,7 @@ paths:
             maxLength: 200
         - name: subthreads
           in: query
-          description: 'true for the new design''s list of subthreads, one Bot''s with botId or every Bot''s without it: every conversation listed otherwise, with each subthread of the caller''s main chats (the ones they started and the work their Bots handed out, driver bot until taken over) and each other piece of work a Bot handed out to them, less the main chats themselves and the conversations whose only Bot is the caller''s built-in checks across Bots (getChiefOfStaff), unless they are shared. Goes with botId, archived, driver, unread, needsInput, pinned and shared; a server that has it refuses it with q or subthreadsOf. The first page of it carries driverCounts. Absent or false, the list is as before. A client sends it only where getDeployment says subthreadList.'
+          description: 'true for the new design''s list of subthreads, one Bot''s with botId or every Bot''s without it: every conversation listed otherwise, with each subthread of the caller''s main chats (the ones they started and the work their Bots handed out, driver bot until taken over) and each other piece of work a Bot handed out to them, less the main chats themselves and the conversations whose only Bot is the caller''s built-in checks across Bots (getChiefOfStaff), unless they are shared. Goes with botId, archived, driver, unread, needsInput, pinned and shared, and is refused with subthreadsOf. The first page of it without q carries driverCounts. With q it is a search of everything the new design''s sidebar lists: that list and the caller''s main chats, which the sidebar lists above each Bot''s subthreads (main true). A conversation is matched by what the sidebar calls it (its name, else the person''s first words; a main chat by neither, since the sidebar calls it by its Bot), its first words and the last thing said, and order title-first puts first those whose sidebar title holds q. A server older than subthreadSearch refuses it with q. Absent or false, the list is as before. A client sends it only where getDeployment says subthreadList, and with q only where it says subthreadSearch.'
           schema:
             type: boolean
         - name: archived
@@ -4473,6 +4503,11 @@ paths:
         - name: withSubthreads
           in: query
           description: 'true to list subthreads beside the caller''s other conversations: the ones they started from a main chat and the work Bots handed out for them, which the list leaves out otherwise. Their main chats are left out of it: it is a list of subthreads, and a main chat is never one. With botId, that Bot''s; without, every Bot''s. archived and driver narrow them as they narrow the rest. Read only without q and subthreadsOf. Absent or false, the list is as before. A client sends it only where getDeployment says mainConversations.'
+          schema:
+            type: boolean
+        - name: mainChats
+          in: query
+          description: 'true, with subthreads and without q, to list the caller''s main chats too (main true): everything the new design''s sidebar lists, the set its search reads, as a Bot''s Activity lists it with botId. archived, driver and the traits narrow them as they narrow the rest; the first page''s driverCounts still count the list of subthreads alone. Read only with subthreads; a search with subthreads already holds them. Absent or false, the list is as before. A client sends it only where getDeployment says subthreadSearch.'
           schema:
             type: boolean
         - name: unread
@@ -8900,7 +8935,7 @@ paths:
         - Apps
       operationId: updateApp
       summary: Change who may give an app to a Bot, give it to every Bot, or change who it's for
-      description: 'visibility changes who a server added by its address is for. private makes it just the caller''s: every other person''s connection to it is ended, and it is taken from every Bot the caller doesn''t own. The person who added it may, and an administrator may for a server added for everyone; while the organization''s apps are locked down, only an administrator. public adds it for everyone in the organization, and only an administrator may. Changing who it''s for never removes it. Refused for any other app. Recorded on the audit trail. Change who may give the app to a Bot: any Bot''s owner, for their own Bot (any), only an administrator (admin), or null for the default (AppOwnerGrants). Recorded on the audit trail. When owners stop deciding, the approvals to use the app''s shared account that their gifts made are withdrawn. What they gave stays, for an administrator to keep or take back. everyBot gives the app to every Bot in the organization, Bots made later included, or takes back what giving it to every Bot gave, with one row on the audit trail for the change. Only an administrator may change ownerGrants or everyBot.'
+      description: 'visibility changes who a server added by its address is for. private makes it just the caller''s: every other person''s connection to it is ended, and it is taken from every Bot the caller doesn''t own. The person who added it may, and an administrator may for a server added for everyone; while the organization''s apps are locked down, only an administrator. public adds it for everyone in the organization, and only an administrator may. Changing who it''s for never removes it. Refused for any other app. Recorded on the audit trail. Change who may give the app to a Bot: any Bot''s owner, for their own Bot (any), only an administrator (admin), or null for the default (AppOwnerGrants). Recorded on the audit trail. When owners stop deciding, the approvals to use the app''s shared account that their gifts made are withdrawn, and the app comes off each Bot whose owner may no longer give it; a Bot an administrator owns keeps both. everyBot gives the app to every Bot in the organization, Bots made later included, or takes back what giving it to every Bot gave, with one row on the audit trail for the change. Only an administrator may change ownerGrants or everyBot. Where getDeployment says appsNarrowingPreviewAllChanges, previewAppsNarrowing says first how many Bots lose the app when ownerGrants becomes admin or null, everyBot false or visibility private.'
       security:
         - webSession: []
         - appOAuth:
@@ -13191,7 +13226,7 @@ paths:
         - Skills
       operationId: replaceSkillTeamGrants
       summary: Grant a skill to teams
-      description: Grant the skill to exactly these teams of the organization, taking it from any team left out. An empty list takes it from every team. A person in one of those teams, or in a team beneath one, may put the skill on a Bot they own, and the Bot is offered it only while they stay in such a team. A team of another organization is not found. Only an admin of the organization may do this. Recorded on the audit trail.
+      description: Grant the skill to exactly these teams of the organization, taking it from any team left out. An empty list takes it from every team. A person in one of those teams, or in a team beneath one, may put the skill on a Bot they own, and the Bot is offered it only while they stay in such a team. A team of another organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. Where getDeployment says skillsNarrowingPreview, a team left out takes the skill off Bots as updateSkillTeamGrants does, and previewAppsNarrowing says first how many.
       security:
         - webSession: []
         - appOAuth:
@@ -13246,7 +13281,7 @@ paths:
         - Skills
       operationId: updateSkillTeamGrants
       summary: Grant a skill to some teams, or take it from some
-      description: Grant the skill to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
+      description: Grant the skill to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served. Where getDeployment says skillsNarrowingPreview, taking teams off takes the skill at once off each Bot whose owner put it there under a team they are in and in none left with it, apart from a Bot an admin owns, and granting it again gives none of it back; previewAppsNarrowing with skill and removeTeams says first how many Bots lose it.
       security:
         - webSession: []
         - appOAuth:
@@ -18175,7 +18210,7 @@ paths:
         - Teams
       operationId: deleteTeam
       summary: Delete a team
-      description: Delete a team. Its members stay in the organization and lose what was granted to the team, at once. Teams under it move up to its own parent. Only an owner or an admin of the organization can. A team that comes from the company's directory is removed there, not here. Deleting a team that is not there changes nothing. Where getDeployment says appsNarrowingPreview, previewAppsNarrowing with deleteTeam says first how many Bots lose which apps.
+      description: Delete a team. Its members stay in the organization and lose what was granted to the team, at once. Teams under it move up to its own parent. Only an owner or an admin of the organization can. A team that comes from the company's directory is removed there, not here. Deleting a team that is not there changes nothing. Where getDeployment says appsNarrowingPreview, previewAppsNarrowing with deleteTeam says first how many Bots lose which apps, and, where it says skillsNarrowingPreview, which skills.
       security:
         - webSession: []
         - appOAuth:
@@ -46181,6 +46216,9 @@ components:
         subthreadList:
           type: boolean
           description: Whether listConversations takes subthreads, the new design's list of subthreads for Home or one Bot (every Bot's subthreads with the work they handed out, less main chats), with its first page's driverCounts. Absent from a server older than it, which ignores subthreads and lists those subthreads nowhere but under their main chat (subthreadsOf).
+        subthreadSearch:
+          type: boolean
+          description: 'Whether listConversations takes subthreads with q: a search of everything the new design''s sidebar lists, its list of subthreads and the caller''s main chats above them, matched by what the sidebar calls each one, and takes mainChats: the same set listed, a Bot''s Activity with botId. Absent from a server older than it, which refuses subthreads with q.'
         inbox:
           type: boolean
           description: 'Whether the server serves Inbox, the person''s work list across their Bots: dismissing an entry from review (dismissTaskListEntry), what they finished or dismissed a page at a time however long ago (listTaskListHistory), and on the Tasks list the person''s business day (`day`), what they saved for Later (`later`, counts.later) and each closed entry''s day. Reading any of it never starts a run. Absent from a server older than it, which serves none of them.'
@@ -46377,6 +46415,12 @@ components:
         appsNarrowingPreview:
           type: boolean
           description: 'Whether previewAppsNarrowing answers: what each other narrowing of who may give an app would take back, one app kept to administrators, teams taken off an app, and a team deleted. Absent or false, as from an older OpenBot, it isn''t served, and an app says no count before those changes.'
+        appsNarrowingPreviewAllChanges:
+          type: boolean
+          description: 'Whether previewAppsNarrowing also takes the other narrowings updateApp makes: an app put back to the default for who may give it (ownerGrants null), an app no longer given to every Bot (everyBot false), and a server added by its address made just the caller''s (visibility private). Absent or false, as from an older OpenBot, it refuses those, and an app says no count before them.'
+        skillsNarrowingPreview:
+          type: boolean
+          description: 'Whether previewAppsNarrowing also says which Bots lose a skill: for teams taken off a skill (skill with removeTeams), and, for a team deleted, for each skill granted to it, in its answer''s skills. Taking teams off a skill, or deleting a team it is granted to, then takes it off those Bots at once, and granting it again gives none of it back. Absent or false, as from an older OpenBot, it refuses skill, its answer has no skills, and an app says no count before taking teams off a skill.'
         api:
           type: array
           description: 'The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can''t use it: when they are all newer than the app''s, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.'
@@ -48646,6 +48690,24 @@ components:
           type: integer
           minimum: 1
           description: How many Bots would lose this app.
+    NarrowingPreviewSkill:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - bots
+      properties:
+        id:
+          type: string
+          description: The skill's slug, as listSkills names it.
+        name:
+          type: string
+          description: The skill's title, as its page shows it.
+        bots:
+          type: integer
+          minimum: 1
+          description: How many Bots would lose this skill.
     AppsLockDownPreview:
       type: object
       description: 'What locking the organization''s apps down would take back: the apps Bots'' owners gave them that, locked down, the owners may no longer give. Opening the apps again gives none of it back. previewAppsNarrowing answers the same way for another narrowing.'
@@ -48657,16 +48719,22 @@ components:
         bots:
           type: integer
           minimum: 0
-          description: How many Bots would lose at least one app.
+          description: 'How many Bots would lose at least one app, or, where skills is answered, at least one app or skill: each Bot once.'
         apps:
           type: array
           maxItems: 1000
           description: Each app that would be taken off at least one Bot, by name.
           items:
             $ref: '#/components/schemas/AppsLockDownPreviewApp'
+        skills:
+          type: array
+          maxItems: 1000
+          description: 'From previewAppsNarrowing, where getDeployment says skillsNarrowingPreview and the narrowing takes a skill off at least one Bot (skill with removeTeams, or deleteTeam): each such skill, by name. Absent where it takes none.'
+          items:
+            $ref: '#/components/schemas/NarrowingPreviewSkill'
     AppsNarrowing:
       type: object
-      description: 'One narrowing of who may give an app, as previewAppsNarrowing reads it: app with ownerGrants, app with removeTeams (and any addTeams), or deleteTeam alone. Any other mix is refused.'
+      description: 'One narrowing of who may give an app, as previewAppsNarrowing reads it: app with ownerGrants, app with removeTeams (and any addTeams), deleteTeam alone, or, where getDeployment says appsNarrowingPreviewAllChanges, app with everyBot or app with visibility, or, where getDeployment says skillsNarrowingPreview, skill with removeTeams (and any addTeams). Any other mix is refused.'
       additionalProperties: false
       properties:
         app:
@@ -48674,18 +48742,36 @@ components:
           minLength: 1
           maxLength: 200
           pattern: \S
-          description: The app whose audience narrows, as listApps names it. Sent with ownerGrants or with removeTeams.
+          description: The app whose audience narrows, as listApps names it. Sent with ownerGrants, removeTeams, everyBot or visibility.
         ownerGrants:
+          oneOf:
+            - type: string
+              enum:
+                - admin
+            - type: 'null'
+          description: 'With app: that app kept to administrators, so only an administrator gives it to a Bot (updateApp with ownerGrants admin), or, where getDeployment says appsNarrowingPreviewAllChanges, null for that app put back to the default for who may give it (updateApp with ownerGrants null).'
+        everyBot:
+          type: boolean
+          enum:
+            - false
+          description: 'With app, where getDeployment says appsNarrowingPreviewAllChanges: that app no longer given to every Bot (updateApp with everyBot false), which takes back what giving it to every Bot gave.'
+        visibility:
           type: string
           enum:
-            - admin
-          description: 'With app: that app kept to administrators, so only an administrator gives it to a Bot (updateApp with ownerGrants admin).'
+            - private
+          description: 'With app, where getDeployment says appsNarrowingPreviewAllChanges: that server, added by its address, made just the caller''s (updateApp with visibility private), which takes it from every Bot the caller doesn''t own.'
+        skill:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: 'Where getDeployment says skillsNarrowingPreview: the skill whose teams narrow, by its slug, as listSkills names it. Sent with removeTeams, and any addTeams, never with app.'
         removeTeams:
           type: array
           minItems: 1
           maxItems: 100
           uniqueItems: true
-          description: 'With app: these teams taken off that app (updateAppTeamGrants with removeTeams), each team''s id once, as many as that change takes.'
+          description: 'With app: these teams taken off that app (updateAppTeamGrants with removeTeams), each team''s id once, as many as that change takes. With skill: these teams taken off that skill (updateSkillTeamGrants with removeTeams).'
           items:
             type: string
             minLength: 1
@@ -48696,7 +48782,7 @@ components:
           minItems: 1
           maxItems: 100
           uniqueItems: true
-          description: 'With app and removeTeams: teams granted that app in the same change (updateAppTeamGrants with addTeams), so a Bot whose owner is in one of them keeps it. Never a team also in removeTeams.'
+          description: 'With app and removeTeams: teams granted that app in the same change (updateAppTeamGrants with addTeams), so a Bot whose owner is in one of them keeps it; with skill and removeTeams, the same for that skill (updateSkillTeamGrants with addTeams). Never a team also in removeTeams.'
           items:
             type: string
             minLength: 1
@@ -48707,7 +48793,7 @@ components:
           minLength: 1
           maxLength: 200
           pattern: ^[A-Za-z0-9_-]+$
-          description: 'This team deleted (deleteTeam): every app granted to it taken from it. Sent alone.'
+          description: 'This team deleted (deleteTeam): every app granted to it taken from it, and, where getDeployment says skillsNarrowingPreview, every skill too. Sent alone.'
     OrganizationInstructions:
       type: object
       description: What the organization's administrators tell every Bot in the organization, in every conversation, in their own words. They come before a Bot's role and a person's own instructions, and win where those conflict. Empty means they wrote none.
@@ -49102,7 +49188,7 @@ components:
       description: Present and true for the caller's main chat with its Bot (openMainConversation). Absent otherwise, and from a server that predates main chats.
     ConversationOrigin:
       type: string
-      description: 'For a subthread: the main chat it was started from, or that its Bot handed the work out from. For a check-in''s task, and for a routine''s own conversation (the one made with the routine, or one it begins as it runs), the caller''s main chat with that Bot, once they have one. Absent for a conversation that is no subthread.'
+      description: 'For a subthread: the main chat it was started from, or that its Bot handed the work out from. For the work on a finding (Work on it, a check-in''s task), and for a routine''s own conversation (the one made with the routine, or one it begins as it runs), the caller''s main chat with that Bot, once they have one. Absent for a conversation that is no subthread.'
     ConversationTookOver:
       type: boolean
       description: 'For a subthread: true while the caller has taken it over from its Bot (takeOverConversation), so it can be handed back (handBackConversation). A subthread the caller started themselves is driven by them without being taken over.'
@@ -58658,9 +58744,47 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    OrganizationSeatBand:
+      type: object
+      description: One band of the price list, in US cents before sales tax.
+      required:
+        - fromSeat
+        - toSeat
+        - centsPerSeat
+      properties:
+        fromSeat:
+          type: integer
+          minimum: 1
+          description: The band's first seat.
+        toSeat:
+          type: integer
+          minimum: 1
+          description: The band's last seat.
+        centsPerSeat:
+          type: integer
+          minimum: 0
+          description: What each seat in the band costs a month.
+    OrganizationSeatRates:
+      type: object
+      description: 'The price list the seats are charged by, so a person can see what another number of seats would cost. Each seat costs the price of the band it falls in: the first band''s seats at its price, the next band''s at its own, and so on. Past lastListedSeat, the organization pays for lastListedSeat seats until a price is agreed with sales. Absent where the server has no price list to give, and from a server that predates it: then show seats, monthlyCents and nextSeatCents alone.'
+      required:
+        - bands
+        - lastListedSeat
+      properties:
+        bands:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: The bands in order, the first from seat 1, each starting on the seat after the one before ends.
+          items:
+            $ref: '#/components/schemas/OrganizationSeatBand'
+        lastListedSeat:
+          type: integer
+          minimum: 1
+          description: 'The last seat with a list price: the last band''s toSeat. More seats than this are charged as this many.'
     OrganizationSeatPrice:
       type: object
-      description: The price of an organization's seats, in US cents, before sales tax. Show these amounts as they are. Don't work out one from another.
+      description: The price of an organization's seats, in US cents, before sales tax. Show these amounts as they are. Don't work out one from another. To price another number of seats, use rates where it is given.
       required:
         - seats
         - monthlyCents
@@ -58678,6 +58802,8 @@ components:
           type: integer
           minimum: 0
           description: What one more seat adds to that each month.
+        rates:
+          $ref: '#/components/schemas/OrganizationSeatRates'
     OrganizationPlanPrice:
       type: object
       description: What an organization's plan costs now.
@@ -93714,12 +93840,24 @@ components:
             url: https://invoice.stripe.com/i/example-october
         nextCursor: null
     OrganizationPlanPriceThreeSeats:
-      summary: Three seats, and what a fourth adds.
+      summary: Three seats, what a fourth adds, and the price list.
       value:
         price:
           seats: 3
-          monthlyCents: 3000
-          nextSeatCents: 1000
+          monthlyCents: 1500
+          nextSeatCents: 500
+          rates:
+            bands:
+              - fromSeat: 1
+                toSeat: 5
+                centsPerSeat: 500
+              - fromSeat: 6
+                toSeat: 25
+                centsPerSeat: 2900
+              - fromSeat: 26
+                toSeat: 100
+                centsPerSeat: 1800
+            lastListedSeat: 100
     OrganizationPlanPriceNone:
       summary: An organization with no price to show.
       value:

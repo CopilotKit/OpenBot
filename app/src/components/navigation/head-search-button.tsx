@@ -1,4 +1,5 @@
 import { IconSearch } from "@/components/icons";
+import { useSkinHead } from "@/components/redesign-shell/head-slot";
 import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,7 +24,10 @@ import {
 export function HeadSearchButton() {
   const drawn = useRedesignDrawn();
   const panel = useSidePanelIfAny();
-  if (!drawn || panel?.current) return null;
+  // A skin's bar with a search of its own keeps the one search (head-slot.tsx).
+  const skinHead = useSkinHead();
+  if (!drawn || panel?.current || (skinHead.element && skinHead.ownSearch))
+    return null;
   return (
     <Tooltip>
       <TooltipTrigger

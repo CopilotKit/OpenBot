@@ -9,8 +9,6 @@ import {
 } from "@/components/connections/apps-toolbar";
 import { ConnectRefusedNotice } from "@/components/connections/connect-refused-notice";
 import {
-  IconBrandGoogleDrive,
-  IconBrandNotion,
   IconCheck,
   IconChevronRight,
   IconLock,
@@ -24,9 +22,8 @@ import {
   PageSection,
 } from "@/components/layout/page-shell";
 import { MovedAppsNotice } from "@/components/moves/moved-apps-notice";
+import { ConnectorTile } from "@/components/plugins/connector-tile";
 import {
-  AppInitial,
-  appVendorLogo,
   identityVendorLogo,
   PluginLogo,
 } from "@/components/plugins/plugin-logo";
@@ -303,22 +300,6 @@ export function authorizationNoticeFor(
   if (team === null || edition !== "personal") return team;
   return keyedLookup(PERSONAL_AUTHORIZATION_NOTICES, authorized) ?? team;
 }
-
-/** The same marks the admin connector list uses: these are the same vendors seen from your side. */
-const MARKS: ReadonlyMap<
-  string,
-  React.ComponentType<{ className?: string }>
-> = new Map([
-  ["google-drive", IconBrandGoogleDrive],
-  ["notion", IconBrandNotion],
-]);
-
-/* A Map for the same reason the notices above are one: a lookup answers with what was put in it and
- * nothing a plain object would have inherited, so a catalogue key called `toString` draws the
- * fallback mark rather than handing React `Object.prototype.toString` to render as a component.
- * The read goes through `keyedLookup` so the rule has one home rather than one comment per page;
- * see `app/src/lib/lookup.ts`. A missing key draws the app's initial, in `ConnectionMark`. */
-const markFor = (key: string) => keyedLookup(MARKS, key);
 
 function RouteComponent() {
   const {
@@ -964,12 +945,7 @@ function ConnectionRows({
               size="sm"
             >
               <ItemMedia>
-                <span
-                  aria-hidden="true"
-                  className="flex size-9.25 items-center justify-center rounded-lg bg-page-pale [&>img]:size-5.25 [&>svg]:size-5.25"
-                >
-                  <ConnectionMark mark={row.mark} name={row.title} />
-                </span>
+                <ConnectorTile {...connectionMarkProps(row)} />
               </ItemMedia>
               <ItemContent className="min-w-0">
                 <ItemTitle className="block w-auto truncate">
@@ -1070,7 +1046,7 @@ function ConnectionItem({
         aria-hidden="true"
         className="flex size-9 items-center justify-center rounded-md bg-muted/40 [&>img]:size-8 [&>svg]:size-7"
       >
-        <ConnectionMark mark={row.mark} name={row.title} />
+        <PluginLogo {...connectionMarkProps(row)} />
       </span>
       <ItemContent className="min-w-0 gap-0.5">
         <ItemTitle className="block w-auto truncate">{row.title}</ItemTitle>
@@ -1093,31 +1069,23 @@ function ConnectionItem({
   );
 }
 
-function ConnectionMark({
-  mark,
-  name,
-}: {
-  mark: ConnectionRow["mark"];
-  name: string;
-}) {
-  if (mark.kind === "logo") return <PluginLogo logo={mark.logo} name={name} />;
-  // GitHub in its own bundled mark; Slack, with none bundled, keeps its icon.
-  if (mark.kind === "provider" && identityVendorLogo(mark.provider)) {
-    const Icon = providerIcon(mark.provider);
-    return (
-      <PluginLogo
-        fallback={<Icon className="size-4" />}
-        logo={identityVendorLogo(mark.provider)}
-        name={name}
-      />
-    );
-  }
-  if (mark.kind === "catalogue" && appVendorLogo(mark.key))
-    return <PluginLogo logo={appVendorLogo(mark.key)} name={name} />;
-  const Mark =
-    mark.kind === "provider" ? providerIcon(mark.provider) : markFor(mark.key);
-  if (!Mark) return <AppInitial name={name} />;
-  return <Mark className="size-4" />;
+/**
+ * A row's mark, through `PluginLogo` as on every screen: the server's logo (the directory's, or the
+ * catalogue's official one), else the mark the app ships for the service, else the initial. An
+ * identity link draws GitHub's bundled mark, or Slack's shipped one, with the provider's icon
+ * should it fail to load.
+ */
+function connectionMarkProps(row: ConnectionRow) {
+  const { mark } = row;
+  if (mark.kind === "logo")
+    return { appId: row.key, logo: mark.logo, name: row.title };
+  const Icon = providerIcon(mark.provider);
+  return {
+    appId: mark.provider,
+    fallback: <Icon className="size-4" />,
+    logo: identityVendorLogo(mark.provider),
+    name: row.title,
+  };
 }
 
 /**

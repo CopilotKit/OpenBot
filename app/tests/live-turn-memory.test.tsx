@@ -1,19 +1,19 @@
-import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserServer, CDPSession, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { stylesheet as appStylesheet } from "./page-style";
+import { isPhoenixFrame } from "./phoenix-frame";
 import { test } from "./renderer-crash";
 import { measuredPage } from "./renderer-memory";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * A TAB FOLLOWING A VERY LONG TURN, CARRIED ON AFTER AN APPROVAL RUN AFTER RUN, HOLDS NO MORE THAN A
@@ -691,50 +691,6 @@ const leftOn = (socket: object) => {
   return refs;
 };
 
-const APP = join(import.meta.dir, "..");
-
-function packageDir(name: string): string {
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  return dir;
-}
-
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name ?? id);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice((name ?? id).length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet for these classes, as the app's build makes it. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 /** The conversation's fixture (the same as long-turn-reopen's), bundled for the browser. */
 async function bundle(): Promise<string> {
   const built = await browserBuild({
@@ -837,23 +793,8 @@ beforeAll(async () => {
     channel: "chromium",
   });
   browser = await playwright.chromium.connect(launched.wsEndpoint());
-  // The stylesheet for every class the conversation draws, from an unstyled first look at it.
-  storeFirstRun();
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  try {
-    await page.goto(`${origin()}/channel/${CONVERSATION}`);
-    await page.waitForSelector("[data-message-id]", { timeout: 60_000 });
-    await Bun.sleep(2_000);
-    const classes = await page.evaluate(() => {
-      const seen = new Set<string>();
-      for (const element of document.querySelectorAll("[class]"))
-        for (const name of element.classList) seen.add(name);
-      return [...seen];
-    });
-    css = await stylesheet(classes);
-  } finally {
-    await page.close();
-  }
+  // The app's whole stylesheet, so the conversation is styled from its first frame.
+  css = await appStylesheet();
 }, 300_000);
 
 afterAll(async () => {

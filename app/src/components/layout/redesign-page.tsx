@@ -4,6 +4,11 @@ import { useLayoutEffect, useRef } from "react";
 import { IconSearch, IconX } from "@/components/icons";
 import { openCommandMenu } from "@/components/navigation/command-menu";
 import {
+  InSkinHead,
+  useReportPageTitle,
+  useSkinHead,
+} from "@/components/redesign-shell/head-slot";
+import {
   inSettings,
   sectionOf,
   settingsParent,
@@ -78,8 +83,17 @@ export function RedesignPage({
     if (element && element.scrollTop !== 0) element.scrollTop = 0;
   }, [page]);
 
+  const skinHead = useSkinHead();
+  // The page's name, for a skin's bar that names the page it is on (OpenDots' breadcrumb).
+  const reportTitle = useReportPageTitle(title);
+
   return (
-    <div className="redesign-page" data-slot="page-shell" data-width={width}>
+    <div
+      className="redesign-page"
+      data-slot="page-shell"
+      data-width={width}
+      ref={reportTitle}
+    >
       <div data-slot="settings-bar">
         {parent ? (
           <PageBackLink back={parent} className="settings-back" />
@@ -115,18 +129,24 @@ export function RedesignPage({
             )}
           </h1>
         </div>
-        {settings ? (
-          <Button
-            aria-keyshortcuts="Meta+K Control+K"
-            aria-label="Search OpenBot"
-            data-slot="settings-search"
-            onClick={() => openCommandMenu()}
-            size="icon"
-            title="Search OpenBot"
-            variant="ghost"
-          >
-            <IconSearch />
-          </Button>
+        {/*
+         * Under a skin's bar the search is in the bar (head-slot.tsx), or not drawn where the bar has
+         * its own: one search, never a second row of the page's buttons under the bar.
+         */}
+        {settings && !(skinHead.element && skinHead.ownSearch) ? (
+          <InSkinHead>
+            <Button
+              aria-keyshortcuts="Meta+K Control+K"
+              aria-label="Search OpenBot"
+              data-slot="settings-search"
+              onClick={() => openCommandMenu()}
+              size="icon"
+              title="Search OpenBot"
+              variant="ghost"
+            >
+              <IconSearch />
+            </Button>
+          </InSkinHead>
         ) : null}
         {action ? <div data-slot="page-action">{action}</div> : null}
       </div>

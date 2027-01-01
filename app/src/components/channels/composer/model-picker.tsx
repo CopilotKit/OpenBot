@@ -150,8 +150,8 @@ function DefaultTag() {
  *
  * Renders nothing when there is nothing to pick: a plan, a provider that could not be read, or an
  * allowlist that leaves one model. In the new design a message box's picker is drawn even then
- * (`offersModelControl`): it says Auto, and its popup is the Auto switch, on and held there, since
- * there is nothing else to run.
+ * (`modelControlFor`): it says Auto, and its popup is the Auto switch, on and held there, since
+ * there is nothing else to run, as it is for a Bot that hands work out.
  */
 export function ModelPicker({
   catalogue,
@@ -168,7 +168,13 @@ export function ModelPicker({
   connectMore = true,
   className,
   openRequest = 0,
+  autoOnly,
 }: {
+  /**
+   * A message box's control as its rule decides it (lib/models/model-control.ts): true for Auto
+   * alone, held on; false for the picker. Unset, the picker decides from the list alone.
+   */
+  autoOnly?: boolean;
   /**
    * Changed to open the picker from elsewhere: on a narrow Home its trigger leaves the bar and the
    * message options open it (the design's narrow box, where "options that no longer fit move into the
@@ -223,7 +229,8 @@ export function ModelPicker({
    * A message box in the new design with nothing to pick: Auto, alone. Not a settings field
    * (`showValue`) or a picker that offers no Auto, where a fixed model is what is being chosen.
    */
-  const alone = redesign && offerAuto && !showValue && autoAlone(catalogue);
+  const alone =
+    autoOnly ?? (redesign && offerAuto && !showValue && autoAlone(catalogue));
   if (!catalogue || (!canChoose(catalogue) && !allowSingle && !alone))
     return null;
   const groups = pickerGroups(catalogue);
@@ -384,15 +391,16 @@ export function ModelPicker({
       shownDefault: defaultModel ?? fallback?.default ?? catalogue.default,
     });
   }
-  if (!value) return null;
+  // Auto alone needs no pick: a Bot that hands work out keeps none, and answers on its own default.
+  if (!value && !alone) return null;
   const selected =
-    catalogue.models.find((model) => model.id === value.model) ??
+    catalogue.models.find((model) => model.id === value?.model) ??
     catalogue.models.find((model) => model.id === catalogue.default);
   if (!selected) return null;
   return draw({
     connections: [],
     selected,
-    effort: value.model === selected.id ? value.effort : null,
+    effort: value?.model === selected.id ? value.effort : null,
     shownDefault: defaultModel ?? catalogue.default,
   });
 }

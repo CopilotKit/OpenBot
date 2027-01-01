@@ -1,10 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Browser, Page } from "playwright-core";
 import { renderToStaticMarkup } from "react-dom/server";
-import { compile } from "tailwindcss";
 import { BotLookProvider } from "../src/components/agents/bot-look";
 import { ChannelItemContent } from "../src/components/app-sidebar/channel-item-content";
 import { BotProfileHeader } from "../src/components/bot-profile/profile";
@@ -13,6 +10,7 @@ import { agentListQueryOptions } from "../src/lib/agents/queries";
 import { deploymentKeys } from "../src/lib/deployment/queries";
 import { ORB_PALETTES, orbPalette } from "../src/lib/orb-palette";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { stylesheet } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -34,8 +32,6 @@ import { test } from "./renderer-crash";
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/bot-orb-one-color.test.tsx
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
-
-const APP = join(import.meta.dir, "..");
 
 /** One Bot for each of the eight palettes, the Personal Assistant's first. */
 const BOTS = ORB_PALETTES.map((palette, index) => {
@@ -96,53 +92,6 @@ function markup(): string {
   );
 }
 
-/** The directory of an installed package, from the app or the repository root. */
-function packageDir(name: string): string {
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for the page's classes, as the app's build does. */
-async function stylesheet(page: string): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  const classes = [...page.matchAll(/class="([^"]*)"/g)].flatMap((match) =>
-    (match[1] ?? "").split(/\s+/).filter(Boolean),
-  );
-  return compiler.build(classes);
-}
-
 let browser: Browser;
 let page: string;
 let css: string;
@@ -150,7 +99,7 @@ let css: string;
 beforeAll(async () => {
   if (!asked) return;
   page = markup();
-  css = await stylesheet(page);
+  css = await stylesheet(page.split(/[\s"'<>=]+/));
   const { chromium } = await import("playwright-core");
   // The CI job installs full Chromium without the headless shell.
   browser = await chromium.launch({ channel: "chromium" });

@@ -1,6 +1,6 @@
 import { choiceWords } from "@openbot/shared/approval-choices";
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ComponentProps, Suspense, useState } from "react";
 import { ApprovalBody } from "@/components/approvals/approval-body";
 import { QuestionParts } from "@/components/approvals/question-notice";
 import { RunLimitDecision } from "@/components/decisions/run-limit-decision";
@@ -110,8 +110,19 @@ const RUN_CHOICES: Record<string, string> = {
  * Its answers wait, disabled, while one is on its way. A dropped connection never counts as an answer
  * or a refusal: the card says it couldn't tell, and Check again reads the request before another
  * answer can go.
+ *
+ * A settings tool's own body loads with the settings cards (settings-tools/lazy-cards.tsx): the card
+ * is drawn once it is in, whole.
  */
-export function RequestCard({
+export function RequestCard(props: ComponentProps<typeof RequestCardDrawn>) {
+  return (
+    <Suspense fallback={null}>
+      <RequestCardDrawn {...props} />
+    </Suspense>
+  );
+}
+
+function RequestCardDrawn({
   request,
   source,
   onReply,
@@ -249,11 +260,12 @@ export function RequestCard({
             {asked ? <p>{asked}</p> : null}
           </>
         )}
-        {/* The tool's own body, as the conversation's card draws it: a change's before and after, a
-            share, a command. One component for both, so no tool's is left out here. */}
+        {/* The tool's own body, as the conversation's card draws it: the screenshots it would send, a
+            change's before and after, a share, a command. One component for both, so nothing is left
+            out here; the screenshots are a row of thumbnails, to fit the dock's short box. */}
         {request.kind === "approval" && request.approval ? (
           <div className="rd-body" data-approval-body>
-            <ApprovalBody action={request.approval.action} />
+            <ApprovalBody approval={request.approval} pictures="row" />
           </div>
         ) : null}
         {inConversation && (live || sentToCard) ? (

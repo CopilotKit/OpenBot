@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import type { Browser, Page, Route } from "playwright-core";
-import { compile } from "tailwindcss";
+import { join } from "node:path";
+import type { Browser, Route } from "playwright-core";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { still } from "./page-still";
+import { drawnBox, styler } from "./page-style";
 import { test } from "./renderer-crash";
+
+const styled = styler({ settle: "still" });
 
 /**
  * A conversation's head in the new design, drawn in a real browser: Chat options on a main chat,
@@ -71,38 +72,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 let browser: Browser | undefined;
 let script = "";
 
@@ -126,17 +95,6 @@ function answer(route: Route) {
     contentType: "application/problem+json",
     json: { type: "about:blank", title: "Not found", status: 404 },
   });
-}
-
-async function styled(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await page.evaluate(() => document.fonts.ready);
-  await still(page);
 }
 
 const SCENES = {
@@ -190,7 +148,7 @@ describe.skipIf(!asked)("a conversation's head", () => {
               // Call as the design draws it: 32px with its word on a computer, the handset alone in a
               // 44px square on a phone (prototype #startCall).
               const call = page.getByRole("button", { name: "Call" });
-              const box = await call.boundingBox();
+              const box = await drawnBox(call);
               const worded = await call
                 .locator("span")
                 .evaluate((word) => getComputedStyle(word).display !== "none");

@@ -54,11 +54,14 @@ at work on it. On a phone the card fills the screen.
 
 To leave setup from any screen, press **Close setup** (the X at the card's top right). What you've
 set up so far is kept, setup counts as done, and OpenBot opens Home (or the page a link was taking
-you to), so it doesn't come back the next time you open OpenBot. On your first task, that skips
-the task: nothing is sent. You can set up the rest later: your AI and apps in Settings and
-Connectors, and your approvals and notifications in Settings. On OpenBot Cloud, the X isn't there
-until an AI is connected, since OpenBot needs one to work. **Sign out** is at the foot of the card,
-under OpenBot on the left (at the left of the buttons on a phone).
+you to), so it doesn't come back the next time you open OpenBot. If you hadn't chosen a name yet,
+you keep the one from the account you signed in with, or the part of your email before the @; you
+can change it in Settings. On your first task, closing skips the task: nothing is sent. You can set
+up the rest later: your AI and apps in Settings and Connectors, and your approvals and
+notifications in Settings. On OpenBot Cloud, OpenBot needs an AI to work: until one is connected,
+closing takes you to **Choose your AI** as the one step left, and that screen has no X. **Sign
+out** is at the foot of the card, under OpenBot on the left (at the left of the buttons on a
+phone).
 
 Where your OpenBot offers the new design to everyone, the pages you see before you're in follow the
 same card: signing in, an invitation's link, the page OpenBot Desktop's sign-in comes back to, and
@@ -168,6 +171,11 @@ settings**, and that Bot's tasks and routines. Type two characters or more and i
 conversations (each naming its Bot and where the words were), files in your conversations by name,
 where your OpenBot offers it, and the pages and actions whose name matches. Use the arrow keys and
 Enter, or press a row. **Show more conversations** lists more.
+
+Search looks through everything your sidebar lists (your subthreads, the work your Bots handed out,
+group and shared conversations, and your chat with each Bot), and finds each one by the title the
+sidebar shows for it: a chat with a Bot is **Chat with** and the Bot's name, and a subthread nobody
+has named yet is **New subthread**.
 
 The filter button beside the search box narrows the conversations, where your OpenBot offers it:
 
@@ -729,7 +737,9 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   as a piece of work of its own, shown in your chat with both Bots and a short title of the Bot's
   own. The other Bot's answer comes back in your chat when it is ready, and the link opens the work
   to follow it. To start a subthread with other Bots yourself, use **New Subthread** and tag them
-  there.
+  there. A Bot or person you tag shows in your sent message as it did in the box, with its picture
+  and name, in your chats, subthreads and groups, on a computer and on a phone. A Bot you can't use
+  shows as plain words, and nothing is handed to it: your Bot says so and does the work itself.
   From anywhere, ⌘N or Ctrl+N in OpenBot Desktop (**File → New Subthread** in a Mac's menu bar), or
   ⌘K or Ctrl+K and **New Subthread** in a browser, starts one where you choose the Bot.
 - **Work the Bot does for you.** When a Bot works on something you asked, it says so in your chat and
@@ -997,12 +1007,16 @@ on the same way.
 ## Choosing the model
 
 The model button in the message box, beside **Approvals**, says which model your next message runs
-on. Its menu opens on **Auto**: on, OpenBot picks the model, the Bot's default. Turn Auto off to
-choose one yourself, from the whole list or by size. In the new design the button is in every
-message box, on Home, in a conversation and in a new subthread, even where there is only one model
-you can use: it then says **Auto**, and Auto stays on, because there is nothing else to pick. On a
-narrow window, Home's **+** opens it under **Model**. A Bot connected from outside OpenBot runs its
-own model, so its box has no model button.
+on. Its menu starts with **Auto**: on, OpenBot picks the model, the Bot's default. Turn Auto off to
+choose one yourself, from the whole list (**All models**) or by size (**Simplified**). Until you
+choose, the new design starts on Auto and today's design on Simplified. Once you choose, OpenBot
+keeps your choice on your account, so it's the same on every device. In the new design the button
+is in every message box, on Home, in a conversation and in a new subthread, even where there is
+only one model you can use: it then says **Auto**, and Auto stays on, because there is nothing else
+to pick. A Bot that hands its work out (the General Assistant, unless you set it otherwise) answers
+on its own default, so its box says **Auto** too, held on. On a narrow window, Home's **+** opens it
+under **Model**. A Bot connected from outside
+OpenBot runs its own model, so its box has no model button.
 
 ## When the model declines to answer
 
@@ -2051,16 +2065,23 @@ page too, with **Leave organization**. **Teams** and, for an admin, **Admin sett
 
 **Billing** shows where the organization stands on its plan. On the free trial it shows how many of
 your free Bot runs you've used, how many are left, and **View usage**. An owner or an admin then has
-the plan's one action (**Add a card** while Bots wait for one, **Keep plan** for a canceled plan, or
-**Cancel plan**), **Estimate your bill** (**Price breakdown** once the plan has started), and
-**Payment**: the card, the billing address while it's missing, and **Invoices**. Adding or changing
-the card happens on the payment company's own page. A member sees who manages the plan, and **Ask an
-admin** while their runs wait for a card.
+the plan's one action (**Set up billing** on the free trial, **Add a card** while Bots wait for one,
+**Keep plan** for a canceled plan, or **Cancel plan**), what a seat costs, **Estimate your bill**
+(**Price breakdown** once the plan has started), and **Payment**: the card, **Billing details**, and
+**Invoices**. **Billing details** opens the payment company's page, where you change your billing
+address and the email your invoices go to. While the address is missing it says so, with **Add
+address**; nothing stops in the meantime. Adding or changing the card happens on the payment
+company's own page too. A member sees who manages the plan, and **Ask an admin** while their runs wait
+for a card.
 
-**Estimate your bill** shows what your plan costs each month as OpenBot prices it today: your seats
-(every member and every open invitation is one), what they cost a month, and what one more seat
-adds, in US dollars before tax. Looking at it changes nothing. Where there's no price to show, Billing
-offers **See pricing** instead.
+**Estimate your bill** shows what your plan costs each month, in US dollars before tax. Every member
+and every open invitation is a seat. Type a number into **Seats** to see what that many would cost:
+each seat costs the price of its band (the first few seats at one price, the next ones at another),
+and the breakdown lists each band's seats, what one more seat would add, and the monthly total. **All
+seat rates** lists every band. Past the last listed seat you pay for that many until you agree a
+price with sales. On the free trial, **Set up billing** opens the same payment page as **Add a card**,
+and **Back to billing** goes back. Trying numbers changes nothing. Where there's no price to show,
+Billing offers **See pricing** instead.
 
 You can also ask your Bot, as an owner or an admin, "What does our plan cost?" or "What would one
 more seat add?". It shows the same three numbers as Estimate your bill, with a link to open it. It
@@ -2758,9 +2779,38 @@ It asks before each of these:
   unticking a team. **Back** returns to the teams as you ticked them. A save that only adds teams
   takes nothing and asks nothing.
 - **Delete team**, on a team's page.
+- **Stop giving Notion to every Bot?**, when you turn off **Every Bot** on a connector's page. It
+  comes off every Bot that switch gave it to, an admin's included, as no owner gave it; a Bot given
+  it any other way keeps it. Turning **Every Bot** on again gives it to every Bot again.
+- **Make RevOps data just yours?**, when you choose **Just me** for a server added by its address.
+  It comes off every Bot you don't own, an admin's included. See
+  [Who it's for](plugins/mcp-by-url.md#who-its-for).
 
-A Bot an admin owns keeps its connectors. On an older OpenBot that doesn't say the count, only
-locking connectors down asks, and the other changes take nothing off Bots.
+A Bot an admin owns keeps its connectors through every other change, along with the shared account
+its owner let people use through it. On an older OpenBot that doesn't say the count, only locking
+connectors down asks, and the other changes take nothing off Bots. Where it says the count for some
+changes and not yet for **Every Bot** and **Just me**, those two work as before: **Every Bot** turns
+off at once and **Just me** asks without a count.
+
+## Let teams give a connector or use a skill
+
+In the team edition an admin can let the people in chosen teams do more without asking an admin:
+
+- **A connector:** open Admin → **Connectors**, choose the connector, and press **Teams**. Tick each
+  team whose people can give it to Bots they own, and press **Save**. Nobody else's Bot can use it
+  unless an admin gives it. Unticking a team asks first and says how many Bots lose it (above).
+- **A skill:** open Admin → **Skills**, choose the skill, and under **Manage** press **Teams**. Tick
+  each team whose people can put it on Bots they own, and press **Save**. Unticking a team closes it
+  to them, and takes it off each Bot whose owner put it there through that team and is in no team
+  still ticked. A Bot an admin owns keeps it. Undoing the change doesn't give it back. So
+  **Take Standup off a team?** asks first and says how many Bots lose it, such as "2 Bots lose access
+  to skills their owners can no longer give: Standup (2)." **Back** returns to the teams as you
+  ticked them. Deleting a team says the skills it takes too. On an older OpenBot that doesn't say the
+  count, unticking saves at once.
+
+You can also ask your Bot, for example "Let the Sales team give Notion to their Bots" or "Open the
+release-notes skill to Support". It shows the change on an approval card first, and only an admin's
+Bot can make it.
 
 ## Look after your organization's Bots (Bot admin)
 

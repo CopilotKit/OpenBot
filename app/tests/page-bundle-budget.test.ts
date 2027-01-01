@@ -13,7 +13,9 @@ import { browserBuild } from "./browser-bundle";
  * toggle in every page's head imported every skin to ask whether one draws a top bar; Settings' and
  * Admin's routes imported the new design's whole frame for today's design too. The same tangle was in
  * the app's own build. The one ceiling every browser test shares (`ENTRY_CEILING_BYTES`, 24 MB) is
- * set for the heaviest page, so a Settings page five times its size passed it.
+ * set for the heaviest page, so a Settings page five times its size passed it. The main chat had the
+ * same tangle: every side panel's opener imported its view, and every conversation imported all
+ * eighty settings cards, with the pages behind their buttons, about 2.7 MB it draws only on a press.
  *
  * So each page here has a budget of its own, built as every browser test builds (`browserBuild`,
  * split as the app's build is), over what it loads with its entry point: the entry and the chunks it
@@ -33,9 +35,11 @@ const PAGES: { fixture: string; budget: number; why: string }[] = [
   },
   {
     // main's conversation page loaded 13.2 MB (conversation-switch.fixture.tsx), 1.5's Home and main
-    // chat in the new design's frame 16.4 MB: main's and 25%.
+    // chat in the new design's frame 16.4 MB, 13.7 MB once the side panels' views and the settings
+    // cards loaded where they are drawn (side-panel/lazy-view.ts, settings-tools/lazy-cards.tsx).
+    // About 6% above that.
     fixture: "home-main-chat.fixture.tsx",
-    budget: 16_500_000,
+    budget: 14_500_000,
     why: "Home and a Bot's main chat in the new design's frame",
   },
 ];

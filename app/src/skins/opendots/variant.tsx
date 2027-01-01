@@ -18,6 +18,7 @@ import {
   COMMAND_MENU_KEYS,
   openCommandMenu,
 } from "@/components/navigation/command-menu";
+import { SkinHeadSlot } from "@/components/redesign-shell/head-slot";
 import { useShell } from "@/components/redesign-shell/shell-state";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -138,6 +139,16 @@ function DotsTop() {
         />
         <Breadcrumb place={place} />
         <div className="flex shrink-0 items-center gap-[15px] phone:gap-1.5">
+          {/*
+           * The page's head tools, in the bar rather than a row under it (head-slot.tsx). The bar has
+           * its own search (the command palette), so the page's is not drawn beside it; a phone's bar
+           * has room for a few, so a conversation's head keeps its row of tools there.
+           */}
+          <SkinHeadSlot
+            className="gap-[15px] phone:gap-1.5"
+            few={shell.small}
+            ownSearch
+          />
           <BotPause botId={place.botId} />
           {shell.small ? null : <BarExtras place={place} />}
           <MoreMenu phone={shell.small} place={place} />
@@ -157,10 +168,14 @@ function Breadcrumb({ place }: { place: DotsPlace }) {
       aria-label="Breadcrumb"
       className="flex min-w-0 flex-1 items-center gap-[13px] text-(--opendots-crumb) text-[13px] phone:gap-[7px]"
     >
-      <span className="shrink-0 phone:hidden">Bots</span>
-      <span aria-hidden className="shrink-0 phone:hidden">
-        /
-      </span>
+      {place.trail ? (
+        <>
+          <span className="shrink-0 phone:hidden">{place.trail}</span>
+          <span aria-hidden className="shrink-0 phone:hidden">
+            /
+          </span>
+        </>
+      ) : null}
       <strong
         className="min-w-0 truncate font-medium text-(--opendots-crumb-ink)"
         data-testid="opendots-crumb"

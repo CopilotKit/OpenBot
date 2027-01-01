@@ -32,7 +32,10 @@ The server's page has a **Who it's for** row, and the right people can change it
 
 - **Everyone → Just me**: the person who added it can, and so can any admin. While the organization's
   connectors are locked down, only an admin can. It asks first, because everyone else loses it: their
-  connections to it end, and it's taken from every Bot you don't own. You and your Bots keep it.
+  connections to it end, and it's taken from every Bot you don't own, an admin's included. You and
+  your Bots keep it. The question says how many Bots lose it, such as "3 Bots lose access to
+  connectors made just yours: RevOps data (3).", and **Make it just mine** waits until the count is
+  there. Making it everyone's again later doesn't give it back to their Bots.
 - **Just me → Everyone**: only an admin.
 
 Changing who it's for never deletes the server.

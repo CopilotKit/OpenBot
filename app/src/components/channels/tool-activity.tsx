@@ -66,12 +66,8 @@ import {
   IconTool,
   IconWorld,
 } from "@/components/icons";
-import {
-  appVendorLogo,
-  appVendorMark,
-  PluginLogo,
-} from "@/components/plugins/plugin-logo";
-import { settingsToolCardFor } from "@/components/settings-tools/settings-tool-card";
+import { PluginLogo } from "@/components/plugins/plugin-logo";
+import { hasSettingsToolCard } from "@/components/settings-tools/carded-names";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -304,7 +300,7 @@ function foldable(item: ToolItem, isDrawn: (name: string) => boolean): boolean {
    */
   if (name === SHOW_APP_ACCESS_TOOL) return false;
   // An OpenBot settings tool with a card of its own is drawn as that card, never inside a fold.
-  if (settingsToolCardFor(name)) return false;
+  if (hasSettingsToolCard(name)) return false;
   return !asksThePerson(item.result);
 }
 
@@ -1547,18 +1543,16 @@ export function StepIcon({
   const Icon = KIND_ICONS[kind];
   if (appId) {
     const app = apps?.find((entry) => entry.id === appId);
-    const logo = app?.logo || appVendorLogo(appId);
-    const Brand = appVendorMark(appId);
     return (
       <span
         aria-hidden
-        className={`flex ${size} shrink-0 items-center justify-center [&_img]:size-full`}
+        className={`flex ${size} shrink-0 items-center justify-center [&_img]:size-full [&_svg]:size-full`}
       >
-        {logo || !Brand ? (
-          <PluginLogo logo={logo} name={app?.title ?? connectorName(appId)} />
-        ) : (
-          <Brand className="size-full" />
-        )}
+        <PluginLogo
+          appId={appId}
+          logo={app?.logo}
+          name={app?.title ?? connectorName(appId)}
+        />
       </span>
     );
   }

@@ -1,20 +1,21 @@
 import { afterAll, beforeAll, describe } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
-import { expectSettled } from "../../tests/support/settled-read";
 import type { AppsLockDownPreview, Team } from "@/lib/api/generated/model";
+import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
  * The three narrowings that say first who loses a connector, in a real browser, beside the lock-down
  * dialog they share the count with (open-apps-lock-down-layout.test.tsx): Keep Notion to admins?,
- * Take Notion off a team? (a Teams dialog's Save that takes a team off), and Delete “Sales”?. Where
+ * Take Notion off a team? (a Teams dialog's Save that takes a team off), Delete “Sales”?, and Take
+ * Standup off a team? (a skill's Teams dialog, where the server says `skillsNarrowingPreview`). Where
  * the server says `appsNarrowingPreview` each says how many Bots lose which connectors; a long list
  * scrolls inside the dialog's body, under its title and above its buttons. Drawn in the app's
  * stylesheet, light and dark, at a laptop's width and a phone's: nothing scrolls sideways, the body
@@ -65,40 +66,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let script: string;
 
@@ -121,7 +88,7 @@ afterAll(async () => {
 }, BROWSER_TEARDOWN_MS);
 
 type Window = { width: number; height: number };
-type Kind = "keep" | "teams" | "delete";
+type Kind = "keep" | "teams" | "delete" | "skill";
 /** `before` is a server that doesn't say `appsNarrowingPreview`: each dialog as it was. */
 type State = "before" | "count" | "many" | "failed";
 
@@ -156,6 +123,30 @@ const PREVIEW: Record<
   failed: 500,
 };
 
+/** What previewAppsNarrowing answers for taking teams off a skill: skills, no connectors. */
+const SKILL_PREVIEW: Record<
+  Exclude<State, "before">,
+  AppsLockDownPreview | number
+> = {
+  count: {
+    bots: 2,
+    apps: [],
+    skills: [{ id: "standup", name: "Standup", bots: 2 }],
+  },
+  many: {
+    bots: 11,
+    apps: [],
+    skills: [
+      { id: "standup", name: "Standup", bots: 11 },
+      ...MANY.apps.map((one) => ({
+        ...one,
+        name: `${one.name} weekly report`,
+      })),
+    ],
+  },
+  failed: 500,
+};
+
 function team(id: string, name: string): Team {
   return {
     id,
@@ -180,7 +171,10 @@ const TEAMS = [
 
 /** The API's answer to what these screens read, or undefined for anything else. */
 function answer(path: string, url: URL): unknown {
-  if (path === `${ORGANIZATION}/apps/notion/team-grants`)
+  if (
+    path === `${ORGANIZATION}/apps/notion/team-grants` ||
+    path === `${ORGANIZATION}/skills/standup/team-grants`
+  )
     return { teams: ["team_sales", "team_finance"] };
   if (path === TEAMS_PATH) {
     const search = (url.searchParams.get("search") ?? "").trim().toLowerCase();
@@ -202,28 +196,26 @@ function answer(path: string, url: URL): unknown {
   return undefined;
 }
 
-/** The app's stylesheet for every class now on the page, and its fonts. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({
-    content: await stylesheet([...new Set(classes)]),
-  });
-  await page.evaluate(() => document.fonts.ready);
-}
-
 /** Each dialog's name and its confirm button's, once it asks. */
 const DIALOG: Record<Kind, { name: string; confirm: string }> = {
   keep: { name: "Keep Notion to admins?", confirm: "Keep to admins" },
   teams: { name: "Take Notion off a team?", confirm: "Save" },
   delete: { name: "Delete “Sales”?", confirm: "Delete team" },
+  skill: { name: "Take Standup off a team?", confirm: "Save" },
 };
 
 /** The Teams dialog as it was before the count: a server that doesn't say saves at once. */
 const TEAMS_BEFORE = { name: "Teams that can use Notion", confirm: "Save" };
+const SKILL_TEAMS_BEFORE = {
+  name: "Teams that can use Standup",
+  confirm: "Save",
+};
+
+/** The dialogs that open from a Teams row, and the Teams dialog each opens from. */
+const TEAMS_DIALOG: Partial<Record<Kind, typeof TEAMS_BEFORE>> = {
+  teams: TEAMS_BEFORE,
+  skill: SKILL_TEAMS_BEFORE,
+};
 
 /** How long one step of opening a dialog may take, well inside the test's own limit. */
 const STEP_MS = 15_000;
@@ -268,7 +260,7 @@ async function open(
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path === PREVIEW_PATH && state !== "before") {
-      const preview = PREVIEW[state];
+      const preview = (kind === "skill" ? SKILL_PREVIEW : PREVIEW)[state];
       return typeof preview === "number"
         ? route.fulfill({
             status: preview,
@@ -294,14 +286,15 @@ async function open(
       { timeout: STEP_MS },
     ),
   );
-  if (kind === "teams") {
+  const teamsDialog = TEAMS_DIALOG[kind];
+  if (teamsDialog) {
     const row = page.getByRole("button", { name: /Teams/ });
     await step("find the Teams row", () =>
       row.waitFor({ state: "attached", timeout: STEP_MS }),
     );
     await step("style the page", () => style(page));
     await step("open the Teams dialog", () => row.click({ timeout: STEP_MS }));
-    const teams = page.getByRole("dialog", { name: TEAMS_BEFORE.name });
+    const teams = page.getByRole("dialog", { name: teamsDialog.name });
     await step("see the Teams dialog", () =>
       teams.waitFor({ timeout: STEP_MS }),
     );
@@ -328,8 +321,7 @@ async function open(
     await step("style the page", () => style(page));
     await step("press Delete team", () => remove.click({ timeout: STEP_MS }));
   }
-  const shown =
-    kind === "teams" && state === "before" ? TEAMS_BEFORE : DIALOG[kind];
+  const shown = teamsDialog && state === "before" ? teamsDialog : DIALOG[kind];
   await step(`see ${shown.name}`, () =>
     page
       .getByRole("dialog", { name: shown.name })
@@ -392,6 +384,10 @@ const CASES: [Kind, State][] = [
   ["delete", "count"],
   ["delete", "many"],
   ["delete", "failed"],
+  ["skill", "before"],
+  ["skill", "count"],
+  ["skill", "many"],
+  ["skill", "failed"],
 ];
 
 describe.skipIf(!asked)("the count before every narrowing", () => {
