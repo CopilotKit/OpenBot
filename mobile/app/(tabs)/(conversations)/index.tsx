@@ -62,13 +62,14 @@ import { SubthreadList } from "../../../src/subthreads/list";
 import { scopeTitle, shownScope } from "../../../src/subthreads/scope";
 import { ScopeSheet } from "../../../src/subthreads/scope-sheet";
 import {
+  scopeBelongsTo,
   showSubthreadsFrom,
   useSubthreadScope,
 } from "../../../src/subthreads/use-scope";
-import { useListedBots } from "../../../src/use-listed-bots";
 import { useLoad } from "../../../src/use-load";
 import { useLoadPages } from "../../../src/use-load-pages";
 import { useNewestPages } from "../../../src/use-newest-pages";
+import { usePickableBots } from "../../../src/use-pickable-bots";
 import { usePull } from "../../../src/use-pull";
 import { useRedesign } from "../../../src/use-redesign";
 import { useSettled } from "../../../src/use-settled";
@@ -108,11 +109,12 @@ export default function Conversations() {
   const workingIn = organizations.data?.currentId;
   // The conversation picked beside the list is the last person's, or the last organization's. The older pages read by
   // hand go with what the phone held for them (./src/newest-pages.ts).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: start over for whoever is signed in now, wherever they work now
   useEffect(() => {
     setPicked(null);
     // Whose subthreads are shown is the last person's choice, or among the last organization's Bots: All Bots again.
-    showSubthreadsFrom(null);
+    // A Bot chosen before the tab knew who and where (the Bots tab, an old link) stays.
+    if (session?.user.id && workingIn)
+      scopeBelongsTo(`${session.user.id} ${workingIn}`);
   }, [session?.user.id, workingIn]);
   const inNone =
     homeView(Boolean(session), organizations.error) === "in-no-organization";
@@ -139,14 +141,10 @@ export default function Conversations() {
   const bots = useLoad(queries.bots(), working);
   // In the new design, whose subthreads are shown, All Bots or one Bot, chosen from the title (src/subthreads/scope.ts).
   const chosenScope = useSubthreadScope();
-  const shownBots = useListedBots(bots.data, redesign.on, Boolean(session));
+  // The chooser's Bots: every Bot picker's (src/use-pickable-bots.ts), in the person's own order, none hidden.
+  const shownBots = usePickableBots(bots.data, redesign, working);
   const scope = redesign.on ? shownScope(chosenScope, shownBots) : null;
   const [choosingScope, setChoosingScope] = useState(false);
-  // The person's own order of their Bots, which the chooser lists them in, as the Bots tab does.
-  const order = useLoad(
-    queries.botOrder(),
-    working && redesign.on && redesign.personalOrder,
-  );
   const scopeName = scopeTitle(scope, shownBots);
   // The tab's bar: its title, New chat, and in the new design Home at its start (src/header.tsx). In the new design
   // its title chooses whose subthreads are shown, and New subthread is there at All Bots only: a Bot's own heads its
@@ -569,7 +567,6 @@ export default function Conversations() {
     <ScopeSheet
       open={choosingScope}
       bots={shownBots ?? []}
-      order={order.data}
       chosen={scope}
       onPick={(botId) => {
         setChoosingScope(false);

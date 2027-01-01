@@ -57,6 +57,10 @@ import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { useOrganizationAudience } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
 
+/** What a Bot that comes with OpenBot is, said on Setup today and in Bot settings. */
+export const SYSTEM_OWNED_SAID =
+  "Comes with OpenBot. It doesn't belong to a person.";
+
 /**
  * Who a Bot is and where it runs. Editable by whoever may manage it; read-only for everyone else.
  *
@@ -121,9 +125,7 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
               <Item size="sm">
                 <ItemContent>
                   <ItemTitle>System owned</ItemTitle>
-                  <ItemDescription>
-                    Comes with OpenBot. It doesn't belong to a person.
-                  </ItemDescription>
+                  <ItemDescription>{SYSTEM_OWNED_SAID}</ItemDescription>
                 </ItemContent>
               </Item>
             </>
@@ -152,18 +154,23 @@ function FieldRow({
   agent,
   entry,
   className,
+  onOpen,
 }: {
   agent: AgentProfile;
   entry: SetupField;
   /** For the description, where the row's text is the point (an address in full). */
   className?: string;
+  /** Opens the field's page in place, in place of a link to its screen. */
+  onOpen?: () => void;
 }) {
   return (
     <Item
       render={
-        agent.canManage ? (
+        !agent.canManage ? undefined : onOpen ? (
+          <button onClick={onOpen} type="button" />
+        ) : (
           <Link {...setupFieldLink(agent.id, entry.slug)} />
-        ) : undefined
+        )
       }
       size="sm"
     >
@@ -401,7 +408,17 @@ function sharedSummary(isPublic: boolean): string {
  * Last, for a Bot OpenBot doesn't run, whether it may run on this OpenBot's models: an admin's switch
  * (`model-gateway-row.tsx`).
  */
-export function ConnectionSection({ agent }: { agent: AgentProfile }) {
+export function ConnectionSection({
+  agent,
+  open,
+}: {
+  agent: AgentProfile;
+  /**
+   * Where the Agent URL and Key rows lead, when they open pages of their own in place (Bot settings'
+   * side panel) rather than today's screens at their addresses.
+   */
+  open?: { agentUrl: () => void; key: () => void };
+}) {
   if (!hasConnection(agent)) return null;
   const editable = agent.canManage;
   return (
@@ -411,11 +428,18 @@ export function ConnectionSection({ agent }: { agent: AgentProfile }) {
           agent={agent}
           className="line-clamp-none break-all font-mono"
           entry={AGENT_URL_FIELD}
+          onOpen={open?.agentUrl}
         />
         <Separator />
         <Item
           data-bot-key=""
-          render={editable ? <Link {...botKeyLink(agent.id)} /> : undefined}
+          render={
+            !editable ? undefined : open ? (
+              <button onClick={open.key} type="button" />
+            ) : (
+              <Link {...botKeyLink(agent.id)} />
+            )
+          }
           size="sm"
         >
           <ItemContent>

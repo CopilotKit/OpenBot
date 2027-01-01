@@ -103,12 +103,18 @@ export function ChatMenu({
   kind,
   botName,
   addPeople,
+  files = false,
+  group = false,
   subthread,
   onPress,
 }: {
+  /** It opens as a group: People in this group, in Add people's place. */
+  group?: boolean;
   kind: ChatPlaceKind;
   botName: string;
   addPeople: boolean;
+  /** The server lists a conversation's files and links. */
+  files?: boolean;
   /** In a subthread, what its own rows need to know of it. */
   subthread?: SubthreadMenuInput;
   onPress: (row: ChatMenuRowId) => void;
@@ -117,6 +123,8 @@ export function ChatMenu({
     kind,
     botName,
     addPeople,
+    files,
+    group,
     ...(subthread ? { subthread } : {}),
   });
   return (

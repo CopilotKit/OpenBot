@@ -1,4 +1,8 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  redirect,
+  retainSearchParams,
+} from "@tanstack/react-router";
 import { InboxPage } from "@/components/inbox/inbox-page";
 import { useInboxSwipeFrame } from "@/components/inbox/swipe-frame";
 import { redesignQueryOptions } from "@/lib/deployment/queries";
@@ -7,23 +11,32 @@ import { inboxCountQueryOptions } from "@/lib/inbox/queries";
 import { loadFirstScreen } from "@/lib/route-data";
 import { searchTextEntry } from "@/lib/search-text";
 
+type InboxSearch = {
+  tab?: Exclude<InboxTab, "review">;
+  entry?: string;
+  fromChat?: string;
+  fromBot?: string;
+};
+
 /**
  * Inbox: everything the person's Bots wait on them for, across every Bot (docs/proactivity.md, "Inbox"). In the new
  * design only; elsewhere All tasks is where it is. Opening it reads the list and starts nothing.
  *
  * `tab`: For review (none), In progress (`progress`), Done today (`done`). `entry`: a row a link
- * opened the page on, opened in place.
+ * opened the page on, opened in place. `fromChat` and `fromBot`: the conversation and the Bot whose
+ * Tasks tab opened it, for its Back (`InboxOrigin`); kept while the tabs change.
  */
 export const Route = createFileRoute("/_authed/_app/inbox")({
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): { tab?: Exclude<InboxTab, "review">; entry?: string } => {
+  validateSearch: (search: Record<string, unknown>): InboxSearch => {
     const tab = parseTab(search.tab);
     return {
       ...(tab === "review" ? {} : { tab }),
       ...searchTextEntry("entry", search.entry),
+      ...searchTextEntry("fromChat", search.fromChat),
+      ...searchTextEntry("fromBot", search.fromBot),
     };
   },
+  search: { middlewares: [retainSearchParams(["fromChat", "fromBot"])] },
   beforeLoad: async ({ context, search }) => {
     const redesign = await context.queryClient
       .ensureQueryData(redesignQueryOptions())

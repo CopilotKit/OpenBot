@@ -1,14 +1,23 @@
-import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useRouter } from "@tanstack/react-router";
 import { Fragment } from "react";
 import type {
   AdminEntry,
   AdminSection,
 } from "@/components/admin/admin-sections";
-import { IconChevronRight } from "@/components/icons";
+import {
+  IconChevronRight,
+  IconCreditCard,
+  IconListCheck,
+} from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-parts";
 import { PageSearch } from "@/components/layout/page-search";
+import { routeExists } from "@/components/layout/redesign-page";
 import { Item, ItemContent, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { appAccessInboxQueryOptions } from "@/lib/app-access/queries";
+import { botAdminSummaryQueryOptions } from "@/lib/bot-admin/queries";
+import { setupWords, useSectionFacts, useSetup } from "./access";
 import { useKeptFilter } from "./behaviour";
 import { ADMIN_SYNONYMS, matchesSearch } from "./places";
 
@@ -40,27 +49,88 @@ const GROUPS: readonly { title: string | null; keys: readonly string[] }[] = [
   { title: "Access", keys: ["permissions", "boundaries", "what-if"] },
   {
     title: "Controls",
-    keys: [
-      "computers",
-      "setup",
-      "spend",
-      "usage",
-      "learning",
-      "support-access",
-    ],
+    keys: ["computers", "setup", "spend", "learning", "support-access"],
   },
-  { title: "Organization", keys: ["credentials", "people", "teams"] },
+  {
+    title: "Organization",
+    keys: ["credentials", "people", "teams", "billing", "usage"],
+  },
 ];
 
+/**
+ * The rows Admin settings has in the new design beyond Admin's own pages: Setup (an admin's
+ * checklist, today's Settings → Setup) and Billing (the organization's plan, once its page is in
+ * this app). Each only where its page would open.
+ */
+function useExtraEntries(): IndexEntry[] {
+  const router = useRouter();
+  const facts = useSectionFacts();
+  const setup = useSetup();
+  const entries: IndexEntry[] = [];
+  if (setup.mayOpen)
+    entries.push({
+      title: "Setup",
+      description: "What this OpenBot has, and what it still needs.",
+      icon: IconListCheck,
+      to: "/settings/setup",
+    });
+  if (facts.inOrganization && routeExists(router, BILLING_PATH))
+    entries.push({
+      title: "Billing",
+      description: "The organization's plan, payment and invoices.",
+      icon: IconCreditCard,
+      to: BILLING_PATH,
+    });
+  return entries;
+}
+
+/** Billing's own page, the organization builder's; its row shows once this app has it. */
+const BILLING_PATH = "/settings/billing";
+
+/**
+ * A row of the list: one of Admin's pages, or one of the new design's own rows, which may go to a
+ * page this app adds later, so it names its address as a plain path.
+ */
+type IndexEntry =
+  | AdminEntry
+  | (Omit<AdminEntry, "linkOptions"> & { to: string });
+
+const addressOf = (entry: IndexEntry): string =>
+  "to" in entry ? entry.to : ((entry.linkOptions as { to?: string }).to ?? "");
+
+/**
+ * What a row counts at its end, by its key, as the design's rows do: how many Bots there are, how
+ * many connector requests wait, and how many setup items need something. Nothing while a count is
+ * loading or is nought.
+ */
+function useCounts(keys: ReadonlySet<string>): Record<string, string> {
+  const facts = useSectionFacts();
+  const setup = useSetup();
+  const bots = useQuery({
+    ...botAdminSummaryQueryOptions(),
+    enabled: keys.has("bot-admin"),
+  }).data?.totals.bots;
+  const requests = useQuery(
+    appAccessInboxQueryOptions(facts.admin && keys.has("plugins")),
+  ).data?.counts.total;
+  const counts: Record<string, string> = {};
+  if (bots) counts["bot-admin"] = String(bots);
+  if (requests)
+    counts.plugins = `${requests} ${requests === 1 ? "request" : "requests"}`;
+  if (setup.toFix > 0) counts.setup = setupWords(setup.toFix);
+  return counts;
+}
+
 /** A page's key: the last part of its address ("/admin/people" is "people"). */
-function keyOf(entry: AdminEntry): string {
-  const to = (entry.linkOptions as { to?: string }).to ?? "";
+function keyOf(entry: IndexEntry): string {
+  const to = addressOf(entry);
   return to.split("/").filter(Boolean).pop() ?? to;
 }
 
 /**
  * ADMIN SETTINGS' LIST in the new design: a search over every page, then the pages in the design's
- * groups, each a row with its glyph and a chevron, a hairline between rows. The search keeps a row
+ * groups, each a row with its glyph, its count where it has one (`useCounts`) and a chevron, a
+ * hairline between rows. The search keeps a row
  * when every word typed is in its group's name, its title, its description or its other names
  * (`ADMIN_SYNONYMS`); a group with no row left is hidden, and "No matching settings." says when
  * nothing is.
@@ -73,9 +143,14 @@ export function AdminSettingsIndex({
   sections: readonly AdminSection[];
 }) {
   const [filter, setFilter] = useKeptFilter();
-  const entries = sections.flatMap((section) =>
-    section.items.map((item) => ({ item, from: section.title })),
-  );
+  const extra = useExtraEntries();
+  const entries = [
+    ...sections.flatMap((section) =>
+      section.items.map((item) => ({ item, from: section.title })),
+    ),
+    ...extra.map((item) => ({ item, from: "Organization" })),
+  ];
+  const counts = useCounts(new Set(entries.map(({ item }) => keyOf(item))));
   const placed = new Set<string>();
   const groups = GROUPS.map((group) => {
     const items = group.keys.flatMap((key) =>
@@ -138,7 +213,13 @@ export function AdminSettingsIndex({
               <Fragment key={item.title}>
                 <Item
                   data-pref={keyOf(item)}
-                  render={(props) => <Link {...item.linkOptions} {...props} />}
+                  render={(props) =>
+                    "to" in item ? (
+                      <Link to={item.to} {...props} />
+                    ) : (
+                      <Link {...item.linkOptions} {...props} />
+                    )
+                  }
                   size="sm"
                 >
                   <ItemMedia variant="icon">
@@ -147,6 +228,11 @@ export function AdminSettingsIndex({
                   <ItemContent>
                     <ItemTitle>{item.title}</ItemTitle>
                   </ItemContent>
+                  {counts[keyOf(item)] ? (
+                    <span className="settings-suffix" data-slot="row-count">
+                      {counts[keyOf(item)]}
+                    </span>
+                  ) : null}
                   <IconChevronRight className="icon-chevron-right" />
                 </Item>
                 {index !== group.items.length - 1 && <Separator />}

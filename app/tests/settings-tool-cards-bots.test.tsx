@@ -546,6 +546,51 @@ test("turning a Bot's computer on waits with Off to Starting, then says where th
   expect(already?.getByText("Scout's computer is already on.")).toBeTruthy();
 });
 
+test("pausing and resuming a Bot's computer wait with what changes, then draw as Computer settings does; a shared computer is refused in the server's words", async () => {
+  const view = draw("computer-pause");
+  const waiting = within(
+    await view.findByRole("region", { name: "Waiting for your approval" }),
+  );
+  expect(waiting.getByText("Pause Scout's computer for you")).toBeTruthy();
+  expect(
+    waiting.getByText(/^Pause Scout's computer for you\. Its browser closes/),
+  ).toBeTruthy();
+  expect(
+    waiting.getByText("Only yours. Other people's use of Scout carries on."),
+  ).toBeTruthy();
+
+  await view.findAllByText("Open Computer");
+  const cards = cardsOf(view.container);
+  expect(cards.map((card) => card.dataset.state)).toEqual([
+    "done",
+    "done",
+    "refused",
+  ]);
+  // The answer is the computer's status, as Turn on's is: off, and paused or not.
+  const [paused, resumed, shared] = cards.map((card) => within(card));
+  expect(paused?.getByText("Its computer is paused for you.")).toBeTruthy();
+  expect(
+    paused?.getByText(/^Paused for you\. Its browser is closed/),
+  ).toBeTruthy();
+  expect(cards[0]?.querySelector("figcaption")?.textContent).toContain(
+    "Paused",
+  );
+  expect(
+    resumed?.getByText("Its computer is back in use for you."),
+  ).toBeTruthy();
+  expect(
+    resumed?.getByText(/^It can use its computer for you again/),
+  ).toBeTruthy();
+  expect(cards[1]?.querySelector("figcaption")?.textContent).toContain(
+    "Resumed",
+  );
+  expect(
+    shared?.getByText(
+      "Everyone who uses this Bot shares its computer, so one person can't pause it. An admin can stop it on the Computers page.",
+    ),
+  ).toBeTruthy();
+});
+
 test("an approval for either tool is titled with what it does to the Bot, by its name", () => {
   const asks = (tool: string, args: unknown, name?: string) =>
     approvalPhrase({

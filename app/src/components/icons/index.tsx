@@ -38,6 +38,7 @@ import {
   ArrowMoveDownRightIcon,
   ArrowRight01Icon,
   ArrowRight02Icon,
+  ArrowTurnBackwardIcon,
   ArrowUp01Icon,
   ArrowUp02Icon,
   ArrowUpDownIcon,
@@ -64,6 +65,7 @@ import {
   BulbIcon,
   Calendar03Icon,
   CalendarSyncIcon,
+  Call02Icon,
   CallIcon,
   Camera01Icon,
   Cancel01Icon,
@@ -83,6 +85,7 @@ import {
   ClipboardIcon,
   Clock01Icon,
   Clock03Icon,
+  ClosedCaptionIcon,
   CloudCogIcon,
   CloudIcon,
   CloudOffIcon,
@@ -258,6 +261,7 @@ import {
   SentIcon,
   ServerStack01Icon,
   Settings01Icon,
+  Settings02Icon,
   ShapesIcon,
   Share08Icon,
   Shield01Icon,
@@ -855,10 +859,50 @@ export const ListIcon = {
   newGroup: defineIcon("folder-add", FolderAddIcon),
   group: defineIcon("folder-01", Folder01Icon),
   leaveGroup: defineIcon("folder-open", FolderOpenIcon),
+  /** Leave a conversation somebody else started (the design's Logout01). */
+  leave: defineIcon("logout", Logout01Icon),
   chat: defineIcon("message-01", Message01Icon),
   more: defineIcon("more-horizontal", MoreHorizontalIcon),
   draft: defineIcon("pencil-edit-02", PencilEdit02Icon),
   pin: defineIcon("pin-02", Pin02Icon),
   details: defineIcon("sliders-horizontal", SlidersHorizontalIcon),
   check: defineIcon("tick-02", Tick02Icon),
+};
+
+/** The glyphs the new design's message tools draw, by the design's own names. */
+export const MessageToolIcon = {
+  copy: defineIcon("copy-01", Copy01Icon),
+  quote: defineIcon("arrow-turn-backward", ArrowTurnBackwardIcon),
+  more: defineIcon("more-horizontal", MoreHorizontalIcon),
+  latest: defineIcon("arrow-down-02", ArrowDown02Icon),
+};
+
+/**
+ * The glyphs a conversation's head draws in the new design: its Chat options and Subthread options
+ * (prototype `conversationMenu`) and its call (`#startCall`, `#voicePanel`), by the design's names.
+ */
+export const ChatIcon = {
+  newSubthread: ListIcon.add,
+  people: IconUsersGroup,
+  tasks: IconChecklist,
+  routines: IconRepeat,
+  goals: IconTargetArrow,
+  botSettings: ListIcon.details,
+  globalSettings: defineIcon("settings-02", Settings02Icon),
+  home: IconHome,
+  back: IconChevronLeft,
+  rename: ListIcon.draft,
+  pin: ListIcon.pin,
+  move: ListIcon.disclose,
+  archive: ListIcon.archive,
+  unarchive: ListIcon.unarchive,
+  remove: ListIcon.remove,
+  call: defineIcon("call-02", Call02Icon),
+  computer: IconDeviceDesktop,
+  canvas: IconCanvas,
+  files: IconFolder,
+  captions: defineIcon("closed-caption", ClosedCaptionIcon),
+  mic: IconMicrophone,
+  micOff: IconMicrophoneOff,
+  more: ListIcon.more,
 };

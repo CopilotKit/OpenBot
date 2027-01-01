@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { cssColorToRgb, oklchToHex, oklchToRgb, toHex } from "./color";
+import { cssColorToRgb, oklchToHex, toHex } from "./color";
 import {
   ADDED,
   RADII,
@@ -31,11 +31,21 @@ import { REGIONS, WHOLE_FILES } from "./targets";
  * a CSS custom property under another library's name (OpenBot Mobile's HeroUI Native names);
  * otherwise a line is a CSS custom property under the token's own name. The region keeps the start
  * marker's indent.
+ *
+ * A region marked `tokens/src/redesign.ts` (and ended `end of tokens/src/redesign.ts`) takes the new
+ * design's values (redesign.ts: its surfaces, then the colors it adds), and the scheme's where the
+ * new design keeps them: for a surface drawn only in the new design, such as OpenBot Desktop's
+ * windows from 1.5, which no server switch reaches.
  */
 
 const START =
-  /tokens\/src\/scheme\.ts, (light|dark): (.+?) \(bun run tokens:generate\)/;
-const END = /end of tokens\/src\/scheme\.ts/;
+  /tokens\/src\/(scheme|redesign)\.ts, (light|dark): (.+?) \(bun run tokens:generate\)/;
+const END = {
+  scheme: /end of tokens\/src\/scheme\.ts/,
+  redesign: /end of tokens\/src\/redesign\.ts/,
+};
+
+type Source = keyof typeof END;
 
 function token(name: string): Token {
   if (!(name in MEANING))
@@ -44,14 +54,31 @@ function token(name: string): Token {
 }
 
 /**
- * A color as an RGB copy can hold it, which has no opacity: a translucent one (a line drawn as the
- * text color at 12%) is blended over the mode's `card`, the surface it is drawn on there, rather
- * than written at full strength.
+ * `name`'s value in `mode`: the scheme's, or the new design's where it has one, its hex in lower case
+ * as the formatter writes CSS.
  */
-function opaque(mode: Mode, value: string) {
-  const color = oklchToRgb(value);
+function tokenValue(source: Source, mode: Mode, name: string) {
+  if (source === "redesign") {
+    const own = (SURFACES[name] ?? ADDED[name])?.[mode];
+    if (own)
+      return own.replace(/#[0-9a-f]{3,8}\b/gi, (hex) => hex.toLowerCase());
+  }
+  return scheme[mode][token(name)];
+}
+
+/**
+ * A color as an RGB copy can hold it, which has no opacity: a translucent one (a line drawn as the
+ * text color at 12%) is blended over the surface it is drawn on there, rather than written at full
+ * strength: the mode's `card`, or in the new design its canvas.
+ */
+function opaque(source: Source, mode: Mode, value: string) {
+  const color = cssColorToRgb(value);
   if (color.alpha === 1) return color;
-  const under = oklchToRgb(scheme[mode].card);
+  const under = cssColorToRgb(
+    source === "redesign"
+      ? tokenValue(source, mode, "background")
+      : scheme[mode].card,
+  );
   const blend = (top: number, below: number) =>
     Math.round(top * color.alpha + below * (1 - color.alpha));
   return {
@@ -61,17 +88,22 @@ function opaque(mode: Mode, value: string) {
   };
 }
 
-function regionLines(mode: Mode, entries: string, indent: string) {
+function regionLines(
+  mode: Mode,
+  entries: string,
+  indent: string,
+  source: Source = "scheme",
+) {
   const names = entries.trim() === "all" ? TOKENS : entries.trim().split(/\s+/);
   return names.map((entry) => {
     const [field, name] = entry.includes("=")
       ? entry.split("=")
       : [undefined, entry];
-    const value = scheme[mode][token(name as string)];
+    const value = tokenValue(source, mode, name as string);
     if (!field) return `${indent}--${name}: ${value};`;
     // `--surface=card`: a CSS property under another library's name, holding the scheme's token.
     if (field.startsWith("--")) return `${indent}${field}: ${value};`;
-    const { r, g, b } = opaque(mode, value);
+    const { r, g, b } = opaque(source, mode, value);
     const hex = (n: number) => `0x${n.toString(16).padStart(2, "0")}`;
     return `${indent}${field}: (${hex(r)}, ${hex(g)}, ${hex(b)}),`;
   });
@@ -87,13 +119,16 @@ export function fillRegions(text: string, file: string) {
     out.push(line);
     const start = START.exec(line);
     if (!start) continue;
-    const end = lines.findIndex((next, j) => j > i && END.test(next));
+    const source = start[1] as Source;
+    const end = lines.findIndex((next, j) => j > i && END[source].test(next));
     if (end < 0)
       throw new Error(
         `${file}: a tokens region at line ${i + 1} has no end marker`,
       );
     const indent = /^\s*/.exec(line)?.[0] ?? "";
-    out.push(...regionLines(start[1] as Mode, start[2] as string, indent));
+    out.push(
+      ...regionLines(start[2] as Mode, start[3] as string, indent, source),
+    );
     out.push(lines[end] as string);
     i = end;
     found++;

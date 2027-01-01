@@ -44,6 +44,8 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { organizationKeys } from "@/lib/organizations/queries";
 import { planKeys } from "@/lib/plan/queries";
 import { queryClient } from "@/query-client";
+import { Route as Usage } from "@/routes/_authed/settings/usage";
+import { Route as Tokens } from "@/routes/_authed/settings/usage_.tokens";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -63,6 +65,8 @@ const BILLING = "https://pay.example/session/abc";
 
 let plan: OrganizationPlan;
 let role = "owner";
+/** Whether the server keeps token counts (`tokenUsage`); every OpenBot counts runs. */
+let tokenUsage = true;
 
 /** The page's queries, once the test's document is there. */
 const page = () => within(document.body);
@@ -90,9 +94,13 @@ function seed() {
   };
   keep(deploymentKeys.capabilities(), {
     edition: "team",
-    tokenUsage: true,
+    tokenUsage,
     hostedSignIn: true,
   });
+  keep(
+    deploymentKeys.redesign(ORG),
+    document.documentElement.hasAttribute("data-redesign"),
+  );
   keep(deploymentKeys.botAdmin(ORG), true);
   keep(authKeys.currentUser(), {
     id: "ana",
@@ -118,6 +126,7 @@ let seatPrice: OrganizationSeatPrice | null = null;
 beforeEach(() => {
   queryClient.clear();
   role = "owner";
+  tokenUsage = true;
   seatPrice = null;
   runUsageReads.length = 0;
   runUsageAnswer = () =>
@@ -544,6 +553,76 @@ test("Usage: where the server refuses everybody's runs, the page draws the perso
   expect(page().queryByRole("group", { name: "Whose runs" })).toBeNull();
   expect(page().queryByText(/administrator/)).toBeNull();
   expect(runUsageReads).toEqual(["everyone", "me"]);
+});
+
+/** Usage and its Tokens, drawn by their own route files (beforeLoad and component), at `at`. */
+function usageRoutes(at: string) {
+  const root = createRootRoute();
+  const from = (path: string, options: object) => {
+    const {
+      id: _id,
+      path: _path,
+      ...own
+    } = options as { id?: string; path?: string };
+    return createRoute({
+      ...own,
+      getParentRoute: () => root,
+      path,
+    } as never);
+  };
+  const router = createRouter({
+    routeTree: root.addChildren([
+      from("/settings", { component: () => <p>Settings page</p> }),
+      from("/settings/usage", Usage.options),
+      from("/settings/usage/tokens", Tokens.options),
+    ]),
+    context: { queryClient },
+    history: createMemoryHistory({ initialEntries: [at] }),
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  return router;
+}
+
+test("Usage opens on every OpenBot and shows the runs; only its Tokens need the server's token counts", async () => {
+  runUsageAnswer = serverFor(120, 7);
+  // No token counts: Usage opens with the runs, and no Tokens row.
+  tokenUsage = false;
+  seed();
+  let router = usageRoutes("/settings/usage");
+  await waitFor(() => expect(total()).toBe("120 runs"));
+  expect(router.state.location.pathname).toBe("/settings/usage");
+  expect(page().queryByRole("link", { name: /Tokens/ })).toBeNull();
+  cleanup();
+  // ...and the Tokens page's address goes to Settings.
+  router = usageRoutes("/settings/usage/tokens");
+  await waitFor(() => expect(router.state.location.pathname).toBe("/settings"));
+  cleanup();
+
+  // With them, both.
+  queryClient.clear();
+  tokenUsage = true;
+  seed();
+  router = usageRoutes("/settings/usage");
+  await waitFor(() => expect(total()).toBe("120 runs"));
+  expect(
+    page()
+      .getByRole("link", { name: /Tokens/ })
+      .getAttribute("href"),
+  ).toBe("/settings/usage/tokens");
+  expect(router.state.location.pathname).toBe("/settings/usage");
+});
+
+test("Usage with the new design off: today's tokens page, and Settings where there are none", async () => {
+  document.documentElement.removeAttribute("data-redesign");
+  tokenUsage = false;
+  seed();
+  const router = usageRoutes("/settings/usage");
+  await waitFor(() => expect(router.state.location.pathname).toBe("/settings"));
+  expect(runUsageReads).toEqual([]);
 });
 
 test("Usage: an OpenBot that doesn't count runs yet says so, and still opens the tokens", async () => {

@@ -15,10 +15,9 @@ import {
 } from "../src/components";
 import { queries } from "../src/queries";
 import {
-  MOVE_CONVERSATION_TITLE,
+  MOVE_SUBTHREAD,
   MOVING_CONVERSATION,
   moveConversationBusy,
-  moveConversationDescription,
 } from "../src/shared-copy/conversation-actions";
 import { moveSubthread } from "../src/subthreads/writes";
 import { useAction } from "../src/use-action";
@@ -78,12 +77,12 @@ export default function MoveSubthread() {
 
   return (
     <Screen>
-      <SheetTitle title={MOVE_CONVERSATION_TITLE} />
+      <SheetTitle title={MOVE_SUBTHREAD.title} />
       <ScrollScreen className="gap-4">
         <View className="gap-1">
-          <Text variant="heading">{MOVE_CONVERSATION_TITLE}</Text>
+          <Text variant="heading">{MOVE_SUBTHREAD.title}</Text>
           <Text tone="muted" className="text-sm leading-5">
-            {moveConversationDescription(current?.name)}
+            {MOVE_SUBTHREAD.description}
           </Text>
         </View>
         {busy === "1" ? (
@@ -99,7 +98,7 @@ export default function MoveSubthread() {
             <SearchField
               value={typed}
               onChangeText={setTyped}
-              placeholder="Search your Bots"
+              placeholder={MOVE_SUBTHREAD.placeholder}
             />
             <View accessibilityLabel="Bots to move it to">
               {shown.map((bot) => {

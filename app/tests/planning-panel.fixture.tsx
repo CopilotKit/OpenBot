@@ -8,10 +8,14 @@ import {
 import { createRoot } from "react-dom/client";
 import { Composer } from "@/components/channels/composer/composer";
 import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
+import { InboxPage } from "@/components/inbox/inbox-page";
 import { usePlanPanel } from "@/components/planning/openers";
 import { PlanHeadingButtons } from "@/components/planning/plan-heading";
 import { RedesignFrame } from "@/components/redesign-shell/frame";
+import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
+import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { Route as InboxFileRoute } from "@/routes/_authed/_app/inbox";
 
 /**
  * A Bot's plan in the side panel, for planning-panel.test.tsx to bundle and load in a real browser:
@@ -23,6 +27,14 @@ import { queryClient } from "@/query-client";
 const ORG = { id: "org_acme", slug: "acme", name: "Acme" };
 const BOT = { id: "growth", name: "Growth Analyst", avatarSeed: "growth-seed" };
 const SALES = { id: "sales", name: "Sales", avatarSeed: "sales-seed" };
+// Who is signed in, where, as the signed-in gate leaves them: a chat's unsent words are kept under both.
+setCurrentOrganization(ORG.id);
+queryClient.setQueryDefaults(authKeys.currentUser(), { staleTime: Infinity });
+queryClient.setQueryData(authKeys.currentUser(), {
+  id: "dana",
+  name: "Dana Fresh",
+  email: "dana@example.com",
+} as AuthenticatedUser);
 const sent: string[] = [];
 const unanswered: string[] = [];
 Object.assign(window, { sent, unanswered });
@@ -443,8 +455,19 @@ function Page() {
  */
 function Chat() {
   const { channelId } = chatRoute.useParams();
+  const plan = usePlanPanel();
   return (
     <main className="p-16">
+      {/* The heading's Tasks, as far as this chat goes. */}
+      <button
+        id="chat-tasks"
+        onClick={() =>
+          plan.openTasks({ id: BOT.id, name: BOT.name }, { chat: channelId })
+        }
+        type="button"
+      >
+        Tasks
+      </button>
       <Composer
         channelId={channelId}
         compact
@@ -461,11 +484,24 @@ function Chat() {
   );
 }
 
+/** Inbox, as its route draws it: its own address handling (`validateSearch`, what it keeps). */
+function Inbox() {
+  const { tab } = inboxRoute.useSearch();
+  return <InboxPage tab={tab ?? "review"} />;
+}
+
 const frameRoot = createRootRoute({ component: RedesignFrame });
 const chatRoute = createRoute({
   getParentRoute: () => frameRoot,
   path: "/channel/$channelId",
   component: Chat,
+});
+const inboxRoute = createRoute({
+  getParentRoute: () => frameRoot,
+  path: "/inbox",
+  validateSearch: InboxFileRoute.options.validateSearch,
+  search: InboxFileRoute.options.search,
+  component: Inbox,
 });
 const frameRouter = createRouter({
   routeTree: frameRoot.addChildren([
@@ -475,6 +511,7 @@ const frameRouter = createRouter({
       component: Page,
     }),
     chatRoute,
+    inboxRoute,
   ]),
 });
 

@@ -391,10 +391,138 @@ describe.skipIf(!asked)("the first visit in the new design", () => {
         const page = await open(engine, "/onboarding", { theme });
         const seen = await walk(page, engine, `${setup}-${theme}`);
         expect(seen.length).toBeGreaterThan(2);
-        // The first task is the real conversation, as before: no card.
-        expect(seen).not.toContain("task");
+        // The walk ends on the first task, the card's last step, as the design's "Start your first task".
+        await page
+          .locator('[data-onboarding-step="task"] [data-first-visit]')
+          .waitFor();
+        await page.locator("[data-first-visit-back]").waitFor();
       });
     }
+
+    for (const theme of ["light", "dark"] as const) {
+      test(`${engine} ${theme}: the first task is the card's last step, with no app drawn behind it`, async () => {
+        // A new account: one Bot, no conversations yet.
+        serve("company-member", { bots: [BOTS[0]] });
+        const page = await open(engine, "/onboarding?step=task", { theme });
+        await page
+          .locator('[data-onboarding-step="task"] [data-first-visit]')
+          .waitFor();
+        await page.locator("[data-first-task-choice]").first().waitFor();
+        for (const size of [DESKTOP, PHONE]) {
+          await page.setViewportSize(size);
+          const at = await measured(page);
+          const task = await page.evaluate(() => ({
+            heading:
+              document.querySelector("#first-visit-heading")?.textContent ?? "",
+            // Anything standing for the app while it loads: a gate never draws the app's rails.
+            placeholders: document.querySelectorAll('[data-slot="skeleton"]')
+              .length,
+            sidebars: document.querySelectorAll('[data-slot="sidebar"]').length,
+            progress: [
+              ...document.querySelectorAll('[role="progressbar"]'),
+            ].map((bar) => [
+              bar.getAttribute("aria-valuenow"),
+              bar.getAttribute("aria-valuemax"),
+            ]),
+            picked: [
+              ...document.querySelectorAll("[data-first-task-choice]"),
+            ].map((row) => row.getAttribute("aria-pressed")),
+            message:
+              (
+                document.querySelector(
+                  "#first-task-message",
+                ) as HTMLTextAreaElement | null
+              )?.value ?? "",
+            signOut: document.querySelectorAll("[data-onboarding-sign-out]")
+              .length,
+            // The first row's orb, words and tick, as the design lays a choice out.
+            row: (() => {
+              const row = document.querySelector("[data-first-task-choice]");
+              const part = (selector: string) =>
+                row?.querySelector(selector)?.getBoundingClientRect();
+              const box = row?.getBoundingClientRect();
+              return {
+                x: box?.x,
+                height: box?.height,
+                orb: part(".bot-orb")?.x,
+                orbWidth: part(".bot-orb")?.width,
+                text: part(".fv-choice-text")?.x,
+                mark: part(".fv-choice-mark")?.right,
+                right: box?.right,
+              };
+            })(),
+            messageHeight:
+              document
+                .querySelector("#first-task-message")
+                ?.getBoundingClientRect().height ?? 0,
+          }));
+          expect(task.heading).toBe("Start your first task");
+          expect(task.placeholders).toBe(0);
+          expect(task.sidebars).toBe(0);
+          // The last of setup's bars reached.
+          expect(task.progress).toHaveLength(1);
+          expect(task.progress[0]?.[0]).toBe(task.progress[0]?.[1]);
+          // The first row picked, its task in the message.
+          expect(task.picked[0]).toBe("true");
+          expect(task.picked.slice(1).every((on) => on === "false")).toBe(true);
+          expect(task.message.length).toBeGreaterThan(0);
+          expect(at.nextText).toBe("Start task");
+          expect(at.sideways).toBe(false);
+          expect(task.signOut).toBe(1);
+          if (size === DESKTOP) {
+            near(at.card?.x, 278);
+            near(at.card?.width, 884);
+            near(at.next?.right, 1117);
+            near(at.next?.bottom, 732);
+            // Sign out where the card's close is, never out in the page.
+            near(at.signOut?.right, 1148);
+            near(at.signOut?.y, 146);
+            // A row: 13 in, the 24 orb, 14 to the words, the 19 tick 13 from the right.
+            near(task.row.orb, (task.row.x ?? 0) + 13);
+            near(task.row.orbWidth, 24);
+            near(task.row.text, (task.row.orb ?? 0) + 24 + 14);
+            near(task.row.mark, (task.row.right ?? 0) - 13);
+            expect(task.row.height ?? 0).toBeGreaterThanOrEqual(53);
+            // The message two lines tall: 2 x 16 x 1.42, its 12 padding and 1 border each side.
+            near(task.messageHeight, 71);
+          } else {
+            near(at.card?.width, 390);
+            near(at.next?.right, 368);
+            near(at.next?.bottom, 826);
+            near(at.signOut?.right, 380);
+          }
+          await shoot(
+            page,
+            shots,
+            `first-visit-task-${engine}-${theme}-${size.width}`,
+          );
+        }
+      });
+    }
+
+    test(`${engine}: Start task finishes setup and hands off to the app's own address, which stays`, async () => {
+      serve("company-member", { bots: [BOTS[0]] });
+      const page = await open(engine, "/onboarding?step=task");
+      await page.locator("[data-first-task-choice]").first().waitFor();
+      // A row picked fills in the message; the message is what is sent.
+      await page.locator("[data-first-task-choice]").nth(1).click();
+      await expectSettled(() =>
+        page
+          .locator("[data-first-task-choice]")
+          .nth(1)
+          .getAttribute("aria-pressed"),
+      ).toBe("true");
+      await page.locator("[data-first-next]").click();
+      await page.locator("[data-app-home]").waitFor();
+      expect(new URL(page.url()).pathname).toBe("/");
+      // Opening the app again lands in it: setup is done, nothing sends the person back.
+      await page.goto(`${server.origin}/`);
+      await page.locator("[data-app-home]").waitFor();
+      expect(new URL(page.url()).pathname).toBe("/");
+      await expectSettled(() =>
+        page.locator("[data-first-visit]").count(),
+      ).toBe(0);
+    });
 
     test(`${engine}: the terms on OpenBot Cloud are Welcome and the agreement, in the card`, async () => {
       serve("cloud-owner", {

@@ -5,20 +5,9 @@ import {
   openDuplicateInMaker,
 } from "@/components/bot-settings/duplicate-bot";
 import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
-import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ItemDialog } from "@/components/items/item-page";
-import { ConnectionBanner } from "@/components/layout/connection-banner";
-import { LicenceBanner } from "@/components/layout/licence-banner";
 import { PageArrival } from "@/components/layout/page-arrival";
-import { PlanBanner } from "@/components/layout/plan-banner";
-import { SelfHostBanner } from "@/components/layout/self-host-banner";
-import { SupportSessionBanner } from "@/components/layout/support-session-banner";
-import { UpdateBanner } from "@/components/layout/update-banner";
-import { BillingBanner } from "@/components/licence/billing-bar";
-import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
-import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
-import { MovedElsewhereBanner } from "@/components/moves/moved-elsewhere-banner";
-import { LeftOrganizationBanner } from "@/components/organizations/left-organization-banner";
+import { TopBanners } from "@/components/layout/top-banners";
 import {
   PhoneRowPreview,
   PhoneSheetItem,
@@ -40,8 +29,10 @@ import {
   SidePanelProvider,
   useSidePanel,
 } from "./side-panel/side-panel";
+import { SkipLinks } from "./skip-links";
 import type { RowPreview, WrapRow } from "./subthread-list/row";
 import { SubthreadList } from "./subthread-list/subthread-list";
+import { UndoProvider } from "./subthread-list/undo-toast";
 
 /**
  * THE NEW DESIGN'S FRAME, drawn only where the server offers the new design (`useRedesign`): the Bot
@@ -73,7 +64,10 @@ export function RedesignFrame({
       <DuplicateBotProvider open={openDuplicateInMaker}>
         <ShellProvider>
           <SidePanelProvider>
-            <Shell list={list} />
+            {/* One Undo for the list and a conversation's own options. */}
+            <UndoProvider>
+              <Shell list={list} />
+            </UndoProvider>
           </SidePanelProvider>
         </ShellProvider>
       </DuplicateBotProvider>
@@ -201,6 +195,7 @@ function Shell({ list }: { list?: ReactNode }) {
       data-skin-column={column}
       data-rails-hidden={railsHidden ? "" : undefined}
     >
+      <SkipLinks settings={list !== undefined} />
       <div
         className="shell-rails"
         data-overlay={overlay ? "" : undefined}
@@ -225,34 +220,28 @@ function Shell({ list }: { list?: ReactNode }) {
         />
       ) : null}
       <div className="shell-main" inert={overlay}>
-        {railsHidden ? null : (
-          <>
-            {/* The page's head draws it in its own row where it has one (`SidebarToggle`). */}
-            {shell.toggleInHead ? null : <RailsToggle />}
-            <HiddenRailOpeners />
-          </>
-        )}
+        {/* A skin's own chrome over the page (skins/types.ts `SkinVariant.Top`), above the banners. */}
         {Top ? <Top /> : null}
-        <SupportSessionBanner />
-        <BillingBanner />
-        <ConnectionBanner />
-        <LeftOrganizationBanner />
-        <PlanBanner />
-        <MovedElsewhereBanner />
-        <MovedAppsBanner />
-        <MovedBotKeysBanner />
-        <ImportReminderBanner />
-        <LicenceBanner />
-        <UpdateBanner />
-        <SelfHostBanner />
-        <div className="flex min-h-0 flex-1">
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <PageArrival>
-              <Outlet />
-            </PageArrival>
+        {/* Every top banner, in one strip above the lane (components/layout/top-banners.tsx). */}
+        <TopBanners />
+        {/* The content lane: the rails toggle and the page, under the strip, so no banner is under the toggle. */}
+        <div className="shell-lane">
+          {railsHidden ? null : (
+            <>
+              {/* The page's head draws it in its own row where it has one (`SidebarToggle`). */}
+              {shell.toggleInHead ? null : <RailsToggle />}
+              <HiddenRailOpeners />
+            </>
+          )}
+          <div className="flex min-h-0 flex-1">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <PageArrival>
+                <Outlet />
+              </PageArrival>
+            </div>
+            <NeedsYouPanel />
+            <ItemDialog />
           </div>
-          <NeedsYouPanel />
-          <ItemDialog />
         </div>
         {Bottom ? <Bottom /> : null}
       </div>

@@ -35,7 +35,13 @@ export type MenuImage =
   | "plus.bubble"
   | "chevron.backward"
   | "person.badge.plus"
-  | "gearshape";
+  | "gearshape"
+  | "slider.horizontal.3"
+  | "folder"
+  | "checklist"
+  | "target"
+  | "house"
+  | "person.2";
 
 export type MenuItem<Id extends string> = {
   id: Id;
@@ -148,6 +154,8 @@ export function subthreadMenu(
       botCount: input.botCount,
       startedByYou: input.owner,
       task: input.task,
+      // A subthread is never a Bot's main chat.
+      main: false,
     }) && !input.botDrives;
   const items: (MenuItem<SubthreadMenuId> | false)[] = [
     starter && { id: "rename", title: "Rename", image: "pencil", group: 1 },

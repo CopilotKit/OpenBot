@@ -46,6 +46,11 @@ import {
   WEEKDAY_LABEL,
 } from "../src/routine-schedule";
 import { useLoad } from "../src/use-load";
+import { usePickableBots } from "../src/use-pickable-bots";
+import { useRedesign } from "../src/use-redesign";
+
+/** No Bots yet: one array, so the effect that picks the first isn't run on every render. */
+const EMPTY: never[] = [];
 
 /** A time zone as a person says it: "America/Los_Angeles" as "Los Angeles". */
 const zoneName = (zone: string) =>
@@ -71,6 +76,11 @@ export default function RoutineForm() {
   const { data: session } = authClient.useSession();
   const { theme } = useUniwind();
   const bots = useLoad(queries.bots(), Boolean(session));
+  const pickable = usePickableBots(
+    bots.data,
+    useRedesign(Boolean(session)),
+    Boolean(session),
+  );
   const routines = useLoad(
     queries.routine(routineId ?? ""),
     Boolean(session) && editing,
@@ -96,7 +106,8 @@ export default function RoutineForm() {
     if (picked) setSchedule(picked);
     else setKeepsSchedule(true);
   }, [routine, loaded]);
-  const listed = (bots.data ?? []).filter((bot) => !bot.hidden);
+  // Every Bot picker's Bots (../src/use-pickable-bots.ts): none hidden, in the person's own order.
+  const listed = pickable ?? EMPTY;
   useEffect(() => {
     if (!editing && !botId && listed[0]) setBotId(listed[0].id);
   }, [editing, botId, listed]);

@@ -299,6 +299,17 @@ export function appPageBeforeSettings(router: AnyRouter): string | null {
 }
 
 /**
+ * The page before this one in this window's history, as the router went there: where a page with no
+ * place of its own to go back to (an address that leads nowhere, a conversation that was deleted)
+ * says its Back leads. Null when there is none (the address was opened from a link, in a new window).
+ */
+export function pageBefore(router: AnyRouter): string | null {
+  if (!router.history) return null;
+  const here = stepOf(router.history.location)[0];
+  return trail.get(here - 1)?.pathname ?? null;
+}
+
+/**
  * Back through the history when the page before this one is `pathname`, so it comes back as it
  * was left. False, and nothing done, when the person came from somewhere else.
  *

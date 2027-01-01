@@ -57,6 +57,14 @@
  * the top bar's corner, 22px in and centred on the bar; on a phone, where it opens the rails over the
  * page as OpenDots' drawer did, it keeps its 44px. The bar leaves it that room.
  */
+/*
+ * The toggle is placed from the page column's corner, where OpenDots' bar sits, not from the lane
+ * under the banners, so it stays in the bar when a banner shows.
+ */
+.redesign-shell[data-skin-variant="opendots"] .shell-lane {
+  position: static;
+}
+
 .redesign-shell[data-skin-variant="opendots"] .shell-rails-toggle {
   top: 16px;
   left: 22px;

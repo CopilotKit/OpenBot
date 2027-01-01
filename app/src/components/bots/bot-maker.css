@@ -419,6 +419,200 @@
   text-wrap: pretty;
 }
 
+/*
+ * What today's sheet said, kept in the dialog's own type: the muted 13px explanation, the 12px hint
+ * under a field, and the rows. The design's policy line sits 22px under the rows (`.mkPolicy`).
+ */
+.bot-maker .mk-policy {
+  margin: 22px 0 0;
+}
+.bot-maker .mk-note {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 18px;
+  font-size: 13px;
+  line-height: 1.56;
+  color: var(--muted-foreground);
+}
+.bot-maker .mk-note b {
+  font-weight: 540;
+  color: var(--foreground);
+}
+.bot-maker .mk-note .mk-address {
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+.bot-maker .mk-template-note {
+  margin: 4px 0 0;
+  text-wrap: pretty;
+}
+.bot-maker .mk-hint a {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.bot-maker .mk-hint + .mk-hint {
+  margin-top: 8px;
+}
+
+/* Model's Connect an agent: the frameworks named under it, four marks beside it. */
+.bot-maker .mk-connect > span:first-of-type {
+  flex: 1;
+}
+.bot-maker .mk-connect .mk-connect-detail {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 410;
+  line-height: 1.48;
+  color: var(--muted-foreground);
+  text-wrap: pretty;
+}
+.bot-maker .mk-marks {
+  display: flex;
+  flex: none;
+}
+.bot-maker .mk-marks > span {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-inline-start: -6px;
+  border-radius: 50%;
+  background: var(--background);
+  box-shadow: 0 0 0 1.5px var(--mk-face);
+}
+.bot-maker .mk-marks > span:first-child {
+  margin-inline-start: 0;
+}
+.bot-maker .mk-marks img,
+.bot-maker .mk-marks > span > span {
+  width: 14px;
+  height: 14px;
+}
+/* The chosen one's check keeps its own width, whatever the row's text spans take. */
+.bot-maker .mk-choice > .mk-check {
+  flex: none;
+}
+.bot-maker .mk-choice > img[data-mark],
+.bot-maker .mk-row > img[data-mark],
+.bot-maker .mk-choice > span[aria-hidden="true"]:first-child,
+.bot-maker .mk-row > span[aria-hidden="true"]:first-child {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+.bot-maker .mk-fields > .mk-framework {
+  display: block;
+  margin: 0 -8px;
+}
+
+/* Browse templates: the search, the categories as chips, the count, the list. */
+.bot-maker .mk-browse-all {
+  margin-top: 6px;
+}
+.bot-maker .mk-body .mk-search {
+  margin: 0;
+}
+.bot-maker .mk-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+}
+.bot-maker .mk-filter {
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 480;
+  color: var(--muted-foreground);
+  background: var(--mk-sunken);
+}
+.bot-maker .mk-filter:hover {
+  color: var(--foreground);
+}
+.bot-maker .mk-filter[aria-pressed="true"] {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--mk-action) 13%, transparent);
+}
+.bot-maker .mk-count {
+  margin: 14px 0 4px;
+  font-size: 12.5px;
+  font-weight: 510;
+  letter-spacing: -0.01em;
+  color: var(--muted-foreground);
+}
+.bot-maker .mk-list {
+  margin-block: 0;
+  padding: 0;
+  list-style: none;
+}
+.bot-maker .mk-empty {
+  margin: 12px 0 0;
+}
+
+/* A template's details: its orb and summary, then what it does, needs, is asked, and brings. */
+.bot-maker .mk-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin: 3px 0 4px;
+}
+.bot-maker .mk-detail-head > :first-child {
+  flex: none;
+}
+.bot-maker .mk-detail-head > span:last-child {
+  flex: 1;
+  min-width: 0;
+}
+.bot-maker .mk-detail-head b {
+  display: block;
+  font-size: 14px;
+  font-weight: 540;
+  line-height: 1.45;
+}
+.bot-maker .mk-detail-head small {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.bot-maker .mk-body .mk-detail h3 {
+  padding: 15px 0 6px;
+}
+.bot-maker .mk-detail p,
+.bot-maker .mk-detail li {
+  font-size: 13px;
+  line-height: 1.56;
+  text-wrap: pretty;
+}
+.bot-maker .mk-detail p {
+  color: var(--muted-foreground);
+}
+.bot-maker .mk-detail ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bot-maker .mk-detail li > b {
+  font-weight: 540;
+}
+.bot-maker .mk-detail li > small {
+  margin-inline-start: 6px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.bot-maker .mk-detail li > span {
+  display: block;
+  color: var(--muted-foreground);
+}
+
 /* The footer: who can use it on the left, the action in the finish on the right. */
 .bot-maker .mk-foot {
   display: flex;
@@ -633,6 +827,19 @@
 .first-greeting > .first-greeting-orb {
   display: inline-block;
   margin-bottom: 9px;
+}
+/* The Bot's starter tasks, under its first steps, left-aligned as they are over the box. */
+.first-greeting > .first-greeting-starters {
+  margin-top: 18px;
+  text-align: start;
+}
+/* The person's first chat: Home's old greeting, leading into what to do first. */
+.first-greeting > p.first-greeting-welcome {
+  margin: -6px 0 12px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--foreground);
+  text-wrap: balance;
 }
 .first-greeting h2 {
   margin: 4px 0 9px;

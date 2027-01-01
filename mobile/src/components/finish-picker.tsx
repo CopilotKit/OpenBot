@@ -77,17 +77,13 @@ export function FinishPickerTrigger({
       <BotOrb seed={seed} finish={finish} name={name} size={size} />
       <View
         pointerEvents="none"
-        className="items-center justify-center rounded-full border border-border bg-background"
+        className="items-center justify-center rounded-full border border-border bg-background shadow-sm"
         style={{
           position: "absolute",
           right: small ? 0 : -2,
           bottom: small ? 0 : -1,
           width: disc,
           height: disc,
-          shadowColor: "#000",
-          shadowOpacity: 0.07,
-          shadowRadius: 2,
-          shadowOffset: { width: 0, height: 1 },
         }}
       >
         <View

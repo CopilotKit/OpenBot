@@ -37,13 +37,21 @@ export type ManageBotAction =
   | "stop_handed_work"
   | "saved_copies"
   | "restore_computer"
-  | "turn_on_computer";
+  | "turn_on_computer"
+  | "pause_computer"
+  | "resume_computer";
 
-/** Where a Bot's computer is, as the Computer beside a conversation says it. */
+/**
+ * Where a Bot's computer is for the person, as the Computer beside a conversation says it
+ * (turn_on_computer), and whether they have paused it (pause_computer, resume_computer: the
+ * computer's status, as getComputer answers it).
+ */
 export type ComputerShown = {
   state: "absent" | "starting" | "ready" | "unreachable" | "failed";
   /** Why it can't start or can't be reached, in words for the person. */
   reason?: string;
+  /** True while the person has paused the Bot's use of it, until they resume it. */
+  paused?: boolean;
 };
 
 /** A task handed between two Bots, as its row on the Bot's Activity page names it. */
@@ -128,7 +136,10 @@ export type ManageBotResult = {
   handedWork?: HandedWork;
   /** saved_copies and restore_computer: the computer's saved copies and its latest restore. */
   savedCopies?: SavedCopies;
-  /** turn_on_computer: the computer the Bot runs on for the person, once it was turned on. */
+  /**
+   * turn_on_computer, pause_computer and resume_computer: the computer the Bot runs on for the
+   * person, as it now stands.
+   */
   computer?: ComputerShown;
   screen: { label: string; path: string };
   /** Empty on read_proactivity, which changes nothing. */
@@ -255,6 +266,8 @@ const MANAGE_ACTIONS = new Set<string>([
   "stop_handed_work",
   "saved_copies",
   "restore_computer",
+  "pause_computer",
+  "resume_computer",
   "turn_on_computer",
 ]);
 
@@ -275,6 +288,8 @@ export function computerShownOf(value: unknown): ComputerShown | undefined {
   return {
     state: state as ComputerShown["state"],
     ...(reason ? { reason } : {}),
+    // Pausing and resuming answer the computer's status, which says whether it is paused.
+    ...(typeof value.paused === "boolean" ? { paused: value.paused } : {}),
   };
 }
 

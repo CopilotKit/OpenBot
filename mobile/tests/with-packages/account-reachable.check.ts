@@ -116,7 +116,11 @@ mock.module("expo-router", () => ({
   Redirect: nothing,
   Stack: Object.assign(children, { Screen: nothing }),
 }));
-mock.module("react-native", () => ({ View: children }));
+// The web app's pages open in the phone's browser, not a screen here (account-organization.check.ts holds them).
+mock.module("react-native", () => ({
+  View: children,
+  Linking: { openURL: async () => {} },
+}));
 mock.module("../../src/notifications", () => ({
   unregisterPush: async () => {},
 }));
@@ -162,6 +166,8 @@ mock.module("../../src/account/account-list", () => ({
   AccountPerson: (props: { onPress: () => void }) =>
     createElement(listed, { title: "Your profile", onPress: props.onPress }),
   AccountRow: listed,
+  AccountPill: nothing,
+  AccountCount: nothing,
 }));
 // The tab's native bar: its buttons, as rows.
 mock.module("../../src/header", () => ({

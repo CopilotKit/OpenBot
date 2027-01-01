@@ -32,6 +32,7 @@ import {
   IconStack2,
   IconX,
 } from "@/components/icons";
+import { useSkipTarget } from "@/components/redesign-shell/skip-links";
 import { showInChat } from "@/lib/channels/show-in-chat";
 import { useRedesign } from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
@@ -89,10 +90,16 @@ function replyText(draftKey: string): string {
 
 export type RequestDockOptions = {
   conversationId: string;
-  /** The Bot whose conversation this is: its requests are the ones shown. */
-  botId: string;
+  /**
+   * The Bot whose conversation this is: its requests are the ones shown. Null in a conversation with
+   * several Bots (a group, a shared conversation): every Bot's request in it, each in its asker's
+   * colour, and only the person's own (the server lists a shared conversation's to its asker alone).
+   */
+  botId: string | null;
   /** Who asks, said above a request with no work of its own. */
   botName: string;
+  /** With several Bots, each one's name, so a request says which of them asks. */
+  nameOf?: (botId: string) => string | undefined;
   /** A Bot's avatar seed, which picks its finish until it has one of its own; else its id. */
   seedOf?: (botId: string) => string | undefined;
   /** The finish somebody chose for a Bot, which wins over its seed's; null or absent: none chosen. */
@@ -164,12 +171,17 @@ type Orphan = {
  * draft, by the request and its version, and never sent anywhere else.
  */
 export function useRequestDock(options: RequestDockOptions): RequestDock {
-  const { conversationId, botId } = options;
+  const { conversationId } = options;
+  // Where a reply's draft is kept and the colour falls back to: the conversation, with several Bots.
+  const botId = options.botId ?? conversationId;
   const redesign = useRedesign();
   const served = useRequestsServed();
   const on = redesign && served;
   const open = useQuery({
-    ...openRequestsQueryOptions(botId, options.allWork ? null : conversationId),
+    ...openRequestsQueryOptions(
+      options.botId,
+      options.allWork ? null : conversationId,
+    ),
     enabled: on,
   });
   const requests = useMemo(() => open.data ?? [], [open.data]);
@@ -263,10 +275,11 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     if (state.selectedId) rememberSelection(conversationId, state.selectedId);
   }, [conversationId, state.selectedId]);
 
-  // The person moved: the heading of what they opened takes the focus, never its first answer.
-  useEffect(() => {
-    if (!focusNext.current) return;
-    focusNext.current = false;
+  /*
+   * The person moved: the heading of what they opened takes the focus, never its first answer. The
+   * design's "Skip to requests" lands the same way (`focusActive`), on what the dock shows now.
+   */
+  const focusShown = () => {
     const dock = dockRef.current;
     if (!dock) return;
     if (state.view === "focus" && state.selectedId) {
@@ -284,7 +297,27 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
         preventScroll: true,
       });
     }
+  };
+  useEffect(() => {
+    if (!focusNext.current) return;
+    focusNext.current = false;
+    focusShown();
   });
+  useSkipTarget(
+    "requests",
+    on && options.active && (state.order.length > 0 || orphan !== null),
+    () => {
+      focusShown();
+      // A reply being written has none of those: its first control, then.
+      const dock = dockRef.current;
+      if (dock && !dock.contains(document.activeElement))
+        dock
+          .querySelector<HTMLElement>(
+            "button, textarea, [contenteditable='true']",
+          )
+          ?.focus({ preventScroll: true });
+    },
+  );
 
   /*
    * The phone's keyboard folds the list, never a reply; it opens again a moment after it goes down.
@@ -456,7 +489,9 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       ? countWords(activeCount)
       : countWords(paging?.total ?? state.order.length);
   const sourceOf = (request: BotRequest) =>
-    request.job?.title ?? options.botName;
+    request.job?.title ??
+    options.nameOf?.(request.askingBotId ?? request.botId) ??
+    options.botName;
   const subjects = state.order.map((id) => byId.get(id)?.subject);
   const rowTitle = (request: BotRequest) =>
     subjects.filter((one) => one === request.subject).length > 1 &&

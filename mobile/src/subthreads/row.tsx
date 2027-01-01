@@ -15,6 +15,7 @@ import {
 } from "../icons";
 import { type MenuItem, menuActions, type RowMenuId, rowMenu } from "./menu";
 import { type RowPaint, rowLook } from "./paint";
+import { PeekMenu } from "./peek-menu";
 import { ATTENTION_LABEL, type Attention, type ListRow } from "./sections";
 
 export type { RowPaint };
@@ -114,6 +115,7 @@ export function SubthreadListRow({
   paint,
   actions,
   grip,
+  peek,
 }: {
   row: ListRow;
   group: Group;
@@ -136,6 +138,8 @@ export function SubthreadListRow({
   actions: RowActions;
   /** The grip that sorts a pin, drawn at the row's start. */
   grip?: ReactNode;
+  /** What holding the row shows above its menu, on iOS (./peek-card.tsx): its Bot, status and last message. */
+  peek?: ReactNode;
 }) {
   const pinned = row.pinned;
   const waits = row.attention && !row.later ? row.attention : undefined;
@@ -188,10 +192,10 @@ export function SubthreadListRow({
         />
       ) : null}
       {grip}
-      <MenuView
+      <PeekMenu
         title={row.title}
         actions={menu}
-        shouldOpenOnLongPress
+        peek={peek}
         onPressAction={({ nativeEvent }) => pick(nativeEvent.event)}
         style={{ flex: 1, minWidth: 0 }}
       >
@@ -251,7 +255,7 @@ export function SubthreadListRow({
             ) : null}
           </View>
         </Pressable>
-      </MenuView>
+      </PeekMenu>
       <MenuView
         title={row.title}
         actions={menu}

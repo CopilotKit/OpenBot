@@ -12,6 +12,8 @@
  * routine, left out "on purpose" in a comment, so nobody could do those on a phone.
  */
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import * as shared from "../../shared/conversation-actions";
 import { chatMenuRows } from "../src/main-chat/chat-menu";
 import * as copied from "../src/shared-copy/conversation-actions";
@@ -147,21 +149,24 @@ test("what no list says is never guessed: Pin and Archive wait for it", () => {
   ).toEqual(["rename", "move", "schedule", "remove"]);
 });
 
-test("the bar's menu on a subthread puts Bot settings after the subthread's own rows, before Archive and Delete", () => {
+test("the bar's menu on a subthread puts the settings after the subthread's own rows, before Archive and Delete", () => {
   const rows = chatMenuRows({
     kind: "subthread",
     botName: "Research",
     addPeople: true,
+    files: true,
     subthread: bar(),
   });
   expect(ids(rows)).toEqual([
     "back-to-bot",
     "add-people",
+    "files",
     "rename",
     "pin",
     "move",
     "schedule",
     "bot-settings",
+    "global-settings",
     "archive",
     "remove",
   ]);
@@ -187,6 +192,108 @@ test("each group after the first is drawn as its own section, with a line before
     "remove",
   ]);
   expect(actions[2]?.subactions?.[1]?.attributes?.destructive).toBe(true);
+});
+
+test("a group's menu has People in this group, its details, in Add people's place", () => {
+  const rows = chatMenuRows({
+    kind: "subthread",
+    botName: "Research",
+    addPeople: true,
+    group: true,
+    subthread: bar({ botCount: 2 }),
+  });
+  expect(ids(rows).slice(0, 2)).toEqual(["back-to-bot", "people-in-group"]);
+  expect(ids(rows)).not.toContain("add-people");
+  expect(rows[1]?.title).toBe("People in this group");
+});
+
+test("a row's All subthread options opens the subthread with its whole menu, the bar's own, and strands no details", () => {
+  // FOUND IN THE SWEEP (31 Dec 2026): it opened a group's details screen, not the subthread's menu as the design does.
+  const read = (...path: string[]) =>
+    readFileSync(join(import.meta.dir, "..", ...path), "utf8");
+  const list = read("src", "subthreads", "list.tsx");
+  const options = list.slice(list.indexOf("options: (row: ListRow)"));
+  expect(options.slice(0, 300)).toContain('pathname: "/subthread-options"');
+  expect(options.slice(0, 300)).toContain("onOpen(row.id)");
+  // The sheet draws the bar's rows and presses them as the bar does: one source for both.
+  const sheet = read("app", "subthread-options.tsx");
+  expect(sheet).toContain("chatMenuRows(");
+  expect(sheet).toContain("runChatRow(");
+  expect(read("src", "main-chat", "use-main-chat.tsx")).toContain(
+    "runChatRow(",
+  );
+  // A group's details stay reachable: People in this group opens them, from the bar and the sheet alike.
+  expect(read("src", "main-chat", "run-chat-row.ts")).toMatch(
+    /"people-in-group"\)[\s\S]{0,300}pathname: "\/conversation-info"/,
+  );
+  expect(read("app", "_layout.tsx")).toContain('name="subthread-options"');
+});
+
+test("the new design's sheets and questions say the design's words; the old design keeps its own", () => {
+  // The design's Rename and Move sheets, and its Delete and Leave questions (prototype.html formBox and botUI).
+  expect(copied.RENAME_SUBTHREAD).toEqual({
+    title: "Rename subthread",
+    label: "Name",
+    save: "Save",
+  });
+  expect(copied.MOVE_SUBTHREAD.title).toBe("Move subthread");
+  expect(copied.MOVE_SUBTHREAD.description).toBe(
+    "The Bot you choose gets this subthread and responds from here.",
+  );
+  expect(copied.MOVE_SUBTHREAD.placeholder).toBe("Search Bots");
+  expect(copied.DELETE_SUBTHREAD).toEqual({
+    title: "Delete subthread?",
+    confirm: "Delete",
+  });
+  expect(copied.LEAVE_SUBTHREAD).toEqual({
+    title: "Leave this group?",
+    confirm: "Leave",
+  });
+  expect(copied.leaveSubthreadOutcome("Q3 plan")).toBe(
+    "You’ll lose access to Q3 plan. Everyone else keeps the conversation.",
+  );
+  // What Delete says it does stays what the server does: in a team, only you leave a shared one.
+  expect(copied.deleteSubthreadOutcome("Q3 plan", "team")).toBe(
+    "“Q3 plan” and all its messages will be deleted. If other people are in it, only you leave, and they keep it. The Bot stays. You can't undo this.",
+  );
+  expect(copied.deleteSubthreadOutcome("", "personal")).toBe(
+    "This subthread and all its messages will be deleted. The Bot stays. You can't undo this.",
+  );
+  // The old design's words are today's, in both apps.
+  expect(copied.RENAME_CONVERSATION.title).toBe("Rename conversation");
+  expect(copied.MOVE_CONVERSATION_TITLE).toBe("Move conversation");
+  expect(copied.deleteConversationQuestion("Q3 plan")).toBe(
+    "Delete “Q3 plan”?",
+  );
+});
+
+test("the phone's subthread sheets and questions read the new design's words, never the old design's", () => {
+  const read = (...path: string[]) =>
+    readFileSync(join(import.meta.dir, "..", ...path), "utf8");
+  const uses = [
+    read("app", "rename-subthread.tsx"),
+    read("app", "move-subthread.tsx"),
+    read("src", "subthreads", "actions.ts"),
+  ].join("\n");
+  for (const word of [
+    "RENAME_SUBTHREAD.title",
+    "RENAME_SUBTHREAD.label",
+    "MOVE_SUBTHREAD.title",
+    "MOVE_SUBTHREAD.description",
+    "DELETE_SUBTHREAD.title",
+    "deleteSubthreadOutcome(",
+    "LEAVE_SUBTHREAD.title",
+    "leaveSubthreadOutcome(",
+  ])
+    expect(uses).toContain(word);
+  for (const word of [
+    "RENAME_CONVERSATION.title",
+    "MOVE_CONVERSATION_TITLE",
+    "moveConversationDescription(",
+    "deleteConversationQuestion(",
+    "leaveConfirmation(",
+  ])
+    expect(uses).not.toContain(word);
 });
 
 test("the phone asks what the web app asks, and offers Move to… by the web app's rule", () => {

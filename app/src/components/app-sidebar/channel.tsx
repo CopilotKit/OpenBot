@@ -77,7 +77,7 @@ export const Channel = memo(function Channel({
   canRename: boolean;
   /** Whether it is a task's own conversation, which stays with the Bot doing the task. */
   task?: boolean;
-  /** Whether it is the person's main chat with its Bot, which is never offered Delete. */
+  /** Whether it is the person's main chat with its Bot, which is never offered Delete or Move to…. */
   main?: boolean;
   unread: boolean;
   /** Whether a routine spoke last and nobody has written since (`routineSpokeLast`). */
@@ -120,6 +120,7 @@ export const Channel = memo(function Channel({
     botCount: participantIds.length,
     startedByYou: canRename,
     task,
+    main,
   });
   const botId = participantIds[0];
   const deletable = mayDeleteConversation({ main });

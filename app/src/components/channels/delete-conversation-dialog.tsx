@@ -1,6 +1,8 @@
 import {
+  DELETE_SUBTHREAD,
   deleteConversationOutcome,
   deleteConversationQuestion,
+  deleteSubthreadOutcome,
 } from "@openbot/shared/conversation-actions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -42,7 +44,10 @@ export function DeleteConversationDialog({
   onOpenChange,
   open,
   title,
+  subthread = false,
 }: {
+  /** The new design's subthread list: the design's words ("Delete subthread?"). */
+  subthread?: boolean;
   channelId: string;
   /** Navigates away from the conversation. Only passed where it is the one on screen. */
   leave?: () => Promise<unknown>;
@@ -76,9 +81,15 @@ export function DeleteConversationDialog({
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{deleteConversationQuestion(title)}</DialogTitle>
+          <DialogTitle>
+            {subthread
+              ? DELETE_SUBTHREAD.title
+              : deleteConversationQuestion(title)}
+          </DialogTitle>
           <DialogDescription>
-            {deleteConversationOutcome(edition)}
+            {subthread
+              ? deleteSubthreadOutcome(title, edition)
+              : deleteConversationOutcome(edition)}
           </DialogDescription>
         </DialogHeader>
         {deleteChannel.error ? (
@@ -98,7 +109,7 @@ export function DeleteConversationDialog({
             size="sm"
             variant="destructive"
           >
-            {deleteChannel.isPending ? "Deleting…" : "Delete"}
+            {deleteChannel.isPending ? "Deleting…" : DELETE_SUBTHREAD.confirm}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -31,14 +31,15 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { useCurrentOrganizationName } from "@/lib/organizations/queries";
 import { initialsOf } from "@/lib/organizations/words";
+import { setupWords, useSectionFacts, useSetup } from "./access";
 import { InvitationCount } from "./invitation-count";
 import {
   SETTINGS_SECTIONS,
   type SettingsSection,
   sectionAddress,
+  sectionShown,
 } from "./places";
 
 type Row = {
@@ -50,6 +51,8 @@ type Row = {
   phone?: boolean;
   /** Drawn before the chevron: Organization's count of invitations waiting. */
   after?: ReactNode;
+  /** The navigation's section this row stands for on a phone, shown only where it is (`sectionShown`). */
+  section?: SettingsSection;
 };
 
 const SECTION_ICONS: Record<SettingsSection["id"], Icon> = {
@@ -72,6 +75,7 @@ const fromSection = (id: SettingsSection["id"]): Row => {
     icon: SECTION_ICONS[section.id],
     to: section.to,
     phone: true,
+    section,
   };
 };
 
@@ -111,9 +115,9 @@ export function ProfileRow() {
  */
 export function GeneralRows() {
   const router = useRouter();
-  const user = useQuery(currentUserQueryOptions()).data;
+  const facts = useSectionFacts();
+  const setup = useSetup();
   const organizationName = useCurrentOrganizationName();
-  const admin = isOrganizationAdmin(user?.role);
   const exists = (path: string) => routeExists(router, path);
 
   const preferences: Row[] = [
@@ -136,13 +140,33 @@ export function GeneralRows() {
       icon: IconHelpCircle,
       to: ["/settings/help"],
     },
+    /*
+     * Setup, for the one person running OpenBot on their own computer who isn't an admin (an admin
+     * finds it in Admin settings), with how many of its rows need something: as today's sidebar.
+     */
+    ...(setup.mayOpen && !facts.admin
+      ? [
+          {
+            key: "setup",
+            title: "Setup",
+            icon: IconListCheck,
+            to: ["/settings/setup"],
+            after:
+              setup.toFix > 0 ? (
+                <span className="settings-suffix">
+                  {setupWords(setup.toFix)}
+                </span>
+              ) : undefined,
+          },
+        ]
+      : []),
   ];
   const yourBots: Row[] = [fromSection("every-bot"), fromSection("connectors")];
   const organization: Row[] = [
     { ...fromSection("organization"), after: <InvitationCount /> },
     fromSection("billing"),
     fromSection("usage"),
-    ...(admin ? [fromSection("admin")] : []),
+    fromSection("admin"),
     {
       key: "explore",
       title: "Explore Bots",
@@ -160,6 +184,7 @@ export function GeneralRows() {
 
   const draw = (rows: Row[], lead?: ReactNode) => {
     const shown = rows.flatMap((row) => {
+      if (row.section && !sectionShown(row.section, facts)) return [];
       const to = sectionAddress(
         { id: "general", title: row.title, to: row.to },
         exists,

@@ -15,7 +15,6 @@ import {
   SESSION_NOT_FOUND,
   sessionDevice,
   signsNobodyIn,
-  webPage,
 } from "../src/account-access/model";
 
 /** User agents as browsers and OpenBot's apps send them. */
@@ -121,7 +120,4 @@ test("this phone is listed first, a key's row never holds more than its start, a
   );
   expect(line.startsWith("ob_7Qx… · Created ")).toBe(true);
   expect(line.endsWith(" · Never used")).toBe(true);
-  expect(webPage("https://openbot.example.com/", "/settings/sessions")).toBe(
-    "https://openbot.example.com/settings/sessions",
-  );
 });

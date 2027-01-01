@@ -15,6 +15,7 @@ import type {
   ConversationMessage,
   SendConversationMessageRequest,
 } from "../api/generated/model";
+import { personSaid } from "../shared-copy/conversation-names";
 import {
   type MembershipEvent,
   type MembershipNames,
@@ -235,9 +236,8 @@ export function askedBySaid(
   askedBy: string | undefined,
   who: Pick<Names, "me" | "people">,
 ): string {
-  if (!askedBy) return "someone who left";
-  if (askedBy === who.me) return "you";
-  return who.people.get(askedBy) ?? "someone who left";
+  // The web app's words for it, from shared/conversation-names.ts.
+  return personSaid(askedBy, who);
 }
 
 /** What everyone but its asker reads about a Bot's open question or approval. */
