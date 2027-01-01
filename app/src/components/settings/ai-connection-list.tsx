@@ -33,6 +33,25 @@ import { ProviderTile } from "./ai-connection-chooser";
 export const SEVERAL =
   "Your Bots can use any of these. Pick a model from any of them in a conversation.";
 
+/** What a section listing a person's own AI adds while they have none and the organization's runs. */
+export const USES_ORGANIZATION =
+  "Until you connect one, they use your organization's.";
+
+/**
+ * The sentence a section that lists a person's own AI adds after its own, the same in Settings and
+ * Admin → AI providers: their Bots use the organization's while they have none, or any of several.
+ * Nothing against an OpenBot older than the list, whose one row says which AI they use.
+ */
+export function ownAiNote(
+  personal: PersonalAiConnection,
+  list: AiConnections | null,
+): string {
+  if (!list) return "";
+  if (list.connections.length === 0 && personal.organization.ready)
+    return USES_ORGANIZATION;
+  return list.connections.length > 1 ? SEVERAL : "";
+}
+
 /**
  * The same, for the organization's on OpenBot Cloud: they are for whoever has none of their own,
  * and the reader's own Bots may run on theirs instead.

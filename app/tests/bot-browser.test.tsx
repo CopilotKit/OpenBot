@@ -26,6 +26,7 @@ import { StrictMode } from "react";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerView } from "@/components/computer/computer-view";
 import { Toaster, toast } from "@/components/ui/toast";
+import { learningKeys } from "@/lib/learning/queries";
 import { queryClient } from "@/query-client";
 import {
   ME_PATH,
@@ -399,8 +400,17 @@ const speechGlobals = globalThis as {
   webkitSpeechRecognition?: unknown;
 };
 
+/**
+ * The organization has Learning, so Record is offered: the server said so (`learning` on the
+ * deployment), and says so again after a reload.
+ */
+function offersLearning() {
+  queryClient.setQueryData(learningKeys.offered, true);
+}
+
 beforeEach(() => {
   queryClient.clear();
+  offersLearning();
   bots += 1;
   botId = `sales-${bots}`;
   requests.length = 0;
@@ -854,6 +864,7 @@ test("after a reload the person is told their last recording went to their Learn
   ] as const) {
     cleanup();
     queryClient.clear();
+    offersLearning();
     bots += 1;
     botId = `sales-${bots}`;
     control = heldBy(null);
@@ -1036,6 +1047,7 @@ test("narration the person turned off stays off when they open the Bot's screen 
   // Closed and opened again, as on a reload: the page starts from nothing but what the server keeps.
   cleanup();
   queryClient.clear();
+  offersLearning();
   const again = await openScreen();
   await openRecord(again.user, again.dialog);
   const reloaded = await page().findByRole("switch", {
