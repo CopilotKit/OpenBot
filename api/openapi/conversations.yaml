@@ -1889,6 +1889,10 @@ paths:
         and no Bot answers it, unless the caller is the only person in the
         conversation and it has one Bot: then that Bot answers. In any other
         conversation botId says which of its Bots answers.
+        A Bot is tagged in the text by its id as [@Name](openbot://bot/id), which
+        names that Bot whatever it is called now, and a name typed as @Name alone
+        tags the one Bot the message can reach by that name, or none where two
+        or more of them share it.
         The message's id is the caller's own, so the same id sent again is the
         same message, not a second one. Where getDeployment says
         attachmentsSentWithMessage, the files the caller holds for their next
