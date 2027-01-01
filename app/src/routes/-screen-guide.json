@@ -483,7 +483,11 @@
     },
     "_authed/admin/spend.tsx": {
       "partOf": "bot_admin_bot",
-      "why": "Monthly spend in the new design's Admin settings: every Bot's spend this month against its limit, each row opening the Bot in Bot admin, where its limit is set."
+      "why": "Monthly spend in the new design's Admin settings: every Bot's spend this month against its limit, each row opening that Bot's limit page, where an admin sets it."
+    },
+    "_authed/admin/spend_.$botId.tsx": {
+      "partOf": "bot_admin_bot",
+      "why": "One Bot's monthly spend limit in the new design's Admin settings, opened from its row in Monthly spend: its spend this month, the bar, and the limit an admin sets or removes. Today's design sets it on the Bot's Overview in Bot admin, where this address goes."
     },
     "_authed/admin/support-access.tsx": {
       "screen": "admin_support_access"

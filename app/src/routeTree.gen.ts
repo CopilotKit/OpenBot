@@ -143,6 +143,7 @@ import { Route as AuthedAdminProvidersProviderRouteImport } from './routes/_auth
 import { Route as AuthedAdminProvidersNewRouteImport } from './routes/_authed/admin/providers_.new'
 import { Route as AuthedAdminSkillsSlugRouteImport } from './routes/_authed/admin/skills_.$slug'
 import { Route as AuthedAdminSkillsNewRouteImport } from './routes/_authed/admin/skills_.new'
+import { Route as AuthedAdminSpendBotIdRouteImport } from './routes/_authed/admin/spend_.$botId'
 import { Route as AuthedAdminTeamsTeamIdRouteImport } from './routes/_authed/admin/teams_.$teamId'
 import { Route as AuthedAdminTeamsNewRouteImport } from './routes/_authed/admin/teams_.new'
 import { Route as AuthedSettingsPersonalActivityRouteImport } from './routes/_authed/settings/_personal/activity'
@@ -941,6 +942,11 @@ const AuthedAdminSkillsNewRoute = AuthedAdminSkillsNewRouteImport.update({
   path: '/skills/new',
   getParentRoute: () => AuthedAdminRouteRoute,
 } as any)
+const AuthedAdminSpendBotIdRoute = AuthedAdminSpendBotIdRouteImport.update({
+  id: '/spend_/$botId',
+  path: '/spend/$botId',
+  getParentRoute: () => AuthedAdminRouteRoute,
+} as any)
 const AuthedAdminTeamsTeamIdRoute = AuthedAdminTeamsTeamIdRouteImport.update({
   id: '/teams_/$teamId',
   path: '/teams/$teamId',
@@ -1626,6 +1632,7 @@ export interface FileRoutesByFullPath {
   '/admin/providers/new': typeof AuthedAdminProvidersNewRoute
   '/admin/skills/$slug': typeof AuthedAdminSkillsSlugRoute
   '/admin/skills/new': typeof AuthedAdminSkillsNewRoute
+  '/admin/spend/$botId': typeof AuthedAdminSpendBotIdRoute
   '/admin/teams/$teamId': typeof AuthedAdminTeamsTeamIdRoute
   '/admin/teams/new': typeof AuthedAdminTeamsNewRoute
   '/settings/activity': typeof AuthedSettingsPersonalActivityRoute
@@ -1849,6 +1856,7 @@ export interface FileRoutesByTo {
   '/admin/providers/new': typeof AuthedAdminProvidersNewRoute
   '/admin/skills/$slug': typeof AuthedAdminSkillsSlugRoute
   '/admin/skills/new': typeof AuthedAdminSkillsNewRoute
+  '/admin/spend/$botId': typeof AuthedAdminSpendBotIdRoute
   '/admin/teams/$teamId': typeof AuthedAdminTeamsTeamIdRoute
   '/admin/teams/new': typeof AuthedAdminTeamsNewRoute
   '/settings/activity': typeof AuthedSettingsPersonalActivityRoute
@@ -2080,6 +2088,7 @@ export interface FileRoutesById {
   '/_authed/admin/providers_/new': typeof AuthedAdminProvidersNewRoute
   '/_authed/admin/skills_/$slug': typeof AuthedAdminSkillsSlugRoute
   '/_authed/admin/skills_/new': typeof AuthedAdminSkillsNewRoute
+  '/_authed/admin/spend_/$botId': typeof AuthedAdminSpendBotIdRoute
   '/_authed/admin/teams_/$teamId': typeof AuthedAdminTeamsTeamIdRoute
   '/_authed/admin/teams_/new': typeof AuthedAdminTeamsNewRoute
   '/_authed/settings/_personal/activity': typeof AuthedSettingsPersonalActivityRoute
@@ -2309,6 +2318,7 @@ export interface FileRouteTypes {
     | '/admin/providers/new'
     | '/admin/skills/$slug'
     | '/admin/skills/new'
+    | '/admin/spend/$botId'
     | '/admin/teams/$teamId'
     | '/admin/teams/new'
     | '/settings/activity'
@@ -2532,6 +2542,7 @@ export interface FileRouteTypes {
     | '/admin/providers/new'
     | '/admin/skills/$slug'
     | '/admin/skills/new'
+    | '/admin/spend/$botId'
     | '/admin/teams/$teamId'
     | '/admin/teams/new'
     | '/settings/activity'
@@ -2762,6 +2773,7 @@ export interface FileRouteTypes {
     | '/_authed/admin/providers_/new'
     | '/_authed/admin/skills_/$slug'
     | '/_authed/admin/skills_/new'
+    | '/_authed/admin/spend_/$botId'
     | '/_authed/admin/teams_/$teamId'
     | '/_authed/admin/teams_/new'
     | '/_authed/settings/_personal/activity'
@@ -3818,6 +3830,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAdminSkillsNewRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
+    '/_authed/admin/spend_/$botId': {
+      id: '/_authed/admin/spend_/$botId'
+      path: '/spend/$botId'
+      fullPath: '/admin/spend/$botId'
+      preLoaderRoute: typeof AuthedAdminSpendBotIdRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
     '/_authed/admin/teams_/$teamId': {
       id: '/_authed/admin/teams_/$teamId'
       path: '/teams/$teamId'
@@ -4524,6 +4543,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminProvidersNewRoute: typeof AuthedAdminProvidersNewRoute
   AuthedAdminSkillsSlugRoute: typeof AuthedAdminSkillsSlugRoute
   AuthedAdminSkillsNewRoute: typeof AuthedAdminSkillsNewRoute
+  AuthedAdminSpendBotIdRoute: typeof AuthedAdminSpendBotIdRoute
   AuthedAdminTeamsTeamIdRoute: typeof AuthedAdminTeamsTeamIdRoute
   AuthedAdminTeamsNewRoute: typeof AuthedAdminTeamsNewRoute
   AuthedAdminComponentsIndexRoute: typeof AuthedAdminComponentsIndexRoute
@@ -4582,6 +4602,7 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminProvidersNewRoute: AuthedAdminProvidersNewRoute,
   AuthedAdminSkillsSlugRoute: AuthedAdminSkillsSlugRoute,
   AuthedAdminSkillsNewRoute: AuthedAdminSkillsNewRoute,
+  AuthedAdminSpendBotIdRoute: AuthedAdminSpendBotIdRoute,
   AuthedAdminTeamsTeamIdRoute: AuthedAdminTeamsTeamIdRoute,
   AuthedAdminTeamsNewRoute: AuthedAdminTeamsNewRoute,
   AuthedAdminComponentsIndexRoute: AuthedAdminComponentsIndexRoute,
