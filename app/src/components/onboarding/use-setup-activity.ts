@@ -25,11 +25,19 @@ import {
 } from "@/lib/onboarding/activity";
 import { onboardingAppsQueryOptions } from "@/lib/onboarding/apps";
 import type { OnboardingFacts } from "@/lib/onboarding/steps";
-import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import {
+  useCurrentOrganizationInWords,
+  useCurrentOrganizationName,
+} from "@/lib/organizations/queries";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 import { webPushSupport } from "@/lib/web-push/browser";
 import { thisBrowserQueryOptions } from "@/lib/web-push/queries";
 import { brandMark } from "./brand-marks";
+
+/** Words at the start of a sentence: "your Personal organization" becomes "Your …". */
+function capitalised(words: string): string {
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 
 function aiRows(
   scope: ConnectionScope,
@@ -60,7 +68,9 @@ export function useSetupActivity(
   notificationsConfirmed: boolean,
 ) {
   const { data: user } = useQuery(currentUserQueryOptions());
+  // The row names it by its label; the sentence under the AI says it as a sentence does.
   const organizationName = useCurrentOrganizationName();
+  const organizationInWords = useCurrentOrganizationInWords();
   const { data: own } = useQuery(personalAiConnectionQueryOptions());
   const admin = user?.role === "owner" || user?.role === "admin";
   const canAdd = facts.edition === "personal" || admin;
@@ -121,9 +131,10 @@ export function useSetupActivity(
     rows.push({
       id: "ai:shared",
       sidebarName: "Organization AI",
-      label: organization
-        ? `${organization} provides your AI`
-        : "Organization AI available",
+      label:
+        organization && organizationInWords
+          ? `${capitalised(organizationInWords)} provides your AI`
+          : "Organization AI available",
     });
   }
 

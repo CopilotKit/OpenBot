@@ -22,7 +22,7 @@ import {
   ORGANIZATION_INSTRUCTIONS_LIMIT,
   organizationInstructionsQueryOptions,
 } from "@/lib/organization-instructions/queries";
-import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { useCurrentOrganizationInWords } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
 
 /**
@@ -59,7 +59,7 @@ function OrganizationInstructionsPage() {
   const [problem, setProblem] = useState<Failure | null>(null);
   const [saved, setSaved] = useState(false);
   const redesign = useRedesign();
-  const organizationName = useCurrentOrganizationName();
+  const organizationName = useCurrentOrganizationInWords();
 
   const text = draft ?? stored.data ?? "";
   const length = instructionsLength(text);

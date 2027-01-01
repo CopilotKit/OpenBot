@@ -1,0 +1,168 @@
+/*
+ * A Bot's request for a file: its card in the chat and the private picker it opens. The design's own
+ * tokens only (app/src/theme.css, app/src/redesign.css): the scheme's colours, corners and type, and
+ * the asking Bot's finish (`--bot-signal`) for the file mark, as the dock marks what waits.
+ */
+
+.file-request-card {
+  display: grid;
+  gap: 8px;
+  max-width: 34rem;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--card-foreground);
+  font-size: 14px;
+  line-height: 1.44;
+}
+
+.file-request-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.file-request-card[data-state="waiting"] .file-request-card-head {
+  color: var(--foreground);
+}
+
+.file-request-card-question {
+  margin: 0;
+  font-weight: 550;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.file-request-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.file-request-tile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  background: color-mix(
+    in srgb,
+    var(--bot-signal, var(--primary)) 12%,
+    transparent
+  );
+  color: var(--bot-signal, var(--primary));
+}
+
+.file-request-tile svg {
+  width: 16px;
+  height: 16px;
+}
+
+.file-request-chosen {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--background);
+}
+
+.file-request-name {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  font-size: 13.5px;
+  font-weight: 550;
+}
+
+.file-request-name > bdi {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.file-request-name > span {
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+  font-weight: 425;
+}
+
+.file-request-body {
+  display: grid;
+  gap: 12px;
+}
+
+.file-request-drop {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 22px 16px;
+  border: 1.5px dashed color-mix(in srgb, var(--foreground) 18%, transparent);
+  border-radius: var(--radius-lg);
+  text-align: center;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+
+.file-request-drop.is-over {
+  border-color: var(--ring);
+  background: color-mix(in srgb, var(--ring) 6%, transparent);
+}
+
+.file-request-lead {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.file-request-hint {
+  margin: 0;
+  max-width: 26rem;
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+
+.file-request-note {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.file-request-private {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+}
+
+.file-request-private svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.file-request-error {
+  margin: 0;
+  color: var(--destructive);
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .file-request-drop {
+    transition: none;
+  }
+}

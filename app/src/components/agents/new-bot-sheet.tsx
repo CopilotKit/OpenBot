@@ -37,7 +37,7 @@ import {
   IconUsers,
 } from "@/components/icons";
 import { ReadOnlyNotice } from "@/components/licence/read-only";
-import { PluginLogo } from "@/components/plugins/plugin-logo";
+import { ConnectorTile } from "@/components/plugins/connector-tile";
 import { RoutinesAppHint } from "@/components/routines/routines-app-hint";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -1171,7 +1171,12 @@ function AboutStep({
                       onApp(app.key, checked === true)
                     }
                   />
-                  <PluginLogo logo={app.logo} />
+                  <ConnectorTile
+                    appId={app.key}
+                    logo={app.logo}
+                    look="glyph"
+                    name={app.displayName}
+                  />
                   <span className="min-w-0 truncate font-medium">
                     {app.displayName}
                   </span>
@@ -1324,7 +1329,12 @@ function EveryAppList({
               )}
               key={server.id}
             >
-              <PluginLogo logo={server.logo} />
+              <ConnectorTile
+                appId={server.id}
+                logo={server.logo}
+                look="glyph"
+                name={server.title}
+              />
               {/* The app's name keeps its room; Routines' example gives way first on a phone. */}
               <span
                 className={cn(

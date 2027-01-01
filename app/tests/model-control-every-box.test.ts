@@ -13,6 +13,11 @@ import type { ModelCatalogue, ModelOption } from "@/lib/models/queries";
  * the rule, and the conversation's hid the control for a Bot that hands work out (which the server
  * makes of a built-in Bot nobody set, in the new design) while Home's asked only whether the Bot runs
  * on OpenBot's model. home-model-picker.test.tsx holds it through the real conversation box and Home.
+ *
+ * THEN (1 Jan 2027): a Bot that hands work out said Auto, held on, in every main chat, as the server
+ * dropped the pick on the orchestrator's own turn. The server now uses it (as Claude Code's /model
+ * sets the main conversation's model), so such a Bot takes the pick like any other: there is no
+ * "hands work out" way of taking a model left in the rule.
  */
 
 const SONNET: ModelOption = {
@@ -47,10 +52,8 @@ test("the rule: what each Bot's box draws, with one model and with several, in e
       modelControlFor(ONE, false, taking),
       modelControlFor(SEVERAL, false, taking),
     ] as const;
-  // A Bot that picks, or one picked when the message is sent.
+  // A Bot that picks, one that hands work out among them, or one picked when the message is sent.
   expect(drawn("pick")).toEqual(["auto", "pick", null, "pick"]);
-  // A Bot that hands work out answers on its own default: Auto alone, in the new design.
-  expect(drawn("handsOut")).toEqual(["auto", "auto", null, null]);
   // A Bot on a model of its own: nothing here reaches it, in either design.
   expect(drawn("own")).toEqual([null, null, null, null]);
   // Still on its way: nothing yet, so no control shows for a moment and goes.

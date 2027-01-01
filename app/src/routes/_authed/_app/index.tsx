@@ -818,7 +818,7 @@ function RouteComponent() {
                   // Unseen on a narrow Home, where the message options open them (`narrowRows`).
                   <BoxPickers box={narrowBox}>
                     <ModelPicker
-                      // None for a Bot on a model of its own; Auto alone for one that hands work out.
+                      // None for a Bot on a model of its own; Auto alone where one model is all there is.
                       autoOnly={modelControl.autoOnly}
                       catalogue={modelControl.catalogue}
                       defaultModel={draftModel.defaultModel}

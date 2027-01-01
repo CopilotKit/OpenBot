@@ -236,6 +236,16 @@ describe.skipIf(!asked)("The personal group's connector pages", () => {
                       )
                       .count(),
                   ).toBe(1);
+                // The apps OpenBot runs itself draw their feature's glyph, never a bare letter.
+                for (const key of ["routines", "openbot-settings"]) {
+                  const tile = page.locator(
+                    `[data-app="${key}"] [data-connector-tile]`,
+                  );
+                  await expectSettled(() => tile.locator("svg").count()).toBe(
+                    1,
+                  );
+                  await expectSettled(() => tile.textContent()).toBe("");
+                }
                 // Every mark sits in the one tile, centred on its row's words.
                 const off = await page.evaluate(() =>
                   [
