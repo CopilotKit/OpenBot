@@ -303,6 +303,26 @@ function membersOf(members: ConversationMember[]) {
   };
 }
 
+/**
+ * Whether the conversation holds the message `messageId`: a send whose answer was lost may have been
+ * stored anyway, and is settled by its id before it is said as not sent (`settleUnsent`), or before a
+ * failed start is discarded (`startGroupWith`). A message just sent is among the newest few lines, so
+ * one short page is read. A verdict about this moment, so no cache: it throws when the read fails, and
+ * the caller decides.
+ */
+export async function holdsMessage(
+  channelId: string,
+  messageId: string,
+): Promise<boolean> {
+  const page = await listConversationMessages(
+    organizationId(),
+    channelId,
+    { limit: 20 },
+    { fallback: "Couldn't read this conversation." },
+  );
+  return page.messages.some((message) => message.id === messageId);
+}
+
 /** One page of lines as the API answers it, newest first, made oldest first. */
 async function readLines(
   channelId: string,
@@ -644,11 +664,17 @@ function membersChanged(queryClient: QueryClient, channelId: string) {
 /** Start a group; the Bots answer in the order given. */
 export function createGroupMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (agentIds: string[]): Promise<AgentChannel> => {
+    mutationFn: async (
+      variables: string[] | { agentIds: string[]; key?: string },
+    ): Promise<AgentChannel> => {
+      // The write's own key, where a try again must get the group the first try made (`startTry`).
+      const { agentIds, key } = Array.isArray(variables)
+        ? { agentIds: variables, key: undefined }
+        : variables;
       const made = await createConversation(
         organizationId(),
         { botIds: agentIds, group: true },
-        once(),
+        key ? { "Idempotency-Key": key } : once(),
         { fallback: "The group could not be started." },
       );
       return channelOf(made.conversation);
@@ -803,6 +829,8 @@ export function createSharedConversationMutationOptions(
       agentIds: string[];
       people: string[];
       startedFrom?: string;
+      /** The write's own key, where a try again must get the conversation the first try made. */
+      key?: string;
     }): Promise<AgentChannel> => {
       const made = await createConversation(
         organizationId(),
@@ -812,7 +840,7 @@ export function createSharedConversationMutationOptions(
           people: input.people,
           ...(input.startedFrom ? { startedFrom: input.startedFrom } : {}),
         },
-        once(),
+        input.key ? { "Idempotency-Key": input.key } : once(),
         { fallback: "The shared conversation could not be started." },
       );
       return channelOf(made.conversation);
@@ -851,17 +879,24 @@ export function readOnlyMember(
 export function sharedFailureSaid(
   error: { readonly message: string } | null | undefined,
 ): ReactNode {
-  if (error instanceof ClientError) {
-    if (error.code === SHARED_CONVERSATION_PERSON_UNAVAILABLE)
-      return "Shared conversations aren't available to that person yet.";
-    if (error.code === SHARED_CONVERSATIONS_OFF)
-      return "Shared conversations aren't available to you right now.";
-    if (error.code === CONVERSATION_ONLY_ASKER)
-      return "Only the person who asked that Bot can do this.";
-    if (error.code === CONVERSATION_READ_ONLY)
-      return "You can read this conversation, but not post in it.";
-  }
-  return failureSaid(error);
+  return sharedRefusalSaid(error) ?? failureSaid(error);
+}
+
+/**
+ * A shared conversation's own sentence for a refusal of its own, by the server's code; undefined for
+ * anything else. A send's failure says these for a refusal for good (`unsentSaid`).
+ */
+export function sharedRefusalSaid(error: unknown): string | undefined {
+  if (!(error instanceof ClientError)) return undefined;
+  if (error.code === SHARED_CONVERSATION_PERSON_UNAVAILABLE)
+    return "Shared conversations aren't available to that person yet.";
+  if (error.code === SHARED_CONVERSATIONS_OFF)
+    return "Shared conversations aren't available to you right now.";
+  if (error.code === CONVERSATION_ONLY_ASKER)
+    return "Only the person who asked that Bot can do this.";
+  if (error.code === CONVERSATION_READ_ONLY)
+    return "You can read this conversation, but not post in it.";
+  return undefined;
 }
 
 /** A conversation's request answered not found: the person was taken out of it, or it went away. */

@@ -1,4 +1,6 @@
+import type { ComposerDraft } from "@/components/channels/composer";
 import type { Failure } from "@/lib/load-failure";
+import type { FirstTaskRun } from "@/lib/onboarding/first-task";
 
 /**
  * A conversation that has been asked for and does not exist yet.
@@ -114,8 +116,21 @@ export type FailedStart = {
    * now is said calmly under the box, not as a failure (lib/load-failure.tsx).
    */
   error: Failure;
+  /**
+   * What was thrown, whole: whether the notice offers Try again is the failure's, never its words'
+   * (lib/channels/unsent.ts).
+   */
+  caught: unknown;
   /** The files the message carried, put back on the strip with its words. */
   files?: readonly File[];
+  /**
+   * A starter task's message, whose words were never in the box: Try again sends it itself, as it was
+   * first sent.
+   */
+  again?: {
+    readonly draft: ComposerDraft;
+    readonly firstTaskRun?: FirstTaskRun;
+  };
 };
 
 let failedStart: FailedStart | null = null;
