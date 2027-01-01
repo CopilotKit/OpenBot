@@ -157,9 +157,12 @@ async function open(
   query: string,
   {
     busy = false,
+    holdOlder,
     styledFromStart,
   }: {
     busy?: boolean;
+    /** Keep the older page in flight while measuring where the wheel actually stopped. */
+    holdOlder?: Promise<void>;
     /** The app's whole stylesheet in the page from its first frame. */
     styledFromStart?: boolean;
   } = {},
@@ -173,6 +176,8 @@ async function open(
   });
   page.on("pageerror", (error) => console.error(error));
   if (busy) await page.addInitScript(busyPage);
+  if (holdOlder && !query.includes("screen=group"))
+    await page.exposeFunction("waitForOlder", () => holdOlder);
   /*
    * A group reads older lines when its lines don't fill its view, so it is styled before it is drawn,
    * as the app is. Drawn unstyled, its view filled nothing and it read page after page. The rest is
@@ -195,7 +200,8 @@ async function open(
     if (groupRead) {
       // An older page takes a moment, as a read does, so the view has stopped moving before it lands.
       if (asked.searchParams.has("cursor"))
-        await new Promise((resolve) => setTimeout(resolve, 2_500));
+        await (holdOlder ??
+          new Promise((resolve) => setTimeout(resolve, 2_500)));
       return route.fulfill({ json: groupRead });
     }
     if (path.startsWith("/api/"))
@@ -362,8 +368,9 @@ function offsetOf(page: Page, id: string) {
  * row is drawn. A wheel, not `scrollTop`: the transcript stops following the end on the person's
  * own input, as it does in the app.
  */
-async function toTheTop(page: Page) {
-  const box = await steadyBox(page.locator(VIEWPORT));
+async function toTheTop(page: Page, { exact = false } = {}) {
+  const view = page.locator(VIEWPORT);
+  const box = await steadyBox(view);
   if (!box) throw new Error("no transcript");
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   for (let tries = 0; tries < 120; tries += 1) {
@@ -374,7 +381,11 @@ async function toTheTop(page: Page) {
       .locator("[data-older-messages]")
       .getAttribute("data-older-messages", { timeout: 100 })
       .catch(() => null);
-    if (state === "reading" || state === "failed") return;
+    if (state !== "reading" && state !== "failed") continue;
+    // A read starts up to 800px before the edge. A test that holds the response can
+    // keep wheeling all the way there, even where WebKit splits one wheel over frames.
+    if (!exact || (await view.evaluate((element) => element.scrollTop <= 0)))
+      return;
   }
   throw new Error("never reached the top of what is held");
 }
@@ -383,19 +394,21 @@ describe.skipIf(!asked)("a long conversation", () => {
   for (const engine of engines)
     for (const width of WIDTHS)
       test(`repeated prepends in the redesign keep the first visible message in place in ${engine}, ${width}px`, async () => {
-        const page = await open(
-          engine,
-          "light",
-          width,
-          "total=500&delay=1400&redesign",
-          { styledFromStart: true },
-        );
+        const older = Promise.withResolvers<void>();
+        const page = await open(engine, "light", width, "total=500&redesign", {
+          styledFromStart: true,
+          holdOlder: older.promise,
+        });
         try {
           await page.locator('[data-message-id="m499"]').waitFor();
-          await toTheTop(page);
+          await toTheTop(page, { exact: true });
           await settled(page, VIEWPORT);
           const before = await firstInView(page);
           expect(before.id).toBe("m400");
+          await expectSettled(() =>
+            page.evaluate(() => window.olderReads),
+          ).toBe(1);
+          older.resolve();
           await page
             .locator('[data-message-id="m380"]')
             .waitFor({ state: "attached" });
@@ -403,8 +416,11 @@ describe.skipIf(!asked)("a long conversation", () => {
           expect(
             Math.abs((await offsetOf(page, before.id)) - before.offset),
           ).toBeLessThanOrEqual(4);
-          // The next wheel reaches the preceding page already held in memory.
-          await page.mouse.wheel(0, -30000);
+          // Move the scrollbar to the exact start. This page is already in memory, so any
+          // remaining momentum from a wheel would carry on through it after the prepend.
+          await page.locator(VIEWPORT).evaluate((view) => {
+            view.scrollTop = 0;
+          });
           await page
             .locator('[data-message-id="m360"]')
             .waitFor({ state: "attached" });
@@ -418,6 +434,7 @@ describe.skipIf(!asked)("a long conversation", () => {
           );
           await shoot(page, `windowed-prepend-${engine}-${width}`);
         } finally {
+          older.resolve();
           await page.close();
         }
       }, 60_000);
@@ -426,11 +443,13 @@ describe.skipIf(!asked)("a long conversation", () => {
     for (const width of WIDTHS)
       test(`a long redesigned group holds the first unread line and a bounded window as older pages arrive in ${engine}, ${width}px`, async () => {
         groupReads.length = 0;
+        const older = Promise.withResolvers<void>();
         const page = await open(
           engine,
           "dark",
           width,
           "screen=group&redesign&readThrough=950",
+          { holdOlder: older.promise },
         );
         const viewport = "div:has(> [data-transcript-column])";
         const top = (id: string) =>
@@ -452,11 +471,13 @@ describe.skipIf(!asked)("a long conversation", () => {
           await expectSettled(async () => (await rows.count()) < 100).toBe(
             true,
           );
-          await page.locator(viewport).hover();
-          await page.mouse.wheel(0, -30000);
+          await toTheTop(page, { exact: true });
           await page.locator('[data-older-messages="reading"]').waitFor();
           await settled(page, viewport);
           const before = await top("line-900");
+          expect(before).toBeGreaterThanOrEqual(0);
+          expect(before).toBeLessThanOrEqual(80);
+          older.resolve();
           await page.locator('[data-message-id="line-899"]').waitFor();
           await still(page);
           expect(
@@ -495,6 +516,7 @@ describe.skipIf(!asked)("a long conversation", () => {
           );
           await shoot(page, `group-link-${engine}-${width}`);
         } finally {
+          older.resolve();
           await page.close();
         }
       }, 60_000);

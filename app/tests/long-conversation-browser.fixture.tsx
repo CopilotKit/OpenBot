@@ -65,6 +65,8 @@ const stored = readableTurns(
 declare global {
   interface Window {
     olderReads: number;
+    /** A test measuring a loading page can answer once the reader has stopped scrolling. */
+    waitForOlder?: () => Promise<void>;
     showGroupLink: () => void;
     /** With `?notice=1`: show or take away the notice under the transcript. */
     showNotice: (shown: boolean) => void;
@@ -127,7 +129,7 @@ function Conversation() {
     setReading(true);
     setFailed(false);
     window.olderReads += 1;
-    setTimeout(() => {
+    const arrive = () => {
       setReading(false);
       if (failNext) {
         failNext = false;
@@ -141,7 +143,9 @@ function Conversation() {
           stored.slice(from, stored.length - now.length),
         );
       });
-    }, delay);
+    };
+    if (window.waitForOlder) void window.waitForOlder().then(arrive);
+    else setTimeout(arrive, delay);
   };
   const transcript = (
     <ChatTranscript
