@@ -123,7 +123,7 @@ describe.concurrent.skipIf(!asked)(
               .getByRole("button", { name: "Remove Sam Okafor" })
               .click();
             await page.locator("[role=dialog]").waitFor();
-            await restyle(page, `remove:${theme}:${width}`);
+            await restyle(page);
             await shot(page, `dialog-reference-remove-${theme}-${width}`);
           } finally {
             await page.close();

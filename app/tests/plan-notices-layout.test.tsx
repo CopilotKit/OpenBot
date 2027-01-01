@@ -1,4 +1,6 @@
 import { describe, expect } from "bun:test";
+import { expectSettled } from "../../tests/support/settled-read";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { ownBrowsersAsked } from "./browser-engines";
 import {
   ADD_CARD,
@@ -17,8 +19,6 @@ import {
   withPlanBrowser,
 } from "./plan-notices-layout.harness";
 import { test } from "./renderer-crash";
-import { endWaitsAfterAll } from "../../tests/support/wait-until";
-import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Where an organization's plan shows, drawn by a real Chromium with the app's stylesheet: the bar
@@ -61,7 +61,7 @@ describe.concurrent.skipIf(!asked)(
             await page.getByRole("button", { name: /^Invite/ }).click();
             const cost = page.locator("[data-slot=invite-seat-cost]");
             await expectSettled(() => cost.textContent()).toContain("$12.50");
-            await restyle(page, `invite:${state.name}`);
+            await restyle(page);
             await shot(page, `billing-invite-${state.name}-${width}`);
             expect(await sideways(page)).toBe(false);
           } finally {
