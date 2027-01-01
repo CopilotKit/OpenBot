@@ -1487,6 +1487,8 @@ export * from "./followUpNotFoundResponse";
 export * from "./forbiddenResponse";
 export * from "./forgetBotLearnedSkillHeaders";
 export * from "./forgetPersonWindowsComputerHeaders";
+export * from "./formerConversationMember";
+export * from "./formerConversationMemberKind";
 export * from "./foundConversationFile";
 export * from "./foundConversationFilePage";
 export * from "./getAuditEventVocabularyParams";
