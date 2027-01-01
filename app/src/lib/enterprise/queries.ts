@@ -6,6 +6,7 @@ import {
 import { getCheckInUsage } from "@/lib/api/generated/check-ins/check-ins";
 import type {
   AppsLockDownPreview,
+  AppsNarrowing,
   AppsSetting,
   WindowsAllowlist,
   NetworkPolicy as ApiNetworkPolicy,
@@ -29,6 +30,7 @@ import {
   getOrganizationSettings,
   listComputerActions,
   previewAppsLockDown,
+  previewAppsNarrowing,
 } from "@/lib/api/generated/organization-settings/organization-settings";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 
@@ -182,6 +184,8 @@ export const enterpriseKeys = {
   computerMode: () => ["enterprise", "computer-mode"] as const,
   appsSetting: () => ["enterprise", "apps-setting"] as const,
   appsLockDownPreview: () => ["enterprise", "apps-lock-down-preview"] as const,
+  appsNarrowingPreview: (narrowing: AppsNarrowing) =>
+    ["enterprise", "apps-narrowing-preview", narrowing] as const,
   windowsAllowlist: () => ["enterprise", "windows-allowlist"] as const,
 };
 
@@ -235,6 +239,34 @@ export function appsLockDownPreviewQueryOptions() {
         signal,
         fallback: "Couldn't load which Bots would lose access.",
       }),
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+/** How many Bots lose which apps when who may give them narrows, in every narrowing's preview. */
+export type AppsLossPreview = AppsLockDownPreview;
+
+/** One narrowing to ask about: an app kept to admins, teams taken off an app, or a team deleted. */
+export type AppsNarrowingChange = AppsNarrowing;
+
+/**
+ * Which Bots lose which apps if who may give an app narrows another way than locking down: one app
+ * kept to admins, teams taken off one app, or a team deleted (`AppsNarrowing`). The same answer as
+ * `appsLockDownPreviewQueryOptions`, asked the same way: never a stale count, so afresh each time it
+ * is shown and dropped as soon as nothing shows it. The narrowing travels in a body, so it is a POST
+ * that saves nothing, and each ask is its own with its own key.
+ */
+export function appsNarrowingPreviewQueryOptions(narrowing: AppsNarrowing) {
+  return queryOptions({
+    queryKey: enterpriseKeys.appsNarrowingPreview(narrowing),
+    queryFn: ({ signal }): Promise<AppsLockDownPreview> =>
+      previewAppsNarrowing(
+        organizationId(),
+        narrowing,
+        { "Idempotency-Key": idempotencyKey() },
+        { signal, fallback: "Couldn't load which Bots would lose access." },
+      ),
     staleTime: 0,
     gcTime: 0,
   });

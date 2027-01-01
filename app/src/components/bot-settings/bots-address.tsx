@@ -1,8 +1,4 @@
-import {
-  BOT_TEMPLATE_CATEGORIES,
-  type BotTemplateCategory,
-  botTemplate,
-} from "@openbot/shared/bot-templates";
+import { botTemplate } from "@openbot/shared/bot-templates";
 import {
   useBlocker,
   useNavigate,
@@ -10,7 +6,6 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
-import { z } from "zod";
 import type { NewRoutineRequest } from "@/components/routines/new-routine-here";
 import { botsPageSearch } from "@/lib/agents/form";
 import { type BotMakerRequest, openBotMaker } from "@/lib/bot-maker";
@@ -20,6 +15,7 @@ import {
   readAddress,
   searchWith,
 } from "@/lib/sidebar-layout/panel-address";
+import { templatePageSearch, templatesPageSearch } from "./bots-address-search";
 
 /*
  * TODAY'S BOTS PAGES IN THE NEW DESIGN. The design has no Bots page: Explore Bots is a side panel
@@ -53,24 +49,7 @@ import {
  * Where the new design isn't offered nothing changes: today's pages open as they always have.
  */
 
-/** The Templates tab's address: what is searched and the category chosen, and `?new`. */
-export const templatesPageSearch = z.object({
-  q: z.string().optional(),
-  category: z
-    .enum(
-      BOT_TEMPLATE_CATEGORIES as [
-        BotTemplateCategory,
-        ...BotTemplateCategory[],
-      ],
-    )
-    .optional()
-    // A category from an old link that no longer exists shows every template.
-    .catch(undefined),
-  new: z.boolean().optional(),
-});
-
-/** A template's address: `?new` is Use template. */
-export const templatePageSearch = z.object({ new: z.boolean().optional() });
+export { templatePageSearch, templatesPageSearch };
 
 /** What an address of today's Bots and Routines pages opens in the new design. */
 export type BotsAddress =

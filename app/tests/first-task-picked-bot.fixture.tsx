@@ -1,9 +1,5 @@
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
-import {
-  type InfiniteData,
-  QueryClientProvider,
-  useQuery,
-} from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRouteWithContext,
@@ -21,11 +17,7 @@ import { RedesignFrame } from "@/components/redesign-shell/frame";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import {
-  type ChannelPage,
-  channelKeys,
-  channelQueryOptions,
-} from "@/lib/channels/queries";
+import { channelQueryOptions } from "@/lib/channels/queries";
 import { RedesignRoot } from "@/lib/deployment/redesign-root";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -41,13 +33,13 @@ import { Route as OnboardingRoute } from "@/routes/_authed/onboarding";
  * Bot's chat under the heading a main chat has (`ChannelChat`). What the server answers comes from
  * the test.
  */
+/*
+ * Nothing is cached before the first visit, as in the real app: the roster is read from the test's
+ * server when something draws it. A roster put in the cache by hand has no reader of its own, and
+ * finishing setup reads every roster again (onboarding/mutations.ts), so it was read as a plain
+ * page and the rail, reading it as pages, broke.
+ */
 setCurrentOrganization("default");
-// A person who has written nowhere yet.
-queryClient.setQueryDefaults(channelKeys.list(), { staleTime: Infinity });
-queryClient.setQueryData<InfiniteData<ChannelPage>>(channelKeys.list(), {
-  pages: [{ channels: [], nextCursor: null }],
-  pageParams: [""],
-});
 
 /** The conversation screen: its heading (Chat with {Bot}), then the chat. */
 function Conversation() {

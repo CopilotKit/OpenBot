@@ -30,7 +30,10 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useRedesignAnswer,
+} from "@/lib/deployment/queries";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { addSeatAddress } from "@/lib/organizations/seat";
 import { adminsToAsk, askHref } from "@/lib/plan/people";
@@ -54,7 +57,6 @@ import {
   pricingRow,
   SEE_PRICING,
 } from "@/lib/plan/words";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { cn } from "@/lib/utils";
 import { estimateTitle } from "./bill-estimate-page";
 
@@ -78,13 +80,15 @@ import { estimateTitle } from "./bill-estimate-page";
  * there.
  */
 export function BillingPage() {
-  const drawn = useRedesignDrawn();
+  const redesign = useRedesignAnswer();
   const choices = useOrganizationChoices();
   const organization = choices?.organizations.find(
     (one) => one.id === choices.currentId,
   );
   const plan = usePlan();
-  if (!drawn) return <Navigate replace to="/settings/organization" />;
+  // Decided on the server's answer, never before it is in (`useRedesignAnswer`).
+  if (redesign === undefined) return null;
+  if (!redesign) return <Navigate replace to="/settings/organization" />;
   if (!organization) return null;
   const admin = isOrganizationAdmin(organization.role);
   return (
