@@ -2,19 +2,22 @@ import type { TurnOrigin } from "@openbot/shared/turn-origin";
 import type { BotTask } from "./queries";
 
 /**
- * WHO SENT THE REQUEST THAT OPENS A SUBTHREAD, AND WHO DOES THE WORK IN IT. Every line that names
- * them reads it here: the "Sent from {Bot}" that opens a task's thread (the phone app's `sentFrom`
- * says the same), and the ask that opens Work on it. The doer is the Bot the
- * server's single driver rule gives the subthread (openbot-backend server/src/channels/drivers.ts,
- * `subthreadDriverSql`): a task's conversation is its Bot's, and so is a routine's.
+ * WHO SENT THE REQUEST THAT OPENS A SUBTHREAD, AND WHO DOES THE WORK IN IT. Today one line reads
+ * it: the "Sent from {Bot}" that opens a task's thread (`SentFromLabel` in task-thread.tsx). The
+ * phone app doesn't import it; its `sentFrom` (mobile/src/turn-origin-line.ts) applies the same rule
+ * to the task line on its own. The routine, Work on it and own-subthread cases are here and tested,
+ * but nothing draws from them yet. The doer is the Bot the server's single driver rule gives the
+ * subthread (the server's server/src/channels/drivers.ts, `subthreadDriverSql`): a task's
+ * conversation is its Bot's, and so is a routine's.
  *
  * - A helper (a task a Bot handed out of its conversation with the person): sent by that Bot, done by
- *   that same Bot, in a conversation of its own with it (tasks/runner.ts `delegate`). Which of the
- *   Bot's agents runs the work (`task.agent`, the engine it picked, often the built-in one named
- *   OpenBot) is not a Bot and not whom the request went to, so no line names it as the receiver.
- * - Work on it: the design's `fix` scene opens the subthread with the Bot's own ask, in the finding's
- *   words, sent by the Bot that works on it (the finding's reply Bot, else the Bot that found it); a
- *   reply the person wrote on the finding's page is their own message.
+ *   that same Bot, in a conversation of its own with it (the server's server/src/tasks/runner.ts,
+ *   `delegate`). Which of the Bot's agents runs the work (`task.agent`, the engine it picked, often
+ *   the built-in one named OpenBot) is not a Bot and not whom the request went to, so no line names
+ *   it as the receiver.
+ * - Work on it: the subthread opens with the Bot's own ask, in the finding's words, sent by the Bot
+ *   that works on it (the finding's reply Bot, else the Bot that found it); a reply the person wrote
+ *   on the finding's page is their own message.
  * - A routine: the person wrote its instruction and the routine's Bot does it. The conversation opens
  *   with the app's line for the routine that ran, never in a Bot's name.
  * - The person's own subthread: everything in it is theirs. A person's message never says "sent by".
