@@ -14,6 +14,7 @@ import { approvalInboxResponse } from "./approvals-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
 import { style } from "./page-style";
 import { test } from "./renderer-crash";
@@ -126,8 +127,24 @@ const teamMember = (
   joinedAt: "2026-11-15T09:13:02.000Z",
 });
 
+/** The person's organizations, as the server lists them (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(
+  [
+    {
+      id: "default",
+      slug: "northwind",
+      name: "Northwind Freight",
+      role: "owner",
+      personal: false,
+    },
+  ],
+  { canCreate: true },
+);
+
 /** What the API answers for one read, or undefined for an address these screens never ask. */
 function answer(path: string): unknown {
+  const listed = ORGANIZATIONS.answer(path);
+  if (listed) return listed;
   if (path === `${ORGANIZATION}/deployment`) return deploymentBody();
   if (path === `${ORGANIZATION}/people/me`)
     return {
@@ -155,22 +172,6 @@ function answer(path: string): unknown {
           assignableRoles: one === DANA ? [] : ["admin", "member"],
         }),
       ),
-      nextCursor: null,
-    };
-  if (path === "/api/v2/people/me/organizations")
-    return {
-      organizations: [
-        {
-          id: "default",
-          slug: "northwind",
-          name: "Northwind Freight",
-          role: "owner",
-          active: true,
-          personal: false,
-          joinedAt: "2026-11-01T09:00:00.000Z",
-        },
-      ],
-      canCreate: true,
       nextCursor: null,
     };
   if (path === `${ORGANIZATION}/invitations`)

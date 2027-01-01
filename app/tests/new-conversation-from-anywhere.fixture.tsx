@@ -3,6 +3,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * The whole app as main.tsx mounts it, on the real route tree (app/src/routeTree.gen.ts), for
@@ -12,6 +13,9 @@ import { router } from "@/router";
  * `window.unanswered` for the test to print.
  */
 const ACME = { id: "org_acme", slug: "acme", name: "Acme" };
+const ORGANIZATIONS = new OrganizationsServed([{ ...ACME, role: "owner" }], {
+  canCreate: true,
+});
 const ORG = `/api/v2/organizations/${ACME.id}`;
 const unanswered: string[] = [];
 (window as unknown as { unanswered: string[] }).unanswered = unanswered;
@@ -65,18 +69,14 @@ async function answer(
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   if (path === "/api/v2/organizations/default/deployment")
     return Response.json({
       generativeUi: true,
       selfHostBanner: false,
       localEvaluation: false,
       edition: "team",
-    });
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [{ ...ACME, role: "owner", active: true }],
-      canCreate: true,
-      nextCursor: null,
     });
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });

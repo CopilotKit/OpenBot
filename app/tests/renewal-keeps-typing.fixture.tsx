@@ -33,7 +33,7 @@ queryClient.setQueryData(deploymentKeys.capabilities(), {
   edition: "team",
   hostedSignIn: true,
 });
-const MINE = {
+queryClient.setQueryData(organizationKeys.mine(), {
   organizations: [
     {
       id: "default",
@@ -45,10 +45,6 @@ const MINE = {
     },
   ],
   canCreate: true,
-  nextCursor: null,
-};
-queryClient.setQueryData(organizationKeys.mine(), {
-  ...MINE,
   currentId: "default",
 });
 

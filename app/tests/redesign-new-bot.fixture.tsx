@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import type { BotOrder, Conversation } from "@/lib/api/generated/model";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
+import { OrganizationsServed } from "./organizations-served";
 import { storedPage } from "./stored-thread";
 
 /**
@@ -19,6 +20,9 @@ import { storedPage } from "./stored-thread";
  * makes it and says so on the person's socket (`dataChanged` of kind `bots`), and nothing else.
  */
 const ACME = { id: "org_acme", slug: "acme", name: "Acme" };
+const ORGANIZATIONS = new OrganizationsServed([{ ...ACME, role: "owner" }], {
+  canCreate: true,
+});
 const ORG = `/api/v2/organizations/${ACME.id}`;
 
 type Bot = {
@@ -130,6 +134,8 @@ async function answer(
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   reads.push(`${method} ${path}`);
   const text =
     init?.body ??
@@ -147,12 +153,6 @@ async function answer(
       builtInBots: true,
       mainConversations: true,
       dataChanged: ["bots"],
-    });
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [{ ...ACME, role: "owner", active: true }],
-      canCreate: true,
-      nextCursor: null,
     });
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });

@@ -10,6 +10,7 @@ import { BrowserWaitCard } from "@/components/computer/help-request-card";
 import { ComputerPanelButton } from "@/components/computer/redesign-computer";
 import { RedesignFrame } from "@/components/redesign-shell/frame";
 import { queryClient } from "@/query-client";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * The computer in the new design for computer-redesign-layout.test.tsx to bundle and load in a real browser: the real
@@ -28,6 +29,9 @@ const wheel = params.get("wheel") ?? "bot";
  */
 const computer = params.get("computer");
 const ORG = { id: "org_acme", slug: "acme", name: "Acme" };
+const ORGANIZATIONS = new OrganizationsServed([{ ...ORG, role: "owner" }], {
+  canCreate: true,
+});
 const BOT = { id: "ops", name: "Operations", avatarSeed: "ops" };
 
 /** A picture of a sign-in page, drawn here, as the Bot's screen would show one. */
@@ -80,6 +84,8 @@ async function answer(
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   if (path.endsWith("/deployment"))
     return Response.json({
       generativeUi: true,
@@ -89,12 +95,6 @@ async function answer(
       botComputers: true,
       redesign: true,
       personalOrder: true,
-    });
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [{ ...ORG, role: "owner", active: true }],
-      canCreate: true,
-      nextCursor: null,
     });
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });

@@ -58,6 +58,7 @@ import {
   appAccessRequest,
   appAccessRequestBody,
 } from "./bot-grants-api";
+import { OrganizationsServed } from "./organizations-served";
 import {
   ORG_CALLS,
   type OrgCall,
@@ -167,8 +168,24 @@ const teamMember = (
   joinedAt: at,
 });
 
+/** The person's organizations, as the server lists them (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(
+  [
+    {
+      id: "default",
+      slug: "northwind",
+      name: "Northwind Freight",
+      role: "owner",
+      personal: false,
+    },
+  ],
+  { canCreate: true },
+);
+
 /** What the API answers for one read, or undefined for an address these screens never ask. */
 function answer(path: string): unknown {
+  const listed = ORGANIZATIONS.answer(path);
+  if (listed) return listed;
   if (path === DEPLOYMENT_PATH) return deploymentBody();
   if (path === `${ORGANIZATION}/people/me`)
     return {
@@ -189,22 +206,6 @@ function answer(path: string): unknown {
           assignableRoles: one === DANA ? [] : ["admin", "member"],
         }),
       ),
-      nextCursor: null,
-    };
-  if (path === "/api/v2/people/me/organizations")
-    return {
-      organizations: [
-        {
-          id: "default",
-          slug: "northwind",
-          name: "Northwind Freight",
-          role: "owner",
-          active: true,
-          personal: false,
-          joinedAt: at,
-        },
-      ],
-      canCreate: true,
       nextCursor: null,
     };
   if (path === `${ORGANIZATION}/invitations`)

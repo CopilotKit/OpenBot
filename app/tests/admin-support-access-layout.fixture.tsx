@@ -33,6 +33,7 @@ import { SupportEndedPage } from "@/routes/support-ended";
 import { personBody } from "./accounts-api";
 import { DEPLOYMENT_PATH, deploymentBody } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
+import { OrganizationsServed } from "./organizations-served";
 import {
   ACCESS_OFF,
   ACCESS_ON,
@@ -68,7 +69,6 @@ if (params.get("session") === "1") noteSupportEntry();
 supportEndedDeps.go = () => undefined;
 
 const ORGANIZATION = "/api/v2/organizations/default";
-const at = "2026-12-16T09:00:00.000Z";
 const minutesAgo = (minutes: number) =>
   new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -107,24 +107,13 @@ function answer(path: string): unknown {
       }),
       openbotVersion: "v1.4.0",
     };
-  if (path === "/api/v2/people/me/organizations")
-    return {
-      organizations: [
-        {
-          id: "default",
-          slug: "northwind",
-          name: "Northwind Freight",
-          role: "owner",
-          active: true,
-          personal: false,
-          joinedAt: at,
-        },
-      ],
-      canCreate: true,
-      nextCursor: null,
-    };
   return undefined;
 }
+
+const ORGANIZATIONS = new OrganizationsServed(
+  [{ id: "default", slug: "northwind", name: "Northwind Freight" }],
+  { canCreate: true },
+);
 
 const original = window.fetch.bind(window);
 window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -134,6 +123,8 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   );
   const path = url.pathname;
   if (!path.startsWith("/api/")) return original(input, init);
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   const approvals = approvalInboxResponse(path, {
     requests: supportWaitingRequests(),
   });

@@ -20,6 +20,7 @@ import {
 import { answerBotsList, BOTS_PATH, botResponse } from "./bots-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
 import { style } from "./page-style";
 import { test } from "./renderer-crash";
@@ -162,9 +163,24 @@ const INBOX: TestInbox = {
 
 const json = (body: unknown) => Response.json(body);
 
+/** Dana's one organization, as the server lists it (organizations-served.ts). */
+const NORTHWIND = new OrganizationsServed(
+  [
+    {
+      id: "default",
+      slug: "northwind",
+      name: "Northwind Freight",
+      role: "owner",
+    },
+  ],
+  { canCreate: true },
+);
+
 /** What the API answers for one request, or undefined for an address these screens never ask. */
 function answer(method: string, url: URL): Response | undefined {
   const path = url.pathname;
+  const listed = NORTHWIND.answer(url, { method });
+  if (listed) return json(listed);
   if (method !== "GET") return undefined;
   if (path === DEPLOYMENT_PATH)
     return deploymentResponse({
@@ -204,22 +220,6 @@ function answer(method: string, url: URL): Response | undefined {
   // Settings' sidebar: Setup with nothing left to do, and the one organization.
   if (path === SETUP_CHECKLIST_PATH)
     return setupChecklistResponse({ audience: "admin", rows: [] });
-  if (path === "/api/v2/people/me/organizations")
-    return json({
-      organizations: [
-        {
-          id: "default",
-          slug: "northwind",
-          name: "Northwind Freight",
-          role: "owner",
-          active: true,
-          personal: false,
-          joinedAt: "2026-11-01T09:00:00.000Z",
-        },
-      ],
-      canCreate: true,
-      nextCursor: null,
-    });
   if (path === `${ORGANIZATION}/reviewer-guidance`)
     return json({ guidance: null });
   // Managed updates don't apply to this OpenBot, so Admin doesn't list them.

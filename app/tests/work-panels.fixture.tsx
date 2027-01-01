@@ -24,6 +24,7 @@ import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
 import type { AgentChannel } from "@/lib/channels/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { OrganizationsServed } from "./organizations-served";
 import { BOT, ENTRIES, GOALS, ROUTINES, SALES } from "./work-panels.data";
 
 /**
@@ -34,6 +35,9 @@ import { BOT, ENTRIES, GOALS, ROUTINES, SALES } from "./work-panels.data";
  * it was sent in `window.sent`.
  */
 const ORG = { id: "org_acme", slug: "acme", name: "Acme" };
+const ORGANIZATIONS = new OrganizationsServed([{ ...ORG, role: "owner" }], {
+  canCreate: true,
+});
 setCurrentOrganization(ORG.id);
 queryClient.setQueryDefaults(authKeys.currentUser(), { staleTime: Infinity });
 queryClient.setQueryData(authKeys.currentUser(), {
@@ -89,6 +93,8 @@ async function answer(
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   const org = `/api/v2/organizations/${ORG.id}`;
   if (method !== "GET") sent.push(`${method} ${path.replace(org, "")}`);
   if (path === "/api/v2/organizations/default/deployment")
@@ -100,12 +106,6 @@ async function answer(
       redesign: true,
       personalOrder: true,
       mainConversations: true,
-    });
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [{ ...ORG, role: "owner", active: true }],
-      canCreate: true,
-      nextCursor: null,
     });
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });

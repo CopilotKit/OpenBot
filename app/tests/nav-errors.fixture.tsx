@@ -10,6 +10,7 @@ import {
   ORGANIZATION_PATH,
   seedArtifacts,
 } from "./artifacts-api";
+import { OrganizationsServed } from "./organizations-served";
 import { budgetArtifact } from "./stand-in-agent-words";
 
 /**
@@ -41,6 +42,9 @@ const artifacts = createArtifactsServer({
   artifacts: [...seedArtifacts(), budgetArtifact("main-ledger")],
 });
 const ORG = { id: "org_acme", slug: "acme", name: "Acme" };
+const ORGANIZATIONS = new OrganizationsServed([{ ...ORG, role: "owner" }], {
+  canCreate: true,
+});
 const O = `/api/v2/organizations/${ORG.id}`;
 
 const bot = (id: string, name: string) => ({
@@ -218,6 +222,8 @@ async function answer(
   init?: RequestInit,
 ): Promise<Response> {
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(url, { method });
+  if (listed) return Response.json(listed);
   if (
     path === "/api/v2/organizations/default/deployment" ||
     path === `${O}/deployment`
@@ -261,12 +267,6 @@ async function answer(
         },
       );
   }
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [{ ...ORG, role: "owner", active: true }],
-      canCreate: true,
-      nextCursor: null,
-    });
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });
   if (path === `${O}/people/me`)

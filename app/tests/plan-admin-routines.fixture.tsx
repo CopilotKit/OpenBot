@@ -14,6 +14,7 @@ import {
   getListBotRoutinesAndTriggersResponseMock,
 } from "@/lib/api/generated/bot-routines-and-triggers/bot-routines-and-triggers.msw";
 import { queryClient } from "@/query-client";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * Bot Admin's Routines & triggers and a goal's Starts in the plan panel, for
@@ -23,6 +24,9 @@ import { queryClient } from "@/query-client";
  * triggers) and keeps every write it was sent in `window.sent`.
  */
 const ORG = { id: "org_acme", slug: "acme", name: "Acme" };
+const ORGANIZATIONS = new OrganizationsServed([{ ...ORG, role: "owner" }], {
+  canCreate: true,
+});
 const BOT = { id: "sales-desk", name: "Sales desk", avatarSeed: "sales-seed" };
 const sent: string[] = [];
 const unanswered: string[] = [];
@@ -107,6 +111,8 @@ async function answer(
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   const org = `/api/v2/organizations/${ORG.id}`;
   if (method !== "GET") {
     const body = typeof init?.body === "string" ? init.body : "";
@@ -122,12 +128,6 @@ async function answer(
       botAdmin: true,
       personalOrder: true,
       triggerSamples: true,
-    });
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [{ ...ORG, role: "owner", active: true }],
-      canCreate: true,
-      nextCursor: null,
     });
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });

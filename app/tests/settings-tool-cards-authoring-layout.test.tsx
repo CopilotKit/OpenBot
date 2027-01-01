@@ -9,6 +9,7 @@ import { approvalInboxResponse } from "./approvals-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
 import { style } from "./page-style";
 import { test } from "./renderer-crash";
@@ -51,28 +52,28 @@ const DANA = {
   email: "dana.whitfield@northwind.example",
 };
 
+/** The person's organizations, as the server lists them (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(
+  [
+    {
+      id: "default",
+      slug: "northwind",
+      name: "Northwind Freight",
+      role: "admin",
+      personal: false,
+    },
+  ],
+  { canCreate: true },
+);
+
 function answer(path: string): unknown {
+  const listed = ORGANIZATIONS.answer(path);
+  if (listed) return listed;
   if (path === `${ORGANIZATION}/deployment`) return deploymentBody();
   if (path === `${ORGANIZATION}/people/me`)
     return {
       person: personBody({ ...DANA, role: "admin" as never }),
       openbotVersion: "v1.4.0",
-    };
-  if (path === "/api/v2/people/me/organizations")
-    return {
-      organizations: [
-        {
-          id: "default",
-          slug: "northwind",
-          name: "Northwind Freight",
-          role: "admin",
-          active: true,
-          personal: false,
-          joinedAt: "2026-11-01T09:00:00.000Z",
-        },
-      ],
-      canCreate: true,
-      nextCursor: null,
     };
   return undefined;
 }

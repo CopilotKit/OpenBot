@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
 import { applySkin, parseStoredSkin } from "@/skins/store";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * The whole app, as main.tsx mounts it, for skins-redesign.test.tsx to bundle and load in a real
@@ -16,6 +17,9 @@ import { applySkin, parseStoredSkin } from "@/skins/store";
 const params = new URLSearchParams(location.search);
 const skin = parseStoredSkin(params.get("skin"));
 const ORG = { id: "org_acme", slug: "acme", name: "Acme" };
+const ORGANIZATIONS = new OrganizationsServed([{ ...ORG, role: "owner" }], {
+  canCreate: true,
+});
 const unanswered: string[] = [];
 const live: string[] = [];
 Object.assign(window, { unanswered, live });
@@ -85,6 +89,8 @@ async function answer(
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   if (path.endsWith("/deployment"))
     return Response.json({
       generativeUi: true,
@@ -95,12 +101,6 @@ async function answer(
       ...(params.get("redesign") === "0"
         ? {}
         : { redesign: true, personalOrder: true, mainConversations: true }),
-    });
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [{ ...ORG, role: "owner", active: true }],
-      canCreate: true,
-      nextCursor: null,
     });
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });
