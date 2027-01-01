@@ -1,7 +1,7 @@
 import { afterAll, describe, expect } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { finishNamed } from "@openbot/tokens/finishes";
+import { FINISHES, finishNamed } from "@openbot/tokens/finishes";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { buttonVariants } from "@/components/ui/button";
@@ -20,7 +20,9 @@ setDefaultTimeout(30_000);
  * - with `data-redesign` on the page, the canvas is the design's white or near-black, every control
  *   has the 3px corner, the message box 28px, and Allow once is painted in the finish of the Bot it
  *   belongs to (Coral beside Gold on one page), light and dark;
- * - without it, or under a skin, the corner and the fills are today's.
+ * - under a skin with it, the same: a skin is a variant of the new design, and every finish still
+ *   paints its own Bot's controls (OpenDuet, OpenDots and OpenFuse, each of the 16 finishes);
+ * - without it, with a skin or not, the corner and the fills are today's.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/redesign-paint.test.ts
  *
@@ -41,7 +43,10 @@ const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 const THEMES = ["light", "dark"] as const;
 type Theme = (typeof THEMES)[number];
-type Mode = "today" | "redesign" | "skin";
+/** `today` and `redesign` in the default skin; `<skin>` and `today-<skin>` under a skin, with and without the switch. */
+type Mode = "today" | "redesign" | SkinId | `today-${SkinId}`;
+const SKINS = ["openduet", "opendots", "openfuse"] as const;
+type SkinId = (typeof SKINS)[number];
 
 /** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
 function packageStylesheet(id: string): string {
@@ -99,10 +104,14 @@ const TOUCH = "block w-8 touch:w-11";
 const designSignal = (theme: Theme) =>
   `oklch(from ${finishNamed("red")?.[theme].badge} ${theme === "light" ? "min(l, .455)" : "max(l, .79)"} c h)`;
 
+/** Every finish's Allow once, for the check that each skin still paints every Bot's colour. */
+const FINISH_NAMES = FINISHES.map((finish) => finish.name);
+
 function page(theme: Theme, mode: Mode): string {
+  const skin = mode.replace(/^today-/, "");
   const marks = [
-    mode !== "today" ? "data-redesign" : "",
-    mode === "skin" ? 'data-skin="openduet"' : "",
+    mode === "today" || mode.startsWith("today-") ? "" : "data-redesign",
+    skin === "today" || skin === "redesign" ? "" : `data-skin="${skin}"`,
   ].join(" ");
   return `<!doctype html><html lang="en" class="${theme}" ${marks}><head><meta charset="utf-8"></head><body>
 <button data-probe="plain" class="${PLAIN}">Save</button>
@@ -112,6 +121,7 @@ function page(theme: Theme, mode: Mode): string {
 <h1 data-probe="heading" class="${HEADING}">Inbox</h1>
 <p data-probe="half-step" class="${HALF_STEP}">Bot name</p>
 <span data-probe="tap" class="${TAP}"></span><span data-probe="touch" class="${TOUCH}"></span>
+${FINISH_NAMES.map((name) => `<div data-finish="${name}"><button data-finish-probe="${name}" class="${ALLOW}">Allow once</button></div>`).join("")}
 </body></html>`;
 }
 
@@ -194,6 +204,12 @@ async function computed(tab: Page) {
       plainFill: hex(probe("plain").backgroundColor),
       signal: hex(probe("signal").color),
       designSignal: hex(probe("design-signal").color),
+      finishes: Object.fromEntries(
+        [...document.querySelectorAll("[data-finish-probe]")].map((element) => [
+          element.getAttribute("data-finish-probe"),
+          hex(getComputedStyle(element).backgroundColor),
+        ]),
+      ),
       heading: [
         probe("heading").fontSize,
         probe("heading").lineHeight,
@@ -209,24 +225,36 @@ const lower = (color: string | undefined) => color?.toLowerCase();
 describe.skipIf(!asked)("the new design, as the browser draws it", () => {
   for (const engine of engines) {
     for (const theme of THEMES) {
-      test(`${engine}, ${theme}: under the switch`, async () => {
-        const tab = await open(engine, theme, "redesign");
-        const seen = await computed(tab);
-        const { designSignal, ...rest } = seen;
-        expect(rest).toEqual({
-          canvas: theme === "light" ? "#ffffff" : "#171719",
-          corner: "3px",
-          composer: "28px",
-          coral: lower(finishNamed("red")?.[theme].textFill) as string,
-          gold: lower(finishNamed("gold")?.[theme].textFill) as string,
-          plainFill: theme === "light" ? "#101116" : "#f2f2f4",
-          // The Bot's colour as text is the design's own clamp of its badge, as this browser works it out.
-          signal: designSignal,
-          // A page's heading: 15px, line 1.5 (22.5px), tracked -0.028em (-0.42px); a half step.
-          heading: "15px 22.5px -0.42px",
-          halfStep: "12.5px",
+      // The default skin and each skin draw the new design alike: a skin is a variant of its frame.
+      for (const mode of ["redesign", ...SKINS] as const) {
+        test(`${engine}, ${theme}: under the switch${mode === "redesign" ? "" : `, in ${mode}`}`, async () => {
+          const tab = await open(engine, theme, mode);
+          const seen = await computed(tab);
+          const { designSignal, finishes, ...rest } = seen;
+          expect(rest).toEqual({
+            canvas: theme === "light" ? "#ffffff" : "#171719",
+            corner: "3px",
+            composer: "28px",
+            coral: lower(finishNamed("red")?.[theme].textFill) as string,
+            gold: lower(finishNamed("gold")?.[theme].textFill) as string,
+            plainFill: theme === "light" ? "#101116" : "#f2f2f4",
+            // The Bot's colour as text is the design's own clamp of its badge, as this browser works it out.
+            signal: designSignal,
+            // A page's heading: 15px, line 1.5 (22.5px), tracked -0.028em (-0.42px); a half step.
+            heading: "15px 22.5px -0.42px",
+            halfStep: "12.5px",
+          });
+          // Every Bot's finish paints its own Allow once, in this skin too.
+          expect(finishes).toEqual(
+            Object.fromEntries(
+              FINISHES.map((finish) => [
+                finish.name,
+                lower(finish[theme].textFill),
+              ]),
+            ),
+          );
         });
-      });
+      }
 
       // The phone layout: a narrow window, and a short wide one (a phone on its side).
       test(`${engine}, ${theme}: phone: holds in a narrow window and a short wide one, not a wide one`, async () => {
@@ -281,8 +309,11 @@ describe.skipIf(!asked)("the new design, as the browser draws it", () => {
         },
       );
 
-      for (const mode of ["today", "skin"] as const) {
-        test(`${engine}, ${theme}: ${mode === "today" ? "without the switch" : "under a skin"}, today's look`, async () => {
+      for (const mode of [
+        "today",
+        ...SKINS.map((skin) => `today-${skin}` as const),
+      ] as const) {
+        test(`${engine}, ${theme}: without the switch${mode === "today" ? "" : `, in ${mode.slice(6)}`}, today's look`, async () => {
           const tab = await open(engine, theme, mode);
           const seen = await computed(tab);
           // Today's corner is --radius (12px) times 0.8, and Allow once falls back to the main
