@@ -938,8 +938,14 @@ A Bot can put a question in the conversation: something to approve, a choice, a 
 skill to create. If the question ends before you answer it, its card says **Not answered**, whatever
 Bot asked:
 
-- **The conversation went on without an answer.** The Bot withdrew the question, its turn failed, or
-  someone pressed **Stop**.
+- **The conversation went on without an answer.** You sent something else in that conversation, the
+  Bot withdrew the question, its turn failed, or someone pressed **Stop**. A question closes only
+  when you go on in its own conversation: a routine running there, or another Bot's answer coming
+  back to it, leaves it, and one from another
+  chat, another Bot or a routine waits until you answer it. A question from a job a Bot handed to a
+  helper stays open while you talk about something else in the main chat; allow it later and the
+  helper does it in its own conversation. A closed question leaves everything that lists what waits on you at
+  once, the dock above the message box included.
 - **The Bot didn't take your answer.** You answered, and the Bot turned the answer down.
 
 If the Bot had already stopped waiting when you pressed the button, the card says it couldn't send
