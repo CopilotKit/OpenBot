@@ -7505,6 +7505,13 @@ function settingsAsk(tool, args, target) {
         put_off_request: "save a request for Later",
         bring_back_request: "bring a request back from Later"
       }[String(asked)] ?? "change your Inbox";
+    case "stop_jobs": {
+      const named = args && typeof args === "object" ? args.tasks : undefined;
+      const count = Array.isArray(named) ? new Set(named.filter((id) => typeof id === "string" && id.trim())).size : 0;
+      if (count === 1)
+        return "stop a job in this conversation";
+      return count > 1 ? `stop ${count} jobs in this conversation` : "stop jobs in this conversation";
+    }
     case "manage_morning_brief":
       return "change your morning brief";
     case "raise_held_back_item":

@@ -815,6 +815,21 @@ export function settingsAsk(
           bring_back_request: "bring a request back from Later",
         }[String(asked)] ?? "change your Inbox"
       );
+    // "Stop everything": the jobs of this conversation the Bot names, asked about once as a set.
+    case "stop_jobs": {
+      const named =
+        args && typeof args === "object"
+          ? (args as { tasks?: unknown }).tasks
+          : undefined;
+      const count = Array.isArray(named)
+        ? new Set(named.filter((id) => typeof id === "string" && id.trim()))
+            .size
+        : 0;
+      if (count === 1) return "stop a job in this conversation";
+      return count > 1
+        ? `stop ${count} jobs in this conversation`
+        : "stop jobs in this conversation";
+    }
     case "manage_morning_brief":
       return "change your morning brief";
     // The Proactivity Activity tab's Raise, as its card says it.
