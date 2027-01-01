@@ -285,6 +285,47 @@ export function putBackUnsent(
   return decided === null ? null : { said: decided, id };
 }
 
+/**
+ * Put a message's words in the conversation's box, ahead of anything typed there, a line apart: a
+ * send with no box of its own (a starter, a button a Bot drew, a conversation's first message) that
+ * failed is never lost, and Try again sends it from the box, as it sends one typed there. Nothing when
+ * they are at the start of the box already. Answers whether they went in, so the box reads them.
+ */
+export function putInBox(
+  channelId: string,
+  text: string,
+  attachments: readonly Attachment[] = [],
+): boolean {
+  const draftKey = draftKeyOf(channelId);
+  const words = text.trim();
+  if (!draftKey || (!words && attachments.length === 0)) return false;
+  const typed = readSavedDraft(draftKey);
+  if (words && boxBeginsWith(typed, words)) return false;
+  const now = Date.now();
+  const staged = attachments.flatMap((attachment) => {
+    const file = toSavedStagedFile(attachment, now);
+    return file ? [file] : [];
+  });
+  const segments = words ? [{ type: "text" as const, text: words }] : [];
+  writeSavedDraft(
+    draftKey,
+    typed
+      ? {
+          ...typed,
+          segments: [
+            ...segments,
+            ...(typed.segments.length > 0
+              ? [{ type: "text" as const, text: "\n\n" }, ...typed.segments]
+              : []),
+          ],
+          staged: [...staged, ...typed.staged],
+          savedAt: now,
+        }
+      : { segments, staged, heldFiles: 0, savedAt: now },
+  );
+  return true;
+}
+
 /** For a test: forget which first messages this page is sending, as a new page would. */
 export function forgetSendingHere(): void {
   sendingHere.clear();
