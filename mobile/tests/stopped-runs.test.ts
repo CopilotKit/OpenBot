@@ -12,7 +12,14 @@ import { expect, test } from "bun:test";
 import type { LastCheckIn, Task } from "../src/api/generated/model";
 import { taskGroup, taskLabel } from "../src/bot-activity";
 import { lastRunLine as checkLine, checkStopped } from "../src/proactivity";
-import { lastRunLine, routineLines, runLabel, runTone } from "../src/routines";
+import {
+  lastRunLine,
+  routineLines,
+  routineWaiting,
+  runLabel,
+  runTone,
+  waitingLine,
+} from "../src/routines";
 import { taskLine, waitingTasks } from "../src/tasks";
 
 test("a stopped routine run says it stopped and why, never Succeeded, in the tone of what needs the person", () => {
@@ -41,6 +48,50 @@ test("a stopped routine run says it stopped and why, never Succeeded, in the ton
   });
   expect(lines.description).toContain(`Last run: ${stepLimit}`);
   expect(lines.alert).toBeUndefined();
+});
+
+/*
+ * A routine whose run waits on the person skips its times until they answer, so its newest run is a
+ * skipped one. Before 1 Jan 2027 the phone's row said only when it ran next, and nothing about the
+ * question. It says it waits, with the times skipped, and where the question is, whatever ran since.
+ */
+test("a routine whose run waits on the person says so on its row, with the times skipped, and where to answer", () => {
+  const waits = {
+    enabled: true,
+    nextRunAt: null,
+    lastRun: { status: "skipped" },
+    conversation: { id: "conv_routine", gone: false },
+    waiting: {
+      runId: "run_asking",
+      conversationId: "conv_asking",
+      since: "2027-01-01T09:00:00Z",
+      skippedRuns: 2,
+    },
+  };
+  expect(routineWaiting(waits)).toEqual({
+    conversationId: "conv_asking",
+    skippedRuns: 2,
+  });
+  expect(routineLines(waits).description).toContain(
+    waitingLine({ skippedRuns: 2 }),
+  );
+  expect(waitingLine({ skippedRuns: 2 })).toContain("2 runs skipped");
+  expect(routineLines(waits).alert).toBeUndefined();
+  // A server from before it: a last run that waits still says so, and asks in its conversation.
+  const older = {
+    enabled: true,
+    nextRunAt: null,
+    lastRun: { status: "waiting" },
+    conversation: { id: "conv_routine", gone: false },
+  };
+  expect(routineWaiting(older)).toEqual({
+    conversationId: "conv_routine",
+    skippedRuns: 0,
+  });
+  // Nothing waits: no such line.
+  expect(
+    routineWaiting({ ...older, lastRun: { status: "succeeded" } }),
+  ).toBeNull();
 });
 
 const look = (overrides: Partial<LastCheckIn>): LastCheckIn => ({
