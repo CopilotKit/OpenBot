@@ -10,6 +10,9 @@
     "_authed/_app.tsx": {
       "notAScreen": "The frame every page with the sidebar is drawn in: today's sidebar, or, where the new design is on, the Bot rail, the subthread list and the side panel (their jobs are in the sidebar topic of the screen guide)."
     },
+    "_authed/_app/$.tsx": {
+      "notAScreen": "An address the app has no page for: where the new design is on, it says nothing is there, with the way back; today's design goes home. Nobody is sent here for a job."
+    },
     "_authed/_app/agents/index.tsx": {
       "oldAddress": true
     },

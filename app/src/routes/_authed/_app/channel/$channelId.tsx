@@ -88,6 +88,7 @@ import {
 import {
   useMainChats,
   useNoBotComputers,
+  useRedesign,
   useSharedConversations,
 } from "@/lib/deployment/queries";
 import { useConnectionLost } from "@/lib/desktop/connection-lost";
@@ -208,6 +209,7 @@ function RouteComponent() {
    * to be gone.
    */
   const notHere = useConversationElsewhere(channelId, channel.error);
+  const redesign = useRedesign();
   /*
    * Deleted, or no longer the person's to open: what was kept of it, in memory and on this device,
    * goes (lib/copilot/kept-transcripts.ts). It was never drawn: the chat waits on this read.
@@ -360,6 +362,10 @@ function RouteComponent() {
     }),
     [navigate, canvasPanel?.setOpen],
   );
+
+  // In the new design a conversation that is gone is the frame's unavailable state, in place of the
+  // whole page: no header over it naming a conversation that isn't there.
+  if (redesign && notHere === "gone") return <ConversationGone />;
 
   return (
     <CanvasContext.Provider value={canvasControls}>

@@ -36,6 +36,10 @@
 @import "./components/bot-settings/bot-settings.css";
 /* A configuration page in the new design, and its switch; draws nothing without data-redesign. */
 @import "./components/layout/redesign-page.css";
+/* The new design's banner strip: every top banner in the new design's frame. */
+@import "./components/layout/top-banner.css";
+/* The new design's whole-page states: an address or item that isn't there, a page that failed. */
+@import "./components/layout/frame-state.css";
 @import "./components/settings-frame/settings-frame.css";
 /* Admin settings' delete and error colour in the new design, on Admin's pages only. */
 @import "./components/admin/admin-danger.css";

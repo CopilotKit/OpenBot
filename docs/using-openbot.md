@@ -1335,6 +1335,21 @@ that conversation, and it takes you back there. A page with a close button, such
 admin, has that instead of a back link. In OpenBot Desktop, ⌘[ and ⌘] on a Mac, or Alt+← and Alt+→
 on Windows, go back and forward, and so do your mouse's back and forward buttons.
 
+### When a page isn't there
+
+Where your OpenBot has the new design, a link to something that isn't there opens on a page that
+says so, with your Bots and subthreads still beside it and a back link at the top. That's an
+address OpenBot has no page for ("This page isn't available"), a conversation that was deleted, or
+a Bot that was deleted or isn't shared with you. The back link takes you to the page you came from,
+or to Home when you opened the link from outside OpenBot. Without the new design, an address
+OpenBot has no page for takes you to Home.
+
+When a page fails to show, the same place says so, with **Reload**, **Report a bug**, **Copy
+details** and, in OpenBot Desktop, **Open log folder**.
+
+Notices about your organization, your plan, a new version and the like sit in one strip above the
+page in the new design. Each one works as before.
+
 ### Keyboard shortcuts
 
 Settings → General lists every shortcut under **Keyboard shortcuts**, with

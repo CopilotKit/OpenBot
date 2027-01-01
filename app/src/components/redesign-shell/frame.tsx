@@ -5,20 +5,9 @@ import {
   openDuplicateInMaker,
 } from "@/components/bot-settings/duplicate-bot";
 import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
-import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ItemDialog } from "@/components/items/item-page";
-import { ConnectionBanner } from "@/components/layout/connection-banner";
-import { LicenceBanner } from "@/components/layout/licence-banner";
 import { PageArrival } from "@/components/layout/page-arrival";
-import { PlanBanner } from "@/components/layout/plan-banner";
-import { SelfHostBanner } from "@/components/layout/self-host-banner";
-import { SupportSessionBanner } from "@/components/layout/support-session-banner";
-import { UpdateBanner } from "@/components/layout/update-banner";
-import { BillingBanner } from "@/components/licence/billing-bar";
-import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
-import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
-import { MovedElsewhereBanner } from "@/components/moves/moved-elsewhere-banner";
-import { LeftOrganizationBanner } from "@/components/organizations/left-organization-banner";
+import { TopBanners } from "@/components/layout/top-banners";
 import {
   PhoneRowPreview,
   PhoneSheetItem,
@@ -206,29 +195,22 @@ function Shell({ list }: { list?: ReactNode }) {
         />
       ) : null}
       <div className="shell-main" inert={overlay}>
-        {/* The page's head draws it in its own row where it has one (`SidebarToggle`). */}
-        {shell.toggleInHead ? null : <RailsToggle />}
-        <HiddenRailOpeners />
-        <SupportSessionBanner />
-        <BillingBanner />
-        <ConnectionBanner />
-        <LeftOrganizationBanner />
-        <PlanBanner />
-        <MovedElsewhereBanner />
-        <MovedAppsBanner />
-        <MovedBotKeysBanner />
-        <ImportReminderBanner />
-        <LicenceBanner />
-        <UpdateBanner />
-        <SelfHostBanner />
-        <div className="flex min-h-0 flex-1">
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <PageArrival>
-              <Outlet />
-            </PageArrival>
+        {/* Every top banner, in one strip above the lane (components/layout/top-banners.tsx). */}
+        <TopBanners />
+        {/* The content lane: the rails toggle and the page, under the strip, so no banner is under the toggle. */}
+        <div className="shell-lane">
+          {/* The page's head draws it in its own row where it has one (`SidebarToggle`). */}
+          {shell.toggleInHead ? null : <RailsToggle />}
+          <HiddenRailOpeners />
+          <div className="flex min-h-0 flex-1">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <PageArrival>
+                <Outlet />
+              </PageArrival>
+            </div>
+            <NeedsYouPanel />
+            <ItemDialog />
           </div>
-          <NeedsYouPanel />
-          <ItemDialog />
         </div>
       </div>
       <SidePanelHost />

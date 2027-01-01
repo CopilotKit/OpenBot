@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { IconMessageOff } from "@/components/icons";
+import { FrameState } from "@/components/layout/frame-state";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Empty,
@@ -11,6 +12,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { ClientError } from "@/lib/client";
+import { useRedesign } from "@/lib/deployment/queries";
 import { embedConfig } from "@/lib/embed/config";
 import {
   type ConversationElsewhere,
@@ -31,6 +33,9 @@ import { cn } from "@/lib/utils";
  * Undefined for any other answer, which the page says as it always did.
  */
 export type ConversationNotHere = "looking" | "gone" | "unknown";
+
+const GONE_TITLE = "This conversation was deleted";
+const GONE_SAID = "It isn't in any of your organizations any more.";
 
 /**
  * Looks for a conversation the person's organization doesn't have in their other organizations, and
@@ -61,8 +66,21 @@ export function useConversationElsewhere(
  * A conversation that isn't in any of the person's organizations: the app's empty state, calm, with
  * the way home, in place of the conversation and its composer. ChatGPT opens a deleted
  * conversation's link on a plain "Conversation not found" page the same way.
+ *
+ * In the new design it is the frame's unavailable state (`FrameState`), in place of the whole
+ * conversation page: the same words, Back to where the person came from, or Home.
  */
 export function ConversationGone() {
+  const redesign = useRedesign();
+  if (redesign)
+    return (
+      <FrameState
+        said={GONE_SAID}
+        slot="conversation-gone"
+        state="unavailable"
+        title={GONE_TITLE}
+      />
+    );
   return (
     <Empty className="gap-3 p-6" data-slot="conversation-gone" role="status">
       <EmptyHeader>
@@ -70,11 +88,9 @@ export function ConversationGone() {
           <IconMessageOff />
         </EmptyMedia>
         <EmptyTitle>
-          <h2>This conversation was deleted</h2>
+          <h2>{GONE_TITLE}</h2>
         </EmptyTitle>
-        <EmptyDescription>
-          It isn't in any of your organizations any more.
-        </EmptyDescription>
+        <EmptyDescription>{GONE_SAID}</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
         {/* A link that looks like a button: it goes somewhere, so it is a link to assistive technology too. */}
