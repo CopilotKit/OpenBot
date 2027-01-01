@@ -147,6 +147,16 @@ Platform (`win::native_blocker`). The
 person-facing steps are in [Set up OpenBot Desktop with no container
 engine](using-openbot.md#set-up-openbot-desktop-with-no-container-engine).
 
+- **macOS 15 for the runtime, not for the app.** The app opens on the regular app's oldest macOS. The
+  runtime and the Computer need the version in `desktop/src-tauri/native-runtime-macos-minimum.txt`:
+  below it nothing is downloaded or started (`mac_runtime`), setup shows "OpenBot needs macOS 15",
+  and an app connected to OpenBot Cloud or a company stays connected.
+- **Use the earlier version.** Beside Retry after a failed move or a failed Start, and on the screens
+  that say this computer can't run OpenBot, while an earlier OpenBot is here and its removal hasn't
+  begun (`scv1_can_go_back`). `scv1_use_earlier` puts back what the move left, then installs the
+  regular app of the latest release through the same updater and signature check, from
+  `regular.json` beside the regular `latest.json`, whatever its version
+  (`desktop_scv1_move/earlier_version.rs`). Both OpenBots' data stays where it is.
 - **Welcome's disk figure.** What this computer needs says "10 GB of free disk space for setup"
   when the native side reports `nativeMacFreshSetup` in `already_configured`, and "20 GB of free
   disk space" otherwise: stock Mac, Windows, and a native Mac whose installation is already

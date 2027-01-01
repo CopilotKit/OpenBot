@@ -5,6 +5,7 @@ import { equalJitter } from "../../shared/retry-wait";
 import { CheckForUpdates } from "./CheckForUpdates";
 import { cloudEnabled } from "./CloudSignIn";
 import { CopilotKitAccount } from "./CopilotKitAccount";
+import { EarlierVersion } from "./EarlierVersion";
 import {
   EarlyDownloadsLine,
   earlyDownload,
@@ -2729,7 +2730,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
                   : nativeLaunch.problem
               }
             />
-            <div className="row">
+            <EarlierVersion>
               {model && (
                 <button type="button" onClick={() => void startNative(model)}>
                   Retry
@@ -2742,7 +2743,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
               >
                 Back
               </button>
-            </div>
+            </EarlierVersion>
           </>
         )}
       </SetupPage>

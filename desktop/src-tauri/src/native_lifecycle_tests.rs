@@ -2017,6 +2017,69 @@ fn a_newer_windows_build_repins_the_installation_an_older_build_prepared() {
     fs::remove_dir_all(&home).unwrap();
 }
 
+/// A Mac with macOS 14: the window says this version needs macOS 15, nothing of the runtime is
+/// downloaded, opened or even given a folder, and an app connected to OpenBot Cloud or a company
+/// stays connected, though an earlier OpenBot waits on this computer. With macOS 15, none of it.
+#[test]
+fn a_mac_older_than_the_runtime_needs_gets_no_runtime_and_stays_connected() {
+    if test_support::isolated_process(
+        "native_lifecycle_tests::a_mac_older_than_the_runtime_needs_gets_no_runtime_and_stays_connected",
+    ) {
+        return;
+    }
+    let home = test_support::temp_root("older-mac");
+    for (name, folder) in [
+        ("HOME", home.clone()),
+        ("USERPROFILE", home.clone()),
+        ("LOCALAPPDATA", home.join("AppData/Local")),
+        ("APPDATA", home.join("AppData/Roaming")),
+    ] {
+        fs::create_dir_all(&folder).unwrap();
+        std::env::set_var(name, folder);
+    }
+    let earlier = home.join("OpenBot");
+    fs::create_dir_all(&earlier).unwrap();
+    fs::write(earlier.join(preparation::FILE), b"{}").unwrap();
+    let host = native_vnext::testing::host("embedded-postgres");
+    let root = host.root(None).unwrap();
+    let parts = host.parts_root().unwrap();
+    let shell = Shell::default();
+    assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+    let app = tauri::test::mock_builder()
+        .manage(shell)
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let shell = app.state::<Shell>();
+    let host = native_host(app.handle()).unwrap().unwrap();
+
+    mac_runtime::set_for_test("14.7.2");
+    assert_eq!(
+        native_blocker_here(&|_| {}).unwrap(),
+        Some(win::Blocker::MacosTooOld)
+    );
+    for refused in [
+        prepare_native(&shell, host, &root),
+        native_lifecycle::part_store(host, openbot_desktop_lib::native_parts::PartKind::Runtime)
+            .map(|_| ()),
+    ] {
+        assert_eq!(refused.unwrap_err().said, mac_runtime::NEEDS_NEWER);
+    }
+    assert!(!root.exists() && !parts.exists(), "a folder was made");
+    // Not connected, the earlier OpenBot still holds the window.
+    assert!(desktop_scv1_move::holds_window(app.handle()));
+    desktop_connected::window_showing_for_test(
+        app.handle(),
+        "https://openbot.example.test",
+        "https://openbot.example.test",
+    );
+    assert!(!desktop_scv1_move::holds_window(app.handle()));
+
+    mac_runtime::set_for_test("15.0");
+    assert!(desktop_scv1_move::holds_window(app.handle()));
+    assert!(native_lifecycle::ensure_provider(host).is_ok());
+    fs::remove_dir_all(&home).unwrap();
+}
+
 #[test]
 fn saved_connected_startup_ignores_missing_native_resources() {
     let resources = test_support::temp_root("missing-native-resources");

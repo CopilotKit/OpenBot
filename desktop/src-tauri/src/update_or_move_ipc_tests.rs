@@ -164,9 +164,9 @@ mod update_or_move_ipc {
     fn every_update_and_restart_goes_through_update_or_move() {
         let calls = |source: &str| source.matches("install_app_update_now(").count();
         let main = include_str!("main.rs");
-        let entry = &main[main.find("\nasync fn update_or_move<").unwrap()..];
+        let entry = &main[main.find("\nasync fn update_or_move_to<").unwrap()..];
         let entry = &entry[..entry.find("\n}\n").unwrap()];
-        // The one call, from `update_or_move`.
+        // The one call, from `update_or_move_to`, which Use the earlier version goes through too.
         assert_eq!(calls(entry), 1, "{entry}");
         assert_eq!(calls(main), 1);
         for (name, source) in onepassword_ipc::rust_files(&onepassword_ipc::sources()) {

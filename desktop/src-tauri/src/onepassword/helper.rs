@@ -473,7 +473,7 @@ fn available_on(
 }
 
 /// Whether `version` is `minimum` or later, both as `major[.minor[.patch]]`. Anything else is not.
-fn at_least(version: &str, minimum: &str) -> bool {
+pub fn at_least(version: &str, minimum: &str) -> bool {
     match (numbers(version), numbers(minimum)) {
         (Some(version), Some(minimum)) => version >= minimum,
         _ => false,
@@ -494,7 +494,7 @@ fn numbers(version: &str) -> Option<[u32; 3]> {
 
 /// This Mac's macOS version, as `sysctl kern.osproductversion` says it, without starting a process.
 #[cfg(target_os = "macos")]
-fn macos_version() -> Option<String> {
+pub fn macos_version() -> Option<String> {
     let mut said = [0u8; 64];
     let mut length = said.len();
     // SAFETY: the name is a NUL-terminated string, and `length` is the size of `said`, which the
@@ -517,7 +517,7 @@ fn macos_version() -> Option<String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn macos_version() -> Option<String> {
+pub fn macos_version() -> Option<String> {
     None
 }
 

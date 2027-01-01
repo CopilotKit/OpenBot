@@ -1,7 +1,6 @@
 # Rebuilds the parts of the Apple Silicon native input that its build Mac took from Homebrew or made
 # too new, so every binary in the runtime comes from an upstream release or an upstream source build,
-# and loads on the native app's minimum macOS (the native overlay's
-# bundle.macOS.minimumSystemVersion).
+# and loads on the runtime's minimum macOS (src-tauri/native-runtime-macos-minimum.txt).
 #
 #   ruby rebuild-native-mac-input.rb --input DIR --manifest-sha256 PIN --intelligence DIR \
 #       --backend-repo DIR --backend-commit SHA --out DIR --cache DIR
