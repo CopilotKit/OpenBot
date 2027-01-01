@@ -2982,7 +2982,11 @@ if (import.meta.main) {
       : (process.env.CI_ROOT ?? process.cwd());
   const { offences, stale, thin } = check(root);
   for (const line of offences)
-    console.log(`A real-clock bound load can break: ${line}`);
+    console.log(
+      line.includes("(db-clock,")
+        ? `A time the database stamped, bounded by this process's clock: ${line}`
+        : `A real-clock bound load can break: ${line}`,
+    );
   for (const line of stale)
     console.log(`Allowed in ${CONFIG} but fixed since: ${line}`);
   for (const line of thin) console.log(`Too few tests reached: ${line}`);
