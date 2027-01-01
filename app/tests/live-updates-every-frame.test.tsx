@@ -134,13 +134,28 @@ const eventSockets = () =>
     socket.url.includes("/conversation-events"),
   );
 
-/** Stands in for the browser's Notification, recording each one it is asked to show. */
+/**
+ * Stands in for the browser's Notification, recording each one it is asked to show: its title, its
+ * words, and the page a click opens (the organization it names left off).
+ */
 let shown: string[] = [];
+let opens: { title: string; body: string; path: string }[] = [];
 function allowNotifications() {
   shown = [];
+  opens = [];
   globalThis.Notification = Object.assign(
-    function (this: unknown, title: string) {
+    function (
+      this: unknown,
+      title: string,
+      options: { body?: string; extra?: { path?: string } } = {},
+    ) {
       shown.push(title);
+      opens.push({
+        title,
+        body: options.body ?? "",
+        path: new URL(options.extra?.path ?? "", "http://openbot.invalid")
+          .pathname,
+      });
     },
     { permission: "granted" },
   ) as unknown as typeof Notification;
@@ -150,6 +165,7 @@ function allowNotifications() {
 let world: World;
 let asked: Asked[];
 let questions = 0;
+let lastPingId: string | null = null;
 
 const originalFetch = globalThis.fetch;
 const originalWebSocket = globalThis.WebSocket;
@@ -163,6 +179,7 @@ beforeEach(() => {
   world = { scene: "inbox", usedUp: false, redesign: true };
   asked = [];
   questions = 0;
+  lastPingId = null;
   ServerSocket.made = [];
   queryClient.clear();
   hideCardNeeded();
@@ -179,8 +196,23 @@ beforeEach(() => {
       // What each Bot waits on the person for: Expenses asks nothing, until it asks one question.
       const attention = answerBotAttention(url.href, init, {
         bots: [attentionOf("expenses", "Expenses", { questions })],
+        lastPingId,
       });
       if (attention) return attention;
+      // What Expenses' checks found, carried by the ping the test sends.
+      if (url.pathname === `${ORGANIZATION}/check-in-items` && method === "GET")
+        return Response.json({
+          checkInItems: [
+            {
+              id: "item-1",
+              botId: "expenses",
+              title: "Approve the March invoice",
+              pingId: "ping-1",
+              originBots: [],
+            },
+          ],
+          nextCursor: null,
+        });
       // The shared conversation Mira has open, driven by her, as the server names it.
       if (url.pathname === conversationPath(CHANNEL) && method === "GET")
         return Response.json({
@@ -294,6 +326,23 @@ for (const redesign of [true, false]) {
 
     await expensesAsks();
     await waitFor(() => expect(shown).toEqual(["Expenses needs you"]), LONG);
+    // A click lands where this frame lists what Expenses waits on, with no hop: the new design's
+    // Inbox, or the Bot's own page in today's.
+    expect(opens[0]?.path).toBe(redesign ? "/inbox" : "/bots/expenses");
+
+    // A ping: one notice, opening where this frame lists what it carried.
+    lastPingId = "ping-1";
+    await act(async () => {
+      await queryClient.refetchQueries({
+        queryKey: botLifecycleKeys.attention,
+      });
+    });
+    await waitFor(() => expect(opens).toHaveLength(2), LONG);
+    expect(opens[1]).toEqual({
+      title: "One thing needs you",
+      body: "Expenses: Approve the March invoice",
+      path: redesign ? "/inbox" : "/bots",
+    });
 
     // Still the one socket, never closed and opened again by the frame being drawn.
     expect(eventSockets()).toHaveLength(1);

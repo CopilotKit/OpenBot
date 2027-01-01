@@ -251,6 +251,14 @@ of Bots without other people. It's offered where your OpenBot offers shared conv
 - On a phone or a small window, the button at the top left opens your Bots and subthreads over the
   page. Press outside them, or Escape, to close them.
 
+### When a Bot needs you
+
+- With notifications on, your computer shows a notice when a Bot starts needing you and OpenBot
+  isn't in front. Click it to open the conversation that's waiting, or **Inbox** when nothing is
+  waiting in one.
+- What your Bots' checks found that can't wait comes as one notice, such as "3 things need you".
+  Click it to open **Inbox**.
+
 ### On a phone
 
 - The bar at the bottom has four tabs: **Subthreads**, **Bots**, **Inbox** and **Account**.
