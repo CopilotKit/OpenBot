@@ -7,6 +7,7 @@ import { expectSettled } from "../../tests/support/settled-read";
 import type { AppsLockDownPreview, Team } from "@/lib/api/generated/model";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -44,6 +45,8 @@ async function bundle(): Promise<string> {
   const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "apps-narrowing-layout.fixture.tsx")],
     target: "browser",
+    // A team's page draws its models' marks, which the app reads with Vite's `import.meta.glob`.
+    plugins: [marksPlugin],
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
   });
   if (!built.success) throw new AggregateError(built.logs, "bundle failed");
