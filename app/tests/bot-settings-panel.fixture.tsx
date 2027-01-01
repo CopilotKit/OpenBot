@@ -294,11 +294,19 @@ async function answer(
       nextCursor: null,
     });
   // The person's Bots, for Explore Bots: three in their list, one pinned, and one they hid.
-  if (method === "GET" && path === `${org}/bots`)
+  // Asked by section, as Explore Bots asks, each Bot is in the one section the server puts it in.
+  if (method === "GET" && path === `${org}/bots`) {
+    const group = url.searchParams.get("group");
+    const search = url.searchParams.get("search")?.toLowerCase();
+    const groupOf = (bot: { pinned?: boolean; mine?: boolean }) =>
+      bot.pinned ? "pinned" : bot.mine === false ? "shared" : "mine";
     return Response.json({
-      bots: url.searchParams.get("hidden") === "true" ? HIDDEN : LISTED,
+      bots: (url.searchParams.get("hidden") === "true" ? HIDDEN : LISTED)
+        .filter((bot) => !group || groupOf(bot) === group)
+        .filter((bot) => !search || bot.name.toLowerCase().includes(search)),
       nextCursor: null,
     });
+  }
   if (method === "GET" && path === `${org}/bot-order`)
     return Response.json({
       entries: LISTED.map((bot) => ({

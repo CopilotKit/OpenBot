@@ -19,6 +19,8 @@ export type BotMakerRequest = {
   copyFrom?: AgentProfile;
   /** What opened it, given focus back on close. The focused element when left out. */
   opener?: HTMLElement | null;
+  /** An agent's address from a link: New Bot starts on that agent, its address filled in. */
+  agentAddress?: string;
 };
 
 type Opened = (BotMakerRequest & { key: number }) | null;
@@ -77,13 +79,24 @@ export function useGoToNewBot(): (agentId: string) => void {
 
 /**
  * Where focus goes when New Bot closes: what opened it, while it is still on the page and drawn;
- * else the + that makes a Bot (`data-new-bot`); else wherever the dialog's own return lands.
+ * else the first New Bot that is drawn (`data-new-bot`: the rail's +, or the phone list's); else
+ * wherever the dialog's own return lands. The WAI-ARIA dialog pattern's rule: back to what opened
+ * it, or, when that is gone, to the control that carries on the same work.
  */
 export function returnFocusTo(
   opener: HTMLElement | null | undefined,
 ): HTMLElement | null {
-  if (opener?.isConnected && opener.getClientRects().length > 0) return opener;
-  return document.querySelector<HTMLElement>("[data-new-bot]");
+  if (drawn(opener)) return opener;
+  return (
+    [...document.querySelectorAll<HTMLElement>("[data-new-bot]")].find(drawn) ??
+    null
+  );
+}
+
+function drawn(
+  element: HTMLElement | null | undefined,
+): element is HTMLElement {
+  return Boolean(element?.isConnected && element.getClientRects().length > 0);
 }
 
 /** What a new Bot's first view says: the line under its name and the first thing to ask it. */
