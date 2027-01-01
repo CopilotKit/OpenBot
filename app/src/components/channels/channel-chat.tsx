@@ -5,6 +5,7 @@ import {
   UseAgentUpdate,
   useCopilotKit,
 } from "@copilotkit/react-core/v2";
+import { readTaskReport } from "@openbot/shared/orchestration";
 import { equalJitter, fullJitter } from "@openbot/shared/retry-wait";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -139,6 +140,7 @@ import {
 import { withRefusedTurns } from "@/lib/channels/refused-turns";
 import { rosterLineMatches, runReply } from "@/lib/channels/run-reply";
 import { onBotSaidOffTheList } from "@/lib/channels/said-off-the-list";
+import { onTaskEnded } from "@/lib/tasks/finished";
 import { turnDidWork } from "@/lib/channels/turn-did-work";
 import {
   onRunStartedAway,
@@ -500,6 +502,50 @@ export const NEWS_RETRY_DELAYS_MS = [1_000, 2_000, 4_000] as const;
  * at least half of it, the rest at random (`equalJitter`), so the store has its beat to catch up.
  */
 const LAG_RETRY_DELAYS_MS = [750, 1_500] as const;
+
+/**
+ * The longest a read for a task's report waits to ask again when the report isn't in yet, doubling
+ * (`equalJitter`). A task's end is heard as it happens, and its report is said only once the
+ * conversation that asked is free: right after the turn that handed the work out, most often, which
+ * can still be ending (the server waits from 2 s, doubling, for a busy conversation: tasks/reports.ts).
+ * Past these the report's own line in the list brings it, as any Bot's line does.
+ */
+const REPORT_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000] as const;
+
+/** A task's report a read of the history waits for: one of its ids not already on screen. */
+type AwaitedReport = { taskId: string; before: ReadonlySet<string> };
+
+/**
+ * What a read of the history is for. `opening`: the conversation opening. `news`: a Bot's line the
+ * list announced. `report`: a task that ended, whose report is said here.
+ */
+type HistoryAsk = {
+  opening?: boolean;
+  news?: ChannelActivitySignature;
+  report?: AwaitedReport;
+};
+
+/** The ids of the reports of this task held in these messages. */
+function reportIdsOf(
+  messages: readonly { id: string }[],
+  taskId: string,
+): Set<string> {
+  return new Set(
+    messages
+      .filter(({ id }) => readTaskReport(id)?.taskId === taskId)
+      .map(({ id }) => id),
+  );
+}
+
+/** Whether these messages hold a report of the task that the read began without. */
+function holdsReport(
+  messages: readonly { id: string }[],
+  report: AwaitedReport,
+): boolean {
+  for (const id of reportIdsOf(messages, report.taskId))
+    if (!report.before.has(id)) return true;
+  return false;
+}
 
 /** Whether `VOICE_WAIT_MS` has passed since `waiting` became true. Reset whenever it is false. */
 function useWaitedOut(waiting: boolean, key: string): boolean {
@@ -2013,9 +2059,7 @@ export function ChannelChat({
    * the platform's read of the thread can be a beat behind it.
    */
   /* The read below, for a turn that ends without the roster saying so: see `carryingOn`. */
-  const pullHistoryRef = useRef<
-    ((asked?: { opening?: boolean }) => void) | null
-  >(null);
+  const pullHistoryRef = useRef<((asked?: HistoryAsk) => void) | null>(null);
   /*
    * NOT WHILE THIS TAB'S OWN TURN IS GOING. A Bot's line said here from elsewhere can land while a
    * turn of this tab's is still reaching it: a task the Bot handed off finishes and its result is
@@ -2024,8 +2068,14 @@ export function ChannelChat({
    * the thread as it saw it (ag-ui-langgraph sends that snapshot on every run), and the conversation
    * showed the task's card as Done with no result under it until it was opened again. So that read
    * waits for the turn to be over, and the turn's end asks for it (`say`).
+   *
+   * WITH WHAT IT WAITED FOR. The read held back was for a line the list announced, or a task's
+   * report, which the store can be a beat behind on: read for it, it is asked again until it is in.
+   * Held as a plain "read once more", the turn's end read the store once, a beat early, found
+   * nothing new and stopped, and the result and its artifact card stayed off the screen until the
+   * conversation was opened again (FOUND IN THE END-TO-END RUN on staging, 1.5 candidate 258).
    */
-  const readAfterTurn = useRef(false);
+  const readAfterTurn = useRef<HistoryAsk | null>(null);
   useEffect(() => {
     const authoredActivity = (): ChannelActivitySignature | null => {
       const cache = queryClient.getQueryData<{
@@ -2082,10 +2132,10 @@ export function ChannelChat({
     const pull = ({
       opening = false,
       news,
-    }: {
-      opening?: boolean;
-      news?: ChannelActivitySignature;
-    } = {}) => {
+      // A task's report still waited for goes with every read until one brings it: a read for
+      // something else that takes over from the one waiting for it waits for it too.
+      report = awaitedReport ?? undefined,
+    }: HistoryAsk = {}) => {
       // News may be a refusal (a routine's, refused as this page sat open). The opening reads them
       // itself.
       if (!opening)
@@ -2112,7 +2162,14 @@ export function ChannelChat({
         // Nor while this tab's own turn is going: read when it ends. See `readAfterTurn`.
         const ownTurnGoing = () => {
           if (turnsRef.current === 0) return false;
-          readAfterTurn.current = true;
+          // What this read waited for, kept with anything another held-back read waited for.
+          const held = readAfterTurn.current;
+          const line = news ?? held?.news;
+          const awaited = report ?? held?.report;
+          readAfterTurn.current = {
+            ...(line ? { news: line } : {}),
+            ...(awaited ? { report: awaited } : {}),
+          };
           return true;
         };
         if (ownTurnGoing()) return;
@@ -2184,7 +2241,11 @@ export function ChannelChat({
                 continue;
               }
               // Every try failed: said over the view, with Try again, and asked again on reconnect.
-              newsRetry.current = () => pull(news ? { news } : {});
+              newsRetry.current = () =>
+                pull({
+                  ...(news ? { news } : {}),
+                  ...(report ? { report } : {}),
+                });
               setNewerReadFailed(true);
               unanswered.current = true;
               return;
@@ -2219,12 +2280,20 @@ export function ChannelChat({
               removed: snapshotRemoved.current,
             }),
           );
-          if (messages !== current.messages) {
+          const brought = messages !== current.messages;
+          if (brought) {
             current.setMessages(messages);
             // A call it brought in that waits on the person reaches its card (`waiting-calls.ts`).
             handWaitingCallsOver(copilotkit, current);
-            return;
           }
+          // A task's report waited for and not in yet: the store is asked again, longer, until it is.
+          if (report && !holdsReport(agentRef.current.messages, report)) {
+            if (lagTry >= REPORT_RETRY_DELAYS_MS.length) return;
+            delayMs = equalJitter(REPORT_RETRY_DELAYS_MS[lagTry] ?? 0);
+            lagTry += 1;
+            continue;
+          }
+          if (brought) return;
           // Nothing new, and the line it was for is on screen already: nothing more to read.
           if (!news || news.notice || holdsLine(news)) return;
           // The store can be a beat behind the list: asked again, a little later, twice.
@@ -2244,6 +2313,7 @@ export function ChannelChat({
             setRestoring(false);
             setEarlyHistory(null);
             awaited = null;
+            awaitedReport = null;
           }
         }
       })();
@@ -2269,6 +2339,8 @@ export function ChannelChat({
       : initialActivity;
     let heardWhileOpening: ChannelActivitySignature | null = initialActivity;
     let finishedAwayWhileOpening = false;
+    /** A task asked for here that ended, whose report no read has brought in yet (`onTaskEnded`). */
+    let awaitedReport: AwaitedReport | null = null;
     const hear = (activity: ChannelActivitySignature) => {
       if (sameActivity(selfReportedBotActivity.current, activity)) return;
       if (!activity.notice) awaited = activity;
@@ -2301,6 +2373,18 @@ export function ChannelChat({
       lastSeen = line;
       hear(line);
     });
+    /*
+     * A task asked for here ended (lib/tasks/finished.ts): its report is said here, with what it
+     * made, so the history is read until that report is in, whatever the list says or doesn't.
+     */
+    const offTaskEnded = onTaskEnded(channel.id, (taskId) => {
+      const report = {
+        taskId,
+        before: reportIdsOf(agentRef.current.messages, taskId),
+      };
+      awaitedReport = report;
+      if (openingOver) pull({ report, ...(awaited ? { news: awaited } : {}) });
+    });
     pullHistoryRef.current = pull;
     /*
      * THE BOT'S LINE THE ROSTER HAD ON OPENING IS READ FOR ONLY WHEN OPENING DIDN'T BRING IT. Opening
@@ -2328,7 +2412,10 @@ export function ChannelChat({
         pull({ opening: true, news: heard });
       } else {
         awaited = null;
-        if (finishedAwayWhileOpening) pull({ opening: true });
+        const ended = awaitedReport;
+        if (ended && holdsReport(agentRef.current.messages, ended))
+          awaitedReport = null;
+        if (finishedAwayWhileOpening || awaitedReport) pull({ opening: true });
       }
     })();
     return () => {
@@ -2336,6 +2423,7 @@ export function ChannelChat({
       unsubscribe();
       offFinishedAway();
       offSaidOffTheList();
+      offTaskEnded();
       pullHistoryRef.current = null;
     };
   }, [
@@ -3544,7 +3632,7 @@ export function ChannelChat({
                   existingMessageIds,
                 );
                 if (whole) reportReadBack(target);
-                readAfterTurn.current = true;
+                readAfterTurn.current ??= {};
               }
               return true;
             }
@@ -4176,10 +4264,12 @@ export function ChannelChat({
       // does not, and the last turn out is what takes the roster's working indicator down.
       if (turnsRef.current === 0) {
         void setChannelBusy({ channelId: channel.id, busy: false });
-        // A Bot's line said here while the turn went on is read now that it is over.
-        if (readAfterTurn.current) {
-          readAfterTurn.current = false;
-          pullHistoryRef.current?.();
+        // A Bot's line said here while the turn went on is read now that it is over, and waited
+        // for, with a task's report, as the read held back waited for them (`readAfterTurn`).
+        const held = readAfterTurn.current;
+        if (held) {
+          readAfterTurn.current = null;
+          pullHistoryRef.current?.(held);
         }
       }
       turnTokens.current.delete(turn);

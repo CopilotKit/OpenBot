@@ -32,8 +32,8 @@ import {
 import { ScreenLink } from "@/components/settings-tools/screen-link";
 import { WhereDoIChangeCard } from "@/components/settings-tools/where-do-i-change-card";
 import type { AgentProfile } from "@/lib/agents/queries";
-import { getGetBotDeterminedResponseMock } from "@/lib/api/generated/bot-instructions-and-skills/bot-instructions-and-skills.msw";
 import { getGetBotRunTraceResponseMock } from "@/lib/api/generated/bot-admin-audit/bot-admin-audit.msw";
+import { getGetBotDeterminedResponseMock } from "@/lib/api/generated/bot-instructions-and-skills/bot-instructions-and-skills.msw";
 import { ReportedErrorComponent } from "@/lib/error-reporting";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -255,7 +255,25 @@ const panelTitled = (view: ReturnType<typeof render>, name: string) =>
 // Every page the panel draws has an address: a compile-time check in from-address.tsx fails the
 // build on a page added without one.
 
-test("a page's address opens the Bot's chat with Bot settings on that page, Back walks up, and the address says no more", async () => {
+/** The side panel's params in the address (lib/sidebar-layout/panel-address.ts). */
+const panelIn = (router: ReturnType<typeof openApp>["router"]) => {
+  const { panel, panelBot, panelView, panelItem, panelTab } =
+    where(router).search;
+  return { panel, panelBot, panelView, panelItem, panelTab };
+};
+
+const botSettingsAt = (
+  view?: string,
+  item?: string,
+): ReturnType<typeof panelIn> => ({
+  panel: "bot-settings",
+  panelBot: BOT,
+  panelView: view,
+  panelItem: item,
+  panelTab: undefined,
+});
+
+test("a page's address opens the Bot's chat with Bot settings on that page, Back walks up, and the address keeps the page", async () => {
   for (const [page, title, backTo] of [
     ["memory", "Memory", ["Bot settings"]],
     ["identity", "Edit setup", ["Setup", "Bot settings"]],
@@ -269,7 +287,10 @@ test("a page's address opens the Bot's chat with Bot settings on that page, Back
     let panel = await panelTitled(view, title);
     await waitFor(() => {
       expect(where(router).path).toBe(`/channel/${MAIN_CHAT}`);
-      // A reload opens the chat alone: the address no longer names the page.
+      // The side panel's own address names the page, so a reload or a copied link opens it again.
+      expect(panelIn(router)).toEqual(
+        botSettingsAt(page === "profile" ? undefined : page),
+      );
       expect(where(router).search.botSettings).toBeUndefined();
     }, LONG);
     for (const next of backTo) {
@@ -302,8 +323,26 @@ test("Routines and Proactivity open the Bot's plan in the panel from their addre
   ] as const) {
     const { view, router } = openApp(botSettingsPath(BOT, page));
     const plan = await panelTitled(view, title);
+    // The plan panel's own address: the Bot's plan on its Routines tab, or its Proactivity.
     await waitFor(
-      () => expect(where(router).search.botSettings).toBeUndefined(),
+      () =>
+        expect(panelIn(router)).toEqual(
+          page === "routines"
+            ? {
+                panel: "plan",
+                panelBot: BOT,
+                panelView: undefined,
+                panelItem: undefined,
+                panelTab: "routines",
+              }
+            : {
+                panel: "proactivity",
+                panelBot: BOT,
+                panelView: undefined,
+                panelItem: undefined,
+                panelTab: undefined,
+              },
+        ),
       LONG,
     );
     fireEvent.click(within(plan).getByRole("button", { name: "Back" }));
@@ -350,6 +389,15 @@ test("the chat's address alone opens no Bot settings", async () => {
     view.queryByRole("complementary", { name: "Bot settings" }),
   ).toBeNull();
   expect(view.queryByRole("complementary", { name: "Memory" })).toBeNull();
+}, 30_000);
+
+test("the chat's earlier address of a page of Bot settings (`?botSettings=`) still opens it, said again as the panel's address", async () => {
+  const { view, router } = openApp(`/channel/${MAIN_CHAT}?botSettings=memory`);
+  await panelTitled(view, "Memory");
+  await waitFor(() => {
+    expect(panelIn(router)).toEqual(botSettingsAt("memory"));
+    expect(where(router).search.botSettings).toBeUndefined();
+  }, LONG);
 }, 30_000);
 
 /** Every old address of a Bot's page, and the page of Bot settings it is now. */
@@ -407,8 +455,9 @@ test("a skill's file has an address: it opens the file, Back walks to its skill,
     let panel = await panelTitled(view, "SKILL.md");
     await waitFor(() => {
       expect(where(router).path).toBe(`/channel/${MAIN_CHAT}`);
-      expect(where(router).search.botSettings).toBeUndefined();
-      expect(where(router).search.botFile).toBeUndefined();
+      expect(panelIn(router)).toEqual(
+        botSettingsAt("botSkillFile", `${SKILL.slug}/SKILL.md`),
+      );
     }, LONG);
     await waitFor(
       () =>
@@ -541,8 +590,7 @@ test("a link to one run's trace opens its Agent trace in Bot settings with the n
     );
     await waitFor(() => {
       expect(where(router).path).toBe(`/channel/${MAIN_CHAT}`);
-      expect(where(router).search.botSettings).toBeUndefined();
-      expect(where(router).search.botSettingsItem).toBeUndefined();
+      expect(panelIn(router)).toEqual(botSettingsAt("trace", RUN));
     }, LONG);
     for (const next of ["Activity", "Bot settings"]) {
       fireEvent.click(within(panel).getByRole("button", { name: "Back" }));
