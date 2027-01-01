@@ -41,7 +41,9 @@ never at a second host or port. Two variables say how; set one of them, not both
   the socket as a whole address, and with the server in a container there is none to write without
   a public URL. Without one a checkout keeps the gateway's own port for the browser, as before. The
   socket needs a signed-in session, and the gateway still checks the join token on it. `off` or
-  unset is off, and any other value refuses to start.
+  unset is off, and any other value refuses to start. Whatever it says, the server always carries a
+  shared conversation's socket at that address, so a person taken out of the conversation is cut
+  off mid-reply on every deployment; a person's own conversations follow this setting.
 - `INTELLIGENCE_BROWSER_GATEWAY_WS_URL` names where the browser reaches the gateway when the server
   does not carry it: a path on OpenBot's own address, such as `/client`, where whatever is in front
   of OpenBot sends that path straight to the gateway (the Helm chart's Ingress or HTTPRoute does,
