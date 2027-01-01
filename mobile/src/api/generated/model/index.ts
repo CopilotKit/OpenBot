@@ -1130,6 +1130,7 @@ export * from "./routineRunSource";
 export * from "./routineSentence";
 export * from "./routineStartsOn";
 export * from "./routineSwitch";
+export * from "./routineWaiting";
 export * from "./runStopReason";
 export * from "./savedLogin";
 export * from "./savedLoginCounts";
