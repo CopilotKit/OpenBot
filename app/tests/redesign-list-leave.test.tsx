@@ -523,21 +523,14 @@ test("on Home a subthread's row offers Delete and a main chat's row doesn't; Del
     ...conversations,
   ];
   const { container } = view("/");
-  await waitFor(() => expect(rowButton(container, MAIN)).toBeTruthy(), {
+  await waitFor(() => expect(rowButton(container, MINE)).toBeTruthy(), {
     timeout: 3000,
   });
-
-  const main = await menuOf(container, MAIN);
-  expect(main).not.toContain("remove");
-  expect(main).not.toContain("leave");
-  act(() => {
-    fireEvent.keyDown(document.activeElement ?? document.body, {
-      key: "Escape",
-    });
-  });
-  await waitFor(() =>
-    expect(document.querySelectorAll("[data-action]").length).toBe(0),
-  );
+  /*
+   * The main chat has no row at all, so no Delete to offer: a list of subthreads never draws one,
+   * whatever a server sends (FOUND ON STAGING, 1.5, 244: drawn, it was highlighted as the page open).
+   */
+  expect(rowButton(container, MAIN)).toBeFalsy();
 
   const mine = await menuOf(container, MINE);
   expect(mine.at(-2)).toBe("archive");
@@ -568,7 +561,7 @@ test("on Home a subthread's row offers Delete and a main chat's row doesn't; Del
       document.querySelector("[data-shell-announcer]")?.textContent?.trim(),
     ).toBe("Subthread deleted."),
   );
-  expect(rowButton(container, MAIN)).toBeTruthy();
+  expect(rowButton(container, MAIN)).toBeFalsy();
   // Once: nothing wrote again after it went.
   expect(writes).toHaveLength(1);
 });

@@ -283,8 +283,15 @@ on a phone). New Bot opens over the page you're on; close it and you're back whe
 - A subthread row's options have **Move to…** for a subthread you're driving alone with its Bot
   (see [Chat options and Subthread options](#chat-options-and-subthread-options)), and **All
   subthread options** opens the subthread with its options open.
-- The filter at the top of the list shows the subthreads you're driving, the ones a Bot is driving,
-  or both.
+- The filter at the top of the list (**Filter subthreads**) shows the subthreads you're driving
+  (**You're driving**), the work your Bots are doing on their own (**Bots are driving**), or both
+  (**All subthreads**). Each choice says how many it holds, counted across the whole list even before
+  you've scrolled to its end. On Home the list holds every Bot's subthreads: the ones you started
+  from your chats with them, the work they handed out, and the conversations you share with people.
+  Your chats with your Bots themselves, and archived subthreads, aren't in it.
+- The list keeps up by itself, in every window you have open: take a subthread over, or hand it
+  back, and it moves to the other choice, with the counts.
+- You can ask a Bot too: "which subthreads are my Bots driving?" or "what am I driving for Atlas?"
 
 ### Leave or delete a shared conversation
 
@@ -585,17 +592,41 @@ it, as if you had sent it there.
 - **Goals** lists the Bot's goals and how many are active. An active goal whose Bot has recorded its
   progress as numbers shows them with a bar, such as "4,400 of 5,000 signups"; otherwise it shows the
   Bot's own words for it. **Set a goal** opens New routine for this Bot the same way, with **Advanced
-  settings** open at **Done when**: what you write there makes a goal, and Create shows the Goals list.
+  settings** open at **Done when**. A goal on a schedule needs it: say what counts as reaching the
+  goal, or Create shows what's missing under the field and makes nothing. Create then shows the Goals
+  list. (A Bot can still set a goal for you without it, as the Routines page can.)
 
 Press a routine or a goal to open it in the panel: **Run now**, **Edit**, its switch (**Routine on**
 or **Goal on**), **Complete** for a goal, its conversation, its runs, and **Delete**, which asks
 first. A routine's **Edit** opens Edit routine in a window over the panel; **Save** changes it and
-closes the window. A goal's **Edit** opens the goal's page. A goal also lists its **Starts**: each
+closes the window. A goal's **Edit** opens Edit goal the same way, with its **Name**, **What to do**
+and **Done when**; **Save** changes it and the goal stays open in the panel. A goal also lists its **Starts**: each
 schedule that runs it, with a switch to turn that schedule off or on. Each run says how it went and
 when, and opens its conversation. **Back** returns to the list where you left it. Under the Routines
 and Goals lists,
 **Proactivity** opens the Bot's Proactivity, and **Routines for all Bots** lists every Bot's routines
 and goals, under the box that writes a routine from a sentence.
+
+#### Work panels beside your chat with a Bot
+
+In your chat with a Bot, **Show work panels** at the top of the chat puts three short summaries beside
+it: the Bot's **Tasks**, **Routines** and **Goals**. **Hide work panels** puts them away. They start
+hidden, and this browser remembers your choice for every Bot. While they show, the heading's Tasks,
+Routines and Goals step aside, since each summary's title opens the same panel on its tab.
+
+- **Tasks** shows up to three things the Bot holds: what waits on you first, then what it is working
+  on. Something the Bot found opens for you to review, and a task it is working on opens where it
+  works. Anything else opens the Bot's Tasks with that task brought forward and its answer open.
+- **Routines** shows up to three of the Bot's routines with when each runs, and **Run now** on one
+  that can start now.
+- **Goals** shows up to two of the Bot's goals, with their numbers and a bar when the Bot has recorded
+  them.
+
+Each summary's **+** gives the Bot a task, schedules a routine or sets a goal, the same as in the
+panel, and **View all** opens the whole list when there are more. While the panel shows one of them,
+it stands in for the summaries. They show only where the chat has room: on a narrow window and on a
+phone, use the heading's Tasks, Routines and Goals instead. Your Bot can read the same lists for you:
+ask it what's on its Tasks list, or which routines and goals it has.
 
 ## Your chat with a Bot, and its subthreads
 
@@ -690,6 +721,21 @@ you can only read the conversation.
 - Labels say when each day starts: **Today**, **Yesterday**, or the date.
 - Read further up while something new arrives, and the round arrow above the message box says **New
   update**. Press it to go to the latest message. The keyboard carries on from there.
+
+#### Open a conversation at a message
+
+Some links open a conversation at one message instead of at its end: **Show in conversation** on an
+artifact or a file, a file found in search, **Show in chat** in a conversation's files and links, a
+waiting approval in your Inbox, and the notice you get when somebody mentions you in a shared
+conversation or group. The conversation loads its older messages until that one is there, puts it
+in view and outlines it. New messages don't pull you away to the end: the round arrow says **New
+update** until you go down. The outline goes as soon as you scroll, click or type.
+
+If the message has been deleted, or isn't in that conversation, OpenBot says **This message is no
+longer in the conversation.** and opens it at its end.
+
+A Bot can send you to a message too: a file it finds with **list conversation files** has **Show in
+chat** on its card. This works the same for every Bot, yours or one you connected.
 
 ### Chat options and Subthread options
 
@@ -1212,6 +1258,12 @@ In the new design the canvas opens in the side panel, with two buttons under its
 
 - **Make this an artifact** asks the Bot to keep the answer as an artifact, as the same button under
   a drawn answer does. It's there while you can write in the conversation.
+- **Open artifact** takes its place once the Bot has made that answer into an artifact, and opens
+  the artifact beside the conversation. The Bot tells OpenBot which drawing the artifact came from
+  when it makes it, so the canvas knows. The button under that drawn answer in the conversation
+  turns into **Open artifact** too. An artifact you can no longer open doesn't count, and
+  **Make this an artifact** comes back. An answer drawn as a web page or by a gallery card has no
+  drawing for OpenBot to remember, so its button stays **Make this an artifact**.
 - **Show in conversation** takes you to the answer's card in the conversation.
 
 ## Make the canvas wider or narrower

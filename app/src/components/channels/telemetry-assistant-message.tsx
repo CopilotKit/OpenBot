@@ -4,7 +4,9 @@ import {
   useCopilotChatConfiguration,
 } from "@copilotkit/react-core/v2";
 import { type ComponentProps, createContext, useContext, useMemo } from "react";
-import { IconLayoutCollage } from "@/components/icons";
+import { IconCanvas, IconLayoutCollage } from "@/components/icons";
+import { Button } from "@/components/ui/button";
+import { useRedesign } from "@/lib/deployment/queries";
 import {
   type ResultReference,
   recordResultAction,
@@ -150,18 +152,50 @@ export function ReplyToolbar({
 
 /**
  * The toolbar under an answer a Bot drew: "Make this an artifact", as Claude offers "Save as
- * artifact" on each of its visuals. The SDK's own toolbar and toolbar button, so it is drawn exactly
- * as Copy is under a reply: an icon, its name in a tooltip and to a screen reader.
+ * artifact" on each of its visuals.
+ *
+ * In the new design, the design's labelled action under a drawing (`.replyTools.drawn .act`): the
+ * canvas mark and its words, on a fine edge. Drawn as an icon alone, it was a lone grid mark under
+ * a table, a chart or a card, with nothing saying what it does (only a tooltip, which a finger never
+ * sees). Today's design keeps the SDK's own toolbar button, drawn as Copy is under a reply.
+ *
+ * `opens`: the drawing was made into an artifact, and the action is "Open artifact", as the canvas's
+ * is for the same drawing (`useArtifactFromDrawing`).
  */
-export function MakeArtifactToolbar({ onPress }: { onPress: () => void }) {
+export function MakeArtifactToolbar({
+  onPress,
+  opens = false,
+}: {
+  onPress: () => void;
+  opens?: boolean;
+}) {
+  const redesign = useRedesign();
+  const label = opens ? "Open artifact" : "Make this an artifact";
+  const testId = opens ? "open-artifact" : "make-artifact";
+  if (redesign)
+    return (
+      <div className="flex items-center" data-slot="drawn-actions">
+        <Button
+          aria-label={label}
+          className="h-auto gap-[7px] border-border bg-transparent px-[11px] py-[7px] text-13 font-[510] text-muted-foreground shadow-none [&_svg]:size-4"
+          data-testid={testId}
+          onClick={onPress}
+          type="button"
+          variant="outline"
+        >
+          <IconCanvas aria-hidden="true" />
+          {label}
+        </Button>
+      </div>
+    );
   return (
     <div data-copilotkit="" style={{ display: "contents" }}>
       <CopilotChatAssistantMessage.Toolbar>
         <div className="cpk:flex cpk:w-full cpk:items-center cpk:gap-1">
           <CopilotChatAssistantMessage.ToolbarButton
-            data-testid="make-artifact"
+            data-testid={testId}
             onClick={onPress}
-            title="Make this an artifact"
+            title={label}
           >
             <IconLayoutCollage className="cpk:size-[18px]" />
           </CopilotChatAssistantMessage.ToolbarButton>

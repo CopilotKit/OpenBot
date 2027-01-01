@@ -33,6 +33,8 @@ const shots = process.env.OPENBOT_APP_SHOTS;
 
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
+/** The moment the page is drawn at, on its own clock (browser-clock-pinned.test.ts says why). */
+const DRAWN_AT = "2026-12-10T12:00:00Z";
 
 /** geometry.js, scene `taskList`, desktop-light. */
 const TASK_LIST = {
@@ -172,7 +174,6 @@ async function style(page: Page) {
 
 type Engine = "chromium" | "webkit";
 type Theme = "light" | "dark";
-
 async function open(
   engine: Engine,
   theme: Theme,
@@ -196,6 +197,9 @@ async function open(
     colorScheme: theme,
     reducedMotion: "reduce",
   });
+  // The fixture's times are made off the page's clock, so the page's Date says one stated moment
+  // (a weekday's midday), never the real one; its timers run as usual.
+  await page.clock.setFixedTime(DRAWN_AT);
   page.on("pageerror", (error) => console.error(error));
   await page.route(`${ORIGIN}/**`, (route) => {
     const url = new URL(route.request().url());
@@ -248,18 +252,15 @@ async function save(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `${name}.png`) });
 }
 
-/** Wait until the stand-in server was sent a write that matches, and fail with what it was sent. */
+/** Wait until the stand-in server was sent a write that matches, within the test's own limit. */
 async function sentOne(page: Page, write: RegExp) {
-  await page
-    .waitForFunction(
-      (source) =>
-        (window as unknown as { sent: string[] }).sent.some((one) =>
-          new RegExp(source).test(one),
-        ),
-      write.source,
-      { timeout: 5_000 },
-    )
-    .catch(() => undefined);
+  await page.waitForFunction(
+    (source) =>
+      (window as unknown as { sent: string[] }).sent.some((one) =>
+        new RegExp(source).test(one),
+      ),
+    write.source,
+  );
   const sent = await page.evaluate(
     () => (window as unknown as { sent: string[] }).sent,
   );
@@ -714,6 +715,174 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
     });
 
   for (const engine of engines)
+    test(`Set a goal refuses an empty Done when in its own field, then makes the goal, in ${engine}`, async () => {
+      const page = await open(engine, "light", DESKTOP);
+      try {
+        await page.locator("#open-goals").click();
+        const panel = page.getByRole("complementary", {
+          name: "Growth Analyst",
+        });
+        await panel.locator("#plan-goal-goal_signups").waitFor();
+        await panel.getByRole("button", { name: "Set a goal" }).click();
+        const form = page.getByRole("dialog", { name: "New routine" });
+        await form.waitFor();
+        await style(page);
+        await form
+          .getByRole("textbox", { name: "What to do" })
+          .fill("Convert 16% of trials.");
+        const doneWhen = form.getByRole("textbox", { name: "Done when" });
+        await form.getByRole("button", { name: "Create" }).click();
+        // Refused in the field's own place: marked, said under it, and focus taken there.
+        await expectSettled(() => doneWhen.getAttribute("aria-invalid")).toBe(
+          "true",
+        );
+        await expectSettled(async () => {
+          const said = await doneWhen.getAttribute("aria-describedby");
+          return said ? page.locator(`#${said}`).isVisible() : false;
+        }).toBe(true);
+        await expectSettled(() =>
+          doneWhen.evaluate((field) => field === document.activeElement),
+        ).toBe(true);
+        // at once: the refusal above was drawn after Create was pressed, and it sends nothing
+        expect(await sentCount(page, /^POST /)).toBe(0);
+
+        await doneWhen.fill("16% of this month's trials convert.");
+        await expectSettled(() => doneWhen.getAttribute("aria-invalid")).toBe(
+          "false",
+        );
+        await form.getByRole("button", { name: "Create" }).click();
+        await sentOne(
+          page,
+          /^POST \/goals .*"successCriteria":"16% of this month's trials convert\."/,
+        );
+        await form.waitFor({ state: "hidden" });
+        // A goal made from Goals is shown on Goals.
+        await expectSettled(() =>
+          panel
+            .getByRole("tab", { name: "Goals" })
+            .getAttribute("aria-selected"),
+        ).toBe("true");
+        await panel.locator("#plan-goal-goal_made").waitFor();
+      } finally {
+        await page.close();
+      }
+    });
+
+  for (const engine of engines)
+    test(`Edit goal opens over the goal's view with every field, and Save stays on the view, in ${engine}`, async () => {
+      const page = await open(engine, "light", DESKTOP);
+      try {
+        await page.locator("#open-goals").click();
+        const panel = page.getByRole("complementary", {
+          name: "Growth Analyst",
+        });
+        await panel.locator("#plan-goal-goal_posts").click();
+        const view = page.getByRole("complementary", { name: "Goal" });
+        await view
+          .getByRole("heading", { name: "Publish four launch posts" })
+          .waitFor();
+        await style(page);
+        const edit = view.getByRole("button", { name: "Edit" });
+
+        // Escape closes it and writes nothing; focus is back on Edit.
+        await edit.click();
+        const form = page.getByRole("dialog", { name: "Edit goal" });
+        await form.waitFor();
+        await page.keyboard.press("Escape");
+        await form.waitFor({ state: "hidden" });
+        // The goal's view stays under it: Escape is the dialog's, not the panel's.
+        await view
+          .getByRole("heading", { name: "Publish four launch posts" })
+          .waitFor();
+        await expectSettled(() =>
+          edit.evaluate((button) => button === document.activeElement),
+        ).toBe(true);
+
+        await edit.click();
+        await form.waitFor();
+        await style(page);
+        // The goal page's Details, filled with what it is now.
+        await expectSettled(() =>
+          form.getByRole("textbox", { name: "Name" }).inputValue(),
+        ).toBe("Publish four launch posts");
+        await expectSettled(() =>
+          form.getByRole("textbox", { name: "What to do" }).inputValue(),
+        ).toBe("Draft and publish four posts for the launch.");
+        await expectSettled(() =>
+          form.getByRole("textbox", { name: "Done when" }).inputValue(),
+        ).toBe("Four posts published.");
+        // Focus stays inside while it is open.
+        await page.keyboard.press("Shift+Tab");
+        await expectSettled(() =>
+          form.evaluate((dialog) => dialog.contains(document.activeElement)),
+        ).toBe(true);
+        await form
+          .getByRole("textbox", { name: "Name" })
+          .fill("Publish five launch posts");
+        await form.getByRole("button", { name: "Save" }).click();
+        await sentOne(
+          page,
+          /^PATCH \/goals\/goal_posts \{"title":"Publish five launch posts"\}$/,
+        );
+        await form.waitFor({ state: "hidden" });
+        // The goal's view stays, with its new name, and focus is back on Edit.
+        await view
+          .getByRole("heading", { name: "Publish five launch posts" })
+          .waitFor();
+        await expectSettled(() =>
+          edit.evaluate((button) => button === document.activeElement),
+        ).toBe(true);
+        // at once: the Save above was answered once, and Escape wrote nothing
+        expect(await sentCount(page, /^PATCH \/goals/)).toBe(1);
+      } finally {
+        await page.close();
+      }
+    });
+
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const [name, viewport] of [
+        ["desktop", DESKTOP],
+        ["phone", PHONE],
+      ] as const)
+        test(`Edit goal over the panel is the design's dialog at 1440 and a full-height sheet at 390: ${name}, ${theme}, in ${engine}`, async () => {
+          const page = await open(engine, theme, viewport);
+          try {
+            await page.locator("#open-goals").click();
+            const panel = page.locator("#side-panel");
+            await panel.locator("#plan-goal-goal_signups").waitFor();
+            await style(page);
+            await panel.locator("#plan-goal-goal_signups").click();
+            await panel.locator("[data-run-status]").first().waitFor();
+            await style(page);
+            await panel.getByRole("button", { name: "Edit" }).click();
+            const form = page.getByRole("dialog", { name: "Edit goal" });
+            await form.getByRole("textbox", { name: "Done when" }).waitFor();
+            await style(page);
+            const box = await measure(page, "[data-slot=dialog-content]");
+            if (name === "desktop") {
+              // #desk: 490px wide, centred over the page (scene newGoal; Edit goal is the same desk).
+              near(box.w, 490);
+              near(box.x, 475);
+              near(box.y, (DESKTOP.height - box.h) / 2);
+            } else {
+              // #desk 0,20 390x824 (scene newGoal, phone-light).
+              near(box.x, 0);
+              near(box.w, 390);
+              near(box.y, 20);
+              near(box.h, 824);
+            }
+            const buttons = await measure(page, "[data-slot=dialog-footer]");
+            expect(buttons.y + buttons.h).toBeLessThanOrEqual(
+              box.y + box.h + 0.5,
+            );
+            await save(page, `edit-goal-${name}-${theme}-${engine}`);
+          } finally {
+            await page.close();
+          }
+        });
+
+  for (const engine of engines)
     test(`A goal's view lists its schedule with its switch and its runs, in ${engine}`, async () => {
       const page = await open(engine, "light", DESKTOP);
       try {
@@ -764,6 +933,51 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
           view.locator("[data-run-status]").count(),
         ).toBe(0);
         await expectSettled(() => view.locator(".plan-empty").count()).toBe(1);
+      } finally {
+        await page.close();
+      }
+    });
+
+  for (const engine of engines)
+    test(`A goal's Starts says it runs when asked only when nothing starts it, in ${engine}`, async () => {
+      const page = await open(engine, "light", DESKTOP);
+      try {
+        await page.locator("#open-goals").click();
+        const panel = page.getByRole("complementary", {
+          name: "Growth Analyst",
+        });
+        const view = page.getByRole("complementary", { name: "Goal" });
+        // The wording is what's under test: the design's note for a goal with no start.
+        const whenAsked = view.getByText(
+          "Run this goal when you ask, or add a start.",
+          { exact: true },
+        );
+
+        // Nothing starts it: no schedule, app event or trigger.
+        await panel.locator("#plan-goal-goal_posts").click();
+        await view
+          .getByRole("heading", { name: "Publish four launch posts" })
+          .waitFor();
+        await whenAsked.waitFor();
+
+        // A schedule starts it: no note.
+        await view.getByRole("button", { name: "Back" }).click();
+        await panel.locator("#plan-goal-goal_signups").click();
+        await view
+          .getByRole("switch", { name: "Every Monday at 9:00 AM" })
+          .waitFor({ state: "attached" });
+        await expectSettled(() => whenAsked.count()).toBe(0);
+
+        // A trigger alone starts it: its row, and no note.
+        await view.getByRole("button", { name: "Back" }).click();
+        await panel.locator("#plan-goal-goal_desk").click();
+        await view
+          .getByRole("heading", { name: "Clear the deal desk queue" })
+          .waitFor();
+        await view
+          .locator("[data-trigger-id=trg_webhook]")
+          .waitFor({ state: "attached" });
+        await expectSettled(() => whenAsked.count()).toBe(0);
       } finally {
         await page.close();
       }
