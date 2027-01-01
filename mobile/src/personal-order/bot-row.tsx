@@ -153,7 +153,9 @@ export function BotRow({
         <View className="min-w-0 flex-1">
           <Text
             numberOfLines={1}
-            className="font-semibold text-[16px] leading-[24px]"
+            // The design's Bot name on a phone row: 560.
+            weight={560}
+            className="text-[16px] leading-[24px]"
           >
             {bot.name}
           </Text>

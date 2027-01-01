@@ -205,7 +205,8 @@ test("the scan finds a label, an attribute, a short label string and a doc's lab
     "</h2>;",
     'const b = <Badge aria-label="Being handled" />;',
     'const c = item.needsYou ? "needs you" : item.status;',
-    "const d = `Needs you: ${count}`;",
+    // A template literal in the sampled source, written in two parts so this file holds none.
+    "const d = `Needs you: $" + "{count}`;",
     "// Needs you in a comment is not shown.",
     'const e = "Tell the person when something needs you, and only then.";',
     "const f = needsYou && being_handled;",
@@ -219,7 +220,7 @@ test("the scan finds a label, an attribute, a short label string and a doc's lab
   ]);
   const schedule = [
     'const a = "On your Chief of Staff\'s schedule";',
-    "const b = `Looks on your Chief of Staff's schedule ${when}`;",
+    "const b = `Looks on your Chief of Staff's schedule $" + "{when}`;",
     "const c = <p>Checks on your Chief of Staff's schedule</p>;",
     "// The Chief of Staff's schedule, in a comment, is not shown.",
     'const d = "On your checks across Bots\' schedule";',

@@ -50,7 +50,9 @@ export function MainChatTitle({
         <BotOrb seed={bot.seed} finish={bot.finish} name={bot.name} size={21} />
         <Text
           numberOfLines={1}
-          className="shrink font-semibold text-[16px] tracking-[-0.35px]"
+          // The design's `#botDetails` on a phone: 590.
+          weight={590}
+          className="shrink text-[16px] tracking-[-0.35px]"
         >
           {bot.name}
         </Text>
@@ -69,7 +71,9 @@ export function SubthreadTitle({ title }: { title: string }) {
     <Text
       accessibilityRole="header"
       numberOfLines={2}
-      className="min-w-0 shrink px-[5px] font-semibold text-[16px] leading-[20px] tracking-[-0.32px]"
+      // The chat's heading weight in the design (its `#chatApp h2`): 610.
+      weight={610}
+      className="min-w-0 shrink px-[5px] text-[16px] leading-[20px] tracking-[-0.32px]"
     >
       {title}
     </Text>

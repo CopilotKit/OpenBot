@@ -56,7 +56,8 @@ export function DriverBar({
         >
           {line.lead ? (
             <Text
-              className="font-medium text-foreground"
+              weight={535}
+              className="text-foreground"
               style={{ fontSize: 14 }}
             >
               {line.lead}
@@ -82,7 +83,9 @@ export function DriverBar({
         }}
       >
         <Text
-          className={strong ? "font-semibold" : "font-semibold text-muted"}
+          // The design's Take over: 560 (its `.takeOver`).
+          weight={560}
+          className={strong ? undefined : "text-muted"}
           style={{
             fontSize: 13,
             lineHeight: 16,

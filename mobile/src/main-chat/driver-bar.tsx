@@ -52,7 +52,7 @@ export function DriverBar({
           numberOfLines={2}
           className="shrink text-[14px] leading-[19px] tracking-[-0.18px] text-muted"
         >
-          <Text className="font-medium text-[14px] text-foreground">
+          <Text weight={535} className="text-[14px] text-foreground">
             {bot.name}
           </Text>
           {whole ? " is driving this subthread" : " is driving"}
@@ -66,7 +66,8 @@ export function DriverBar({
             className="min-h-11 min-w-11 items-center justify-center rounded-md px-1"
           >
             <Text
-              className="font-semibold text-[13px]"
+              weight={560}
+              className="text-[13px]"
               style={paint ? { color: paint.composer.choiceInk } : undefined}
             >
               {review}
@@ -92,8 +93,10 @@ export function DriverBar({
         >
           <Text
             numberOfLines={1}
+            // The design's Take over: 560 (its `.takeOver`).
+            weight={560}
             className={cn(
-              "font-semibold text-[13px] leading-4 tracking-[-0.16px]",
+              "text-[13px] leading-4 tracking-[-0.16px]",
               asksUser && "text-muted",
             )}
             style={
