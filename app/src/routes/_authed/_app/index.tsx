@@ -38,6 +38,7 @@ import { BusinessLink } from "@/components/edition/business-link";
 import { HomeField, useHomeIntro } from "@/components/home/home-field";
 import { IconChip, IconShieldCheck } from "@/components/icons";
 import { SidebarToggleBar } from "@/components/layout/sidebar-toggle";
+import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { HomeRecipient } from "@/components/main-chat/home-recipient";
 import { useHomeMainChat } from "@/components/main-chat/use-home-main-chat";
 import { useNarrowHomeBox } from "@/components/main-chat/use-narrow-home-box";
@@ -606,6 +607,8 @@ function RouteComponent() {
         <SidebarToggleBar>
           {/* In the new design OpenBot for Business is in the account menu (rail-footer.tsx). */}
           {main.on ? null : <BusinessLink />}
+          {/* The new design's corner Search (`#homeSearch`); nothing in today's design. */}
+          <HeadSearchButton />
         </SidebarToggleBar>
       </div>
       {/*

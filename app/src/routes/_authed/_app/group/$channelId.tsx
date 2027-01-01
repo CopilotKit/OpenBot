@@ -31,6 +31,7 @@ import {
   detailFitsBeside,
 } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
+import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import {
   BACK,
   BackFace,
@@ -279,6 +280,7 @@ function GroupBody({
                 {/* Who else has it open: a shared conversation's people only. */}
                 <HereNow channelId={channelId} enabled={shared} />
                 {filesButton}
+                <HeadSearchButton />
               </div>
             </>
           )}
