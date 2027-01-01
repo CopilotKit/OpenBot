@@ -9,6 +9,7 @@ import {
   updateCheckIn,
 } from "../src/api/generated/check-ins/check-ins";
 import { updateChiefOfStaffCoverage } from "../src/api/generated/chief-of-staff/chief-of-staff";
+import { raiseHeldBackItem } from "../src/api/generated/proactivity-activity/proactivity-activity";
 import { listConversations } from "../src/api/generated/conversations/conversations";
 import type { CheckIn } from "../src/api/generated/model";
 import { authClient } from "../src/auth";
@@ -178,6 +179,20 @@ export default function BotProactivityScreen() {
     void action.run("resume", async () => {
       await deleteCheckInPause(ORGANIZATION_ID, botId);
       readAgain(KINDS.needsYou);
+    });
+  /**
+   * Raise anyway: what the checks across Bots held back comes to the person, in Inbox under For review,
+   * and opens there, as the web app's Raise anyway opens Inbox.
+   */
+  const raiseAnyway = (itemId: string) =>
+    void action.run(`raise:${itemId}`, async () => {
+      const raised = await raiseHeldBackItem(ORGANIZATION_ID, ME, itemId);
+      await closed.refresh();
+      readAgain(KINDS.needsYou);
+      router.push({
+        pathname: "/check-in-item",
+        params: { itemId: raised.itemId },
+      });
     });
 
   return (
@@ -351,25 +366,52 @@ export default function BotProactivityScreen() {
           )}
           {closed.data?.length ? (
             <Rows>
-              {closed.data.map((closedItem) => (
-                <Row
-                  key={closedItem.item.id}
-                  icon={
-                    closedItem.outcome === "raised" ? IconCheck : IconEyeOff
-                  }
-                  title={closedItem.item.title}
-                  description={`${words.closedBy} · ${closedLine(closedItem, new Date(), zone)}`}
-                  onPress={
-                    closedItem.raisedAsItemId
-                      ? () =>
-                          router.push({
-                            pathname: "/check-in-item",
-                            params: { itemId: closedItem.raisedAsItemId ?? "" },
-                          })
-                      : undefined
-                  }
-                />
-              ))}
+              {closed.data.map((closedItem) => {
+                const line = `${words.closedBy} · ${closedLine(closedItem, new Date(), zone)}`;
+                // Held back and not raised since: why, and Raise anyway, as the web app's tab has.
+                const held =
+                  closedItem.outcome === "held" && !closedItem.raisedAsItemId;
+                return (
+                  <Row
+                    key={closedItem.item.id}
+                    icon={
+                      closedItem.outcome === "raised" ? IconCheck : IconEyeOff
+                    }
+                    title={closedItem.item.title}
+                    description={
+                      held
+                        ? `${line}\n${closedItem.why?.trim() || "No reason given"}`
+                        : line
+                    }
+                    wholeDescription={held}
+                    trailing={
+                      held ? (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          isDisabled={Boolean(action.busy)}
+                          onPress={() => raiseAnyway(closedItem.item.id)}
+                        >
+                          {action.busy === `raise:${closedItem.item.id}`
+                            ? "Raising…"
+                            : "Raise anyway"}
+                        </Button>
+                      ) : undefined
+                    }
+                    onPress={
+                      closedItem.raisedAsItemId
+                        ? () =>
+                            router.push({
+                              pathname: "/check-in-item",
+                              params: {
+                                itemId: closedItem.raisedAsItemId ?? "",
+                              },
+                            })
+                        : undefined
+                    }
+                  />
+                );
+              })}
             </Rows>
           ) : null}
         </Section>

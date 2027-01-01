@@ -31,6 +31,7 @@ export function changeView({
   commit,
   drawn,
   withinMs = DRAWN_WITHIN_MS,
+  notDrawn,
   ended,
 }: {
   /** The change itself: made at once, with or without a transition. */
@@ -39,6 +40,8 @@ export function changeView({
   drawn?: () => boolean;
   /** How long the update may wait for `drawn`. */
   withinMs?: number;
+  /** When the new view wasn't drawn in time and the transition is skipped: a motion of its own instead. */
+  notDrawn?: () => void;
   /** After the transition, or at once when there is none. */
   ended?: () => void;
 }): "transition" | "none" {
@@ -63,8 +66,10 @@ export function changeView({
     transition = start(async () => {
       committed = true;
       flushSync(commit);
-      if (drawn && !(await appeared(drawn, withinMs)))
+      if (drawn && !(await appeared(drawn, withinMs))) {
+        notDrawn?.();
         transition?.skipTransition();
+      }
     });
   } catch {
     // A browser that refuses to start one (a hidden document, another in the way) still changes.
