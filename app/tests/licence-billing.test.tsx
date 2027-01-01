@@ -41,11 +41,11 @@ import {
 } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
+import { StartElsewhereButton } from "@/components/channels/start-elsewhere-button";
 import { LicenceBanner } from "@/components/layout/licence-banner";
 import { BillingLayer } from "@/components/licence/billing-bar";
 import { CardNeededDialog } from "@/components/plan/card-needed-dialog";
 import type { Billing } from "@/lib/api/generated/model";
-import { clientRequest } from "@/lib/client";
 import { billingKey } from "@/lib/licence/billing";
 import { forgetClosedBillingNotice } from "@/lib/licence/billing-notice";
 import {
@@ -107,6 +107,7 @@ let unsaved: boolean;
 /** Where connecting stands, as Managed updates reads it, and how many times Connect was pressed. */
 let management: Record<string, unknown>;
 let connects: number;
+let conversationStarts: number;
 /** What Connect is refused with, as the server refuses an ended key with nothing paid. */
 let refusal: string | null;
 
@@ -235,13 +236,14 @@ const server = setupServer(
       { status: 409 },
     );
   }),
-  http.post(`${API}/conversations`, () =>
-    problem(
+  http.post(`${API}/conversations`, () => {
+    conversationStarts += 1;
+    return problem(
       402,
       "PLAN_REQUIRED",
       "OpenBot is paused until an admin pays for it.",
-    ),
-  ),
+    );
+  }),
   http.all("*", () => problem(404, "NOT_FOUND", "Not found.")),
 );
 
@@ -275,6 +277,7 @@ beforeEach(() => {
   recorded = [];
   unsaved = false;
   connects = 0;
+  conversationStarts = 0;
   refusal = null;
   management = {
     state: "connected",
@@ -300,7 +303,7 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 }, BROWSER_TEARDOWN_MS);
 
-function show(path = "/") {
+function show(path = "/", action?: React.ReactNode) {
   const root = createRootRoute({
     component: () => (
       <BillingLayer>
@@ -318,6 +321,7 @@ function show(path = "/") {
         <>
           <LicenceBanner />
           <p data-testid="app">The app</p>
+          {action}
         </>
       )),
       page("/bots", () => <p data-testid="bots">Bots</p>),
@@ -752,13 +756,26 @@ describe("locked", () => {
 
   test("a run refused while the app is open makes it read-only at once, and says why until it is paid", async () => {
     billing = state("paid");
-    const view = show();
-    await settled(view);
+    const view = show(
+      "/",
+      <StartElsewhereButton
+        botIds={["scout"]}
+        names={["Scout"]}
+        text="Compare the three venues"
+      />,
+    );
+    const start = await view.findByRole("button", {
+      name: "Start a new conversation with Scout",
+    });
+    await waitFor(() =>
+      expect(queryClient.getQueryData<Billing>(billingKey)?.status).toBe(
+        "paid",
+      ),
+    );
     billing = state("locked", { lockReason: "payment_failed", asOf: at(0.01) });
-    await clientRequest("/api/v2/organizations/default/conversations", {
-      method: "POST",
-    }).catch(() => undefined);
+    fireEvent.click(start);
     const why = within(await view.findByRole("dialog"));
+    expect(conversationStarts).toBe(1);
     expect(
       why.getByRole("link", { name: "Update your card" }).getAttribute("href"),
     ).toBe(BILLING_PAGE);
@@ -768,13 +785,16 @@ describe("locked", () => {
     await readOnly(view);
 
     // Pressed again, and somebody pays while it is open: it closes, and nothing is off.
-    act(() => void stopIfReadOnly());
+    fireEvent.click(start);
     await view.findByRole("dialog");
+    expect(conversationStarts).toBe(1);
+    expect(start.getAttribute("aria-disabled")).toBe("true");
     billing = state("paid", { asOf: at(0.02) });
     backFromBilling();
     await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
     await opened(view);
     expect(stopIfReadOnly()).toBeFalse();
+    expect(start.getAttribute("aria-disabled")).toBeNull();
   });
 
   test("a member who presses something that is off is told to ask an admin, with no way to pay", async () => {

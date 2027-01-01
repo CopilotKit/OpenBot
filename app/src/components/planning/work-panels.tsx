@@ -6,6 +6,7 @@ import {
   IconPlayerPlayCircle,
   IconPlus,
 } from "@/components/icons";
+import { WorkButton } from "@/components/licence/work-button";
 import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
 import { PlaceLink } from "@/components/tasks-list/place-link";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ import type { TaskListEntry } from "@/lib/api/generated/model";
 import { botLifecycleQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { useItemConversations } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { rowIcon, rowStatus } from "@/lib/planning/bot-tasks";
 import { askForPlanRow, type PlanTab } from "@/lib/planning/plan-tab";
 import {
@@ -197,25 +199,29 @@ function TileButton({
   onClick,
   icon,
   className,
+  starts = false,
 }: {
   label: string;
   onClick: () => void;
   icon: ReactNode;
   className?: string;
+  /** Run now starts work. Add just opens the editor. */
+  starts?: boolean;
 }) {
   return (
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button
+          <WorkButton
             aria-label={label}
             className={className ?? "work-tile-button"}
             onClick={onClick}
             size="icon"
+            starts={starts}
             variant="ghost"
           >
             {icon}
-          </Button>
+          </WorkButton>
         }
       />
       <TooltipContent side="bottom">{label}</TooltipContent>
@@ -497,8 +503,10 @@ function RunNow({
           icon={<IconPlayerPlayCircle aria-hidden />}
           label={`Run ${title} now`}
           onClick={() => {
-            if (!run.isPending) run.mutate(record.id);
+            if (run.isPending || stopIfNeedsCard()) return;
+            run.mutate(record.id);
           }}
+          starts
         />
       ) : null}
       {run.error ? (
