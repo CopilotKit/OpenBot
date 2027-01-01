@@ -44,6 +44,7 @@ import { loadFailure, loadFailureText } from "@/lib/load-failure";
 import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { SearchMenuBody, searchMenuEscape } from "./search-menu";
+import { type SavedSearch, useSearchReturn } from "./search-return";
 
 /**
  * The command palette: one box that opens any page, Bot or conversation, from anywhere signed in.
@@ -64,9 +65,12 @@ import { SearchMenuBody, searchMenuEscape } from "./search-menu";
 
 /* Opened from any skin's navigation and from Cmd/Ctrl+K, so the open state lives outside them all. */
 let open = false;
+/** The search Back returned to (search-return.ts), for the opening it reopens; gone when it closes. */
+let returnedTo: SavedSearch | null = null;
 const listeners = new Set<() => void>();
-function setOpen(next: boolean) {
+function setOpen(next: boolean, saved: SavedSearch | null = null) {
   open = next;
+  returnedTo = next ? saved : null;
   for (const listener of listeners) listener();
 }
 function subscribe(listener: () => void) {
@@ -169,9 +173,14 @@ export function CommandMenu() {
   const isOpen = useSyncExternalStore(subscribe, () => open);
   const redesign = useRedesign();
   const navigated = useRef(false);
+  const saved = useSyncExternalStore(subscribe, () => returnedTo);
   // Closed when the signed-in layout goes, so it never reopens by itself later.
   useEffect(() => () => setOpen(false), []);
   useHotkey("command-menu", () => setOpen(!open));
+  // Back to a page a result was opened from: its search again, as it was left.
+  useSearchReturn((search) => {
+    if (redesign) setOpen(true, search);
+  });
   return (
     <Dialog
       onOpenChange={(next, details) => {
@@ -194,6 +203,7 @@ export function CommandMenu() {
             }}
             navigated={navigated}
             onClose={() => setOpen(false)}
+            returnedTo={saved}
           />
         ) : (
           <CommandMenuBody onClose={() => setOpen(false)} />

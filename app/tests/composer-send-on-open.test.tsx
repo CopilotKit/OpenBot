@@ -127,6 +127,42 @@ test("a send that fails leaves the task in the box to send again", async () => {
   ).toBe(false);
 });
 
+test("Home's files go with its words: on the strip first, and the message once they are up", async () => {
+  const refused = globalThis.fetch;
+  let uploads = 0;
+  globalThis.fetch = Object.assign(
+    async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const file = (init?.body as FormData | undefined)?.get("file");
+      if (!(file instanceof File)) return problem(404, "Not here.");
+      uploads += 1;
+      return Response.json(
+        { id: `stored-${uploads}`, name: file.name, mimeType: "text/plain" },
+        { status: 201 },
+      );
+    },
+    { preconnect: () => undefined },
+  ) as typeof fetch;
+  try {
+    const sent: { text: string; files: number }[] = [];
+    sendOnOpen(CONVERSATION, "Summarise these", [
+      new File(["q3"], "q3.txt", { type: "text/plain" }),
+      new File(["q4"], "q4.txt", { type: "text/plain" }),
+    ]);
+    render(
+      box((draft) => {
+        const { attachments } = draft as { attachments?: unknown[] };
+        sent.push({ text: draft.text, files: attachments?.length ?? 0 });
+      }),
+    );
+    await waitFor(() =>
+      expect(sent).toEqual([{ text: "Summarise these", files: 2 }]),
+    );
+    expect(uploads).toBe(2);
+  } finally {
+    globalThis.fetch = refused;
+  }
+});
+
 test("a box holding a draft keeps it: the task goes ahead of it, unsent", async () => {
   queryClient.setQueryData(authKeys.currentUser(), { id: "person-1" });
   putWordsInBox(conversationDraftKey(CONVERSATION), "and the footer copy");

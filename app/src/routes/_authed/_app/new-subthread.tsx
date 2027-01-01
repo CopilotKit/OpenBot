@@ -9,7 +9,6 @@ import {
   type ComposerDraft,
   toAgentOptions,
 } from "@/components/channels/composer";
-import { heldFileOf } from "@/components/channels/composer/attachments";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { forgetSavedDraft } from "@/components/channels/composer/saved-draft";
 import { useDraftPicks } from "@/components/channels/composer/use-draft-picks";
@@ -79,8 +78,9 @@ export const Route = createFileRoute("/_authed/_app/new-subthread")({
  * - Its first view is the design's: the Bot, its starter, Use a skill and Explore Bots
  *   (`SubthreadFirstView`).
  * - The box has the Bot (another can be chosen, as on Home), the model and approvals. Send makes the
- *   subthread and sends the message in it (`sendNewSubthread`), then the subthread opens in the
- *   draft's place. A Bot tagged with `@` starts it with them too, as a tag in the main chat does.
+ *   subthread (`sendNewSubthread`), then the subthread opens in the draft's place and its screen
+ *   sends the message as its first, with every tool this browser offers a Bot. A Bot tagged with `@`
+ *   starts it with them too, as a tag in the main chat does.
  *
  * Where OpenBot keeps no main chats there are no subthreads: the address opens New chat.
  */
@@ -160,11 +160,8 @@ function NewSubthread() {
         const subthread = await sendNewSubthread(queryClient, {
           botId: bot.id,
           text: draft.text,
-          id: messageId.current,
           startKey: startKey.current,
-          files: draft.attachments
-            .map(heldFileOf)
-            .filter((file) => file !== undefined),
+          attachments: draft.attachments,
           pick,
           skipApprovals: skipApprovals.choice,
         });
