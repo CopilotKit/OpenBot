@@ -6,6 +6,7 @@ import type { ConversationDriver } from "./conversationDriver";
 import type { ConversationDriverPerson } from "./conversationDriverPerson";
 import type { ConversationImportedFrom } from "./conversationImportedFrom";
 import type { ConversationMain } from "./conversationMain";
+import type { ConversationMatchedMessage } from "./conversationMatchedMessage";
 import type { ConversationMemberAccess } from "./conversationMemberAccess";
 import type { ConversationOrigin } from "./conversationOrigin";
 import type { ConversationOwnedByCaller } from "./conversationOwnedByCaller";
@@ -117,4 +118,5 @@ export interface ConversationSummary {
   tookOver?: ConversationTookOver;
   run?: ConversationRunNumber;
   unread?: ConversationUnread;
+  matchedMessage?: ConversationMatchedMessage;
 }

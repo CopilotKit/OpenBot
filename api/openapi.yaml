@@ -45956,6 +45956,9 @@ components:
         conversationSearchWords:
           type: boolean
           description: Whether listConversations takes match=words, finding a conversation by its own words and not by its Bots' names. An app's Bots search lists the conversations that match beside the Bots only where it is true. Absent from a server older than it, where that search finds Bots alone.
+        conversationActivityMessageId:
+          type: boolean
+          description: Whether recordConversationActivity takes messageId, the id of the message that was said, so a search that finds a conversation by the person's first words or its last message says which message it was (ConversationSummary's matchedMessage) and an app opens the conversation there. An app sends messageId only where it is true. Absent from a server older than it, which refuses a body with messageId.
         midTurnMessages:
           type: boolean
           description: Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then.
@@ -48723,6 +48726,29 @@ components:
     ConversationUnread:
       type: boolean
       description: 'Whether something in it is new to the caller, as the server decides it: a message from a Bot or another person since they last read it. A Bot saying it took a piece of work on, or how far it has got, is never new, so it doesn''t make a conversation unread; its result, a question for the caller, or a failure does. Absent from a server that predates it, where an app decides from lastMessageAt and lastReadAt as before.'
+    ConversationMatchedMessage:
+      type: object
+      description: On a page of listConversations with q, the message the words were found in, when they were in the person's first words in it or in the last thing said in it. Absent when they were only in what it is called or its Bots' names, on a page without q, and from a server that predates it. An app opens a conversation with an id here at that message and quotes text under it, and opens one without matchedMessage as before.
+      required:
+        - id
+        - text
+        - part
+      properties:
+        id:
+          type:
+            - string
+            - 'null'
+          maxLength: 500
+          description: 'The message''s id, as the conversation''s messages name it, to open the conversation at it. Null when the server can''t say which message it was: words kept before the server kept their message, reported by an app that didn''t name it, or a last line that is a notice (lastMessageIsNotice), which is no message. An app then opens the conversation as it would without a match, and still quotes text.'
+        text:
+          type: string
+          description: 'The words to quote under the conversation: the found words in a few words of the message around them, on one line, with … where the message was cut.'
+        part:
+          type: string
+          x-extensible-enum:
+            - opening
+            - last
+          description: 'Which message it was: the person''s first words in it (opening) or the last thing said in it (last). When both hold the words, opening. An app reads a value it doesn''t know as a message it can''t name.'
     ConversationSummary:
       type: object
       description: A conversation as the caller's list shows it.
@@ -48878,6 +48904,8 @@ components:
           $ref: '#/components/schemas/ConversationRunNumber'
         unread:
           $ref: '#/components/schemas/ConversationUnread'
+        matchedMessage:
+          $ref: '#/components/schemas/ConversationMatchedMessage'
     ConversationPage:
       type: object
       required:
@@ -49284,6 +49312,12 @@ components:
           type: string
           format: date-time
           description: When it was said.
+        messageId:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: \S
+          description: 'The id of the message that was said, as the conversation''s messages name it, so a search that finds the conversation by these words opens it at this message (matchedMessage). Optional: left out, the words are kept as before and a search that finds them opens the conversation as it always has. A client sends it only where getDeployment says conversationActivityMessageId.'
     ConversationBusy:
       type: object
       additionalProperties: false

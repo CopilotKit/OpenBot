@@ -590,6 +590,7 @@ export * from "./conversationJoinTokenRealtime";
 export * from "./conversationLastBotResponse";
 export * from "./conversationLimitParameter";
 export * from "./conversationMain";
+export * from "./conversationMatchedMessage";
 export * from "./conversationMember";
 export * from "./conversationMemberAccess";
 export * from "./conversationMemberKind";

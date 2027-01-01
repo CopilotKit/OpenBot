@@ -65,6 +65,8 @@ export interface Deployment {
   partialComponentDraftChanges?: boolean;
   /** Whether listConversations takes match=words, finding a conversation by its own words and not by its Bots' names. An app's Bots search lists the conversations that match beside the Bots only where it is true. Absent from a server older than it, where that search finds Bots alone. */
   conversationSearchWords?: boolean;
+  /** Whether recordConversationActivity takes messageId, the id of the message that was said, so a search that finds a conversation by the person's first words or its last message says which message it was (ConversationSummary's matchedMessage) and an app opens the conversation there. An app sends messageId only where it is true. Absent from a server older than it, which refuses a body with messageId. */
+  conversationActivityMessageId?: boolean;
   /** Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then. */
   midTurnMessages?: boolean;
   /** Whether an event from an app can wake a Bot's check-in (createEventWakeUp and the rest of the Event wake-ups tag). Absent from a server older than it, where a check-in only looks on its schedule and an app offers no event wake-ups. */
