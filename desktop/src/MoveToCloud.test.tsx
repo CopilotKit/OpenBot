@@ -827,8 +827,9 @@ test("a finished move says which apps came across connected, and one it couldn't
   await userEvent.click(
     view.getByRole("button", { name: "Reconnect Team wiki" }),
   );
+  // Said as a press: OpenBot Cloud's page goes on with the reconnect, never asks for a second one.
   expect(called("open_moved_cloud").map((call) => call.args)).toEqual([
-    { path: "/reconnect/team-wiki" },
+    { path: "/reconnect/team-wiki", pressed: true },
   ]);
 });
 
@@ -1165,7 +1166,7 @@ test("a finished move names each account in its Reconnect action and opens its e
   // Slack's own reconnect, which connects it and comes back to the list of the rest.
   await userEvent.click(reconnect[1] as HTMLElement);
   expect(called("open_moved_cloud").map((call) => call.args)).toEqual([
-    { path: "/reconnect/slack" },
+    { path: "/reconnect/slack", pressed: true },
   ]);
   await userEvent.click(view.getByRole("button", { name: "Open OpenBot" }));
   // Opening already: the window is on its way to OpenBot Cloud.
@@ -1233,7 +1234,7 @@ test("Open OpenBot after a move that left apps to reconnect opens the list of th
   expect(view.getAllByRole("button", { name: /^Reconnect / })).toHaveLength(3);
   await userEvent.click(view.getByRole("button", { name: "Open OpenBot" }));
   expect(called("open_moved_cloud").map((call) => call.args)).toEqual([
-    { path: "/reconnect" },
+    { path: "/reconnect", pressed: false },
   ]);
 });
 
@@ -1300,7 +1301,7 @@ test("a finished move that still needs the person's AI leads with Connect your A
   // OpenBot Cloud runs Connect your AI first, then lands on the list of apps to reconnect.
   await userEvent.click(view.getByRole("button", { name: "Connect your AI" }));
   expect(called("open_moved_cloud").map((call) => call.args)).toEqual([
-    { path: "/reconnect" },
+    { path: "/reconnect", pressed: false },
   ]);
 });
 
@@ -1326,7 +1327,7 @@ test("Open OpenBot opens OpenBot Cloud's home, and what couldn't be removed is s
   expect(view.queryByRole("button", { name: /^Reconnect / })).toBe(null);
   await userEvent.click(view.getByRole("button", { name: "Open OpenBot" }));
   expect(called("open_moved_cloud").map((call) => call.args)).toEqual([
-    { path: "/" },
+    { path: "/", pressed: false },
   ]);
 });
 

@@ -935,19 +935,31 @@ pub fn keep_moved_choice<R: tauri::Runtime>(
     Ok(())
 }
 
-/// After the move: OpenBot Cloud in the window, at the app's page `to` (`/`, or `/connections`
-/// for Reconnect), from the sign-in the move kept.
+/// After the move: OpenBot Cloud in the window, at the app's page `to` (`/`, the list of apps to
+/// reconnect, or one app's reconnect page), from the sign-in the move kept. `pressed` when a press
+/// of the person's opens it (Reconnect for one app): the relay's entry leaves the page the press's
+/// mark, and the page goes on with it once (`relay::Relay::entry_pressed_to`). The move signs in
+/// with a token, so OpenBot Cloud is shown through the relay; a window signed in at an OpenBot's
+/// own origin opens the page with Reconnect focused, one press more.
 pub fn show_connected_at<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     to: &str,
+    pressed: bool,
 ) -> Result<(), Problem> {
+    let entry_of = |relay: &relay::Relay| {
+        if pressed {
+            relay.entry_pressed_to(to)
+        } else {
+            relay.entry_to(to)
+        }
+    };
     if let Some(entry) = state(app)
         .connected
         .live
         .lock()
         .unwrap()
         .as_ref()
-        .map(|live| live.relay.entry_to(to))
+        .map(|live| entry_of(&live.relay))
     {
         return navigate(app, &entry);
     }
@@ -962,11 +974,12 @@ pub fn show_connected_at<R: tauri::Runtime>(
     };
     let metadata = probe_saved(address)?;
     let session = sign_in::resume(address, &metadata, store(app))?;
-    show(
+    show_pressed(
         app,
         Arc::new(session),
         chosen.organization_id.as_deref(),
         to,
+        pressed,
     )
 }
 
@@ -1897,6 +1910,17 @@ fn show<R: tauri::Runtime>(
     organization: Option<&str>,
     to: &str,
 ) -> Result<(), Problem> {
+    show_pressed(app, session, organization, to, false)
+}
+
+/// `show`, opened by a press of the person's when `pressed` (`show_connected_at`).
+fn show_pressed<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    session: Arc<sign_in::Session>,
+    organization: Option<&str>,
+    to: &str,
+    pressed: bool,
+) -> Result<(), Problem> {
     let host = session.host().to_owned();
     let listening = app.clone();
     let listening_host = host.clone();
@@ -1928,7 +1952,11 @@ fn show<R: tauri::Runtime>(
         )
     })?;
     let origin = relay.origin();
-    let entry = relay.entry_to(to);
+    let entry = if pressed {
+        relay.entry_pressed_to(to)
+    } else {
+        relay.entry_to(to)
+    };
     stop_window(app);
     *state(app).connected.live.lock().unwrap() = Some(Live {
         relay,
