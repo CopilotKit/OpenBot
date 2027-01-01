@@ -19,6 +19,7 @@ import {
   UpdatePreferencesBody,
 } from "@/lib/api/generated/people/people.zod";
 import { movedElsewhereNoticeId } from "@/lib/moves/moved-elsewhere";
+import { OWN_ORGANIZATION_IN_WORDS } from "@/lib/organizations/label";
 import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { browserBuild } from "./browser-bundle";
@@ -428,9 +429,9 @@ class FakeServer {
 
 /**
  * OpenBot Desktop connected to OpenBot Cloud, as the page meets it (`__TAURI_INTERNALS__`), in the
- * organization the move went into.
+ * same organization as the session.
  */
-function desktopConnected() {
+function desktopConnected(organizationId: string) {
   const status = {
     openbotRunning: false,
     openbotHeld: false,
@@ -449,7 +450,7 @@ function desktopConnected() {
     connection: {
       mode: "connected",
       address: "https://api.open.bot",
-      organizationId: "org_sam",
+      organizationId,
       moveToCloud: false,
     },
     status,
@@ -554,7 +555,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  if (desktop) await page.addInitScript(desktopConnected);
+  if (desktop) await page.addInitScript(desktopConnected, server.active);
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const where = new URL(route.request().url()).pathname;
@@ -661,33 +662,44 @@ describe.skipIf(!asked)("after a move, where the Bots are", () => {
         }
       }, 60_000);
 
-      test(`connected from OpenBot Desktop, Settings says the account and organization it is signed in as, in ${engine}, ${theme}`, async () => {
-        const server = new FakeServer(OWN.id);
-        const page = await open(
-          engine,
-          theme,
-          server,
-          "/settings/computer",
-          true,
-        );
-        try {
-          await page
-            .getByText("https://api.open.bot", { exact: true })
-            .waitFor();
-          // Shot before anything is asserted, so a run against the earlier page keeps its picture.
-          await page.waitForTimeout(500);
-          await shoot(page, "settings-connected", engine, theme);
-          await page.getByText("Signed in as", { exact: true }).waitFor();
-          await page
-            .getByText("sam@example.com, in Sam's organization", {
-              exact: true,
-            })
-            .waitFor();
-          expect(await cutOff(page)).toEqual({ sideways: false, cut: [] });
-        } finally {
-          await page.close();
-        }
-      }, 60_000);
+      for (const [organization, label] of [
+        [OWN, OWN_ORGANIZATION_IN_WORDS],
+        [ACME, ACME.name],
+      ] as const)
+        test(`connected from OpenBot Desktop, Settings says the account and organization it is signed in as, in ${engine}, ${theme}, ${organization.slug}`, async () => {
+          const server = new FakeServer(organization.id);
+          const page = await open(
+            engine,
+            theme,
+            server,
+            "/settings/computer",
+            true,
+          );
+          try {
+            await page
+              .getByText("https://api.open.bot", { exact: true })
+              .waitFor();
+            // The email and current organization belong to this row. The move
+            // banner may name a different organization elsewhere on the page.
+            const signedIn = page.locator("[data-slot=item]").filter({
+              has: page.getByText("Signed in as", { exact: true }),
+            });
+            await expectSettled(() =>
+              signedIn.locator("[data-slot=item-description]").innerText(),
+            ).toBe(`sam@example.com, in ${label}`);
+            await shoot(
+              page,
+              organization === OWN
+                ? "settings-connected"
+                : "settings-connected-acme",
+              engine,
+              theme,
+            );
+            expect(await cutOff(page)).toEqual({ sideways: false, cut: [] });
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
     }
 
   test("working where the newest move is, nothing is said", async () => {
