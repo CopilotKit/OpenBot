@@ -14,7 +14,7 @@ import {
 } from "../components";
 import { IconInbox } from "../icons";
 import { PushRow, usePushSwitch } from "../push-switch";
-import { INBOX_WORDS, offYourList } from "../shared-copy/inbox-words";
+import { HISTORY_WORDS, offYourList } from "../shared-copy/inbox-words";
 import { useAnswering } from "../task-cards";
 import { usePull } from "../use-pull";
 import { useRedesign } from "../use-redesign";
@@ -48,8 +48,8 @@ type Row =
   | { kind: "note"; key: string; text: string };
 
 const HISTORY_TITLES: Record<HistoryView, string> = {
-  done: "Done before today",
-  dismissed: INBOX_WORDS.dismissed,
+  done: HISTORY_WORDS.done,
+  dismissed: HISTORY_WORDS.dismissed,
 };
 
 /**
@@ -163,8 +163,8 @@ export function InboxScreen() {
             key: `partial:${view}`,
             text:
               view === "done"
-                ? "This OpenBot keeps finished tasks for 7 days."
-                : "This OpenBot lists only what a Bot raised and you hid.",
+                ? HISTORY_WORDS.partialDone
+                : HISTORY_WORDS.partialDismissed,
           });
         if (history.loaded && !shown.length)
           out.push({
@@ -172,8 +172,8 @@ export function InboxScreen() {
             key: `empty:${view}`,
             text:
               view === "done"
-                ? "Nothing done before today"
-                : "Nothing dismissed",
+                ? HISTORY_WORDS.nothingDone
+                : HISTORY_WORDS.nothingDismissed,
           });
         for (const group of historyGroups(shown, today ?? ""))
           out.push(
@@ -252,7 +252,7 @@ export function InboxScreen() {
                   });
                 }}
               >
-                Bring back to review
+                {HISTORY_WORDS.restore}
               </Button>
             ) : (
               <InboxReview
@@ -377,7 +377,9 @@ export function InboxScreen() {
                   isDisabled={source.loadingMore}
                   onPress={source.loadMore}
                 >
-                  {source.loadingMore ? "Loading…" : "Load more"}
+                  {source.loadingMore
+                    ? HISTORY_WORDS.loading
+                    : HISTORY_WORDS.more}
                 </Button>
                 {row.view ? null : (
                   <Text tone="muted" className="text-[13px]">
@@ -402,7 +404,7 @@ export function InboxScreen() {
               >
                 <Text className="font-medium text-[13px] text-muted">
                   {row.open
-                    ? `Hide ${HISTORY_TITLES[row.view].toLowerCase()}`
+                    ? HISTORY_WORDS.hide(HISTORY_TITLES[row.view])
                     : HISTORY_TITLES[row.view]}
                 </Text>
               </Pressable>

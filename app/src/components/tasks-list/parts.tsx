@@ -3,6 +3,7 @@ import { BotOrb } from "@/components/agents/bot-orb";
 import { IconChevronRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import type { TaskListBot } from "@/lib/api/generated/model";
+import { useRedesign } from "@/lib/deployment/queries";
 
 /**
  * Where the Tasks list lives: the Chief of Staff page's Tasks tab (Proactivity 2, slice S1). Its
@@ -11,7 +12,10 @@ import type { TaskListBot } from "@/lib/api/generated/model";
  */
 export const TASKS_TAB = "/chief-of-staff/tasks";
 
-/** Open Tasks, as a button: the strip's action and the brief's footer. */
+/**
+ * Open Tasks, as a button: the strip's action and the brief's and a look's footer. In the new design the
+ * list is the Inbox, so it says Open Inbox and goes there.
+ */
 export function OpenTasksButton({
   size = "sm",
   variant = "outline",
@@ -19,13 +23,16 @@ export function OpenTasksButton({
   size?: "sm" | "default";
   variant?: "outline" | "ghost";
 }) {
+  const redesign = useRedesign();
   return (
     <Button
-      render={(props) => <Link to={TASKS_TAB as never} {...props} />}
+      render={(props) => (
+        <Link to={(redesign ? "/inbox" : TASKS_TAB) as never} {...props} />
+      )}
       size={size}
       variant={variant}
     >
-      Open Tasks
+      {redesign ? "Open Inbox" : "Open Tasks"}
       <IconChevronRight aria-hidden />
     </Button>
   );
