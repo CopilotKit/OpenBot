@@ -3,16 +3,17 @@ import { FINISH_SAMPLES } from "../orb-samples";
 import { subthreadPeek } from "./peek";
 import { SubthreadPeek } from "./peek-card";
 
-const sample = (index: number) => FINISH_SAMPLES[index] ?? FINISH_SAMPLES[0];
+const salesSample = FINISH_SAMPLES[12] ?? FINISH_SAMPLES[0];
+const growthSample = FINISH_SAMPLES[0];
 const SALES = {
   name: "Sales",
-  avatarSeed: sample(12)?.seed ?? null,
-  finish: sample(12)?.finish ?? null,
+  avatarSeed: salesSample?.seed ?? null,
+  finish: salesSample?.finish ?? null,
 };
 const GROWTH = {
   name: "Growth Analyst",
-  avatarSeed: sample(0)?.seed ?? null,
-  finish: sample(0)?.finish ?? null,
+  avatarSeed: growthSample?.seed ?? null,
+  finish: growthSample?.finish ?? null,
 };
 const NOW = new Date("2026-12-31T15:00:00.000Z");
 const subthread = {
