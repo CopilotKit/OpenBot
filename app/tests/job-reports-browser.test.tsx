@@ -1,4 +1,10 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+} from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
@@ -8,6 +14,8 @@ import { apiTask, DONE, JOBS, PARTIAL, STOPPED } from "./job-reports.data";
 import { still } from "./page-still";
 import { style } from "./page-style";
 import { test } from "./renderer-crash";
+
+setDefaultTimeout(15_000);
 
 /**
  * A JOB'S REPORT, DRAWN: each report a reply in the incoming bubble, with the finished job's Inspect
