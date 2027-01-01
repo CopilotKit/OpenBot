@@ -7250,6 +7250,7 @@ pub(crate) mod settled_order_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openbot_desktop_lib::deployment;
 
     /// One of Regular's containers, stopped, last started at `started`, made at 100.
     fn seen(id: &str, started: i64, restarts: bool) -> Seen {
@@ -8313,14 +8314,14 @@ mod tests {
     }
 
     /// The move gave up: the window says, in one sentence, that nothing moved and that the earlier
-    /// OpenBot's data is there, updated for this version.
+    /// OpenBot's data is there. It never says that data is updated: an update whose new version
+    /// didn't start is put back.
     #[test]
     fn a_move_that_gave_up_says_so_in_one_sentence() {
         let problem = gave_up("the API is not answering on port 3001.".into());
         assert_eq!(
             problem.said,
-            "Your earlier OpenBot didn't start, so OpenBot moved nothing; its data is still there, \
-             updated for this version of OpenBot."
+            "Your earlier OpenBot didn't start, so OpenBot moved nothing; its data is still there."
         );
         assert_eq!(problem.said.matches(['.', '!', '?']).count(), 1);
     }
@@ -10283,6 +10284,234 @@ mod tests {
         );
         assert_eq!(journal.regular_before, None);
         assert_eq!(database, "a conversation");
+    }
+
+    /// The settings that say which release's containers Compose starts.
+    const RELEASE_SETTINGS: [&str; 4] = [
+        "SERVER_IMAGE",
+        "SUPERVISOR_IMAGE",
+        "COMPUTER_IMAGE",
+        "OPENBOT_BUILD_VERSION",
+    ];
+
+    /// `RELEASE_SETTINGS` of the release `version`, as a Start of it writes them.
+    fn settings_of(version: &str) -> std::collections::BTreeMap<String, String> {
+        let image = |name: &str| format!("localhost/openbot-{name}-{version}@sha256:00");
+        RELEASE_SETTINGS
+            .into_iter()
+            .zip([
+                image("server"),
+                image("supervisor"),
+                image("agent-computer"),
+                version.to_owned(),
+            ])
+            .map(|(key, value)| (key.to_owned(), value))
+            .collect()
+    }
+
+    /// `RELEASE_SETTINGS` in `root`'s `.env`, which is where Compose reads them.
+    fn settings_in(root: &Path) -> std::collections::BTreeMap<String, String> {
+        openbot_env::read_already_set(&root.join(".env"), &RELEASE_SETTINGS).unwrap()
+    }
+
+    /// The release `version` laid out in `root`, as an install lays it out.
+    fn lay_release_out(root: &Path, version: &str) {
+        let of = settings_of(version);
+        let images = [
+            ("server", "SERVER_IMAGE"),
+            ("supervisor", "SUPERVISOR_IMAGE"),
+            ("agent-computer", "COMPUTER_IMAGE"),
+        ]
+        .into_iter()
+        .map(|(name, variable)| {
+            let reference = of[variable].clone();
+            (name.to_owned(), deployment::Image { reference })
+        })
+        .collect();
+        let list = deployment::Images {
+            version: version.to_owned(),
+            commit: None,
+            images,
+        };
+        std::fs::write(root.join("docker-compose.yml"), "services:\n  server: {}\n").unwrap();
+        std::fs::write(
+            deployment::images_path(root),
+            serde_json::to_string(&list).unwrap(),
+        )
+        .unwrap();
+        deployment::record(root, version, false).unwrap();
+    }
+
+    const EARLIER: &str = "v1.4.5";
+    const NEWER: &str = "v1.4.6";
+
+    /// An earlier OpenBot on `EARLIER` with a conversation in its database, whose `.env` names the
+    /// containers of `started`, the release it last started.
+    fn earlier_openbot(started: &str) -> (PathBuf, PathBuf) {
+        let (base, scv1, _) = regular_folders();
+        lay_release_out(&scv1, EARLIER);
+        openbot_env::write(
+            &scv1.join(".env"),
+            &settings_of(started),
+            &Default::default(),
+        )
+        .unwrap();
+        std::fs::write(scv1.join("database"), "a conversation").unwrap();
+        (base, scv1)
+    }
+
+    /// The move's update of `root` to `NEWER`, with the release it lays out on the disk and a
+    /// database that is a file. Its containers are started by what the move gives
+    /// `scv1_at_release`, never by these steps.
+    struct UpdatedByMove {
+        root: PathBuf,
+    }
+
+    impl upgrade::Steps for UpdatedByMove {
+        fn stop(&mut self) -> Result<(), Problem> {
+            Ok(())
+        }
+        fn back_up(&mut self, to: &Path) -> Result<(), Problem> {
+            std::fs::copy(self.root.join("database"), to).unwrap();
+            Ok(())
+        }
+        fn lay_out(&mut self) -> Result<(), Problem> {
+            lay_release_out(&self.root, NEWER);
+            Ok(())
+        }
+        fn install(&mut self) -> Result<(), Problem> {
+            Ok(())
+        }
+        fn start(&mut self) -> Result<(), Problem> {
+            Ok(())
+        }
+        fn restore(&mut self, from: &Path) -> Result<(), Problem> {
+            std::fs::copy(from, self.root.join("database")).unwrap();
+            Ok(())
+        }
+    }
+
+    /// `root` as the move runs it, this app being `NEWER`: updated when due, and started by `start`.
+    fn moved_to_newer(
+        root: &Path,
+        start: impl FnMut() -> Result<(), Problem>,
+    ) -> Result<(), Problem> {
+        let own = upgrade::Own {
+            version: NEWER.to_owned(),
+            pinned: false,
+        };
+        let mut steps = UpdatedByMove {
+            root: root.to_path_buf(),
+        };
+        scv1_at_release(root, &own, &mut steps, start)
+    }
+
+    fn database(root: &Path) -> String {
+        std::fs::read_to_string(root.join("database")).unwrap()
+    }
+
+    /// The backup the update took, while it is there.
+    fn backup(root: &Path) -> Option<String> {
+        std::fs::read_to_string(root.join(upgrade::PREVIOUS).join(upgrade::DUMP)).ok()
+    }
+
+    /// A move that updates the earlier OpenBot starts the containers of the release it laid out,
+    /// once, keeps the backup until they answered, and then has none.
+    #[test]
+    fn an_update_in_a_move_starts_the_new_release_and_keeps_the_backup_until_it_answers() {
+        let (base, scv1) = earlier_openbot(EARLIER);
+        let mut starts = Vec::new();
+        let moved = moved_to_newer(&scv1, || {
+            starts.push((settings_in(&scv1), backup(&scv1)));
+            Ok(())
+        });
+        let kept = std::fs::read_to_string(scv1.join(".env")).unwrap();
+        let left = scv1.join(upgrade::PREVIOUS).exists();
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(moved.is_ok(), "{moved:?}");
+        assert_eq!(
+            starts,
+            [(settings_of(NEWER), Some("a conversation".to_owned()))]
+        );
+        assert!(kept.contains("KEPT=1"), "{kept}");
+        assert!(!left, "the backup stayed after the new version answered");
+    }
+
+    /// The new release changes the database and then doesn't answer: the earlier release, its
+    /// database and its `.env` are back exactly as they were, and the move ends with that problem.
+    /// So are the settings of an earlier OpenBot that named another release than its folder: what
+    /// ran on its database before runs on it again, never images that didn't.
+    #[test]
+    fn a_new_release_that_does_not_start_in_a_move_brings_the_earlier_one_and_its_data_back() {
+        for started in [EARLIER, "v1.4.4"] {
+            let (base, scv1) = earlier_openbot(started);
+            let before = std::fs::read_to_string(scv1.join(".env")).unwrap();
+            let mut backups = Vec::new();
+            let moved = moved_to_newer(&scv1, || {
+                std::fs::write(scv1.join("database"), "changed by the new release").unwrap();
+                backups.push(backup(&scv1));
+                Err(Problem::plain("The new release didn't answer."))
+            });
+            let version = deployment::installed(&scv1).map(|found| found.version);
+            let database = database(&scv1);
+            let after = std::fs::read_to_string(scv1.join(".env")).unwrap();
+            let left = scv1.join(upgrade::PREVIOUS).exists();
+            let _ = std::fs::remove_dir_all(&base);
+            assert_eq!(moved.unwrap_err().said, "The new release didn't answer.");
+            assert_eq!(database, "a conversation", "last started {started}");
+            assert_eq!(version.as_deref(), Some(EARLIER));
+            assert_eq!(after, before, "last started {started}");
+            assert_eq!(backups, [Some("a conversation".to_owned())]);
+            assert!(!left, "the backup stayed after it was put back");
+        }
+    }
+
+    /// OpenBot closed after the new release changed the database and before it answered: the next
+    /// try finds the backup, puts the database back from it, and only then updates again.
+    #[test]
+    fn an_update_in_a_move_cut_short_before_the_first_answer_is_taken_up_from_its_backup() {
+        let (base, scv1) = earlier_openbot(EARLIER);
+        let closed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            moved_to_newer(&scv1, || {
+                std::fs::write(scv1.join("database"), "half changed").unwrap();
+                panic!("OpenBot was closed here");
+            })
+        }));
+        assert!(closed.is_err());
+        let found = backup(&scv1);
+        let mut started_on = Vec::new();
+        let again = moved_to_newer(&scv1, || {
+            started_on.push((database(&scv1), settings_in(&scv1)));
+            Ok(())
+        });
+        let left = scv1.join(upgrade::PREVIOUS).exists();
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!(found.as_deref(), Some("a conversation"));
+        assert!(again.is_ok(), "{again:?}");
+        assert_eq!(
+            started_on,
+            [("a conversation".to_owned(), settings_of(NEWER))]
+        );
+        assert!(!left, "the backup stayed after the new version answered");
+    }
+
+    /// An earlier OpenBot already at this app's release is started as it is: its settings stay as
+    /// they are on the disk.
+    #[test]
+    fn a_move_leaves_the_settings_of_an_earlier_openbot_at_this_release_alone() {
+        let (base, scv1) = earlier_openbot(EARLIER);
+        lay_release_out(&scv1, NEWER);
+        let before = std::fs::read(scv1.join(".env")).unwrap();
+        let mut starts = 0;
+        let moved = moved_to_newer(&scv1, || {
+            starts += 1;
+            Ok(())
+        });
+        let after = std::fs::read(scv1.join(".env")).unwrap();
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(moved.is_ok(), "{moved:?}");
+        assert_eq!(starts, 1);
+        assert_eq!(after, before);
     }
 
     /**
