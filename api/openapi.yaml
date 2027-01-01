@@ -2659,7 +2659,7 @@ paths:
         - Organization settings
       operationId: updateAppsSetting
       summary: Open the organization's apps, or lock them down
-      description: Open the organization's apps or lock them down (AppsSetting). Locking down takes an app off every Bot whose owner gave it and, locked down, may no longer give it, in the same change; a Bot an administrator owns keeps it. previewAppsLockDown says which before. takeBackWhatOpenGave also takes back what OpenBot gave by itself. Opening gives nothing back. The change, and anything taken back, is recorded on the audit trail. Only an administrator of the organization may change it.
+      description: Open the organization's apps or lock them down (AppsSetting). Locking down takes an app off every Bot whose owner gave it and, locked down, may no longer give it, in the same change; a Bot an administrator owns keeps it. previewAppsLockDown says which before. The answer to a lock says what it took back (takenBack), counted from what the change removed. takeBackWhatOpenGave also takes back what OpenBot gave by itself. Opening gives nothing back. The change, and anything taken back, is recorded on the audit trail. Only an administrator of the organization may change it.
       security:
         - webSession: []
         - appOAuth:
@@ -2697,6 +2697,12 @@ paths:
                 lockedDown:
                   value:
                     lockedDown: true
+                    takenBack:
+                      bots: 2
+                      apps:
+                        - id: github
+                          name: GitHub
+                          bots: 2
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -2751,6 +2757,82 @@ paths:
                       - id: notion
                         name: Notion
                         bots: 1
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/apps/narrowing-preview:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Organization settings
+      operationId: previewAppsNarrowing
+      summary: Preview which Bots lose an app when who may give it narrows
+      description: 'Say what one narrowing of who may give an app, named in the body (AppsNarrowing), would take back, without changing anything, the same way previewAppsLockDown says it for locking down (AppsLockDownPreview): one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included, and with addTeams where the same change grants it to others), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to teams, when its owner is in a team that has it now and in none that will; a Bot an administrator owns keeps it. An app or a team that isn''t there takes nothing back, so it answers none. Any other mix is refused. The narrowing travels in the body, so a change of any size is asked about whole. It is safe: it writes nothing and keeps no answer, and sending it again, with the same Idempotency-Key or another, reads it afresh. Only an administrator may ask. Where appsNarrowingPreview in getDeployment is absent or false, as from an older OpenBot, this is not served.'
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppsNarrowing'
+            examples:
+              keptToAdmins:
+                summary: GitHub kept to administrators.
+                value:
+                  app: github
+                  ownerGrants: admin
+              teamTakenOff:
+                summary: One team taken off GitHub, another given it.
+                value:
+                  app: github
+                  removeTeams:
+                    - k3J9mQ2xR7vT1nB5cW8zYp4d
+                  addTeams:
+                    - a8Fq2LmN5pR1sT7vW3xZ9bC6
+              teamDeleted:
+                summary: A team deleted.
+                value:
+                  deleteTeam: k3J9mQ2xR7vT1nB5cW8zYp4d
+      responses:
+        '200':
+          description: What the narrowing would take back.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppsLockDownPreview'
+              examples:
+                oneApp:
+                  summary: One team taken off GitHub.
+                  value:
+                    bots: 2
+                    apps:
+                      - id: github
+                        name: GitHub
+                        bots: 2
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -4336,7 +4418,7 @@ paths:
         - Conversations
       operationId: listConversations
       summary: List conversations
-      description: 'Return one page of the caller''s conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order; where getDeployment says listFilters, q and botId go together, for a search of one Bot''s conversations. unread, needsInput, pinned and shared narrow the page the same way, with q, botId or neither, where getDeployment says listFilters; order title-first puts the conversations whose own name holds q first. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. archived and driver narrow the page in the same order, with q, botId or neither; left out, every conversation is listed as before, archived ones included. Pins keep this order too: pinRank says the order the caller put their pins in. A missing cursor starts at the first page and nextCursor null ends the list. With subthreads true the page is the new design''s list of subthreads: the caller''s conversations as listed otherwise, with the subthreads of their main chats and the work their Bots handed out added, and without their main chats or the conversations of their built-in checks across Bots. Its first page also says how many conversations that list holds for each driver (driverCounts), counted before driver narrows it.'
+      description: 'Return one page of the caller''s conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order; where getDeployment says listFilters, q and botId go together, for a search of one Bot''s conversations. unread, needsInput, pinned and shared narrow the page the same way, with q, botId or neither, where getDeployment says listFilters; order title-first puts the conversations whose own name holds q first. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. archived and driver narrow the page in the same order, with q, botId or neither; left out, every conversation is listed as before, archived ones included. Pins keep this order too: pinRank says the order the caller put their pins in. A missing cursor starts at the first page and nextCursor null ends the list. With subthreads true the page is the new design''s list of subthreads: the caller''s conversations as listed otherwise, with the subthreads of their main chats and the work their Bots handed out added, and without their main chats or the conversations of their built-in checks across Bots. Its first page also says how many conversations that list holds for each driver (driverCounts), counted before driver narrows it. On that list driver never leaves out a conversation that waits on the caller (as needsInput finds it), whoever drives it, and each driver''s count holds those too.'
       security:
         - webSession: []
         - appOAuth:
@@ -4385,7 +4467,7 @@ paths:
             type: boolean
         - name: driver
           in: query
-          description: Only the conversations a person drives (person) or a Bot drives (bot), as each one's driver says. Absent, both. A client sends it only where getDeployment says personalOrder.
+          description: Only the conversations a person drives (person) or a Bot drives (bot), as each one's driver says. Absent, both. With subthreads true, a conversation that waits on the caller (needsInput) is kept whoever drives it. A client sends it only where getDeployment says personalOrder.
           schema:
             $ref: '#/components/schemas/ConversationDriverFilter'
         - name: withSubthreads
@@ -6841,6 +6923,66 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The task as it stands now.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskResponse'
+              examples:
+                example:
+                  $ref: '#/components/examples/TaskResponseExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        '409':
+          $ref: '#/components/responses/TaskConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/tasks/{taskId}/redirect:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/TaskId'
+    post:
+      tags:
+        - Tasks
+      operationId: redirectTask
+      summary: Tell a working task something more
+      description: 'Send the caller''s own words to a task that is working, without stopping it, as Cursor''s follow-up reaches a running agent. The task reads them as the caller''s message in its conversation once any turn under way ends, and carries on with them under the same approvals. Its card in the conversation that asked for it says what it was told, and that conversation''s Bot is told of it too. Only a task that is working can be redirected (409 otherwise): one waiting on the caller is answered instead, and in a subthread the caller took over they write there themselves. The same Idempotency-Key sends it once. The answer is the task as it stands now.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - tasks:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RedirectTaskRequest'
+            examples:
+              direction:
+                value:
+                  text: Check Friday's listings too, not just tonight's.
       responses:
         '200':
           description: The task as it stands now.
@@ -11121,7 +11263,7 @@ paths:
         - Bot grants
       operationId: updateAppTeamGrants
       summary: Grant an app to some teams, or take it from some
-      description: Grant the app to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
+      description: Grant the app to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served. Where getDeployment says appsNarrowingPreview, previewAppsNarrowing with app and removeTeams says first how many Bots lose the app.
       security:
         - webSession: []
         - appOAuth:
@@ -18033,7 +18175,7 @@ paths:
         - Teams
       operationId: deleteTeam
       summary: Delete a team
-      description: Delete a team. Its members stay in the organization and lose what was granted to the team, at once. Teams under it move up to its own parent. Only an owner or an admin of the organization can. A team that comes from the company's directory is removed there, not here. Deleting a team that is not there changes nothing.
+      description: Delete a team. Its members stay in the organization and lose what was granted to the team, at once. Teams under it move up to its own parent. Only an owner or an admin of the organization can. A team that comes from the company's directory is removed there, not here. Deleting a team that is not there changes nothing. Where getDeployment says appsNarrowingPreview, previewAppsNarrowing with deleteTeam says first how many Bots lose which apps.
       security:
         - webSession: []
         - appOAuth:
@@ -46031,6 +46173,9 @@ components:
         midTurnMessages:
           type: boolean
           description: Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then.
+        taskRedirect:
+          type: boolean
+          description: Whether the person can tell a working task something more in their own words (redirectTask). Absent from a server older than it, where an app offers no Redirect on a task.
         eventWakeUps:
           type: boolean
           description: Whether an event from an app can wake a Bot's check-in (createEventWakeUp and the rest of the Event wake-ups tag). Absent from a server older than it, where a check-in only looks on its schedule and an app offers no event wake-ups.
@@ -46173,6 +46318,9 @@ components:
         appsLockDownPreview:
           type: boolean
           description: Whether previewAppsLockDown answers, and locking apps down takes each app off the Bots whose owners may no longer give it. Absent or false, as from an older OpenBot, it answers 404, locking down takes back only what takeBackWhatOpenGave names, and an app says no count before an administrator locks apps down.
+        appsNarrowingPreview:
+          type: boolean
+          description: 'Whether previewAppsNarrowing answers: what each other narrowing of who may give an app would take back, one app kept to administrators, teams taken off an app, and a team deleted. Absent or false, as from an older OpenBot, it isn''t served, and an app says no count before those changes.'
         api:
           type: array
           description: 'The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can''t use it: when they are all newer than the app''s, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.'
@@ -46417,6 +46565,9 @@ components:
         lockedDown:
           type: boolean
           description: 'Whether the organization''s apps are locked down. False, the default, is open: an app a person connects is on for every Bot they own, one press gives a Bot every action of an app, apps are open to Bot owners, the apps that need no sign-in are on for every Bot, any member adds an app the organization hasn''t added in the press that connects it, and a connected shared account is on for every Bot for anybody who can use that Bot. True is locked down: an administrator adds apps and approves access requests and who may use a shared account through a Bot, one press gives an app''s read-only actions, and an app is open to Bot owners only once an administrator opens it. Either way each person''s own account stays theirs, and an administrator connects a shared account. Switching changes what giving does from then on. Locking down also takes an app off every Bot whose owner gave it and may no longer give it (previewAppsLockDown); anything else stays unless takeBackWhatOpenGave is sent too, and opening gives nothing back. Restrictions an administrator sets on one app or one Bot hold either way.'
+        takenBack:
+          $ref: '#/components/schemas/AppsTakenBack'
+          description: 'Only in the answer to updateAppsSetting, and only when that request locked down apps that were open: what the change took back from Bots whose owners may no longer give an app (AppsTakenBack). Absent otherwise.'
     UpdateAppsSettingRequest:
       type: object
       additionalProperties: false
@@ -48385,6 +48536,42 @@ components:
           x-extensible-enum:
             - admin
             - openbot
+    AppsTakenBackApp:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - bots
+      properties:
+        id:
+          type: string
+          description: The app's id, as listApps names it.
+        name:
+          type: string
+          description: The app's name, as the app shows it.
+        bots:
+          type: integer
+          minimum: 1
+          description: How many Bots lost this app.
+    AppsTakenBack:
+      type: object
+      description: 'What locking the organization''s apps down took back, counted from what the change itself removed: the apps Bots'' owners gave them that, locked down, the owners may no longer give. It can differ from previewAppsLockDown, which is read before the change, when a Bot was given an app in between. Opening the apps again gives none of it back.'
+      additionalProperties: false
+      required:
+        - bots
+        - apps
+      properties:
+        bots:
+          type: integer
+          minimum: 0
+          description: How many Bots lost at least one app.
+        apps:
+          type: array
+          maxItems: 1000
+          description: Each app taken off at least one Bot, by name.
+          items:
+            $ref: '#/components/schemas/AppsTakenBackApp'
     AppsLockDownPreviewApp:
       type: object
       additionalProperties: false
@@ -48405,7 +48592,7 @@ components:
           description: How many Bots would lose this app.
     AppsLockDownPreview:
       type: object
-      description: 'What locking the organization''s apps down would take back: the apps Bots'' owners gave them that, locked down, the owners may no longer give. Opening the apps again gives none of it back.'
+      description: 'What locking the organization''s apps down would take back: the apps Bots'' owners gave them that, locked down, the owners may no longer give. Opening the apps again gives none of it back. previewAppsNarrowing answers the same way for another narrowing.'
       additionalProperties: false
       required:
         - bots
@@ -48421,6 +48608,50 @@ components:
           description: Each app that would be taken off at least one Bot, by name.
           items:
             $ref: '#/components/schemas/AppsLockDownPreviewApp'
+    AppsNarrowing:
+      type: object
+      description: 'One narrowing of who may give an app, as previewAppsNarrowing reads it: app with ownerGrants, app with removeTeams (and any addTeams), or deleteTeam alone. Any other mix is refused.'
+      additionalProperties: false
+      properties:
+        app:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: The app whose audience narrows, as listApps names it. Sent with ownerGrants or with removeTeams.
+        ownerGrants:
+          type: string
+          enum:
+            - admin
+          description: 'With app: that app kept to administrators, so only an administrator gives it to a Bot (updateApp with ownerGrants admin).'
+        removeTeams:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          description: 'With app: these teams taken off that app (updateAppTeamGrants with removeTeams), each team''s id once, as many as that change takes.'
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[A-Za-z0-9_-]+$
+        addTeams:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          description: 'With app and removeTeams: teams granted that app in the same change (updateAppTeamGrants with addTeams), so a Bot whose owner is in one of them keeps it. Never a team also in removeTeams.'
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[A-Za-z0-9_-]+$
+        deleteTeam:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: ^[A-Za-z0-9_-]+$
+          description: 'This team deleted (deleteTeam): every app granted to it taken from it. Sent alone.'
     OrganizationInstructions:
       type: object
       description: What the organization's administrators tell every Bot in the organization, in every conversation, in their own words. They come before a Bot's role and a person's own instructions, and win where those conflict. Empty means they wrote none.
@@ -48752,6 +48983,12 @@ components:
         - done
         - idle
       description: 'Where the conversation stands for the caller, as one word, worked out from what the server already keeps: an approval of theirs waits in it (approval); a question of theirs, or a run paused at its limit, waits in it (input); a Bot is working in it (work is not empty) (working); a Bot said the last thing in it (done); anything else, nothing said yet or the caller''s own words last with nothing running (idle). Checked in that order, so a conversation waiting on the caller says so even while something else runs. A request the caller put off with Later doesn''t count. Sent on each conversation a list or a search of listConversations reads. Absent from a server that predates it, and on anything else that carries a conversation. An app reads absence and a value it doesn''t know alike: as nothing known, and draws no state.'
+    ConversationDecision:
+      type: string
+      x-extensible-enum:
+        - approved
+        - declined
+      description: 'How the caller answered the newest approval asked of them in the conversation: approved (any of the allow answers) or declined (deny). Absent while that approval still waits (state says approval), when it closed without an answer (it expired or was withdrawn), when the caller handled the action themselves, and where no approval was ever asked. Sent on each conversation a list or a search of listConversations reads, beside state. Absent from a server that predates it. An app reads absence and a value it doesn''t know alike: as no decision.'
     ImportSource:
       type: string
       x-extensible-enum:
@@ -48958,6 +49195,8 @@ components:
           description: Present and true while a Bot is working in it.
         state:
           $ref: '#/components/schemas/ConversationState'
+        decision:
+          $ref: '#/components/schemas/ConversationDecision'
         importedFrom:
           $ref: '#/components/schemas/ConversationImportedFrom'
         shared:
@@ -48988,11 +49227,11 @@ components:
         person:
           type: integer
           minimum: 0
-          description: The conversations a person drives (driver person).
+          description: The conversations a person drives (driver person), and those waiting on the caller whoever drives them.
         bot:
           type: integer
           minimum: 0
-          description: The conversations a Bot drives (driver bot).
+          description: The conversations a Bot drives (driver bot), and those waiting on the caller whoever drives them.
         all:
           type: integer
           minimum: 0
@@ -51249,6 +51488,18 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    RedirectTaskRequest:
+      type: object
+      required:
+        - text
+      additionalProperties: false
+      properties:
+        text:
+          type: string
+          description: What the task is told, in the caller's words.
+          minLength: 1
+          maxLength: 16000
+          pattern: \S
     TranscriptionUpload:
       type: object
       required:
@@ -52424,6 +52675,11 @@ components:
         vendor:
           type: string
           description: Who makes the app.
+        logo:
+          type:
+            - string
+            - 'null'
+          description: The address of the vendor's logo, as a data address holding its SVG. Null for OpenBot's own apps. Absent from an older server.
         docsUrl:
           type: string
           description: The vendor's documentation.
@@ -58167,7 +58423,7 @@ components:
           type: boolean
           deprecated: true
           x-deprecation-date: '2026-12-31'
-          x-sunset: '2027-12-31'
+          x-sunset: '2028-01-31'
           description: Deprecated, with nothing in its place. Everybody's runs are billed alike, whoever they work for, so read status and addCardUrl alone. This OpenBot never sends it. An older OpenBot sent it as true when the reading person's verified email address was on the copilotkit.ai domain, and then let their runs go ahead without a plan.
         trialEndsAt:
           type:

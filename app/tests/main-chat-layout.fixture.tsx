@@ -108,14 +108,14 @@ type Scene = {
 };
 
 const SCENES: Record<string, Scene> = {
-  // A main chat, back after a while, with Scout tagged: Send starts a subthread.
+  // A main chat, back after a while, with Scout tagged: Send asks its Bot to work with Scout.
   main: {
     channel: MAIN,
     divider: "since-you-left",
     stack: (
       <SendScopeLine
         bots={BOTS}
-        scope={{ action: "new-subthread", botIds: ["scout"] }}
+        scope={{ action: "hand-off", botIds: ["scout"] }}
       />
     ),
   },

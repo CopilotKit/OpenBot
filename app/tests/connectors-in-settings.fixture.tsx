@@ -62,6 +62,22 @@ async function answer(
       },
       openbotVersion: "v1.2.14",
     });
+  if (path === "/api/v2/people/me/organizations")
+    return Response.json({
+      organizations: [
+        {
+          id: "default",
+          slug: "northstar",
+          name: "Northstar",
+          role: "admin",
+          active: true,
+        },
+      ],
+      canCreate: true,
+      nextCursor: null,
+    });
+  if (path === "/api/v2/people/me/invitations")
+    return Response.json({ invitations: [], nextCursor: null });
   if (method === "GET" && path === `${ORGANIZATION}/bots`)
     return Response.json({ bots: [], nextCursor: null });
   if (method === "GET" && path === `${ORGANIZATION}/conversations`)

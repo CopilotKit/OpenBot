@@ -7224,27 +7224,36 @@ function appToolName(server, tool) {
   if (broker) {
     const appWords = wordsOf2(broker);
     const toolWords = wordsOf2(tool);
-    const leads = appWords.every((word, index) => toolWords[index] === word);
-    const action = leads ? toolWords.slice(appWords.length) : toolWords;
-    return {
-      label: nameInWords(action.length > 0 ? humanise(action.join(" ")) : humanise(tool)),
-      detail: connectorName(server)
-    };
+    const brandWords = wordsOf2(connectorName(server));
+    let action = toolWords;
+    for (const lead of [appWords, brandWords])
+      if (action.length > lead.length && lead.every((word, index) => action[index] === word))
+        action = action.slice(lead.length);
+    return sayingItsApp(nameInWords(humanise(action.join(" "))), server);
   }
   const serverLead = wordsOf2(server);
   const toolLead = wordsOf2(tool);
   if (toolLead.length > serverLead.length && serverLead.every((word, index) => toolLead[index] === word))
-    return {
-      label: nameInWords(humanise(toolLead.slice(serverLead.length).join(" "))),
-      detail: connectorName(server)
-    };
+    return sayingItsApp(nameInWords(humanise(toolLead.slice(serverLead.length).join(" "))), server);
   const label = humanise(tool);
   const labelWords = label.toLowerCase().split(" ").map(singular);
   const wordsActedOn = labelWords.slice(1);
   const serverWords = wordsOf2(server).map(singular);
   const named = containsPhrase(wordsActedOn, serverWords);
   const said = nameInWords(label);
-  return named ? { label: said } : { label: said, detail: connectorName(server) };
+  return named ? { label: sayingItsApp(said, server).label } : { label: said, detail: connectorName(server) };
+}
+function sayingItsApp(label, server) {
+  const app = connectorName(server);
+  if (server === ROUTINES_APP)
+    return { label };
+  const forms = [wordsOf2(app), wordsOf2(brokeredApp(server) ?? server)].filter((words) => words.length > 0).map((words) => words.map(escaped).join("\\s+"));
+  const named = new RegExp(`(?<=\\s)(?:${forms.join("|")})(?=\\s|$)`, "gi");
+  const said = label.replace(named, () => app);
+  return named.test(label) ? { label: said } : { label, detail: app };
+}
+function escaped(word) {
+  return word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 function connectorName(server) {
   return appName(server);
@@ -7832,12 +7841,14 @@ function approvalParts(action, titleOf, whose) {
   const slash = action.toolRef.indexOf("/");
   const app = action.toolRef.slice(0, slash);
   if (slash > 0 && app === action.scope) {
-    const { label } = appToolName(app, action.toolRef.slice(slash + 1));
+    const { label, detail } = appToolName(app, action.toolRef.slice(slash + 1));
     const words = lowerFirst(label);
+    const place = namedApp(app, titleOf);
+    const said = detail === undefined && place !== app && label.includes(place);
     return {
       action: action.account ? `${words} from ${action.account}` : words,
-      place: namedApp(app, titleOf),
-      joiner: "on"
+      place,
+      joiner: said ? null : "on"
     };
   }
   const browser = browserAction(action.toolRef, action.target);

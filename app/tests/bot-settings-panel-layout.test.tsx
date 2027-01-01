@@ -178,6 +178,22 @@ async function open(
 /** The moment the page's clock is pinned to: midday the day after the fixture's newest change. */
 const NOW = new Date("2026-12-31T12:00:00Z");
 
+/**
+ * Activity's conversations, newest first, as the fixture's server gives them: one in each state
+ * (approval, input, working, done, idle), as the design's activity scene lists them; then how the
+ * person answered an approval in two (approved, declined), one of them archived; and one unread. Each
+ * row: its address, its state, the decision it shows, archived, unread.
+ */
+const CONVERSATION_ROWS = [
+  ["/channel/enterprise", "working", null, false, false],
+  ["/channel/signups", "input", null, false, false],
+  ["/channel/activation", "approval", null, false, false],
+  ["/channel/trial", "idle", null, false, false],
+  ["/channel/funnel", "done", null, false, true],
+  ["/channel/pricing", "done", "approved", false, false],
+  ["/channel/churn", "done", "declined", true, false],
+];
+
 const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 
@@ -638,6 +654,74 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
                 .w,
               22,
             );
+            // Each row, found by what carries it on the row that opens it: where it stands
+            // (`data-conversation-state`, the server's `state`), the decision it shows in its place
+            // (`data-conversation-decision`), its archived mark (`data-archived`) and its unread dot
+            // (`data-unread`, named Unread to a screen reader).
+            const rows = await page
+              .locator("[data-conversations] .bot-settings-row")
+              .evaluateAll((found) =>
+                found.map((row) => [
+                  row.getAttribute("href"),
+                  row
+                    .querySelector("[data-conversation-state]")
+                    ?.getAttribute("data-conversation-state") ?? null,
+                  row
+                    .querySelector("[data-conversation-decision]")
+                    ?.getAttribute("data-conversation-decision") ?? null,
+                  row.querySelector("[data-archived]") !== null,
+                  row.querySelector('[data-unread][role="img"][aria-label]') !==
+                    null,
+                ]),
+              );
+            expect(rows).toEqual(CONVERSATION_ROWS);
+            // Every row's line is the row's own line under its title (the activity scene's `.wRow
+            // em`: 12px, 13px on a phone), 2px under it, one line inside the row, nothing spilling
+            // out; the unread dot sits inside the row, the design's 7px.
+            const lines = await page
+              .locator("[data-conversations] .bot-settings-row")
+              .evaluateAll((found) =>
+                found.map((row) => {
+                  const line = row.querySelector(".bot-settings-text em");
+                  const words = line?.querySelector(
+                    "[data-conversation-state]",
+                  );
+                  const title = row.querySelector(".bot-settings-text b");
+                  const dot = row.querySelector("[data-unread]");
+                  if (!line || !words || !title) return null;
+                  const box = line.getBoundingClientRect();
+                  const rowBox = row.getBoundingClientRect();
+                  const css = getComputedStyle(line);
+                  return {
+                    size: Number.parseFloat(getComputedStyle(words).fontSize),
+                    gap: box.top - title.getBoundingClientRect().bottom,
+                    inside:
+                      box.left >= rowBox.left && box.right <= rowBox.right,
+                    oneLine:
+                      box.height < Number.parseFloat(css.lineHeight) * 1.5,
+                    spills: line.scrollWidth > line.clientWidth,
+                    dot: dot
+                      ? {
+                          w: dot.getBoundingClientRect().width,
+                          inside:
+                            dot.getBoundingClientRect().right <= rowBox.right,
+                        }
+                      : null,
+                  };
+                }),
+              );
+            for (const line of lines) {
+              expect(line).not.toBeNull();
+              near(line?.size ?? 0, device === "desktop" ? 12 : 13);
+              near(line?.gap ?? -1, 2);
+              expect(line?.inside).toBe(true);
+              expect(line?.oneLine).toBe(true);
+              expect(line?.spills).toBe(false);
+              if (line?.dot) {
+                near(line.dot.w, 7);
+                expect(line.dot.inside).toBe(true);
+              }
+            }
             await save(page, `bot-activity-${device}-${theme}-${engine}`);
 
             // Changes, from the audit log: each a row of two lines, padded and cornered as every
