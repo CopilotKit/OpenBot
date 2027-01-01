@@ -1043,6 +1043,28 @@ settings; the conversation shows only to people who are in it.
 You can also ask a Bot: "Is your computer busy?" Any Bot answers, a connected one too, from the same
 status.
 
+## Pause a Bot's computer
+
+To stop a Bot using its computer for you, open the Bot's page, and on its **Settings** tab open
+**Computer**, then press **Pause computer**. The Bot's browser there closes, and the Bot does nothing
+on the computer for you until you press **Resume computer**: a routine or a task that needs it stops
+and says the computer is paused. Its files and sign-ins stay, and your other Bots, and other people,
+carry on. Pause shows only while nothing is using the computer.
+
+An isolated Bot's computer is shared by everyone who uses the Bot, so nobody can pause it for
+themselves; an admin can stop it under **Computers** in Admin settings.
+
+You can also ask a Bot: "Pause your computer" or "Resume your computer." It shows you what changes
+and waits for you to allow it.
+
+## See a Bot's saved login
+
+When you sign a Bot in to a site and tick **Save to Vault**, the Bot's **Computer** page lists that
+login, by site and username, never its password. Press **Forget** beside it to remove it from your
+Vault: the Bot's browser stays signed in, and the next time it needs to sign in there, it asks you.
+Your Vault
+under **Account access** lists every login you've saved, for all your Bots.
+
 ## Clear a Bot's browser (admins)
 
 An admin can sign one Bot out of every site at once by clearing its browser: open **Computers** in

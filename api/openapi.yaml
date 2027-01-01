@@ -28092,13 +28092,21 @@ paths:
         - Saved logins
       operationId: listSavedLogins
       summary: List a person's saved logins
-      description: 'Return one page of the logins a person saved for their Bots to sign in with, by site and username, and whether the password manager is on for them. Never a password: one goes in and is never read back out. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the logins a person saved for their Bots to sign in with, by site and username, and whether the password manager is on for them. Never a password: one goes in and is never read back out. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list. With botId, only the logins for a site that Bot''s computer was signed in to for the person through a sign-in request, in the same order; a cursor is read only with the botId it was given with.'
       security:
         - webSession: []
         - appOAuth:
             - saved-logins:read
         - apiKey: []
       parameters:
+        - name: botId
+          in: query
+          description: Only the saved logins for a site this Bot signed in to for the person (a sign-in request of the Bot's that ended signed in). A Bot with none answers an empty page.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[^\x00]*$
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -63130,6 +63138,12 @@ components:
           description: Whether it is in use now, and by what. Absent from a server that doesn't say.
           allOf:
             - $ref: '#/components/schemas/ComputerActivity'
+        pausable:
+          type: boolean
+          description: 'Whether the caller may pause the Bot''s use of this computer (pauseComputer): true on their own computer, false on an isolated Bot''s, which everyone who uses the Bot shares. Absent from a server that can''t pause computers.'
+        paused:
+          type: boolean
+          description: 'True while the caller has paused the Bot''s use of this computer: nothing starts, wakes or acts on it for them until resumeComputer. Absent from a server that can''t pause computers.'
     WorkspaceSnapshotKind:
       type: string
       x-extensible-enum:
@@ -83179,6 +83193,17 @@ components:
                 code: COMPUTER_RESTORING
                 category: dependency
                 retryable: true
+                requestId: req_example
+                traceId: trace_example
+            paused:
+              value:
+                type: https://open.bot/errors/computer-paused
+                title: The computer is paused.
+                status: 503
+                detail: This Bot's computer is paused. Nothing runs on it until it's resumed on the Bot's Computer page.
+                code: COMPUTER_PAUSED
+                category: dependency
+                retryable: false
                 requestId: req_example
                 traceId: trace_example
             cantStart:
