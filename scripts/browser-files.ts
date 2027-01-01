@@ -127,6 +127,7 @@ export function browserFiles(
 
 /** `job`'s files in the checkout at `root`, from the test files git tracks there. */
 export function browserFilesAt(job: BrowserJob, root = "."): string[] {
+  // ci-reads: **/*.test.ts **/*.test.tsx
   const tracked = execFileSync(
     "git",
     ["ls-files", "-z", "--", "*.test.ts", "*.test.tsx"],

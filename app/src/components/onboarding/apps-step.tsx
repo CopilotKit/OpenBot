@@ -1,3 +1,4 @@
+import { CONNECTORS_PAGE } from "@openbot/shared/connectors-page";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 import { IconCheck, IconLoader, IconPlus } from "@/components/icons";
@@ -72,8 +73,8 @@ export function AppsStep({ next, back }: StepProps) {
         <StepHeading
           lead={
             apps.data?.length === 1
-              ? "Connect your account now or later in Connectors in the sidebar."
-              : "Choose which accounts to connect so your Bots can use them. Connect more anytime in Connectors in the sidebar."
+              ? `Connect your account now or later on ${CONNECTORS_PAGE}.`
+              : `Choose which accounts to connect so your Bots can use them. Connect more anytime on ${CONNECTORS_PAGE}.`
           }
           title="Connect your apps"
         />
@@ -249,7 +250,8 @@ function AppCard({ app }: { app: OnboardingApp }) {
       ) : null}
       {connect.needsKey ? (
         <p className="text-muted-foreground text-sm">
-          {app.title} needs a key. Add it later in Connectors in the sidebar.
+          {/* Said, not linked: leaving setup halfway loses it. */}
+          {app.title} needs a key. Add it later on {CONNECTORS_PAGE}.
         </p>
       ) : null}
       {failure ? <p className="text-destructive text-sm">{failure}</p> : null}

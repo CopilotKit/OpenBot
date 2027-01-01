@@ -118,6 +118,7 @@ const NOT_A_WAIT = new Set([
   "own-browser.browser.test.ts",
 ]);
 
+// ci-reads: extension/tests/**
 function files(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
     entry.isDirectory()

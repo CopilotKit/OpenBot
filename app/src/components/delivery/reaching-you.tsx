@@ -1,12 +1,15 @@
 import { sessionStore } from "@openbot/shared/browser-storage";
+import { gateNotice, reachSentence } from "@openbot/shared/feature-gates";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useId, useState } from "react";
+import { ButtonRow, type Glyph, LinkRow } from "@/components/bot-settings/rows";
 import {
   IconBrandSlack,
   IconBrandTeams,
   IconChevronRight,
   IconDeviceMobileMessage,
+  IconMessage,
   IconSend,
 } from "@/components/icons";
 import { ConfirmDialog } from "@/components/layout/confirm-dialog";
@@ -56,7 +59,7 @@ import {
   type Transports,
   transportsQueryOptions,
 } from "@/lib/delivery";
-import { gateNotice, reachSentence } from "@openbot/shared/feature-gates";
+import { useRedesign } from "@/lib/deployment/queries";
 import { useFeatureGate } from "@/lib/feature-gates/use-feature-gate";
 import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
@@ -124,6 +127,22 @@ const TRANSPORT: Record<
   },
 };
 
+/** Each way, as the new design's rows name and mark it (Bot settings' Notifications). */
+const WAY: Record<Transport, { title: string; icon: Glyph }> = {
+  slack: { title: "Slack", icon: IconBrandSlack },
+  teams: { title: "Microsoft Teams", icon: IconMessage },
+  sms: { title: "SMS", icon: IconMessage },
+};
+
+/** Where a connected way goes, under its row: the phone number, or the conversation it continues. */
+function whereItGoes(
+  binding: Destination,
+  conversationName: (id: string) => string | undefined,
+): string {
+  if (binding.transport === "sms") return binding.address;
+  return conversationName(binding.conversationId) ?? "Connected";
+}
+
 /**
  * Continuing a conversation in Slack, Microsoft Teams or by text message. Given a Bot, only that
  * Bot's conversations and destinations, and no Bot to pick.
@@ -137,6 +156,17 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
   const transports = useQuery(transportsQueryOptions());
   // People read Bots by name; the id is what the list used to show.
   const botName = useBotNames();
+  const headingId = useId();
+  const redesign = useRedesign();
+  // The new design names the conversation a connected way continues.
+  const conversations = useInfiniteQuery({
+    ...channelListQueryOptions(),
+    enabled: redesign,
+  });
+  const conversationName = (id: string) => {
+    const channel = conversations.data?.find((one) => one.id === id);
+    return channel ? conversationLabel(channel) : undefined;
+  };
   const [challengeId, setChallengeId] = useState(readPending);
   useEffect(() => writePending(challengeId), [challengeId]);
   const [connecting, setConnecting] = useState<Transport | null>(null);
@@ -212,6 +242,147 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
   /** Where the one reader who can change a transport that isn't on goes to change it. */
   const actionOf = (transport: Transport) =>
     open(transport) ? undefined : gateOf(transport)?.notice?.action;
+  const ready =
+    !!transports.data &&
+    Object.values(gates).every((g) => !g.pending) &&
+    !!destinations;
+  const askToLeave = (binding: Destination) => {
+    remove.reset();
+    setLeaving({
+      id: binding.id,
+      where: placeOf(binding),
+      bot: botName(binding.botId),
+    });
+    setAskingLeave(true);
+  };
+
+  const leaveDialog = (
+    <ConfirmDialog
+      action="Disconnect"
+      error={remove.error}
+      onConfirm={() => {
+        if (!leaving) return;
+        remove.mutate(leaving.id, {
+          onSuccess: () => setAskingLeave(false),
+        });
+      }}
+      onOpenChange={setAskingLeave}
+      open={askingLeave}
+      pending={remove.isPending}
+      pendingAction="Disconnecting…"
+      title={`Disconnect ${leaving?.where ?? "this destination"}?`}
+    >
+      <p>
+        {leaving?.bot ?? "This Bot"} stops replying to you there. You can
+        connect it again.
+      </p>
+    </ConfirmDialog>
+  );
+  const connectDialog =
+    connecting && transports.data ? (
+      <ConnectDialog
+        available={transports.data}
+        botName={botName}
+        challengeId={challengeId}
+        fixedBot={fixedBot}
+        linked={heldLink(connecting)}
+        onChallenge={setChallengeId}
+        onClose={() => setConnecting(null)}
+        onLinked={(link) =>
+          setLinks((prior) => ({ ...prior, [link.platform]: link }))
+        }
+        transport={connecting}
+      />
+    ) : null;
+
+  /*
+   * The new design (Bot settings' Notifications, `reach`): one row per way, under Continue a
+   * conversation, each with a chevron. A way not connected says Connect a conversation and opens
+   * what connects it; a connected one says where it goes and asks before disconnecting; a way this
+   * OpenBot doesn't offer stays a row that says so, rather than a line of grey text. No box for
+   * "none connected": the rows say it.
+   */
+  if (redesign)
+    return (
+      <>
+        <section
+          aria-labelledby={`${headingId}-reach`}
+          className="bot-settings-group"
+          data-destinations=""
+        >
+          <h3 className="bot-settings-subhead" id={`${headingId}-reach`}>
+            Continue a conversation
+          </h3>
+          {listError ? (
+            <p className="bot-settings-refused" role="alert">
+              {failureSaid(listError)}
+            </p>
+          ) : null}
+          {ready
+            ? (Object.keys(WAY) as Transport[]).flatMap((transport) => {
+                const { title, icon } = WAY[transport];
+                const there = (destinations ?? []).filter(
+                  (binding) => binding.transport === transport,
+                );
+                if (there.length > 0)
+                  return there.map((binding) => (
+                    <ButtonRow
+                      icon={icon}
+                      key={binding.id}
+                      onClick={() => askToLeave(binding)}
+                      sub={`${whereItGoes(binding, conversationName)}${
+                        binding.optedOutAt
+                          ? " · You texted STOP. Text START to resume."
+                          : ""
+                      }`}
+                      title={title}
+                    />
+                  ));
+                if (open(transport))
+                  return [
+                    <ButtonRow
+                      icon={icon}
+                      key={transport}
+                      onClick={() => setConnecting(transport)}
+                      sub={
+                        (transport === "sms" && challengeId) ||
+                        heldLink(transport)
+                          ? summary(transport)
+                          : "Connect a conversation"
+                      }
+                      title={title}
+                    />,
+                  ];
+                const action = actionOf(transport);
+                // The one reader who can turn it on goes where that's done; everyone else reads why.
+                return [
+                  action ? (
+                    <LinkRow
+                      icon={icon}
+                      key={transport}
+                      link={{ to: action.to }}
+                      sub={summary(transport)}
+                      title={title}
+                    />
+                  ) : (
+                    <ButtonRow
+                      chevron={false}
+                      disabled
+                      icon={icon}
+                      key={transport}
+                      onClick={() => {}}
+                      sub={summary(transport)}
+                      title={title}
+                    />
+                  ),
+                ];
+              })
+            : null}
+        </section>
+        {leaveDialog}
+        {connectDialog}
+      </>
+    );
 
   return (
     <>
@@ -286,26 +457,7 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
             })}
           </PageRows>
         )}
-        <ConfirmDialog
-          action="Disconnect"
-          error={remove.error}
-          onConfirm={() => {
-            if (!leaving) return;
-            remove.mutate(leaving.id, {
-              onSuccess: () => setAskingLeave(false),
-            });
-          }}
-          onOpenChange={setAskingLeave}
-          open={askingLeave}
-          pending={remove.isPending}
-          pendingAction="Disconnecting…"
-          title={`Disconnect ${leaving?.where ?? "this destination"}?`}
-        >
-          <p>
-            {leaving?.bot ?? "This Bot"} stops replying to you there. You can
-            connect it again.
-          </p>
-        </ConfirmDialog>
+        {leaveDialog}
       </PageSection>
       <PageSection
         // Said only where Slack or Teams is on: it explains a channel nobody here can link.
@@ -361,21 +513,7 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
           </PageRows>
         ) : null}
       </PageSection>
-      {connecting && transports.data ? (
-        <ConnectDialog
-          available={transports.data}
-          botName={botName}
-          challengeId={challengeId}
-          fixedBot={fixedBot}
-          linked={heldLink(connecting)}
-          onChallenge={setChallengeId}
-          onClose={() => setConnecting(null)}
-          onLinked={(link) =>
-            setLinks((prior) => ({ ...prior, [link.platform]: link }))
-          }
-          transport={connecting}
-        />
-      ) : null}
+      {connectDialog}
     </>
   );
 }

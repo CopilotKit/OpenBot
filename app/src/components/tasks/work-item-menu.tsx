@@ -25,6 +25,9 @@ import { queryClient } from "@/query-client";
  *
  * - Review request: brings what the work waits on forward in the dock, where it is answered.
  * - Write a reply: opens the dock's reply to it, in the message box.
+ * - Redirect, in its place on work that is running and asks nothing: turns the message box to the
+ *   work, and what the person sends there it carries on with, without being stopped (redirectTask,
+ *   lib/tasks/redirect.ts).
  * - Later: saves it for Later, as the dock's own Later does. Only in the dock's conversation, and only
  *   while it isn't saved already (Dismiss lives in For review, never here).
  * - Take over: takes the work's subthread over from its Bot and opens it, where the person drives.
@@ -32,8 +35,9 @@ import { queryClient } from "@/query-client";
  * - Stop, after a rule: stops the work. Never on work that waits on an approval: that is decided.
  *
  * Each row calls what the server already serves, once: the dock's answer-by-id calls, takeOverConversation,
- * stopTask. A Bot does each of them through its own tools too (manage_tasks_list put_off_request and
- * stop, manage_conversation take_over), so nothing here is the person's alone.
+ * stopTask, redirectTask. A Bot does each of them through its own tools too (manage_tasks_list
+ * put_off_request, stop and redirect, manage_conversation take_over), so nothing here is the
+ * person's alone.
  *
  * Its look: work-item-menu.css for the button, and the menu is the one the conversation's own
  * options open (`.conversation-options`, conversation-head.css), both reached from styles.css.
@@ -84,6 +88,17 @@ export function WorkItemMenu({
     task !== undefined &&
     LIVE.has(task.status) &&
     request?.kind !== "approval";
+  /*
+   * Redirect, where Write a reply would be (prototype `canDirect`): on work that is working and asks
+   * nothing, where the server takes it, and never in a subthread the person drives, where they write
+   * in it themselves.
+   */
+  const redirect = dock?.redirect;
+  const canRedirect =
+    redirect !== undefined &&
+    task?.status === "working" &&
+    !request &&
+    thread?.driver !== "person";
   const name = `Manage ${title}`;
 
   return (
@@ -120,6 +135,15 @@ export function WorkItemMenu({
           >
             <WorkIcon.reply aria-hidden />
             <span>Write a reply</span>
+          </DropdownMenuItem>
+        ) : null}
+        {canRedirect ? (
+          <DropdownMenuItem
+            data-action="redirect"
+            onClick={() => redirect({ taskId, title })}
+          >
+            <WorkIcon.redirect aria-hidden />
+            <span>Redirect</span>
           </DropdownMenuItem>
         ) : null}
         {request && dock && request.later === null ? (
