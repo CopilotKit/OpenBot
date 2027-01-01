@@ -2,7 +2,8 @@
  * THE NEW DESIGN'S WORDS FOR A CONVERSATION'S MESSAGE BOX, by where the box is (prototype `syncBar`).
  *
  * - The `@` beside `+` is named for what a tag does there: in a group it mentions someone in it; in a
- *   Bot's main chat a tag starts a subthread with another Bot ("Work with another Bot"); anywhere else
+ *   Bot's main chat a tag asks that Bot to work with another one and report back ("Work with another
+ *   Bot", lib/main-chat/send-scope.ts); anywhere else
  *   it brings a Bot in ("Mention a Bot").
  * - The empty box says who the message goes to, "Message {Bot}…"; a group keeps "Message the group…".
  *   A screen reader hears the same words without the ellipsis.
