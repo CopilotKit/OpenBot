@@ -97,12 +97,12 @@ import {
   SettingsToolCall,
   settingsToolCardFor,
 } from "@/components/settings-tools/settings-tool-card";
+import { HandOffReport } from "@/components/tasks/hand-row";
 import { reportsUnderTheirCards } from "@/components/tasks/report-under-card";
 import { SteerLanded } from "@/components/tasks/task-steer";
 import {
   MessageReactions,
   SentFromBot,
-  TaskReport,
   TaskSentByBot,
   TaskSentFrom,
 } from "@/components/tasks/task-thread";
@@ -2303,7 +2303,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                      * A task the Bot handed out, saying how it went: its words, framed with the
                      * task they are about and the way into its thread. See `taskReportMessageId`.
                      */
-                    <TaskReport
+                    <HandOffReport
                       kind={report.kind}
                       taskId={report.taskId}
                       underCard={underItsCard}
@@ -2319,7 +2319,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                       >
                         {revealed}
                       </BotMarkdown>
-                    </TaskReport>
+                    </HandOffReport>
                   ) : (
                     <BotMarkdown
                       className={REPLY_TYPESET_CLASS}

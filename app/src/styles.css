@@ -26,6 +26,7 @@
 @import "./components/channels/requests/request-dock.css";
 /* A work item's Manage button, beside its title in the chat (its menu is conversation-head.css). */
 @import "./components/tasks/work-item-menu.css";
+@import "./components/tasks/hand-row.css";
 /* A name mentioned in a shared conversation's message: the chip's fill in light and dark. */
 @import "./components/shared-chat/mention-chip.css";
 /* The new design on a phone: tab bar, sheets, swipe rows, keyboard states; nothing elsewhere. */

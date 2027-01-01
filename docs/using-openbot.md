@@ -711,6 +711,11 @@ start. Choose the first to send it as your first message, **Work with another Bo
   it. **Open subthread** opens it. **Stop** stops the work; it isn't offered on work that waits for
   your approval, which you allow or deny instead. What the work waits on shows once, in the list
   above the message box, never again as a line in the chat.
+- **Follow a piece of work.** The line under the Bot's reply shows both Bots' pictures and the
+  work's title, with three dots while it's working; point at it to see who's on it and where it
+  stands. Press the title to open its subthread. Once the work is done or stopped, the line turns
+  quiet and has no menu. When the work made an artifact, the artifact's card shows with the result
+  in your chat, as well as in the work's subthread.
 - **Hand back.** In a subthread you took over, the message box's **+** menu has **Hand back to** the
   Bot. Say what it should do next if you want to (up to 2,000 characters), and the Bot carries on and
   reports back in your chat. You can't hand back during a call, while a message of yours is still
