@@ -13,6 +13,7 @@ import {
   WIDE,
   type Window,
 } from "./artifacts-screens.harness";
+import { expectSettled } from "../../tests/support/settled-read";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import {
@@ -164,21 +165,33 @@ describe.skipIf(!asked)(
               expect(await broken(page)).toEqual({ sideways: false, cut: [] });
 
               // The question draws once on the whole page: in the dock, never again in the chat.
-              const said = await page.evaluate(
-                (words) =>
-                  [...document.querySelectorAll("body *")].filter(
-                    (element) =>
-                      [...element.childNodes].some(
-                        (node) =>
-                          node.nodeType === Node.TEXT_NODE &&
-                          node.textContent?.includes(words),
-                      ) && element.getClientRects().length > 0,
-                  ).length,
-                QUESTION.slice(0, 24),
-              );
-              expect(said).toBe(1);
-              expect(
-                await page
+              // Each place it is written, by the nearest part that draws it, so a second names itself.
+              const said = () =>
+                page.evaluate(
+                  (words) =>
+                    [...document.querySelectorAll("body *")]
+                      .filter(
+                        (element) =>
+                          [...element.childNodes].some(
+                            (node) =>
+                              node.nodeType === Node.TEXT_NODE &&
+                              node.textContent?.includes(words),
+                          ) &&
+                          element.getClientRects().length > 0 &&
+                          // The dock's spoken announcement is heard, not drawn.
+                          !element.closest(".sr-only, [role=status]"),
+                      )
+                      .map(
+                        (element) =>
+                          element
+                            .closest("[data-slot]")
+                            ?.getAttribute("data-slot") ?? element.tagName,
+                      ),
+                  QUESTION.slice(0, 24),
+                );
+              await expectSettled(said).toEqual(["request-dock"]);
+              await expectSettled(() =>
+                page
                   .locator('[data-slot="task-report"][data-kind="needs"]')
                   .count(),
               ).toBe(0);
@@ -199,7 +212,7 @@ describe.skipIf(!asked)(
                 .waitFor({ timeout: 15_000 });
               await restyle(page);
               await shoot(page, `work-item-menu-${name}`);
-              expect(
+              await expectSettled(async () =>
                 (await menu.getByRole("menuitem").allTextContents()).map(
                   (text) => text.trim(),
                 ),
