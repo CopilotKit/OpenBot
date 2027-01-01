@@ -5457,11 +5457,12 @@ export function ChannelChat({
                   botId={runtimeAgentId}
                   agent={agent}
                   ready={isReady && !restoring && !copyShown && channel.active}
-                  run={async () => {
+                  run={async (input) => {
                     setRunsInFlight((count) => count + 1);
                     try {
+                      // `resume` names the wait the agent holds for the call it answers.
                       await whileObserved(agent, () =>
-                        copilotkit.runAgent({ agent }),
+                        copilotkit.runAgent({ agent, ...input }),
                       );
                     } finally {
                       setRunsInFlight((count) => count - 1);
