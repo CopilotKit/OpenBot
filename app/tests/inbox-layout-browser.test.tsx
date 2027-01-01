@@ -1288,15 +1288,43 @@ describe.skipIf(!asked)("the Inbox", () => {
           );
           await still(page);
           await shoot(page, `work-on-subthread-${name}`);
-          // Listed under its Bot, where the driver rule puts a Bot's own subthread.
-          if (view === "desktop")
+          // The task opens directly. It belongs to the Bot's list, not the person's.
+          if (view === "desktop") {
+            const filter = page.getByRole("button", {
+              name: "Filter subthreads",
+            });
+            const task = page.locator(
+              `button[data-topic][data-ref="${WORK_TASK.conversationId}"]`,
+            );
             await expectSettled(() =>
-              page
-                .locator(`a[href="/channel/${WORK_TASK.conversationId}"]`)
-                .count(),
-            ).not.toBe(0);
-          expect(writesIn(await requests())).toEqual([
+              filter.getAttribute("data-driver-filter"),
+            ).toBe("you");
+            await expectSettled(() => task.count()).toBe(0);
+            await filter.click();
+            await page
+              .getByRole("menuitemradio", { name: /Bots are driving/ })
+              .click();
+            await expectSettled(() =>
+              filter.getAttribute("data-driver-filter"),
+            ).toBe("bot");
+            await expectSettled(() => task.isVisible()).toBe(true);
+            await expectSettled(() => task.getAttribute("aria-current")).toBe(
+              "page",
+            );
+            await expectSettled(() => task.getAttribute("data-driver")).toBe(
+              "bot",
+            );
+            await shoot(page, `work-on-subthread-filtered-${name}`);
+          }
+          // Opening the real conversation marks only that thread as read and joins its live room.
+          // No second job, unrelated write or run may accompany the handoff.
+          const opened = `POST /api/v2/organizations/default/conversations/${WORK_TASK.conversationId}`;
+          await expectSettled(async () =>
+            writesIn(await requests()).sort(),
+          ).toEqual([
             `POST /api/v2/organizations/default/check-in-items/${FINDING_ID}/work-on (workOnCheckInItem: starts a paid run)`,
+            `${opened}/join-tokens`,
+            `${opened}/mark-read`,
           ]);
           // The finding, opened again, says its Bot is on it and leads to the conversation.
           await page.goBack();
