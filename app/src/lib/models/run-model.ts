@@ -367,8 +367,9 @@ function sayModelNotUsed(bot: AgentProfile) {
  * asks once the Bot is known: the pick to save with that Bot's conversation, before the first
  * message runs, and the line to say once it has started when that Bot takes no pick
  * (`takesNoModelChoice`). Nothing to save, and nothing to say, while the pick is the default: the
- * Bot's own default runs. Any other pick runs, whatever the Bot's default is. A Bot that could not
- * be read takes the pick, as `useBotTakesModelChoice` reads it.
+ * Bot's own default runs. Any other pick runs, whatever the Bot's default is, a Bot that hands work
+ * out included (its own turn answers on the pick). A Bot that could not be read takes the pick, as
+ * `useBotModelTaking` reads it.
  */
 export function usePickedBotModel(
   catalogue: ModelCatalogue | undefined,
