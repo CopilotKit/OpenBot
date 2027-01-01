@@ -492,7 +492,7 @@
       "screen": "admin_what_if"
     },
     "_authed/onboarding.tsx": {
-      "notAScreen": "The first-run steps after signing up, which nobody is sent back to."
+      "notAScreen": "The first-run steps after signing up, which nobody is sent back to: Close setup (the card's X) ends them as done from any step."
     },
     "_authed/settings/_personal.tsx": {
       "notAScreen": "The personal edition's gate for the Settings pages only it has."

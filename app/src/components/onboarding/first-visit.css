@@ -360,12 +360,16 @@
   background: var(--foreground);
 }
 
-/* Sign out, where the card's close is: the page's own (`PageSignOut`), over the header's right. */
+/*
+ * Sign out, at the card's foot (first-visit.tsx): under the OpenBot side, on the line of the step's
+ * buttons (34 from the card's foot), its words 28 in as the side's own padding. Quiet as the
+ * header's arrow. The card's top right is its close.
+ */
 .fv-sign-out {
-  position: fixed;
-  z-index: 20;
-  top: calc((100dvh - min(632px, 100dvh - 52px)) / 2 + 12px);
-  right: calc((100vw - min(884px, 100vw - 48px)) / 2 + 14px);
+  position: absolute;
+  z-index: 1;
+  left: 16px;
+  bottom: 34px;
   min-width: 44px;
   min-height: 44px;
   height: auto;
@@ -444,10 +448,30 @@
     display: none;
   }
 }
-.fv-sign-out {
+/*
+ * On a phone there is no OpenBot side: Sign out is at the footer's left, on the line of the step's
+ * buttons, under the fine print when a step has some.
+ */
+.fv-footer {
   @variant phone {
-    top: max(env(safe-area-inset-top, 0px), 4px);
-    right: 10px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "fine actions" "out actions";
+    row-gap: 0;
+    align-items: center;
+    & .fv-fine {
+      grid-area: fine;
+    }
+    & .fv-actions {
+      grid-area: actions;
+      align-self: end;
+    }
+    & .fv-sign-out {
+      grid-area: out;
+      position: static;
+      justify-self: start;
+      padding-inline: 0;
+    }
   }
 }
 

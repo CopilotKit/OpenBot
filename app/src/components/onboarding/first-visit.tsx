@@ -11,6 +11,7 @@ import {
   IconPlug,
   IconShieldCheck,
   IconUserCircle,
+  IconX,
 } from "@/components/icons";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
@@ -23,6 +24,7 @@ import { appConfig } from "@/lib/generated/application-config";
 import type { ActivityRow } from "@/lib/onboarding/activity";
 import type { StepId } from "@/lib/onboarding/steps";
 import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { SignOutButton } from "./page-sign-out";
 import { type SetupIdentity, useSetup } from "./setup-context";
 
 const PRODUCT = appConfig.brand.productName;
@@ -62,8 +64,14 @@ export function useInFirstVisit(): boolean {
  * card is the whole screen and the left side gives way to the orb above the first step's heading.
  *
  * Only the look: every step is the real one, behind the same gates (`routes/_authed/onboarding.tsx`
- * and the terms page), and no signed-in sidebar is drawn behind it. Sign out keeps its place as the
- * page's own (`PageSignOut`), drawn where the card's close would be.
+ * and the terms page), and no signed-in sidebar is drawn behind it.
+ *
+ * The design's close, "Close setup", is the X at the header's right wherever onboarding offers one
+ * (`Setup.close`: it finishes setup and goes on); the terms have none, since they must be agreed to.
+ * Sign out is at the card's foot, on the line of the step's buttons: under the OpenBot side, where
+ * the person's own facts are and where the app keeps the account menu that has it, or at the left
+ * of the footer on a phone. The design draws no Sign out in setup, as Claude's and ChatGPT's keep
+ * theirs in the account menu at the foot of the sidebar.
  */
 export function FirstVisitFrame({
   children,
@@ -127,15 +135,35 @@ export function FirstVisitFrame({
             ) : (
               <span className="fv-steps" />
             )}
-            {/* Where the card's close is drawn: the page's Sign out lies over it (`PageSignOut`). */}
-            <span aria-hidden className="fv-close-place" />
+            {setup?.close ? (
+              <button
+                aria-label="Close setup"
+                className="fv-header-button"
+                data-first-visit-close=""
+                disabled={setup.closing}
+                onClick={setup.close}
+                type="button"
+              >
+                <IconX aria-hidden className="fv-icon" />
+              </button>
+            ) : (
+              // The close's place, kept where there is none (the terms), so the header never moves.
+              <span aria-hidden className="fv-close-place" />
+            )}
           </header>
           <div className="fv-body" data-first-visit-body="">
             {children}
+            {setup?.closeError ? (
+              <p className="fv-error" role="alert">
+                {setup.closeError}
+              </p>
+            ) : null}
           </div>
           <footer className="fv-footer">
             <span className="fv-fine-place" ref={setFine} />
             <span className="fv-actions" ref={setActions} />
+            {/* After the step's buttons, so the keyboard reaches them first. */}
+            <SignOutButton className="fv-sign-out" />
           </footer>
         </div>
       </section>

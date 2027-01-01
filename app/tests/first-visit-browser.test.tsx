@@ -12,7 +12,13 @@ import {
   styleConversation,
 } from "./conversation-browser-scene";
 import {
+  ONBOARDING_ADVANCE_PATH,
+  ONBOARDING_COMPLETE_PATH,
+} from "./accounts-api";
+import {
   GENERAL_ASSISTANT,
+  ONBOARDING_EVENTS_PATH,
+  type OnboardingServer,
   type OnboardingSetup,
   serveOnboarding,
 } from "./onboarding-api";
@@ -32,6 +38,9 @@ setDefaultTimeout(90_000);
  * - The gates hold under the new design: a deep link while signed out goes to sign-in and keeps
  *   where it was headed, with no card drawn; somebody who finished onboarding and opens it goes
  *   where they were headed; somebody who hasn't, sent by a deep link, gets the card and keeps the link.
+ * - The design's close (the X at the header's right, "Close setup") finishes setup from any step and
+ *   lands on Home, which a reload keeps; on the first task it sends nothing. There is none on the
+ *   terms, or while OpenBot Cloud waits for an AI. Sign out is at the card's foot, and signs out.
  *
  * The server is onboarding's own fake (onboarding-api.ts), answering at the API's address.
  *
@@ -86,15 +95,31 @@ let signedIn = true;
 function serve(
   setup: OnboardingSetup,
   overrides: Parameters<typeof serveOnboarding>[1] = {},
-) {
-  serveOnboarding(setup, {
+): OnboardingServer {
+  const api = serveOnboarding(setup, {
     organizationName: "Northwind",
     bots: BOTS,
     ...overrides,
   });
   fake = globalThis.fetch;
   globalThis.fetch = original;
+  return api;
 }
+
+/**
+ * Whatever the app asked the server to do beyond setup's own saves: a first message sent, a
+ * conversation started. Reads go unsaid.
+ */
+const beyondSetup = (api: OnboardingServer) =>
+  api.requests.filter(
+    (request) =>
+      !request.startsWith("GET ") &&
+      ![
+        `POST ${ONBOARDING_COMPLETE_PATH}`,
+        `POST ${ONBOARDING_ADVANCE_PATH}`,
+        `POST ${ONBOARDING_EVENTS_PATH}`,
+      ].includes(request),
+  );
 
 /** The API, as the fake answers it, with the new design offered and nobody signed in when so. */
 async function also(request: Request): Promise<Response | undefined> {
@@ -114,6 +139,8 @@ async function also(request: Request): Promise<Response | undefined> {
     headers: request.headers,
     body,
   });
+  // A sign-out the server answered ends the session, as the real one does.
+  if (path === "/api/auth/sign-out" && answered.ok) signedIn = false;
   if (path !== DEPLOYMENT_PATH) return answered;
   // The new design, offered to the person signed in.
   return Response.json({ ...(await answered.json()), redesign: true });
@@ -217,7 +244,12 @@ async function measured(page: Page) {
         style(".fv-mini")?.display === "none" ? null : box(".fv-mini .fv-logo"),
       next: box("[data-first-next]"),
       nextText: document.querySelector("[data-first-next]")?.textContent ?? "",
-      signOut: box(".fv-sign-out"),
+      signOut: box("[data-onboarding-sign-out]"),
+      close: box("[data-first-visit-close]"),
+      closeName:
+        document
+          .querySelector("[data-first-visit-close]")
+          ?.getAttribute("aria-label") ?? null,
       fine: style(".fv-fine")?.fontSize ?? null,
       orbs,
       count:
@@ -335,9 +367,15 @@ describe.skipIf(!asked)("the first visit in the new design", () => {
         near(at.next?.bottom, 732);
         near(at.next?.height, 44);
         expect(at.fine).toBe("12.5px");
-        // Sign out where the card's close is: 14 from its side, 12 from its top.
-        near(at.signOut?.right, 1148);
-        near(at.signOut?.y, 146);
+        // The design's close at the header's right: 44 square, 14 from the card's side, 12 from its top.
+        expect(at.closeName).toBe("Close setup");
+        near(at.close?.right, 1148);
+        near(at.close?.y, 146);
+        near(at.close?.width, 44);
+        near(at.close?.height, 44);
+        // Sign out at the card's foot, under the OpenBot side, on the line of Get started.
+        near(at.signOut?.x, 294);
+        near(at.signOut?.bottom, 732);
         // The Bots the server lists, the first three drawn 34 across and 2 apart, and how many.
         expect(at.orbs).toHaveLength(3);
         for (const orb of at.orbs) near(orb.width, 34);
@@ -375,7 +413,12 @@ describe.skipIf(!asked)("the first visit in the new design", () => {
         near(at.next?.bottom, 826);
         near(at.next?.height, 44);
         expect(at.fine).toBe("12px");
-        near(at.signOut?.right, 380);
+        // The close at the header's right, 10 in; Sign out at the footer's left, on Get started's line.
+        expect(at.closeName).toBe("Close setup");
+        near(at.close?.right, 380);
+        near(at.close?.width, 44);
+        near(at.signOut?.x, 22);
+        near(at.signOut?.bottom, 826);
         expect(at.orbs).toHaveLength(3);
         expect(at.sideways).toBe(false);
         await shoot(page, shots, `first-visit-welcome-${engine}-${theme}-390`);
@@ -474,9 +517,11 @@ describe.skipIf(!asked)("the first visit in the new design", () => {
             near(at.card?.width, 884);
             near(at.next?.right, 1117);
             near(at.next?.bottom, 732);
-            // Sign out where the card's close is, never out in the page.
-            near(at.signOut?.right, 1148);
-            near(at.signOut?.y, 146);
+            // The close at the header's right; Sign out at the card's foot, never out in the page.
+            near(at.close?.right, 1148);
+            near(at.close?.y, 146);
+            near(at.signOut?.x, 294);
+            near(at.signOut?.bottom, 732);
             // A row: 13 in, the 24 orb, 14 to the words, the 19 tick 13 from the right.
             near(task.row.orb, (task.row.x ?? 0) + 13);
             near(task.row.orbWidth, 24);
@@ -489,7 +534,9 @@ describe.skipIf(!asked)("the first visit in the new design", () => {
             near(at.card?.width, 390);
             near(at.next?.right, 368);
             near(at.next?.bottom, 826);
-            near(at.signOut?.right, 380);
+            near(at.close?.right, 380);
+            near(at.signOut?.x, 22);
+            near(at.signOut?.bottom, 826);
           }
           await shoot(
             page,
@@ -524,6 +571,70 @@ describe.skipIf(!asked)("the first visit in the new design", () => {
       ).toBe(0);
     });
 
+    for (const [theme, size] of [
+      ["light", DESKTOP],
+      ["dark", PHONE],
+    ] as const) {
+      test(`${engine} ${theme} ${size.width}: Close setup on the first task skips it: setup is done, nothing is sent, and Home stays`, async () => {
+        const api = serve("company-member", { bots: [BOTS[0]] });
+        const page = await open(engine, "/onboarding?step=task", {
+          theme,
+          size,
+        });
+        await page.locator("[data-first-task-choice]").first().waitFor();
+        await page.getByRole("button", { name: "Close setup" }).click();
+        await page.locator("[data-app-home]").waitFor();
+        expect(new URL(page.url()).pathname).toBe("/");
+        expect(api.completions).toBe(1);
+        // Nothing beyond setup's own saves: no first message, no conversation started.
+        expect(beyondSetup(api)).toEqual([]);
+        await shoot(
+          page,
+          shots,
+          `first-visit-closed-home-${engine}-${theme}-${size.width}`,
+        );
+        // Opening the app again lands in it: setup is done, nothing sends the person back.
+        await page.reload();
+        await page.locator("[data-app-home]").waitFor();
+        expect(new URL(page.url()).pathname).toBe("/");
+        await expectSettled(() =>
+          page.locator("[data-first-visit]").count(),
+        ).toBe(0);
+        expect(beyondSetup(api)).toEqual([]);
+      });
+    }
+
+    test(`${engine}: Close setup on an earlier step finishes setup with what is saved, and Home stays`, async () => {
+      const api = serve("company-member");
+      const page = await open(engine, "/onboarding?step=about");
+      await page.locator('[data-onboarding-step="about"]').waitFor();
+      await page.getByRole("button", { name: "Close setup" }).click();
+      await page.locator("[data-app-home]").waitFor();
+      expect(new URL(page.url()).pathname).toBe("/");
+      expect(api.completions).toBe(1);
+      await page.reload();
+      await page.locator("[data-app-home]").waitFor();
+      expect(new URL(page.url()).pathname).toBe("/");
+    });
+
+    test(`${engine}: while OpenBot Cloud waits for an AI there is no close, and Sign out at the card's foot signs out`, async () => {
+      const api = serve("cloud-owner");
+      const page = await open(engine, "/onboarding");
+      await page.locator("#first-visit-heading").waitFor();
+      const at = await measured(page);
+      // Leaving would only bring the person back to connect an AI: no close, its place kept.
+      expect(at.close).toBeNull();
+      near(at.bars?.width, 114);
+      near(at.signOut?.x, 294);
+      near(at.signOut?.bottom, 732);
+      await shoot(page, shots, `first-visit-cloud-hold-${engine}-light-1440`);
+      await page.getByRole("button", { name: "Sign out" }).click();
+      await page.locator("[data-sign-in]").waitFor();
+      expect(new URL(page.url()).pathname).toBe("/sign");
+      expect(api.signOuts).toBe(1);
+      expect(api.completions).toBe(0);
+    });
+
     test(`${engine}: the terms on OpenBot Cloud are Welcome and the agreement, in the card`, async () => {
       serve("cloud-owner", {
         terms: { version: "2026-11-01", accepted: null },
@@ -536,6 +647,10 @@ describe.skipIf(!asked)("the first visit in the new design", () => {
       near(at.card?.x, 278);
       expect(at.nextText).toBe("Get started");
       near(at.next?.right, 1117);
+      // The terms must be agreed to: no close, and Sign out is the way out, at the card's foot.
+      expect(at.close).toBeNull();
+      near(at.signOut?.x, 294);
+      near(at.signOut?.bottom, 732);
       await shoot(
         page,
         shots,
