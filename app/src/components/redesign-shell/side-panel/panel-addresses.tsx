@@ -25,6 +25,7 @@ import {
 import { channelQueryOptions } from "@/lib/channels/queries";
 import { useSharedConversationsStart } from "@/lib/deployment/queries";
 import { PLAN_TABS, setPlanTab } from "@/lib/planning/plan-tab";
+import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 import { openDotsComputer } from "@/skins/opendots/variant-computer";
 import { useActiveSkin } from "@/skins/registry";
 import { openPhoneListAsTab } from "./phone-list";
@@ -141,27 +142,81 @@ const AdminRoutines: PanelRestorer = (props) => {
   return null;
 };
 
-/** One routine's or goal's own view. */
+/**
+ * One routine's or goal's own view; with the `edit` tab, the routine's Edit form over it. Its Bot is
+ * named where it was opened from a Bot's plan; today's addresses of a routine's or goal's page
+ * (bots-address.tsx) name only the routine or goal, and the view reads its Bot from it.
+ */
 const PlanRecord: PanelRestorer = (props) => {
   const plan = usePlanPanel();
-  const { bot, view, item } = props.address;
+  const { bot, view, item, tab } = props.address;
   useOpenWhen(
     props,
-    !bot || !item || (view !== "routine" && view !== "goal")
+    !item || (view !== "routine" && view !== "goal")
       ? false
       : () =>
           plan.openRecord(
-            { kind: view, id: item, botId: bot },
+            {
+              kind: view,
+              id: item,
+              botId: bot,
+              ...(view === "routine" && tab === "edit" ? { edit: true } : {}),
+            },
             { chat: props.chat },
           ),
   );
   return null;
 };
 
-/** Routines for all Bots. */
+/**
+ * The Bot a proactive check belongs to, with its name: null while read, false where the check is no
+ * longer there (or can't be read).
+ */
+function useCheckInBot(
+  checkInId: string | null,
+): { id: string; name: string } | false | null {
+  const settings = useQuery({
+    ...proactiveSettingsQueryOptions(),
+    enabled: checkInId !== null,
+  });
+  const botId =
+    settings.data?.find((setting) => setting.id === checkInId)?.botId ?? null;
+  const name = useBotName(botId);
+  if (checkInId === null || settings.error) return false;
+  if (!settings.data) return null;
+  if (!botId) return false;
+  if (name === null) return null;
+  return { id: botId, name: name === false ? "A Bot" : name };
+}
+
+/**
+ * Routines for all Bots. Today's Routines addresses (bots-address.tsx) also open here: `new`, with
+ * New routine over it for the Bot and conversation named; `check-in`, the check's Bot's Proactivity,
+ * where a proactive check lives now (Routines for all Bots where the check is gone).
+ */
 const AllRoutines: PanelRestorer = (props) => {
   const plan = usePlanPanel();
-  useOpenWhen(props, () => plan.openAllRoutines({ chat: props.chat }));
+  const { view, bot, item } = props.address;
+  const checkIn = useCheckInBot(view === "check-in" ? item : null);
+  const from = { chat: props.chat };
+  useOpenWhen(
+    props,
+    view === "check-in"
+      ? checkIn === null
+        ? null
+        : checkIn
+          ? () => plan.openProactivity(checkIn, from)
+          : () => plan.openAllRoutines(from)
+      : view === "new"
+        ? () =>
+            plan.openAllRoutines(from, {
+              newRoutine: {
+                ...(bot ? { agentId: bot } : {}),
+                ...(item ? { channelId: item } : {}),
+              },
+            })
+        : () => plan.openAllRoutines(from),
+  );
   return null;
 };
 
