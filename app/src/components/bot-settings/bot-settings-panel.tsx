@@ -77,6 +77,7 @@ import {
   type BotPageScreen,
   BotSectionPage,
 } from "./bot-pages";
+import { ComputerSettingsPage } from "./computer-settings";
 import { useDuplicateBot } from "./duplicate-bot";
 import { ButtonRow, LinkRow, SwitchRow, useFollow } from "./rows";
 
@@ -87,10 +88,11 @@ import { ButtonRow, LinkRow, SwitchRow, useFollow } from "./rows";
  * editing and duplicating it, and where and on what it runs.
  *
  * Every value is read as today's Bot page reads it. Each row the design opens as a page of the panel
- * (Plugins, Memory, Skills, Activity, Setup, Approvals, Sharing, Notifications; in Setup, Edit setup,
- * Default model and Connected agent) opens there, with Back (`openBotPage`, bot-pages.tsx). A row the
- * design sends to another panel that isn't built yet (Routines and Proactivity to the planning panel,
- * Artifacts, Computer settings, Explore Bots) still opens today's page.
+ * (Plugins, Memory, Skills, Activity, Setup, Approvals, Sharing, Notifications, Computer settings; in
+ * Setup, Edit setup, Default model, Connected agent and Computer settings) opens there, with Back
+ * (`openBotPage`, bot-pages.tsx and computer-settings.tsx). A row the design sends to another panel that
+ * isn't built yet (Routines and Proactivity to the planning panel, Artifacts, Explore Bots) still opens
+ * today's page.
  */
 
 /** The panel's name, for the side panel's Back and for whoever asks which panel is shown. */
@@ -130,6 +132,15 @@ function openBotPage(panel: SidePanel, at: BotAt, screen: BotPageScreen) {
   );
 }
 
+/**
+ * Open the Bot's Computer settings in the panel, as a page of Bot settings: from its Computer rows,
+ * and from the computer panel's own settings button, so every way in is the same page, with Back to
+ * where it was opened from.
+ */
+export function openComputerSettings(panel: SidePanel, at: BotAt) {
+  openBotPage(panel, at, "computer");
+}
+
 /** A page of Bot settings, for the Bot as it is read now. */
 function BotPage({ at, screen }: { at: BotAt; screen: BotPageScreen }) {
   const panel = useSidePanel();
@@ -142,6 +153,8 @@ function BotPage({ at, screen }: { at: BotAt; screen: BotPageScreen }) {
       </p>
     );
   if (screen === "setup") return <Setup at={at} bot={read.data} />;
+  if (screen === "computer")
+    return <ComputerSettingsPage bot={read.data} chatId={at.chatId} />;
   return (
     <BotSectionPage
       back={panel.back}
@@ -478,10 +491,10 @@ function Profile({
           title="Setup"
           value={setupValue}
         />
-        <LinkRow
+        <PageRow
+          at={here}
           icon={IconDeviceDesktop}
-          link={{ to: "/bots/$agentId/computer", params: at }}
-          onFollow={follow}
+          screen="computer"
           title="Computer"
           value={bot.isolated ? "Isolated" : ""}
         />
@@ -540,7 +553,6 @@ const ISOLATED_WORDS =
 function Setup({ bot, at: here }: { bot: AgentProfile; at: BotAt }) {
   const follow = useFollow();
   const id = bot.id;
-  const at = { agentId: id };
   const editable = bot.canManage;
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
@@ -642,10 +654,10 @@ function Setup({ bot, at: here }: { bot: AgentProfile; at: BotAt }) {
             title="Isolated computer"
           />
         ) : null}
-        <LinkRow
+        <PageRow
+          at={here}
           icon={IconDeviceDesktop}
-          link={{ to: "/bots/$agentId/computer", params: at }}
-          onFollow={follow}
+          screen="computer"
           sub={bot.isolated ? "Isolated" : "Browser and saved logins"}
           title="Computer"
         />

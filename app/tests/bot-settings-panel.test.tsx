@@ -22,6 +22,7 @@ import {
   openDuplicateInMaker,
 } from "@/components/bot-settings/duplicate-bot";
 import { BotMakerHost } from "@/components/bots/bot-maker-host";
+import { ComputerPanelActions } from "@/components/computer/redesign-computer";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
 import {
   SidePanelHost,
@@ -425,6 +426,7 @@ test("every row the design opens as a page opens it in the panel, titled as the 
     ["Approvals", "Approvals"],
     ["Sharing", "Sharing"],
     ["Notifications", "Notifications"],
+    ["Computer", "Computer settings"],
   ] as const) {
     [, panel] = await opensInPanel(view, panel, row, title, "Bot settings");
     // Back lands on Bot settings, with its Pin.
@@ -438,6 +440,7 @@ test("every row the design opens as a page opens it in the panel, titled as the 
     ["Edit setup", "Edit setup"],
     ["Default model", "Default model"],
     ["Sharing", "Sharing"],
+    ["Computer", "Computer settings"],
   ] as const)
     [, setup] = await opensInPanel(view, setup, row, title, "Setup");
 
@@ -516,4 +519,303 @@ test("without the new design, today's Bot page draws none of Bot settings", asyn
   expect(view.container.querySelector(".bot-settings")).toBeNull();
   expect(view.queryByRole("button", { name: /^Choose orb color/ })).toBeNull();
   expect(view.queryByRole("button", { name: "Pin Bot" })).toBeNull();
+});
+
+const COMPUTER = `/api/v2/organizations/default/computers/${BOT.id}`;
+
+/** A site this Bot's browser was signed in to, early today. */
+const SIGNED_IN_AT = (() => {
+  const today = new Date();
+  today.setHours(0, 5, 0, 0);
+  return today.toISOString();
+})();
+
+/**
+ * The server for Bot settings plus the Bot's computer: off (`absent`) or in a state and activity a
+ * test names, its browser signed in to one site, and one saved copy. Sign out, Restore and Wake
+ * answer as the server does, and each write is kept.
+ */
+function servingComputer(
+  bot: AgentProfile,
+  writes: SentRequest[],
+  {
+    state = "absent",
+    activity = "idle",
+  }: { state?: string; activity?: string } = {},
+) {
+  serving(bot, writes);
+  const rest = globalThis.fetch;
+  let signIns = [{ site: "https://folio.example", signedInAt: SIGNED_IN_AT }];
+  let restore: unknown = null;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const sent = sentRequest(input, init);
+    const path = sent.path.split("?")[0];
+    if (path === "/api/v2/organizations/default/deployment")
+      return Response.json({
+        generativeUi: true,
+        selfHostBanner: false,
+        localEvaluation: false,
+        edition: "team",
+        partialBotChanges: true,
+        redesign: true,
+        botComputers: true,
+        botBrowserSignIns: true,
+      });
+    if (path === COMPUTER && sent.method === "GET")
+      return Response.json({
+        botId: bot.id,
+        state,
+        activity: {
+          state: activity,
+          since: activity === "idle" ? null : "2026-12-31T10:00:00Z",
+          conversation: null,
+        },
+      });
+    if (path === `${COMPUTER}/wake`) {
+      writes.push(sent);
+      state = "starting";
+      return Response.json({ botId: bot.id, state });
+    }
+    if (path === `${COMPUTER}/browser/sign-ins` && sent.method === "GET")
+      return Response.json({ signIns });
+    if (path === `${COMPUTER}/browser/sign-ins/sign-out`) {
+      writes.push(sent);
+      const { site } = sent.body as { site: string };
+      signIns = signIns.filter((signIn) => signIn.site !== site);
+      return Response.json({ signIns });
+    }
+    if (path === `${COMPUTER}/workspace-snapshots`)
+      return Response.json({
+        computer: "person:dana",
+        available: true,
+        canRestore: true,
+        snapshots: [
+          { id: "copy-1", takenAt: "2026-12-30T03:00:00Z", kind: "daily" },
+        ],
+        restore,
+      });
+    if (path === `${COMPUTER}/restore`) {
+      writes.push(sent);
+      restore = {
+        id: "restore-1",
+        snapshotId: "copy-1",
+        snapshotTakenAt: "2026-12-30T03:00:00Z",
+        beforeSnapshotId: null,
+        state: "running",
+        startedAt: "2026-12-31T10:00:00Z",
+        finishedAt: null,
+        error: null,
+      };
+      return Response.json(restore);
+    }
+    return rest(input, init);
+  }) as unknown as typeof fetch;
+}
+
+/** Open Bot settings, then its Computer row, and return Computer settings in the panel. */
+async function openComputerSettingsPage(view: ReturnType<typeof render>) {
+  const panel = await openPanel(view);
+  fireEvent.click(within(panel).getByRole("button", { name: /^Computer/ }));
+  const page = await view.findByRole("complementary", {
+    name: "Computer settings",
+  });
+  expect(
+    page.querySelector('.bot-settings[data-page="computer"]'),
+  ).toBeTruthy();
+  // Opened in the panel: the page beside it stays where it was.
+  expect(shownRouter?.state.location.pathname).toBe("/");
+  return page;
+}
+
+test("Computer settings opens in the panel with how the computer stands, and Resume starts an off computer through the same call opening its screen makes", async () => {
+  const writes: SentRequest[] = [];
+  servingComputer(BOT, writes);
+  const view = draw(BOT.id);
+  const page = await openComputerSettingsPage(view);
+
+  const open = await within(page).findByRole("button", {
+    name: /^Open computer\s*Paused/,
+  });
+  expect(open).toBeTruthy();
+  expect(
+    within(page).getByText(
+      "Files and sign-ins on this computer carry across chats.",
+    ),
+  ).toBeTruthy();
+  // Files and links: the conversation Bot settings was opened from.
+  expect(
+    within(page)
+      .getByRole("link", { name: /Files and links/ })
+      .getAttribute("href"),
+  ).toBe("/channel/chat-1?files=true");
+
+  fireEvent.click(
+    within(page).getByRole("button", { name: "Resume computer" }),
+  );
+  await waitFor(() =>
+    expect(writes.map((write) => [write.method, write.path])).toContainEqual([
+      "POST",
+      `${COMPUTER}/wake`,
+    ]),
+  );
+  expect(
+    writes.find((write) => write.path.endsWith("/wake"))?.key,
+  ).toBeTruthy();
+  // Starting now: the row says so, and there is nothing left to resume.
+  await within(page).findByRole("button", {
+    name: /^Open computer\s*Starting/,
+  });
+  expect(
+    within(page).queryByRole("button", { name: "Resume computer" }),
+  ).toBeNull();
+
+  // Back returns to Bot settings.
+  fireEvent.click(within(page).getByRole("button", { name: "Back" }));
+  await view.findByRole("complementary", { name: "Bot settings" });
+});
+
+test("Sign out and Restore ask in the page, as the design does, and write through today's calls", async () => {
+  const writes: SentRequest[] = [];
+  servingComputer(BOT, writes, { state: "ready" });
+  const view = draw(BOT.id);
+  const page = await openComputerSettingsPage(view);
+  await within(page).findByRole("button", { name: /^Open computer\s*Ready/ });
+
+  // Sign out: asked in place of the row, then written with the site's address.
+  fireEvent.click(
+    await within(page).findByRole("button", { name: /^folio\.example/ }),
+  );
+  const signOut = within(page).getByRole("group", {
+    name: "Sign out of folio.example?",
+  });
+  expect(writes.filter((write) => write.method !== "GET")).toEqual([]);
+  fireEvent.click(within(signOut).getByRole("button", { name: "Sign out" }));
+  await waitFor(() =>
+    expect(
+      writes.find((write) => write.path.endsWith("/sign-ins/sign-out")),
+    ).toMatchObject({
+      method: "POST",
+      body: { site: "https://folio.example" },
+    }),
+  );
+  await within(page).findByText("No sites signed in.");
+
+  // Restore: Cancel asks nothing of the server; Restore it restores that copy.
+  const copy = () =>
+    within(page).getByRole("button", { name: /Saved automatically/ });
+  fireEvent.click(copy());
+  fireEvent.click(
+    within(
+      within(page).getByRole("group", { name: "Restore this copy?" }),
+    ).getByRole("button", { name: "Cancel" }),
+  );
+  expect(within(page).queryByRole("group")).toBeNull();
+  fireEvent.click(copy());
+  fireEvent.click(
+    within(
+      within(page).getByRole("group", { name: "Restore this copy?" }),
+    ).getByRole("button", { name: "Restore it" }),
+  );
+  await waitFor(() =>
+    expect(
+      writes.find((write) => write.path.endsWith("/restore")),
+    ).toMatchObject({ method: "POST", body: { snapshotId: "copy-1" } }),
+  );
+  // The restore under way is said, and the copies wait for it.
+  await within(page).findByRole("status");
+  await waitFor(() => expect(copy().hasAttribute("disabled")).toBe(true));
+});
+
+test("while a Bot is using the computer, Sign out and Restore ask nothing and change nothing, and there is no Resume", async () => {
+  const writes: SentRequest[] = [];
+  servingComputer(BOT, writes, { state: "ready", activity: "working" });
+  const view = draw(BOT.id);
+  const page = await openComputerSettingsPage(view);
+  await within(page).findByRole("button", { name: /^Open computer\s*In use/ });
+  fireEvent.click(
+    await within(page).findByRole("button", { name: /^folio\.example/ }),
+  );
+  fireEvent.click(
+    await within(page).findByRole("button", { name: /Saved automatically/ }),
+  );
+  expect(within(page).queryByRole("group")).toBeNull();
+  expect(
+    within(page).queryByRole("button", { name: "Resume computer" }),
+  ).toBeNull();
+  expect(writes.filter((write) => write.method !== "GET")).toEqual([]);
+});
+
+test("an isolated Bot's Computer settings says who shares its computer", async () => {
+  const isolated: AgentProfile = {
+    ...BOT,
+    isolated: true,
+    isolationActive: true,
+  };
+  servingComputer(isolated, []);
+  const view = draw(isolated.id);
+  const page = await openComputerSettingsPage(view);
+  expect(
+    await within(page).findByText(
+      "People who use Growth Analyst share this computer, including files and sign-ins.",
+    ),
+  ).toBeTruthy();
+});
+
+test("the computer panel's settings button opens the same Computer settings, with Back to the computer", async () => {
+  servingComputer(BOT, []);
+  function OpenComputerPanel() {
+    const panel = useSidePanel();
+    return (
+      <button
+        onClick={() =>
+          panel.open(
+            { name: "computer", view: null, chat: "chat-1", bot: BOT.id },
+            "Computer",
+            <p>The screen</p>,
+            { actions: <ComputerPanelActions botId={BOT.id} /> },
+          )
+        }
+        type="button"
+      >
+        Open the computer
+      </button>
+    );
+  }
+  const root = createRootRoute({
+    component: () => (
+      <ShellProvider>
+        <SidePanelProvider>
+          <OpenComputerPanel />
+          <SidePanelHost />
+        </SidePanelProvider>
+      </ShellProvider>
+    ),
+  });
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: root,
+  });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(
+    await view.findByRole("button", { name: "Open the computer" }),
+  );
+  const computer = await view.findByRole("complementary", { name: "Computer" });
+  // A button that opens a page of the panel, never a link to today's Computer page.
+  expect(
+    within(computer).queryByRole("link", { name: "Computer settings" }),
+  ).toBeNull();
+  fireEvent.click(
+    within(computer).getByRole("button", { name: "Computer settings" }),
+  );
+  const page = await view.findByRole("complementary", {
+    name: "Computer settings",
+  });
+  await within(page).findByRole("button", { name: /^Open computer/ });
+  expect(router.state.location.pathname).toBe("/");
+  fireEvent.click(within(page).getByRole("button", { name: "Back" }));
+  await view.findByRole("complementary", { name: "Computer" });
 });

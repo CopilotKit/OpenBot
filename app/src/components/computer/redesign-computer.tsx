@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { type ReactElement, useCallback, useEffect, useState } from "react";
+import { openComputerSettings } from "@/components/bot-settings/bot-settings-panel";
 import {
   IconAdjustmentsHorizontal,
   IconArrowsMaximize,
@@ -104,6 +104,7 @@ function HeadButton({
 
 /** The computer panel's own head buttons: its settings, and Expand, which opens the screen full size to watch. */
 export function ComputerPanelActions({ botId }: { botId: string }) {
+  const panel = useSidePanel();
   return (
     <span className="computer-head-actions">
       <HeadButton
@@ -111,9 +112,12 @@ export function ComputerPanelActions({ botId }: { botId: string }) {
         button={
           <Button
             aria-label="Computer settings"
-            nativeButton={false}
-            render={
-              <Link params={{ agentId: botId }} to="/bots/$agentId/computer" />
+            // Bot settings' Computer settings, in this panel, with Back to the computer (as the design's `device:settings`).
+            onClick={() =>
+              openComputerSettings(panel, {
+                botId,
+                chatId: panel.current?.chat ?? null,
+              })
             }
             size="icon"
             variant="ghost"

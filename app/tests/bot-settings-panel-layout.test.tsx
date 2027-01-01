@@ -301,6 +301,65 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               .waitFor();
             await style(page);
             await save(page, `bot-notifications-${device}-${theme}-${engine}`);
+
+            // Computer settings, from a conversation, as the design draws it: the title beside Back,
+            // Open computer with how it stands, the sites signed in to, and Files and links.
+            await page.goto(`${ORIGIN}/`, { waitUntil: "domcontentloaded" });
+            await page.locator("#open-bot-settings-in-chat").waitFor();
+            await style(page);
+            await page.locator("#open-bot-settings-in-chat").click();
+            await page.getByRole("link", { name: "Explore Bots" }).waitFor();
+            await style(page);
+            await page.getByRole("button", { name: /^Computer/ }).click();
+            await page
+              .getByRole("button", { name: /^folio\.example/ })
+              .waitFor();
+            await page
+              .getByRole("button", { name: /^Open computer/ })
+              .waitFor();
+            await style(page);
+            const computerWant = geometry.computer[device];
+            const computerTitle = await measure(page, "#side-panel-title");
+            near(computerTitle.size, computerWant.title.size);
+            expect(computerTitle.weight).toBe(computerWant.title.weight);
+            const openRow = await measure(
+              page,
+              '.bot-settings[data-page="computer"] > .bot-settings-row',
+            );
+            near(openRow.h, computerWant.row.h);
+            near(openRow.padTop, want.row.padTop);
+            near(openRow.padLeft, want.row.padLeft);
+            near(openRow.gap, want.row.gap);
+            near(openRow.size, want.row.size);
+            near(openRow.radius, want.row.radius);
+            expect(
+              (
+                await measure(
+                  page,
+                  '.bot-settings[data-page="computer"] > .bot-settings-group',
+                )
+              ).ruleTop,
+            ).toBe(1);
+            await save(page, `computer-settings-${device}-${theme}-${engine}`);
+
+            // Sign out asks in place of the row, padded on the inset fill, then the site is gone.
+            await page.getByRole("button", { name: /^folio\.example/ }).click();
+            const question = page.getByRole("group", {
+              name: "Sign out of folio.example?",
+            });
+            await question.waitFor();
+            await style(page);
+            const inset = await measure(page, ".computer-settings-confirm");
+            near(inset.padTop, 14);
+            near(inset.padLeft, 14);
+            await save(page, `computer-signout-${device}-${theme}-${engine}`);
+            await question.getByRole("button", { name: "Sign out" }).click();
+            await page.getByText("No sites signed in.").waitFor();
+            await style(page);
+            await save(
+              page,
+              `computer-signed-out-${device}-${theme}-${engine}`,
+            );
           } finally {
             await page.close();
           }

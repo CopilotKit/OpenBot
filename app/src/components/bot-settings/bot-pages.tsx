@@ -51,12 +51,16 @@ export const BOT_PAGE_TITLES = {
   identity: "Edit setup",
   model: "Default model",
   agent: "Connected agent",
+  computer: "Computer settings",
 } as const;
 
 export type BotPageScreen = keyof typeof BOT_PAGE_TITLES;
 
-/** The pages drawn here; Setup is drawn with the profile (bot-settings-panel.tsx). */
-export type BotSectionScreen = Exclude<BotPageScreen, "setup">;
+/**
+ * The pages drawn here; Setup is drawn with the profile (bot-settings-panel.tsx), Computer settings
+ * in computer-settings.tsx.
+ */
+export type BotSectionScreen = Exclude<BotPageScreen, "setup" | "computer">;
 
 /** Today's levels, in the design's words for the page's choice (Notifications). */
 const NOTIFY_LEVEL: Record<BotNotify, string> = {

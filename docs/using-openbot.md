@@ -240,9 +240,10 @@ top are the Bot's orb, its name and what it does. Under them:
   **Activity** each say what the Bot has, and open it.
 - **Setup**, **Computer**, **Approvals**, **Sharing** and **Notifications** say how the Bot is set
   up, and open the page that changes each.
-- **Plugins**, **Memory**, **Skills**, **Activity**, **Setup**, **Approvals**, **Sharing** and
-  **Notifications** open their page in the panel itself. **Back**, at the top of the panel, returns
-  to Bot settings. Routines, Proactivity, Artifacts, Computer and Explore Bots open their own page.
+- **Plugins**, **Memory**, **Skills**, **Activity**, **Setup**, **Computer**, **Approvals**,
+  **Sharing** and **Notifications** open their page in the panel itself. **Back**, at the top of the
+  panel, returns to Bot settings. Routines, Proactivity, Artifacts and Explore Bots open their own
+  page.
 - **Notifications** sets how much of the Bot's work reaches you: everything, only when it needs
   you, or nothing but badges. Under it are where updates go for every Bot, and the places outside
   OpenBot where you can continue a conversation with the Bot.
@@ -272,6 +273,24 @@ it, the **Isolated computer** switch: the Bot gets a computer of its own, at ext
 everybody who uses it shares that computer's files and sign-ins. Edit setup, the default model, the
 connected agent and Sharing each open in the panel too, and Back returns to Setup. A new default
 model is saved with **Save**, and Setup comes back.
+
+**Computer settings.** Open **Computer** in Bot settings or in Setup, or press **Computer settings**
+at the top of the Computer panel, and **Computer settings** opens in the panel. Back returns to where
+you were.
+
+- **Open computer** opens the Bot's computer beside the conversation. Under it is how the computer
+  is: Ready, Starting, In use, Waiting for you, You have control, or Paused when it's off. While it's
+  off, **Resume computer** starts it.
+- Under that is who shares it: the Bot's files and sign-ins carry across your chats, or, for an
+  isolated Bot, everybody who uses the Bot shares them.
+- **Signed in** lists each site the Bot's browser is signed in to. Press one, then **Sign out**, and
+  its browser forgets that sign-in. **Saved copies**, where your OpenBot keeps them, lists the
+  computer's saved copies: press one, then **Restore it**. Both ask first, in the page, and wait
+  while a Bot is using the computer or you have control of it.
+- **Files and links** opens the files of the conversation you came from.
+
+Stopping a computer, resetting it, and Windows computers stay on the Bot's **Computer** page and
+under **Computers** in Admin settings.
 
 You can also ask a Bot to do these: "draw Scout in Gold" or "duplicate Scout". It asks before it
 changes anything.
