@@ -26,6 +26,7 @@ import {
   checkInItemKeys,
   checkInItemQueryOptions,
 } from "@/lib/check-in-items/queries";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { finishAttributes } from "@/lib/finish";
 import { useBackTo } from "@/lib/history-trail";
 import { pressedKey } from "@/lib/hotkeys/hotkeys";
@@ -67,6 +68,7 @@ export function FindingPage({ itemId }: { itemId: string }) {
   const navigate = useNavigate();
   const read = useQuery(checkInItemQueryOptions(itemId));
   const roster = useQuery(agentListQueryOptions());
+  const listed = useListedBot();
   // The person's day, from the list Inbox already read: what "today" means beside the time.
   const day = useQuery(inboxCountQueryOptions()).data?.day;
   const item = read.data;
@@ -121,11 +123,15 @@ export function FindingPage({ itemId }: { itemId: string }) {
     );
 
   const botId = item.replyBotId ?? item.botId;
-  const bot = roster.data?.find((one) => one.id === botId);
-  const botName =
-    bot?.name ??
+  const named = roster.data?.find((one) => one.id === botId);
+  const ownName =
+    named?.name ??
     item.originBots?.find((one) => one.id === botId)?.name ??
     "Your Bot";
+  // What the coordinator's Bot found is from the checks across Bots in the new design, with no Bot
+  // drawn (the one rule every list reads).
+  const botName = listed.from(botId, ownName);
+  const bot = botName === ownName ? named : undefined;
   const seed = bot?.avatarSeed ?? null;
   const isOpen = item.status === "open";
   const busy = work.isPending || reply.isPending || sending.current;
@@ -406,6 +412,7 @@ function Frame({
   // Back as every page's Back goes: through the history when Inbox is the page before, so it comes
   // back as it was left (its tab, its place); to Inbox otherwise.
   const backTo = useBackTo({ to: "/inbox" });
+  const listed = useListedBot();
   return (
     <main
       aria-labelledby="inbox-title"
@@ -430,7 +437,17 @@ function Frame({
         <h1 id="inbox-title" tabIndex={-1}>
           Finding
         </h1>
-        {botId ? (
+        {botId && !listed.shows(botId) ? (
+          // The coordinator's Bot is no Bot a person opens in the new design: its checks are set in
+          // Settings > Notifications > Checks across Bots.
+          <Link
+            aria-label="Proactive checks"
+            className="inbox-glyph"
+            to="/settings/notifications/checks"
+          >
+            <IconSettings aria-hidden="true" />
+          </Link>
+        ) : botId ? (
           <Link
             aria-label="Proactive checks"
             className="inbox-glyph"

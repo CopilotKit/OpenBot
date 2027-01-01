@@ -56,7 +56,7 @@ import {
 } from "@/lib/channels/pending-start";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { fallbackBot, useStartChannel } from "@/lib/channels/start";
-import { useListedBot } from "@/lib/chief-of-staff/coordinator";
+import { useListedBot, useListedBots } from "@/lib/chief-of-staff/coordinator";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import {
   deploymentCapabilitiesQueryOptions,
@@ -214,6 +214,8 @@ function RouteComponent() {
   const explore = agents?.filter(
     (agent) => isSharedWithYou(agent) && listed.shows(agent.id),
   );
+  // What the box offers with `@` and sends to by default: the same rule.
+  const offered = useListedBots(agents);
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   const attachmentLimits = useAttachmentLimits();
   /*
@@ -268,7 +270,7 @@ function RouteComponent() {
     lockedBot ??
     (mentioned ? agents?.find((agent) => agent.id === mentioned) : undefined);
   /** The default Bot: who a message with no `@` goes to. */
-  const fallback = fallbackBot(agents);
+  const fallback = fallbackBot(offered);
   const readOnly = useReadOnly();
   // How the conversation will ask, picked before it exists and saved before its first message runs.
   const goesTo = (addressed ?? fallback)?.id;
@@ -598,7 +600,7 @@ function RouteComponent() {
               />
               <Composer
                 // Locked to a Bot, `@` offers that Bot alone: it is who every message here goes to.
-                agents={toAgentOptions(lockedBot ? [lockedBot] : agents)}
+                agents={toAgentOptions(lockedBot ? [lockedBot] : offered)}
                 lockedAgent={
                   lockedBot ? toAgentOptions([lockedBot])[0] : undefined
                 }

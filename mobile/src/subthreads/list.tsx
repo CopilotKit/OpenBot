@@ -33,12 +33,13 @@ import { readAgain, writePinned } from "../query-client";
 import type { RedesignOffer } from "../redesign";
 import { INBOX_WORDS } from "../shared-copy/inbox-words";
 import { mentionsUnread, unseen } from "../shared-copy/unread";
+import { useListedConversation } from "../use-listed-bots";
 import { useLoad } from "../use-load";
 import { useLoadPages } from "../use-load-pages";
 import { useNewestPages } from "../use-newest-pages";
 import { usePull } from "../use-pull";
-import { BotSubthreadsHeader } from "./bot-header";
 import { confirmDelete, openRename } from "./actions";
+import { BotSubthreadsHeader } from "./bot-header";
 import { rowPaint } from "./paint";
 import {
   NoHits,
@@ -81,10 +82,13 @@ function rowsOf(
   items: readonly ConversationSummary[] | undefined,
   waits: ReturnType<typeof requestAttention>,
   main: boolean,
+  shows: ((conversation: ConversationSummary) => boolean) | undefined,
 ): ListRow[] {
-  return (main ? subthreadsOf(items ?? []) : [...(items ?? [])]).map(
-    (conversation) => listRow(conversation, waits.get(conversation.id)),
-  );
+  // Nothing until the one rule is known (never the coordinator's conversation, in the new design).
+  if (!shows) return [];
+  return (main ? subthreadsOf(items ?? []) : [...(items ?? [])])
+    .filter(shows)
+    .map((conversation) => listRow(conversation, waits.get(conversation.id)));
 }
 
 /** What the undo toast offers back. */
@@ -189,9 +193,11 @@ export function SubthreadList({
     [requests.data],
   );
   const main = offer.mainConversations;
+  // This list is the new design's: the coordinator's own conversation is never in it.
+  const { shows } = useListedConversation(true, working);
   const rows = useMemo(
-    () => rowsOf(subthreads.data, waits, main),
-    [subthreads.data, waits, main],
+    () => rowsOf(subthreads.data, waits, main, shows),
+    [subthreads.data, waits, main, shows],
   );
   const sections = useMemo(() => {
     const split = subthreadSections(rows, shownFilter);
@@ -215,11 +221,11 @@ export function SubthreadList({
   const found = useMemo(
     () =>
       lookArchived
-        ? rowsOf(archived.data, waits, main)
+        ? rowsOf(archived.data, waits, main, shows)
         : searching && search.data
-          ? rowsOf(search.data, waits, main)
+          ? rowsOf(search.data, waits, main, shows)
           : undefined,
-    [lookArchived, archived.data, searching, search.data, waits, main],
+    [lookArchived, archived.data, searching, search.data, waits, main, shows],
   );
 
   const failed = (failure: unknown, fallback: string) =>

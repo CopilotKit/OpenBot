@@ -8,6 +8,7 @@ import { PersonFace } from "@/components/shared-chat/person-face";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
+import { useListedBots } from "@/lib/chief-of-staff/coordinator";
 import {
   addGroupBotMutationOptions,
   addGroupMemberMutationOptions,
@@ -91,7 +92,10 @@ export function SharedPeoplePanel({
     refetchInterval: false,
   });
   const me = useQuery(currentUserQueryOptions()).data;
-  const mine = useQuery(agentListQueryOptions()).data ?? [];
+  const all = useQuery(agentListQueryOptions()).data;
+  const mine = all ?? [];
+  // The Bots that may be added: never the coordinator's, in the new design (the one rule).
+  const addable = useListedBots(all) ?? [];
   const add = useMutation(
     addGroupMemberMutationOptions(queryClient, channelId),
   );
@@ -129,7 +133,7 @@ export function SharedPeoplePanel({
   const iReadOnly = botAdmin && readOnlyMember(self);
   const full = people.length >= SHARED_PEOPLE_MAX;
   const botsIn = new Set(bots.map((bot) => bot.id));
-  const invitable = mine.filter((bot) => !botsIn.has(bot.id));
+  const invitable = addable.filter((bot) => !botsIn.has(bot.id));
   /*
    * The person's own record of a Bot, else what the members list says it is drawn from, the same for
    * everyone in it: a Bot somebody else brought in (their private one) is drawn in its own colours.

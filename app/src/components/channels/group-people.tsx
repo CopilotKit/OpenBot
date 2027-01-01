@@ -33,6 +33,7 @@ import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
+import { useListedBots } from "@/lib/chief-of-staff/coordinator";
 import { useSharedConversations } from "@/lib/deployment/queries";
 import {
   addGroupBotMutationOptions,
@@ -260,7 +261,10 @@ function SharedPeople({ channelId }: { channelId: string }) {
     refetchInterval: false,
   });
   const me = useQuery(currentUserQueryOptions()).data;
-  const mine = useQuery(agentListQueryOptions()).data ?? [];
+  const all = useQuery(agentListQueryOptions()).data;
+  const mine = all ?? [];
+  // The Bots that may be added: never the coordinator's, in the new design (the one rule).
+  const addable = useListedBots(all) ?? [];
   const add = useMutation(
     addGroupMemberMutationOptions(queryClient, channelId),
   );
@@ -283,7 +287,7 @@ function SharedPeople({ channelId }: { channelId: string }) {
     (person) => person.creator && person.userId === me?.id,
   );
   const botsIn = new Set(bots.map((bot) => bot.id));
-  const invitable = mine.filter((bot) => !botsIn.has(bot.id));
+  const invitable = addable.filter((bot) => !botsIn.has(bot.id));
   const seedOf = (botId: string) =>
     mine.find((bot) => bot.id === botId)?.avatarSeed ?? null;
   const finishOf = (botId: string) =>
