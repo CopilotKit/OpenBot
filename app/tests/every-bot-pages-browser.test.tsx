@@ -342,65 +342,133 @@ async function oneCard(page: Page, first: string, second: string) {
   );
 }
 
+/** How far a pixel moved, per row of a picture: the largest change of any channel in the row. */
+async function rowChanges(
+  page: Page,
+  before: Buffer,
+  after: Buffer,
+): Promise<number[]> {
+  return page.evaluate(
+    async ([a, b]) => {
+      const pixels = async (data: string) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("no canvas");
+        context.drawImage(image, 0, 0);
+        return context.getImageData(0, 0, image.width, image.height);
+      };
+      const one = await pixels(a);
+      const two = await pixels(b);
+      const rows: number[] = [];
+      for (let y = 0; y < one.height; y++) {
+        let most = 0;
+        for (let x = 0; x < one.width; x++)
+          for (let channel = 0; channel < 3; channel++) {
+            const at = (y * one.width + x) * 4 + channel;
+            most = Math.max(most, Math.abs(one.data[at] - two.data[at]));
+          }
+        rows.push(most);
+      }
+      return rows;
+    },
+    [before.toString("base64"), after.toString("base64")],
+  );
+}
+
 /**
- * The page's sticky search, once the page has scrolled under it: whether its face hides what is under
- * it (a solid fill, or see-through glass only with a blur), and whatever of the page's lists shows
- * above it or at its edges. A short window, so there is always something under it.
+ * The page's sticky search, once a line of the list has scrolled half under it (the report: the
+ * line behind the search read through at its foot). The line's top few pixels go under the bar,
+ * the rest sits at its foot. The same strip is pictured with the line and with the line hidden, so
+ * what changes is the line alone, whatever the face is drawn in:
+ *
+ * - `inBar`: the most the line changes any row of the bar (none: it doesn't read through);
+ * - `atFoot`: the most it changes the first 3 rows under the bar (a cut line is at full strength
+ *   there; the design fades what passes under an edge in over 12px, as its reading panel does);
+ * - `below`: the most it changes rows 8 to 12 under the bar, where the line is drawn, so the check
+ *   knows the line is really there.
+ *
+ * A short window, so the page always scrolls.
  */
 async function underTheSearch(page: Page, size: Size) {
   await page.setViewportSize({ width: size.width, height: 480 });
-  await page.evaluate(() => {
-    const scroller = document.querySelector(
-      ".redesign-page [data-slot=page-scroll]",
-    );
-    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  // Teach a Bot's line, near the top, so the page can always scroll it up to the bar.
+  const line = page.getByText("Show a Bot a task once in your browser.", {
+    exact: true,
+  });
+  const scroll = (by: number) =>
+    page.evaluate((top) => {
+      const scroller = document.querySelector(
+        ".redesign-page [data-slot=page-scroll]",
+      );
+      if (scroller) scroller.scrollTop = top;
+    }, by);
+  const where = () =>
+    page.evaluate(() => {
+      const scroller = document.querySelector(
+        ".redesign-page [data-slot=page-scroll]",
+      );
+      const head = document.querySelector("[data-sticky-head]");
+      const text = [...document.querySelectorAll("p, div, span")].find(
+        (element) =>
+          element.childElementCount === 0 &&
+          element.textContent === "Show a Bot a task once in your browser.",
+      );
+      if (!scroller || !head || !text) return null;
+      const view = scroller.getBoundingClientRect();
+      const bar = head.getBoundingClientRect();
+      return {
+        scrollTop: scroller.scrollTop,
+        stuck: Math.abs(bar.top - view.top) < 1,
+        bar: {
+          left: bar.left,
+          top: bar.top,
+          width: bar.width,
+          bottom: bar.bottom,
+        },
+        line: text.getBoundingClientRect().top,
+      };
+    });
+  // Stick the bar, then put the line's top 4px under its foot.
+  await scroll(40);
+  await still(page);
+  const first = await where();
+  if (!first) return null;
+  await scroll(first.scrollTop + first.line - (first.bar.bottom - 4));
+  await still(page);
+  const placed = await where();
+  if (!placed) return null;
+  const clip = {
+    x: Math.round(placed.bar.left),
+    y: Math.round(placed.bar.top),
+    width: Math.round(placed.bar.width),
+    height: Math.round(placed.bar.bottom - placed.bar.top) + 16,
+  };
+  const withLine = await page.screenshot({ clip });
+  await line.evaluate((element: HTMLElement) => {
+    element.style.visibility = "hidden";
   });
   await still(page);
-  return page.evaluate(() => {
-    const head = document.querySelector<HTMLElement>("[data-sticky-head]");
-    const scroller = document.querySelector(
-      ".redesign-page [data-slot=page-scroll]",
-    );
-    if (!head || !scroller) return { head: false };
-    const style = getComputedStyle(head);
-    const alpha = (() => {
-      const probe = document.createElement("canvas").getContext("2d");
-      if (!probe) return 1;
-      probe.fillStyle = style.backgroundColor;
-      probe.fillRect(0, 0, 1, 1);
-      return probe.getImageData(0, 0, 1, 1).data[3] / 255;
-    })();
-    const blurred =
-      style.backdropFilter.includes("blur") ||
-      (
-        style as CSSStyleDeclaration & { webkitBackdropFilter?: string }
-      ).webkitBackdropFilter?.includes("blur") === true;
-    const bar = head.getBoundingClientRect();
-    const view = scroller.getBoundingClientRect();
-    // Anything of a list that is hit, on the strip between the page's top and the bar, and along
-    // the bar's own top and bottom lines from one side of the page to the other.
-    const seen = new Set<string>();
-    const lines = [bar.top + 1, bar.bottom - 1];
-    for (let y = view.top + 1; y < bar.top; y += 2) lines.push(y);
-    for (const y of lines)
-      for (let x = view.left + 1; x < view.right - 1; x += 6) {
-        const hit = document.elementFromPoint(x, y);
-        if (!hit || head.contains(hit)) continue;
-        const list = hit.closest(
-          "[data-slot=page-rows], [data-slot=page-section]",
-        );
-        if (list)
-          seen.add(
-            hit.closest("[data-row]")?.getAttribute("data-row") ?? hit.tagName,
-          );
-      }
-    return {
-      head: true,
-      stuck: Math.abs(bar.top - view.top) < 1,
-      hides: alpha === 1 || blurred,
-      through: [...seen],
-    };
+  const without = await page.screenshot({ clip });
+  await line.evaluate((element: HTMLElement) => {
+    element.style.visibility = "";
   });
+  const rows = await rowChanges(page, withLine, without);
+  const foot = Math.round(placed.bar.bottom - placed.bar.top);
+  const most = (from: number, to: number) =>
+    Math.max(0, ...rows.slice(from, to));
+  return {
+    stuck: placed.stuck,
+    // Where the line's top ended up against the bar's foot: about -4 when placed as asked.
+    placed: Math.round(placed.line - placed.bar.bottom),
+    inBar: most(0, foot),
+    atFoot: most(foot, foot + 3),
+    below: most(foot + 8, foot + 13),
+  };
 }
 
 /** Settings, then Every Bot: the rail's gear and the navigation, or the Account tab and its list. */
@@ -629,14 +697,16 @@ describe.skipIf(!asked)("Every Bot's Memory and Skills in Settings", () => {
             await holdsTheDesign(page, phone);
             await picture(page, `skills-rows-${engine}-${theme}-${size.width}`);
 
-            // Scrolled, the search stays at the top with a face that hides what passes under it,
-            // and nothing of the list shows above it or beside it.
-            expect(await underTheSearch(page, size)).toEqual({
-              head: true,
-              stuck: true,
-              hides: true,
-              through: [],
-            });
+            // Scrolled with a line half under it, the search stays at the top, the line doesn't
+            // read through it, and the line fades in under its foot rather than being cut there.
+            const under = await underTheSearch(page, size);
+            console.log(`under the search, ${theme} ${size.width}:`, under);
+            expect(under?.stuck).toBe(true);
+            // Placed as asked, give or take WebKit's rounding of the scroll to whole pixels.
+            expect(Math.abs((under?.placed ?? 0) + 4)).toBeLessThanOrEqual(1);
+            expect(under?.below).toBeGreaterThanOrEqual(60);
+            expect(under?.inBar).toBeLessThanOrEqual(10);
+            expect(under?.atFoot).toBeLessThanOrEqual(72);
             if (shots)
               await page.screenshot({
                 path: join(
