@@ -137,6 +137,36 @@ export function forgetArtifact(queryClient: QueryClient, artifactId: string) {
     queryClient.removeQueries({ queryKey: key });
 }
 
+/**
+ * Renames an artifact. It needs the right to edit it (the record's `canEdit`), makes no new version,
+ * and its open viewers are told on its events socket. The record the server answers takes the old
+ * one's place at once; the lists read again behind the screen.
+ */
+export function renameArtifactMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (variables: {
+      artifactId: string;
+      title: string;
+    }): Promise<Artifact> =>
+      (
+        await updateArtifact(
+          organizationId(),
+          variables.artifactId,
+          { title: variables.title },
+          { "Idempotency-Key": idempotencyKey() },
+          { fallback: "Couldn't rename this artifact. Try again in a moment." },
+        )
+      ).artifact,
+    onSuccess: (artifact) => {
+      queryClient.setQueryData<Artifact>(
+        artifactKeys.detail(artifact.id),
+        artifact,
+      );
+      refreshArtifacts(queryClient);
+    },
+  });
+}
+
 /** The pin writes, so the refetch after them waits for the last. */
 export const setArtifactPinnedMutationKey = [
   ...artifactKeys.all,

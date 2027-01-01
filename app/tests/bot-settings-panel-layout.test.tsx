@@ -590,11 +590,13 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             await page.getByRole("button", { name: /^Artifacts/ }).click();
             await page.getByText("Weekly funnel brief").waitFor();
             await style(page);
+            // The artifacts panel's own list (artifacts-panel-layout.test.tsx holds it to the design):
+            // a list entry is 63px on a computer (the artifacts scene's `.wRow`), the phone's two lines.
             const made = await measure(
               page,
-              '.bot-settings[data-page="library"] > a.bot-settings-row',
+              '.bot-settings[data-page="library"] .artifact-entry > .artifact-row',
             );
-            near(made.h, want.twoLine.h);
+            near(made.h, device === "desktop" ? 63 : want.twoLine.h);
             near(made.padTop, want.row.padTop);
             await save(page, `bot-library-${device}-${theme}-${engine}`);
 

@@ -373,8 +373,10 @@ top are the Bot's orb, its name and what it does. Under them:
   first. The Bot's work follows.
 - **Memory** lists what the Bot has learned about you, then **Add fact**. A fact you add is
   remembered by every one of your Bots. **Manage shared facts** opens your memory.
-- **Artifacts** lists what was made in your conversations with the Bot; press one to open it.
-  **All artifacts** opens the Artifacts page.
+- **Artifacts** lists what was made in your conversations with the Bot, your pinned ones first;
+  press one to open it in the panel, with **Back** to the list. **All artifacts** lists every
+  artifact you can open, in the panel: **Pinned**, then **Other artifacts**. Each says its kind and
+  who can open it.
 - **Notifications** sets how much of the Bot's work reaches you: everything, only when it needs
   you, or nothing but badges. Under it are where updates go for every Bot, and the places outside
   OpenBot where you can continue a conversation with the Bot.
@@ -1201,6 +1203,27 @@ If a dashboard fails to save, expand the message in the conversation. OpenBot na
 that needs attention. If the Bot used the wrong type, the message shows what OpenBot expected
 and what it received. Ask the Bot to fix that field and save again.
 
+## An artifact in the panel
+
+An artifact opened from a Bot's **Artifacts** opens in the panel beside the conversation.
+
+- The bar at the top shows the version. Press it for **Version history**: every version, newest
+  first, with who made it and when. Press one to look at it.
+- **Edit** (the pencil, on the newest version of one you can change) renames it. Renaming makes no
+  new version.
+- **Share** chooses who can open it. Changes take effect at once.
+- **⋯** has **Version history**, **Pin artifact**, **Make a copy**, **Copy text**, **Show source**
+  (**Show code** for a page), **Open full screen**, **Page permissions** for a page, and **Delete
+  artifact** for its owner.
+- **Preview** shows it, **Comments** its open comments, and **Changes**, once it has more than one
+  version, what changed.
+- On an older version, **Restore** saves it as a new version, after asking, and **View latest** goes
+  back to the newest.
+- Under it, **Show in conversation** opens the conversation it was made in, and **Download** saves
+  it as a file.
+- In **Comments**, **Add a comment** writes one on the whole artifact, or on the words you selected
+  in the preview. **Resolved** shows the resolved ones, and **Show open** goes back.
+
 ## Ask a Bot to delete, copy or comment on an artifact
 
 What you do to an artifact on the **Artifacts** page and in its comments, a Bot can do for you when
@@ -1210,6 +1233,7 @@ you ask, as you. Every Bot can, the ones you connect included.
   was shared with. The Bot asks you every time first, and never deletes in a routine, a goal or a
   check-in, where nobody asked for it in a conversation.
 - **Make a copy.** A private copy that's yours, of the current version or an earlier one.
+- **Rename it**, where you can change it. Renaming makes no new version.
 - **Ask for access** to one you can't open or can only view, with a note for its owner. They see
   your request when they open **Share** on it.
 - **Turn down a request** for access to one you can share. The person who asked isn't told. To say
