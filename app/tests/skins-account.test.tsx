@@ -38,6 +38,7 @@ import {
   useSkinId,
 } from "@/skins/store";
 import { PREFERENCES_PATH, preferencesResponse } from "./accounts-api";
+import { DEPLOYMENT_PATH, deploymentBody } from "./admin-settings-api";
 import { BOT_ATTENTION_PATH, BOTS_PATH } from "./bots-api";
 import { CONVERSATIONS_PATH } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
@@ -386,6 +387,8 @@ test("a skin switched while on a screen only the old skin has lands on home, dra
     userPreferencesQueryOptions("alice").queryKey,
     preferences("openduet"),
   );
+  // OpenDuet and OpenDots draw the frame only in the current design.
+  serve(`GET ${DEPLOYMENT_PATH}`, { ...deploymentBody(), redesign: false });
   serve(`GET ${BOTS_PATH}`, { bots: [], nextCursor: null });
   serve(`GET ${CONVERSATIONS_PATH}`, { conversations: [], nextCursor: null });
   serve(`GET ${BOT_ATTENTION_PATH}`, {
