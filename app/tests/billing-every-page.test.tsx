@@ -17,7 +17,7 @@ import {
   settled,
   shows,
   state,
-  walkEveryPage,
+  walkEveryBillingPage,
   world,
 } from "./billing-every-page-walk";
 
@@ -34,7 +34,7 @@ fakeServerForEveryTest();
 describe("every page, in today's design", () => {
   test.each(BILLING_WORLDS)(
     "%s: the bar is there once, and the page asked for opens",
-    (_what, licensed, said) => walkEveryPage("today", licensed, said),
+    (_what, licensed, said) => walkEveryBillingPage("today", licensed, said),
     600_000,
   );
 });
