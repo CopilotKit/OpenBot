@@ -2328,6 +2328,11 @@ sent, or while you're on a voice call. The menu says why under the list: send or
 or end the call, then switch. Your words and files stay where they were, and the words you leave
 unsent in each organization are kept for when you come back.
 
+If you switch while a message or approval is on its way, it stays with the organization where you
+sent it. A reply from there won't open a chat or clear a draft in the organization you switched to.
+Switch back and check the original conversation before sending again. The server may already have
+accepted the message.
+
 ### A link to an organization you're not in
 
 A link to an organization you're not a member of opens a page that says so, and nothing of what
