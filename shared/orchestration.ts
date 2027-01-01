@@ -479,7 +479,7 @@ export function readTaskReport(
  *
  * - `stop-received`: the job's Stop reached OpenBot. Said at once, before anything about what the job
  *   had done; the outcome follows in its own message, which takes its place on screen
- *   (`supersededStopReceipts`).
+ *   (`supersededAcknowledgements`).
  * - `stop`: what stopped and what already happened, with the changes that went out before it.
  * - `partial`: a result with part of the work held back: a step waiting on the person's approval, or
  *   an app the Bot can't reach yet.
@@ -506,31 +506,50 @@ export function readReportShape(messageId: string): TaskReportShape | null {
 }
 
 /**
- * A STOP IS ONE MESSAGE. Its receipt ("I got your Stop…") is said at once and its outcome a moment
- * later, each as a message of its own, so the conversation stays as it was said, in order, for the Bot
- * to read back. The person sees one: a job's receipt is drawn until its outcome lands, and from then on
- * only the outcome. The design's R12 and R88, on every screen that draws a conversation (the web app,
- * OpenBot Mobile) and on a reload, from the ids alone, so a conversation said before this draws the
- * same.
- *
- * Given a conversation's message ids in order: the receipts whose job has a Stop outcome after them.
+ * Each acknowledgement a job's report can be, with the report that answers it: a Stop's receipt and
+ * what stopped. A new ending said in two moments adds its pair here, and every screen follows.
  */
-export function supersededStopReceipts(
+const ACKNOWLEDGED_BY: ReadonlyArray<
+  readonly [ack: TaskReportShape, outcome: TaskReportShape]
+> = [["stop-received", "stop"]];
+
+/**
+ * A JOB'S ACKNOWLEDGEMENT AND ITS OUTCOME ARE ONE MESSAGE. A Stop's receipt ("I got your Stop…") is
+ * said at once and its outcome a moment later, each as a message of its own, so the conversation
+ * stays as it was said, in order, for the Bot to read back (a delivered message's words can't be
+ * replaced, and the model's cache needs the history append-only). The person sees one: the
+ * acknowledgement is drawn until its job's outcome lands, and from then on only the outcome, where it
+ * was said. The design's R12 and R88, on every screen that draws a conversation (the web app, OpenBot
+ * Mobile) and on a reload, from the ids alone, so a conversation said before this draws the same.
+ *
+ * Drawn where the outcome was said, not where the acknowledgement was: the server says the two back
+ * to back, so the places are the same, and it is how a main chat already treats a job's progress line
+ * a newer mention replaced (app/src/lib/main-chat/shown-work.ts). When something came between, the
+ * outcome is news, so it arrives at the end like any reply, and nothing is rewritten above what the
+ * person is reading.
+ *
+ * Given a conversation's message ids in the order they were said: the acknowledgements whose own job
+ * has its outcome after them. Another job's outcome never answers one, so two jobs stopped at once stay
+ * two messages.
+ */
+export function supersededAcknowledgements(
   messageIds: readonly string[],
 ): Set<string> {
   const superseded = new Set<string>();
-  // Each job's receipts said so far and not yet followed by its outcome.
+  // Each job's acknowledgements said so far and not yet answered, by job and outcome shape.
   const waiting = new Map<string, string[]>();
   for (const id of messageIds) {
     const report = readTaskReport(id);
     if (!report) continue;
     const shape = readReportShape(id);
-    if (shape === "stop-received") {
-      waiting.set(report.taskId, [...(waiting.get(report.taskId) ?? []), id]);
-    } else if (shape === "stop") {
-      for (const receipt of waiting.get(report.taskId) ?? [])
-        superseded.add(receipt);
-      waiting.delete(report.taskId);
+    for (const [ack, outcome] of ACKNOWLEDGED_BY) {
+      const key = `${outcome}:${report.taskId}`;
+      if (shape === ack) {
+        waiting.set(key, [...(waiting.get(key) ?? []), id]);
+      } else if (shape === outcome) {
+        for (const said of waiting.get(key) ?? []) superseded.add(said);
+        waiting.delete(key);
+      }
     }
   }
   return superseded;

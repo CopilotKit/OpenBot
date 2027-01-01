@@ -21,7 +21,7 @@ import {
   readBrief,
   readReportShape,
   readTaskReport,
-  supersededStopReceipts,
+  supersededAcknowledgements,
 } from "@openbot/shared/orchestration";
 import { READ_ATTACHMENT_TOOL } from "@openbot/shared/read-attachment";
 import { isSendFileTool } from "@openbot/shared/send-file";
@@ -4209,8 +4209,8 @@ export function ChatTranscript({
   const messages = withoutDockQuestions(
     withoutHidden(
       withoutHidden(allMessages, hiddenMessages),
-      // A Stop is one message: its receipt gives way to its outcome (`supersededStopReceipts`).
-      supersededStopReceipts(allMessages.map((message) => message.id)),
+      // A Stop is one message: its receipt gives way to its outcome (`supersededAcknowledgements`).
+      supersededAcknowledgements(allMessages.map((message) => message.id)),
     ),
     dockOwnsQuestions,
   );

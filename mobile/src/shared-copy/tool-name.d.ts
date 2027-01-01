@@ -273,11 +273,11 @@ export function sayScheduleIn(schedule: string, clock?: ScheduleClock): string;
 export function withoutOpenBotNotes(text: string): string;
 
 /**
- * A Stop is one message: the ids of the Stop receipts ("I got your Stop…") whose job has a Stop outcome after them,
- * in a conversation's message ids in order. Drawn, the receipt gives way to its outcome, as on the web
- * (`supersededStopReceipts` in shared/orchestration.ts).
+ * A job's acknowledgement and its outcome are one message: the ids of the acknowledgements (a Stop's "I got your
+ * Stop…") whose own job has its outcome after them, in a conversation's message ids in order. Drawn, the
+ * acknowledgement gives way to its outcome, as on the web (`supersededAcknowledgements` in shared/orchestration.ts).
  */
-export function supersededStopReceipts(
+export function supersededAcknowledgements(
   messageIds: readonly string[],
 ): Set<string>;
 

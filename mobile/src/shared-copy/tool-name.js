@@ -6718,7 +6718,8 @@ function readReportShape(messageId) {
   const once = messageId.slice(TASK_REPORT_PREFIX.length).split(":")[2] ?? "";
   return REPORT_SHAPES.find((shape) => once.startsWith(`${shape}-`)) ?? null;
 }
-function supersededStopReceipts(messageIds) {
+var ACKNOWLEDGED_BY = [["stop-received", "stop"]];
+function supersededAcknowledgements(messageIds) {
   const superseded = new Set;
   const waiting = new Map;
   for (const id of messageIds) {
@@ -6726,12 +6727,15 @@ function supersededStopReceipts(messageIds) {
     if (!report)
       continue;
     const shape = readReportShape(id);
-    if (shape === "stop-received") {
-      waiting.set(report.taskId, [...waiting.get(report.taskId) ?? [], id]);
-    } else if (shape === "stop") {
-      for (const receipt of waiting.get(report.taskId) ?? [])
-        superseded.add(receipt);
-      waiting.delete(report.taskId);
+    for (const [ack, outcome] of ACKNOWLEDGED_BY) {
+      const key = `${outcome}:${report.taskId}`;
+      if (shape === ack) {
+        waiting.set(key, [...waiting.get(key) ?? [], id]);
+      } else if (shape === outcome) {
+        for (const said of waiting.get(key) ?? [])
+          superseded.add(said);
+        waiting.delete(key);
+      }
     }
   }
   return superseded;
@@ -11335,7 +11339,7 @@ export {
   scheduleZoneNamed,
   settingsAsk,
   shareWords,
-  supersededStopReceipts,
+  supersededAcknowledgements,
   unbreakable,
   withoutOpenBotNotes,
   zoneName

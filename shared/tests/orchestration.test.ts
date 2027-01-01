@@ -6,7 +6,7 @@ import {
   readBrief,
   resultForConversation,
   shapedReportOnce,
-  supersededStopReceipts,
+  supersededAcknowledgements,
   taskReportMessageId,
   taskStands,
 } from "../orchestration";
@@ -392,9 +392,9 @@ describe("a Stop's receipt and its outcome", () => {
 
   test("the receipt is drawn until the outcome is said, then only the outcome", () => {
     const waiting = ["m-1", received(A, "0f3a9c1d2e4b5a6978c1d2e3")];
-    expect(supersededStopReceipts(waiting)).toEqual(new Set());
+    expect(supersededAcknowledgements(waiting)).toEqual(new Set());
     const said = [...waiting, outcome(A, "9c8b7a6f5e4d3c2b1a0f9e8d")];
-    expect(supersededStopReceipts(said)).toEqual(
+    expect(supersededAcknowledgements(said)).toEqual(
       new Set([received(A, "0f3a9c1d2e4b5a6978c1d2e3")]),
     );
   });
@@ -406,7 +406,7 @@ describe("a Stop's receipt and its outcome", () => {
       taskReportMessageId("result", B, "run-2"),
       outcome(A, "cccccccccccccccccccccccc"),
     ];
-    expect(supersededStopReceipts(ids)).toEqual(
+    expect(supersededAcknowledgements(ids)).toEqual(
       new Set([received(A, "aaaaaaaaaaaaaaaaaaaaaaaa")]),
     );
   });
@@ -418,14 +418,25 @@ describe("a Stop's receipt and its outcome", () => {
       "person-asked-again",
       received(A, "333333333333333333333333"),
     ];
-    expect(supersededStopReceipts(ids)).toEqual(
+    expect(supersededAcknowledgements(ids)).toEqual(
       new Set([received(A, "111111111111111111111111")]),
     );
   });
 
+  test("only its job's Stop outcome answers a receipt: the job's failure or result does not", () => {
+    const receipt = received(A, "555555555555555555555555");
+    expect(
+      supersededAcknowledgements([
+        receipt,
+        taskReportMessageId("failed", A, "run-9"),
+        taskReportMessageId("result", A, "run-10"),
+      ]),
+    ).toEqual(new Set());
+  });
+
   test("a history with no receipt (a take over, a failure, other messages) hides nothing", () => {
     expect(
-      supersededStopReceipts([
+      supersededAcknowledgements([
         "m-1",
         outcome(A, "444444444444444444444444"),
         taskReportMessageId("failed", B, "run-1"),

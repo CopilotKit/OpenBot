@@ -2,7 +2,7 @@ import type { ConversationMessage } from "./api/generated/model";
 import { isMadeForTheModel } from "./shared-copy/app-note";
 import { personsAnswer } from "./shared-copy/person-answer";
 import {
-  supersededStopReceipts,
+  supersededAcknowledgements,
   withoutOpenBotNotes,
 } from "./shared-copy/tool-name";
 
@@ -20,13 +20,13 @@ import {
  * none of them reads a note as the answer. A message with no note is the same object.
  *
  * A job's Stop is one message, as on the web: its receipt ("I got your Stop…") gives way to its outcome once that is
- * said (`supersededStopReceipts`, shared/orchestration.ts). The messages are newest first, as the API answers.
+ * said (`supersededAcknowledgements`, shared/orchestration.ts). The messages are newest first, as the API answers.
  */
 export function shownMessages(
   messages: readonly ConversationMessage[],
 ): ConversationMessage[] {
   // The rule reads the conversation in the order it was said; the phone's messages are newest first.
-  const superseded = supersededStopReceipts(
+  const superseded = supersededAcknowledgements(
     messages.map((message) => message.id).reverse(),
   );
   return messages.flatMap((message) => {

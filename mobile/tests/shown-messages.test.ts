@@ -65,7 +65,8 @@ test("never shows a message made for the Bot's model as the person's own", () =>
 
 // A job's Stop is one message, as on the web: its receipt until the outcome is said, then only the outcome.
 test("a Stop's receipt gives way to its outcome, newest first as the API answers", () => {
-  const receipt = "task-report:failed:task-a:stop-received-0f3a9c1d2e4b5a6978c1d2e3";
+  const receipt =
+    "task-report:failed:task-a:stop-received-0f3a9c1d2e4b5a6978c1d2e3";
   const outcome = "task-report:failed:task-a:stop-9c8b7a6f5e4d3c2b1a0f9e8d";
   const waiting = [
     message(receipt, "bot", "I got your Stop. No new steps will start."),
@@ -79,8 +80,5 @@ test("a Stop's receipt gives way to its outcome, newest first as the API answers
     message(outcome, "bot", "I stopped the job. Nothing went out."),
     ...waiting,
   ];
-  expect(shownMessages(said).map((shown) => shown.id)).toEqual([
-    outcome,
-    "m0",
-  ]);
+  expect(shownMessages(said).map((shown) => shown.id)).toEqual([outcome, "m0"]);
 });
