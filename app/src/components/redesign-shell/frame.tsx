@@ -30,6 +30,7 @@ import {
 import { KeptStateProvider } from "@/lib/kept-state";
 import { BotRail } from "./bot-rail/bot-rail";
 import { RailsToggle, useShellHotkeys } from "./rails-toggle";
+import { HiddenRailOpeners } from "./settings-openers";
 import { LIST_ID, RAILS_ID, ShellProvider, useShell } from "./shell-state";
 import { useOpenPhoneList } from "./side-panel/phone-list";
 import {
@@ -199,6 +200,7 @@ function Shell({ list }: { list?: ReactNode }) {
       ) : null}
       <div className="shell-main" inert={overlay}>
         <RailsToggle />
+        <HiddenRailOpeners />
         <SupportSessionBanner />
         <BillingBanner />
         <ConnectionBanner />

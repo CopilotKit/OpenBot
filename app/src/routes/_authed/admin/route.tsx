@@ -27,7 +27,10 @@ function RouteComponent() {
   if (useRedesign())
     return (
       <BotListScopeProvider scope="organization">
-        <SettingsFrame />
+        {/* Draws nothing of its own: marks Admin's pages for their danger colour (admin-danger.css). */}
+        <div data-admin-pages="">
+          <SettingsFrame />
+        </div>
       </BotListScopeProvider>
     );
   return (

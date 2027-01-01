@@ -16,10 +16,12 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import type { BoundaryRule } from "@/lib/api/generated/model";
 import {
   forbidRules,
   needsRewrite,
@@ -30,6 +32,7 @@ import {
 } from "@/lib/boundaries/rules";
 import { saveActionPolicyMutationOptions } from "@/lib/computers/mutations";
 import { actionPolicyQueryOptions } from "@/lib/computers/queries";
+import { useRedesign } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 
 export const Route = createFileRoute("/_authed/admin/boundaries")({
@@ -46,6 +49,41 @@ function rewriteSaid(count: number): string {
     : `${count} rules use the old rule language. Open one to rewrite it.`;
 }
 
+/** One rule in words, which opens to what it is made of and what it has stopped. */
+function RuleRow({ rule, index }: { rule: BoundaryRule; index: number }) {
+  const label = ruleLabel(rule);
+  return (
+    <Item
+      render={(props) => (
+        <Link
+          {...props}
+          params={{ index: ruleKey(rule, index) }}
+          to="/admin/boundaries/$index"
+        />
+      )}
+      size="sm"
+    >
+      <ItemContent className="min-w-0">
+        <ItemTitle>{label.name}</ItemTitle>
+        {label.description ? (
+          <ItemDescription>{label.description}</ItemDescription>
+        ) : label.code ? (
+          // A rule with no words at all is still told apart from the next by what it says.
+          <ItemDescription className="line-clamp-1 font-mono">
+            {label.code}
+          </ItemDescription>
+        ) : null}
+      </ItemContent>
+      <ItemActions>
+        {needsRewrite(rule) ? (
+          <Badge variant="warning">Rewrite this</Badge>
+        ) : null}
+        <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+      </ItemActions>
+    </Item>
+  );
+}
+
 /**
  * The deployment's boundaries, read as a list of things Bots may never do.
  *
@@ -60,6 +98,7 @@ function BoundariesPage() {
   const queryClient = useQueryClient();
   const stored = useQuery(actionPolicyQueryOptions());
   const savePolicy = useMutation(saveActionPolicyMutationOptions(queryClient));
+  const redesign = useRedesign();
   /*
    * The boundary as last read. A save puts what the server stored into that read (it normalises
    * what it keeps), and a later read, after another admin's change, replaces it in turn.
@@ -93,12 +132,38 @@ function BoundariesPage() {
     permits.length === 1 && permits.every(permitsEverything);
 
   return (
-    <PageShell action={addRule} description={DESCRIPTION} title="Boundaries">
+    <PageShell
+      // The new design adds a rule from a row at the foot of the list, not from the head.
+      action={redesign ? undefined : addRule}
+      description={DESCRIPTION}
+      title="Boundaries"
+    >
       <PageSection
         description={toRewrite > 0 ? rewriteSaid(toRewrite) : undefined}
         title="Bots may never"
       >
-        {rules.length === 0 ? (
+        {redesign ? (
+          <PageRows>
+            {rules.map((rule, index) => (
+              <RuleRow index={index} key={ruleKey(rule, index)} rule={rule} />
+            ))}
+            <Item
+              data-row="add-rule"
+              render={(props) => <Link {...props} to="/admin/boundaries/new" />}
+              size="sm"
+            >
+              <ItemMedia>
+                <IconPlus className="size-4" />
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle>Add rule</ItemTitle>
+              </ItemContent>
+              <ItemActions>
+                <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              </ItemActions>
+            </Item>
+          </PageRows>
+        ) : rules.length === 0 ? (
           <PageEmpty
             action={
               <Button
@@ -119,43 +184,12 @@ function BoundariesPage() {
           </PageEmpty>
         ) : (
           <PageRows>
-            {rules.map((rule, index) => {
-              const label = ruleLabel(rule);
-              const key = ruleKey(rule, index);
-              return (
-                <StaggerItem index={index} key={key}>
-                  <Item
-                    render={(props) => (
-                      <Link
-                        {...props}
-                        params={{ index: key }}
-                        to="/admin/boundaries/$index"
-                      />
-                    )}
-                    size="sm"
-                  >
-                    <ItemContent className="min-w-0">
-                      <ItemTitle>{label.name}</ItemTitle>
-                      {label.description ? (
-                        <ItemDescription>{label.description}</ItemDescription>
-                      ) : label.code ? (
-                        // A rule with no words at all is still told apart from the next by what it says.
-                        <ItemDescription className="line-clamp-1 font-mono">
-                          {label.code}
-                        </ItemDescription>
-                      ) : null}
-                    </ItemContent>
-                    <ItemActions>
-                      {needsRewrite(rule) ? (
-                        <Badge variant="warning">Rewrite this</Badge>
-                      ) : null}
-                      <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
-                    </ItemActions>
-                  </Item>
-                  {index !== rules.length - 1 && <Separator />}
-                </StaggerItem>
-              );
-            })}
+            {rules.map((rule, index) => (
+              <StaggerItem index={index} key={ruleKey(rule, index)}>
+                <RuleRow index={index} rule={rule} />
+                {index !== rules.length - 1 && <Separator />}
+              </StaggerItem>
+            ))}
           </PageRows>
         )}
       </PageSection>
