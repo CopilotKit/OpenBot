@@ -279,6 +279,10 @@ on a phone). New Bot opens over the page you're on; close it and you're back whe
 - **Archive** takes a subthread out of the list without deleting it. **Undo** brings it straight
   back. Find it later in Search, under **Archived**, and unarchive it there. A routine that posts to
   an archived subthread doesn't bring it back.
+- **Delete**, last in a subthread row's **...** (or a right-click on the row), asks **Delete
+  subthread?** first, then deletes it and all its messages. You can't undo it. It's there on a
+  subthread you own, on Home and under a Bot; a Bot's main chat has none. You can also ask a Bot to
+  delete one: it asks you on a card every time.
 - A subthread row's options have **Move to…** for a subthread you're driving alone with its Bot
   (see [Chat options and Subthread options](#chat-options-and-subthread-options)), and **All
   subthread options** opens the subthread with its options open.

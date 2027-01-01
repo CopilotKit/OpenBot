@@ -42,8 +42,8 @@ import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { maySubthreadMove } from "@/lib/channels/move";
-import { ownsConversation } from "@/lib/channels/owner";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
+import { ownsConversation } from "@/lib/channels/owner";
 import { channelQueryOptions } from "@/lib/channels/queries";
 import { isUnread, mentionCount } from "@/lib/channels/unread";
 import { useChangesConversationBots } from "@/lib/deployment/queries";
@@ -438,6 +438,8 @@ export function ScopedList({
   const [deleting, setDeleting] = useState<ListRow | null>(null);
   const [moving, setMoving] = useState<ListRow | null>(null);
   const [leaving, setLeaving] = useState<ListRow | null>(null);
+  // Said once the server has deleted it, as the design's list says it (its `remove`).
+  const deleted = () => shell.announce("Subthread deleted.");
 
   const open = (row: ListRow) => {
     void navigate({
@@ -765,6 +767,7 @@ export function ScopedList({
       {deleting?.channel.shared === true ? (
         <DeleteForEveryoneDialog
           channelId={deleting.id}
+          onDeleted={deleted}
           leave={
             deleting.id === openId
               ? () =>
@@ -785,6 +788,7 @@ export function ScopedList({
       ) : deleting && mayDeleteConversation(deleting.channel) ? (
         <DeleteConversationDialog
           channelId={deleting.id}
+          onDeleted={deleted}
           leave={
             deleting.id === openId
               ? () =>
