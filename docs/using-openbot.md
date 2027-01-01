@@ -641,6 +641,14 @@ start. Choose the first to send it as your first message, **Work with another Bo
   allow, **Review pause** for work that stopped at its limit, and **Review request** for something
   you need to do yourself. Press it to bring that request forward in the list above the message
   box, ready to answer.
+- **Manage a piece of work.** Work a Bot handed out shows in your chat as a line with its title; the
+  button at its end (**Manage** and the work's title) opens its menu. **Review request** brings what
+  the work waits on you for forward in the list above the message box, and **Write a reply** opens
+  your answer to it in the message box. **Later** saves that request for later, as the list's own
+  **Later** does. **Take over** takes the work's subthread over and opens it, where its Bot drives
+  it. **Open subthread** opens it. **Stop** stops the work; it isn't offered on work that waits for
+  your approval, which you allow or deny instead. What the work waits on shows once, in the list
+  above the message box, never again as a line in the chat.
 - **Hand back.** In a subthread you took over, the message box's **+** menu has **Hand back to** the
   Bot. Say what it should do next if you want to (up to 2,000 characters), and the Bot carries on and
   reports back in your chat. You can't hand back during a call, while a message of yours is still
