@@ -2742,7 +2742,8 @@ with a message. Home lists your Bots, for the Bot and for **@**, in the same ord
 one it sends to the first. Everywhere you pick a Bot on the phone (Home, **@** in a chat, New chat, a new routine, and
 adding a Bot to a shared conversation) lists them in that order and leaves out the Bots you hid. On OpenBot Cloud, while you're on your free trial, Home's header shows how much of it you've
 used, such as **Free trial 212 / 500 runs**. From 80% used it says **Trial ending** and how many runs are left, and
-**Trial ended** once they're all used. To add a card, use Settings in the web app. **Account** follows the web app's
+**Trial ended** once they're all used. Tap it to open **Billing** in your phone's browser, where an owner or an admin
+adds a card. **Account** follows the web app's
 Settings (below).
 
 **Your Bots, in your own order.** The Bots tab lists your Bots in your order, with your groups and pins. Nobody else
@@ -2767,7 +2768,8 @@ sees it, and changing it changes nothing about a Bot, its chats or who can use i
   web. Give it the apps it needs on its page; it keeps them until you take them back.
 
 **New Bot** asks what it asks on the web: the Bot's orb, **Name** (up to 80 characters, one none of your Bots has) and
-**Instructions**, which are optional and are what the Bot works from (up to 5,000 characters). Leave them empty and it
+**Instructions**, which are optional and are what the Bot works from (up to 5,000 characters). As on the web, typing
+stops at each field's limit. Leave them empty and it
 is told to keep answers concise and to ask you before making changes or sharing anything. The orb starts in a colour
 none of your Bots has; tap it to pick from the sixteen finishes, and tap the one it has to close them. **Create Bot**
 is drawn in the colour you picked. The new Bot shows "Powered by OpenBot" under its name.
@@ -2878,7 +2880,7 @@ app at once, its bars and menus included, and stays the same the next time you o
 only: OpenBot on your computer, and on your other phones, keeps its own.
 
 **Notifications**, under Preferences, starts with **Proactivity**, a switch that lets your Bots look for work that needs
-you (an admin can turn it off for everyone, and the row then says so). Under it, **Morning brief** says when your
+your input (an admin can turn it off for everyone, and the row then says so). Under it, **Morning brief** says when your
 brief comes, such as "Weekdays · 8:00 AM", or "Off", and **Checks across Bots** opens their schedule, the Bots and
 connections they check, and what they found. Tap **Morning brief** to turn it on or off and pick its time, from 6:00 to
 11:00 AM; it's read in your own time zone, and if this phone is in another one the page offers to move it. Under
