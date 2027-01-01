@@ -2556,6 +2556,24 @@ card in the conversation. It changes nothing, and it answers only in a conversat
 never one other people read. To download a trace or the compliance file, use **Export** on the
 screen.
 
+### Usage, the audit log and traces in the new design
+
+Where your organization has the new design, a Bot's Activity is a page of **Bot settings**: open the
+Bot, press its name at the top of its chat, then **Activity**. Bot Admin's Activity address opens
+the same page, or its Usage page when the address names a period.
+
+- **Changes**, under the Bot's conversations, is the audit log, for your organization's admins only.
+  It shows the changes made to the Bot first; choose **Conversations** or **All** above the list for
+  the rest. **Show all** lists every entry, **View trace** on a conversation opens its **Agent trace**
+  as a page of Bot settings (press **Back** to return), and **Export compliance file** downloads the
+  compliance file. A trace's **Export as JSON**, **Export as OpenTelemetry** and **Export as readable
+  transcript** are at the bottom of the trace.
+- **Usage**, under Changes, opens how the Bot was used: choose the last 7, 30 or 90 days at the top,
+  then a bar for each day's conversations, each number beside the days before, and **Most active**.
+  Its owner, its Bot admins and your organization's admins see it.
+
+The numbers, the entries and what is never shown are the same as on Bot Admin's Activity tab above.
+
 ## Change the agents your Bots work with
 
 A Bot runs on an agent, and can hand work to others: OpenBot's own, or one that runs at its own

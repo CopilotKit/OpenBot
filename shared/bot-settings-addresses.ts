@@ -67,6 +67,7 @@ export const BOT_SETTINGS_PAGES = {
   approvals: { parent: "profile", today: "/approvals" },
   sharing: { parent: "profile", today: "/sharing" },
   grants: { parent: "sharing", today: "/sharing" },
+  usage: { parent: "activity", today: "/activity" },
   reach: { parent: "profile", today: "/reach" },
   library: { parent: "profile", today: "/artifacts", outside: true },
   bots: { parent: "profile", today: "/bots", outside: true },

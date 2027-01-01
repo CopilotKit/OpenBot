@@ -16,9 +16,9 @@ import { redesignOffered } from "./-redesign-old-address";
  *
  * Where the new design isn't offered, nothing changes: today's page opens as it always has. Closed
  * when unsure, as `redesignOffered` is. Asked after Bot Admin's own redirect (`openInBotAdmin`),
- * where a page has one: Bot Admin's Overview, Activity and Routines still hold what Bot settings
- * doesn't yet (the spend limit, usage and the audit log, routine triggers), so whoever Bot Admin
- * serves keeps landing there; its Connectors, Sharing and Instructions & skills go on to Bot settings.
+ * where a page has one: Bot Admin's Overview and Routines still hold what Bot settings doesn't yet
+ * (the spend limit, routine triggers), so whoever Bot Admin serves keeps landing there; its
+ * Connectors, Sharing, Instructions & skills and Activity go on to Bot settings.
  */
 export async function toBotSettings(
   queryClient: QueryClient | undefined,
@@ -42,9 +42,10 @@ export async function setupFieldToBotSettings(
  * For the `beforeLoad` of a Bot's page in Bot Admin whose content Bot settings now holds: its
  * Connectors tab and Add connector (Plugins: the connectors the Bot uses and, under Add connector,
  * the ones it could, each opening the connector's page where it is given; each action's level is on
- * Approvals), and its Sharing tab (Sharing, with People and teams and shared conversations). Where the
- * new design is offered, the address opens that page of Bot settings. Bot Admin's other tabs hold
- * what Bot settings doesn't have yet, and open as before.
+ * Approvals), its Sharing tab (Sharing, with People and teams and shared conversations), and its
+ * Activity tab (Activity's Changes, and Usage where the address names a period). Where the new design
+ * is offered, the address opens that page of Bot settings. Bot Admin's other tabs hold what Bot
+ * settings doesn't have yet, and open as before.
  */
 export async function botAdminTabToBotSettings(
   queryClient: QueryClient | undefined,
