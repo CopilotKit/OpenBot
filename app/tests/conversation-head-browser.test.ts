@@ -205,11 +205,10 @@ describe.skipIf(!asked)("a conversation's head", () => {
                 name: "Voice call with Growth Analyst",
               });
               await call.waitFor();
-              expect(
-                await call
-                  .getByRole("button", { name: "End voice call" })
-                  .count(),
-              ).toBe(1);
+              // Waits for the settled call: exactly one End button (a locator wait is strict, so two fail).
+              await call
+                .getByRole("button", { name: "End voice call" })
+                .waitFor();
             }
             await styled(page);
             if (shots) {
