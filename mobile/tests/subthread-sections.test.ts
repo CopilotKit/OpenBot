@@ -193,6 +193,40 @@ test("open requests put their conversation in For review by the most pressing, u
 });
 
 /*
+ * FOUND ON STAGING (1.5, 244): a subthread a Bot asked in listed as an ordinary row. The row's own state
+ * (listConversations `state`) puts it in For review where no request of the person's was read for it; a request read
+ * for it still says more (paused, put off); and a state that waits on nobody leaves it in Subthreads. A Bot's main
+ * chat is never one of the rows.
+ */
+test("the server's state on a row puts it in For review: approval first, then input; working, done and idle stay in Subthreads", () => {
+  const rows = [
+    listRow(summary("s-input", { state: "input" })),
+    listRow(summary("s-approval", { state: "approval" })),
+    listRow(summary("s-working", { state: "working" })),
+    listRow(summary("s-done", { state: "done" })),
+    listRow(summary("s-idle", { state: "idle" })),
+    listRow(summary("s-unknown", { state: "thinking" })),
+    listRow(summary("s-later", { state: "input" }), {
+      attention: "input",
+      later: true,
+    }),
+  ];
+  const sections = subthreadSections(rows, "all");
+  expect(sections.review.map((one) => one.id)).toEqual([
+    "s-approval",
+    "s-input",
+  ]);
+  expect(sections.rest.map((one) => one.id).sort()).toEqual(
+    ["s-done", "s-idle", "s-later", "s-unknown", "s-working"].sort(),
+  );
+  expect(
+    subthreadsOf([summary("main", { main: true }), summary("sub")]).map(
+      (one) => one.id,
+    ),
+  ).toEqual(["sub"]);
+});
+
+/*
  * PARITY WITH THE WEB APP. The web app's list rules live on its own branch until it lands; where they are in this tree,
  * the phone's answers are held to theirs on every case above and every filter.
  */

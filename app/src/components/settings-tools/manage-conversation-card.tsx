@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { ConversationStateLine } from "@/components/channels/conversation-state";
 import { ChannelItemContent } from "@/components/app-sidebar/channel-item-content";
 import { Badge } from "@/components/gallery/frame";
 import {
@@ -74,7 +75,11 @@ type Conversation = {
   bots: string[];
 };
 
-type Listed = Omit<Conversation, "group"> & { lastMessageAt: string | null };
+type Listed = Omit<Conversation, "group"> & {
+  lastMessageAt: string | null;
+  /** Where it stands for the person (listConversations `state`), where the tool said it. */
+  state?: string;
+};
 
 type Person = {
   id: string;
@@ -209,6 +214,8 @@ export function conversationResultOf(
           ...rest,
           lastMessageAt:
             typeof one.lastMessageAt === "string" ? one.lastMessageAt : null,
+          // Where it stands for the person, as the server said it; drawn only where it knows it.
+          ...(typeof one.state === "string" ? { state: one.state } : {}),
         },
       ];
     }),
@@ -634,11 +641,16 @@ function DesignConversationRow({ conversation }: { conversation: Listed }) {
           className="size-3.5 shrink-0 text-muted-foreground"
         />
       ) : null}
-      {conversation.lastMessageAt ? (
-        <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
-          {relativeTimeShort(conversation.lastMessageAt)}
-        </span>
-      ) : null}
+      {/* Its state, then when, as the design's rows say it ("Working · 2h"). */}
+      <ConversationStateLine
+        className="shrink-0 tabular-nums"
+        state={conversation.state}
+        when={
+          conversation.lastMessageAt
+            ? relativeTimeShort(conversation.lastMessageAt)
+            : null
+        }
+      />
     </Link>
   );
 }

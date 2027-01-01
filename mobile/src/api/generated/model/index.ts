@@ -616,6 +616,7 @@ export * from "./conversationRunNotFoundResponse";
 export * from "./conversationRunNumber";
 export * from "./conversationRunResponse";
 export * from "./conversationSkipApprovals";
+export * from "./conversationState";
 export * from "./conversationStep";
 export * from "./conversationSummary";
 export * from "./conversationThread";

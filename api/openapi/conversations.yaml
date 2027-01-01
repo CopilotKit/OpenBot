@@ -584,7 +584,9 @@ paths:
           description: >-
             true to list subthreads beside the caller's other conversations:
             the ones they started from a main chat and the work Bots handed out
-            for them, which the list leaves out otherwise. With botId, that
+            for them, which the list leaves out otherwise. Their main chats
+            are left out of it: it is a list of subthreads, and a main chat is
+            never one. With botId, that
             Bot's; without, every Bot's. archived and driver narrow them as
             they narrow the rest. Read only without q and subthreadsOf. Absent
             or false, the list is as before. A client sends it only where
@@ -5005,6 +5007,23 @@ components:
         question for the caller, or a failure does. Absent from a server
         that predates it, where an app decides from lastMessageAt and
         lastReadAt as before.
+    ConversationState:
+      type: string
+      x-extensible-enum: [approval, input, working, done, idle]
+      description: >-
+        Where the conversation stands for the caller, as one word, worked out
+        from what the server already keeps: an approval of theirs waits in it
+        (approval); a question of theirs, or a run paused at its limit, waits
+        in it (input); a Bot is working in it (work is not empty) (working); a
+        Bot said the last thing in it (done); anything else, nothing said yet
+        or the caller's own words last with nothing running (idle). Checked in
+        that order, so a conversation waiting on the caller says so even while
+        something else runs. A request the caller put off with Later doesn't
+        count. Sent on each conversation a list or a search of
+        listConversations reads. Absent from a server that predates it, and
+        on anything else that carries a conversation. An app reads absence
+        and a value it doesn't know alike: as nothing known, and draws no
+        state.
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot
@@ -5230,6 +5249,8 @@ components:
         busy:
           type: boolean
           description: Present and true while a Bot is working in it.
+        state:
+          $ref: '#/components/schemas/ConversationState'
         importedFrom:
           $ref: './imports.yaml#/components/schemas/ConversationImportedFrom'
         shared:

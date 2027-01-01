@@ -4,7 +4,9 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import {
@@ -135,13 +137,22 @@ let originalOrganization: string | undefined;
 /** Every read of listConversations, by its query. */
 const reads: URLSearchParams[] = [];
 
+/**
+ * A server that sends the main chats on the list of subthreads too, as staging's did on 1.5 before
+ * the list left them out (found on staging: the main chat drawn as one more subthread, highlighted).
+ */
+let sendsMains = false;
+
 function listed(url: URL): Response {
   const query = url.searchParams;
   reads.push(query);
   // Without `subthreads`, the conversation list: main chats only here, as on a real server.
   if (query.get("subthreads") !== "true")
     return Response.json({ conversations: mains, nextCursor: null });
-  let rows = subthreads.filter((one) => !one.archivedAt);
+  let rows = [
+    ...(sendsMains ? mains : []),
+    ...subthreads.filter((one) => !one.archivedAt),
+  ];
   const botId = query.get("botId");
   if (botId) rows = rows.filter((one) => one.botIds.includes(botId));
   const counted = {
@@ -355,6 +366,93 @@ test("Home lists every Bot's subthreads from the server's list of them, handed-o
     reads.some((query) => bySubthreads(query) && query.get("driver") === "bot"),
   ).toBe(true);
   cleanup();
+});
+
+test("a main chat a server sends on the list of subthreads is never drawn as a subthread", async () => {
+  sendsMains = true;
+  queryClient.clear();
+  try {
+    const { container } = home();
+    await waitFor(() => expect(shownIds(container)).toContain("sub_1"), {
+      timeout: 3000,
+    });
+    const shown = shownIds(container);
+    expect(shown).not.toContain("ops_main");
+    expect(shown).not.toContain("success_main");
+    // The rows the server sent beside them still are: the newest subthread first.
+    expect(shown[0]).toBe("sub_1");
+  } finally {
+    sendsMains = false;
+    cleanup();
+    queryClient.clear();
+  }
+});
+
+/*
+ * FOUND ON STAGING (1.5, 244): a subthread a Bot asked the person a question in listed as an ordinary
+ * row, with no For review section, and with the Bot's main chat open the list marked a subthread as
+ * the one open. The row's own state (listConversations `state`) puts it in For review; only the open
+ * conversation's own id marks a row open.
+ */
+test("a subthread the server says waits on the person is in For review, an approval first; with the main chat open, no row is marked open", async () => {
+  const asked = subthreads.find((one) => one.id === "sub_3") as Wire & {
+    state?: string;
+  };
+  const approving = subthreads.find((one) => one.id === "sub_5") as Wire & {
+    state?: string;
+  };
+  asked.state = "input";
+  approving.state = "approval";
+  // As staging's server did: the main chat sent on the list too, which drew it marked open.
+  sendsMains = true;
+  queryClient.clear();
+  // The Bot's main chat open, at its own address, as the app opens it.
+  const root = createRootRoute({
+    component: () => (
+      <ShellProvider>
+        <SidePanelProvider>
+          <SubthreadList />
+          <Outlet />
+        </SidePanelProvider>
+      </ShellProvider>
+    ),
+  });
+  const conversation = createRoute({
+    getParentRoute: () => root,
+    path: "/channel/$channelId",
+    component: () => null,
+  });
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/channel/ops_main"] }),
+    routeTree: root.addChildren([conversation]),
+  });
+  try {
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router as never} />
+      </QueryClientProvider>,
+    );
+    const review = () =>
+      Array.from(
+        container.querySelectorAll<HTMLElement>(
+          '[data-group="review"] button[data-topic]',
+        ),
+      ).map((button) => button.dataset.ref);
+    await waitFor(() => expect(review()).toEqual(["sub_5", "sub_3"]), {
+      timeout: 3000,
+    });
+    expect(shownIds(container)).not.toContain("sub_3");
+    expect(
+      container.querySelectorAll('button[data-topic][aria-current="page"]')
+        .length,
+    ).toBe(0);
+  } finally {
+    sendsMains = false;
+    delete asked.state;
+    delete approving.state;
+    cleanup();
+    queryClient.clear();
+  }
 });
 
 test("a take over heard on the socket moves the subthread to the person's choice, and the counts with it", async () => {

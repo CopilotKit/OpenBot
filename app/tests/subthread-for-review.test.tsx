@@ -19,6 +19,7 @@ import { ShellProvider } from "@/components/redesign-shell/shell-state";
 import { SidePanelProvider } from "@/components/redesign-shell/side-panel/side-panel";
 import { SubthreadList } from "@/components/redesign-shell/subthread-list/subthread-list";
 import type { TaskListEntry } from "@/lib/api/generated/model";
+import { useInboxCount } from "@/lib/inbox/queries";
 import { applyHint } from "@/lib/live/apply-hints";
 import {
   currentOrganizationId,
@@ -417,4 +418,80 @@ test("Dismiss from review takes a row out for the person, Undo puts it back, Res
   await waitFor(() =>
     expect(forReview(root)).toContain("conv_signup approval"),
   );
+});
+
+/*
+ * FOUND ON STAGING (1.5, 244): Home had no For review section while Inbox said "For review 2". For
+ * review and Inbox's count are one read (the Tasks list, `useInbox`), so a subthread waiting on the
+ * person is in both, and Inbox hearing of a new ask reads the list of subthreads again (each row's own
+ * `state` with it). Inbox counts more than the list can show, BY DESIGN: a wait with no subthread row
+ * (a question in a Bot's main chat, which no list of subthreads holds, or one in no conversation) and
+ * a Bot's find, which is worked on from Inbox. So Inbox's count is For review's rows plus exactly
+ * those, never fewer rows than it has subthreads waiting.
+ */
+test("Home's For review and Inbox's count read the same list: every waiting subthread is in both, and Inbox's extra are waits no subthread row holds", async () => {
+  const extra = [
+    entry("question:main", "conv_main_chat"),
+    entry("question:nowhere", "conv_nowhere", { conversationId: null }),
+  ];
+  waiting.push(...extra);
+  dismissed.clear();
+  queryClient.clear();
+  const count: { now: number | undefined } = { now: undefined };
+  function InboxCount() {
+    count.now = useInboxCount();
+    return null;
+  }
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: [`/bot?agent=${OPS}`] }),
+    routeTree: createRootRoute({
+      component: () => (
+        <ShellProvider>
+          <SidePanelProvider>
+            <SubthreadList />
+            <InboxCount />
+          </SidePanelProvider>
+        </ShellProvider>
+      ),
+    }),
+  });
+  try {
+    const { container: root } = render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router as never} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(forReview(root)).toHaveLength(4), {
+      timeout: 4000,
+    });
+    await waitFor(() => expect(count.now).toBeDefined());
+    const listed = new Set(conversations.map((one) => one.id));
+    const reviewed = new Set(forReview(root).map((one) => one.split(" ")[0]));
+    const counted = waiting.filter((one) => !one.later);
+    // Every wait Inbox counts on a subthread the list holds is a For review row...
+    for (const one of counted)
+      if (one.kind !== "item" && one.conversationId && listed.has(one.conversationId))
+        expect(reviewed.has(one.conversationId)).toBe(true);
+    // ...and what else it counts has no row here: a main chat's, one in no conversation, a find.
+    const elsewhere = counted.filter(
+      (one) =>
+        one.kind === "item" ||
+        !one.conversationId ||
+        !listed.has(one.conversationId),
+    );
+    expect(elsewhere.map((one) => one.id).sort()).toEqual(
+      ["item:finding", "question:main", "question:nowhere"].sort(),
+    );
+    // Inbox counts each wait, a row each subthread: two asks in one subthread are one row.
+    expect(count.now).toBe(counted.length);
+    expect(
+      counted.filter(
+        (one) => !elsewhere.includes(one) && !reviewed.has(one.conversationId ?? ""),
+      ),
+    ).toEqual([]);
+  } finally {
+    waiting.splice(waiting.length - extra.length, extra.length);
+    cleanup();
+    queryClient.clear();
+  }
 });

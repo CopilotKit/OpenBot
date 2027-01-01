@@ -14,6 +14,10 @@ import type {
   ConversationSummary,
   PlacePinnedConversationRequest,
 } from "../api/generated/model";
+import {
+  conversationState,
+  waitsOnPerson,
+} from "../shared-copy/conversation-state";
 
 /** What a row is waiting on, most pressing first. */
 export const ATTENTION_ORDER = [
@@ -228,12 +232,25 @@ export type ListRow = SubthreadRow & {
   botId: string | undefined;
 };
 
-/** A conversation as a row of the list, with what waits in it, where the server says (requests). */
+/**
+ * A conversation as a row of the list, with what waits in it, where the server says: the person's
+ * requests, else the row's own state (listConversations `state`: approval, or a question or a paused
+ * run), read with the list, so a subthread a Bot asked in is in For review whatever the requests read
+ * (FOUND ON STAGING, 1.5: such a subthread listed as an ordinary row on the web).
+ */
 export function listRow(
   conversation: ConversationSummary,
   waits?: { attention: Attention; later: boolean },
 ): ListRow {
   const at = Date.parse(conversation.lastMessageAt ?? conversation.createdAt);
+  const state = conversationState(conversation.state);
+  const said = waits ??
+    (waitsOnPerson(state)
+      ? {
+          attention: (state === "approval" ? "approval" : "input") as Attention,
+          later: false,
+        }
+      : undefined);
   return {
     id: conversation.id,
     updatedAt: Number.isNaN(at) ? 0 : at,
@@ -241,7 +258,7 @@ export function listRow(
     pinRank: conversation.pinRank ?? null,
     archived: Boolean(conversation.archivedAt),
     driver: conversation.driver,
-    ...(waits ? { attention: waits.attention, later: waits.later } : {}),
+    ...(said ? { attention: said.attention, later: said.later } : {}),
     conversation,
     // The web app's title (conversationTitle): its summary, else the person's first words, else its last message.
     title:

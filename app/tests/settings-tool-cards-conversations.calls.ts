@@ -569,6 +569,7 @@ export const CONVERSATION_CALLS: ConversationCall[] = [
           ...PRICING,
           lastMessageAt: ago(0.5 * HOUR),
           driver: "bot",
+          state: "working",
         },
       ].map(({ group: _group, ...rest }) => rest),
     },

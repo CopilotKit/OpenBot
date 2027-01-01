@@ -215,6 +215,12 @@ export type ChannelSummary = AgentChannel & {
    */
   busy?: boolean;
   /**
+   * Where it stands for this member, as the server worked it out on a list's read (ConversationState):
+   * approval, input, working, done or idle (shared/conversation-state.ts). Absent from a server that
+   * predates it, and from anything but a list or a search.
+   */
+  state?: string;
+  /**
    * Whether this is a task's own conversation, which holds one piece of work started from a
    * check-in. Absent from a server that predates tasks, which reads as not one.
    */

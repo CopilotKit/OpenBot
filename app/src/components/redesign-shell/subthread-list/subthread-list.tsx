@@ -44,7 +44,7 @@ import { opensAsGroup } from "@/lib/channels/kind";
 import { maySubthreadMove } from "@/lib/channels/move";
 import { ownsConversation } from "@/lib/channels/owner";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
-import { channelQueryOptions } from "@/lib/channels/queries";
+import { channelKeys, channelQueryOptions } from "@/lib/channels/queries";
 import { isUnread, mentionCount } from "@/lib/channels/unread";
 import { useChangesConversationBots } from "@/lib/deployment/queries";
 import {
@@ -332,6 +332,22 @@ export function ScopedList({
 
   // What each row waits on the person for, and what they dismissed: For review, live.
   const review = useReview();
+  /*
+   * Each row's own state (approval, input) comes with the list's read. When Inbox's list is read again
+   * (the server said what waits on the person changed: asked, answered, put off), the lists of
+   * subthreads are read again with it, so a row's For review and Inbox's count never disagree for
+   * long. Not on the first read: the list was read with it.
+   */
+  const reviewRead = useRef(review.readAt);
+  useEffect(() => {
+    if (review.readAt === reviewRead.current) return;
+    const first = reviewRead.current === 0;
+    reviewRead.current = review.readAt;
+    if (!first)
+      void queryClient.invalidateQueries({
+        queryKey: channelKeys.subthreadLists(),
+      });
+  }, [review.readAt]);
   const rows = useMemo(
     () => withWaits(subthreads.rows, review.waits, review.dismissed),
     [subthreads.rows, review.waits, review.dismissed],

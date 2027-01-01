@@ -251,7 +251,7 @@ export const ListConversationsQueryParams = zod.object({
     .boolean()
     .optional()
     .describe(
-      "true to list subthreads beside the caller's other conversations: the ones they started from a main chat and the work Bots handed out for them, which the list leaves out otherwise. With botId, that Bot's; without, every Bot's. archived and driver narrow them as they narrow the rest. Read only without q and subthreadsOf. Absent or false, the list is as before. A client sends it only where getDeployment says mainConversations.",
+      "true to list subthreads beside the caller's other conversations: the ones they started from a main chat and the work Bots handed out for them, which the list leaves out otherwise. Their main chats are left out of it: it is a list of subthreads, and a main chat is never one. With botId, that Bot's; without, every Bot's. archived and driver narrow them as they narrow the rest. Read only without q and subthreadsOf. Absent or false, the list is as before. A client sends it only where getDeployment says mainConversations.",
     ),
   unread: zod
     .boolean()
@@ -489,6 +489,12 @@ export const ListConversationsResponse = zod.object({
           .boolean()
           .optional()
           .describe("Present and true while a Bot is working in it."),
+        state: zod
+          .string()
+          .optional()
+          .describe(
+            "Where the conversation stands for the caller, as one word, worked out from what the server already keeps: an approval of theirs waits in it (approval); a question of theirs, or a run paused at its limit, waits in it (input); a Bot is working in it (work is not empty) (working); a Bot said the last thing in it (done); anything else, nothing said yet or the caller's own words last with nothing running (idle). Checked in that order, so a conversation waiting on the caller says so even while something else runs. A request the caller put off with Later doesn't count. Sent on each conversation a list or a search of listConversations reads. Absent from a server that predates it, and on anything else that carries a conversation. An app reads absence and a value it doesn't know alike: as nothing known, and draws no state.",
+          ),
         importedFrom: zod
           .object({
             source: zod

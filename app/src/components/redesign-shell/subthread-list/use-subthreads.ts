@@ -155,7 +155,13 @@ export function useSubthreads(
 
   const rows = useMemo(() => {
     if (!query.data || !shown.ready) return NO_ROWS;
-    const listed = query.data.filter(shown.showsConversation).map(listRow);
+    // Never a main chat: a Bot's list opens it from its own row, and Home leaves it out. The server
+    // leaves it out of every list of subthreads; a server from before that may still send it.
+    const listed = query.data
+      .filter(
+        (channel) => channel.main !== true && shown.showsConversation(channel),
+      )
+      .map(listRow);
     return (
       addsShared
         ? withSharedRows(
