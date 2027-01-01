@@ -55,6 +55,7 @@ import {
 } from "@/components/channels/header-call";
 import {
   useNewCallSlot,
+  useStartCallWhenAsked,
   VoiceCallSlot,
 } from "@/components/channels/voice-call-slot";
 import {
@@ -172,6 +173,12 @@ const chatSearchSchema = z.object({
     .catch(undefined),
   /** The one thing that page shows, where the address named one (a run's trace). */
   botSettingsItem: z.string().min(1).optional().catch(undefined),
+  /**
+   * Start the conversation's call once it is open: a new subthread's Call, pressed before the first
+   * send, makes the subthread and opens it with this, as ChatGPT and Claude start voice from a new
+   * chat. Taken off the address at once, so a reload or Back doesn't call again.
+   */
+  call: z.boolean().optional().catch(undefined),
   ...artifactPanelSearch,
 });
 
@@ -214,6 +221,7 @@ function RouteComponent() {
     botFile,
     botSettingsItem,
     startGroup,
+    call,
   } = Route.useSearch();
   /*
    * A link's words go in the box before the box reads what it keeps (`putWordsInBox`): this renders
@@ -295,6 +303,15 @@ function RouteComponent() {
       search: (previous) => ({ ...previous, ask: undefined }),
     });
   }, [ask, navigate]);
+  // A call asked for by the address starts once the chat has published it to the head.
+  useStartCallWhenAsked(callSlot, call === true);
+  useEffect(() => {
+    if (call === undefined) return;
+    void navigate({
+      replace: true,
+      search: (previous) => ({ ...previous, call: undefined }),
+    });
+  }, [call, navigate]);
   // The new design's side panel, where a page of Bot settings an address names opens.
   const sidePanel = useSidePanelIfAny();
   const settingsOpened = useCallback(

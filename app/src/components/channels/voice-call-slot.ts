@@ -1,4 +1,9 @@
-import { createContext, useState, useSyncExternalStore } from "react";
+import {
+  createContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { VoiceSession } from "@/lib/voice/session";
 
 /**
@@ -89,6 +94,20 @@ export function useNewCallSlot(): CallSlot {
 
 const noSlot = () => () => {};
 const empty = () => EMPTY;
+
+/**
+ * Start the chat's call once it is published, when `asked` (a new subthread's Call, `?call`): once,
+ * and only where this browser can call. Nothing happens where calls are off, as Call isn't drawn.
+ */
+export function useStartCallWhenAsked(slot: CallSlot | null, asked: boolean) {
+  const [wanted, setWanted] = useState(asked);
+  const { call } = useCallSlot(slot);
+  useEffect(() => {
+    if (!wanted || !call) return;
+    setWanted(false);
+    if (call.supported) call.open();
+  }, [wanted, call]);
+}
 
 /** What the chat published, or nothing. */
 export function useCallSlot(slot: CallSlot | null): CallSlotState {

@@ -611,7 +611,11 @@ start. Choose the first to send it as your first message, **Work with another Bo
   your first message, as a new chat in Claude or ChatGPT: leave the draft without sending and it
   leaves nothing in your list. Send, and the subthread of your chat with that Bot is made with your
   message in it, and opens in the draft's place. You can choose another Bot in the box before you
-  send, and **Open computer** at the top opens the Bot's computer. You drive a subthread, so **Take over** and **Hand back** work in it as in any subthread.
+  send. At the top, **Call** makes the subthread and opens it with a voice call starting, as voice
+  from a new chat does in ChatGPT and Claude; **Files and links** is empty until you send, with
+  **Attach a file** and **All artifacts**; and **Open computer** opens the Bot's computer. On a
+  phone, as on Home, the model and approvals are in **+** (**Message options**). You drive a
+  subthread, so **Take over** and **Hand back** work in it as in any subthread.
   From the list of every Bot's subthreads, pick the Bot first. Or tag another Bot with `@` in your
   chat with a Bot, and the top line of the message box says **New Subthread with** that Bot. Send,
   and the message starts a subthread of its own, so your chat stays between you and the Bot. In a

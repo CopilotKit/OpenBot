@@ -36,11 +36,13 @@ import { useDraftPicks } from "@/components/channels/composer/use-draft-picks";
 import { WorkingNow } from "@/components/channels/working-now";
 import { BusinessLink } from "@/components/edition/business-link";
 import { HomeField, useHomeIntro } from "@/components/home/home-field";
-import { IconChip, IconShieldCheck } from "@/components/icons";
 import { SidebarToggleBar } from "@/components/layout/sidebar-toggle";
 import { HomeRecipient } from "@/components/main-chat/home-recipient";
 import { useHomeMainChat } from "@/components/main-chat/use-home-main-chat";
-import { useNarrowHomeBox } from "@/components/main-chat/use-narrow-home-box";
+import {
+  BoxPickers,
+  useNarrowBox,
+} from "@/components/main-chat/use-narrow-home-box";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
 import { buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
@@ -302,13 +304,14 @@ function RouteComponent() {
   const goesTo = (addressed ?? fallback)?.id;
   /*
    * A narrow Home's model and approvals, opened from the message options (+): each press asks its
-   * picker to open (`openRequest`), since their own buttons have left the row (`useNarrowHomeBox`).
+   * picker to open (`openRequest`), since their own buttons have left the row (`useNarrowBox`, the
+   * one rule Home and a new subthread's draft share).
    */
-  const [optionOpens, setOptionOpens] = useState({ model: 0, approvals: 0 });
+  const narrowBox = useNarrowBox(main.on);
   const skipApprovals = useDraftSkipApprovals(
     goesTo ? [goesTo] : [],
     kept("skipApprovals"),
-    optionOpens.approvals,
+    narrowBox.opens.approvals,
   );
   // The box's message is kept in its draft until its conversation has it; a suggestion has no draft.
   const typedStart = useStartChannel(draftKey, skipApprovals.choice);
@@ -395,41 +398,14 @@ function RouteComponent() {
    * `@container (max-width:588px)`). Their buttons stay in the box, unseen, for their menus to open
    * from (message-box.css `home-pickers`).
    */
-  const narrow = useNarrowHomeBox(area, main.on);
   const modelOffered =
     addressed?.runsOnOpenBotModel !== false &&
     models.data !== undefined &&
     canChoose(models.data);
-  const openPicker = (picker: "model" | "approvals") =>
-    // After the options menu has closed and handed focus back, so the picker's menu keeps it.
-    window.setTimeout(() =>
-      setOptionOpens((opens) => ({ ...opens, [picker]: opens[picker] + 1 })),
-    );
-  const narrowRows: ComposerMenuRow[] =
-    main.on && narrow
-      ? [
-          ...(modelOffered
-            ? [
-                {
-                  id: "model",
-                  label: "Model",
-                  icon: <IconChip />,
-                  onSelect: () => openPicker("model"),
-                },
-              ]
-            : []),
-          ...(skipApprovals.picker
-            ? [
-                {
-                  id: "approvals",
-                  label: "Approvals",
-                  icon: <IconShieldCheck />,
-                  onSelect: () => openPicker("approvals"),
-                },
-              ]
-            : []),
-        ]
-      : [];
+  const narrowRows: ComposerMenuRow[] = narrowBox.rows({
+    model: modelOffered,
+    approvals: Boolean(skipApprovals.picker),
+  });
 
   /**
    * Pick the Bot and make the channel behind the placeholder `pendingId`.
@@ -795,11 +771,7 @@ function RouteComponent() {
                 {...(lockedBot ? {} : { addressedByWords: namedByWords })}
                 modelPicker={
                   // Unseen on a narrow Home, where the message options open them (`narrowRows`).
-                  <span
-                    className="contents"
-                    data-narrow={narrow ? "" : undefined}
-                    data-slot="home-pickers"
-                  >
+                  <BoxPickers box={narrowBox}>
                     <ModelPicker
                       // A Bot connected from outside OpenBot picks its own model: nothing to pick here.
                       catalogue={
@@ -811,11 +783,11 @@ function RouteComponent() {
                       defaultPick={draftModel.defaultPick}
                       disabled={!fallback}
                       onChange={draftModel.choose}
-                      openRequest={optionOpens.model}
+                      openRequest={narrowBox.opens.model}
                       value={draftModel.value}
                     />
                     {skipApprovals.picker}
-                  </span>
+                  </BoxPickers>
                 }
                 {...(restored
                   ? {
