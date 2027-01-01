@@ -34,4 +34,28 @@ export interface BotRequestReceipt {
    * @nullable
    */
   message?: string | null;
+  /** The organization the request was raised in. Absent on a receipt from a server from before it said. */
+  organizationId?: string;
+  /** The Bot whose request it was (the same as the request's botId). Absent on a receipt from a server from before it said. */
+  botId?: string;
+  /**
+   * The job that asked (getTask), or null when it was asked outside one. Absent on a receipt from a server from before it said.
+   * @nullable
+   */
+  taskId?: string | null;
+  /**
+   * The run that asked, or null when no run is known. Absent on a receipt from a server from before it said.
+   * @nullable
+   */
+  runId?: string | null;
+  /**
+   * On an approval, OpenBot's own id for the action the answer let go out (the same id on every retry of it), or null when nothing went out. Absent otherwise.
+   * @nullable
+   */
+  actionId?: string | null;
+  /**
+   * When a later result from the app changed the outcome (an action whose outcome was unknown turned out to have gone out, or not), or null when the outcome is as first recorded. The outcome and message already say the corrected result. Absent on a receipt from a server from before it said.
+   * @nullable
+   */
+  correctedAt?: string | null;
 }
