@@ -36,7 +36,15 @@ import { useRedirectScope } from "@/lib/tasks/redirect";
 import { queryClient } from "@/query-client";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
-import { apiSubthread, apiTask, BOT, MAIN, SUBTHREAD, TASK, TITLE } from "./work-item.data";
+import {
+  apiSubthread,
+  apiTask,
+  BOT,
+  MAIN,
+  SUBTHREAD,
+  TASK,
+  TITLE,
+} from "./work-item.data";
 
 /**
  * REDIRECT ON A WORK ITEM: THE PERSON'S OWN WORDS TO WORK THAT IS RUNNING.

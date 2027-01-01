@@ -15,8 +15,9 @@ import { redirectTaskMutationOptions } from "./mutations";
  * the conversation's own message box is turned to that work for one message. It says which work
  * ("Redirecting {title}"), keeps its own draft apart from the conversation's, and Send gives the
  * person's words to the work, where it carries on with them without being stopped (`redirectTask`),
- * as Cursor's follow-up reaches a running agent and a message typed while Claude Code works reaches
- * it at its next step. Close leaves the draft where it is, for the next Redirect to the same work.
+ * as Cursor's follow-up reaches a running agent. It reaches the work once the turn under way ends, as
+ * the Bot's own follow_up does. Close leaves the draft where it is, for the next Redirect to the
+ * same work.
  *
  * Offered only where the server takes it (`useTaskRedirect`). A Bot does the same through
  * manage_tasks_list's redirect, on the person's word.
@@ -53,7 +54,8 @@ export function useRedirectScope(): RedirectScope {
           key: idempotencyKey(),
         });
       } catch (error) {
-        const failed = error instanceof Error ? error : new Error(String(error));
+        const failed =
+          error instanceof Error ? error : new Error(String(error));
         toast.add({
           type: failureToastType(failed),
           description: loadFailureText(failed, failed.message),

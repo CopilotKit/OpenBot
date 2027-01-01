@@ -17,7 +17,6 @@ import {
   useSyncExternalStore,
 } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
-import { RedirectBand } from "@/components/tasks/redirect-band";
 import { BotApprovalNotice } from "@/components/approvals/bot-approval-notice";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
 import { FiledApprovals } from "@/components/approvals/filed-approvals";
@@ -89,6 +88,7 @@ import {
   useMainChatView,
 } from "@/components/main-chat/use-main-chat-view";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
+import { RedirectBand } from "@/components/tasks/redirect-band";
 import { BOT_KEY_REFUSED } from "@/lib/agents/key-link";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
@@ -5374,18 +5374,18 @@ export function ChannelChat({
                     },
                   }
                 : dockReply
-                ? {
-                    composerPrompt: {
-                      placeholder: dockReply.placeholder,
-                      label: dockReply.label,
-                    },
-                  }
-                : question && channel.active && !requestDock.on
-                  ? { composerPrompt: ANSWER_PROMPT }
-                  : redesign
-                    ? // The design's words: the box says who the message goes to (`syncBar`).
-                      { composerPrompt: messagePrompt(botName) }
-                    : {})}
+                  ? {
+                      composerPrompt: {
+                        placeholder: dockReply.placeholder,
+                        label: dockReply.label,
+                      },
+                    }
+                  : question && channel.active && !requestDock.on
+                    ? { composerPrompt: ANSWER_PROMPT }
+                    : redesign
+                      ? // The design's words: the box says who the message goes to (`syncBar`).
+                        { composerPrompt: messagePrompt(botName) }
+                      : {})}
               // The @ beside +, where a tag brings in another Bot: a main chat or a subthread.
               {...(boxPlace ? { mention: mentionLabel(boxPlace) } : {})}
               {...(redirectTo
