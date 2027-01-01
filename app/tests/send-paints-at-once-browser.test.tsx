@@ -874,10 +874,11 @@ describe.skipIf(!asked)("Send paints at once", () => {
 
   /*
    * Drawn at once is not claimed as sent. A conversation that can't be made sends the person back to
-   * home's box with their words in it and why under it; Send again makes it.
+   * home's box with their words in it and why under it, in the app's notice, as every send that
+   * failed is said (it was red text with nothing to press); Try again makes it.
    */
   for (const engine of engines)
-    test(`a new conversation that can't be made keeps the words and says why, and Send again starts it, in ${engine}`, async () => {
+    test(`a new conversation that can't be made keeps the words and says why, and Try again starts it, in ${engine}`, async () => {
       reset();
       refuseCreate = true;
       const page = await open(engine, "/");
@@ -890,15 +891,16 @@ describe.skipIf(!asked)("Send paints at once", () => {
         await page.getByText(QUESTION).first().waitFor();
         await shoot(page, `send-paints-create-refused-1-sent-${engine}`);
         await page.waitForURL((url) => url.pathname === "/");
-        await page
+        // Said as every send that failed is: the app's notice, with the server's reason and Try again.
+        const ended = page.getByRole("group", { name: "How the turn ended" });
+        await ended
           .getByRole("alert")
           .filter({ hasText: "Conversations can't be made right now." })
           .waitFor();
         await expectSettled(() => box.innerText()).toBe(QUESTION);
         await shoot(page, `send-paints-create-refused-2-refused-${engine}`);
         refuseCreate = false;
-        await box.click();
-        await page.keyboard.press("Enter");
+        await ended.getByRole("button", { name: "Try again" }).click();
         await page.waitForURL(/\/channel\/conversation-/);
         await page.getByText(ANSWER).first().waitFor({ timeout: 30_000 });
         await shoot(page, `send-paints-create-refused-3-retried-${engine}`);
