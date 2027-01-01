@@ -95,7 +95,8 @@ beforeAll(() => {
           // Stored, and the answer lost on its way back.
           throw new TypeError("Failed to fetch");
         }
-        if (!messages) return problem(404, "Not found.", "CONVERSATION_NOT_FOUND");
+        if (!messages)
+          return problem(404, "Not found.", "CONVERSATION_NOT_FOUND");
         return NativeResponse.json({
           messages: messages.map((id) => ({
             id,
@@ -109,7 +110,10 @@ beforeAll(() => {
           nextCursor: null,
         });
       }
-      if (url.pathname === conversationPath(CONVERSATION) && method === "DELETE") {
+      if (
+        url.pathname === conversationPath(CONVERSATION) &&
+        method === "DELETE"
+      ) {
         const failedStart =
           url.searchParams.get("discardFailedStart") === "true";
         server.deletes.push(failedStart ? "failed start" : "delete");
@@ -125,7 +129,11 @@ beforeAll(() => {
       }
       // The group's other reads, as a conversation with nothing else in it answers them.
       if (url.pathname.startsWith(conversationPath(CONVERSATION)))
-        return NativeResponse.json({ members: [], messages: [], nextCursor: null });
+        return NativeResponse.json({
+          members: [],
+          messages: [],
+          nextCursor: null,
+        });
       return new NativeResponse(null, { status: 404 });
     },
     { preconnect: () => undefined },

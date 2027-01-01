@@ -1,10 +1,3 @@
-import {
-  CONVERSATIONS_PATH,
-  conversationPath,
-  noContent,
-  problem,
-} from "./conversations-api";
-
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { MutationObserver } from "@tanstack/react-query";
@@ -16,6 +9,12 @@ import {
 import { ClientError } from "@/lib/client";
 import { sendGroupMessageMutationOptions } from "@/lib/groups";
 import { queryClient } from "@/query-client";
+import {
+  CONVERSATIONS_PATH,
+  conversationPath,
+  noContent,
+  problem,
+} from "./conversations-api";
 
 /**
  * A FIRST MESSAGE WHOSE ANSWER WAS LOST NEVER TAKES ITS CONVERSATION AWAY.
@@ -74,7 +73,10 @@ beforeAll(() => {
           nextCursor: null,
         });
       }
-      if (url.pathname === conversationPath(CONVERSATION) && method === "DELETE") {
+      if (
+        url.pathname === conversationPath(CONVERSATION) &&
+        method === "DELETE"
+      ) {
         const failed = url.searchParams.get("discardFailedStart") === "true";
         discards.push(failed ? "failed start" : "delete");
         // The server's rule: a failed start is refused once a message is in.

@@ -20,6 +20,7 @@ import {
 import { newConversationBot } from "@/lib/agents/default-agent";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { setConversationSkip } from "@/lib/approvals";
+import { ClientError } from "@/lib/client";
 import { factsFor } from "@/lib/copilot/bot-offer";
 import { buildFirstRun, holdFirstRunAnswer } from "@/lib/copilot/first-run";
 import {
@@ -31,7 +32,6 @@ import {
   type DeploymentCapabilities,
   deploymentKeys,
 } from "@/lib/deployment/queries";
-import { ClientError } from "@/lib/client";
 import {
   createGroupMutationOptions,
   createSharedConversationMutationOptions,
@@ -44,11 +44,11 @@ import type { ConversationModelInput } from "@/lib/models/queries";
 import { newId } from "@/lib/new-id";
 import type { FirstTaskRun } from "@/lib/onboarding/first-task";
 import { sharesOnboardingData } from "@/lib/onboarding/telemetry";
+import { addressedByName, severalNamedSaid } from "./addressed-by-name";
 import {
   createChannelMutationOptions,
   deleteChannelMutationOptions,
 } from "./mutations";
-import { addressedByName, severalNamedSaid } from "./addressed-by-name";
 import {
   pendingStartPath,
   settlePendingStart,
