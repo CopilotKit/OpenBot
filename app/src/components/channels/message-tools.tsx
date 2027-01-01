@@ -32,10 +32,11 @@ import { ChatReportAction } from "./chat-report-action";
 
 /**
  * One tool: a 26px icon button in the softest text colour with a 15px glyph, 44px where a finger
- * presses it. Its name is its tooltip and what a screen reader says.
+ * presses it. Its name is its tooltip and what a screen reader says. A row may set its glyph larger
+ * (`--tool-glyph`: the reply's, 17px to a finger, reply-line.css).
  */
 export const MESSAGE_TOOL =
-  "size-[26px] min-w-[26px] rounded-md p-0 font-normal text-soft hover:bg-muted hover:text-foreground aria-expanded:text-foreground tap:size-11 tap:min-w-11 [&_svg]:size-[15px]!";
+  "size-[26px] min-w-[26px] rounded-md p-0 font-normal text-soft hover:bg-muted hover:text-foreground aria-expanded:text-foreground tap:size-11 tap:min-w-11 [&_svg]:size-[var(--tool-glyph,15px)]!";
 
 /*
  * WHEN THE TOOLS SHOW, as the design shows them. Hidden, and out of a finger's reach, until one of:
@@ -87,25 +88,33 @@ export const REPLY_BUBBLE = {
  * places them. Today's design draws the words bare across the column, as before. Words not yet
  * arrived draw no bubble, so a reply about to stream is never an empty pill, and words framed by a
  * card of their own (a task's report) keep that card's layout.
+ *
+ * THE REPLY'S TOOLS (`tools`, its `ReplyToolsRow`), where the design puts them in a conversation: on
+ * the bubble's line (the design's `.replyLine`), beside it with a mouse, floating over it on a touch
+ * screen (the design's `.replyContext`, reply-line.css). Under it, as before, where there is no
+ * bubble to sit beside.
  */
 export function ReplyBubble({
   children,
   bare = false,
   contentClassName,
+  tools,
   ...props
 }: Omit<ComponentProps<typeof Bubble>, "align" | "variant" | "className"> & {
   /** Draw the words without the bubble: nothing in them yet, or a frame of their own. */
   bare?: boolean;
   /** The words' own classes (size, leading), under the bubble's. */
   contentClassName?: string;
+  /** The reply's tools: beside the bubble, or under the words where they have none. */
+  tools?: ReactNode;
 }) {
   const surface = useRedesign() && !bare;
-  return (
+  const bubble = (
     <Bubble
       align="start"
       // The bubble draws its own surface; today's ghost draws none, across the column.
       variant={surface ? null : "ghost"}
-      className={surface ? REPLY_BUBBLE.wrap : "w-full"}
+      className={surface ? cn(REPLY_BUBBLE.wrap, "shrink") : "w-full"}
       {...props}
     >
       <BubbleContent
@@ -118,6 +127,20 @@ export function ReplyBubble({
         {children}
       </BubbleContent>
     </Bubble>
+  );
+  if (!tools) return bubble;
+  if (!surface)
+    return (
+      <>
+        {bubble}
+        {tools}
+      </>
+    );
+  return (
+    <div data-slot="reply-line">
+      {bubble}
+      {tools}
+    </div>
   );
 }
 

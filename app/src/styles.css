@@ -24,6 +24,8 @@
 @import "./components/redesign-shell/shell.css";
 /* The new design's decision dock above the message box, drawn only where it is offered. */
 @import "./components/channels/requests/request-dock.css";
+/* The new design's reply tools on the bubble's line: beside it with a mouse, over it to a finger. */
+@import "./components/channels/reply-line.css";
 /* A name mentioned in a shared conversation's message: the chip's fill in light and dark. */
 @import "./components/shared-chat/mention-chip.css";
 /* The new design on a phone: tab bar, sheets, swipe rows, keyboard states; nothing elsewhere. */
