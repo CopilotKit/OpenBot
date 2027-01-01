@@ -39,6 +39,23 @@ const fixture = (name: string) =>
 const MAIN = fixture("required-checks.fixture.json");
 /** "main is green": a ruleset nobody can bypass. */
 const NO_BYPASS = fixture("required-checks-no-bypass.fixture.json");
+/** "release freeze" (29259581), as read from GitHub. */
+const RELEASE_FREEZE: Ruleset = {
+  id: 29259581,
+  name: "release freeze",
+  enforcement: "active",
+  bypass_actors: [],
+  rules: [
+    {
+      type: "required_status_checks",
+      parameters: {
+        required_status_checks: [
+          { context: "release freeze", integration_id: 15368 },
+        ],
+      },
+    },
+  ],
+};
 const OWN = JSON.parse(readFileSync(join(ROOT, LIST), "utf8")) as Listed;
 const work = mkdtempSync(join(tmpdir(), "required-checks-"));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
@@ -53,7 +70,13 @@ const requiring = (ruleset: Ruleset, contexts: string[]): Ruleset => ({
       ? {
           ...rule,
           parameters: {
-            required_status_checks: contexts.map((context) => ({ context })),
+            ...rule.parameters,
+            required_status_checks: contexts.map(
+              (context) =>
+                rule.parameters?.required_status_checks?.find(
+                  (check) => check.context === context,
+                ) ?? { context },
+            ),
           },
         }
       : rule,
@@ -67,10 +90,17 @@ const MAIN_AFTER = requiring(
 );
 /** "server compatibility" (29757193), as GitHub returned it on 17 Dec 2026: nobody on its bypass list. */
 const SERVER_RULESET = fixture("required-checks-server.fixture.json");
+const NAMED_RULESETS = {
+  [SERVER]: SERVER_RULESET,
+  "main is green": NO_BYPASS,
+  "release freeze": RELEASE_FREEZE,
+};
 
 /** The list as it was before 17 Dec 2026: the server's check in the main ruleset. */
 const OLD: Listed = {
-  checks: OWN.checks.map(({ ruleset: _, ...check }) => check),
+  checks: OWN.checks
+    .filter((check) => !check.ruleset || check.context === SERVER)
+    .map(({ ruleset: _, ...check }) => check),
 };
 
 /** The script's `check`, with a `gh` that answers each ruleset by its id, and the list of them. */
@@ -136,17 +166,19 @@ describe("a check posted from outside this repository is required by a ruleset n
     );
     // And this repository's list, naming the ruleset the check belongs in, fails while that ruleset
     // is not made: the check is still in the main one, and nothing is named "server compatibility".
-    const now = check(MAIN, OWN);
+    const now = check(MAIN, OWN, [NO_BYPASS, RELEASE_FREEZE]);
     expect(now.exit).toBe(1);
     expect(now.out).toContain(`Required but not listed: ${SERVER}.`);
     expect(now.out).toContain(`ruleset "${SERVER}"`);
   });
 
   test("with the server's check in a ruleset of its own that nobody can bypass, the list matches", () => {
-    expect(problems(OWN, MAIN_AFTER, { [SERVER]: SERVER_RULESET })).toEqual([]);
-    const result = check(MAIN_AFTER, OWN, [SERVER_RULESET, NO_BYPASS]);
+    expect(problems(OWN, MAIN_AFTER, NAMED_RULESETS)).toEqual([]);
+    const result = check(MAIN_AFTER, OWN, Object.values(NAMED_RULESETS));
     expect(result.exit).toBe(0);
-    expect(result.out).toContain(`matches ruleset 28439267 and "${SERVER}"`);
+    expect(result.out).toContain("matches ruleset 28439267");
+    for (const name of Object.keys(NAMED_RULESETS))
+      expect(result.out).toContain(`"${name}"`);
   });
 
   test("anyone added to that ruleset's bypass list fails it again", () => {
@@ -156,7 +188,11 @@ describe("a check posted from outside this repository is required by a ruleset n
         { actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always" },
       ],
     };
-    const result = check(MAIN_AFTER, OWN, [bypassed]);
+    const result = check(MAIN_AFTER, OWN, [
+      bypassed,
+      NO_BYPASS,
+      RELEASE_FREEZE,
+    ]);
     expect(result.exit).toBe(1);
     expect(result.out).toContain("lets RepositoryRole 5 bypass it");
   });
@@ -181,29 +217,57 @@ test("a check the ruleset requires that the list does not name fails, and names 
       "verify (desktop)",
     ]),
     OWN,
-    [SERVER_RULESET],
+    Object.values(NAMED_RULESETS),
   );
   expect(result.exit).toBe(1);
   expect(result.out).toContain("Required but not listed: verify (desktop).");
 });
 
 test("a check the list names that the ruleset no longer requires fails, and names it", () => {
-  const result = check(requiring(MAIN_AFTER, ["verify"]), OWN, [
-    SERVER_RULESET,
-  ]);
+  const result = check(
+    requiring(MAIN_AFTER, ["verify"]),
+    OWN,
+    Object.values(NAMED_RULESETS),
+  );
   expect(result.exit).toBe(1);
   expect(result.out).toMatch(/Listed but not required: [^\n]*release note/);
 });
 
 test("a ruleset that is not enforced fails, since main then requires nothing", () => {
-  const result = check({ ...MAIN_AFTER, enforcement: "disabled" }, OWN, [
-    SERVER_RULESET,
-  ]);
+  const result = check(
+    { ...MAIN_AFTER, enforcement: "disabled" },
+    OWN,
+    Object.values(NAMED_RULESETS),
+  );
   expect(result.exit).toBe(1);
   expect(result.out).toContain("is disabled");
   const off = check(MAIN_AFTER, OWN, [
     { ...SERVER_RULESET, enforcement: "evaluate" },
+    NO_BYPASS,
+    RELEASE_FREEZE,
   ]);
   expect(off.exit).toBe(1);
   expect(off.out).toContain("is evaluate");
+});
+
+test("matching check names still fail when the required GitHub App is missing or wrong", () => {
+  const main = structuredClone(MAIN_AFTER);
+  const server = structuredClone(SERVER_RULESET);
+  const verify = main.rules?.[0]?.parameters?.required_status_checks?.find(
+    (check) => check.context === "verify",
+  );
+  const external = server.rules?.[0]?.parameters?.required_status_checks?.find(
+    (check) => check.context === SERVER,
+  );
+  if (!verify || !external) throw new Error("Missing required check fixture");
+  delete verify.integration_id;
+  external.integration_id = 15368;
+  const result = check(main, OWN, [server, NO_BYPASS, RELEASE_FREEZE]);
+  expect(result.exit).toBe(1);
+  expect(result.out).toContain(
+    "verify in ruleset 28439267 does not require integration 15368.",
+  );
+  expect(result.out).toContain(
+    'server compatibility in ruleset "server compatibility" does not require integration 6173058.',
+  );
 });

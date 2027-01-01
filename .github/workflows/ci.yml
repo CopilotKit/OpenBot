@@ -2720,6 +2720,7 @@ jobs:
       # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
       # out: once more here (scripts/ci-downloads.test.ts).
       - name: Check out again, the first try having failed
+        id: verify-checkout-retry
         if: steps.checkout-2.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 6
@@ -2729,7 +2730,11 @@ jobs:
       # a green run reads nothing. Only a red one reads its jobs, once, to name what failed; a rate
       # limit there is a warning and never holds the answer (GH_RATE_LIMIT_MAX_WAIT 0).
       - name: Require every check
-        if: ${{ always() && !(github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base) }}
+        if: >-
+          ${{ always() &&
+            (steps.checkout-2.outcome == 'success' || steps.verify-checkout-retry.outcome == 'success') &&
+            hashFiles('scripts/gh.sh') != '' &&
+            !(github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base) }}
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           CHANGES: ${{ needs.changes.result }}
