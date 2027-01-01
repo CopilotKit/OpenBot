@@ -66,7 +66,11 @@ export const GROUP_PAGE = 100;
 const MEMBERS_FRESH_MS = 60_000;
 
 /** Every page of a list, in order. A group's people and Bots are few; this reads them all. */
-async function everyMember(channelId: string): Promise<ConversationMember[]> {
+async function everyMember(
+  channelId: string,
+  signal: AbortSignal,
+): Promise<ConversationMember[]> {
+  signal.throwIfAborted();
   const members: ConversationMember[] = [];
   let cursor: string | undefined;
   do {
@@ -74,8 +78,10 @@ async function everyMember(channelId: string): Promise<ConversationMember[]> {
       organizationId(),
       channelId,
       { limit: 100, ...(cursor ? { cursor } : {}) },
-      { fallback: "This group conversation could not be loaded." },
+      { signal, fallback: "This group conversation could not be loaded." },
     );
+    // A page already in flight can finish after a switch. Its cursor belongs to the old group.
+    signal.throwIfAborted();
     members.push(...page.members);
     cursor = page.nextCursor ?? undefined;
   } while (cursor);
@@ -507,7 +513,10 @@ export function groupQueryOptions(
         !streamingReply(read) &&
         read.membersReadAt === held.membersReadAt
       )
-        return { ...read, ...membersOf(await everyMember(channelId)) };
+        return {
+          ...read,
+          ...membersOf(await everyMember(channelId, context.signal)),
+        };
       return read;
     },
     // Gone for the person (taken out, or deleted): the reply it held is no longer theirs to follow.
@@ -536,7 +545,7 @@ export function groupQueryOptions(
       !streamingReply(held) ||
       Date.now() - held.membersReadAt > MEMBERS_FRESH_MS;
     const [members, newer] = await Promise.all([
-      membersStale ? everyMember(channelId) : undefined,
+      membersStale ? everyMember(channelId, signal) : undefined,
       anchor
         ? readLines(
             channelId,
@@ -545,6 +554,8 @@ export function groupQueryOptions(
           ).catch(() => undefined)
         : undefined,
     ]);
+    // A cancelled delta must not fall through to a fresh transcript in the next organization.
+    signal.throwIfAborted();
     // Older pages may have come in while this was read: what is new goes onto what is held now.
     const now = client.getQueryData<GroupConversation>(key) ?? held;
     const people = members
@@ -566,7 +577,7 @@ export function groupQueryOptions(
         );
         const former = withFormer(now.former, newer.former);
         if (!members && stranger) {
-          const everyone = await everyMember(channelId);
+          const everyone = await everyMember(channelId, signal);
           return {
             ...membersOf(everyone),
             messages,
