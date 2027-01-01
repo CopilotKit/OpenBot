@@ -146,6 +146,34 @@ describe("an answer to a Bot's question, as the person reads it", () => {
       expect(answer).toEqual(before);
     });
 
+  test("cuts each answer by its own question, when a Bot asked two in one turn and the first runs to two paragraphs", () => {
+    const FORMAT = "PDF or slides?";
+    const answer = (id: string, question: string, words: string) =>
+      ({
+        id: `person-response:${id}`,
+        role: "user",
+        content: `${ANSWER_LEAD}${question}\n\n${words}`,
+      }) as Message;
+    const call = (id: string, question: string) => ({
+      id,
+      type: "function" as const,
+      function: { name: "ask_person", arguments: JSON.stringify({ question }) },
+    });
+    const transcript: Message[] = [
+      {
+        id: "asking-two",
+        role: "assistant",
+        content: "",
+        toolCalls: [call("call-1", LONG_QUESTION), call("call-2", FORMAT)],
+      },
+      answer("q-format", FORMAT, "Slides"),
+      // The older question, answered after the newer.
+      answer("q-deck", LONG_QUESTION, "Q3"),
+    ];
+    const shown = transcript.map(shownAnswer).slice(1).map(textOf);
+    expect(shown).toEqual(["Slides", "Q3"]);
+  });
+
   test("leaves every other message of the person's as it is", () => {
     const words = {
       id: "m-1",

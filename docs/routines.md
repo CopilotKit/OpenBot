@@ -468,7 +468,8 @@ it, and a routine that starts when something happens in a connector still runs f
 decision**, with how many runs were skipped, such as "Waiting for your decision · 2 runs skipped",
 and **Review run** beside it opens the conversation where the question is. On the routine's own
 view, **Review run** takes the place of **Run now**. On the phone, the routine's row says the same,
-and **Review run** is on its screen.
+and **Review run** is on its screen. In **Inbox**, the approval or question the run waits on counts
+them too, under its title: "Sales · 9:56 AM · 2 runs skipped".
 
 The question stays open until you answer it. It doesn't expire, and pausing or editing the routine
 leaves it open: the row keeps saying it waits, and you can still answer it.

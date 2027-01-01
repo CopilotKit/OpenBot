@@ -33694,6 +33694,64 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/reply-models:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      tags:
+        - Conversations
+      operationId: listConversationReplyModels
+      summary: See which model wrote each of a Bot's replies
+      description: 'Return one page of a Bot''s runs in the caller''s thread of the conversation, newest first, each with the model that wrote its reply. The model is the one the run answered on, as the run recorded it: with Auto, the model Auto chose, and after a fallback, the model the run moved to. A Bot''s answer to another Bot''s ask, put into the conversation that asked, names the model of the Bot that answered. A run whose model nobody named (a connected Bot that doesn''t say it) is left out. A client finds a reply''s run by lastMessageId, else by askedMessageId. A missing cursor starts at the newest page and nextCursor null ends the list.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:read
+        - apiKey: []
+      parameters:
+        - name: botId
+          in: query
+          required: false
+          description: In a shared conversation, the Bot whose thread to read.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: \S
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of runs, each with its model.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReplyModelPage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/ReplyModelPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationThreadNotSingle'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/runs/{runId}/stop:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -50715,6 +50773,9 @@ components:
           description: In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. In a shared conversation, on a person's message, the files they sent with it. In any other conversation, on a person's message, the files it carries, in the order it carries them, a file given in answer to a Bot's question included. Each is an attachment of the conversation, read at its attachment address by anyone in it, and by nobody once they are no longer in it.
           items:
             $ref: '#/components/schemas/Attachment'
+        question:
+          type: string
+          description: In a conversation with one Bot, on a person's answer to a question the Bot asked them, the question it answers, as the Bot asked it. text quotes the question ahead of the answer, for the Bot; a client shows the answer without it, and with this it cuts a question of any length exactly. Absent when the question is not among the messages of the same page, and from a server older than this field.
         origin:
           $ref: '#/components/schemas/TurnOrigin'
         event:
@@ -70565,6 +70626,61 @@ components:
       properties:
         run:
           $ref: '#/components/schemas/ConversationRun'
+    ReplyModel:
+      type: object
+      description: One of a Bot's runs in a conversation, and the model that wrote its reply.
+      required:
+        - runId
+        - askedMessageId
+        - lastMessageId
+        - model
+        - name
+        - startedAt
+      properties:
+        runId:
+          type: string
+          minLength: 1
+          description: The run's id, as its events carry it.
+        askedMessageId:
+          type:
+            - string
+            - 'null'
+          description: The id of the person's message the run answered, as the thread keeps it. Null for a run nobody typed (a routine's, a task's).
+        lastMessageId:
+          type:
+            - string
+            - 'null'
+          description: The id of the last message the run wrote into the thread. Null while it is going, and for a run that wrote none.
+        model:
+          type: string
+          minLength: 1
+          description: The model, as provider/model, or as the Bot's own stream named it.
+        name:
+          type: string
+          minLength: 1
+          description: The model's name as the caller's AI connection lists it (Claude Sonnet 4.5), or the model's own id where it lists none.
+        startedAt:
+          type: string
+          format: date-time
+          description: When the run started.
+    ReplyModelPage:
+      type: object
+      required:
+        - replyModels
+        - nextCursor
+      properties:
+        replyModels:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/ReplyModel'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
     CarryOnConversationRequest:
       type: object
       required:
@@ -97220,6 +97336,23 @@ components:
           failure:
             message: OpenBot hit an error while sending this conversation to Claude. This is a problem in OpenBot, and it has been reported. Start a new conversation to keep going.
             code: malformed_request
+    ReplyModelPageExample:
+      summary: Two replies, one written on the model Auto chose
+      value:
+        replyModels:
+          - runId: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            askedMessageId: msg_8a2f
+            lastMessageId: msg_9c3d
+            model: anthropic/claude-sonnet-4-5
+            name: Claude Sonnet 4.5
+            startedAt: '2026-11-14T12:04:02.000Z'
+          - runId: 5d2e7a19-4b6c-4f0d-8e3a-1c9b7f2d6e40
+            askedMessageId: msg_6b0c
+            lastMessageId: msg_7d1e
+            model: openai/gpt-4.1
+            name: GPT-4.1
+            startedAt: '2026-11-14T11:58:40.000Z'
+        nextCursor: null
     ConversationRunStoppingExample:
       summary: A run being stopped
       value:

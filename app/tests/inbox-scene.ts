@@ -3,6 +3,7 @@ import type {
   CheckInItemWork,
   LostBotItems,
   OrganizationPlan,
+  Routine,
   TaskListEntry,
   TaskListPage,
 } from "@/lib/api/generated/model";
@@ -819,7 +820,63 @@ export type World = {
    * words (`q`), as the server finds them. None are listed by default.
    */
   conversations?: boolean;
+  /**
+   * The person's routines are listed (listRoutines): Sales's renewal reminders, whose run waits on
+   * the approval in `conv_renewals` with its times skipped meanwhile (`ROUTINE_SKIPPED`), and one
+   * that waits on nothing. None by default.
+   */
+  routines?: boolean;
 };
+
+/** The routine whose run waits on "Send renewal reminders", and the times it skipped meanwhile. */
+export const ROUTINE_WAITING_ENTRY = "approval:renewals";
+export const ROUTINE_SKIPPED = 3;
+
+/** listRoutines, as the server answers it: each routine in the API's own shape. */
+function routinesPage(): { routines: Routine[]; nextCursor: null } {
+  const routine = (given: Partial<Routine> & { id: string }): Routine => ({
+    botId: BOT.sales.id,
+    schedule: "Every weekday at 9:00 AM",
+    cron: "0 9 * * 1-5",
+    timezone: "UTC",
+    instruction: "Send the renewal reminders for this month.",
+    title: "Renewal reminders",
+    conversation: {
+      id: `conv_${given.id}`,
+      name: "Sales",
+      title: "Renewal reminders",
+      gone: false,
+      started: true,
+    },
+    enabled: true,
+    nextRunAt: "2027-01-01T09:00:00.000Z",
+    lastRun: { status: "skipped", at: at("09:00") },
+    goalId: null,
+    createdAt: "2026-12-01T09:00:00.000Z",
+    ...given,
+  });
+  return {
+    routines: [
+      routine({
+        id: "rt_renewals",
+        waiting: {
+          runId: "run_renewals",
+          conversationId: "conv_renewals",
+          since: "2026-12-28T09:00:00.000Z",
+          skippedRuns: ROUTINE_SKIPPED,
+        },
+      }),
+      routine({
+        id: "rt_signups",
+        botId: BOT.growth.id,
+        title: "Signups digest",
+        instruction: "Send the weekly signups digest.",
+        lastRun: { status: "succeeded", at: at("08:00") },
+      }),
+    ],
+    nextCursor: null,
+  };
+}
 
 /**
  * The conversation each row with one is answered in, as listConversations lists it: named after its
@@ -1043,6 +1100,11 @@ export function answerInbox(
   }
   if (path === `${ORGANIZATION}/plan` && method === "GET")
     return Response.json(planOf(world.usedUp));
+  // The person's routines, read for what a routine's run waits on: none unless the world lists them.
+  if (path === `${ORGANIZATION}/routines` && method === "GET")
+    return Response.json(
+      world.routines ? routinesPage() : { routines: [], nextCursor: null },
+    );
   // Whether an admin lets the person's Bots check in (`allowed`), read for the notice when it is off.
   if (path === `${ORGANIZATION}/check-ins` && method === "GET")
     return Response.json({
