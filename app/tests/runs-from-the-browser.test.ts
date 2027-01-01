@@ -1,6 +1,9 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+
+// It reads a directory tree: 5x its slowest test, at least 15 s, not bun's default 5 s (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /**
  * A TURN THIS BROWSER ASKS FOR IS THE BROWSER'S OWN RUN, WITH ITS TOOLS.

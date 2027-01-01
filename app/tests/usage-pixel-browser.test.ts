@@ -4,7 +4,10 @@ import type { Browser, BrowserContextOptions, Page } from "playwright-core";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { BUNDLE_ORIGIN, browserBuild, loadedWithEntry } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+// It reads a directory tree: 5x its slowest test, at least 15 s, not bun's default 5 s (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /**
  * THE USAGE PIXEL: OPENBOT CLOUD AND OPENBOT DESKTOP ONLY, NEVER AN OPENBOT A COMPANY RUNS ITSELF.

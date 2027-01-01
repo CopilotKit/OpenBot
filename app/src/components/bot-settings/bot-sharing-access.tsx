@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useState } from "react";
 import {
   alreadyShared,
   grantRole,
@@ -54,7 +54,7 @@ import {
   teamValue,
 } from "@/lib/teams/queries";
 import { queryClient } from "@/query-client";
-import { ButtonRow, InfoRow } from "./rows";
+import { ButtonRow, InfoRow, type RowChoice, SelectRow } from "./rows";
 
 /*
  * SHARING'S OWN ROWS BEYOND THE DESIGN'S THREE CHOICES, in the design's rows (bot-pages.tsx). Today's
@@ -104,6 +104,17 @@ export function SharingAccess({ bot }: { bot: AgentProfile }) {
 
 /** What a person's role menu offers: the two roles, then taking their access away. */
 const REMOVE = "remove";
+
+/** The two roles a person or a team is shared with, as the menu offers them. */
+const ROLE_CHOICES: readonly RowChoice<BotGrantRole>[] = [
+  { value: "user", label: ROLES.user },
+  { value: "bot_admin", label: ROLES.bot_admin },
+];
+
+const ROLE_OR_REMOVE: readonly RowChoice<BotGrantRole | typeof REMOVE>[] = [
+  ...ROLE_CHOICES,
+  { value: REMOVE, label: "Remove access" },
+];
 
 function SharedWith({
   botId,
@@ -166,28 +177,25 @@ function SharedWith({
                 />
               );
             return (
-              <label className="bot-settings-select" data-grant="" key={key}>
-                <span className="bot-settings-text">
-                  <b>{title}</b>
-                  {sub ? <em>{sub}</em> : null}
-                </span>
-                <select
-                  aria-label={`Role for ${name}`}
-                  disabled={busy}
-                  onChange={(event) => {
-                    reset();
-                    const next = event.target.value;
-                    if (next === REMOVE) remove.mutate({ botId, principal });
-                    else if (next !== role)
-                      put.mutate({ botId, principal, role: grantRole(next) });
-                  }}
-                  value={role}
-                >
-                  <option value="user">{ROLES.user}</option>
-                  <option value="bot_admin">{ROLES.bot_admin}</option>
-                  <option value={REMOVE}>Remove access</option>
-                </select>
-              </label>
+              <SelectRow
+                choices={ROLE_OR_REMOVE}
+                disabled={busy}
+                key={key}
+                label={
+                  <span className="bot-settings-text">
+                    <b>{title}</b>
+                    {sub ? <em>{sub}</em> : null}
+                  </span>
+                }
+                name={`Role for ${name}`}
+                onChange={(next) => {
+                  reset();
+                  if (next === REMOVE) remove.mutate({ botId, principal });
+                  else if (next !== role)
+                    put.mutate({ botId, principal, role: next });
+                }}
+                value={role}
+              />
             );
           })}
           {failure ? (
@@ -320,7 +328,6 @@ function AddPeopleOrTeams({
   busy: boolean;
   onShare: (principal: BotPrincipal, role: BotGrantRole) => void;
 }) {
-  const id = useId();
   const [role, setRole] = useState<BotGrantRole>("user");
   const shared = alreadyShared(access);
   // The first short page of teams says whether there is one to add: the picker searches the rest.
@@ -334,18 +341,13 @@ function AddPeopleOrTeams({
   return (
     <div className="bot-settings-form" data-share-add="">
       <p className="bot-settings-label">Add people or teams</p>
-      <label className="bot-settings-select">
-        <span id={`${id}-as`}>Share as</span>
-        <select
-          aria-labelledby={`${id}-as`}
-          disabled={busy}
-          onChange={(event) => setRole(grantRole(event.target.value))}
-          value={role}
-        >
-          <option value="user">{ROLES.user}</option>
-          <option value="bot_admin">{ROLES.bot_admin}</option>
-        </select>
-      </label>
+      <SelectRow
+        choices={ROLE_CHOICES}
+        disabled={busy}
+        label="Share as"
+        onChange={setRole}
+        value={role}
+      />
       <PeopleTypeahead
         autoFocus={false}
         label="People to share this Bot with"
@@ -545,17 +547,25 @@ function Assigned({
   );
 }
 
+/** Whom the Bot can be assigned to, as the menu offers them. */
+const ASSIGN_KINDS: readonly RowChoice<keyof typeof ASSIGN_TO>[] = [
+  { value: "everyone", label: ASSIGN_TO.everyone },
+  { value: "team", label: ASSIGN_TO.team },
+];
+
 /**
  * One team to pin this Bot for, or everyone in the organization, chosen in the page. What it already
  * has is left out; a team is found by searching the organization's teams (`TeamCombobox`).
  */
 function AssignForm({ bot, onClose }: { bot: TeamBot; onClose: () => void }) {
-  const id = useId();
   const assign = useMutation(assignTeamBotMutationOptions(queryClient));
   const taken = new Set(bot.assignedGroups ?? []);
-  const kinds = taken.has(EVERYONE) ? { team: ASSIGN_TO.team } : ASSIGN_TO;
-  const [kind, setKind] = useState<keyof typeof ASSIGN_TO | "">(
-    taken.has(EVERYONE) ? "team" : "",
+  // Everyone, once it is assigned to everyone, is not offered again.
+  const kinds = ASSIGN_KINDS.filter(
+    (choice) => choice.value === "team" || !taken.has(EVERYONE),
+  );
+  const [kind, setKind] = useState<keyof typeof ASSIGN_TO | null>(
+    taken.has(EVERYONE) ? "team" : null,
   );
   const [teamId, setTeamId] = useState<string | null>(null);
   const group =
@@ -578,26 +588,13 @@ function AssignForm({ bot, onClose }: { bot: TeamBot; onClose: () => void }) {
         It's pinned at the top of their Bots list, and they can't hide it.
       </p>
       {taken.has(EVERYONE) ? null : (
-        <label className="bot-settings-select">
-          <span id={`${id}-to`}>Assign to</span>
-          <select
-            aria-labelledby={`${id}-to`}
-            onChange={(event) => {
-              const next = event.target.value;
-              if (next === "everyone" || next === "team") setKind(next);
-            }}
-            value={kind}
-          >
-            <option disabled value="">
-              Choose a team or everyone
-            </option>
-            {(Object.keys(kinds) as (keyof typeof kinds)[]).map((value) => (
-              <option key={value} value={value}>
-                {kinds[value]}
-              </option>
-            ))}
-          </select>
-        </label>
+        <SelectRow
+          choices={kinds}
+          label="Assign to"
+          onChange={setKind}
+          placeholder="Choose a team or everyone"
+          value={kind}
+        />
       )}
       {kind === "team" ? (
         <TeamCombobox

@@ -1,9 +1,12 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { rowOptions } from "@/components/redesign-shell/subthread-list/row";
 import { listRow } from "@/components/redesign-shell/subthread-list/rows";
 import type { ChannelSummary } from "@/lib/channels/queries";
+
+// It reads a directory tree: 5x its slowest test, at least 15 s, not bun's default 5 s (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /**
  * A MAIN CHAT IS NEVER OFFERED DELETE, IN ANY MENU.

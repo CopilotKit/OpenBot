@@ -4,6 +4,7 @@
 import type { RoutineConversation } from "./routineConversation";
 import type { RoutineLastRun } from "./routineLastRun";
 import type { RoutineStartsOn } from "./routineStartsOn";
+import type { RoutineWaiting } from "./routineWaiting";
 
 /**
  * One of a person's routines. schedule is display text and never a value to parse: words for the schedules OpenBot can describe, the five cron fields for anything stranger. nextRunAt is the one time to rely on.
@@ -35,6 +36,7 @@ export interface Routine {
   startsOn?: RoutineStartsOn;
   /** Its newest run, or null when it has never run. */
   lastRun: RoutineLastRun | null;
+  waiting?: RoutineWaiting;
   /**
    * The goal it runs, or null when it runs none.
    * @nullable
