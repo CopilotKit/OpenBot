@@ -74,7 +74,9 @@ const {
 const { ProviderSection } = await import(
   "@/components/admin/controls/model-sections"
 );
-const { providerSearch, scopeOf } = await import("@/lib/ai-connection/paths");
+const { ProviderPathsContext, providerPaths, providerSearch, scopeOf } =
+  await import("@/lib/ai-connection/paths");
+const { ownAiConnections } = await import("@/lib/ai-connection/queries");
 const { reconnectPath } = await import(
   "@/components/channels/stopped-connection-notice"
 );
@@ -430,11 +432,17 @@ function renderAt(path: string) {
       );
     },
   });
-  // Admin → AI providers' section for the organization's AI.
+  // Admin → AI providers' section for the organization's AI, in the admin's paths as its route has it.
   const admin = createRoute({
     getParentRoute: () => root,
     path: "/admin/providers",
-    component: ProviderSection,
+    component: function Admin() {
+      return (
+        <ProviderPathsContext.Provider value={providerPaths("admin")}>
+          <ProviderSection />
+        </ProviderPathsContext.Provider>
+      );
+    },
   });
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: [path] }),
@@ -1737,4 +1745,96 @@ test("a provider already connected is listed with the first ones, never behind S
   expect(within(litellm).getByRole("img", { name: "Connected" })).toBeDefined();
   // The ones not connected stay behind Show more.
   expect(view.queryByRole("button", { name: /^TrustedRouter/ })).toBeNull();
+});
+
+/*
+ * One source for a person's own AI. FOUND 1 JAN 2027: on OpenBot Cloud, with the organization on an
+ * Anthropic API key and a person's own Claude plan and ChatGPT plan, Admin → AI providers drew only
+ * the Claude plan (the one getPersonalAiConnection names) while Settings listed both.
+ */
+const TWO_PLANS = {
+  organization: {
+    ...ORG_CONNECTION,
+    provider: "anthropic",
+    login: "api-key",
+    keySet: true,
+  } satisfies AiConnection,
+  personal: {
+    ...PERSONAL,
+    connection: { ...ORG_CONNECTION, provider: "anthropic", login: "plan" },
+    organization: { ready: true, provider: "anthropic" },
+  } satisfies PersonalAiConnection,
+  list: () => [
+    entry("anthropic", { login: "plan", isDefault: true }),
+    entry("openai", {
+      login: "plan",
+      connectedAt: "2026-11-21T09:00:00.000Z",
+    }),
+  ],
+};
+
+/** The providers the "Your AI" section links to, each as a person's own. */
+async function ownProvidersListed(
+  view: ReturnType<typeof renderAt>["view"],
+  page: string,
+) {
+  const heading = await view.findByRole("heading", { name: "Your AI" });
+  const section = heading.closest("section");
+  if (!section) throw new Error("Your AI is not a section");
+  const rows = await waitFor(() => {
+    const found = within(section)
+      .getAllByRole("link")
+      .map((link) => new URL(link.getAttribute("href") ?? "", "http://x"))
+      .filter(
+        (href) =>
+          href.pathname.startsWith(`${page}/`) &&
+          !href.pathname.endsWith("/new") &&
+          href.searchParams.get("owner") === "personal",
+      );
+    expect(found.length).toBeGreaterThan(0);
+    return found;
+  });
+  return rows.map((href) => href.pathname.slice(page.length + 1)).sort();
+}
+
+test("a person's own Claude plan and ChatGPT plan are both listed in Settings and in Admin → AI providers", async () => {
+  orgConnection = TWO_PLANS.organization;
+  orgList = [entry("anthropic", { login: "api-key", isDefault: true })];
+  personal = TWO_PLANS.personal;
+  personalList = TWO_PLANS.list();
+
+  const settings = renderAt("/settings/providers");
+  expect(
+    await ownProvidersListed(settings.view, "/settings/providers"),
+  ).toEqual(["anthropic", "openai"]);
+  cleanup();
+  queryClient.clear();
+
+  const admin = renderAt("/admin/providers");
+  expect(await ownProvidersListed(admin.view, "/admin/providers")).toEqual([
+    "anthropic",
+    "openai",
+  ]);
+});
+
+test("every screen that lists a person's own AI folds it one way: the whole list, or the one from before on an older server", () => {
+  const list = { connections: TWO_PLANS.list(), signIns: [] };
+  expect(
+    ownAiConnections(TWO_PLANS.personal, list).map((one) => one.provider),
+  ).toEqual(["anthropic", "openai"]);
+  // An OpenBot older than several connections: the one connection it names.
+  expect(
+    ownAiConnections(TWO_PLANS.personal, null).map((one) => one.provider),
+  ).toEqual(["anthropic"]);
+  // None of their own: nothing, never a row for no provider.
+  expect(
+    ownAiConnections(
+      {
+        ...TWO_PLANS.personal,
+        uses: "organization",
+        connection: { ...ORG_CONNECTION, provider: null, login: null },
+      },
+      null,
+    ),
+  ).toEqual([]);
 });

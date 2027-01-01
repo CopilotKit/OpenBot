@@ -3,7 +3,7 @@ import {
   IconChevronRight,
   IconSparkles,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
@@ -32,10 +32,9 @@ import {
 import { removePersonalAiMutationOptions } from "@/lib/ai-connection/mutations";
 import { isSignIn, providerById } from "@/lib/ai-connection/providers";
 import {
-  aiConnectionsQueryOptions,
   needsAiConnection,
   type PersonalAiConnection,
-  personalAiConnectionQueryOptions,
+  useOwnAiConnections,
 } from "@/lib/ai-connection/queries";
 import { queryClient } from "@/query-client";
 import {
@@ -57,18 +56,14 @@ import { AiConnectionRows, SEVERAL } from "./ai-connection-list";
  * which AI their runs use now, which opens the chooser in its personal mode.
  */
 export function YourAiSection() {
-  const personal = useQuery(personalAiConnectionQueryOptions());
-  const available = personal.data?.available === true;
-  const list = useQuery({
-    ...aiConnectionsQueryOptions("personal"),
-    enabled: available,
-  });
+  const mine = useOwnAiConnections();
   // Pending, failed, or an OpenBot without this: the section isn't there.
-  if (!personal.data?.available || list.isPending) return null;
+  if (!mine) return null;
+  const { personal } = mine;
   // Their own connections, where the server lists them; the one row from before otherwise.
-  const own = list.data ?? null;
+  const own = mine.list;
   const usesOrganization =
-    own?.connections.length === 0 && personal.data.organization.ready;
+    own?.connections.length === 0 && personal.organization.ready;
   return (
     <PageSection
       description={`Bots use your own AI when they work for you. It's personal to you and never shared with your organization.${
@@ -88,7 +83,7 @@ export function YourAiSection() {
         />
       ) : (
         <PageRows>
-          <YourAiRow personal={personal.data} />
+          <YourAiRow personal={personal} />
         </PageRows>
       )}
     </PageSection>
