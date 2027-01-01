@@ -2,8 +2,9 @@ import { appKey } from "@openbot/shared/audit-filters";
 import type * as React from "react";
 import { useState } from "react";
 import notionLogo from "@/assets/brands/notion.svg";
-import { IconBrandGoogleDrive, IconPlug } from "@/components/icons";
+import { ChatIcon, IconBrandGoogleDrive, IconPlug } from "@/components/icons";
 import { brandMark } from "@/components/onboarding/brand-marks";
+import { type OwnApp, ownApp } from "@/lib/plugins/own-apps";
 import { cn } from "@/lib/utils";
 
 /**
@@ -34,7 +35,20 @@ function appVendorLogo(id: string): string | undefined {
  * A mark drawn in the code rather than loaded as a picture: an SVG that takes `currentColor`, so it
  * follows light and dark, a skin and a customer's theme, and needs no white tile.
  */
-export type BundledMark = (props: { className?: string }) => React.ReactNode;
+export type BundledMark = React.ComponentType<{ className?: string }>;
+
+/**
+ * THE APPS OPENBOT RUNS ITSELF DREW A BARE LETTER. Routines and OpenBot settings have no logo from
+ * the server (`logo: null`, on purpose: nothing to load), so a Bot's Plugins page drew "R" and "O"
+ * among vendors' marks. Each draws the glyph the design gives its feature everywhere else (the
+ * prototype's `Repeat` for Routines, `Settings02` for settings, as the app's own menus draw them),
+ * not OpenBot's orb, which would read as a Bot. Typed by `OwnApp`, so a new one with no mark here
+ * doesn't compile.
+ */
+const OWN_APP_MARKS: Record<OwnApp, BundledMark> = {
+  routines: ChatIcon.routines,
+  "openbot-settings": ChatIcon.globalSettings,
+};
 
 /**
  * GitHub's Invertocat, from GitHub_Logos.zip at https://brand.github.com/foundations/logo, drawn
@@ -69,13 +83,16 @@ export function identityVendorLogo(
 }
 
 /**
- * The mark the app ships for a service, found by its id or key, else by its name: one of the ten
- * most used services' own marks (onboarding's `brand-marks.ts`), else Notion's or Google Drive's.
+ * The mark the app ships for a service, found by its id or key, else by its name: an app OpenBot
+ * runs itself (by its exact key), one of the ten most used services' own marks (onboarding's
+ * `brand-marks.ts`), else Notion's or Google Drive's.
  */
 function bundledAppMark(
   appId: string | null | undefined,
   name: string,
 ): string | BundledMark | undefined {
+  const own = ownApp(appId);
+  if (own) return OWN_APP_MARKS[own];
   return (
     brandMark({ key: appId ?? "", title: name }) ??
     (appId ? (appVendorLogo(appId) ?? appVendorMark(appId)) : undefined)
@@ -120,13 +137,15 @@ export function PluginLogo({
   const shown = [logo, bundledAppMark(appId, name)].find(
     (mark) => !!mark && !(typeof mark === "string" && failed.includes(mark)),
   );
-  if (typeof shown === "function") {
-    const Mark = shown;
-    return <Mark className="size-5" />;
-  }
   if (!shown) {
     if (fallback) return fallback;
     return name ? <AppInitial name={name} /> : <IconPlug className="size-4" />;
+  }
+  // A component, not an address: a function, or a `forwardRef` icon, which is an object. Testing
+  // for a function alone sent the icons to `<img src>` as "[object Object]".
+  if (typeof shown !== "string") {
+    const Mark = shown;
+    return <Mark className="size-5" />;
   }
 
   return (

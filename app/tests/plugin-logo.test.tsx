@@ -3,6 +3,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { DirectoryMark } from "@/components/plugins/directory-mark";
 import { GithubMark, PluginLogo } from "@/components/plugins/plugin-logo";
+import { OWN_APPS } from "@/lib/plugins/own-apps";
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
 afterEach(cleanup);
@@ -118,6 +119,32 @@ test("Browse's mark falls back to the mark the app ships, in one box", () => {
   expect(none.container.querySelector("img")?.getAttribute("src")).toEndWith(
     "/brands/gmail.svg",
   );
+});
+
+/*
+ * A BARE LETTER FOR OPENBOT'S OWN APPS. On a Bot's Plugins page Routines and OpenBot settings drew
+ * "R" and "O": the server answers `logo: null` for them on purpose, and nothing in the app knew a
+ * mark for them. Every app OpenBot runs itself (`OWN_APPS`) draws its feature's glyph, found by its
+ * exact key, and a vendor's app that happens to be called "Routines" is not taken for it.
+ */
+test("every app OpenBot runs itself draws a mark, never a letter", () => {
+  const names: Record<(typeof OWN_APPS)[number], string> = {
+    routines: "Routines",
+    "openbot-settings": "OpenBot settings",
+  };
+  for (const key of OWN_APPS) {
+    const view = render(
+      <PluginLogo appId={key} logo={null} name={names[key]} />,
+    );
+    expect(view.container.querySelector("img")).toBeNull();
+    expect(view.container.querySelector("svg")).not.toBeNull();
+    expect(view.container.textContent).toBe("");
+    view.unmount();
+  }
+  const vendor = render(
+    <PluginLogo appId="acme-routines" logo={null} name="Routines" />,
+  );
+  expect(vendor.container.textContent).toBe("R");
 });
 
 test("a loaded logo sits on a white tile in dark mode, so a black mark still shows", () => {
