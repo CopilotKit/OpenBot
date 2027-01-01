@@ -98,6 +98,11 @@ export function createSubthreadMutationOptions(queryClient: QueryClient) {
           queryKey: mainChatKeys.subthreads(mainId),
         }),
       );
+      /*
+       * Every list it belongs in, as a conversation made anywhere else is: the Bot's list beside the
+       * chat (Subthreads) and the person's roster, so it is listed as soon as it opens.
+       */
+      inBackground(refreshConversations(queryClient));
     },
   });
 }

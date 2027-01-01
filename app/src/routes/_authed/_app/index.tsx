@@ -562,7 +562,10 @@ function RouteComponent() {
        */}
       <div
         className={cn(
-          "relative isolate flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable_both-edges] flex flex-col items-center w-full px-4 pb-51 pt-24",
+          "relative isolate flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable_both-edges] flex flex-col items-center w-full px-4 pt-24",
+          // In the new design only the lockup stands above the box, so the box sits just below the
+          // middle, as the design's Home has it.
+          main.on ? "pb-24" : "pb-51",
           intro && "home-intro",
         )}
       >
@@ -627,7 +630,8 @@ function RouteComponent() {
             )}
             {/* The starter tasks start at the box's left edge, over its first word. */}
             <div
-              className="mt-12 flex flex-col"
+              // In the new design the box sits just under the lockup, with no hint between.
+              className={cn("flex flex-col", main.on ? "mt-6" : "mt-12")}
               ref={area}
               onKeyDownCapture={() => {
                 typed.current = true;

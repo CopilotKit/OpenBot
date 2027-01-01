@@ -72,6 +72,12 @@ After you sign in again to OpenBot Mobile on an iPhone that allows its notificat
 In the team edition, **Explore Bots** under the box shows up to four Bots shared with you. Press one
 to start a conversation with it. **All Bots** opens the Bots page, with the rest.
 
+In the new design, Home is OpenBot's name and the message box, whose button at the bottom names the
+Bot it goes to (see "Send from Home" below). If you have no Bots yet, **Explore Bots** under the box
+opens the Bots page. The greeting and a Bot's starter tasks are in your chat with that Bot while it is
+empty. **OpenBot for Business** is in your account menu, at the bottom of the left edge, and what is
+working now shows as a dot on the Bot's button at the left edge and in the Inbox.
+
 ### Choose which Bot answers
 
 Type @ to choose another Bot, or start your message with a Bot's name ("Research,

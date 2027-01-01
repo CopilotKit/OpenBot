@@ -185,7 +185,7 @@ function installServer(writes: Write[]) {
           { status: 201 },
         );
       if (path.endsWith("/messages") && init?.method === "POST")
-        return Response.json({ started: true }, { status: 202 });
+        return Response.json({ id: body.id, queued: true }, { status: 202 });
       if (path === `${ORGANIZATION_PATH}/people/me/chief-of-staff`)
         return Response.json({
           chiefOfStaff: {

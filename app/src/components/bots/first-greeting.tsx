@@ -92,11 +92,6 @@ export function FirstGreeting({
       className="first-greeting"
       {...finishAttributes(bot.avatarSeed, bot.finish)}
     >
-      {welcome ? (
-        <p className="first-greeting-welcome" data-welcome="">
-          {welcome}
-        </p>
-      ) : null}
       <span className="first-greeting-orb" ref={orb}>
         <BotOrb
           finish={bot.finish}
@@ -107,6 +102,12 @@ export function FirstGreeting({
       </span>
       <h2>{bot.name}</h2>
       <p>{words.about}</p>
+      {/* The question leads into what to do first, under it. */}
+      {welcome ? (
+        <p className="first-greeting-welcome" data-welcome="">
+          {welcome}
+        </p>
+      ) : null}
       <div className="first-greeting-rows">
         <button onClick={() => onStart(words.starter)} type="button">
           <IconMessage aria-hidden />
