@@ -53,7 +53,7 @@
       border-radius: 22px;
       font-size: 14px;
 
-      & > span {
+      & > [data-slot="composer-model-name"] {
         max-width: 63px;
       }
 
@@ -62,9 +62,13 @@
         height: 13px;
       }
 
-      /* The design's pill is the name and its chevron: the model's mark leaves it (a stopped
-         connection's warning stays, with the name). */
-      & > svg:first-child:not(.text-destructive) {
+      /* The design's pill is the name and its chevron: the model's mark leaves it, whatever draws it
+         (an icon, or a provider's logo as an image or its empty tile); a stopped connection's
+         warning stays, with the name. */
+      &
+        > :not([data-slot="composer-model-name"]):first-child:not(
+          .text-destructive
+        ) {
         display: none;
       }
     }
@@ -82,11 +86,12 @@
     padding: 0 3px;
     font-size: 12px;
 
-    & > svg {
+    /* The name alone: every mark and the chevron leave, whatever draws them. */
+    & > :not([data-slot="composer-model-name"]) {
       display: none;
     }
 
-    & > span {
+    & > [data-slot="composer-model-name"] {
       max-width: 38px;
     }
   }

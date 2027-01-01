@@ -57,8 +57,10 @@ export const apiSubthread = (run = 6) => ({
   run,
 });
 
-/** The task, waiting on the person; or stopped. */
-export const apiTask = (status: "needs_input" | "failed" = "needs_input") => ({
+/** The task, waiting on the person; or stopped; or working, asking nothing. */
+export const apiTask = (
+  status: "needs_input" | "failed" | "working" = "needs_input",
+) => ({
   id: TASK,
   botId: BOT,
   conversationId: SUBTHREAD,
