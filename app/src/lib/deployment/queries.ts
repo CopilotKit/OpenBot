@@ -510,6 +510,8 @@ export const deploymentKeys = {
     ["deployment", "shared-conversation-attachments"] as const,
   personalOrder: (organizationId: string | undefined) =>
     ["deployment", "personal-order", organizationId ?? null] as const,
+  subthreadList: (organizationId: string | undefined) =>
+    ["deployment", "subthread-list", organizationId ?? null] as const,
   desktopSignIns: () => ["deployment", "desktop-sign-ins"] as const,
   servedPage: () => ["deployment", "served-page"] as const,
   compatibility: (app: CompatibleApp) =>
@@ -772,6 +774,29 @@ export function personalOrderQueryOptions() {
 
 export function usePersonalOrder(): boolean {
   return useQuery(personalOrderQueryOptions()).data === true;
+}
+
+/**
+ * Whether the server lists the new design's subthreads itself (`subthreadList` on getDeployment):
+ * every Bot's, or one Bot's, with the subthreads of main chats and the work Bots handed out, and how
+ * many each driver holds on the first page (listConversations `subthreads`, `driverCounts`). Absent
+ * is no: Home builds its list from the conversation list, as before.
+ */
+export function subthreadListQueryOptions() {
+  const organization = currentOrganizationId();
+  return queryOptions({
+    queryKey: deploymentKeys.subthreadList(organization),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    enabled: organization !== undefined,
+    queryFn: async ({ signal }): Promise<boolean> =>
+      (
+        await readDeployment({
+          signal,
+          fallback: "Couldn't load what OpenBot offers you.",
+        })
+      ).subthreadList === true,
+  });
 }
 
 /**

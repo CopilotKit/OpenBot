@@ -17,7 +17,7 @@ import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { answerBotsList } from "./bots-api";
-import { conversationPage } from "./conversations-api";
+import { conversationOf, conversationPage } from "./conversations-api";
 
 /**
  * The new design's search menu, for search-menu-layout.test.tsx to load in a browser: mounted as the
@@ -120,10 +120,25 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     location.origin,
   );
   if (!url.pathname.startsWith("/api/")) return original(input, init);
+  // One conversation, for the page a conversation's address opens (its Bot scopes the search).
+  const one = /\/conversations\/([^/]+)$/.exec(url.pathname)?.[1];
+  if (one) {
+    const opened = CONVERSATIONS.find((channel) => channel.id === one);
+    return opened
+      ? Response.json({ conversation: conversationOf(opened) })
+      : Response.json({ detail: "Not found." }, { status: 404 });
+  }
+  // The list, or a search of it, narrowed to one Bot as the server narrows it (`botId`).
   if (url.pathname.endsWith("/conversations")) {
+    const botId = url.searchParams.get("botId");
     const words = url.searchParams.get("q");
+    const listed = words ? found(words) : CONVERSATIONS;
     return Response.json(
-      conversationPage(words ? found(words) : CONVERSATIONS),
+      conversationPage(
+        botId
+          ? listed.filter((channel) => channel.agentIds.includes(botId))
+          : listed,
+      ),
     );
   }
   const bots = answerBotsList(url, init, { visible: BOTS, pageSize: 50 });
@@ -155,19 +170,12 @@ const rootRoute = createRootRoute({
 });
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/",
-      component: Page,
-    }),
-    // Where a found conversation opens: the test reads the address it was opened at.
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/channel/$channelId",
-      component: Page,
-    }),
-  ]),
+  // Home, and a conversation's page, which a result opens and where the search is a Bot's.
+  routeTree: rootRoute.addChildren(
+    ["/", "/channel/$channelId", "/group/$channelId"].map((path) =>
+      createRoute({ getParentRoute: () => rootRoute, path, component: Page }),
+    ),
+  ),
 });
 
 const root = document.getElementById("root");

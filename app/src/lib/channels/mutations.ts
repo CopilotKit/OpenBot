@@ -44,6 +44,7 @@ const ROW_LISTS = [
   channelKeys.list(),
   channelKeys.searches(),
   channelKeys.byBots(),
+  channelKeys.subthreadLists(),
 ] as const;
 
 /**

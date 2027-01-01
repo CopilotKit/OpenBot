@@ -23,6 +23,9 @@ import { test } from "./renderer-crash";
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/search-menu-layout.test.tsx
  *
+ * Then Back from a result it opened brings the search back as it was left, and opened from a Bot's
+ * conversation it starts narrowed to that Bot.
+ *
  * Chromium by default. OPENBOT_APP_ENGINES=webkit for WebKit. With OPENBOT_APP_SHOTS=<dir> each
  * scene is saved as <scene>-<engine>-<theme>-<width>.png. OPENBOT_APP_CSS=<file> draws it with a
  * stylesheet the app's build wrote instead (app/dist/assets/main-*.css), the one a server serves.
@@ -176,6 +179,7 @@ async function open(
   engine: string,
   theme: Theme,
   window: Window,
+  path = "/",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -209,7 +213,7 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
     });
   });
-  await page.goto(`${ORIGIN}/`);
+  await page.goto(`${ORIGIN}${path}`);
   await page.locator("[data-head-search]").waitFor();
   await page.addStyleTag({ content: css });
   await page.evaluate(() => document.fonts.ready);
@@ -361,48 +365,145 @@ describe.skipIf(!asked)("the new design's search menu", () => {
    * (`useShowAddressedMessage`), held by its own tests.
    */
   test("a conversation found by a message opens at it; one found by its title opens as before", async () => {
-    const page = await open(engines[0] ?? "chromium", "light", WIDE);
-    const address = () =>
-      page.evaluate(() => ({ path: location.pathname, hash: location.hash }));
-    try {
+    // Each from Home: a search opened in a conversation is narrowed to its Bot.
+    const search = async (words: string, title: RegExp) => {
+      const page = await open(engines[0] ?? "chromium", "light", WIDE);
       await openSearch(page, "keys");
-      const words = page.locator("[data-search-menu] [role=combobox]");
-      await words.fill("cohort");
-      const byMessage = page.getByRole("option", {
-        name: /Signups after the pricing launch/,
-      });
-      await expectSettled(() => byMessage.innerText()).toContain(
-        "Growth Analyst · Last message · The cohort numbers are in",
-      );
-      await expectSettled(() => byMessage.getAttribute("aria-selected")).toBe(
+      const box = page.locator("[data-search-menu] [role=combobox]");
+      await box.fill(words);
+      const row = page.getByRole("option", { name: title });
+      await expectSettled(() => row.getAttribute("aria-selected")).toBe(
         "true",
       );
-      await words.press("Enter");
-      await expectSettled(() => address()).toEqual({
+      return { page, box, row };
+    };
+    const address = (page: Page) =>
+      page.evaluate(() => ({ path: location.pathname, hash: location.hash }));
+
+    const byMessage = await search("cohort", /Signups after the pricing launch/);
+    try {
+      await expectSettled(() => byMessage.row.innerText()).toContain(
+        "Growth Analyst · Last message · The cohort numbers are in",
+      );
+      await byMessage.box.press("Enter");
+      await expectSettled(() => address(byMessage.page)).toEqual({
         path: "/channel/c2",
         hash: "#message-m-cohort",
       });
+    } finally {
+      await byMessage.page.close();
+    }
 
-      await openSearch(page, "keys");
-      await words.fill("pipeline");
-      const byTitle = page.getByRole("option", {
-        name: /Quarterly pipeline review/,
-      });
+    const byTitle = await search("pipeline", /Quarterly pipeline review/);
+    try {
       // Its Bot's name alone: nothing quoted.
-      await expectSettled(async () => (await byTitle.innerText()).trim()).toBe(
-        "Quarterly pipeline review\nSales",
-      );
-      await expectSettled(() => byTitle.getAttribute("aria-selected")).toBe(
-        "true",
-      );
-      await words.press("Enter");
-      await expectSettled(() => address()).toEqual({
+      await expectSettled(async () =>
+        (await byTitle.row.innerText()).trim(),
+      ).toBe("Quarterly pipeline review\nSales");
+      await byTitle.box.press("Enter");
+      await expectSettled(() => address(byTitle.page)).toEqual({
         path: "/channel/c3",
         hash: "",
       });
     } finally {
-      await page.close();
+      await byTitle.page.close();
     }
     // Past a read's own minute, so a read that never holds fails with what it read.
-  }, 90_000);
+  }, 150_000);
+});
+
+const highlighted = (page: Page) =>
+  page
+    .locator("[data-search-menu] [role=option][aria-selected=true]")
+    .textContent();
+const optionTexts = (page: Page) =>
+  page.locator("[data-search-menu] [role=option]").allTextContents();
+
+/*
+ * Back to the page a result was opened from brings its search back as it was left: the words, the
+ * filters and the highlighted row. Opened from a Bot's conversation, the search starts narrowed to
+ * that Bot, with its chip one press from every Bot. In the browser's own history, as a person's Back.
+ */
+describe.skipIf(!asked)("the search through Back", () => {
+  for (const engine of engines)
+    for (const size of [WIDE, PHONE])
+      test(`in ${engine}, ${size.width}px`, async () => {
+        const page = await open(engine, "light", size);
+        try {
+          await openSearch(page, "keys");
+          await page.keyboard.type("accounts");
+          await expectSettled(() => optionTexts(page)).toEqual(
+            expect.arrayContaining([
+              expect.stringContaining("At-risk accounts"),
+              expect.stringContaining("West Coast accounts"),
+            ]),
+          );
+          // The highlight moved off the first row, to West Coast accounts.
+          const west = (await optionTexts(page)).findIndex((one) =>
+            one.includes("West Coast accounts"),
+          );
+          for (let step = 0; step < west; step++)
+            await page.keyboard.press("ArrowDown");
+          await expectSettled(() => highlighted(page)).toContain(
+            "West Coast accounts",
+          );
+          await page.keyboard.press("Enter");
+          await page.waitForURL(`${ORIGIN}/channel/c5`);
+          await expectSettled(() =>
+            page.locator("[data-search-menu]").count(),
+          ).toBe(0);
+
+          // Back: Home, with the search as it was left.
+          await page.goBack();
+          await page.waitForURL(`${ORIGIN}/`);
+          await expectSettled(() =>
+            page.locator("[data-search-menu] [role=combobox]").inputValue(),
+          ).toBe("accounts");
+          await expectSettled(() => highlighted(page)).toContain(
+            "West Coast accounts",
+          );
+          await still(page);
+          await holdsTheFrame(page, size === PHONE);
+          if (shots)
+            await page.screenshot({
+              path: join(shots, `searchBack-${engine}-${size.width}.png`),
+            });
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+});
+
+describe.skipIf(!asked)("the search from a Bot's conversation", () => {
+  for (const engine of engines)
+    for (const size of [WIDE, PHONE])
+      test(`in ${engine}, ${size.width}px`, async () => {
+        // A Sales conversation: Sales's conversations, under its chip.
+        const page = await open(engine, "light", size, "/channel/c3");
+        try {
+          await openSearch(page, "button");
+          const chip = page.getByRole("button", {
+            name: "Remove filter, Sales",
+          });
+          await chip.waitFor();
+          await expectSettled(() => optionTexts(page)).toEqual([
+            expect.stringContaining("Quarterly pipeline review"),
+            expect.stringContaining("West Coast accounts"),
+          ]);
+          await still(page);
+          await holdsTheFrame(page, size === PHONE);
+          if (shots)
+            await page.screenshot({
+              path: join(shots, `searchFromBot-${engine}-${size.width}.png`),
+            });
+          // One press broadens it to every Bot.
+          await chip.click();
+          await expectSettled(() => chip.count()).toBe(0);
+          await expectSettled(() => optionTexts(page)).toContainEqual(
+            expect.stringContaining("Integration test results"),
+          );
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 });

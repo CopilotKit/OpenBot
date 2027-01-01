@@ -1,6 +1,6 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
-import { IconCheck, IconChevronRight } from "@/components/icons";
 import type * as React from "react";
+import { IconCheck, IconChevronRight } from "@/components/icons";
 import { cn } from "@/lib/utils";
 
 function DropdownMenu({ ...props }: MenuPrimitive.Root.Props) {
@@ -36,10 +36,19 @@ function DropdownMenuContent({
         side={side}
         sideOffset={sideOffset}
       >
+        {/*
+         * DIVERGES FROM UPSTREAM SHADCN. Its Base UI menu is `w-(--anchor-width) min-w-32`: as wide
+         * as the button that opened it, 128px at least. Nearly every menu here opens from an icon
+         * button, so every one of them was 128px and wrapped its labels onto two lines ("You're /
+         * driving"), and some thirty call sites patched their own width. A menu is as wide as its
+         * longest item, never narrower than what opened it (a select-like trigger keeps its width),
+         * 128px at least, and never wider than the room beside it or 20rem, past which a long name
+         * wraps. A call site's own `w-*` still wins.
+         */}
         <MenuPrimitive.Popup
           data-slot="dropdown-menu-content"
           className={cn(
-            "z-50 max-h-(--available-height) w-(--anchor-width) min-w-32 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-xl border border-border border-t-border-lit bg-popover p-1 text-popover-foreground shadow-lg duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] outline-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95",
+            "z-50 max-h-(--available-height) w-max max-w-[min(var(--available-width),20rem)] min-w-[max(var(--anchor-width),--spacing(32))] origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-xl border border-border border-t-border-lit bg-popover p-1 text-popover-foreground shadow-lg duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] outline-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95",
             className,
           )}
           {...props}

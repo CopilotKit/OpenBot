@@ -17,6 +17,9 @@ import {
   NOON,
   OFFLINE_APP,
   OFFLINE_TASK,
+  QUESTION_ASKED,
+  QUESTION_CHOICES,
+  QUESTION_ENTRY,
   RESULT_ENTRY,
   RETRYING_TASK,
   type Scene,
@@ -644,6 +647,64 @@ describe.skipIf(!asked)("the Inbox", () => {
           const wrong = differences("result", key, handoff, got);
           save(`result-${key}${suffix}.json`, { measured: got, wrong });
           expect(wrong).toEqual([]);
+        }, 120_000);
+
+        test(`a question opens in place, said once, with its chips and a reply box inside the page, and Inbox shows its count, ${key}, in ${engine}`, async () => {
+          const { page } = await open(engine, "/inbox", {
+            view,
+            theme,
+            world: WORLD,
+          });
+          await rowsDrawn(page);
+          // The count the server gives, on the rail's Inbox or on the phone's Inbox tab.
+          const badge =
+            view === "desktop"
+              ? page.locator("nav.bot-rail a#railInbox b")
+              : page.locator("[data-phone-tab-badge]");
+          await expectSettled(() => badge.first().textContent()).toBe("7");
+          const row = page.locator(
+            `${REGION} article.inbox-row[data-entry-key="${QUESTION_ENTRY}"]`,
+          );
+          await row.scrollIntoViewIfNeeded();
+          const toggle = row.locator(".inbox-review-toggle");
+          await toggle.click();
+          await expectSettled(() => toggle.getAttribute("aria-expanded")).toBe(
+            "true",
+          );
+          const chips = row.getByRole("group", { name: "Suggested replies" });
+          await chips.waitFor();
+          const reply = row.getByRole("textbox", { name: /^Reply to / });
+          await reply.waitFor();
+          await restyle(page);
+          await row.scrollIntoViewIfNeeded();
+          await shoot(page, `question-${key}${suffix}`);
+          // Said once, and its answers as chips in the server's order.
+          await expectSettled(
+            async () =>
+              ((await row.textContent()) ?? "").split(QUESTION_ASKED).length -
+              1,
+          ).toBe(1);
+          await expectSettled(() =>
+            chips.getByRole("button").allTextContents(),
+          ).toEqual(QUESTION_CHOICES);
+          // The badge is drawn, on the icon's corner, not hidden or clipped.
+          const mark = await badge.first().boundingBox();
+          expect(mark).not.toBeNull();
+          expect((mark?.width ?? 0) > 0 && (mark?.height ?? 0) > 0).toBe(true);
+          // Every chip, the reply box and Send sit inside the window, on a phone too.
+          const frame = WINDOWS[view];
+          for (const one of [
+            ...(await chips.getByRole("button").all()),
+            reply,
+            row.getByRole("button", { name: "Send reply" }),
+          ]) {
+            const box = await one.boundingBox();
+            expect(box).not.toBeNull();
+            expect((box?.x ?? -1) >= 0).toBe(true);
+            expect((box?.x ?? 0) + (box?.width ?? 0) <= frame.width + 0.5).toBe(
+              true,
+            );
+          }
         }, 120_000);
 
         test(`a finding's page measures as the design does, ${key}, in ${engine}`, async () => {

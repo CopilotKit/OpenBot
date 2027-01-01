@@ -11,6 +11,7 @@ import type { ConversationMemberAccess } from "./conversationMemberAccess";
 import type { ConversationOrigin } from "./conversationOrigin";
 import type { ConversationOwnedByCaller } from "./conversationOwnedByCaller";
 import type { ConversationRunNumber } from "./conversationRunNumber";
+import type { ConversationState } from "./conversationState";
 import type { ConversationTookOver } from "./conversationTookOver";
 import type { ConversationUnread } from "./conversationUnread";
 import type { ConversationWork } from "./conversationWork";
@@ -108,6 +109,7 @@ export interface ConversationSummary {
   work: ConversationWork[];
   /** Present and true while a Bot is working in it. */
   busy?: boolean;
+  state?: ConversationState;
   importedFrom?: ConversationImportedFrom;
   /** Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability. */
   shared?: boolean;
