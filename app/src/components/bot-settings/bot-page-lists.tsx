@@ -1,20 +1,7 @@
 import { formatDateTime } from "@openbot/shared/time-text";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
-import {
-  IconBuilding,
-  IconCheck,
-  IconClock,
-  IconHistory,
-  IconMemory,
-  IconPlus,
-  IconPresentation,
-  IconSquareLock,
-  IconStack2,
-  IconStickyNote,
-  IconUsers,
-  IconX,
-} from "@/components/icons";
+import { ArtifactsList } from "@/components/artifacts/panel/artifacts-panel";
 import { useSharingAudience } from "@/components/bot-admin/sharing/bot-admin-sharing-section";
 import {
   CARD_SUMMARY,
@@ -25,6 +12,18 @@ import {
   PERSON_LEVELS,
   SHARE_CONVERSATIONS,
 } from "@/components/bot-admin/sharing/words";
+import {
+  IconBuilding,
+  IconCheck,
+  IconClock,
+  IconHistory,
+  IconMemory,
+  IconPlus,
+  IconSquareLock,
+  IconStickyNote,
+  IconUsers,
+  IconX,
+} from "@/components/icons";
 import { SharedAppNotice } from "@/components/plugins/shared-app-notice";
 import { PeopleTypeahead } from "@/components/teams/people-typeahead";
 import { noTeamsAtAll, TeamChecklist } from "@/components/teams/team-checklist";
@@ -35,8 +34,6 @@ import { botChange } from "@/lib/agents/form";
 import { updateAgentMutationOptions } from "@/lib/agents/mutations";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { useBotSharing } from "@/lib/agents/sharing";
-import { artifactListQueryOptions } from "@/lib/artifacts/queries";
-import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSeesAudit } from "@/lib/bot-admin/access";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
@@ -60,7 +57,6 @@ import {
   type ChannelSummary,
 } from "@/lib/channels/queries";
 import { hasUnseenActivity } from "@/lib/channels/unread";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 import {
   createMemoryMutationOptions,
@@ -883,79 +879,10 @@ export function AddFactPage({ back }: { back: () => void }) {
 /* Artifacts: the Bot's library                                                                     */
 /* ---------------------------------------------------------------------------------------------- */
 
-/** Who can open an artifact, in a few words. One the app doesn't know reads as private. */
-function openedBy(visibility: string, mine: boolean): string {
-  if (visibility === "organization") return "Your organization";
-  if (visibility === "public") return "Anyone with the link";
-  return mine ? "Only you" : "Private";
-}
-
 /**
- * The artifacts made in the person's conversations with this Bot (`botId` on listArtifacts), each
- * opening the artifact, then All artifacts. A server that can't narrow the list by Bot (before
- * `listFilters`) would list every artifact as this Bot's, so there only All artifacts is offered.
+ * The artifacts made in the person's conversations with this Bot, each opening in the panel with Back
+ * to here, then All artifacts: the artifacts panel's own list (artifacts-panel.tsx).
  */
 export function BotLibrary({ bot }: { bot: AgentProfile }) {
-  const follow = useFollow();
-  const narrows =
-    useQuery(deploymentCapabilitiesQueryOptions()).data?.listFilters === true;
-  const me = useQuery(currentUserQueryOptions()).data;
-  const read = useInfiniteQuery({
-    ...artifactListQueryOptions({ view: "all", botId: bot.id }),
-    enabled: narrows,
-  });
-  const artifacts = read.data?.pages.flatMap((page) => page.artifacts) ?? [];
-  return (
-    <>
-      {narrows ? (
-        <>
-          <h3 className="bot-settings-subhead">{bot.name}</h3>
-          {read.error ? (
-            <p className="bot-settings-refused" role="alert">
-              {failureSaid(read.error)}
-            </p>
-          ) : read.isPending ? null : artifacts.length === 0 ? (
-            <p className="bot-settings-copy" data-empty="">
-              Artifacts from your conversations with this Bot will appear here.
-            </p>
-          ) : (
-            artifacts.map((artifact) => (
-              <LinkRow
-                chevron={false}
-                icon={IconPresentation}
-                key={artifact.id}
-                link={{
-                  to: "/artifacts/$artifactId",
-                  params: { artifactId: artifact.id },
-                }}
-                onFollow={follow}
-                sub={openedBy(
-                  artifact.visibility,
-                  artifact.owner.id === me?.id,
-                )}
-                title={artifact.title}
-              />
-            ))
-          )}
-          {read.hasNextPage ? (
-            <ButtonRow
-              chevron={false}
-              disabled={read.isFetchingNextPage}
-              icon={IconPlus}
-              onClick={() => void read.fetchNextPage()}
-              title="Show more"
-            />
-          ) : null}
-        </>
-      ) : null}
-      <div className="bot-settings-group">
-        <LinkRow
-          icon={IconStack2}
-          link={{ to: "/artifacts" }}
-          onFollow={follow}
-          title="All artifacts"
-        />
-      </div>
-    </>
-  );
+  return <ArtifactsList botId={bot.id} botName={bot.name} />;
 }

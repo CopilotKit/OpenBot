@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
-import { type ComponentProps, type ReactNode, useState } from "react";
-import { IconCheck, IconClock, type Icon } from "@/components/icons";
+import { type ComponentProps, type ReactNode, useId, useState } from "react";
+import { type Icon, IconCheck, IconClock } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { renameArtifactMutationOptions } from "@/lib/artifacts/mutations";
 import type { Artifact, ArtifactVersion } from "@/lib/artifacts/queries";
 import { authorName } from "@/lib/artifacts/words";
@@ -136,6 +137,7 @@ export function RenameDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const [title, setTitle] = useState(artifact.title);
+  const fieldId = useId();
   const rename = useMutation(renameArtifactMutationOptions(queryClient));
   const trimmed = title.trim();
   const save = () => {
@@ -157,7 +159,10 @@ export function RenameDialog({
       }}
       open={open}
     >
-      <DialogContent className="artifact-desk" overlayClassName={OVER_THE_PANEL}>
+      <DialogContent
+        className="artifact-desk"
+        overlayClassName={OVER_THE_PANEL}
+      >
         <form
           className="contents"
           onSubmit={(event) => {
@@ -168,16 +173,17 @@ export function RenameDialog({
           <DialogHeader>
             <DialogTitle>Edit artifact</DialogTitle>
           </DialogHeader>
-          <label className="artifact-desk-field">
-            Title
+          <div className="artifact-desk-field">
+            <Label htmlFor={fieldId}>Title</Label>
             <Input
               aria-invalid={trimmed === "" || undefined}
+              id={fieldId}
               maxLength={200}
               onChange={(event) => setTitle(event.target.value)}
               required
               value={title}
             />
-          </label>
+          </div>
           {rename.error ? (
             <p className="text-destructive text-sm" role="alert">
               {failureSaid(rename.error)}
@@ -217,7 +223,10 @@ export function RestoreDialog({
 }) {
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className="artifact-desk" overlayClassName={OVER_THE_PANEL}>
+      <DialogContent
+        className="artifact-desk"
+        overlayClassName={OVER_THE_PANEL}
+      >
         <DialogHeader>
           <DialogTitle>Restore version {version}?</DialogTitle>
           <DialogDescription>

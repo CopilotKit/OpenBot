@@ -15,6 +15,7 @@ import { ShareDialog } from "@/components/artifacts/share/share-dialog";
 import {
   IconArrowsMaximize,
   IconClock,
+  IconCode,
   IconCopy,
   IconDots,
   IconFiles,
@@ -48,6 +49,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
+import { commentThreadsQueryOptions } from "@/lib/artifacts/comments/queries";
 import { accessEndedSentence, useArtifactEvents } from "@/lib/artifacts/events";
 import { VIEWER_REFRESH_MS } from "@/lib/artifacts/live";
 import {
@@ -69,12 +71,12 @@ import {
 } from "@/lib/artifacts/refusal";
 import { sourceFiles } from "@/lib/artifacts/source";
 import { kindName, sourceTabName, visibilityName } from "@/lib/artifacts/words";
-import { commentThreadsQueryOptions } from "@/lib/artifacts/comments/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { subthreadTitle } from "@/lib/channels/label";
 import { channelQueryOptions } from "@/lib/channels/queries";
 import { ClientError } from "@/lib/client";
-import { useRedesign } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import { KindIcon } from "../kind-icon";
@@ -232,7 +234,7 @@ function Opened({
    * Share and More, then Preview, Comments and Changes, and under the artifact the way to its
    * conversation and Download. Full screen, and for somebody outside, it is drawn as it always was.
    */
-  const redesign = useRedesign();
+  const redesign = useRedesignDrawn();
   const handoff = redesign && place === "panel" && !outside;
   const [historyOpen, setHistoryOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -608,7 +610,10 @@ function Opened({
 
   if (handoff) {
     const openCount = openThreads.data?.length ?? 0;
-    const conversationName = conversation.data?.name?.trim() || null;
+    // The conversation as the new design names it (its title), never its Bots' names.
+    const conversationName = conversation.data
+      ? subthreadTitle(conversation.data)
+      : null;
     return (
       <div className="artifact-panel" data-slot="artifact-viewer">
         <p aria-live="polite" className="sr-only" role="status">
@@ -700,6 +705,16 @@ function Opened({
                 <IconCopy />
                 Copy text
               </DropdownMenuItem>
+              {/* What it is made of, a tab today: the design keeps three tabs, so it is asked for here. */}
+              <DropdownMenuItem
+                disabled={files.length === 0}
+                onClick={() => setTab("source")}
+              >
+                <IconCode />
+                {sourceTabName(artifact.kind) === "Code"
+                  ? "Show code"
+                  : "Show source"}
+              </DropdownMenuItem>
               {fullScreen && inApp ? (
                 <DropdownMenuItem
                   render={
@@ -753,12 +768,11 @@ function Opened({
             {latest > 1 ? (
               <TabsTrigger value="changes">Changes</TabsTrigger>
             ) : null}
-            <TabsTrigger value="source">{sourceTabName(artifact.kind)}</TabsTrigger>
           </TabsList>
           {shown < latest ? (
             <div className="artifact-old" data-slot="artifact-older-version">
-              <p>
-                You're viewing version {shown} of {latest}.
+              <p className="artifact-old-said">
+                You’re viewing version {shown} of {latest}.
               </p>
               {artifact.canEdit ? (
                 <button
@@ -811,7 +825,18 @@ function Opened({
               </div>
             </TabsContent>
             <TabsContent className="artifact-tab" value="comments">
-              {comments}
+              <CommentsPanel
+                artifactId={artifact.id}
+                currentVersion={shown}
+                madeByBot={artifact.source !== null}
+                onClearSelection={() => setSelection(null)}
+                onSelectAnchor={(anchor) => {
+                  setTab("preview");
+                  showAnchorWhenDrawn(() => previewRef.current, anchor);
+                }}
+                panel
+                selection={selection}
+              />
             </TabsContent>
             <TabsContent className="artifact-tab" value="changes">
               <ChangesView
@@ -823,7 +848,11 @@ function Opened({
                 version={shown}
               />
             </TabsContent>
-            <TabsContent className="artifact-tab" value="source">
+            <TabsContent
+              aria-label={sourceTabName(artifact.kind)}
+              className="artifact-tab"
+              value="source"
+            >
               <SourceView files={files} />
             </TabsContent>
           </VersionBody>

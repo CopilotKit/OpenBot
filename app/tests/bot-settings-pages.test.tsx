@@ -23,8 +23,8 @@ import {
   useSidePanel,
 } from "@/components/redesign-shell/side-panel/side-panel";
 import type { AgentProfile } from "@/lib/agents/queries";
-import { seesAudit } from "@/lib/bot-admin/access";
 import type { TeamBot } from "@/lib/api/generated/model";
+import { seesAudit } from "@/lib/bot-admin/access";
 import { queryClient } from "@/query-client";
 import {
   BOTS_PATH,
@@ -724,26 +724,47 @@ test("Memory lists what this Bot formed; Add fact says what's wrong on the field
   await view.findByRole("complementary", { name: "Memory" });
 });
 
-test("Artifacts lists what was made with this Bot where the server narrows by Bot, and only All artifacts where it can't", async () => {
+test("Artifacts lists what was made with this Bot where the server narrows by Bot, each opening in the panel, and only All artifacts where it can't", async () => {
   const reads: string[] = [];
   serving(BOT, [], { reads });
   const view = draw();
   const page = await openPage(view, "Artifacts", "Artifacts");
-  const made = await within(page).findByRole("link", {
+  const made = await within(page).findByRole("button", {
     name: /^Activation by channel/,
   });
-  expect(made.getAttribute("href")).toBe("/artifacts/a1");
+  expect(within(page).getByRole("heading", { name: BOT.name })).toBeTruthy();
   expect(
     reads.some(
       (read) =>
         read.startsWith(`${ORG}/artifacts?`) && read.includes("botId=growth"),
     ),
   ).toBe(true);
+
+  // It opens beside the conversation, in the panel, with Back to the Bot's artifacts.
+  fireEvent.click(made);
+  const opened = await view.findByRole("complementary", {
+    name: "Activation by channel",
+  });
+  fireEvent.click(within(opened).getByRole("button", { name: "Back" }));
+  const again = await view.findByRole("complementary", { name: "Artifacts" });
+
+  // All artifacts is the panel's own list of every artifact, not this Bot's.
+  const everyBefore = reads.length;
+  fireEvent.click(within(again).getByRole("button", { name: "All artifacts" }));
+  await waitFor(() =>
+    expect(
+      reads
+        .slice(everyBefore)
+        .some(
+          (read) =>
+            read.startsWith(`${ORG}/artifacts?`) && !read.includes("botId="),
+        ),
+    ).toBe(true),
+  );
+  const every = await view.findByRole("complementary", { name: "Artifacts" });
   expect(
-    within(page)
-      .getByRole("link", { name: /All artifacts/ })
-      .getAttribute("href"),
-  ).toBe("/artifacts");
+    within(every).queryByRole("button", { name: "All artifacts" }),
+  ).toBeNull();
   cleanup();
   queryClient.clear();
 
@@ -751,7 +772,9 @@ test("Artifacts lists what was made with this Bot where the server narrows by Bo
   const older: string[] = [];
   serving(BOT, [], { reads: older, listFilters: false });
   const before = await openPage(draw(), "Artifacts", "Artifacts");
-  await within(before).findByRole("link", { name: /All artifacts/ });
-  expect(within(before).getAllByRole("link")).toHaveLength(1);
+  await within(before).findByRole("button", { name: "All artifacts" });
+  expect(
+    within(before).queryByRole("button", { name: /^Activation by channel/ }),
+  ).toBeNull();
   expect(older.some((read) => read.startsWith(`${ORG}/artifacts`))).toBe(false);
 });
