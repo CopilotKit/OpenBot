@@ -6931,6 +6931,15 @@ components:
             by nobody once they are no longer in it.
           items:
             $ref: '#/components/schemas/Attachment'
+        question:
+          type: string
+          description: In a conversation with one Bot, on a person's answer to a
+            question the Bot asked them, the question it answers, as the Bot
+            asked it. text quotes the question ahead of the answer, for the
+            Bot; a client shows the answer without it, and with this it cuts
+            a question of any length exactly. Absent when the question is not
+            among the messages of the same page, and from a server older than
+            this field.
         origin:
           $ref: '#/components/schemas/TurnOrigin'
         event:
