@@ -89,10 +89,16 @@ function replyText(draftKey: string): string {
 
 export type RequestDockOptions = {
   conversationId: string;
-  /** The Bot whose conversation this is: its requests are the ones shown. */
-  botId: string;
+  /**
+   * The Bot whose conversation this is: its requests are the ones shown. Null in a conversation with
+   * several Bots (a group, a shared conversation): every Bot's request in it, each in its asker's
+   * colour, and only the person's own (the server lists a shared conversation's to its asker alone).
+   */
+  botId: string | null;
   /** Who asks, said above a request with no work of its own. */
   botName: string;
+  /** With several Bots, each one's name, so a request says which of them asks. */
+  nameOf?: (botId: string) => string | undefined;
   /** A Bot's avatar seed, which picks its finish until it has one of its own; else its id. */
   seedOf?: (botId: string) => string | undefined;
   /** The finish somebody chose for a Bot, which wins over its seed's; null or absent: none chosen. */
@@ -164,12 +170,17 @@ type Orphan = {
  * draft, by the request and its version, and never sent anywhere else.
  */
 export function useRequestDock(options: RequestDockOptions): RequestDock {
-  const { conversationId, botId } = options;
+  const { conversationId } = options;
+  // Where a reply's draft is kept and the colour falls back to: the conversation, with several Bots.
+  const botId = options.botId ?? conversationId;
   const redesign = useRedesign();
   const served = useRequestsServed();
   const on = redesign && served;
   const open = useQuery({
-    ...openRequestsQueryOptions(botId, options.allWork ? null : conversationId),
+    ...openRequestsQueryOptions(
+      options.botId,
+      options.allWork ? null : conversationId,
+    ),
     enabled: on,
   });
   const requests = useMemo(() => open.data ?? [], [open.data]);
@@ -456,7 +467,9 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       ? countWords(activeCount)
       : countWords(paging?.total ?? state.order.length);
   const sourceOf = (request: BotRequest) =>
-    request.job?.title ?? options.botName;
+    request.job?.title ??
+    options.nameOf?.(request.askingBotId ?? request.botId) ??
+    options.botName;
   const subjects = state.order.map((id) => byId.get(id)?.subject);
   const rowTitle = (request: BotRequest) =>
     subjects.filter((one) => one === request.subject).length > 1 &&

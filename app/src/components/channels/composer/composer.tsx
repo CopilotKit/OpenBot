@@ -3076,8 +3076,27 @@ function MessageBox({
                     attachments={attachmentsEnabled}
                     disabled={disabled}
                     menuRows={menuRows}
+                    {...(noFilesReason ? { noFilesReason } : {})}
                     onAttach={() => fileInputRef.current?.click()}
                   />
+                  {/*
+                   * @ BESIDE +, as the design's box draws it (`#tagBot`): in a group, "Mention
+                   * someone", which writes `@` at the caret so the one mention list opens.
+                   */}
+                  {mentionButton ? (
+                    <Button
+                      aria-label="Mention someone"
+                      data-slot="composer-mention"
+                      disabled={disabled}
+                      onClick={writeMention}
+                      size="icon"
+                      title="Mention someone"
+                      type="button"
+                      variant="ghost"
+                    >
+                      <IconAt />
+                    </Button>
+                  ) : null}
                 </div>
                 <div data-slot="composer-input">
                   <PromptArea

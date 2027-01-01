@@ -1,5 +1,6 @@
 import type { SentFile } from "@/lib/computers/sent-file";
 import { cn } from "@/lib/utils";
+import { type Mentionable, MentionText } from "./mention-text";
 import { MessageFile } from "./message-file";
 import { PersonFace } from "./person-face";
 
@@ -27,12 +28,15 @@ export function PersonMessage({
   labelled,
   text,
   files,
+  mentionable = [],
 }: {
   name: string;
   /** The first of a run of their messages: headed with their face and name. */
   labelled: boolean;
   text: string;
   files?: readonly SentFile[];
+  /** The people and Bots in the conversation: each one the words mention is drawn as a chip. */
+  mentionable?: readonly Mentionable[];
 }) {
   return (
     <article
@@ -52,7 +56,7 @@ export function PersonMessage({
       ) : null}
       {text ? (
         <p className="m-0 whitespace-pre-wrap text-pretty wrap-anywhere">
-          {text}
+          <MentionText mentionable={mentionable} text={text} />
         </p>
       ) : null}
       {files?.map((file) => (
@@ -70,9 +74,12 @@ export function PersonMessage({
 export function SentMessage({
   text,
   files,
+  mentionable = [],
 }: {
   text: string;
   files?: readonly SentFile[];
+  /** The people and Bots in the conversation: each one the words mention is drawn as a chip. */
+  mentionable?: readonly Mentionable[];
 }) {
   const carries = (files?.length ?? 0) > 0;
   return (
@@ -86,7 +93,9 @@ export function SentMessage({
         )}
       >
         {text ? (
-          <p className="m-0 whitespace-pre-wrap text-pretty">{text}</p>
+          <p className="m-0 whitespace-pre-wrap text-pretty">
+            <MentionText mentionable={mentionable} text={text} />
+          </p>
         ) : null}
         {files?.map((file) => (
           <MessageFile file={file} key={file.attachmentId} />
