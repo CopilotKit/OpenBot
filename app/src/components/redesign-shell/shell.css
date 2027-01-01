@@ -48,6 +48,36 @@
   overflow: hidden;
 }
 
+/*
+ * The skip links (skip-links.tsx): out of sight until the keyboard reaches one, then drawn at the
+ * top left over everything, as the design's `.skipTo` and `.skipNav` are: 2px focus outline 2px
+ * out, a soft shadow, the canvas behind the words, 10px inside, the one corner.
+ */
+.redesign-shell .shell-skip {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.redesign-shell .shell-skip:focus {
+  left: 8px;
+  top: 8px;
+  z-index: 60;
+  width: auto;
+  height: auto;
+  padding: 10px;
+  clip-path: none;
+  border-radius: var(--radius);
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  box-shadow: 0 2px 12px #0002;
+  background: var(--background);
+  color: var(--foreground);
+}
+
 /* A small screen: the rails open over the page, with a scrim behind them. */
 .redesign-shell[data-small] .shell-rails[data-overlay] {
   position: fixed;

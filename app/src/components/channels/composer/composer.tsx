@@ -41,7 +41,9 @@ import {
   useFittingPlaceholder,
   useFullDraft,
 } from "@/components/message-box/message-box";
+import { useFilesOnBox } from "@/components/organizations/switch-guard";
 import { TrialNote } from "@/components/plan/trial-note";
+import { useSkipTarget } from "@/components/redesign-shell/skip-links";
 import { useTouchTyping } from "@/hooks/use-touch-typing";
 import {
   attachmentAddress,
@@ -1169,6 +1171,8 @@ function MessageBox({
     () => attachments.filter((attachment) => !sending.includes(attachment.id)),
     [attachments, sending],
   );
+  // Files on the box, uploading or uploaded, hold an organization switch (switch-guard.ts).
+  useFilesOnBox(staged.length > 0);
 
   /**
    * Take a chip off the strip. That is all this does, and the row it stood for is deliberately
@@ -2754,6 +2758,15 @@ function MessageBox({
     event.preventDefault();
     takeCaret();
   };
+  /*
+   * The box of a conversation or of Home is where the new design's "Skip to composer" goes
+   * (redesign-shell/skip-links.tsx), while it takes words, as the design offers it (`#message:enabled`).
+   */
+  useSkipTarget(
+    "composer",
+    takesPageTyping === true && !disabled && !dictation.busy,
+    () => takeCaret(),
+  );
   /*
    * A KEY TYPED ANYWHERE ON THE PAGE, WITH THE CARET IN NOTHING, IS WRITTEN HERE (`type-to-focus.ts`).
    * The caret goes where the person left it in the box, or after the words when it was never there,

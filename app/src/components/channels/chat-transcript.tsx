@@ -87,6 +87,7 @@ import {
 import { ItemMessage } from "@/components/items/item-page";
 import { UnreadDivider } from "@/components/main-chat/unread-divider";
 import { AddCardButton } from "@/components/plan/add-card-button";
+import { useSkipTarget } from "@/components/redesign-shell/skip-links";
 import {
   SettingsToolCall,
   settingsToolCardFor,
@@ -1338,15 +1339,30 @@ const AT_THE_END: CSSProperties = { overflowAnchor: "none" };
 
 function TranscriptViewport({
   style,
+  ref,
   ...props
 }: ComponentProps<typeof MessageScrollerViewport> & {
   "data-following"?: boolean;
 }) {
   const more = useMessageScrollerScrollable().end;
   const atTheEnd = props["data-following"] === true && !more;
+  // The messages are where the new design's "Skip to messages" goes (redesign-shell/skip-links.tsx).
+  const viewport = useRef<HTMLDivElement | null>(null);
+  useSkipTarget("messages", true, () =>
+    viewport.current?.focus({ preventScroll: true }),
+  );
+  const both = useCallback(
+    (element: HTMLDivElement | null) => {
+      viewport.current = element;
+      if (typeof ref === "function") ref(element);
+      else if (ref) ref.current = element;
+    },
+    [ref],
+  );
   return (
     <MessageScrollerViewport
       {...props}
+      ref={both}
       style={
         more
           ? { ...style, ...UNDER_BUTTON_FADE }

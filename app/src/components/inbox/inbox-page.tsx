@@ -270,9 +270,6 @@ export function InboxPage({
       data-undo={undo.shown ? "" : undefined}
       ref={page}
     >
-      <a className="inbox-skip" href="#inbox-title">
-        Skip to Inbox
-      </a>
       <div className="inbox-bar" />
       <header className="inbox-heading">
         <h1 id="inbox-title" tabIndex={-1}>
