@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
@@ -270,14 +271,11 @@ describe.skipIf(!asked)("Admin settings' pages in the new design", () => {
               // The design's sections, each where a person reads it, and no action in the head:
               // the design's Admin pages act from their rows.
               for (const words of SCENES[scene].says)
-                expect(
-                  await page
-                    .getByText(words, { exact: true })
-                    .first()
-                    .isVisible(),
+                await expectSettled(() =>
+                  page.getByText(words, { exact: true }).first().isVisible(),
                 ).toBe(true);
-              expect(
-                await page.locator("[data-slot=page-action]").count(),
+              await expectSettled(() =>
+                page.locator("[data-slot=page-action]").count(),
               ).toBe(0);
               // The title starts where the page's words start: the design's 564 at 1440.
               const titleBox = await look(page, "[data-slot=page-title]");
