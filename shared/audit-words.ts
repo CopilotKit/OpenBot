@@ -527,6 +527,8 @@ export const TASK_REFUSAL_WORDS: Readonly<Record<string, string>> = {
   words_fit_other:
     "The person's words fit a different task, so nothing was stopped.",
   already_over: "The task had already ended.",
+  reply_target:
+    "The person was replying to a different task, so the Bot asked which they meant.",
 };
 
 /** A refused task action's reason in words, or nothing for a code this has no words for. */
