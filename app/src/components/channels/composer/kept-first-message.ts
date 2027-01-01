@@ -6,6 +6,7 @@ import {
 } from "prompt-area/helpers";
 import { pageLeaving } from "@/lib/cancelled-reads";
 import { keptByThePage } from "@/lib/page-memory";
+import { personalMemory } from "@/lib/personal-memory";
 import { wordsToSegments } from "./draft";
 import {
   keptTooLong,
@@ -378,7 +379,9 @@ type KeptHere = {
 };
 
 /** The message each conversation keeps in this page: one turn goes at a time. */
-const keptHere = new Map<string, KeptHere>();
+const keptHere = personalMemory<KeptHere>("openbot:kept-here:", (kept) =>
+  kept.letGo(),
+);
 
 /** Write this page's kept message where it now is: on its way, or handed back. */
 function writeKeptHere(channelId: string, kept: KeptHere): void {
