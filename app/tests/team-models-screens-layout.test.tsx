@@ -23,7 +23,7 @@ import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
-import { styler } from "./page-style";
+import { drawnBox, styler } from "./page-style";
 import { test } from "./renderer-crash";
 
 const restyle = styler({ settle: "still" });
@@ -767,7 +767,7 @@ describe.skipIf(!asked)("a team's models", () => {
               "Now: GPT-6 Sol, GPT-5.6 Terra",
               "GPT-5.6 Terra isn't on Sales' or Customer Success and Renewals, North America's list.",
             ]) {
-              const box = await page.getByText(words).boundingBox();
+              const box = await drawnBox(page.getByText(words));
               expect(box).not.toBeNull();
               expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
                 window.width,

@@ -15,7 +15,7 @@ import { scheme } from "../../tokens/src/scheme";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { style } from "./page-style";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -188,11 +188,11 @@ async function measure(
     const at = `[data-ground="${ground}"]`;
     for (const tone of ["destructive", "warning"] as const) {
       const alert = `${at} [data-probe="alert ${tone}"]`;
-      const box = await page.locator(alert).boundingBox();
+      const box = await drawnBox(page.locator(alert));
       if (!box) throw new Error(`no ${alert}`);
       // Inside the border, in the padding's top right, where nothing is drawn but the fill.
       const fill = await pixel(page, box.x + box.width - 8, box.y + 5);
-      const icon = await page.locator(`${alert} > svg`).boundingBox();
+      const icon = await drawnBox(page.locator(`${alert} > svg`));
       if (!icon) throw new Error(`no icon in ${alert}`);
       // The icon's tile, in its corner, clear of the glyph.
       const tile = await pixel(page, icon.x + 2.5, icon.y + 2.5);
@@ -219,7 +219,7 @@ async function measure(
       });
       // A screen's own notice in the shared fill: the same red and amber as the alert's.
       const notice = `${at} [data-probe="screen ${tone}"]`;
-      const noticeBox = await page.locator(notice).boundingBox();
+      const noticeBox = await drawnBox(page.locator(notice));
       if (!noticeBox) throw new Error(`no ${notice}`);
       const noticeFill = await pixel(
         page,
@@ -245,7 +245,7 @@ async function measure(
     }
     if (ground === "muted") continue;
     const button = `${at} [data-probe="button destructive"]`;
-    const box = await page.locator(button).boundingBox();
+    const box = await drawnBox(page.locator(button));
     if (!box) throw new Error(`no ${button}`);
     const fill = await pixel(page, box.x + 4, box.y + box.height / 2);
     const seen = rgbToOklch(fill);

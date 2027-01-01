@@ -22,7 +22,7 @@ import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
-import { styler } from "./page-style";
+import { drawnBox, styler } from "./page-style";
 // A WebKit renderer crash under CI's load runs the test again, as every WebKit test does (#2907).
 import { test } from "./renderer-crash";
 
@@ -1007,8 +1007,8 @@ describe.skipIf(!asked)("Boundaries on Cedar", () => {
             const before = await kept.getByText("Before", { exact: true });
             const after = await kept.getByText("Tried", { exact: true });
             const [a, b] = await Promise.all([
-              before.boundingBox(),
-              after.boundingBox(),
+              drawnBox(before),
+              drawnBox(after),
             ]);
             expect(a && b ? b.y > a.y : false).toBe(true);
             expect(a && b ? Math.abs(b.x - a.x) < 1 : false).toBe(true);

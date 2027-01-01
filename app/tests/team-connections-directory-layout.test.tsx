@@ -9,7 +9,7 @@ import { APP_ACCESS_REQUESTS_PATH } from "./bot-grants-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { myConnectionPath } from "./connections-api";
-import { styler } from "./page-style";
+import { drawnBox, styler } from "./page-style";
 import { test } from "./renderer-crash";
 
 const style = styler({ settle: "still" });
@@ -389,16 +389,16 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
             notion.getByTestId("tile-not-connected").count(),
           ).toBe(0);
 
-          const desktop = await notion.boundingBox();
-          const desktopNext = await rootly.boundingBox();
+          const desktop = await drawnBox(notion);
+          const desktopNext = await drawnBox(rootly);
           if (!desktop || !desktopNext)
             throw new Error("App cards did not render");
           expect(desktopNext.y).toBe(desktop.y);
           expect(desktopNext.x).toBeGreaterThan(desktop.x);
 
           await page.setViewportSize({ width: 390, height: 844 });
-          const narrow = await notion.boundingBox();
-          const narrowNext = await rootly.boundingBox();
+          const narrow = await drawnBox(notion);
+          const narrowNext = await drawnBox(rootly);
           if (!narrow || !narrowNext)
             throw new Error("App cards did not render");
           expect(narrowNext.x).toBe(narrow.x);

@@ -5,7 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { styler } from "./page-style";
+import { drawnBox, styler } from "./page-style";
 import { test } from "./renderer-crash";
 
 const style = styler({ settle: "finish" });
@@ -175,11 +175,10 @@ describe.skipIf(!asked)("The sites a Bot's browser is signed in to", () => {
             const rows = page.locator("[data-site]");
             await expectSettled(() => rows.count()).toBe(3);
             for (let index = 0; index < 3; index += 1) {
-              const box = await rows.nth(index).boundingBox();
-              const button = await rows
-                .nth(index)
-                .getByRole("button")
-                .boundingBox();
+              const box = await drawnBox(rows.nth(index));
+              const button = await drawnBox(
+                rows.nth(index).getByRole("button"),
+              );
               if (!box || !button) throw new Error("row not drawn");
               expect(button.x + button.width).toBeLessThanOrEqual(
                 box.x + box.width + 1,

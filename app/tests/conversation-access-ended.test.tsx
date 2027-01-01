@@ -9,7 +9,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { style } from "./page-style";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -352,10 +352,10 @@ describe.skipIf(!asked)("a Bot taken away in an open conversation", () => {
               LOST.sentence,
             );
             // Over the box to write in, not in the messages.
-            const writeIn = await page
-              .getByRole("textbox", { name: "Message" })
-              .boundingBox();
-            const said = await notice.boundingBox();
+            const writeIn = await drawnBox(
+              page.getByRole("textbox", { name: "Message" }),
+            );
+            const said = await drawnBox(notice);
             expect(
               Boolean(said && writeIn && said.y + said.height <= writeIn.y),
             ).toBe(true);

@@ -8,7 +8,7 @@ import { SKIN_IDS, type SkinId } from "../src/skins/types";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { styler } from "./page-style";
+import { drawnBox, styler } from "./page-style";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
 import { test } from "./renderer-crash";
 
@@ -193,10 +193,9 @@ describe.skipIf(!asked)("skins in the new design", () => {
                 // A skin with its own bar keeps the toggle in that bar's row, never in a page's
                 // head below it (OpenDots' bar is 64px).
                 if (variant?.Top && variant.rails !== "hidden") {
-                  const box = await page
-                    .locator(".shell-rails-toggle:visible")
-                    .first()
-                    .boundingBox();
+                  const box = await drawnBox(
+                    page.locator(".shell-rails-toggle:visible").first(),
+                  );
                   expect(
                     (box?.y ?? 999) + (box?.height ?? 0),
                   ).toBeLessThanOrEqual(64);

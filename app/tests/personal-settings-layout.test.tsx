@@ -6,7 +6,7 @@ import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { style } from "./page-style";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -257,7 +257,7 @@ describe.skipIf(!asked)(
                   // The switch: 34 by 20, one per channel this OpenBot carries (Teams isn't set up).
                   const switches = page.locator("[data-slot=switch]");
                   await expectSettled(() => switches.count()).toBe(3);
-                  const box = await switches.first().boundingBox();
+                  const box = await drawnBox(switches.first());
                   expect([box?.width, box?.height]).toEqual([34, 20]);
                 }
                 if (scene === "approvals") {

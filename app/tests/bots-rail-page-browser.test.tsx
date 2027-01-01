@@ -11,7 +11,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
-import { styler } from "./page-style";
+import { drawnBox, styler } from "./page-style";
 import { test } from "./renderer-crash";
 import { pathOf } from "./schedules-api";
 
@@ -649,8 +649,8 @@ describe.skipIf(!asked)("Bots on the strip", () => {
           await expectSettled(() => row.textContent()).toContain("Finance Bot");
           await style(page);
           await shot(page, `search-panel-${width}`, engine, width);
-          const box = await row.boundingBox();
-          const sheetOrPanel = await panel.boundingBox();
+          const box = await drawnBox(row);
+          const sheetOrPanel = await drawnBox(panel);
           expect(box && sheetOrPanel).toBeTruthy();
           if (box && sheetOrPanel)
             expect(box.x + box.width).toBeLessThanOrEqual(

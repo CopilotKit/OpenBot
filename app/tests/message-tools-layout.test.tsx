@@ -5,7 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
-import { style } from "./page-style";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -160,7 +160,7 @@ describe.skipIf(!asked)("the new design's message tools", () => {
             const firstReply = page.locator('[data-message-id="r1"]');
             await firstReply.scrollIntoViewIfNeeded();
             const words = firstReply.getByText("Here is where the pricing");
-            const before = await words.boundingBox();
+            const before = await drawnBox(words);
             if (window.width >= 600) await firstReply.hover();
             const tools = firstReply.locator("[data-reply-actions]");
             await page.waitForFunction(
@@ -172,7 +172,7 @@ describe.skipIf(!asked)("the new design's message tools", () => {
                 ).opacity === "1",
             );
             // Nothing moved as they came out.
-            expect(await words.boundingBox()).toEqual(before);
+            expect(await drawnBox(words)).toEqual(before);
             const drawn = await tools.evaluate((row) =>
               [...row.querySelectorAll("button")].map((button) => ({
                 name: button.getAttribute("aria-label"),

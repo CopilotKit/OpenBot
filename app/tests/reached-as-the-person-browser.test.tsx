@@ -5,7 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { styler } from "./page-style";
+import { drawnBox, styler } from "./page-style";
 import { test } from "./renderer-crash";
 
 const restyle = styler({ settle: "still" });
@@ -294,7 +294,7 @@ describe.skipIf(!asked)(
               await restyle(page);
               await shot("screen");
               expect(await sideways()).toBe(false);
-              const box = await endpoint.boundingBox();
+              const box = await drawnBox(endpoint);
               expect(box).not.toBeNull();
               if (box) {
                 expect(box.x).toBeGreaterThanOrEqual(0);

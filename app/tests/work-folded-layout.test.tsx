@@ -5,7 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { style } from "./page-style";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -295,7 +295,7 @@ describe.skipIf(!asked)("a Bot's work in a conversation", () => {
             ).toBe(true);
             for (const opened of await blocks.all()) {
               if (!(await opened.isVisible())) continue;
-              const box = await opened.boundingBox();
+              const box = await drawnBox(opened);
               expect((box?.x ?? -1) >= 0).toBe(true);
               expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
                 window.width + 0.5,

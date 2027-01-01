@@ -39,7 +39,7 @@ import { personBody } from "./accounts-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { connectionBody } from "./connections-api";
-import { styler } from "./page-style";
+import { drawnBox, styler } from "./page-style";
 import { test } from "./renderer-crash";
 
 const style = styler({ settle: "still" });
@@ -1634,14 +1634,14 @@ describe.skipIf(!asked)("OpenBot for Business's offer", () => {
             const offer = page.locator("[data-business-offer]");
             await offer.waitFor();
             await style(page);
-            const box = await offer.boundingBox();
+            const box = await drawnBox(offer);
             if (!box) throw new Error("no offer");
             expect(box.x).toBeGreaterThanOrEqual(0);
             expect(box.x + box.width).toBeLessThanOrEqual(window.width);
             for (const name of ["Not now", "Book a demo"]) {
-              const button = await offer
-                .getByRole("button", { name })
-                .boundingBox();
+              const button = await drawnBox(
+                offer.getByRole("button", { name }),
+              );
               if (!button) throw new Error(`no ${name}`);
               expect(button.x + button.width).toBeLessThanOrEqual(
                 box.x + box.width,
@@ -1659,7 +1659,7 @@ describe.skipIf(!asked)("OpenBot for Business's offer", () => {
             ).toBe(true);
             const canvas = page.locator("[data-business-art] canvas");
             if (window.width >= 1024) {
-              const light = await canvas.boundingBox();
+              const light = await drawnBox(canvas);
               if (!light) throw new Error("no preview light");
               expect(light.x).toBeGreaterThanOrEqual(box.x + box.width);
               expect(await colorsOf(canvas)).toBeGreaterThan(12);
@@ -1694,7 +1694,7 @@ describe.skipIf(!asked)("OpenBot for Business's offer", () => {
          * page's own screenshot of where it is, since the preview still settles as it comes in and an
          * element's screenshot waits for it to stand still.
          */
-        const box = await canvas.boundingBox();
+        const box = await drawnBox(canvas);
         if (!box) throw new Error("no light");
         const frame = () => page.screenshot({ clip: box });
         const first = await frame();
@@ -2078,12 +2078,12 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           await preview.getByText("Taylor Morgan", { exact: true }).waitFor();
           await style(page);
 
-          const nameBox = await name.boundingBox();
-          const previewBox = await preview.boundingBox();
+          const nameBox = await drawnBox(name);
+          const previewBox = await drawnBox(preview);
           if (!nameBox || !previewBox) throw new Error("About is not drawn");
           expect(nameBox.x + nameBox.width).toBeLessThan(previewBox.x);
           if (edition === "team") {
-            const organizationBox = await organization.boundingBox();
+            const organizationBox = await drawnBox(organization);
             if (!organizationBox) throw new Error("No organization field");
             expect(nameBox.x + nameBox.width).toBeLessThan(organizationBox.x);
             expect(Math.abs(nameBox.y - organizationBox.y)).toBeLessThan(1);

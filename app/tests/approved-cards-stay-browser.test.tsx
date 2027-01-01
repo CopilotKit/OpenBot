@@ -19,7 +19,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { style } from "./page-style";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -675,7 +675,7 @@ describe.skipIf(!asked)("approved cards stay in the conversation", () => {
         await page.getByText(ANSWERED).first().waitFor({ timeout: 15_000 });
         // In the order it was said: the ask, the answers, the Bot's words, its answer.
         const top = async (text: string) =>
-          (await page.getByText(text).first().boundingBox())?.y ?? -1;
+          (await drawnBox(page.getByText(text).first()))?.y ?? -1;
         await expectSettled(
           async () => (await top(ASKED)) < (await top(POSTING)),
         ).toBe(true);

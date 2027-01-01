@@ -21,7 +21,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { style } from "./page-style";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -606,7 +606,7 @@ function markPainted(target: Locator): Promise<boolean> {
  * screenshot as a person sees it (not from styles, which say what should be drawn, not what was).
  */
 async function paintedAround(page: Page, target: Locator): Promise<number[]> {
-  const box = await target.boundingBox();
+  const box = await drawnBox(target);
   const view = page.viewportSize();
   if (!box || !view) throw new Error("not on the screen");
   const x = Math.max(0, Math.floor(box.x - 8));

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { style } from "./page-style";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -174,10 +174,10 @@ describe.skipIf(!asked)("a Bot's browse steps, opened", () => {
               ),
             ).toBe(false);
             const long = rows.nth(4);
-            expect((await long.boundingBox())?.height ?? 99).toBeLessThan(28);
+            expect((await drawnBox(long))?.height ?? 99).toBeLessThan(28);
             const detail = long.locator("span.truncate");
-            const box = await detail.boundingBox();
-            const row = await long.boundingBox();
+            const box = await drawnBox(detail);
+            const row = await drawnBox(long);
             expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
               (row?.x ?? 0) + (row?.width ?? 0) + 0.5,
             );

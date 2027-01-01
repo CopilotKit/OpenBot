@@ -15,7 +15,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { style } from "./page-style";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -469,8 +469,8 @@ describe.skipIf(!asked)("a Bot waiting on one question", () => {
             drawer.getByText(CHOICE_QUESTION, { exact: true }).count(),
           ).toBe(1);
           const composer = page.locator('form[data-slot="composer"]');
-          const drawerBox = await drawer.boundingBox();
-          const composerBox = await composer.boundingBox();
+          const drawerBox = await drawnBox(drawer);
+          const composerBox = await drawnBox(composer);
           expect(
             drawerBox &&
               composerBox &&

@@ -5,7 +5,7 @@ import type { Browser, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { style } from "./page-style";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -172,7 +172,7 @@ describe.skipIf(!asked)(
             expect((await asks(page)).start).toBeUndefined();
             await style(page);
             // The notice reads whole: on screen, inside the page's width.
-            const box = await alert.boundingBox();
+            const box = await drawnBox(alert);
             expect(box).not.toBeNull();
             expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
             expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(760);

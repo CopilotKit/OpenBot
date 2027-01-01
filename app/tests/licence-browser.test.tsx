@@ -12,7 +12,7 @@ import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { licenceApprovals, MESSAGE, TODAY } from "./licence.calls";
 import { still } from "./page-still";
-import { style } from "./page-style";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -357,7 +357,7 @@ async function pressesInside(
   const links = await which(page).getByRole("link").all();
   expect(presses.length + links.length).toBe(count);
   for (const press of [...presses, ...links]) {
-    const box = await press.boundingBox();
+    const box = await drawnBox(press);
     if (!box) throw new Error("a press in the bar has no box");
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);

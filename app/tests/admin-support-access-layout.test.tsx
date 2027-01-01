@@ -7,7 +7,7 @@ import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
-import { styler } from "./page-style";
+import { drawnBox, styler } from "./page-style";
 import { test } from "./renderer-crash";
 
 const style = styler({ settle: "still" });
@@ -235,8 +235,8 @@ describe.skipIf(!asked)("support access in a browser", () => {
                 await page.getByRole("alert").waitFor({ timeout: 15_000 });
                 await expectSettled(() => bar.count()).toBe(1);
                 // Above the page, not over it, with Exit on it.
-                const top = await bar.boundingBox();
-                const said = await page.getByRole("alert").boundingBox();
+                const top = await drawnBox(bar);
+                const said = await drawnBox(page.getByRole("alert"));
                 expect((top?.y ?? 0) + (top?.height ?? 0)).toBeLessThanOrEqual(
                   said?.y ?? 0,
                 );

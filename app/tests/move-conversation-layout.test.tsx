@@ -7,7 +7,7 @@ import { answerBotsList } from "./bots-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationOf, conversationPage } from "./conversations-api";
-import { styler } from "./page-style";
+import { drawnBox, styler } from "./page-style";
 import { test } from "./renderer-crash";
 
 const styled = styler({ settle: "still" });
@@ -429,7 +429,7 @@ describe.skipIf(!asked)("moving a conversation to another Bot", () => {
               })
               .waitFor({ timeout: 15_000 });
             await shot("4-dialog-from-list");
-            const box = await dialog.boundingBox();
+            const box = await drawnBox(dialog);
             expect(box).not.toBeNull();
             if (box) {
               expect(box.x).toBeGreaterThanOrEqual(0);

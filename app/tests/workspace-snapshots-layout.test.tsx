@@ -5,7 +5,7 @@ import type { Browser, Page } from "playwright-core";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { styler } from "./page-style";
+import { drawnBox, styler } from "./page-style";
 import { test } from "./renderer-crash";
 
 const style = styler({ settle: "still" });
@@ -117,7 +117,7 @@ async function fits(page: Page) {
   expect(sideways).toBe(0);
   const viewport = page.viewportSize();
   for (const dialog of await page.getByRole("dialog").all()) {
-    const box = await dialog.boundingBox();
+    const box = await drawnBox(dialog, { empty: true });
     if (!box || !viewport) continue;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
@@ -175,10 +175,10 @@ describe.skipIf(!asked)("a Bot's saved copies, drawn", () => {
             await shot(page, `retention-${retention}-${at}`);
             await fits(page);
             // Whole inside the column, and above the saved copies.
-            const box = await notice.boundingBox();
-            const copies = await page
-              .getByRole("heading", { name: "Saved copies" })
-              .boundingBox();
+            const box = await drawnBox(notice);
+            const copies = await drawnBox(
+              page.getByRole("heading", { name: "Saved copies" }),
+            );
             expect(box && copies && box.y + box.height < copies.y).toBe(true);
             expect(box && box.x >= 0 && box.x + box.width <= window.width).toBe(
               true,

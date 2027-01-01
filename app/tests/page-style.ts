@@ -41,7 +41,7 @@ export async function addStyle(page: Page, css: string): Promise<void> {
  *
  * `style(page)` is what a test calls after it draws or changes the page: it styles it, waits for
  * the styles to be laid out, and styles again if laying out drew classes the sheet didn't cover.
- * `box(locator)` and `measure(locator, read)` style the page first, then read, and throw, naming
+ * `drawnBox(locator)` and `measure(locator, read)` style the page first, then read, and throw, naming
  * the element, when its box is 0x0 or it isn't drawn: Playwright's own definition of a box that
  * isn't visible (https://playwright.dev/docs/actionability, "Visible"). A test that expects an
  * element to be collapsed or hidden says so with `{ empty: true }`.
@@ -153,8 +153,11 @@ export async function stylesheet(classes: string[] = []): Promise<string> {
 /** How each page was last styled, for `box` and `measure` to style it the same way. */
 const styledWith = new WeakMap<Page, StyleOptions>();
 
-/** The classes on the page now. */
-function drawnClasses(page: Page): Promise<string[]> {
+/**
+ * The classes on the page now. For a test that builds a stylesheet other than the app's from them
+ * (an artifact kit's); the app's own is `style` or `stylesheet`, never built from this.
+ */
+export function drawnClasses(page: Page): Promise<string[]> {
   return page.evaluate(() => [
     ...new Set(
       [...document.querySelectorAll("[class]")].flatMap((element) => [
@@ -246,9 +249,15 @@ export function styler(options: StyleOptions): (page: Page) => Promise<void> {
   return (page) => style(page, options);
 }
 
-/** Styles the page as it was last styled, or as `style` does by default. */
-function restyle(page: Page): Promise<void> {
-  return style(page, styledWith.get(page) ?? {});
+/**
+ * Styles the page as it was last styled. A page that carries the sheet from its first frame (served
+ * in its HTML, from `stylesheet()`) and was never styled here is only let lay out: a second copy
+ * after a test's own rules would undo them.
+ */
+async function restyle(page: Page): Promise<void> {
+  const options = styledWith.get(page);
+  if (options) return style(page, options);
+  await settle(page, {});
 }
 
 /**
@@ -256,12 +265,12 @@ function restyle(page: Page): Promise<void> {
  * element has no box or an empty one, unless the test says it may with `{ empty: true }`, where an
  * element's box is null when it isn't drawn.
  */
-export async function box(target: Locator): Promise<Box>;
-export async function box(
+export async function drawnBox(target: Locator): Promise<Box>;
+export async function drawnBox(
   target: Locator,
   options: { empty: true },
 ): Promise<Box | null>;
-export async function box(
+export async function drawnBox(
   target: Locator,
   { empty = false }: { empty?: boolean } = {},
 ): Promise<Box | null> {

@@ -7,7 +7,7 @@ import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { style } from "./page-style";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -236,10 +236,10 @@ describe.skipIf(!asked)("Teach a Bot's Back to Skills", () => {
               expect(opens).toBe(0);
             }
             const back = page.getByRole("button", { name: "Skills" });
-            const backBox = await back.boundingBox();
-            const titleBox = await page
-              .getByRole("heading", { name: "Teach a Bot" })
-              .boundingBox();
+            const backBox = await drawnBox(back);
+            const titleBox = await drawnBox(
+              page.getByRole("heading", { name: "Teach a Bot" }),
+            );
             expect(backBox).not.toBeNull();
             expect(titleBox).not.toBeNull();
             if (!backBox || !titleBox) return;

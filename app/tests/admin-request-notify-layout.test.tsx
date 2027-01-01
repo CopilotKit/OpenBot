@@ -5,7 +5,7 @@ import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { style } from "./page-style";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -228,7 +228,7 @@ describe.skipIf(!asked)("telling an admin about requests for apps", () => {
               ),
             ).toBe(true);
             // Scrolled to: the row is on screen.
-            const box = await row.boundingBox();
+            const box = await drawnBox(row);
             expect(box && box.y >= 0 && box.y < 900).toBe(true);
             expect(await fits(row)).toEqual({ inside: true, sideways: false });
             const policy = page.locator("section", {

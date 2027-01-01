@@ -17,7 +17,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { notificationsResponse } from "./notifications-api";
 import { still } from "./page-still";
-import { style } from "./page-style";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -264,7 +264,7 @@ describe.skipIf(!asked)("Reaching you says why each way is off", () => {
               await expectSettled(() => row.getByText(says).isVisible()).toBe(
                 true,
               );
-              const rowBox = await row.boundingBox();
+              const rowBox = await drawnBox(row);
               // Base UI gives a Button drawn as a link role="button": found as the anchor it is.
               const links = row.locator("a");
               if (!link) {
@@ -272,7 +272,7 @@ describe.skipIf(!asked)("Reaching you says why each way is off", () => {
                 continue;
               }
               const button = row.locator("a", { hasText: link.name });
-              const box = await button.boundingBox();
+              const box = await drawnBox(button);
               expect(rowBox).not.toBeNull();
               expect(box).not.toBeNull();
               if (!rowBox || !box) continue;

@@ -5,7 +5,7 @@ import type { Browser, Page } from "playwright-core";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { style } from "./page-style";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -191,7 +191,7 @@ async function measure(page: Page) {
         element.closest("li")?.querySelector(".font-medium")?.textContent ??
         element.id,
     );
-    const rect = await box.boundingBox();
+    const rect = await drawnBox(box);
     if (!rect) throw new Error(`no box for ${what}`);
     const png = await page.screenshot({
       clip: {

@@ -1,13 +1,12 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
-import { still } from "./page-still";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -76,39 +75,6 @@ function packageDir(name: string): string {
   ].find(existsSync);
   if (!dir) throw new Error(`no package ${name}`);
   return dir;
-}
-
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 const browsers = new Map<string, Browser>();
@@ -182,23 +148,10 @@ async function open(
         : ".redesign-page [data-slot=page-title]",
     )
     .waitFor();
-  // The stylesheet is built before the scene's steps, so the controls they press are drawn.
-  const classes = async () =>
-    page.evaluate(() => [
-      ...new Set(
-        [...document.querySelectorAll("[class]")].flatMap((element) => [
-          ...element.classList,
-        ]),
-      ),
-    ]);
-  const first = await page.addStyleTag({
-    content: await stylesheet(await classes()),
-  });
+  // The stylesheet is in before the scene's steps, so the controls they press are drawn.
+  await style(page);
   await arrive(page, scene);
-  await first.evaluate((tag) => (tag as Element).remove());
-  await page.addStyleTag({ content: await stylesheet(await classes()) });
-  await page.evaluate(() => document.fonts.ready);
-  await still(page);
+  await style(page, { settle: "still" });
   return page;
 }
 
@@ -315,7 +268,7 @@ describe.skipIf(!asked)("The personal group's connector pages", () => {
               if (scene === "bot-access") {
                 const switches = page.locator("[data-slot=switch]");
                 await expectSettled(() => switches.count()).toBe(2);
-                const box = await switches.first().boundingBox();
+                const box = await drawnBox(switches.first());
                 expect([box?.width, box?.height]).toEqual([34, 20]);
               }
               if (scene === "custom-review")

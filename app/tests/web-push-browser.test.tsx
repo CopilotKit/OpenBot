@@ -9,7 +9,7 @@ import { ME_PATH, meResponse } from "./accounts-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { notificationsResponse } from "./notifications-api";
-import { styler } from "./page-style";
+import { drawnBox, styler } from "./page-style";
 import { test } from "./renderer-crash";
 import {
   WEB_PUSH_KEY,
@@ -784,7 +784,7 @@ describe.skipIf(!asked)("notifications in this browser, on screen", () => {
             const row = page
               .getByText(TITLE, { exact: true })
               .locator("xpath=ancestor::*[@data-slot='item'][1]");
-            const rowBox = await row.boundingBox();
+            const rowBox = await drawnBox(row);
             expect(rowBox).toBeTruthy();
             if (state === "home-screen") {
               // On an iPhone in Safari, what to do first, and no switch that would fail.
@@ -796,7 +796,7 @@ describe.skipIf(!asked)("notifications in this browser, on screen", () => {
                 "iOS 16.4 or later",
               );
             } else {
-              const box = await toggle.boundingBox();
+              const box = await drawnBox(toggle);
               expect(box && rowBox).toBeTruthy();
               if (box && rowBox) {
                 expect(box.x).toBeGreaterThanOrEqual(rowBox.x);
@@ -897,11 +897,11 @@ describe.skipIf(!asked)(
                     : page
                         .getByText(shows, { exact: true })
                         .locator("xpath=ancestor::*[@data-slot='item'][1]");
-                const rowBox = await row.boundingBox();
+                const rowBox = await drawnBox(row);
                 expect(rowBox).toBeTruthy();
                 // Every button inside its row, on a phone too.
                 for (const button of await row.getByRole("button").all()) {
-                  const box = await button.boundingBox();
+                  const box = await drawnBox(button);
                   expect(box && rowBox).toBeTruthy();
                   if (box && rowBox) {
                     expect(box.x).toBeGreaterThanOrEqual(rowBox.x);

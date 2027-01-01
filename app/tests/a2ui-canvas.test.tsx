@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { CANVAS_DESCRIPTION } from "@/components/channels/canvas";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { packageStylesheet, style as styleApp } from "./page-style";
+import { test } from "./renderer-crash";
 
 /**
  * A Bot's rich answer opens in the canvas beside the conversation, in a real browser.
@@ -77,40 +77,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let script: string;
 let copilotkitCss: string;
@@ -138,29 +104,8 @@ afterAll(async () => {
 }, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page: CopilotKit's stylesheet, then the app's. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.evaluate(
-    ([kit, app]) => {
-      for (const id of ["kit-css", "app-css"])
-        document.getElementById(id)?.remove();
-      for (const [id, css] of [
-        ["kit-css", kit],
-        ["app-css", app],
-      ] as const) {
-        const tag = document.createElement("style");
-        tag.id = id;
-        tag.textContent = css;
-        document.head.append(tag);
-      }
-    },
-    [copilotkitCss, await stylesheet([...new Set(classes)])],
-  );
-  await page.evaluate(() => document.fonts.ready);
+function style(page: Page) {
+  return styleApp(page, { before: copilotkitCss });
 }
 
 type Seed = unknown[];

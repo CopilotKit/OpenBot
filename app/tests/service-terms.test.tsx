@@ -25,7 +25,7 @@ import {
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { styler } from "./page-style";
+import { drawnBox, styler } from "./page-style";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
 const style = styler({ settle: "still" });
@@ -1142,7 +1142,7 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           await openCalendar.waitFor();
           await style(page);
           const left = page.locator("[data-business-offer]");
-          const before = await left.boundingBox();
+          const before = await drawnBox(left);
           const back = left.getByRole("button", { name: "Back" });
           const frame = page.getByTitle("Booking calendar");
           await openCalendar.click();
@@ -1178,7 +1178,7 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           expect(sizes.documentOverflowX).toBe(false);
           const notNow = left.getByRole("button", { name: "Not now" });
           await notNow.waitFor();
-          const actions = await notNow.boundingBox();
+          const actions = await drawnBox(notNow);
           expect(actions).not.toBeNull();
           expect(actions!.y + actions!.height).toBeLessThanOrEqual(
             window.height,
@@ -1186,7 +1186,7 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           if (window.width >= 1024) {
             expect(sizes.documentHeight).toBe(window.height);
             expect(sizes.paneContent).toBe(sizes.paneHeight);
-            const after = await left.boundingBox();
+            const after = await drawnBox(left);
             expect(after?.width).toBe(before?.width);
             expect(after?.y).toBe(before?.y);
             const nextTime = content.getByRole("button", { name: "Next" });
@@ -1200,11 +1200,9 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           } else {
             expect(sizes.documentHeight).toBeGreaterThan(window.height);
             expect(sizes.paneContent).toBe(sizes.paneHeight);
-            expect((await frame.boundingBox())?.height).toBe(1100);
+            expect((await drawnBox(frame))?.height).toBe(1100);
           }
-          expect((await frame.boundingBox())?.width).toBeGreaterThanOrEqual(
-            320,
-          );
+          expect((await drawnBox(frame))?.width).toBeGreaterThanOrEqual(320);
           await shoot(page, "business-booking", engine, "dark", window);
           expect(resizeErrors).toEqual([]);
         } finally {
@@ -1377,10 +1375,10 @@ describe.skipIf(!asked)("The page's Sign out", () => {
               const button = page.locator("[data-onboarding-sign-out]");
               await button.waitFor();
               await style(page);
-              const box = await button.boundingBox();
-              const title = await page
-                .getByRole("heading", { level: 1, name })
-                .boundingBox();
+              const box = await drawnBox(button);
+              const title = await drawnBox(
+                page.getByRole("heading", { level: 1, name }),
+              );
               if (!box || !title) throw new Error("no Sign out or no heading");
               await expectSettled(() => button.textContent()).toBe("Sign out");
               expect(box.x).toBeGreaterThanOrEqual(0);

@@ -6,7 +6,7 @@ import { expectSettled } from "../../tests/support/settled-read";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { styler } from "./page-style";
+import { drawnBox, styler } from "./page-style";
 import { test } from "./renderer-crash";
 
 const style = styler({ settle: "still" });
@@ -201,7 +201,7 @@ async function open(
 async function onScreen(page: Page, name: string): Promise<boolean> {
   const dialog = page.getByRole("dialog");
   const scope = (await dialog.count()) > 0 ? dialog : page;
-  const box = await scope.getByRole("button", { name }).boundingBox();
+  const box = await drawnBox(scope.getByRole("button", { name }));
   const size = page.viewportSize();
   return (
     !!box &&
@@ -239,13 +239,14 @@ describe.concurrent.skipIf(!asked)("deleting your account, on screen", () => {
             if (state === "blockers") {
               // Each blocker's button sits inside its own row.
               for (const name of ["Open its settings", "Leave organization"]) {
-                const button = await page
-                  .getByRole("button", { name })
-                  .boundingBox();
-                const row = await page
-                  .getByRole("button", { name })
-                  .locator("xpath=ancestor::*[@data-slot='item'][1]")
-                  .boundingBox();
+                const button = await drawnBox(
+                  page.getByRole("button", { name }),
+                );
+                const row = await drawnBox(
+                  page
+                    .getByRole("button", { name })
+                    .locator("xpath=ancestor::*[@data-slot='item'][1]"),
+                );
                 expect(button && row).toBeTruthy();
                 if (button && row) {
                   expect(button.x).toBeGreaterThanOrEqual(row.x);
@@ -305,8 +306,8 @@ describe.concurrent.skipIf(!asked)("deleting your account, on screen", () => {
                       .locator("xpath=ancestor::*[@data-slot='item'][1]")
                   : page.getByRole("option", { name: /Priya Raman/ });
               const [box, inside] = await Promise.all([
-                label.boundingBox(),
-                row.boundingBox(),
+                drawnBox(label),
+                drawnBox(row),
               ]);
               expect(box && inside).toBeTruthy();
               if (box && inside) {

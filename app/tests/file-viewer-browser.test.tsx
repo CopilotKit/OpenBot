@@ -14,7 +14,7 @@ import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
-import { style as styled } from "./page-style";
+import { drawnBox, style as styled } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -432,7 +432,7 @@ describe.skipIf(!asked)("View and Download a file", () => {
         await styled(page);
         await still(page);
         // The whole screen, as a file opened in a phone's own apps is.
-        const box = await dialog.boundingBox();
+        const box = await drawnBox(dialog);
         expect(box).toEqual({ x: 0, y: 0, width: 390, height: 844 });
         await first.and(page.locator("[data-drawn]")).waitFor();
         expect(await drawnInColour(page, first)).toBe(true);
@@ -536,7 +536,7 @@ describe.skipIf(!asked)("View and Download a file", () => {
           await first.waitFor();
           await styled(page);
           await still(page);
-          const box = await dialog.boundingBox();
+          const box = await drawnBox(dialog);
           // Over the conversation, not the whole window.
           expect(box?.width).toBeLessThan(1440);
           expect(box?.height).toBeLessThan(900);
