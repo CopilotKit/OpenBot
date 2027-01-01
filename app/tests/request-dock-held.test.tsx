@@ -270,7 +270,7 @@ test("a question the server held a yes for comes forward over an approval, is he
       "Send the invite to Sam",
     ),
   );
-  const user = userEvent.setup();
+  const user = userEvent.setup({ document });
   const box = view.getByRole("textbox", { name: "Message" });
   await user.type(box, "yes");
   await user.click(view.getByRole("button", { name: "Send" }));
