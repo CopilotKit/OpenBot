@@ -1,46 +1,31 @@
-import { Redirect, router, Stack, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { Redirect, router, useLocalSearchParams } from "expo-router";
+import { useEffect } from "react";
 import { authClient } from "../src/auth";
-import { Notice, Screen } from "../src/components";
 import { queries } from "../src/queries";
-import { SubthreadList } from "../src/subthreads/list";
+import { openBotSubthreads } from "../src/subthreads/use-scope";
 import { useLoad } from "../src/use-load";
 import { useRedesign } from "../src/use-redesign";
 
 /**
- * One Bot's subthreads, in the new design: what the Subthreads button on a Bot's row in the Bots tab opens, as the
- * design's "Subthreads for {Bot}". The same list as the Subthreads tab, Pinned, For review and Subthreads, with only
- * that Bot's; its title is the Bot's name and Back returns to the Bots tab.
+ * One Bot's subthreads, at the address a Bot's Subthreads button in the Bots tab used to open. The design shows them
+ * in the Subthreads tab, with its title set to that Bot, so this address goes there: links already sent keep landing
+ * on that Bot's subthreads.
  *
- * Without the new design there is no such screen: its address goes to the tabs.
+ * Without the new design the address goes to the tabs, as it always did. Until the phone knows who is signed in and
+ * what their OpenBot offers, it waits, so a link opened at launch isn't sent to every Bot's subthreads instead.
  */
 export default function BotSubthreads() {
   const { botId } = useLocalSearchParams<{ botId?: string }>();
-  const { data: session } = authClient.useSession();
+  const { data: session, isPending } = authClient.useSession();
+  const deployment = useLoad(queries.deployment(), Boolean(session));
   const offer = useRedesign();
-  const bots = useLoad(queries.bots(), Boolean(session));
-  const [error, setError] = useState("");
-  if (!offer.on || !botId) return <Redirect href="/" />;
-  const bot = bots.data?.find((one) => one.id === botId);
-  return (
-    <Screen>
-      <Stack.Screen options={{ title: bot?.name ?? "" }} />
-      <SubthreadList
-        offer={offer}
-        botId={botId}
-        working={Boolean(session)}
-        wide={false}
-        open={null}
-        onOpen={(channelId) =>
-          router.push({ pathname: "/conversation", params: { channelId } })
-        }
-        onFirst={() => {}}
-        query=""
-        searchOpen={false}
-        setError={setError}
-        notices={error ? <Notice message={error} /> : undefined}
-        refreshOrganizations={async () => {}}
-      />
-    </Screen>
-  );
+  const known =
+    !isPending &&
+    (!session || deployment.data !== undefined || Boolean(deployment.error));
+  const shown = known && offer.on && botId ? botId : null;
+  useEffect(() => {
+    if (shown) openBotSubthreads(shown, (href) => router.replace(href));
+  }, [shown]);
+  if (!known || shown) return null;
+  return <Redirect href="/" />;
 }

@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { BotSetupFieldPage } from "@/components/bot-profile/setup-fields";
+import { setupFieldToBotSettings } from "./-bot-settings-address";
 
 /**
  * One text field of a Bot's Setup (Name, Title, What it does, Instructions, Agent URL), on a screen
@@ -8,6 +9,9 @@ import { BotSetupFieldPage } from "@/components/bot-profile/setup-fields";
 export const Route = createFileRoute(
   "/_authed/_app/bots/$agentId/setup_/$field",
 )({
+  // In the new design: the Bot settings page the field is edited on.
+  beforeLoad: ({ context, params }) =>
+    setupFieldToBotSettings(context.queryClient, params.agentId, params.field),
   component: FieldRoute,
 });
 

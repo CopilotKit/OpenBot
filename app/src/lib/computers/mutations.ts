@@ -12,8 +12,10 @@ import {
 } from "@/lib/api/generated/boundaries/boundaries";
 import {
   clearComputerBrowser,
+  pauseComputer,
   resetComputer,
   restoreComputer,
+  resumeComputer,
   stopComputer,
   updateComputer,
 } from "@/lib/api/generated/computers/computers";
@@ -37,7 +39,6 @@ import {
   type ComputerStatus,
   computerKeys,
 } from "./queries";
-import { startComputer } from "./screen";
 
 /**
  * Stopping frees the container; resetting also deletes the browser profiles on it; updating moves
@@ -295,25 +296,35 @@ export function restoreSettled(queryClient: QueryClient, botId: string) {
 }
 
 /**
- * Start this Bot's computer while it is off, with the same call opening its screen makes
- * (`startComputer`): Computer settings' Resume computer, for anybody who may use the Bot. The server
- * answers at once with the computer's state, which the status read takes, and then follows while it
- * starts. A refusal asking again can't change (the organization is at its computer limit, say) is
- * thrown, so the screen says why the computer stays off.
+ * Pause or resume this Bot's use of the person's own computer (`pauseComputer`, `resumeComputer`):
+ * Computer settings' Pause computer and, while it is paused, Resume computer. Paused, its browser
+ * closes and nothing starts, wakes or acts on it for this Bot and person; resuming never starts it.
+ * The server answers with the computer's status, paused or not, which the status read takes at once.
+ * A refusal (others share the computer, or it is in use) is thrown with the server's own sentence,
+ * which the page says.
  */
-export function wakeComputerMutationOptions(queryClient: QueryClient) {
+export function pauseComputerMutationOptions(
+  queryClient: QueryClient,
+  pause: boolean,
+) {
   return mutationOptions({
-    mutationFn: async (botId: string) => {
-      const answer = await startComputer(botId);
-      if (answer.refused) throw answer.refused;
-      return answer.state;
-    },
-    onSuccess: (state, botId) => {
-      if (state)
-        queryClient.setQueryData<ComputerStatus>(
-          computerKeys.status(botId),
-          (held) => held && { ...held, state },
-        );
+    mutationKey: [...computerKeys.all, pause ? "pause" : "resume"] as const,
+    mutationFn: (botId: string) =>
+      (pause ? pauseComputer : resumeComputer)(
+        organizationId(),
+        botId,
+        { "Idempotency-Key": idempotencyKey() },
+        {
+          fallback: pause
+            ? "The computer could not be paused."
+            : "The computer could not be resumed.",
+        },
+      ),
+    onSuccess: (answer, botId) => {
+      queryClient.setQueryData<ComputerStatus>(
+        computerKeys.status(botId),
+        answer,
+      );
       return queryClient.invalidateQueries({
         queryKey: computerKeys.status(botId),
       });

@@ -101,6 +101,8 @@ const PICKERS = [
   "app/new-conversation.tsx",
   "app/routine-form.tsx",
   "src/shared-conversation/people-sheet.tsx",
+  // The Subthreads tab's title: "Show subthreads from" (src/subthreads/scope-sheet.tsx draws what it is given).
+  "app/(tabs)/(conversations)/index.tsx",
 ];
 
 test.each(PICKERS)(

@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { IconCreditCard, IconSettings } from "@/components/icons";
 import { routeExists } from "@/components/layout/redesign-page";
@@ -11,6 +12,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { type PlanStatus, planQueryOptions } from "@/lib/plan/queries";
 import { cn } from "@/lib/utils";
 import { useShell } from "./shell-state";
 
@@ -37,7 +39,80 @@ export function useBillingAddress(): string {
   );
 }
 
-/** The plan entry: Settings, at Billing. */
+/** How close to the limit the meter turns to the alert colour, as the design's "Trial ending". */
+const RUNS_LOW = 50;
+
+export type RunsMeter = { used: number; limit: number };
+
+/**
+ * The person's free runs, for the plan entry's ring: billing's own count and allowance (the plan
+ * read, the count the server holds runs back by, the same the heads-up and the Plan row read), used
+ * up included. Null where no plan is needed (self-hosted, the personal edition, OpenBot Desktop's
+ * own), once the organization is on the plan, and on a server that sends no count: there the entry
+ * keeps today's card.
+ */
+export function runsMeter(plan: PlanStatus | undefined): RunsMeter | null {
+  if (
+    plan?.required !== true ||
+    plan.status !== "free" ||
+    typeof plan.freeRunsUsed !== "number" ||
+    typeof plan.freeRunsLimit !== "number" ||
+    plan.freeRunsLimit < 1
+  )
+    return null;
+  return {
+    used: Math.min(plan.freeRunsUsed, plan.freeRunsLimit),
+    limit: plan.freeRunsLimit,
+  };
+}
+
+/** "212 / 500 runs", as the design's hover card says it. */
+export function runsWords({ used, limit }: RunsMeter): string {
+  return `${used} / ${limit} runs`;
+}
+
+/** The ring: the share of the free runs used, drawn from the top, clockwise. */
+function RunsRing({ used, limit }: RunsMeter) {
+  const share = Math.min(100, (used * 100) / limit);
+  return (
+    <svg aria-hidden="true" className="runs-ring" viewBox="0 0 20 20">
+      <circle cx="10" cy="10" r="7.6" />
+      <circle
+        cx="10"
+        cy="10"
+        pathLength="100"
+        r="7.6"
+        strokeDasharray={`${share} 100`}
+        transform="rotate(-90 10 10)"
+      />
+    </svg>
+  );
+}
+
+/** The plan entry's meter, or null where it keeps today's card (`runsMeter`). */
+export function useRunsMeter(): RunsMeter | null {
+  return runsMeter(useQuery(planQueryOptions()).data);
+}
+
+/**
+ * What the plan entry's hover card says: "Free runs" and how many of them are used, or "Billing"
+ * where there is no meter.
+ */
+export function BillingHint() {
+  const meter = useRunsMeter();
+  if (!meter) return "Billing";
+  return (
+    <span className="runs-hint">
+      <strong>Free runs</strong>
+      <span>{runsWords(meter)}</span>
+    </span>
+  );
+}
+
+/**
+ * The plan entry: Settings, at Billing. On the free runs it draws the design's ring, how much of
+ * them is used, in the alert colour once 50 or fewer are left; anywhere else today's card.
+ */
 export function BillingEntry({
   className,
   labelClassName,
@@ -46,18 +121,29 @@ export function BillingEntry({
   labelClassName?: string;
 }) {
   const to = useBillingAddress();
+  const meter = useRunsMeter();
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
   return (
     <Link
       aria-current={pathname === to ? "page" : undefined}
+      aria-description={
+        meter ? `${meter.used} of ${meter.limit} free runs used` : undefined
+      }
       aria-label="Billing"
       className={className}
+      data-attention={
+        meter && meter.limit - meter.used <= RUNS_LOW ? "" : undefined
+      }
       data-settings-opener="billing"
       to={to}
     >
-      <IconCreditCard aria-hidden="true" />
+      {meter ? (
+        <RunsRing limit={meter.limit} used={meter.used} />
+      ) : (
+        <IconCreditCard aria-hidden="true" />
+      )}
       <span className={labelClassName}>Billing</span>
     </Link>
   );

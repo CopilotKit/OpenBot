@@ -3,10 +3,10 @@ import { Modal, Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BotOrb, Icon, Text } from "../components";
 import { IconCheck, IconLayoutGrid } from "../icons";
-import { type ScopeBot, scopeChoices } from "./scope";
-
 /** A Bot the sheet lists, drawn in the finish it saved. */
-export type ScopeSheetBot = ScopeBot & {
+export type ScopeSheetBot = {
+  id: string;
+  name: string;
   avatarSeed?: string | null;
   finish?: string | null;
 };
@@ -22,15 +22,13 @@ export type ScopeSheetBot = ScopeBot & {
 export function ScopeSheet({
   open,
   bots,
-  order,
   chosen,
   onPick,
   onClose,
 }: {
   open: boolean;
-  /** The Bots the person's lists draw (useListedBots): the coordinator's and any hidden left out. */
+  /** Every Bot picker's Bots (usePickableBots): in the person's own order, none hidden, not the coordinator's. */
   bots: readonly ScopeSheetBot[];
-  order: Parameters<typeof scopeChoices>[1];
   /** The Bot shown, or null for All Bots. */
   chosen: string | null;
   onPick: (botId: string | null) => void;
@@ -49,31 +47,26 @@ export function ScopeSheet({
         style={{ paddingBottom: Math.max(12, insets.bottom) }}
       >
         <ScrollView>
-          <ScopeChoices
-            bots={bots}
-            order={order}
-            chosen={chosen}
-            onPick={onPick}
-          />
+          <ScopeChoices bots={bots} chosen={chosen} onPick={onPick} />
         </ScrollView>
       </View>
     </Modal>
   );
 }
 
-/** The sheet's content: its heading, All Bots, then the person's Bots in their own order. The gallery draws it too. */
+/**
+ * The sheet's content: its heading, All Bots, then the Bots given, in the order given (the picker's: the person's
+ * own). The gallery draws it too.
+ */
 export function ScopeChoices({
-  bots,
-  order,
+  bots: choices,
   chosen,
   onPick,
 }: {
   bots: readonly ScopeSheetBot[];
-  order: Parameters<typeof scopeChoices>[1];
   chosen: string | null;
   onPick: (botId: string | null) => void;
 }) {
-  const choices = scopeChoices(bots, order);
   return (
     <View>
       <View className="items-center px-[21px] pt-4 pb-2">

@@ -57,8 +57,16 @@ export type PersonInIt = {
   /** Started it: the one who may take others out, and who can't leave while others are in it. */
   creator: boolean;
 };
-/** A Bot in the conversation. */
-export type BotInIt = { id: string; name: string };
+/**
+ * A Bot in the conversation, with what its orb is drawn from as the members list says it (the same for everyone in
+ * it, so a Bot somebody else brought in is drawn in its own finish); absent from a server before it.
+ */
+export type BotInIt = {
+  id: string;
+  name: string;
+  avatarSeed?: string;
+  finish?: string | null;
+};
 
 /** Its people, in the server's order. */
 export function peopleOf(members: readonly ConversationMember[]): PersonInIt[] {
@@ -76,7 +84,12 @@ export function peopleOf(members: readonly ConversationMember[]): PersonInIt[] {
 export function botsOf(members: readonly ConversationMember[]): BotInIt[] {
   return members
     .filter((member) => member.kind === "bot")
-    .map((member) => ({ id: member.id, name: member.name ?? "" }));
+    .map((member) => ({
+      id: member.id,
+      name: member.name ?? "",
+      ...(member.avatarSeed ? { avatarSeed: member.avatarSeed } : {}),
+      ...(member.finish ? { finish: member.finish } : {}),
+    }));
 }
 
 /** What a person is called: their name, else their address, else the web app's word for neither. */

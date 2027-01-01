@@ -26,7 +26,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { shownSubtitle } from "@/lib/agents/subtitle";
-import { SHARED_BOT_LINE } from "@/lib/app-access/restriction";
+import { useWhoseBot } from "@/lib/agents/whose";
 import {
   setBotNotifyMutationOptions,
   setBotPausedMutationOptions,
@@ -35,7 +35,6 @@ import {
   type BotNotify,
   botLifecycleQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 import { BotActivityRow } from "./activity";
@@ -58,20 +57,7 @@ export function BotProfileHeader({
   > &
     Partial<Pick<AgentProfile, "mine" | "ownerless">>;
 }) {
-  const team =
-    useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "team";
-  /*
-   * WHOSE IT IS, in the team edition: the person's own, or one nobody owns that everyone in the
-   * organization uses, which only an admin gives apps. FOUND IN DOGFOODING: a member asked his
-   * organization's shared assistant for an app, not knowing it wasn't his, or why that mattered.
-   */
-  const whose = !team
-    ? null
-    : agent.ownerless === true
-      ? `${SHARED_BOT_LINE}.`
-      : agent.mine === true
-        ? "Your Bot."
-        : null;
+  const whose = useWhoseBot(agent);
   return (
     <div className="mt-6 flex items-center gap-3">
       <AbstractAvatar

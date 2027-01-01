@@ -1,7 +1,14 @@
+import { isBotSettingsPage } from "@openbot/shared/bot-settings-addresses";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { z } from "zod";
 import { AgentProfile } from "@/components/agents/agent-profile";
 import { ConversationApprovals } from "@/components/approvals/inline-approval";
@@ -13,6 +20,7 @@ import {
 import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewer";
 import { ConversationPrivacy } from "@/components/bot-admin/sharing/conversation-privacy";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
+import { BotSettingsFromAddress } from "@/components/bot-settings/from-address";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
   CanvasButton,
@@ -78,6 +86,8 @@ import {
   SMALL_SCREEN,
   useMedia,
 } from "@/components/redesign-shell/shell-state";
+import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
+import { StartGroupDialog } from "@/components/shared-conversation/start-group-dialog";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
@@ -101,8 +111,7 @@ import {
 import {
   useMainChats,
   useNoBotComputers,
-  useRedesign,
-  useSharedConversations,
+  useSharedConversationsStart,
 } from "@/lib/deployment/queries";
 import { useConnectionLost } from "@/lib/desktop/connection-lost";
 import { useOpensFromHere } from "@/lib/history-trail";
@@ -113,6 +122,7 @@ import {
   TranscriptScrollerReport,
   useConversationReading,
 } from "@/lib/phone/conversation-reading";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { loadFirstScreen } from "@/lib/route-data";
 import { taskListQueryOptions } from "@/lib/tasks/queries";
 
@@ -137,6 +147,16 @@ const chatSearchSchema = z.object({
    * the people and Bots picked (start-group-dialog.tsx). Set by Add people and the chat's options menu.
    */
   startGroup: z.boolean().optional(),
+  /**
+   * In the new design, a page of Bot settings to open beside the chat: where a page's address
+   * (`/bots/<id>?settings=<page>`, shared/bot-settings-addresses.ts) lands. Taken off the address
+   * once the panel is open, so a reload doesn't open it again. Anything else is ignored.
+   */
+  botSettings: z
+    .string()
+    .optional()
+    .transform((value) => (isBotSettingsPage(value) ? value : undefined))
+    .catch(undefined),
   ...artifactPanelSearch,
 });
 
@@ -175,6 +195,8 @@ function RouteComponent() {
     artifact,
     artifactVersion,
     ask,
+    botSettings,
+    startGroup,
   } = Route.useSearch();
   /*
    * A link's words go in the box before the box reads what it keeps (`putWordsInBox`): this renders
@@ -207,13 +229,14 @@ function RouteComponent() {
         channel={channel.data}
       />
     ) : null;
-  // Add people, for a person the server offers shared conversations to.
-  const sharedOffered = useSharedConversations();
+  // Add people, for a person the server lets start a shared conversation: offered them, with
+  // somebody else in the organization to add.
+  const sharedOffered = useSharedConversationsStart();
   /*
    * The new design's head carries Call and the live call (voice-call-slot.ts), and ends in the
    * conversation's options. On a phone, Files, Canvas and Computer move from the head into them.
    */
-  const redesign = useRedesign();
+  const redesign = useRedesignDrawn();
   const callSlot = useNewCallSlot();
   const phone = useMedia(SMALL_SCREEN);
   const toolsInOptions = mainHeading !== null && phone;
@@ -255,6 +278,16 @@ function RouteComponent() {
       search: (previous) => ({ ...previous, ask: undefined }),
     });
   }, [ask, navigate]);
+  // The new design's side panel, where a page of Bot settings an address names opens.
+  const sidePanel = useSidePanelIfAny();
+  const settingsOpened = useCallback(
+    () =>
+      void navigate({
+        replace: true,
+        search: (previous) => ({ ...previous, botSettings: undefined }),
+      }),
+    [navigate],
+  );
   const opensFromHere = useOpensFromHere();
   const isSettingsOpen = settings === true;
   const prefersReducedMotion = useReducedMotion();
@@ -396,6 +429,13 @@ function RouteComponent() {
          * back to this conversation (lib/history-trail.ts). `contents`: no box, so no layout.
          */}
         <div className="contents" onClickCapture={opensFromHere}>
+          {sidePanel && botSettings && agentId ? (
+            <BotSettingsFromAddress
+              at={{ botId: agentId, chatId: channelId }}
+              onOpened={settingsOpened}
+              page={botSettings}
+            />
+          ) : null}
           <DetailPanel
             onClose={() => show(null)}
             open={
@@ -607,10 +647,22 @@ function RouteComponent() {
                         <Button
                           aria-label="Add people"
                           render={
-                            <Link
-                              search={{ from: channelId }}
-                              to="/channel/new"
-                            />
+                            // The new design starts the group in place (Start a group); today's goes to New chat.
+                            redesign ? (
+                              <Link
+                                from={Route.fullPath}
+                                search={(prev) => ({
+                                  ...prev,
+                                  startGroup: true,
+                                })}
+                                to="."
+                              />
+                            ) : (
+                              <Link
+                                search={{ from: channelId }}
+                                to="/channel/new"
+                              />
+                            )
                           }
                           size="icon"
                           variant="ghost"
@@ -731,6 +783,22 @@ function RouteComponent() {
             </TranscriptScrollerReport.Provider>
           </DetailPanel>
         </div>
+        {redesign && sharedOffered && leadBot ? (
+          <StartGroupDialog
+            bot={{ id: leadBot.id, name: leadBot.name }}
+            from={channelId}
+            onOpenChange={(open) =>
+              void navigate({
+                replace: true,
+                search: (previous) => ({
+                  ...previous,
+                  startGroup: open ? true : undefined,
+                }),
+              })
+            }
+            open={startGroup === true}
+          />
+        ) : null}
       </VoiceCallSlot.Provider>
     </CanvasContext.Provider>
   );

@@ -90,6 +90,20 @@
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * A ROW'S COUNT in words at its end, before the chevron (the design's .wsSuffix): how many Bots, how
+ * many connector requests wait, how many setup items need something. Muted 13px, never wrapped.
+ */
+.settings-suffix {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .settings-nav-item:hover {
   background: var(--accent);
   color: var(--foreground);
@@ -146,6 +160,66 @@
 
 .redesign-page [data-slot="page-section"]:has([data-pref="profile"]) + * {
   margin-top: 29px;
+}
+
+/*
+ * THE PLAN ENTRY'S RING (the design's .miniMeter), on the free runs: a pale track and the share
+ * used, in the focus colour, the alert colour once few are left. 17px in a page's head; in the rail
+ * 32px where the card icon's 20px and its margins were (28px with names shown), so nothing moves.
+ */
+.runs-ring {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  fill: none;
+  stroke-width: 2.4;
+}
+
+.runs-ring circle:first-child {
+  stroke: color-mix(in srgb, var(--muted-foreground) 24%, transparent);
+}
+
+.runs-ring circle:last-child {
+  stroke: var(--ring);
+  stroke-linecap: round;
+}
+
+[data-attention] > .runs-ring circle:last-child {
+  stroke: var(--destructive);
+}
+
+.bot-rail .rail-usage > svg.runs-ring {
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  overflow: visible;
+}
+
+.bot-rail .rail-usage > .runs-ring circle {
+  r: 8.2px;
+  stroke-width: 1.22;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-usage > svg.runs-ring {
+  width: 28px;
+  height: 28px;
+  margin-inline: 0;
+}
+
+/* Its hover card: "Free runs", then how many are used, muted. */
+.runs-hint {
+  display: grid;
+  gap: 2px;
+  text-align: start;
+}
+
+.runs-hint strong {
+  font-weight: 575;
+}
+
+.runs-hint span:last-child {
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
 }
 
 /* The design narrows the column to 185px on a small desktop window. */

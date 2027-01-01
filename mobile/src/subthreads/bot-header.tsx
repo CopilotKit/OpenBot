@@ -1,5 +1,5 @@
 import { Pressable, View } from "react-native";
-import { BotOrb, Icon, Text } from "../components";
+import { BotOrb, cn, Icon, Text } from "../components";
 import { IconAdjustmentsHorizontal, IconPlus } from "../icons";
 
 /** The Bot a list of one Bot's subthreads belongs to: drawn in the finish it saved, with its seed. */
@@ -19,11 +19,17 @@ export type HeaderBot = {
  */
 export function BotSubthreadsHeader({
   bot,
+  unread = false,
+  dot,
   onChat,
   onSettings,
   onNew,
 }: {
   bot: HeaderBot;
+  /** Something in the Bot's main chat is new to the person, as the server says it: a dot at the end, and "Unread". */
+  unread?: boolean;
+  /** The dot's colour: the Bot's, from its saved finish. The accent without one. */
+  dot?: string;
   onChat: () => void;
   onSettings: () => void;
   onNew: () => void;
@@ -34,6 +40,7 @@ export function BotSubthreadsHeader({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Chat with ${bot.name}`}
+          accessibilityHint={unread ? "Unread" : undefined}
           onPress={onChat}
           className="h-11 min-w-0 flex-1 flex-row items-center gap-2.5 rounded-[3px] px-2.5 active:bg-fill"
         >
@@ -50,6 +57,15 @@ export function BotSubthreadsHeader({
           >
             {`Chat with ${bot.name}`}
           </Text>
+          {unread ? (
+            <View
+              className={cn(
+                "ml-auto mr-1 size-[7px] rounded-full",
+                !dot && "bg-accent",
+              )}
+              style={dot ? { backgroundColor: dot } : undefined}
+            />
+          ) : null}
         </Pressable>
         <Pressable
           accessibilityRole="button"

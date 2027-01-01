@@ -11,6 +11,7 @@ import {
   IconDeviceDesktopDown,
   IconExternalLink,
   IconInfoCircle,
+  IconLayoutGrid,
   IconLifebuoy,
 } from "@/components/icons";
 import { useShownVersion } from "@/components/layout/openbot-version";
@@ -36,8 +37,8 @@ export const Route = createFileRoute("/_authed/settings/help")({
 
 /**
  * HELP, opened from Help on General in the new design: what the account menu's Help holds (Report a
- * bug, Get the desktop app, Get troubleshooting logs), the keyboard shortcuts, and which OpenBot this
- * is. Each row does the real thing: nothing here is a stand-in.
+ * bug, Get the desktop app, Get troubleshooting logs), the Components gallery, the keyboard shortcuts,
+ * and which OpenBot this is. Each row does the real thing: nothing here is a stand-in.
  */
 function RouteComponent() {
   const reports = useOffersBugReports();
@@ -104,6 +105,21 @@ function RouteComponent() {
       <ItemContent>
         <ItemTitle>Get troubleshooting logs</ItemTitle>
       </ItemContent>
+    </Item>,
+    // What a Bot can draw in a conversation: today's Settings → OpenBot → Components gallery.
+    <Item
+      data-pref="components-gallery"
+      key="components-gallery"
+      render={(props) => <Link to="/settings/components-gallery" {...props} />}
+      size="sm"
+    >
+      <ItemMedia variant="icon">
+        <IconLayoutGrid />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>Components gallery</ItemTitle>
+      </ItemContent>
+      <IconChevronRight className="icon-chevron-right" />
     </Item>,
   ].filter(Boolean);
 

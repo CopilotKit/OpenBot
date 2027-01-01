@@ -133,6 +133,17 @@ const ACTIONS: Record<
     running: "Turning on",
     done: "Starting",
   },
+  pause_computer: {
+    icon: IconPlayerPause,
+    running: "Pausing",
+    done: "Paused",
+    takes: true,
+  },
+  resume_computer: {
+    icon: IconPlayerPlay,
+    running: "Resuming",
+    done: "Resumed",
+  },
 };
 
 /** Where a computer is, in the words the Computer beside a conversation uses: its badge, and its line. */
@@ -451,6 +462,9 @@ function Done({ result }: { result: ManageBotResult }) {
       ) : null;
     }
     case "turn_on_computer":
+    case "pause_computer":
+    case "resume_computer":
+      // The Computer row as it now stands: where it is after Turn on, or paused after Pause and Resume.
       return (
         <CardRows>
           <Item size="sm">
@@ -460,7 +474,11 @@ function Done({ result }: { result: ManageBotResult }) {
             <ItemContent className="min-w-0">
               <ItemTitle>Computer</ItemTitle>
               <ItemDescription>
-                {computerWords(result.computer).line}
+                {action === "turn_on_computer"
+                  ? computerWords(result.computer).line
+                  : (result.computer?.paused ?? action === "pause_computer")
+                    ? "Paused for you. Its browser is closed, and it does nothing on the computer for you until you resume it."
+                    : "It can use its computer for you again. It starts on the Bot's next action."}
               </ItemDescription>
             </ItemContent>
           </Item>
@@ -522,6 +540,10 @@ function doneCaption(result: ManageBotResult): string {
     }
     case "restore_computer":
       return restoredCaption(result.savedCopies?.restore ?? null);
+    case "pause_computer":
+      return "Its computer is paused for you.";
+    case "resume_computer":
+      return "Its computer is back in use for you.";
     case "turn_on_computer":
       return computerWords(result.computer).ok
         ? "Turned on for you. It turns off again once nobody has used it for a while."
@@ -666,10 +688,15 @@ export function ManageBotApproval({
       </div>
     );
   /*
-   * Stopping a handed task and restoring a computer reach only the person's own: the sentence, the
-   * row as it changes, and what else waits on it, said once under them.
+   * Stopping a handed task, restoring a computer, and pausing or resuming it reach only the person's
+   * own: the sentence, the row as it changes, and what else waits on it, said once under them.
    */
-  if (action === "stop_handed_work" || action === "restore_computer")
+  if (
+    action === "stop_handed_work" ||
+    action === "restore_computer" ||
+    action === "pause_computer" ||
+    action === "resume_computer"
+  )
     return (
       <div className="flex flex-col gap-3">
         <p className="text-sm">{change.summary}</p>

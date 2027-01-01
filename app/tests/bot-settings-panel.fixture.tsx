@@ -174,15 +174,69 @@ async function answer(
       botComputers: true,
       botBrowserSignIns: true,
       conversationFiles: true,
+      botAdmin: true,
     });
-  // Its computer, for Computer settings: up and idle, its browser signed in to one site until it
-  // is signed out, and no saved copies (the design's frame of the page).
+  // Setup's kept pages: the Bots it may ask (Sales), what a reset would delete, and the models
+  // people may use with it.
+  if (method === "GET" && path === `${org}/bots/${BOT.id}/handoff`)
+    return Response.json({
+      enabled: true,
+      canGrant: true,
+      reachable: ["sales"],
+      grantable: true,
+    });
+  if (method === "POST" && path === `${org}/bots/read`)
+    return Response.json({ bots: LISTED.filter((bot) => bot.id === "sales") });
+  if (method === "POST" && path === `${org}/bots/${BOT.id}/reset`)
+    return Response.json({
+      validateOnly: true,
+      deleted: {
+        conversations: 12,
+        sharedConversationsKept: 2,
+        memorySources: 0,
+        memories: 8,
+        routines: 1,
+        responsibilities: 0,
+        followUps: 0,
+        formedMemories: 0,
+        backgroundResearch: 0,
+        standingApprovals: 3,
+      },
+    });
+  if (method === "GET" && path === `${org}/bots/${BOT.id}/models`)
+    return Response.json({
+      botId: BOT.id,
+      defaultModel: null,
+      allowed: "all",
+      models: [],
+      chosenHere: true,
+    });
+  // Its computer, for Computer settings: up and idle, the person's own to pause, its browser signed
+  // in to one site until it is signed out, one login saved for it, and no saved copies (the design's
+  // frame of the page).
   const computer = `${org}/computers/${BOT.id}`;
   if (method === "GET" && path === computer)
     return Response.json({
       botId: BOT.id,
       state: "ready",
       activity: { state: "idle", since: null, conversation: null },
+      pausable: true,
+      paused: false,
+    });
+  if (method === "GET" && path === `${org}/people/me/saved-logins`)
+    return Response.json({
+      savedLogins: [
+        {
+          id: "login-1",
+          origin: "https://ledger.example",
+          username: "dana@acme.example",
+          createdAt: "2026-12-20T10:00:00Z",
+          updatedAt: "2026-12-20T10:00:00Z",
+          lastUsedAt: null,
+        },
+      ],
+      passwordManager: true,
+      nextCursor: null,
     });
   if (method === "GET" && path === `${computer}/browser/sign-ins`)
     return Response.json({ signIns });

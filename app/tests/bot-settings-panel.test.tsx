@@ -35,13 +35,16 @@ import { closeBotMaker } from "@/lib/bot-maker";
 import { queryClient } from "@/query-client";
 import {
   answerBotsList,
+  BOTS_PATH,
   botOperationPath,
   botPath,
   botResponse,
+  handoffResponse,
   lifecycleOf,
   lifecycleResponse,
   noContent,
   problemResponse,
+  resetResponse,
   type SentRequest,
   sentRequest,
 } from "./bots-api";
@@ -785,17 +788,48 @@ function servingComputer(
     windows = false,
     removing = false,
     admin = false,
+    pausable = true,
+    paused = false,
+    refusePause,
+    logins = [],
+    copies = [{ id: "copy-1", takenAt: "2026-12-30T03:00:00Z", kind: "daily" }],
   }: {
+    /** The computer's saved copies, as listWorkspaceSnapshots answers them. */
+    copies?: { id: string; takenAt: string; kind: string }[];
     state?: string;
     activity?: string;
     desktop?: boolean;
     windows?: boolean;
     removing?: boolean;
     admin?: boolean;
+    /** What getComputer says of pausing: this person may (their own computer), and it is paused. */
+    pausable?: boolean;
+    paused?: boolean;
+    /** pauseComputer refuses as the spec's 409 does: others share the computer, or it is in use. */
+    refusePause?: "shared" | "inUse";
+    /** The person's saved logins for the sites this Bot signed in to (listSavedLogins with botId). */
+    logins?: { id: string; origin: string; username: string }[];
   } = {},
 ) {
   serving(bot, writes);
   const rest = globalThis.fetch;
+  let saved = logins.map((login) => ({
+    ...login,
+    createdAt: "2026-12-20T10:00:00Z",
+    updatedAt: "2026-12-20T10:00:00Z",
+    lastUsedAt: null,
+  }));
+  const status = () => ({
+    botId: bot.id,
+    state,
+    activity: {
+      state: activity,
+      since: activity === "idle" ? null : "2026-12-31T10:00:00Z",
+      conversation: null,
+    },
+    pausable,
+    paused,
+  });
   let signIns = [{ site: "https://folio.example", signedInAt: SIGNED_IN_AT }];
   let restore: unknown = null;
   let grants = desktop
@@ -913,19 +947,61 @@ function servingComputer(
     if (path === "/api/v2/organizations/default/conversations/chat-1/files")
       return Response.json({ items: [], nextCursor: null });
     if (path === COMPUTER && sent.method === "GET")
-      return Response.json({
-        botId: bot.id,
-        state,
-        activity: {
-          state: activity,
-          since: activity === "idle" ? null : "2026-12-31T10:00:00Z",
-          conversation: null,
-        },
-      });
-    if (path === `${COMPUTER}/wake`) {
+      return Response.json(status());
+    if (path === `${COMPUTER}/pause`) {
       writes.push(sent);
-      state = "starting";
-      return Response.json({ botId: bot.id, state });
+      if (refusePause)
+        return Response.json(
+          refusePause === "shared"
+            ? {
+                type: "https://open.bot/errors/conflict",
+                title: "The request conflicts with the current state.",
+                status: 409,
+                detail:
+                  "Everyone who uses this Bot shares its computer, so one person can't pause it. An admin can stop it on the Computers page.",
+                code: "CONFLICT",
+                category: "conflict",
+                retryable: false,
+              }
+            : {
+                type: "https://open.bot/errors/computer-in-use",
+                title: "This computer is in use.",
+                status: 409,
+                detail:
+                  "Finish the current session before changing this computer.",
+                code: "COMPUTER_IN_USE",
+                category: "conflict",
+                retryable: true,
+              },
+          {
+            status: 409,
+            headers: { "Content-Type": "application/problem+json" },
+          },
+        );
+      // Paused: the Bot's browser closes, its files stay.
+      paused = true;
+      state = "absent";
+      return Response.json(status());
+    }
+    if (path === `${COMPUTER}/resume`) {
+      writes.push(sent);
+      // Resuming never starts it: it starts on the Bot's next action.
+      paused = false;
+      return Response.json(status());
+    }
+    if (path === `${ME_PATH}/saved-logins` && sent.method === "GET") {
+      const botId = new URL(sent.path, "http://x").searchParams.get("botId");
+      return Response.json({
+        savedLogins: botId === bot.id ? saved : [],
+        passwordManager: true,
+        nextCursor: null,
+      });
+    }
+    if (path.startsWith(`${ME_PATH}/saved-logins/`)) {
+      writes.push(sent);
+      const id = path.slice(`${ME_PATH}/saved-logins/`.length);
+      saved = saved.filter((login) => login.id !== id);
+      return new Response(null, { status: 204 });
     }
     if (path === `${COMPUTER}/browser/sign-ins` && sent.method === "GET")
       return Response.json({ signIns });
@@ -940,9 +1016,7 @@ function servingComputer(
         computer: "person:dana",
         available: true,
         canRestore: true,
-        snapshots: [
-          { id: "copy-1", takenAt: "2026-12-30T03:00:00Z", kind: "daily" },
-        ],
+        snapshots: copies,
         restore,
       });
     if (path === `${COMPUTER}/restore`) {
@@ -978,16 +1052,20 @@ async function openComputerSettingsPage(view: ReturnType<typeof render>) {
   return page;
 }
 
-test("Computer settings opens in the panel with how the computer stands, and Resume starts an off computer through the same call opening its screen makes", async () => {
+test("Computer settings opens in the panel with how the computer stands: asleep when off on its own, with nothing to resume", async () => {
   const writes: SentRequest[] = [];
   servingComputer(BOT, writes);
   const view = draw(BOT.id);
   const page = await openComputerSettingsPage(view);
 
+  // Off on its own is asleep, not paused: it starts on the Bot's next action, so nothing resumes it.
   const open = await within(page).findByRole("button", {
-    name: /^Open computer\s*Paused/,
+    name: /^Open computer\s*Asleep/,
   });
   expect(open).toBeTruthy();
+  expect(
+    within(page).queryByRole("button", { name: /^Resume computer/ }),
+  ).toBeNull();
   expect(
     within(page).getByText(
       "Files and sign-ins on this computer carry across chats.",
@@ -1001,29 +1079,128 @@ test("Computer settings opens in the panel with how the computer stands, and Res
     }),
   ).toBeNull();
 
-  fireEvent.click(
-    within(page).getByRole("button", { name: "Resume computer" }),
-  );
-  await waitFor(() =>
-    expect(writes.map((write) => [write.method, write.path])).toContainEqual([
-      "POST",
-      `${COMPUTER}/wake`,
-    ]),
-  );
-  expect(
-    writes.find((write) => write.path.endsWith("/wake"))?.key,
-  ).toBeTruthy();
-  // Starting now: the row says so, and there is nothing left to resume.
-  await within(page).findByRole("button", {
-    name: /^Open computer\s*Starting/,
-  });
-  expect(
-    within(page).queryByRole("button", { name: "Resume computer" }),
-  ).toBeNull();
+  expect(writes.filter((write) => write.method !== "GET")).toEqual([]);
 
   // Back returns to Bot settings.
   fireEvent.click(within(page).getByRole("button", { name: "Back" }));
   await view.findByRole("complementary", { name: "Bot settings" });
+});
+
+test("Pause computer pauses the Bot's computer for the person, and Resume computer resumes it without starting it", async () => {
+  const writes: SentRequest[] = [];
+  servingComputer(BOT, writes, { state: "ready" });
+  const view = draw(BOT.id);
+  const page = await openComputerSettingsPage(view);
+  await within(page).findByRole("button", { name: /^Open computer\s*Ready/ });
+
+  fireEvent.click(
+    await within(page).findByRole("button", { name: /^Pause computer/ }),
+  );
+  await waitFor(() =>
+    expect(
+      writes.find((write) => write.path === `${COMPUTER}/pause`),
+    ).toMatchObject({ method: "POST" }),
+  );
+  expect(
+    writes.find((write) => write.path === `${COMPUTER}/pause`)?.key,
+  ).toBeTruthy();
+  // The server's flag says paused: the row says so, and offers Resume in Pause's place.
+  await within(page).findByRole("button", {
+    name: /^Open computer\s*Paused/,
+  });
+  expect(
+    within(page).queryByRole("button", { name: /^Pause computer/ }),
+  ).toBeNull();
+
+  fireEvent.click(
+    within(page).getByRole("button", { name: /^Resume computer/ }),
+  );
+  await waitFor(() =>
+    expect(
+      writes.find((write) => write.path === `${COMPUTER}/resume`),
+    ).toMatchObject({ method: "POST" }),
+  );
+  // Resumed, it stays off until the Bot next needs it: asleep, never started from here.
+  await within(page).findByRole("button", {
+    name: /^Open computer\s*Asleep/,
+  });
+  await within(page).findByRole("button", { name: /^Pause computer/ });
+  expect(writes.some((write) => write.path.endsWith("/wake"))).toBe(false);
+});
+
+test("Pause says the server's own words when it refuses: others share the computer, or it is in use", async () => {
+  for (const [refusePause, said] of [
+    [
+      "shared",
+      "Everyone who uses this Bot shares its computer, so one person can't pause it. An admin can stop it on the Computers page.",
+    ],
+    ["inUse", "Finish the current session before changing this computer."],
+  ] as const) {
+    cleanup();
+    queryClient.clear();
+    globalThis.fetch = originalFetch;
+    servingComputer(BOT, [], { state: "ready", refusePause });
+    const view = draw(BOT.id);
+    const page = await openComputerSettingsPage(view);
+    fireEvent.click(
+      await within(page).findByRole("button", { name: /^Pause computer/ }),
+    );
+    expect((await within(page).findByRole("alert")).textContent).toBe(said);
+    // Nothing changed: it still stands as it did, with Pause to try again.
+    within(page).getByRole("button", { name: /^Open computer\s*Ready/ });
+  }
+});
+
+test("Pause shows only where the server says the person may pause it, and only while nothing uses the computer", async () => {
+  for (const options of [
+    { state: "ready", pausable: false },
+    { state: "ready", activity: "working" },
+    { state: "ready", activity: "held" },
+  ]) {
+    cleanup();
+    queryClient.clear();
+    globalThis.fetch = originalFetch;
+    servingComputer(BOT, [], options);
+    const view = draw(BOT.id);
+    const page = await openComputerSettingsPage(view);
+    await within(page).findByRole("button", { name: /^Open computer\s*\S/ });
+    await settleReactWork();
+    expect(
+      within(page).queryByRole("button", { name: /^Pause computer/ }),
+    ).toBeNull();
+  }
+});
+
+test("the logins saved for the sites this Bot signed in to are listed, and Forget removes one from the Vault, asked in the page", async () => {
+  const writes: SentRequest[] = [];
+  servingComputer(BOT, writes, {
+    state: "ready",
+    logins: [
+      { id: "login-1", origin: "https://www.folio.example", username: "dana" },
+    ],
+  });
+  const view = draw(BOT.id);
+  const page = await openComputerSettingsPage(view);
+  const row = await within(page).findByRole("button", {
+    name: /^folio\.example\s*dana/,
+  });
+  // Never a password: the site and the username, nothing else.
+  expect(row.textContent).not.toMatch(/password/i);
+  fireEvent.click(row);
+  const forget = within(page).getByRole("group", {
+    name: "Forget your login for folio.example?",
+  });
+  expect(writes.filter((write) => write.method !== "GET")).toEqual([]);
+  fireEvent.click(within(forget).getByRole("button", { name: "Forget" }));
+  await waitFor(() =>
+    expect(
+      writes.find((write) => write.path.endsWith("/saved-logins/login-1")),
+    ).toMatchObject({ method: "DELETE" }),
+  );
+  // Gone from the Bot's list at once, and the section with it.
+  await waitFor(() =>
+    expect(within(page).queryByText("Saved logins")).toBeNull(),
+  );
 });
 
 test("Sign out and Restore ask in the page, as the design does, and write through today's calls", async () => {
@@ -1063,11 +1240,11 @@ test("Sign out and Restore ask in the page, as the design does, and write throug
   );
   expect(within(page).queryByRole("group")).toBeNull();
   fireEvent.click(copy());
-  fireEvent.click(
-    within(
-      within(page).getByRole("group", { name: "Restore this copy?" }),
-    ).getByRole("button", { name: "Restore it" }),
-  );
+  // The confirm says, in today's words, that the whole computer goes back, for every Bot on it.
+  const asked = within(page).getByRole("group", { name: "Restore this copy?" });
+  expect(asked.textContent).toContain("for every Bot that runs on it");
+  expect(asked.textContent).toContain("so you can undo this");
+  fireEvent.click(within(asked).getByRole("button", { name: "Restore it" }));
   await waitFor(() =>
     expect(
       writes.find((write) => write.path.endsWith("/restore")),
@@ -1076,6 +1253,30 @@ test("Sign out and Restore ask in the page, as the design does, and write throug
   // The restore under way is said, and the copies wait for it.
   await within(page).findByRole("status");
   await waitFor(() => expect(copy().hasAttribute("disabled")).toBe(true));
+});
+
+/*
+ * What today's Computer page says beside its sign-ins and saved copies is said here too: what signing
+ * out doesn't do, how copies are kept, and that there are none yet, rather than no section at all.
+ */
+test("Signed in says what signing out leaves alone, and Saved copies says how copies are kept, even before the first", async () => {
+  servingComputer(BOT, [], { state: "ready", copies: [] });
+  const view = draw(BOT.id);
+  const page = await openComputerSettingsPage(view);
+  await within(page).findByRole("button", { name: /^folio\.example/ });
+  expect(
+    within(page).getByText(/^Signing out of a site doesn't sign the Bot out/),
+  ).toBeTruthy();
+  expect(
+    await within(page).findByRole("heading", { name: "Saved copies" }),
+  ).toBeTruthy();
+  expect(
+    within(page).getByText(/once a day and keeps the last 7\./),
+  ).toBeTruthy();
+  expect(within(page).getByText(/^No saved copies yet\./)).toBeTruthy();
+  expect(
+    within(page).queryByRole("button", { name: /Saved automatically/ }),
+  ).toBeNull();
 });
 
 test("while a Bot is using the computer, Sign out and Restore ask nothing and change nothing, and there is no Resume", async () => {
@@ -1276,4 +1477,479 @@ test("a person who isn't an admin sees no computers in Admin in Computer setting
         link.getAttribute("href")?.startsWith("/admin/computers"),
       ),
   ).toEqual([]);
+});
+
+/*
+ * WHAT TODAY'S BOT PAGE HAS AND THE DESIGN DOESN'T DRAW, KEPT IN BOT SETTINGS: Reset and Delete (today's
+ * Manage), which other Bots it may ask (today's Setup), Allowed models (today's dialog under Default
+ * model), the Connected agent's Agent URL and Key (today's screens of their own), whose the Bot is, the
+ * shared-account notice, System owned, and where a Bot can have a computer of its own. Each opens in
+ * the panel with the page beside it unmoved, writes through today's call, and a question page's Cancel
+ * writes nothing.
+ */
+
+const ORGANIZATION = "/api/v2/organizations/default";
+
+/**
+ * The server for Bot settings plus what Setup's kept pages read and write: which Bots it may ask
+ * (with a grant written at `/grants/bot:<id>`), what a reset would delete and the reset itself, the
+ * Bot's removal, its key's removal, its allowed models, and a shared account it can't use yet.
+ */
+function servingSetup(
+  bot: AgentProfile,
+  writes: SentRequest[],
+  {
+    edition = "team",
+    botAdmin = false,
+    hostedSignIn = false,
+    canGrant = true,
+    reachable = [SALES.id],
+    sharedApp = false,
+  }: {
+    edition?: "team" | "personal";
+    botAdmin?: boolean;
+    hostedSignIn?: boolean;
+    canGrant?: boolean;
+    reachable?: string[];
+    sharedApp?: boolean;
+  } = {},
+) {
+  serving(bot, writes, { others: [SALES] });
+  const rest = globalThis.fetch;
+  let key = bot.hasAuth;
+  const granted = [...reachable];
+  let allowed: { allowed: "all" | "some"; models: string[] } = {
+    allowed: "some",
+    models: ["openai/gpt-6.1-terra"],
+  };
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const sent = sentRequest(input, init);
+    const path = sent.path.split("?")[0];
+    if (path === `${ORGANIZATION}/deployment`)
+      return Response.json({
+        generativeUi: true,
+        selfHostBanner: false,
+        localEvaluation: false,
+        edition,
+        partialBotChanges: true,
+        redesign: true,
+        botAdmin,
+        hostedSignIn,
+      });
+    if (path === botOperationPath(bot.id, "handoff"))
+      return handoffResponse({ canGrant, reachable: [...granted] });
+    // readBots: the Bots named, as the server reads them.
+    const listed = answerBotsList(input, init, { visible: [bot, SALES] });
+    if (listed && path === `${BOTS_PATH}/read`) return listed;
+    const grants = `${botPath(bot.id)}/grants/`;
+    if (path?.startsWith(grants)) {
+      writes.push(sent);
+      const ref = decodeURIComponent(path.slice(grants.length)).replace(
+        /^bot:/,
+        "",
+      );
+      if (sent.method === "DELETE") granted.splice(granted.indexOf(ref), 1);
+      else granted.push(ref);
+      return sent.method === "PUT"
+        ? Response.json({ kind: "bot", ref, botId: bot.id })
+        : noContent();
+    }
+    if (path === botOperationPath(bot.id, "reset")) {
+      const { validateOnly } = sent.body as { validateOnly: boolean };
+      if (!validateOnly) writes.push(sent);
+      return resetResponse(
+        { conversations: 3, routines: 1, sharedConversationsKept: 1 },
+        validateOnly,
+      );
+    }
+    if (path === botPath(bot.id) && sent.method === "DELETE") {
+      writes.push(sent);
+      return noContent();
+    }
+    if (path === `${botPath(bot.id)}/remove-key`) {
+      writes.push(sent);
+      key = false;
+      return botResponse({ ...bot, hasAuth: key });
+    }
+    if (path === `${botPath(bot.id)}/models`) {
+      if (sent.method === "PUT") {
+        writes.push(sent);
+        allowed = sent.body as typeof allowed;
+        allowed.models ??= [];
+      }
+      return Response.json({
+        botId: bot.id,
+        defaultModel: null,
+        chosenHere: true,
+        ...allowed,
+      });
+    }
+    if (path === `${ORGANIZATION}/settings/apps`)
+      return Response.json({ lockedDown: sharedApp });
+    if (path === `${botPath(bot.id)}/shared-use`)
+      return Response.json({
+        apps: sharedApp
+          ? [
+              {
+                serverId: "hubspot",
+                title: "HubSpot",
+                approval: null,
+                needed: "read",
+                covered: false,
+              },
+            ]
+          : [],
+        pending: [],
+      });
+    if (path === `${ORGANIZATION}/shared-use-requests`) {
+      writes.push(sent);
+      return Response.json({ id: "request-1" }, { status: 201 });
+    }
+    return rest(input, init);
+  }) as unknown as typeof fetch;
+}
+
+/** The rows' titles on a page of the panel, in order. */
+function rowTitles(page: HTMLElement): (string | null)[] {
+  return [...page.querySelectorAll(".bot-settings-row b")].map(
+    (b) => b.textContent,
+  );
+}
+
+/** Open Bot settings, then Setup, and return Setup in the panel. */
+async function openSetup(view: ReturnType<typeof render>) {
+  const panel = await openPanel(view);
+  fireEvent.click(within(panel).getByRole("button", { name: /^Setup/ }));
+  return view.findByRole("complementary", { name: "Setup" });
+}
+
+/** What the app asked the server to change, as method and address. */
+const changes = (writes: SentRequest[]) =>
+  writes
+    .filter((write) => write.method !== "GET")
+    .map((write) => `${write.method} ${write.path}`);
+
+test("Setup ends with Bots it can ask after Default model, then Reset Bot and Delete Bot, each a page of the panel", async () => {
+  const writes: SentRequest[] = [];
+  servingSetup(BOT, writes);
+  const view = draw(BOT.id);
+  let setup = await openSetup(view);
+  await within(setup).findByRole("button", { name: /^Bots it can ask/ });
+  const titles = rowTitles(setup);
+  expect(titles.indexOf("Bots it can ask")).toBe(
+    titles.indexOf("Default model") + 1,
+  );
+  expect(titles.slice(-2)).toEqual(["Reset Bot", "Delete Bot"]);
+  // A change that can't be undone is drawn as one, and never as a link away.
+  for (const name of [/^Reset Bot/, /^Delete Bot/])
+    expect(
+      within(setup).getByRole("button", { name }).getAttribute("data-tone"),
+    ).toBe("danger");
+
+  for (const [row, title] of [
+    ["Bots it can ask", "Bots it can ask"],
+    ["Reset Bot", "Reset Bot?"],
+    ["Delete Bot", "Delete Bot?"],
+  ] as const)
+    [, setup] = await opensInPanel(view, setup, row, title, "Setup");
+  // Opening and leaving them asked nothing of the server.
+  expect(changes(writes)).toEqual([]);
+});
+
+test("Bots it can ask switches a Bot off through today's grant, in the panel", async () => {
+  const writes: SentRequest[] = [];
+  servingSetup(BOT, writes);
+  const view = draw(BOT.id);
+  const setup = await openSetup(view);
+  fireEvent.click(
+    await within(setup).findByRole("button", { name: /^Bots it can ask/ }),
+  );
+  const page = await view.findByRole("complementary", {
+    name: "Bots it can ask",
+  });
+  const sales = await within(page).findByRole("switch", {
+    name: "Let this Bot ask Sales",
+  });
+  await userEvent.setup({ document }).click(sales);
+  await waitFor(() =>
+    expect(changes(writes)).toEqual([
+      `DELETE ${botPath(BOT.id)}/grants/${encodeURIComponent("bot:sales")}`,
+    ]),
+  );
+  expect(shownRouter?.state.location.pathname).toBe("/");
+});
+
+test("Reset Bot lists what a reset deletes first, Cancel writes nothing, and Delete and reset resets through today's call", async () => {
+  const writes: SentRequest[] = [];
+  servingSetup(BOT, writes);
+  const view = draw(BOT.id);
+  let setup = await openSetup(view);
+  fireEvent.click(within(setup).getByRole("button", { name: /^Reset Bot/ }));
+  let page = await view.findByRole("complementary", { name: "Reset Bot?" });
+  // The server's counts, one line for each kind with something in it.
+  await waitFor(() =>
+    expect(within(page).getAllByRole("listitem")).toHaveLength(2),
+  );
+  fireEvent.click(within(page).getByRole("button", { name: "Cancel" }));
+  setup = await view.findByRole("complementary", { name: "Setup" });
+  expect(changes(writes)).toEqual([]);
+
+  fireEvent.click(within(setup).getByRole("button", { name: /^Reset Bot/ }));
+  page = await view.findByRole("complementary", { name: "Reset Bot?" });
+  const confirm = await within(page).findByRole("button", {
+    name: "Delete and reset",
+  });
+  await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(confirm);
+  await waitFor(() =>
+    expect(
+      writes.find((write) => write.path === botOperationPath(BOT.id, "reset")),
+    ).toMatchObject({ method: "POST", body: { validateOnly: false } }),
+  );
+  // Done is said, and Close goes back to Setup.
+  await within(page).findByRole("status");
+  fireEvent.click(within(page).getByRole("button", { name: "Close" }));
+  await view.findByRole("complementary", { name: "Setup" });
+});
+
+test("Delete Bot asks first, Cancel writes nothing, and Delete deletes the Bot through today's call and closes the panel", async () => {
+  const writes: SentRequest[] = [];
+  servingSetup(BOT, writes);
+  const view = draw(BOT.id);
+  let setup = await openSetup(view);
+  fireEvent.click(within(setup).getByRole("button", { name: /^Delete Bot/ }));
+  let page = await view.findByRole("complementary", { name: "Delete Bot?" });
+  fireEvent.click(within(page).getByRole("button", { name: "Cancel" }));
+  setup = await view.findByRole("complementary", { name: "Setup" });
+  expect(changes(writes)).toEqual([]);
+
+  fireEvent.click(within(setup).getByRole("button", { name: /^Delete Bot/ }));
+  page = await view.findByRole("complementary", { name: "Delete Bot?" });
+  fireEvent.click(within(page).getByRole("button", { name: "Delete" }));
+  await waitFor(() =>
+    expect(changes(writes)).toEqual([`DELETE ${botPath(BOT.id)}`]),
+  );
+  await waitFor(() =>
+    expect(
+      view.queryByRole("complementary", { name: "Delete Bot?" }),
+    ).toBeNull(),
+  );
+  // The conversation beside it stays where it was.
+  expect(shownRouter?.state.location.pathname).toBe("/");
+});
+
+test("somebody who may not manage the Bot can reset what it has with them, but has no Delete, and no Bots it can ask with nothing to read", async () => {
+  const theirs: AgentProfile = { ...BOT, canManage: false, mine: false };
+  servingSetup(theirs, [], { canGrant: false, reachable: [] });
+  const view = draw(theirs.id);
+  const setup = await openSetup(view);
+  await within(setup).findByRole("button", { name: /^Reset Bot/ });
+  expect(
+    within(setup).queryByRole("button", { name: /^Delete Bot/ }),
+  ).toBeNull();
+  expect(
+    within(setup).queryByRole("button", { name: /^Bots it can ask/ }),
+  ).toBeNull();
+});
+
+test("Allowed models opens from the Default model page, for whoever may choose them where Bot Admin is offered, and saves through today's call", async () => {
+  const writes: SentRequest[] = [];
+  servingSetup(BOT, writes, { botAdmin: true });
+  const view = draw(BOT.id);
+  const setup = await openSetup(view);
+  fireEvent.click(
+    within(setup).getByRole("button", { name: /^Default model/ }),
+  );
+  const model = await view.findByRole("complementary", {
+    name: "Default model",
+  });
+  const row = await within(model).findByRole("button", {
+    name: /^Allowed models/,
+  });
+  fireEvent.click(row);
+  const page = await view.findByRole("complementary", {
+    name: "Allowed models",
+  });
+  expect(shownRouter?.state.location.pathname).toBe("/");
+  const person = userEvent.setup({ document });
+  await person.click(
+    await within(page).findByRole("radio", { name: /All accessible models/ }),
+  );
+  await person.click(within(page).getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(
+      writes.find((write) => write.path === `${botPath(BOT.id)}/models`),
+    ).toMatchObject({ method: "PUT", body: { allowed: "all" } }),
+  );
+  // Saved, it goes back to Default model.
+  await view.findByRole("complementary", { name: "Default model" });
+});
+
+test("without Bot Admin, the Default model page offers no Allowed models", async () => {
+  servingSetup(BOT, []);
+  const view = draw(BOT.id);
+  const setup = await openSetup(view);
+  fireEvent.click(
+    within(setup).getByRole("button", { name: /^Default model/ }),
+  );
+  const model = await view.findByRole("complementary", {
+    name: "Default model",
+  });
+  await within(model).findByRole("link", { name: /^AI providers/ });
+  expect(
+    within(model).queryByRole("button", { name: /^Allowed models/ }),
+  ).toBeNull();
+});
+
+const CONNECTED: AgentProfile = {
+  ...BOT,
+  builtIn: false,
+  endpoint: "https://agent.example/ag-ui",
+  keyFromOpenBot: false,
+  hasAuth: true,
+};
+
+test("the Connected agent's Agent URL and Key open in the panel, not today's screens, and save through today's update", async () => {
+  const writes: SentRequest[] = [];
+  servingSetup(CONNECTED, writes);
+  const view = draw(CONNECTED.id);
+  const setup = await openSetup(view);
+  fireEvent.click(
+    within(setup).getByRole("button", { name: /^Connected agent/ }),
+  );
+  let agent = await view.findByRole("complementary", {
+    name: "Connected agent",
+  });
+  // Rows that open pages here, never links to /setup/agent-url or /setup/key.
+  expect(within(agent).queryAllByRole("link")).toEqual([]);
+
+  fireEvent.click(within(agent).getByRole("button", { name: /^Agent URL/ }));
+  const url = await view.findByRole("complementary", { name: "Agent URL" });
+  const field = (await within(url).findByLabelText(
+    "Agent URL",
+  )) as HTMLInputElement;
+  expect(field.value).toBe("https://agent.example/ag-ui");
+  const person = userEvent.setup({ document });
+  await person.clear(field);
+  await person.type(field, "https://agent.example/v2");
+  await person.click(within(url).getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(changes(writes)).toEqual([`PATCH ${botPath(CONNECTED.id)}`]),
+  );
+  expect(JSON.stringify(writes[0]?.body)).toContain("https://agent.example/v2");
+  agent = await view.findByRole("complementary", { name: "Connected agent" });
+
+  fireEvent.click(within(agent).getByRole("button", { name: /^Key/ }));
+  const key = await view.findByRole("complementary", { name: "Key" });
+  await person.type(await within(key).findByLabelText("Key"), "Bearer new");
+  await person.click(within(key).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(changes(writes)).toHaveLength(2));
+  expect(writes[1]).toMatchObject({ method: "PATCH" });
+  expect(JSON.stringify(writes[1]?.body)).toContain("Bearer new");
+  await view.findByRole("complementary", { name: "Connected agent" });
+  expect(shownRouter?.state.location.pathname).toBe("/");
+});
+
+test("Remove key asks on a page of its own: Cancel writes nothing, Remove removes it and returns to Connected agent", async () => {
+  const writes: SentRequest[] = [];
+  servingSetup(CONNECTED, writes);
+  const view = draw(CONNECTED.id);
+  const setup = await openSetup(view);
+  fireEvent.click(
+    within(setup).getByRole("button", { name: /^Connected agent/ }),
+  );
+  const agent = await view.findByRole("complementary", {
+    name: "Connected agent",
+  });
+  fireEvent.click(within(agent).getByRole("button", { name: /^Key/ }));
+  let key = await view.findByRole("complementary", { name: "Key" });
+  const remove = () => within(key).getByRole("button", { name: /^Remove key/ });
+  expect(remove().getAttribute("data-tone")).toBe("danger");
+  fireEvent.click(remove());
+  let page = await view.findByRole("complementary", { name: "Remove key?" });
+  fireEvent.click(within(page).getByRole("button", { name: "Cancel" }));
+  key = await view.findByRole("complementary", { name: "Key" });
+  expect(changes(writes)).toEqual([]);
+
+  fireEvent.click(remove());
+  page = await view.findByRole("complementary", { name: "Remove key?" });
+  fireEvent.click(within(page).getByRole("button", { name: "Remove" }));
+  await waitFor(() =>
+    expect(changes(writes)).toEqual([
+      `POST ${botPath(CONNECTED.id)}/remove-key`,
+    ]),
+  );
+  await view.findByRole("complementary", { name: "Connected agent" });
+});
+
+test("Bot settings says whose the Bot is, and a shared account it can't use yet with the button that asks an admin", async () => {
+  const writes: SentRequest[] = [];
+  servingSetup(BOT, writes, { sharedApp: true });
+  const view = draw(BOT.id);
+  const panel = await openPanel(view);
+  expect(panel.querySelector('[data-testid="bot-whose"]')).toBeTruthy();
+  const ask = await within(panel).findByRole("button", {
+    name: "Request approval for HubSpot",
+  });
+  // Above Plugins.
+  const plugins = within(panel).getByRole("button", { name: /^Plugins/ });
+  expect(
+    ask.compareDocumentPosition(plugins) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  fireEvent.click(ask);
+  await waitFor(() =>
+    expect(
+      writes.find(
+        (write) => write.path === `${ORGANIZATION}/shared-use-requests`,
+      ),
+    ).toMatchObject({
+      method: "POST",
+      body: { botId: BOT.id, serverId: "hubspot", reason: "publish" },
+    }),
+  );
+});
+
+test("a Bot that comes with OpenBot says so under its instructions, and has no Isolated switch", async () => {
+  const system: AgentProfile = { ...BOT, systemOwned: true };
+  servingSetup(system, []);
+  const view = draw(system.id);
+  const setup = await openSetup(view);
+  expect(setup.querySelector("[data-system-owned]")).toBeTruthy();
+  expect(
+    within(setup).queryByRole("switch", { name: "Isolated computer" }),
+  ).toBeNull();
+});
+
+test("in the personal edition Setup has no Isolated switch and says where a Bot can have a computer of its own", async () => {
+  servingSetup(BOT, [], { edition: "personal" });
+  const view = draw(BOT.id);
+  const setup = await openSetup(view);
+  expect(
+    await within(setup).findByRole("button", { name: /OpenBot for Business/ }),
+  ).toBeTruthy();
+  expect(
+    within(setup).queryByRole("switch", { name: "Isolated computer" }),
+  ).toBeNull();
+  expect(
+    within(setup).queryByRole("button", { name: /^Bots it can ask/ }),
+  ).toBeNull();
+  // Whose it is is a team edition's question.
+  const panelBack = within(setup).getByRole("button", { name: "Back" });
+  fireEvent.click(panelBack);
+  const panel = await view.findByRole("complementary", {
+    name: "Bot settings",
+  });
+  expect(panel.querySelector('[data-testid="bot-whose"]')).toBeNull();
+});
+
+test("on OpenBot Cloud, where a Bot can't have a computer of its own, Setup says so with the OpenBot for Business link", async () => {
+  servingSetup(BOT, [], { hostedSignIn: true });
+  const view = draw(BOT.id);
+  const setup = await openSetup(view);
+  expect(
+    within(setup).getByRole("switch", { name: "Isolated computer" }),
+  ).toBeTruthy();
+  expect(
+    await within(setup).findByRole("button", { name: /OpenBot for Business/ }),
+  ).toBeTruthy();
 });

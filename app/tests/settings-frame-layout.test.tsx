@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -49,6 +50,8 @@ async function bundle(): Promise<string> {
     entrypoints: [join(import.meta.dir, "settings-frame-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    // The shell reaches the brand marks (Bot settings' model picker), read through Vite's glob.
+    plugins: [marksPlugin],
   });
   if (!built.success) throw new AggregateError(built.logs, "bundle failed");
   const script = built.outputs.find((output) => output.kind === "entry-point");
@@ -357,6 +360,7 @@ describe.skipIf(!asked)("Settings in the new design", () => {
         // Whatever a page starts with (a titled section, a notice with today's own margin, the
         // person's row) sits at the top of the page's body: no margin of today's look counts.
         for (const path of [
+          "/settings/every-bot",
           "/settings/notifications",
           "/settings/import",
           "/settings",
@@ -387,6 +391,8 @@ describe.skipIf(!asked)("Settings in the new design", () => {
         "/settings/notifications": ["Notifications"],
         "/settings/profile": ["General"],
         "/settings/help": ["General"],
+        "/settings/components-gallery": ["General"],
+        "/settings/setup": ["General"],
         "/settings/usage": ["Usage"],
         "/admin": ["Admin settings"],
         "/admin/plugins": ["Admin settings"],
@@ -513,4 +519,180 @@ describe.skipIf(!asked)("Settings in the new design", () => {
           await page.close();
         }
       }, 60_000);
+
+  /** The sections the navigation offers (wide), or General's list offers (phone), by id. */
+  const SECTION_IDS = ["organization", "billing", "usage", "admin"];
+  async function offered(page: Page, phone: boolean): Promise<string[]> {
+    const selector = phone
+      ? "[data-slot=page-body] a[data-pref]"
+      : "nav[aria-label=Settings] [data-section]";
+    const ids = await page
+      .locator(selector)
+      .evaluateAll((links) =>
+        links.map(
+          (link) =>
+            link.getAttribute("data-section") ??
+            link.getAttribute("data-pref") ??
+            "",
+        ),
+      );
+    return ids.filter((id) => SECTION_IDS.includes(id));
+  }
+
+  for (const engine of engines)
+    for (const size of [WIDE, PHONE])
+      test(`no section is offered that would send you back, in ${engine}, ${size.width}px`, async () => {
+        // Organization and Billing need an organization (none in the personal edition), Admin
+        // settings an admin: each page sends anybody else back to General, so offering it would
+        // bounce. Usage counts runs on every OpenBot, token counts or not.
+        const phone = size.width === PHONE.width;
+        const cases: [string, string[]][] = [
+          ["", ["organization", "billing", "usage", "admin"]],
+          ["personal", ["usage", "admin"]],
+          ["no-tokens", ["organization", "billing", "usage", "admin"]],
+          ["alone", ["organization", "billing", "usage"]],
+        ];
+        for (const [as, sections] of cases) {
+          const page = await open(
+            as ? `/settings?as=${as}` : "/settings",
+            engine,
+            "light",
+            size,
+          );
+          try {
+            await expectSettled(() => offered(page, phone)).toEqual(sections);
+          } finally {
+            await page.close();
+          }
+        }
+      }, 60_000);
+
+  for (const engine of engines)
+    test(`Setup, the gallery and Admin settings' rows and counts in ${engine}`, async () => {
+      // An admin: Setup in Admin settings > Controls with what needs setup; none on General.
+      let page = await open("/admin", engine, "light", WIDE);
+      try {
+        const setup = page.locator("[data-slot=page-body] a[data-pref=setup]");
+        await expectSettled(() => setup.getAttribute("href")).toBe(
+          "/settings/setup",
+        );
+        await expectSettled(() =>
+          setup.locator("[data-slot=row-count]").textContent(),
+        ).toBe("2 need setup");
+        // Bots counts its Bots; Connectors the requests waiting.
+        await expectSettled(() =>
+          page
+            .locator("a[data-pref=bot-admin] [data-slot=row-count]")
+            .textContent(),
+        ).toBe("6");
+        await expectSettled(() =>
+          page
+            .locator("a[data-pref=plugins] [data-slot=row-count]")
+            .textContent(),
+        ).toBe("2 requests");
+        // The design's Controls and Organization groups.
+        const group = (title: string) =>
+          page.evaluate((title) => {
+            const section = [
+              ...document.querySelectorAll("[data-slot=page-section]"),
+            ].find(
+              (one) =>
+                one.querySelector("[data-slot=page-section-title]")
+                  ?.textContent === title,
+            );
+            return [...(section?.querySelectorAll("a[data-pref]") ?? [])].map(
+              (row) => row.getAttribute("data-pref"),
+            );
+          }, title);
+        await expectSettled(() => group("Controls")).toEqual(["setup"]);
+        await expectSettled(() => group("Organization")).toEqual([
+          "people",
+          "billing",
+          "usage",
+        ]);
+      } finally {
+        await page.close();
+      }
+      page = await open("/settings", engine, "light", WIDE);
+      try {
+        await expectSettled(() =>
+          page.locator("[data-slot=page-body] a[data-pref=setup]").count(),
+        ).toBe(0);
+      } finally {
+        await page.close();
+      }
+
+      // Somebody running OpenBot alone who isn't an admin: Setup on General, with the same count.
+      page = await open("/settings?as=alone", engine, "light", WIDE);
+      try {
+        const setup = page.locator("[data-slot=page-body] a[data-pref=setup]");
+        await expectSettled(() => setup.getAttribute("href")).toBe(
+          "/settings/setup",
+        );
+        await expectSettled(() => setup.textContent()).toContain(
+          "2 need setup",
+        );
+      } finally {
+        await page.close();
+      }
+
+      // Help lists the Components gallery.
+      page = await open("/settings/help", engine, "light", WIDE);
+      try {
+        await expectSettled(() =>
+          page
+            .getByRole("link", { name: "Components gallery" })
+            .getAttribute("href"),
+        ).toBe("/settings/components-gallery");
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const engine of engines)
+    test(`Notifications draws the Proactivity switch, Morning brief and Checks across Bots in ${engine}`, async () => {
+      const page = await open("/settings/notifications", engine, "light", WIDE);
+      try {
+        await expectSettled(() =>
+          page
+            .getByRole("switch", { name: "Proactivity for all your Bots" })
+            .count(),
+        ).toBe(1);
+        const hrefs = () =>
+          page
+            .locator("[data-slot=page-body] a[href]")
+            .evaluateAll((links) =>
+              links.map((link) => link.getAttribute("href")),
+            );
+        await expectSettled(hrefs).toEqual(
+          expect.arrayContaining([
+            "/settings/notifications/brief",
+            "/settings/notifications/checks",
+          ]),
+        );
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const engine of engines)
+    test(`the plan entry draws the free runs as a ring in ${engine}`, async () => {
+      const page = await open("/settings", engine, "light", WIDE);
+      try {
+        const entry = page.locator(".bot-rail [data-settings-opener=billing]");
+        await expectSettled(() => entry.getAttribute("aria-description")).toBe(
+          "212 of 500 free runs used",
+        );
+        // 212 of 500 is 42.4 of the ring, in the rail's 32px where the card's 20px and margins were.
+        await expectSettled(() =>
+          entry
+            .locator(".runs-ring circle + circle")
+            .getAttribute("stroke-dasharray"),
+        ).toBe("42.4 100");
+        const ring = await look(page, ".bot-rail .runs-ring");
+        expect([ring.width, ring.height]).toEqual([32, 32]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
 });

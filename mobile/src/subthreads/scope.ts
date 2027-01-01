@@ -1,32 +1,10 @@
-import type { BotOrder } from "../api/generated/model";
-import { inPersonalOrder, type OrderedBot } from "../bot-order";
-
 /**
  * WHOSE SUBTHREADS THE SUBTHREADS TAB SHOWS, the pure rules: every Bot's (All Bots), or one Bot's, as the design's
- * phone list title chooses ("Show subthreads from"). The choice itself is kept by ./use-scope.ts.
+ * phone list title chooses ("Show subthreads from"). The choice itself is kept by ./use-scope.ts. The Bots it offers
+ * are every Bot picker's (src/use-pickable-bots.ts): the person's own order, none hidden, not the coordinator's.
  *
  * Which Bot is shown is a view of the list, nothing more: it changes no subthread, no Bot and nobody's access.
  */
-
-/** A Bot the chooser lists. */
-export type ScopeBot = OrderedBot & {
-  name: string;
-  hidden?: boolean | null;
-};
-
-/**
- * The Bots the chooser offers, after All Bots: the person's Bots in their own order, the one the Bots tab shows
- * (a group's Bots where the group stands), less any they hid; today's order where the server keeps none.
- */
-export function scopeChoices<T extends ScopeBot>(
-  bots: readonly T[],
-  order: BotOrder | null | undefined,
-): T[] {
-  return inPersonalOrder(
-    bots.filter((bot) => !bot.hidden),
-    order,
-  );
-}
 
 /**
  * The Bot actually shown: the one chosen while the person can still see it, else All Bots (null). A Bot deleted,

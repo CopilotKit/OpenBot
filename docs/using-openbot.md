@@ -51,7 +51,7 @@ Business opens in the card, under the offer. On a phone the card fills the scree
 Home is where you start a new conversation. To start one, press OpenBot's orb at the top of the
 sidebar, or press
 **New conversation** beside Conversations (in OpenBot Desktop, ⌘N on a Mac or Ctrl+N on Windows
-too, or File → New Conversation in the Mac's menu bar). In a browser, ⌘K or Ctrl+K and then
+too, or File → New Subthread in the Mac's menu bar). In a browser, ⌘K or Ctrl+K and then
 **New conversation** does it from the keyboard. Home greets you and holds the message box.
 Write what you want and send it: your default Bot answers, and the line above the box names it.
 Your default Bot is your own General Assistant (when OpenBot runs on your own computer, the Bot you
@@ -98,7 +98,8 @@ A link can open OpenBot with a message already typed in the box. Nothing is sent
 - `/?bot=chief-of-staff&ask=<words>` opens Home's box for the Bot that runs your own checks across
   Bots, whoever opens the link. `?bot=` also takes a Bot's id, or `general-assistant` for your own General Assistant.
 - `/chief-of-staff?ask=<words>` opens the conversation of the Bot that runs your checks across Bots,
-  with the words in its box.
+  with the words in its box. From OpenBot 1.5 it opens Home with the words in the box and no Bot
+  picked, so links already sent still hand their message over.
 - `/channel/<conversation id>?ask=<words>` does the same for any conversation of yours.
 
 ## Find a Bot or a conversation
@@ -223,6 +224,24 @@ on a phone). New Bot opens over the page you're on; close it and you're back whe
 - The filter at the top of the list shows the subthreads you're driving, the ones a Bot is driving,
   or both.
 
+### Leave or delete a shared conversation
+
+- A shared conversation someone else started has **Archive** and **Leave conversation** in its
+  menu, and no Rename or Delete. **Leave conversation** asks first; everyone else keeps it, with
+  everything said in it, and it goes from your list.
+- A shared conversation you started has **Delete for everyone** instead. It first names everyone
+  who loses it with you, then deletes it and all its messages for all of them. You can't undo it.
+  To leave one you own instead, make someone else the owner in **People in this conversation**
+  first.
+
+### Start a group
+
+In a chat with one Bot, **Add people** (and **Start a group** in the chat's options) opens **Start
+a group**: tick the people from your organization, and any of your other Bots, then **Start
+group**. It starts a separate conversation with that Bot and everyone you ticked, and opens it. The
+chat you started from stays as it is, and nothing said there is copied. Tick only Bots for a group
+of Bots without other people. It's offered where your OpenBot offers shared conversations.
+
 ### Make room for the conversation
 
 - ⌘B on a Mac, or Ctrl+B on Windows, hides the subthread list and keeps the Bot rail. Press it
@@ -303,6 +322,12 @@ top are the Bot's orb, its name and what it does. Under them:
 
 **Pin Bot**, beside **Close panel**, keeps the Bot at the top of your Bots. Only your list changes.
 
+**A link to a page of Bot settings.** Every page of Bot settings has a link of its own: a Bot's
+answer, a card in a conversation or an email can point straight at it, such as the Bot's Memory or
+its Default model. Opened, it takes you to your chat with the Bot with that page open in the panel,
+and **Back** walks up to Bot settings. Reloading the page then shows the chat alone. A link or
+bookmark to one of a Bot's pages from before still works: it opens the same page in Bot settings.
+
 **Choose a Bot's orb color.** If you may change the Bot, press its orb at the top of Bot settings.
 Sixteen finishes open under it: twelve colors, Marble, and three metals. Pick one and the Bot is
 drawn in it at once, for everybody who sees it. Only this Bot changes. If OpenBot can't save it, the
@@ -322,20 +347,58 @@ its default model (or the agent it's connected to), who it's shared with, and, i
 it, the **Isolated computer** switch: the Bot gets a computer of its own, at extra cost, and
 everybody who uses it shares that computer's files and sign-ins. Edit setup, the default model, the
 connected agent and Sharing each open in the panel too, and Back returns to Setup. A new default
-model is saved with **Save**, and Setup comes back.
+model is saved with **Save**, and Setup comes back. Where a Bot can't have a computer of its own
+(OpenBot Cloud, and the personal edition), Setup says so, with a link to OpenBot for Business.
+A Bot that comes with OpenBot says **System owned** under its instructions.
+
+At the top of Bot settings, under the Bot's name, a team's OpenBot says whose the Bot is: **Your
+Bot.**, or that it's shared with everyone. If the Bot uses a shared account it can't use yet, a
+note above **Plugins** says so, with the button that asks an admin.
+
+**Allowed models.** Where Bot Admin is on, whoever may choose them opens **Default model** in
+Setup, then **Allowed models** under the list: every model people may use, or only the ones
+ticked. The default model is always allowed. **Save** keeps it, and Default model comes back.
+
+**Bots it can ask.** In a team's OpenBot, Setup lists **Bots it can ask** after the default model:
+the other Bots this Bot may hand work to. Open it to switch a Bot off, or find one by typing and
+allow it.
+
+**The connected agent.** For a Bot connected from outside OpenBot, open **Connected agent** in
+Setup. **Agent URL** and **Key** each open in the panel, and **Save** brings you back. **Remove
+key**, on the Key page, asks first: **Remove** stops sending the key to the agent right away,
+and **Cancel** keeps it.
+
+**Reset Bot** and **Delete Bot** are last in Setup. Each asks first, on a page of its own, and
+**Cancel** changes nothing.
+
+- **Reset Bot** lists what a reset deletes (your conversations with the Bot, its memory of you,
+  your routines with it, and the like) and keeps conversations shared with other people.
+  **Delete and reset** deletes them, for you only. Anybody who can use the Bot can reset it.
+- **Delete Bot** is there for whoever may manage the Bot. **Delete** deletes it, for everybody it
+  is shared with, and closes the panel.
 
 **Computer settings.** Open **Computer** in Bot settings or in Setup, or press **Computer settings**
 at the top of the Computer panel, and **Computer settings** opens in the panel. Back returns to where
 you were.
 
 - **Open computer** opens the Bot's computer beside the conversation. Under it is how the computer
-  is: Ready, Starting, In use, Waiting for you, You have control, or Paused when it's off. While it's
-  off, **Resume computer** starts it.
+  is: Ready, Starting, In use, Waiting for you, You have control, Asleep when it's off until the Bot
+  next needs it, or Paused when you've paused it.
+- **Pause computer** closes the Bot's browser there, and the Bot does nothing on the computer for you
+  until you press **Resume computer**, which lets it start again on the Bot's next action. Pause shows
+  only on your own computer and while nothing is using it; when the server refuses, the page says why.
+  See [Pause a Bot's computer](#pause-a-bots-computer).
 - Under that is who shares it: the Bot's files and sign-ins carry across your chats, or, for an
   isolated Bot, everybody who uses the Bot shares them.
 - **Signed in** lists each site the Bot's browser is signed in to. Press one, then **Sign out**, and
-  its browser forgets that sign-in. **Saved copies**, where your OpenBot keeps them, lists the
-  computer's saved copies: press one, then **Restore it**. Both ask first, in the page, and wait
+  its browser forgets that sign-in. Signing out of a site doesn't sign the Bot out of Google or
+  another account the site signed you in with. **Saved logins** lists the logins in your Vault for
+  the sites the Bot signed in to, by site and username: press one, then **Forget**.
+- **Saved copies**, where your OpenBot keeps them: OpenBot saves the computer's files and browser
+  sign-ins once a day and keeps the last 7. Press one, then **Restore it**: every file and sign-in
+  goes back to how it was then, for every Bot that runs on that computer, and OpenBot saves the
+  computer as it is now first, as "Before restore", so you can undo it. Until the first copy is
+  saved, it says there are none yet. Sign out and Restore both ask first, in the page, and wait
   while a Bot is using the computer or you have control of it.
 - If the computer hasn't been used for a while and is about to lose its files and sign-ins, a notice
   under **Open computer** says on which day. Using the Bot before then keeps everything.
@@ -420,7 +483,10 @@ start. Choose the first to send it as your first message, **Work with another Bo
 - **Start a subthread.** Tag another Bot with `@` in your chat with a Bot, and the top line of the
   message box says **New Subthread with** that Bot. Send, and the message starts a subthread of its
   own, so your chat stays between you and the Bot. In a subthread, tagging a Bot that isn't there yet
-  says **Add to this subthread**, and Send adds it.
+  says **Add to this subthread**, and Send adds it. **New Subthread**, above a Bot's subthreads,
+  starts one with that Bot alone. From anywhere, ⌘N or Ctrl+N in OpenBot Desktop (**File → New
+  Subthread** in a Mac's menu bar), or ⌘K or Ctrl+K and **New Subthread** in a browser, starts one
+  where you choose the Bot.
 - **Work the Bot does for you.** When a Bot works on something you asked, it says so in your chat and
   links to the work. Only its latest word on a piece of work is a live link: an older progress line
   is left out once a newer one arrives, and a question it moved past without your answer is left out
@@ -1179,8 +1245,9 @@ status.
 
 ## Pause a Bot's computer
 
-To stop a Bot using its computer for you, open the Bot's page, and on its **Settings** tab open
-**Computer**, then press **Pause computer**. The Bot's browser there closes, and the Bot does nothing
+To stop a Bot using its computer for you, press the sliders beside a conversation's Bot to open
+**Bot settings**, open **Computer**, then press **Pause computer**. The Bot's browser there
+closes, and the Bot does nothing
 on the computer for you until you press **Resume computer**: a routine or a task that needs it stops
 and says the computer is paused. Its files and sign-ins stay, and your other Bots, and other people,
 carry on. Pause shows only while nothing is using the computer.
@@ -1193,11 +1260,11 @@ and waits for you to allow it.
 
 ## See a Bot's saved login
 
-When you sign a Bot in to a site and tick **Save to Vault**, the Bot's **Computer** page lists that
-login, by site and username, never its password. Press **Forget** beside it to remove it from your
-Vault: the Bot's browser stays signed in, and the next time it needs to sign in there, it asks you.
-Your Vault
-under **Account access** lists every login you've saved, for all your Bots.
+When you sign a Bot in to a site and tick **Save to Vault**, **Saved logins** in the Bot's **Computer
+settings** lists that login, by site and username, never its password. Press it, then **Forget**, to
+remove it from your Vault: the Bot's browser stays signed in, and the next time it needs to sign in
+there, it asks you. Your Vault under **Account access** lists every login you've saved, for all your
+Bots.
 
 ## Clear a Bot's browser (admins)
 
@@ -1430,12 +1497,14 @@ on Windows, go back and forward, and so do your mouse's back and forward buttons
 
 ### Keyboard shortcuts
 
-Settings → General lists every shortcut under **Keyboard shortcuts**, with
-its keys on your computer. ⌘/ on a Mac, or Ctrl+/ on Windows, opens that list from anywhere.
+Settings → **Help** lists every shortcut under **Keyboard shortcuts**, with its keys on your
+computer. ⌘/ on a Mac, or Ctrl+/ on Windows, opens Help at that list from anywhere. Where your
+organization still has the design from before OpenBot 1.5, the list is in Settings → General
+instead, and ⌘/ opens it there.
 
 | Shortcut | Keys |
 | --- | --- |
-| New conversation | ⌘N or Ctrl+N, and ⌘⇧O or Ctrl+Shift+O, in OpenBot Desktop. A browser keeps ⌘N and Ctrl+N for a new browser window: there, press ⌘K or Ctrl+K and choose **New conversation**. |
+| New Subthread | ⌘N or Ctrl+N, and ⌘⇧O or Ctrl+Shift+O, in OpenBot Desktop. A browser keeps ⌘N and Ctrl+N for a new browser window: there, press ⌘K or Ctrl+K and choose **New Subthread**. In the design from before OpenBot 1.5 it is called **New conversation**. |
 | Write in the message box | Start typing anywhere on Home or in a conversation. No shortcut is a letter on its own, or Shift and a letter, so typing is never taken as one. |
 | Command palette | ⌘K or Ctrl+K. Open a page, a Bot or a conversation by typing its name. |
 | Open Settings | ⌘, or Ctrl+, in OpenBot Desktop. |
@@ -1445,8 +1514,9 @@ its keys on your computer. ⌘/ on a Mac, or Ctrl+/ on Windows, opens that list 
 | Keyboard shortcuts | ⌘/ or Ctrl+/. |
 
 On a Mac, OpenBot Desktop's menu bar has them too, as other Mac apps do: **File → New
-Conversation** (⌘N) and **Close Window** (⌘W), **OpenBot → Settings…** (⌘,) and **Hide** (⌘H),
-and **Window → Minimize** (⌘M).
+Subthread** (⌘N) and **Close Window** (⌘W), **OpenBot → Settings…** (⌘,) and **Hide** (⌘H),
+and **Window → Minimize** (⌘M). OpenBot Desktop from before 1.5 calls the first **File → New
+Conversation**.
 
 ### Switch between Settings and Admin
 
@@ -1460,8 +1530,17 @@ organization's.
 Where your organization has the new design, Settings opens beside the Bot rail with its own list:
 **General**, **Notifications**, **Every Bot** and **Connectors** for you, then, under your
 organization's name, **Organization**, **Billing**, **Usage** and, for an admin, **Admin settings**.
-On a phone, General is the whole list. **Admin settings** has a search at the top that finds a page
-by its name or by what it's about: "sso" finds Identity providers, "mcp" finds Connectors.
+A section you can't open isn't listed: in the personal edition there's no Organization or Billing.
+**Usage** is always there, as every OpenBot counts runs; its **Tokens** row shows only where
+OpenBot keeps token counts. On a phone, General is the whole list.
+**Admin settings** has a search at the top that finds a page by its name or by what it's about:
+"sso" finds Identity providers, "mcp" finds Connectors. **Bots** there shows how many Bots there
+are, **Connectors** how many requests are waiting, and **Setup**, under Controls, how many things
+still need setting up. **Billing** and **Usage** are under Organization.
+
+On OpenBot Cloud, while you're on your free runs, the plan entry at the foot of the Bot rail is a
+ring that fills as you use them. Point at it to see how many you've used, such as "212 / 500 runs".
+It turns red when 50 or fewer are left. Choose it to open Billing.
 
 **Usage** shows how many runs your Bots started over the last **7 days** or **30 days**: the total,
 a bar for each day (choose a bar, or move between days with the arrow keys, to read its count), and
@@ -1471,10 +1550,12 @@ organization's, everybody's together.
 
 General starts with your own row: your name and email. Choose it to open **Your profile**, where you
 change your name and the standing instructions every Bot follows. **Help**, under Preferences, has
-**Report a bug**, **Get troubleshooting logs**, the keyboard shortcuts and which version of OpenBot
-you're on. ⌘/ or Ctrl+/ opens it at the shortcuts. When someone invites you to another
-organization, a number beside **Organization** shows how many invitations are waiting for your
-answer.
+**Report a bug**, **Get troubleshooting logs**, the **Components gallery** (what a Bot can show you
+in a conversation), the keyboard shortcuts and which version of OpenBot you're on. ⌘/ or Ctrl+/
+opens it at the shortcuts. When someone invites you to another organization, a number beside
+**Organization** shows how many invitations are waiting for your answer. If you run OpenBot on
+your own computer and aren't an admin, **Setup** is under Preferences too, with how many things
+still need setting up.
 
 **Every Bot** lists what you set once for all your Bots, each with what it holds now: **AI
 providers**, **Routines**, **Memory** (the facts every Bot shares), **Skills**, **Connectors**,
@@ -1485,8 +1566,9 @@ that keeps facts or skills of its own, opening that Bot's page.
 **Account access**, under General's Preferences, holds your **Vault** (with how many logins it
 keeps), **Sessions** (where you're signed in) and **API keys**.
 
-**Notifications** starts with **Proactivity**, **Morning brief** and **Checks across Bots**, each
-saying where it stands and opening your Chief of Staff's settings, where you change them. Under
+**Notifications** starts with **Proactivity**, a switch that turns your Bots' looking for work that
+needs you on or off for all of them. **Morning brief** says which days and when, and
+**Checks across Bots** opens its schedule, connectors and recent checks; each opens its own page. Under
 **Where updates go**, each kind of update (Progress, Decisions, Questions, Something needs you) says
 the channels it goes to, or "OpenBot only". Open one to switch each channel on or off for it. An
 admin also has **Connector requests** there.
@@ -1531,9 +1613,10 @@ offers **See pricing** instead.
 request or a scheduled task; approvals inside a run don't count again, and days start at midnight
 UTC. Point at a bar, or Tab to the chart and use the arrow keys, Home and End, to read that day's
 count above it. **Runs by Bot** lists each Bot's runs, most first. An owner or an admin sees the
-whole organization's runs, and their own with **Just me**; everyone else sees their own. **Tokens**,
-under the chart, opens how many tokens your Bots used over the last 7, 30 or 90 days or 12 months,
-by Bot or by model, with **Export CSV**.
+whole organization's runs, and their own with **Just me**; everyone else sees their own. Usage is
+there on every OpenBot. **Tokens**, under the chart where OpenBot keeps token counts, opens how many
+tokens your Bots used over the last 7, 30 or 90 days or 12 months, by Bot or by model, with
+**Export CSV**.
 
 In **Admin settings**, **Monthly spend** (under Controls, where Bot admin is on) lists every Bot with
 its estimated spend this month against its limit, and **At limit** on a Bot that can't start anything
@@ -2448,7 +2531,8 @@ sees it, and changing it changes nothing about a Bot, its chats or who can use i
 - Every row has its grip at the left, its orb, its name, and a round speech-bubble button at the right. A pinned Bot
   shows a pin after its name. Where you can't reorder right now (while you search, or on an older OpenBot), the grip is
   hidden but the orbs stay lined up. A thin rule under a group's last Bot sets the group apart.
-- Tap a Bot to open your chat with it. The button at the end of its row opens **Subthreads for** that Bot.
+- Tap a Bot to open your chat with it. The button at the end of its row opens the **Subthreads** tab showing only
+  that Bot's subthreads, with its name as the tab's title.
 - **Needs your input** under a Bot's name, and a small mark on its orb, mean it's waiting on you. Something you put off
   for later doesn't light it.
 - To reorder, hold the grip at the start of a row and drag; drop a Bot on a group's name to put it in that group. Or
@@ -2520,9 +2604,11 @@ at its start. On an iPad, the subthread open beside the list is filled in its Bo
 **One Bot's subthreads.** The Subthreads tab's title says whose subthreads it shows: **All Bots**, or a Bot's name.
 Tap it for **Show subthreads from**: All Bots, then your Bots in your own order (the Bots tab's), with a tick on the
 one shown. Pick one to see only its subthreads; pick **All Bots** to see everyone's again. Choosing changes nothing
-about a Bot or its subthreads. One Bot's list starts with **Chat with** the Bot, which opens your chat with it, a
-sliders button for its settings, and **New subthread**, which starts one with that Bot. If the Bot goes away (you hid
-it, or it was deleted or is no longer shared with you), the list shows All Bots again.
+about a Bot or its subthreads. The button at the end of a Bot's row in the Bots tab does the same: it opens the
+Subthreads tab showing that Bot. One Bot's list starts with **Chat with** the Bot, which opens your chat with it (a dot
+at its end means something new is waiting there), a sliders button for its settings, and **New subthread**, which
+starts one with that Bot. If the Bot goes away (you hid it, or it was deleted or is no longer shared with you), the
+list shows All Bots again.
 
 **Peek at a subthread.** On an iPhone or iPad, press and hold a row in **Subthreads**: a preview shows its Bot, what
 it's waiting on you for (or "Working", or when it last changed), its title and the start of its last message ("You ·"
@@ -2545,6 +2631,12 @@ removing someone (for the conversation's owner) each ask first. Where a Bot is d
 your own subthreads; if two people press it at once, one gets it and the other sees "Someone else is driving". Where
 your OpenBot takes files in shared conversations, everyone sees the ones on your message. Taken out of a conversation,
 your phone stops showing it at once, even mid-reply.
+
+Someone who left a shared conversation or a group, or was taken out, keeps their name on everything they said, asked
+for or stopped, as everyone still in it does. A Bot that was taken out keeps its name and its colour on what it said.
+A Bot someone else brought in is drawn in its own colour, even if it isn't one of yours. A message from someone who
+deleted their account says **Deleted user**; **Someone who left** appears only where your OpenBot can't say who it was,
+such as an OpenBot from before names were kept.
 
 In **People in this conversation**, the person who owns a shared conversation sees "Owner" under their name. If you
 own it, each person in it has **Make owner** beside their name. Tap it, then **Make owner** again to confirm, and they
