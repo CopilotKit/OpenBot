@@ -528,6 +528,39 @@ const ARRIVALS: Record<string, () => (Event | { together: Event[] })[]> = {
 /** Each way is played this many times: the fault was a race, seen in some runs and not others. */
 const ROUNDS = 3;
 
+/**
+ * A page of the conversation older than what the screen holds, put in front of it as the screen does
+ * when the person scrolls back: a question and its answer drawn in the canvas a year earlier.
+ */
+async function olderPage(page: Page) {
+  const surfaceId = "bookings-a-year-ago";
+  const drawing = created(surfaceId, "canvas", {
+    components: [
+      ROOT,
+      heading("Bookings by region, Q3 2025"),
+      CAPTION,
+      table([["EMEA", "$2,900,000"]]),
+    ],
+  });
+  const older = [
+    { id: "asked-older", role: "user", content: "And a year ago?" },
+    {
+      id: surfaceMessage(surfaceId),
+      role: "activity",
+      activityType: "generative-ui-surface",
+      content: { ...(drawing.content as object), status: "ready" },
+    },
+    { id: "reply-older", role: "assistant", content: "EMEA led then too." },
+  ];
+  await page.evaluate(
+    (messages) =>
+      (window as unknown as { __older: (m: unknown[]) => void }).__older(
+        messages,
+      ),
+    older,
+  );
+}
+
 // ---- Reading the page -------------------------------------------------------------------------
 
 async function play(page: Page, turn: unknown[], ask: string) {
@@ -918,6 +951,53 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         }
       }
     }, 240_000);
+
+    /*
+     * The canvas is the conversation's newest drawing. An older page, read as the person scrolls back
+     * after the newest, reaches the page last: it must not take the canvas over, nor open it.
+     */
+    test(`an older page read after the newest leaves the canvas on the newest drawing, and never opens it, in ${engine}`, async () => {
+      const page = await open(engine);
+      try {
+        await play(page, [whole(), ...REPLY], "Bookings by region?");
+        await idle(page);
+        await canvas(page).getByText("$4,100,000").waitFor();
+        await page.getByRole("button", { name: "Close details" }).click();
+        await canvas(page).waitFor({ state: "detached" });
+        const stored = await page.evaluate(() =>
+          (window as unknown as { __messages: () => unknown[] }).__messages(),
+        );
+
+        // After a turn on this screen, then reloaded: the newest page first, the older one after it.
+        for (const [when, screen] of [
+          ["after a turn", page],
+          ["reloaded", await open(engine, { seed: stored })],
+        ] as const) {
+          try {
+            await cards(screen).first().waitFor();
+            await olderPage(screen);
+            await screen.getByText("EMEA led then too.").waitFor();
+            await expectSettled(
+              async () =>
+                `${when}: ${await cards(screen).evaluateAll((all) => all.map((card) => card.getAttribute("data-state")).join())}`,
+            ).toBe(`${when}: replaced,ready`);
+            await expectSettled(
+              async () => `${when}: ${await canvas(screen).count()}`,
+            ).toBe(`${when}: 0`);
+            await canvasButton(screen).click();
+            await canvas(screen).getByText("$4,100,000").waitFor();
+            await expectSettled(
+              async () =>
+                `${when}: ${await canvas(screen).getByText("$2,900,000").count()}`,
+            ).toBe(`${when}: 0`);
+          } finally {
+            if (screen !== page) await screen.close();
+          }
+        }
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
 
     test(`one part that doesn't fit leaves the rest drawn, says so, and a follow-up fixes it, in ${engine}`, async () => {
       const page = await open(engine);

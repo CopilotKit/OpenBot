@@ -46,7 +46,8 @@ import { WatchedQueryClient } from "./watched-query-client";
  * `window.__ask(text)` sends the person's message and runs the Bot through CopilotKit, as the
  * conversation screen does. `window.__messages()` is the conversation as the agent holds it; a page
  * opened with `window.__seed` set (an init script) starts from those messages, as a reloaded
- * conversation starts from its stored history.
+ * conversation starts from its stored history. `window.__older(messages)` puts an older page in front
+ * of what the agent holds, as the screen does when the person scrolls back to the top.
  *
  * `?theme=dark` draws it in the dark theme.
  *
@@ -70,6 +71,7 @@ type Page = Window & {
   __seed?: Message[];
   __running: () => boolean;
   __carry: () => void;
+  __older: (messages: Message[]) => void;
 };
 const page = window as unknown as Page;
 setCurrentOrganization("default");
@@ -159,6 +161,12 @@ function Conversation() {
     page.__carry = () => {
       replaying.current = false;
       setReplaying(false);
+    };
+    // An older page read as the person scrolls back, put in front of what the agent holds, as the
+    // conversation screen's `loadOlder` does.
+    page.__older = (older: Message[]) => {
+      bot.setMessages([...older, ...bot.messages]);
+      setMessages([...bot.messages]);
     };
     page.__ask = async (text: string) => {
       bot.addMessage({
