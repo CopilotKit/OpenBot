@@ -133,7 +133,8 @@ function RailAccount() {
       </RailHint>
       <DropdownMenuContent
         align="end"
-        className="rail-account-menu"
+        // The design's account panel: 264px, never wider than the screen less 16px.
+        className="rail-account-menu w-66 max-w-[calc(100vw-16px)]"
         side="right"
         sideOffset={14}
       >
