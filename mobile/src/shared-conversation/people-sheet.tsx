@@ -43,6 +43,8 @@ import {
 } from "../icons";
 import { queries } from "../queries";
 import { useLoad } from "../use-load";
+import { usePickableBots } from "../use-pickable-bots";
+import { useRedesign } from "../use-redesign";
 import { markLost, onLost, refusedAsGone, wasLost } from "./access";
 import { BotFace, PersonFace } from "./faces";
 import { askToMention } from "./mention-request";
@@ -302,6 +304,8 @@ export function RedesignedPeople({
   const members = useQuery({ ...membersQuery(channelId), enabled: signedIn });
   const conversation = useLoad(queries.conversation(channelId), signedIn);
   const bots = useLoad(queries.bots(), signedIn);
+  // The Bots Add Bots offers: every picker's (../use-pickable-bots.ts), in the person's own order, none hidden.
+  const pickable = usePickableBots(bots.data, useRedesign(signedIn), signedIn);
   const [told, setTold] = useState(() => wasLost(channelId));
   useEffect(() => onLost(channelId, () => setTold(true)), [channelId]);
   const [failure, setFailure] = useState<{ code?: string; message: string }>();
@@ -409,7 +413,7 @@ export function RedesignedPeople({
             face: <PersonFace name={personName(person)} size={25} />,
             person,
           }))
-        : botsToInvite(mine, inBots, typed).map((bot) => ({
+        : botsToInvite(pickable ?? [], inBots, typed).map((bot) => ({
             id: bot.id,
             title: bot.name,
             line: bot.endpoint
@@ -544,7 +548,7 @@ export function RedesignedPeople({
             : undefined
         }
         onAddBot={
-          offered && botsToInvite(mine, inBots, "").length
+          offered && botsToInvite(pickable ?? [], inBots, "").length
             ? () => setAdding({ kind: "bots", picked: new Set() })
             : undefined
         }

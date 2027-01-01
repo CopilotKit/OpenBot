@@ -26,6 +26,8 @@ import {
   pausedAfter,
 } from "@/lib/copilot/run-paused-words";
 import type { Failure } from "@/lib/load-failure";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
+import { RunLimitDecision } from "./run-limit-decision";
 
 /**
  * The card a run nobody was watching draws when it pauses at its limit and asks the person what to do
@@ -122,6 +124,47 @@ export function RunPausedCard({
   conversationId?: string;
 }) {
   const title = PAUSE_HEADINGS[args.verdict];
+  const redesign = useRedesignDrawn();
+  const lookAtIt = conversationId ? (
+    <Button
+      render={
+        <Link params={{ channelId: conversationId }} to="/channel/$channelId" />
+      }
+      variant="outline"
+    >
+      Look at it
+    </Button>
+  ) : null;
+  // The new design: the design's "Keep going?" card, its answers a radio group.
+  if (redesign) {
+    const answer = answerLine(answered, settled);
+    return (
+      <section
+        aria-label={title}
+        data-answered={settled?.kind ?? answered}
+        data-reason={args.reason}
+        data-slot="run-paused-card"
+        data-verdict={args.verdict}
+      >
+        <RunLimitDecision
+          args={args}
+          disabled={!onAnswer}
+          error={error}
+          onAnswer={(choice) => onAnswer?.(choice)}
+          secondary={lookAtIt}
+          sending={sending}
+          {...(answer
+            ? {
+                answer: {
+                  label: answer.label,
+                  ...(answer.choice ? { choice: answer.choice } : {}),
+                },
+              }
+            : {})}
+        />
+      </section>
+    );
+  }
   return (
     <section
       aria-label={title}
@@ -139,21 +182,7 @@ export function RunPausedCard({
           value: choice,
           ...PAUSE_ANSWERS[choice],
         }))}
-        secondary={
-          conversationId ? (
-            <Button
-              render={
-                <Link
-                  params={{ channelId: conversationId }}
-                  to="/channel/$channelId"
-                />
-              }
-              variant="outline"
-            >
-              Look at it
-            </Button>
-          ) : null
-        }
+        secondary={lookAtIt}
         disabled={!onAnswer}
         submitting={sending}
         title={title}

@@ -6,18 +6,18 @@ import { Inter_700Bold } from "@expo-google-fonts/inter/700Bold";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
 import * as Notifications from "expo-notifications";
-import { router, Stack } from "expo-router";
+import { Stack } from "expo-router";
 import { HeroUINativeProvider } from "heroui-native/provider";
 import { useEffect, useRef } from "react";
 import { Platform, StatusBar, useColorScheme, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
-import { chooseOrganization, setSignedInPerson } from "../src/api";
+import { setSignedInPerson } from "../src/api";
 import { authClient } from "../src/auth";
 import { AwayCover, useAwayCover } from "../src/away-cover";
 import { checksWords } from "../src/checks-words";
-import { useCriticalUpdate } from "../src/critical-update-gate";
 import { INTER_VARIABLE } from "../src/components/weight";
+import { useCriticalUpdate } from "../src/critical-update-gate";
 import { DeletionGate, useDeletionGate } from "../src/deletion-gate";
 import { useDevLaunchRoute } from "../src/dev-launch-route";
 import { withSecurityFloor } from "../src/floor-gate";
@@ -29,15 +29,11 @@ import {
   useLaunchExpectsOrb,
   useLaunchSettled,
 } from "../src/launch";
-import {
-  type NotificationDestination,
-  notificationDestination,
-  notificationOrganization,
-} from "../src/links";
 import { startLiveUpdates } from "../src/live-updates";
+import { openTapped } from "../src/notification-open";
+import { listenForTaps, type Tap } from "../src/notification-taps";
 import { keepPushRegistered } from "../src/notifications";
 import { aboutShownConversation } from "../src/on-screen";
-import { whereDeps } from "../src/open-in-organization";
 import { OrbFlightProvider } from "../src/orb-flight";
 import { forgetEverything, queryClient } from "../src/query-client";
 import { RedesignGround } from "../src/redesign-ground";
@@ -46,7 +42,17 @@ import { SetupGate, useSetupGate } from "../src/setup-gate";
 // Read and drawn as it loads, so the app's first frame is in the person's own Appearance.
 import { useAppearanceOffered } from "../src/use-appearance";
 import { useVersionVerdict, VersionGate } from "../src/version-gate";
-import { organizationToOpenIn } from "../src/where-it-lives";
+
+/** A notification response, as a tap: its id and the data the server put in it. */
+function tapOf(
+  response: Notifications.NotificationResponse | null,
+): Tap | null {
+  if (!response) return null;
+  return {
+    id: response.notification.request.identifier,
+    data: response.notification.request.content.data,
+  };
+}
 
 Notifications.setNotificationHandler({
   // One about the conversation on screen shows nothing: the screen has it, and refreshes to show it.
@@ -60,29 +66,6 @@ Notifications.setNotificationHandler({
     };
   },
 });
-
-/**
- * A tapped notification opens what it is about, in the organization it is from (../src/where-it-lives.ts): switched to
- * first when it is another of the person's, with everything the last one had open put away, as the switcher on Home
- * does. Not knowing where it lives (offline) opens it where the person is, and its screen says what it finds.
- */
-async function openInItsOrganization(notification: {
-  destination: NotificationDestination;
-  organizationId: string | null;
-}): Promise<void> {
-  const move = await organizationToOpenIn(notification, whereDeps).catch(
-    () => null,
-  );
-  if (move) {
-    try {
-      await chooseOrganization(move);
-      if (router.canDismiss()) router.dismissAll();
-    } catch {
-      // Not switched (they left it on the way): opened where they are, which says it isn't there.
-    }
-  }
-  router.push(notification.destination);
-}
 
 /**
  * How a sheet opens. iOS: the system's page sheet, with its grabber and swipe to put it away (iOS's
@@ -140,31 +123,31 @@ function Layout() {
     () => (person && update.settled ? keepPushRegistered() : undefined),
     [person, update.settled],
   );
-  const pending = useRef<unknown>(null);
+  // A tapped notification, whether it started the app or came while it ran, opens in the organization it is from, or
+  // is blocked: never in another (../src/notification-taps.ts, ../src/where-it-lives.ts).
   const handled = useRef<string | null>(null);
-  useEffect(() => {
-    const open = (response: Notifications.NotificationResponse) => {
-      const id = response.notification.request.identifier;
-      if (handled.current === id) return;
-      pending.current = response.notification.request.content.data;
-      if (session) {
-        const data = pending.current;
-        handled.current = id;
-        pending.current = null;
-        const destination = notificationDestination(data);
-        if (destination)
-          void openInItsOrganization({
-            destination,
-            organizationId: notificationOrganization(data),
-          });
-      }
-    };
-    const last = Notifications.getLastNotificationResponse();
-    if (last) open(last);
-    const subscription =
-      Notifications.addNotificationResponseReceivedListener(open);
-    return () => subscription.remove();
-  }, [session]);
+  useEffect(
+    () =>
+      listenForTaps(
+        {
+          last: () => tapOf(Notifications.getLastNotificationResponse()),
+          listen(on) {
+            const subscription =
+              Notifications.addNotificationResponseReceivedListener(
+                (response) => {
+                  const tap = tapOf(response);
+                  if (tap) on(tap);
+                },
+              );
+            return () => subscription.remove();
+          },
+        },
+        Boolean(session),
+        handled,
+        (notification) => void openTapped(notification),
+      ),
+    [session],
+  );
   const signedIn = Boolean(session);
   // The person's Appearance is drawn only where this OpenBot offers the new design: src/use-appearance.ts.
   useAppearanceOffered(signedIn);
@@ -256,6 +239,23 @@ function Layout() {
                 title: "Hand back",
                 ...SHEET,
                 sheetAllowedDetents: [0.6, SHEET_FULL],
+              }}
+            />
+            {/* Rename and Move to… of a subthread, from its row menu and its bar's more menu (src/subthreads/menu.ts). */}
+            <Stack.Screen
+              name="rename-subthread"
+              options={{
+                title: "Rename",
+                ...SHEET,
+                sheetAllowedDetents: [0.5, SHEET_FULL],
+              }}
+            />
+            <Stack.Screen
+              name="move-subthread"
+              options={{
+                title: "Move to",
+                ...SHEET,
+                sheetAllowedDetents: [SHEET_FULL],
               }}
             />
             {/* A shared conversation's people and Bots, from its header, as the web app's dialog from its top bar. */}
@@ -361,10 +361,18 @@ function Layout() {
               name="notification-settings"
               options={{ title: "Notifications" }}
             />
+            {/* The new design's pages under Notifications: one kind of update's switches (it names itself), the brief. */}
+            <Stack.Screen name="notification-kind" options={{ title: "" }} />
+            <Stack.Screen
+              name="morning-brief"
+              options={{ title: "Morning brief" }}
+            />
             <Stack.Screen
               name="organizations"
               options={{ title: "Organizations" }}
             />
+            {/* A tapped notification that wasn't opened: its organization isn't one the person can work in. */}
+            <Stack.Screen name="notification-blocked" options={{ title: "" }} />
             {/* Import, from Account in the new design, and one import's own screen (src/imports). */}
             <Stack.Screen name="import" options={{ title: "Import" }} />
             <Stack.Screen name="import-result" options={{ title: "" }} />

@@ -5,7 +5,7 @@ import { View } from "react-native";
 import type { ChiefOfStaffCoveredBot } from "./api/generated/model";
 import { BotOrb, Row, Rows, Section, Text, Toggle } from "./components";
 import { statusFill } from "./components/status-tint";
-import { IconHierarchy2, IconRoute } from "./icons";
+import { IconHierarchy2, IconRoute, type TablerIcon } from "./icons";
 import { MenuRow } from "./menu-row";
 import {
   coversLine,
@@ -52,7 +52,10 @@ export function ChiefOfStaffSection() {
       <Rows>
         <Row
           icon={IconHierarchy2}
-          title={set ? (!redesign && set.name) || words.title : words.setUp}
+          // The new design's row is the setting's name, set up or not: setup is offered only on its page, never here.
+          title={
+            redesign ? words.title : set ? set.name || words.title : words.setUp
+          }
           description={
             error
               ? error
@@ -75,16 +78,23 @@ export function ScheduleRow({
   minutes,
   disabled,
   onPick,
+  title = "How often it looks",
+  icon,
 }: {
   minutes: number;
   disabled?: boolean;
   onPick: (minutes: number) => void;
+  /** The row's name: today's "How often it looks", or the new design's Check frequency. */
+  title?: string;
+  /** The new design's clock, as its other rows carry one. */
+  icon?: TablerIcon;
 }) {
   return (
     <MenuRow
-      title="How often it looks"
+      {...(icon ? { icon } : {})}
+      title={title}
       description={`${scheduleLabel(minutes)}. ${SCHEDULE_REACHES}`}
-      menuTitle="How often it looks"
+      menuTitle={title}
       disabled={disabled}
       groups={[
         {

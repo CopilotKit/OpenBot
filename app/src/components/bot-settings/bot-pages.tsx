@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
 import { BotApprovalRules } from "@/components/approvals/bot-rules";
-import { AppsSections, SkillsSections } from "@/components/bot-profile/access";
+import { SkillsSections } from "@/components/bot-profile/access";
 import { BotActivitySections } from "@/components/bot-profile/activity";
 import {
   DefaultModelFields,
@@ -30,6 +30,17 @@ import {
 } from "@/lib/bot-lifecycle/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
+import {
+  AddFactPage,
+  BotChanges,
+  BotConversations,
+  BotFacts,
+  BotLibrary,
+  ConversationSharing,
+  GrantsPage,
+  SharingChoices,
+} from "./bot-page-lists";
+import { BotPluginsSections } from "./bot-plugins";
 import { ButtonRow, LinkRow, useFollow } from "./rows";
 
 /*
@@ -51,20 +62,23 @@ export const BOT_PAGE_TITLES = {
   identity: "Edit setup",
   model: "Default model",
   agent: "Connected agent",
-  computer: "Computer settings",
   bots: "Explore Bots",
+  computer: "Computer settings",
+  grants: "People and teams",
+  fact: "Add fact",
+  library: "Artifacts",
 } as const;
 
 export type BotPageScreen = keyof typeof BOT_PAGE_TITLES;
 
 /**
- * The pages drawn here; Setup is drawn with the profile (bot-settings-panel.tsx), Computer settings
- * in computer-settings.tsx, and Explore Bots, about every Bot rather than this one, in
- * explore-bots.tsx.
+ * The pages drawn here; Setup is drawn with the profile (bot-settings-panel.tsx), Explore Bots,
+ * about every Bot rather than this one, in explore-bots.tsx, and Computer settings in
+ * computer-settings.tsx.
  */
 export type BotSectionScreen = Exclude<
   BotPageScreen,
-  "setup" | "computer" | "bots"
+  "setup" | "bots" | "computer"
 >;
 
 /** Today's levels, in the design's words for the page's choice (Notifications). */
@@ -129,7 +143,7 @@ function PageContent({
       return (
         <>
           <Section>
-            <AppsSections agent={bot} />
+            <BotPluginsSections agent={bot} />
           </Section>
           <After>
             <LinkRow
@@ -142,27 +156,34 @@ function PageContent({
         </>
       );
     case "memory":
+      // The design's facts, Add fact and Every Bot; then where the Bot reads facts in from.
       return (
         <>
-          <Section>
-            <MemorySources agentId={bot.id} />
-          </Section>
+          <BotFacts bot={bot} open={open} />
           <After>
-            <LinkRow
-              icon={IconBrain}
-              link={{ to: "/settings/memory" }}
-              onFollow={follow}
-              title="Manage shared facts"
-            />
+            <Section>
+              <MemorySources agentId={bot.id} />
+            </Section>
           </After>
         </>
       );
+    case "fact":
+      return <AddFactPage back={back} />;
     case "activity":
+      // The Bot's conversations, as the design lists them; then its work, as today's page does.
       return (
-        <Section>
-          <BotActivitySections agentId={bot.id} />
-        </Section>
+        <>
+          <BotConversations bot={bot} />
+          <BotChanges bot={bot} />
+          <After>
+            <Section>
+              <BotActivitySections agentId={bot.id} />
+            </Section>
+          </After>
+        </>
       );
+    case "library":
+      return <BotLibrary bot={bot} />;
     case "approvals":
       return (
         <>
@@ -187,11 +208,20 @@ function PageContent({
         </>
       );
     case "sharing":
+      // The design's three choices; then today's page, for its link, its assignments and Bot Admin.
       return (
-        <Section>
-          <SharingSections agent={bot} />
-        </Section>
+        <>
+          <SharingChoices bot={bot} open={open} />
+          <ConversationSharing bot={bot} />
+          <After>
+            <Section>
+              <SharingSections agent={bot} />
+            </Section>
+          </After>
+        </>
       );
+    case "grants":
+      return <GrantsPage back={back} bot={bot} />;
     case "reach":
       return (
         <>

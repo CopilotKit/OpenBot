@@ -37,14 +37,22 @@ export type ManageBotAction =
   | "stop_handed_work"
   | "saved_copies"
   | "restore_computer"
+  | "turn_on_computer"
   | "pause_computer"
   | "resume_computer";
 
 /**
- * The Bot's computer for the person after pause_computer or resume_computer, as Computer settings
- * says it: paused, or free for the Bot to use again.
+ * Where a Bot's computer is for the person, as the Computer beside a conversation says it
+ * (turn_on_computer), and whether they have paused it (pause_computer, resume_computer: the
+ * computer's status, as getComputer answers it).
  */
-export type ComputerPause = { paused: boolean };
+export type ComputerShown = {
+  state: "absent" | "starting" | "ready" | "unreachable" | "failed";
+  /** Why it can't start or can't be reached, in words for the person. */
+  reason?: string;
+  /** True while the person has paused the Bot's use of it, until they resume it. */
+  paused?: boolean;
+};
 
 /** A task handed between two Bots, as its row on the Bot's Activity page names it. */
 export type HandedWork = {
@@ -128,8 +136,11 @@ export type ManageBotResult = {
   handedWork?: HandedWork;
   /** saved_copies and restore_computer: the computer's saved copies and its latest restore. */
   savedCopies?: SavedCopies;
-  /** pause_computer and resume_computer: the computer as it now stands for the person. */
-  computer?: ComputerPause;
+  /**
+   * turn_on_computer, pause_computer and resume_computer: the computer the Bot runs on for the
+   * person, as it now stands.
+   */
+  computer?: ComputerShown;
   screen: { label: string; path: string };
   /** Empty on read_proactivity, which changes nothing. */
   summary: string;
@@ -257,7 +268,30 @@ const MANAGE_ACTIONS = new Set<string>([
   "restore_computer",
   "pause_computer",
   "resume_computer",
+  "turn_on_computer",
 ]);
+
+const COMPUTER_STATES = new Set<string>([
+  "absent",
+  "starting",
+  "ready",
+  "unreachable",
+  "failed",
+]);
+
+/** A computer's state, as the server sent it, or undefined where it isn't one. */
+export function computerShownOf(value: unknown): ComputerShown | undefined {
+  if (!isRecord(value)) return undefined;
+  const state = text(value.state);
+  if (!state || !COMPUTER_STATES.has(state)) return undefined;
+  const reason = text(value.reason);
+  return {
+    state: state as ComputerShown["state"],
+    ...(reason ? { reason } : {}),
+    // Pausing and resuming answer the computer's status, which says whether it is paused.
+    ...(typeof value.paused === "boolean" ? { paused: value.paused } : {}),
+  };
+}
 
 /** A handed task, as the server sent it, or undefined where it isn't one. */
 export function handedWorkOf(value: unknown): HandedWork | undefined {
@@ -418,10 +452,7 @@ export function manageBotResultOf(value: unknown): ManageBotResult | undefined {
   const template = templateOf(value.template);
   const handedWork = handedWorkOf(value.handedWork);
   const savedCopies = savedCopiesOf(value.savedCopies);
-  const computer =
-    isRecord(value.computer) && typeof value.computer.paused === "boolean"
-      ? { paused: value.computer.paused }
-      : undefined;
+  const computer = computerShownOf(value.computer);
   const templates = Array.isArray(value.templates)
     ? value.templates.flatMap((one) => {
         const read = templateOf(one);

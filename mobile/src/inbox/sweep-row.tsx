@@ -10,6 +10,8 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from "react-native-reanimated";
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
+import { useCSSVariable } from "uniwind";
 import { cn, Icon, Text } from "../components";
 import type { TablerIcon } from "../icons";
 import { useRedesignColors } from "../use-redesign-colors";
@@ -49,11 +51,14 @@ export function SweepRow({
   review,
   dismiss,
   enabled = true,
+  restsOpen,
   children,
 }: {
   review?: SweepAction;
   dismiss?: SweepAction;
   enabled?: boolean;
+  /** Drawn already swiped open on this side, as a short swipe leaves it: the gallery's sample of a swiped row. */
+  restsOpen?: "review" | "dismiss";
   children: ReactNode;
 }) {
   const { width: screenWidth } = useWindowDimensions();
@@ -85,6 +90,10 @@ export function SweepRow({
     },
     [self],
   );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: settled once, as it is first drawn.
+  useEffect(() => {
+    if (restsOpen) settle({ kind: "reveal", side: restsOpen });
+  }, []);
 
   const pan = usePanGesture({
     enabled: enabled && Boolean(review || dismiss),
@@ -215,6 +224,43 @@ export function SweepRow({
           {children}
         </Animated.View>
       </GestureDetector>
+      {side === "dismiss" ? <EdgeFade /> : null}
+      {side === "review" ? <EdgeFade end /> : null}
+    </View>
+  );
+}
+
+/**
+ * The design's soft edge (`.sweepRow[data-side]`'s 18-point mask): where the row rests open, the edge its title slides
+ * past fades into the page; the action's side stays crisp.
+ */
+function EdgeFade({ end = false }: { end?: boolean }) {
+  const ground = useCSSVariable("--color-background") as string | undefined;
+  if (!ground) return null;
+  const id = end ? "sweep-fade-end" : "sweep-fade-start";
+  return (
+    <View
+      pointerEvents="none"
+      className={cn(
+        "absolute top-0 bottom-0 w-[18px]",
+        end ? "right-0" : "left-0",
+      )}
+    >
+      <Svg width="100%" height="100%">
+        <Defs>
+          <LinearGradient
+            id={id}
+            x1={end ? "1" : "0"}
+            y1="0"
+            x2={end ? "0" : "1"}
+            y2="0"
+          >
+            <Stop offset={0} stopColor={ground} stopOpacity={1} />
+            <Stop offset={1} stopColor={ground} stopOpacity={0} />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill={`url(#${id})`} />
+      </Svg>
     </View>
   );
 }

@@ -45,6 +45,7 @@ export type Scene =
   | "bot-page"
   /** Pause computer and Resume computer, asked of a Bot: Computer settings' rows, in chat. */
   | "computer-pause"
+  | "computer"
   | "model-gateway";
 
 export type Call = {
@@ -308,6 +309,15 @@ const RESTORE: Change = {
   bot: { id: SCOUT.id, name: SCOUT.name },
 };
 const scoutComputer = { label: "Computer", path: "/bots/bot_scout/computer" };
+/** The words `manage_bot` turns a computer on with (tools/bots.ts). */
+const TURN_ON: Change = {
+  before: { computer: "absent" },
+  after: { computer: "starting" },
+  summary:
+    "Turn on Scout's computer. It takes about a minute, and it turns off again once nobody has used it for a while.",
+  changes: [{ label: "Computer", before: "Off", after: "Starting" }],
+  bot: { id: SCOUT.id, name: SCOUT.name },
+};
 
 /** Pausing Scout's computer for the person, as the server previews it. */
 const PAUSE_COMPUTER: Change = {
@@ -879,6 +889,61 @@ export const CALLS: Call[] = [
       "Refused. Only an admin, or the person whose computer it is when they own the Bot, can do this.",
   },
   {
+    id: "call-turn-on-waiting",
+    scene: "computer",
+    ask: "Turn Scout's computer on.",
+    tool: "manage_bot",
+    args: { action: "turn_on_computer", botId: "Scout" },
+    change: TURN_ON,
+    asks: PERSONAL_ASKS,
+    state: "waiting",
+  },
+  ran({
+    id: "call-turn-on-done",
+    scene: "computer",
+    ask: "Allowed.",
+    tool: "manage_bot",
+    args: { action: "turn_on_computer", botId: "Scout" },
+    change: TURN_ON,
+    output: {
+      kind: "bot",
+      action: "turn_on_computer",
+      bot: SCOUT,
+      state: { active: true, pinned: true, hidden: false },
+      computer: { state: "starting" },
+      screen: scoutComputer,
+    },
+  }),
+  ran({
+    id: "call-turn-on-failed",
+    scene: "computer",
+    ask: "Allowed.",
+    tool: "manage_bot",
+    args: { action: "turn_on_computer", botId: "Scout" },
+    change: TURN_ON,
+    output: {
+      kind: "bot",
+      action: "turn_on_computer",
+      bot: SCOUT,
+      state: { active: true, pinned: true, hidden: false },
+      computer: {
+        state: "failed",
+        reason:
+          "There's no room to start it right now. Try again in a few minutes.",
+      },
+      screen: scoutComputer,
+    },
+  }),
+  {
+    id: "call-turn-on-already",
+    scene: "computer",
+    ask: "Turn Scout's computer on again.",
+    tool: "manage_bot",
+    args: { action: "turn_on_computer", botId: "Scout" },
+    state: "refused",
+    result: "Refused. Scout's computer is already on.",
+  },
+  {
     id: "call-pause-computer-waiting",
     scene: "computer-pause",
     ask: "Pause your computer for now.",
@@ -888,6 +953,7 @@ export const CALLS: Call[] = [
     asks: "Pausing a Bot's computer stops its work on it for you, so it asks you first.",
     state: "waiting",
   },
+  // The computer's status, as getComputer answers it: the same `computer` Turn on answers, and paused.
   ran({
     id: "call-pause-computer-done",
     scene: "computer-pause",
@@ -900,7 +966,12 @@ export const CALLS: Call[] = [
       action: "pause_computer",
       bot: SCOUT,
       state: { active: true, pinned: true, hidden: false },
-      computer: { paused: true, pausable: true },
+      computer: {
+        botId: "bot_scout",
+        state: "absent",
+        pausable: true,
+        paused: true,
+      },
       screen: scoutComputer,
     },
   }),
@@ -915,7 +986,12 @@ export const CALLS: Call[] = [
       action: "resume_computer",
       bot: SCOUT,
       state: { active: true, pinned: true, hidden: false },
-      computer: { paused: false, pausable: true },
+      computer: {
+        botId: "bot_scout",
+        state: "absent",
+        pausable: true,
+        paused: false,
+      },
       screen: scoutComputer,
     },
   }),

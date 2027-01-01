@@ -7,6 +7,7 @@ import {
 import { CredentialsList } from "@/components/manage/credentials-page";
 import { useManagePaths } from "@/lib/manage-paths";
 import { savedLoginsQueryOptions } from "@/lib/passwords/queries";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { SavedLogins } from "./saved-logins";
 
 /**
@@ -20,6 +21,7 @@ import { SavedLogins } from "./saved-logins";
 export function VaultPage() {
   const paths = useManagePaths();
   const personal = paths.edition === "personal";
+  const drawn = useRedesignDrawn();
   // The same read the list makes, so the heading counts what the rows show.
   const count = useQuery(savedLoginsQueryOptions()).data?.logins.length ?? 0;
   const loginsTitle = count > 0 ? `Saved logins (${count})` : "Saved logins";
@@ -61,6 +63,12 @@ export function VaultPage() {
         >
           <CredentialsList />
         </PageSection>
+      ) : null}
+      {/* The design says under the list how a saved login is used. */}
+      {drawn ? (
+        <p className="text-13 text-muted-foreground" data-page-note="">
+          OpenBot fills the sign-in page. Your Bot never sees the login.
+        </p>
       ) : null}
     </PageShell>
   );

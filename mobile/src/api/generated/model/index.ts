@@ -713,6 +713,8 @@ export * from "./firstRunStart";
 export * from "./followUpCancelled";
 export * from "./followUpNotFoundResponse";
 export * from "./forbiddenResponse";
+export * from "./formerConversationMember";
+export * from "./formerConversationMemberKind";
 export * from "./foundConversationFile";
 export * from "./foundConversationFilePage";
 export * from "./getBotAppParams";

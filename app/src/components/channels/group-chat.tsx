@@ -11,9 +11,11 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
+import { KnownBotsProvider } from "@/components/agents/known-bots";
 import {
   ANSWER_PROMPT,
   QuestionNotice,
@@ -89,6 +91,8 @@ import {
   groupKeys,
   groupQueryOptions,
   loadOlderGroupLinesMutationOptions,
+  namedBots,
+  namedPeople,
   readOnlyMember,
   respondSharedQuestionMutationOptions,
   sendGroupMessageMutationOptions,
@@ -215,20 +219,34 @@ export function GroupChat({
   const takesFiles = useSharedConversationAttachments() && newLook;
   const attachmentLimits = useAttachmentLimits();
   const agents = useQuery(agentListQueryOptions()).data;
-  // No record of the Bot: the neutral orb, never a colour from its id.
-  const seedOf = (botId: string) =>
-    agents?.find((bot) => bot.id === botId)?.avatarSeed ?? null;
-  // The finish the Bot saved; null for a Bot the person can't list, drawn in the finish named like its seed.
-  const finishOf = (botId: string) =>
-    agents?.find((bot) => bot.id === botId)?.finish ?? null;
   const listed = agents;
-  // The roster names each Bot by id alone: its seed and finish come from the person's Bots list.
-  const bots = (group.data?.bots ?? []).map((bot) => {
-    const own = listed?.find((one) => one.id === bot.id);
-    return own
-      ? { ...bot, avatarSeed: own.avatarSeed, finish: own.finish }
-      : bot;
-  });
+  /*
+   * EVERY BOT IN IT IN ITS OWN COLOURS, FOR EVERYONE. The members list says what each Bot's orb is
+   * drawn from, the same for everyone in it; the person's own record wins where they have one. A Bot
+   * somebody else brought in, which the reader can't use elsewhere, was a blank orb before.
+   */
+  const inIt = group.data?.bots;
+  const bots = useMemo(
+    () =>
+      (inIt ?? []).map((bot) => {
+        const own = listed?.find((one) => one.id === bot.id);
+        return own
+          ? { ...bot, avatarSeed: own.avatarSeed, finish: own.finish }
+          : bot;
+      }),
+    [inIt, listed],
+  );
+  // Those taken out first, so a Bot in it now wins.
+  const takenOut = group.data?.former?.bots;
+  const knownBots = useMemo(
+    () => [...(takenOut ?? []), ...bots],
+    [takenOut, bots],
+  );
+  const looks = new Map(knownBots.map((bot) => [bot.id, bot]));
+  // No record of the Bot anywhere: the neutral orb, never a colour from its id.
+  const seedOf = (botId: string) => looks.get(botId)?.avatarSeed ?? null;
+  // The finish the Bot saved; null where it saved none, drawn in the finish named like its seed.
+  const finishOf = (botId: string) => looks.get(botId)?.finish ?? null;
   /*
    * THE CONVERSATION'S COLOUR, in the new design: its first Bot's finish, the one that Bot saved, as a
    * group subthread takes its lead Bot's. Your own messages and everything else that takes a Bot's
@@ -252,14 +270,13 @@ export function GroupChat({
     readOnlyMember(
       group.data?.people.find((person) => person.userId === me?.id),
     );
-  const names = new Map(bots.map((bot) => [bot.id, bot.name]));
-  // The people in it, as its members list names them: a person's line is headed with who sent it.
-  const people = new Map(
-    (group.data?.people ?? []).map((person) => [
-      person.userId,
-      person.name || person.email,
-    ]),
-  );
+  /*
+   * WHO THE LINES NAME, IN IT OR NOT. The people and Bots in it now, as its members list names them,
+   * and those who left it or were taken out, as the pages name them (`formerMembers`): what they
+   * said, asked and did keeps their name, as Slack and Teams keep it, never "Someone who left".
+   */
+  const names = namedBots(group.data, bots);
+  const people = namedPeople(group.data);
   /*
    * In a shared conversation `@` lists its Bots and its people together, as Slack's and Teams' do:
    * naming a Bot asks it, naming a person tells them (the server notifies them).
@@ -351,7 +368,7 @@ export function GroupChat({
       : // A message whose sender deleted their account stays, with no sender: a deleted user's.
         !ownerUserId || isDeletedUser(ownerUserId)
         ? DELETED_USER
-        : // Only the people still in it are named: someone taken out is no longer the reader's to see.
+        : // Named whether still in it or not; only an account the server can't name is nobody.
           people.get(ownerUserId) || "Someone who left";
   // In the new design, the people's lines headed with their name: the first of each run of theirs.
   const speakerLabels = newLook ? labelledLines(messages, me?.id) : NO_LABELS;
@@ -647,373 +664,391 @@ export function GroupChat({
     ) : undefined;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" {...conversationFinish}>
-      {/*
-       * The message scroller a conversation with one Bot is drawn in (`MessageScroller`): its
-       * scrollbar, and its hold on the reader's place as older lines go in above. It follows nothing
-       * by itself and lands nowhere of its own; where the view goes is this page's, as above.
-       */}
-      <MessageScrollerProvider autoScroll={false}>
-        <MessageScroller className="flex-1">
-          <MessageScrollerViewport
-            // The view's own size and scrolling, named here as well as in the scroller: the group
-            // reads older lines when its lines don't fill this view, so it must be one from the
-            // first frame (the tests style a group from the classes its own files name).
-            className="min-h-0 flex-1 overflow-y-auto"
-            onScroll={(event) => {
-              atBottom.current = isNearBottom(event.currentTarget);
-              readOlderNearTop();
-            }}
-            ref={viewportRef}
-          >
-            {/*
-             * Over the lines, not among them: the scroller reads "the first line moved" as lines put
-             * in above, and a row of its own first would hide that.
-             */}
-            {olderCursor !== null ? (
-              <OlderLinesRow
-                onTryAgain={() => {
-                  olderLines.reset();
-                  olderLines.mutate();
-                }}
-                state={
-                  olderLines.isError
-                    ? "failed"
-                    : olderLines.isPending
-                      ? "reading"
-                      : "more"
-                }
-              />
-            ) : null}
-            {/*
-             * The transcript's column and the composer's below are a conversation with one Bot's
-             * (`conversation-columns.tsx`), so a group keeps its side margin on a phone too.
-             */}
-            <MessageScrollerContent
-              // Under the line over the lines, the lines start a gap below it, as they did when it
-              // was one of them; that line takes the column's top padding (`OlderLinesRow`).
-              className={cn(
-                "gap-5 py-6",
-                olderCursor !== null && "pt-5",
-                newLook ? SHARED_TRANSCRIPT_COLUMN : transcriptColumn,
-              )}
-              data-transcript-column
-              ref={linesRef}
+    // Every Bot it names drawn in its own colours, one somebody else brought in too (known-bots.tsx).
+    <KnownBotsProvider bots={knownBots}>
+      <div className="flex min-h-0 flex-1 flex-col" {...conversationFinish}>
+        {/*
+         * The message scroller a conversation with one Bot is drawn in (`MessageScroller`): its
+         * scrollbar, and its hold on the reader's place as older lines go in above. It follows nothing
+         * by itself and lands nowhere of its own; where the view goes is this page's, as above.
+         */}
+        <MessageScrollerProvider autoScroll={false}>
+          <MessageScroller className="flex-1">
+            <MessageScrollerViewport
+              // The view's own size and scrolling, named here as well as in the scroller: the group
+              // reads older lines when its lines don't fill this view, so it must be one from the
+              // first frame (the tests style a group from the classes its own files name).
+              className="min-h-0 flex-1 overflow-y-auto"
+              onScroll={(event) => {
+                atBottom.current = isNearBottom(event.currentTarget);
+                readOlderNearTop();
+              }}
+              ref={viewportRef}
             >
               {/*
-               * Who is in it ("3 people · 2 Bots"), at the top of the transcript in the new design:
-               * the people part's line, passed in by the screen.
+               * Over the lines, not among them: the scroller reads "the first line moved" as lines put
+               * in above, and a row of its own first would hide that.
                */}
-              {newLook && contextLine ? (
-                <div data-slot="shared-context-line">{contextLine}</div>
+              {olderCursor !== null ? (
+                <OlderLinesRow
+                  onTryAgain={() => {
+                    olderLines.reset();
+                    olderLines.mutate();
+                  }}
+                  state={
+                    olderLines.isError
+                      ? "failed"
+                      : olderLines.isPending
+                        ? "reading"
+                        : "more"
+                  }
+                />
               ) : null}
-              {newLook && messages.length === 0 && olderCursor === null ? (
-                <GroupStart
-                  bots={bots.map((bot) => ({
-                    id: bot.id,
-                    name: bot.name,
-                    seed: seedOf(bot.id),
-                    finish: finishOf(bot.id),
-                  }))}
-                >
-                  {aloneWithOneBot
-                    ? `Say something to ${bots[0]?.name}. Once someone else is here, start with @ and its name to ask it.`
-                    : "Use @ to ask a Bot in this group."}
-                </GroupStart>
-              ) : messages.length === 0 && olderCursor === null ? (
-                <p className="text-sm text-muted-foreground">
-                  {/* In a shared conversation a Bot answers only when named, as in Slack and Teams. */}
-                  {aloneWithOneBot
-                    ? `Say something to ${bots[0]?.name}. Once someone else is here, start with @ and its name to ask it.`
-                    : shared
-                      ? "Say something to everyone here. To ask a Bot, start with @ and its name."
-                      : `Say something to ${bots.map((bot) => bot.name).join(" and ")}. Every Bot answers in turn; start with @Name to ask just one.`}
-                </p>
-              ) : null}
-              {messages.map((message, index) =>
-                newLook &&
-                !message.event &&
-                message.agentId === null &&
-                !(
-                  message.private &&
-                  message.private.state !== "shared" &&
-                  message.ownerUserId !== me?.id
-                ) ? (
-                  /*
-                   * A person's message in the new design: the reader's own in the sent bubble,
-                   * anyone else's under their face and name, once per run of their messages. An
-                   * answer kept private to someone else stays the line saying so, below.
-                   */
-                  message.ownerUserId === me?.id ? (
-                    <MessageScrollerItem
-                      key={message.id}
-                      messageId={message.id}
-                    >
-                      <SentMessage files={message.files} text={message.text} />
-                    </MessageScrollerItem>
+              {/*
+               * The transcript's column and the composer's below are a conversation with one Bot's
+               * (`conversation-columns.tsx`), so a group keeps its side margin on a phone too.
+               */}
+              <MessageScrollerContent
+                // Under the line over the lines, the lines start a gap below it, as they did when it
+                // was one of them; that line takes the column's top padding (`OlderLinesRow`).
+                className={cn(
+                  "gap-5 py-6",
+                  olderCursor !== null && "pt-5",
+                  newLook ? SHARED_TRANSCRIPT_COLUMN : transcriptColumn,
+                )}
+                data-transcript-column
+                ref={linesRef}
+              >
+                {/*
+                 * Who is in it ("3 people · 2 Bots"), at the top of the transcript in the new design:
+                 * the people part's line, passed in by the screen.
+                 */}
+                {newLook && contextLine ? (
+                  <div data-slot="shared-context-line">{contextLine}</div>
+                ) : null}
+                {newLook && messages.length === 0 && olderCursor === null ? (
+                  <GroupStart
+                    bots={bots.map((bot) => ({
+                      id: bot.id,
+                      name: bot.name,
+                      seed: seedOf(bot.id),
+                      finish: finishOf(bot.id),
+                    }))}
+                  >
+                    {aloneWithOneBot
+                      ? `Say something to ${bots[0]?.name}. Once someone else is here, start with @ and its name to ask it.`
+                      : "Use @ to ask a Bot in this group."}
+                  </GroupStart>
+                ) : messages.length === 0 && olderCursor === null ? (
+                  <p className="text-sm text-muted-foreground">
+                    {/* In a shared conversation a Bot answers only when named, as in Slack and Teams. */}
+                    {aloneWithOneBot
+                      ? `Say something to ${bots[0]?.name}. Once someone else is here, start with @ and its name to ask it.`
+                      : shared
+                        ? "Say something to everyone here. To ask a Bot, start with @ and its name."
+                        : `Say something to ${bots.map((bot) => bot.name).join(" and ")}. Every Bot answers in turn; start with @Name to ask just one.`}
+                  </p>
+                ) : null}
+                {messages.map((message, index) =>
+                  newLook &&
+                  !message.event &&
+                  message.agentId === null &&
+                  !(
+                    message.private &&
+                    message.private.state !== "shared" &&
+                    message.ownerUserId !== me?.id
+                  ) ? (
+                    /*
+                     * A person's message in the new design: the reader's own in the sent bubble,
+                     * anyone else's under their face and name, once per run of their messages. An
+                     * answer kept private to someone else stays the line saying so, below.
+                     */
+                    message.ownerUserId === me?.id ? (
+                      <MessageScrollerItem
+                        key={message.id}
+                        messageId={message.id}
+                      >
+                        <SentMessage
+                          files={message.files}
+                          text={message.text}
+                        />
+                      </MessageScrollerItem>
+                    ) : (
+                      <MessageScrollerItem
+                        className={personMessageSpacing(
+                          speakerLabels.has(message.id),
+                          continuesRun(messages, index, speakerLabels),
+                        )}
+                        key={message.id}
+                        messageId={message.id}
+                      >
+                        <PersonMessage
+                          files={message.files}
+                          labelled={speakerLabels.has(message.id)}
+                          name={personName(message.ownerUserId)}
+                          text={message.text}
+                        />
+                      </MessageScrollerItem>
+                    )
+                  ) : message.event ? (
+                    shared && membership.has(message.id) ? (
+                      <MessageScrollerItem
+                        key={message.id}
+                        messageId={message.id}
+                      >
+                        <MembershipLine
+                          line={membershipSaid(
+                            membership.get(message.id) ?? [],
+                            {
+                              me: me?.id,
+                              people,
+                              bots: names,
+                            },
+                          )}
+                          run={membership.get(message.id) ?? []}
+                        />
+                      </MessageScrollerItem>
+                    ) : null
                   ) : (
                     <MessageScrollerItem
-                      className={personMessageSpacing(
-                        speakerLabels.has(message.id),
-                        continuesRun(messages, index, speakerLabels),
-                      )}
                       key={message.id}
                       messageId={message.id}
                     >
-                      <PersonMessage
-                        files={message.files}
-                        labelled={speakerLabels.has(message.id)}
-                        name={personName(message.ownerUserId)}
-                        text={message.text}
-                      />
-                    </MessageScrollerItem>
-                  )
-                ) : message.event ? (
-                  shared && membership.has(message.id) ? (
-                    <MessageScrollerItem
-                      key={message.id}
-                      messageId={message.id}
-                    >
-                      <MembershipLine
-                        line={membershipSaid(membership.get(message.id) ?? [], {
-                          me: me?.id,
-                          people,
-                          bots: names,
-                        })}
-                        run={membership.get(message.id) ?? []}
-                      />
-                    </MessageScrollerItem>
-                  ) : null
-                ) : (
-                  <MessageScrollerItem key={message.id} messageId={message.id}>
-                    {shared && message.agentId ? (
-                      <SharedBotLine
-                        message={message}
-                        name={
-                          names.get(message.agentId) ?? "A Bot no longer here"
-                        }
-                        askedBy={
-                          askerOf(message) === me?.id
-                            ? "you"
-                            : people.get(askerOf(message)) || "someone who left"
-                        }
-                        stoppedBy={
-                          message.stoppedBy === undefined
-                            ? undefined
-                            : message.stoppedBy === me?.id
+                      {shared && message.agentId ? (
+                        <SharedBotLine
+                          message={message}
+                          name={
+                            names.get(message.agentId) ?? "A Bot no longer here"
+                          }
+                          askedBy={
+                            askerOf(message) === me?.id
                               ? "you"
-                              : people.get(message.stoppedBy) ||
+                              : people.get(askerOf(message)) ||
                                 "someone who left"
-                        }
-                        mine={askerOf(message) === me?.id}
-                        live={live.replies.get(message.id)}
-                        onStop={() => stop.mutate(message.id)}
-                        stopping={
-                          stop.isPending && stop.variables === message.id
-                        }
-                        onDecide={(decision) =>
-                          decide.mutate({ messageId: message.id, decision })
-                        }
-                        deciding={
-                          decide.isPending &&
-                          decide.variables?.messageId === message.id
-                        }
-                      />
-                    ) : (
-                      <GroupLine
-                        message={message}
-                        name={
-                          message.agentId
-                            ? (names.get(message.agentId) ??
-                              "A Bot no longer here")
-                            : personName(message.ownerUserId)
-                        }
-                        answeredBy={
-                          message.answeredBy
-                            ? (names.get(message.answeredBy) ?? "another Bot")
-                            : undefined
-                        }
-                        mine={message.ownerUserId === me?.id}
-                      />
-                    )}
-                  </MessageScrollerItem>
-                ),
-              )}
-              {/*
-               * A person's message the server has taken and no Bot has started on yet. Each Bot's
-               * line says "Thinking" once its run starts, but the page only learns that on its next
-               * read, up to a second and a half later: a first message sat alone under the box for
-               * that long, and read as broken. Which Bot goes first is the server's to say, so the
-               * line names none.
-               */}
-              {sendOwesReply ||
-              awaitingFirstReply(group.data, Date.now(), shared) ? (
-                <p
-                  className="tool-line-running text-sm text-muted-foreground"
-                  role="status"
-                >
-                  Thinking
-                </p>
-              ) : null}
-            </MessageScrollerContent>
-          </MessageScrollerViewport>
-        </MessageScroller>
-      </MessageScrollerProvider>
-      {/* The same column and the same compact composer as a conversation with one Bot. */}
-      <ComposerColumn className={newLook ? SHARED_COMPOSER_COLUMN : undefined}>
-        {send.error && !readOnly ? (
-          <p className="pb-2 text-sm text-destructive" role="alert">
-            {shared ? sharedFailureSaid(send.error) : failureSaid(send.error)}
-          </p>
-        ) : null}
-        {answer.error ? (
-          <p className="pb-2 text-sm text-destructive" role="alert">
-            {failureSaid(answer.error)}
-          </p>
-        ) : null}
-        {answerShared.error ? (
-          <p className="pb-2 text-sm text-destructive" role="alert">
-            {sharedFailureSaid(answerShared.error)}
-          </p>
-        ) : null}
-        {/* A reply that had already ended is not a failure: the mutation takes that answer as done. */}
-        {stop.error ? (
-          <p className="pb-2 text-sm text-destructive" role="alert">
-            {sharedFailureSaid(stop.error)}
-          </p>
-        ) : null}
-        {/* A shared conversation's approvals for this person, and who the others' Bots wait on. */}
-        {shared ? (
-          <div className="mx-5 mb-2 empty:hidden">
-            <SharedWaits
-              bots={bots}
-              channelId={channelId}
-              meId={me?.id}
-              people={group.data?.people ?? []}
-              waits={sharedWaits}
-            />
-          </div>
-        ) : null}
-        {threadId && !shared ? <SkipApprovalsLine threadId={threadId} /> : null}
-        {/* The same drawer a conversation with one Bot draws its question in. */}
-        {questionNotice && !inlineQuestion ? (
-          <Card className="mb-2 rounded-xl" data-slot="composer-drawer">
-            {questionNotice}
-          </Card>
-        ) : null}
-        {shared && typing ? (
-          <p
-            aria-live="polite"
-            className="mx-5 mb-1 text-xs text-muted-foreground"
-            data-slot="typing-line"
-          >
-            {typing}
-          </p>
-        ) : null}
-        {/* WHO DRIVES IT, when it isn't the reader: "{Person} is driving", and Take over. */}
-        {driverId ? (
-          <div className="mb-1.5">
-            <DrivingLine
-              error={takeOver.error}
-              onTakeOver={
-                readOnly || !takeOver.ready
-                  ? undefined
-                  : () => {
-                      takeOver.takeOver().catch(() => {
-                        // Said on the line, from the mutation's error.
-                      });
-                    }
-              }
-              pending={takeOver.pending}
-              person={{ id: driverId, name: personName(driverId) }}
-            />
-          </div>
-        ) : null}
-        {/*
-         * WHOSE TURN IT IS, while a Bot works for someone else: "{Bot} is answering {Person}", in the
-         * subthread driver bar's look. Only the one who asked stops or answers it.
-         */}
-        {newLook && drivenTurn?.agentId ? (
-          <div className="mb-1.5">
-            <AnsweringLine
-              bot={{
-                name: names.get(drivenTurn.agentId) ?? "A Bot",
-                seed: seedOf(drivenTurn.agentId),
-                finish: finishOf(drivenTurn.agentId),
-              }}
-              person={{
-                id: askerOf(drivenTurn),
-                name: personName(askerOf(drivenTurn)),
-              }}
-            />
-          </div>
-        ) : null}
-        {readOnly ? (
-          <ReadOnlyComposerLine className="relative mt-auto w-full" />
-        ) : (
-          <Composer
-            agents={mentionable}
-            answerPrompt={
-              inlineQuestion && questionNotice
-                ? { content: questionNotice, acceptsDraft: acceptsAnswer }
-                : undefined
-            }
-            className="relative mt-auto w-full"
-            commands={[]}
-            compact
-            disabled={bots.length === 0}
-            // In a shared conversation others keep talking while a Bot works: only a send in flight waits.
-            pending={
-              send.isPending ||
-              answer.isPending ||
-              answerShared.isPending ||
-              (!shared && working)
-            }
-            autoFocus
-            // Typing anywhere in the conversation writes here, as ChatGPT's does.
-            takesPageTyping
-            draftKey={`conversation:${channelId}`}
-            // A shared conversation's Bots work for everybody in it, so there they always ask.
-            modelPicker={
-              threadId && !shared ? (
-                <ConversationApprovals threadId={threadId} />
-              ) : undefined
-            }
-            // While it waits, what is sent next answers it (below), and the box says so.
-            {...(question ? ANSWER_PROMPT : {})}
-            severalAgents={shared}
-            {...(shared ? { onTyping: sayTyping } : {})}
-            {...(newLook
-              ? {
-                  mentionButton: true,
-                  ...(othersHere && !question
-                    ? { placeholder: "Message the group" }
-                    : {}),
-                  /*
-                   * Files where the server takes them in a shared conversation, uploaded as a
-                   * conversation with one Bot uploads them; elsewhere the box says why not.
-                   */
-                  ...(takesFiles
-                    ? { channelId, attachmentLimits }
-                    : { noFilesReason: SHARED_NO_FILES }),
+                          }
+                          stoppedBy={
+                            message.stoppedBy === undefined
+                              ? undefined
+                              : message.stoppedBy === me?.id
+                                ? "you"
+                                : people.get(message.stoppedBy) ||
+                                  "someone who left"
+                          }
+                          mine={askerOf(message) === me?.id}
+                          live={live.replies.get(message.id)}
+                          onStop={() => stop.mutate(message.id)}
+                          stopping={
+                            stop.isPending && stop.variables === message.id
+                          }
+                          onDecide={(decision) =>
+                            decide.mutate({ messageId: message.id, decision })
+                          }
+                          deciding={
+                            decide.isPending &&
+                            decide.variables?.messageId === message.id
+                          }
+                        />
+                      ) : (
+                        <GroupLine
+                          message={message}
+                          name={
+                            message.agentId
+                              ? (names.get(message.agentId) ??
+                                "A Bot no longer here")
+                              : personName(message.ownerUserId)
+                          }
+                          answeredBy={
+                            message.answeredBy
+                              ? (names.get(message.answeredBy) ?? "another Bot")
+                              : undefined
+                          }
+                          mine={message.ownerUserId === me?.id}
+                        />
+                      )}
+                    </MessageScrollerItem>
+                  ),
+                )}
+                {/*
+                 * A person's message the server has taken and no Bot has started on yet. Each Bot's
+                 * line says "Thinking" once its run starts, but the page only learns that on its next
+                 * read, up to a second and a half later: a first message sat alone under the box for
+                 * that long, and read as broken. Which Bot goes first is the server's to say, so the
+                 * line names none.
+                 */}
+                {sendOwesReply ||
+                awaitingFirstReply(group.data, Date.now(), shared) ? (
+                  <p
+                    className="tool-line-running text-sm text-muted-foreground"
+                    role="status"
+                  >
+                    Thinking
+                  </p>
+                ) : null}
+              </MessageScrollerContent>
+            </MessageScrollerViewport>
+          </MessageScroller>
+        </MessageScrollerProvider>
+        {/* The same column and the same compact composer as a conversation with one Bot. */}
+        <ComposerColumn
+          className={newLook ? SHARED_COMPOSER_COLUMN : undefined}
+        >
+          {send.error && !readOnly ? (
+            <p className="pb-2 text-sm text-destructive" role="alert">
+              {shared ? sharedFailureSaid(send.error) : failureSaid(send.error)}
+            </p>
+          ) : null}
+          {answer.error ? (
+            <p className="pb-2 text-sm text-destructive" role="alert">
+              {failureSaid(answer.error)}
+            </p>
+          ) : null}
+          {answerShared.error ? (
+            <p className="pb-2 text-sm text-destructive" role="alert">
+              {sharedFailureSaid(answerShared.error)}
+            </p>
+          ) : null}
+          {/* A reply that had already ended is not a failure: the mutation takes that answer as done. */}
+          {stop.error ? (
+            <p className="pb-2 text-sm text-destructive" role="alert">
+              {sharedFailureSaid(stop.error)}
+            </p>
+          ) : null}
+          {/* A shared conversation's approvals for this person, and who the others' Bots wait on. */}
+          {shared ? (
+            <div className="mx-5 mb-2 empty:hidden">
+              <SharedWaits
+                bots={bots}
+                channelId={channelId}
+                meId={me?.id}
+                named={people}
+                people={group.data?.people ?? []}
+                waits={sharedWaits}
+              />
+            </div>
+          ) : null}
+          {threadId && !shared ? (
+            <SkipApprovalsLine threadId={threadId} />
+          ) : null}
+          {/* The same drawer a conversation with one Bot draws its question in. */}
+          {questionNotice && !inlineQuestion ? (
+            <Card className="mb-2 rounded-xl" data-slot="composer-drawer">
+              {questionNotice}
+            </Card>
+          ) : null}
+          {shared && typing ? (
+            <p
+              aria-live="polite"
+              className="mx-5 mb-1 text-xs text-muted-foreground"
+              data-slot="typing-line"
+            >
+              {typing}
+            </p>
+          ) : null}
+          {/* WHO DRIVES IT, when it isn't the reader: "{Person} is driving", and Take over. */}
+          {driverId ? (
+            <div className="mb-1.5">
+              <DrivingLine
+                error={takeOver.error}
+                onTakeOver={
+                  readOnly || !takeOver.ready
+                    ? undefined
+                    : () => {
+                        takeOver.takeOver().catch(() => {
+                          // Said on the line, from the mutation's error.
+                        });
+                      }
                 }
-              : {})}
-            onSubmit={async (draft) => {
-              if (!draft.text) return;
-              if (question && acceptsAnswer(draft)) {
-                await answerTo(draft.text, question);
-                return;
+                pending={takeOver.pending}
+                person={{ id: driverId, name: personName(driverId) }}
+              />
+            </div>
+          ) : null}
+          {/*
+           * WHOSE TURN IT IS, while a Bot works for someone else: "{Bot} is answering {Person}", in the
+           * subthread driver bar's look. Only the one who asked stops or answers it.
+           */}
+          {newLook && drivenTurn?.agentId ? (
+            <div className="mb-1.5">
+              <AnsweringLine
+                bot={{
+                  name: names.get(drivenTurn.agentId) ?? "A Bot",
+                  seed: seedOf(drivenTurn.agentId),
+                  finish: finishOf(drivenTurn.agentId),
+                }}
+                person={{
+                  id: askerOf(drivenTurn),
+                  name: personName(askerOf(drivenTurn)),
+                }}
+              />
+            </div>
+          ) : null}
+          {readOnly ? (
+            <ReadOnlyComposerLine className="relative mt-auto w-full" />
+          ) : (
+            <Composer
+              agents={mentionable}
+              answerPrompt={
+                inlineQuestion && questionNotice
+                  ? { content: questionNotice, acceptsDraft: acceptsAnswer }
+                  : undefined
               }
-              const files = takesFiles ? sentFilesOf(draft.attachments) : [];
-              await send.mutateAsync({
-                ...sendInputOf(shared, newId(), draft),
-                ...(files.length ? { files } : {}),
-              });
-            }}
-          />
-        )}
-      </ComposerColumn>
-    </div>
+              className="relative mt-auto w-full"
+              commands={[]}
+              compact
+              disabled={bots.length === 0}
+              // In a shared conversation others keep talking while a Bot works: only a send in flight waits.
+              pending={
+                send.isPending ||
+                answer.isPending ||
+                answerShared.isPending ||
+                (!shared && working)
+              }
+              autoFocus
+              // Typing anywhere in the conversation writes here, as ChatGPT's does.
+              takesPageTyping
+              draftKey={`conversation:${channelId}`}
+              // A shared conversation's Bots work for everybody in it, so there they always ask.
+              modelPicker={
+                threadId && !shared ? (
+                  <ConversationApprovals threadId={threadId} />
+                ) : undefined
+              }
+              // While it waits, what is sent next answers it (below), and the box says so.
+              {...(question ? ANSWER_PROMPT : {})}
+              severalAgents={shared}
+              {...(shared ? { onTyping: sayTyping } : {})}
+              {...(newLook
+                ? {
+                    mentionButton: true,
+                    ...(othersHere && !question
+                      ? { placeholder: "Message the group" }
+                      : {}),
+                    /*
+                     * Files where the server takes them in a shared conversation, uploaded as a
+                     * conversation with one Bot uploads them; elsewhere the box says why not.
+                     */
+                    ...(takesFiles
+                      ? { channelId, attachmentLimits }
+                      : { noFilesReason: SHARED_NO_FILES }),
+                  }
+                : {})}
+              onSubmit={async (draft) => {
+                if (!draft.text) return;
+                if (question && acceptsAnswer(draft)) {
+                  await answerTo(draft.text, question);
+                  return;
+                }
+                const files = takesFiles ? sentFilesOf(draft.attachments) : [];
+                await send.mutateAsync({
+                  ...sendInputOf(shared, newId(), draft),
+                  ...(files.length ? { files } : {}),
+                });
+              }}
+            />
+          )}
+        </ComposerColumn>
+      </div>
+    </KnownBotsProvider>
   );
 }
 

@@ -32,7 +32,6 @@ import {
 } from "../src/bot-settings";
 import { ItemRow } from "../src/check-ins";
 import {
-  BotOrb,
   CardRow,
   EmptyState,
   Notice,
@@ -47,6 +46,7 @@ import {
   Text,
   Toggle,
 } from "../src/components";
+import { BotFinishChooser } from "../src/components/bot-finish-chooser";
 import { headerActions } from "../src/header";
 import {
   IconBell,
@@ -86,6 +86,7 @@ import { useChecksWords } from "../src/use-checks-words";
 import { useLoad } from "../src/use-load";
 import { useNewestPages } from "../src/use-newest-pages";
 import { usePull } from "../src/use-pull";
+import { useRedesign } from "../src/use-redesign";
 import { dayHeading, timeOfDay } from "../src/when";
 
 type Showing = "conversations" | "settings";
@@ -100,6 +101,7 @@ export default function BotScreen() {
   const { data: session, isPending } = authClient.useSession();
   const [view, setView] = useState<Showing>("conversations");
   const action = useAction();
+  const redesign = useRedesign().on;
   const signedIn = Boolean(session && botId);
   const bot = useLoad(queries.bot(botId), signedIn);
   const lifecycle = useLoad(queries.botLifecycle(botId), signedIn);
@@ -331,11 +333,14 @@ export default function BotScreen() {
         ListHeaderComponent={
           <View className="gap-6 pt-2 pb-6">
             <View className="items-center gap-3">
-              <BotOrb
-                seed={bot.data?.bot.avatarSeed ?? null}
-                finish={bot.data?.bot.finish}
-                name={name || "Bot"}
+              {/* In the new design, whoever may change the Bot picks its finish from its orb. */}
+              <BotFinishChooser
+                bot={profile}
+                redesign={redesign}
+                partial={context.partialBotChanges}
                 size={72}
+                run={action.run}
+                onSaved={bot.refresh}
               />
               <View className="items-center gap-0.5">
                 <Text variant="title">{name || " "}</Text>

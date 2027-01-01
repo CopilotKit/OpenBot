@@ -128,6 +128,11 @@ const ACTIONS: Record<
     done: "Restoring",
     takes: true,
   },
+  turn_on_computer: {
+    icon: IconDeviceDesktop,
+    running: "Turning on",
+    done: "Starting",
+  },
   pause_computer: {
     icon: IconPlayerPause,
     running: "Pausing",
@@ -140,6 +145,42 @@ const ACTIONS: Record<
     done: "Resumed",
   },
 };
+
+/** Where a computer is, in the words the Computer beside a conversation uses: its badge, and its line. */
+function computerWords(computer: ManageBotResult["computer"]): {
+  badge: string;
+  line: string;
+  ok: boolean;
+} {
+  switch (computer?.state) {
+    case "ready":
+      return {
+        badge: "On",
+        line: "On. Its screen shows in the Computer.",
+        ok: true,
+      };
+    case "failed":
+      return {
+        badge: "Couldn't start",
+        line: computer.reason ?? "It couldn't start.",
+        ok: false,
+      };
+    case "unreachable":
+      return {
+        badge: "Can't be reached",
+        line: computer.reason ?? "It can't be reached right now.",
+        ok: false,
+      };
+    case "absent":
+      return { badge: "Off", line: "Off.", ok: false };
+    default:
+      return {
+        badge: "Starting",
+        line: "Starting. It's ready in about a minute.",
+        ok: true,
+      };
+  }
+}
 
 /** The card's title before its Bot is known, by action: what the Templates tab is about. */
 function fallbackTitleOf(action: ManageBotAction | undefined): string {
@@ -420,10 +461,10 @@ function Done({ result }: { result: ManageBotResult }) {
         </div>
       ) : null;
     }
+    case "turn_on_computer":
     case "pause_computer":
-    case "resume_computer": {
-      // As Computer settings draws the row it changed: Pause computer, or Resume computer while paused.
-      const paused = result.computer?.paused ?? action === "pause_computer";
+    case "resume_computer":
+      // The Computer row as it now stands: where it is after Turn on, or paused after Pause and Resume.
       return (
         <CardRows>
           <Item size="sm">
@@ -433,15 +474,16 @@ function Done({ result }: { result: ManageBotResult }) {
             <ItemContent className="min-w-0">
               <ItemTitle>Computer</ItemTitle>
               <ItemDescription>
-                {paused
-                  ? "Paused for you. Its browser is closed, and it does nothing on the computer for you until you resume it."
-                  : "It can use its computer for you again. It starts on the Bot's next action."}
+                {action === "turn_on_computer"
+                  ? computerWords(result.computer).line
+                  : (result.computer?.paused ?? action === "pause_computer")
+                    ? "Paused for you. Its browser is closed, and it does nothing on the computer for you until you resume it."
+                    : "It can use its computer for you again. It starts on the Bot's next action."}
               </ItemDescription>
             </ItemContent>
           </Item>
         </CardRows>
       );
-    }
   }
 }
 
@@ -502,6 +544,10 @@ function doneCaption(result: ManageBotResult): string {
       return "Its computer is paused for you.";
     case "resume_computer":
       return "Its computer is back in use for you.";
+    case "turn_on_computer":
+      return computerWords(result.computer).ok
+        ? "Turned on for you. It turns off again once nobody has used it for a while."
+        : "Its computer didn't turn on.";
   }
 }
 
@@ -546,6 +592,12 @@ export function ManageBotCard({
         : restoreState === "failed"
           ? "Didn't finish"
           : "Restoring";
+  // A computer goes on starting after the card: its badge is where it is, as the Computer says it.
+  const computer =
+    action === "turn_on_computer" && result
+      ? computerWords(result.computer)
+      : undefined;
+  if (computer) words.done = computer.badge;
   const link =
     result && state === "done"
       ? result.action === "duplicate" && result.copy
@@ -566,9 +618,13 @@ export function ManageBotCard({
             ? restoreState === "done"
               ? "positive"
               : "caution"
-            : look?.takes
-              ? "caution"
-              : "positive"
+            : computer
+              ? computer.ok
+                ? "positive"
+                : "caution"
+              : look?.takes
+                ? "caution"
+                : "positive"
       }
       fallbackTitle={fallbackTitleOf(action)}
       icon={look?.icon ?? IconRobot}

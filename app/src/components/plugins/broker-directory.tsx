@@ -67,6 +67,7 @@ import {
 } from "@/lib/apps/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { CONNECT_PRESSED } from "@/lib/connections/connect-press";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
 import { loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
@@ -327,7 +328,8 @@ export function BrokerDirectory({
   const cards = discover && !drawn;
   /*
    * WHERE AN ADDED KEY VERSION'S PAGE IS, beside the sign-in it was offered under. Its key form opens
-   * on arrival while this person hasn't connected it, as Connect on a key app's own row does.
+   * on arrival while this person hasn't connected it, as Connect on a key app's own row does: the
+   * press goes on in router state, never the address.
    */
   const keyVersionLink = (keyAppId: string | null): LinkOptions | null => {
     if (keyAppId === null) return null;
@@ -339,9 +341,7 @@ export function BrokerDirectory({
     return {
       to: "/connections/$key",
       params: { key: keyAppId },
-      ...(keyState.kind === "not_connected"
-        ? { search: { connect: true } }
-        : {}),
+      ...(keyState.kind === "not_connected" ? { state: CONNECT_PRESSED } : {}),
     };
   };
 
@@ -711,7 +711,7 @@ export function BrokerDirectory({
                                     ? {
                                         to: "/connections/$key",
                                         params: { key: state.serverId },
-                                        search: { connect: true },
+                                        state: CONNECT_PRESSED,
                                       }
                                     : paths.plugin(state.serverId)
                                   : null

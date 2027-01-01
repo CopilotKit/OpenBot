@@ -34,6 +34,11 @@ export type ArtifactListFilter = {
   view: ArtifactListView;
   kind?: ArtifactKind;
   search?: string;
+  /**
+   * Only those made in the caller's conversations with this Bot. Sent only where getDeployment says
+   * `listFilters`: an older server ignores it and lists every artifact.
+   */
+  botId?: string;
 };
 
 export const artifactKeys = {
@@ -75,6 +80,7 @@ export function artifactListQueryOptions(filter: ArtifactListFilter) {
           view: filter.view,
           ...(filter.kind ? { kind: [filter.kind] } : {}),
           ...(filter.search ? { search: filter.search } : {}),
+          ...(filter.botId ? { botId: filter.botId } : {}),
           ...(pageParam ? { cursor: pageParam } : {}),
           limit: PAGE,
         },

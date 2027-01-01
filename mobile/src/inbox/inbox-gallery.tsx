@@ -27,6 +27,14 @@ export function InboxGallery() {
   );
   const [toast, setToast] = useState(true);
   const lines = tabLines(GALLERY_ENTRIES, tab, { loaded: true });
+  // One plain row drawn swiped open to Dismiss, to show the design's sweep colour behind it.
+  const swiped = lines.find(
+    (line) =>
+      "entry" in line &&
+      line.entry.id !== GALLERY_LINKED &&
+      line.entry.id !== GALLERY_OPENED,
+  );
+  const swipedId = swiped && "entry" in swiped ? swiped.entry.id : null;
   const reviewCount = tabTotal("review", {
     needsYou: 128,
     later: 1,
@@ -55,6 +63,9 @@ export function InboxGallery() {
               day={GALLERY_DAY}
               expanded={expanded}
               focused={one.id === GALLERY_LINKED}
+              {...(one.id === swipedId
+                ? { restsOpen: "dismiss" as const }
+                : {})}
               onToggle={() =>
                 setOpen((was) => {
                   const next = new Set(was);

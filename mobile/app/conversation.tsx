@@ -59,6 +59,7 @@ import {
 } from "../src/api/generated/conversations/conversations";
 import type { Approval, Task } from "../src/api/generated/model";
 import { appPromptOf } from "../src/app-access";
+import { ApprovalLines } from "../src/approval-lines";
 import {
   approvalCard,
   approvalChoices,
@@ -67,7 +68,6 @@ import {
   decisionLabel,
   type PhoneDecision,
 } from "../src/approval-words";
-import { ApprovalLines } from "../src/approval-lines";
 import { authClient } from "../src/auth";
 import { type BrowserWait, waitStepsOf } from "../src/browser-wait";
 import { CarryOnGroup } from "../src/carry-on";
@@ -92,22 +92,16 @@ import {
   RefusalNotice,
   RunGuardNotice,
   Screen,
+  SkipApprovalsLine,
   StepsLine,
   Text,
-  SkipApprovalsLine,
 } from "../src/components";
 import {
   AppCardsContext,
   TeamBotConsentCard,
 } from "../src/components/app-access-card";
 import { readConversation } from "../src/conversation-read";
-import { sendTagged } from "../src/main-chat/api";
-import { withoutHidden } from "../src/main-chat/hidden-messages";
-import { SentLine, SentLook } from "../src/main-chat/sent-bubble";
-import { BelowUnreadLine } from "../src/main-chat/unread-line";
-import { useMainChat } from "../src/main-chat/use-main-chat";
 import { RequestDock, useDockReply } from "../src/dock";
-import { useRedesign } from "../src/use-redesign";
 import {
   type Answer,
   answersIn,
@@ -153,14 +147,17 @@ import {
   stopOffer,
 } from "../src/live-run";
 import { type LiveStore, liveStore, useLive } from "../src/live-store";
+import { sendTagged } from "../src/main-chat/api";
+import { withoutHidden } from "../src/main-chat/hidden-messages";
+import { SentLine, SentLook } from "../src/main-chat/sent-bubble";
+import { BelowUnreadLine } from "../src/main-chat/unread-line";
+import { useMainChat } from "../src/main-chat/use-main-chat";
 import { joined, moved, type Seam } from "../src/message-pages";
 import { readNewestPage } from "../src/newest-messages";
 import { conversationOf, showConversation } from "../src/on-screen";
 import { useLostConversation } from "../src/open-in-organization";
 import { measure, useOrbFlight, type ViewHandle } from "../src/orb-flight";
 import { suggestedItemOf } from "../src/proactivity";
-import { savedCards } from "../src/shared-conversation/line-draws";
-import { StepCard } from "../src/step-card";
 import { KINDS, queries } from "../src/queries";
 import { queryClient, readAgain } from "../src/query-client";
 import { unlessRefused, withRefusedTurns } from "../src/refused-turns";
@@ -177,14 +174,18 @@ import {
 } from "../src/run-steps";
 import { connectAiRouteFor } from "../src/setup";
 import { useShareDetails } from "../src/share-details";
+import { savedCards } from "../src/shared-conversation/line-draws";
 import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
 import { SharedConversation } from "../src/shared-conversation/shared-conversation";
 import { readLiveCheckIn } from "../src/shared-copy/tool-name";
 import { shownMessages } from "../src/shown-messages";
 import { useSkipApprovals } from "../src/skip-approvals";
+import { StepCard } from "../src/step-card";
 import { originLine, sentFrom } from "../src/turn-origin-line";
 import { useBrowserWaits } from "../src/use-browser-wait";
 import { useLoad } from "../src/use-load";
+import { usePickableBots } from "../src/use-pickable-bots";
+import { useRedesign } from "../src/use-redesign";
 import { watchConversationLive } from "../src/watch-conversation";
 import { dayAndTime } from "../src/when";
 import { READING, sideRoom } from "../src/wide";
@@ -1075,6 +1076,8 @@ function PlainConversation({
    * tagging, who drives. With the new design off, nothing: `mainChat.on` is false and every part below is today's.
    */
   const redesign = useRedesign(Boolean(session));
+  // The Bots @ offers: every picker's (../src/use-pickable-bots.ts), in the person's own order, none hidden.
+  const pickable = usePickableBots(bots.data, redesign, Boolean(session));
   // A task's own conversation, by the Tasks list the phone holds (never read just for this).
   const aTasksOwn = Boolean(
     queryClient
@@ -1094,6 +1097,7 @@ function PlainConversation({
     channelId: channelId ?? "",
     conversation,
     bots: bots.data,
+    pickable,
     messages: refusedIn.messages,
     waiting: waitingHere.length > 0 ? { kind: "approval" } : { kind: "none" },
     onReview: () =>

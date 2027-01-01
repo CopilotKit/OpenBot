@@ -222,32 +222,46 @@ there has three rows:
 
 **Opening these pages never starts anything.** They make nothing and run nothing, and cost nothing.
 If you have never used checks across Bots, the page says **Not set up yet** with a **Set up** button.
-Set up includes every Bot you use, on the default schedule, and its first check runs at once. New
-Bots you start using join switched on. A Bot shared with you counts once you have talked with it in
-the last 30 days.
+This page is the only place they are offered: Home and the Inbox never ask you to set them up. Set
+up includes every Bot you use, on the default schedule, and its first check runs at once. New Bots
+you start using join switched on. A Bot shared with you counts once you have talked with it in the
+last 30 days.
 
-On **Checks across Bots**:
+Checks across Bots are a background check, not a Bot: there is no Bot to pick, and none to talk to.
+They don't appear in your Bots list, in the rail or in Explore Bots.
 
-- **Pause checks across Bots**: a switch. Your Bots still check on their own schedules.
-- **Schedule**: **Frequency** (**Every 4 hours** (the default), **Every hour**, **Twice a day** or
-  **Once a day**), **Morning brief**, and **Wakes when** (what starts a check between the scheduled ones, on the checking Bot's
-  Proactivity tab).
-- **What to check**: **Bots** (a switch for each Bot whose updates are included; turning one off
-  leaves its own checks in place), **Connectors** (a switch for each account these checks read; they
-  only read, never change anything, and never give a Bot access), and **What matters to you** (the
-  private instructions these checks follow, with **Reset to default** and **Previous versions**).
+On **Checks across Bots**, after the **Pause checks across Bots** switch (your Bots still check on
+their own schedules), there are six parts, each on a page of its own:
+
+- **Check frequency** (the **Frequency** row, under **Schedule**): **Every 4 hours** (the default),
+  **Every hour**, **Twice a day** or **Once a day**. It applies to the Bots that report here. Beside
+  it, **Morning brief** opens the brief's own page, which has its own time, and **Wakes when** says
+  what starts a check between scheduled ones (an event in one of your apps, with a condition if you
+  gave one) and opens where you change it.
+- **Bots to include** (the **Bots** row, under **What to check**): a switch for each Bot whose updates
+  are included. Turning one off leaves its own checks in place. Where each Bot reports is chosen in
+  its own Proactivity settings.
+- **Connections to read** (the **Connections** row): a switch for each of your own accounts these
+  checks read. They only read, never change anything, and never give a Bot access. **Manage
+  connectors** opens Connectors.
+- **What matters to you**: the private instructions these checks follow. They don't change how any
+  one Bot replies. **Previous versions** lists the earlier ones, each with **Use this**, and **Reset
+  to default** saves the default as a new version. Under it, **What it has learned**: what these
+  checks learned from what you found useful, and what you didn't, one point a line, to change.
 - **Recent checks**: every check from the last 30 days, what started it, what it read, how it ended
-  and what it cost, for every Bot or one. **Held back** lists what was weighed and didn't need you,
-  each with **Raise anyway**. **Check now** runs one at once: it is what **Look now** was on the
-  Chief of Staff's page, a look across your Bots and connectors now, without waiting for the next.
-  A check is a run your plan pays for, so with no card on file (once any free runs are used)
-  OpenBot asks for one first, and the check waits until there is one. Under them, what was raised or held
-  back of what your Bots reported, and how many checks were used.
-- **Who checks**: **Checked by**, which Bot runs these checks (OpenBot's own, or one of your own
-  Bots, a Bot you connected included; its schedule and instructions carry over), and **What it has
-  learned**.
+  and what it cost, for every Bot or one. **Check now** runs one at once: it is what **Look now** was
+  on the Chief of Staff's page, a look across your Bots and connectors now, without waiting for the
+  next. A check is a run your plan pays for, so with no card on file (once any free runs are used)
+  OpenBot asks for one first, and the check waits until there is one. Under them, what was raised or
+  held back of what your Bots reported, and how many checks were used.
+- **Held back**: what was weighed and didn't need you, each with **Raise anyway**. The row shows only
+  while something is held back.
 
 Each change saves at once. The old addresses of the Chief of Staff's settings open these pages.
+
+In the design before OpenBot 1.5, the Chief of Staff's own settings also had **Who checks**, to choose
+which Bot runs these checks. The new design doesn't: the checks keep running on the Bot they already
+had.
 
 ### What checks across Bots do
 
@@ -272,10 +286,9 @@ between Bots that stalled, routines and checks that failed, and connectors whose
 task that finishes or stalls, and the rest of these, wake them between looks (no more than one extra
 look in an hour), and they decide what reaches you.
 
-They never act for you. Anything they suggest asks you first. The Bot that runs them is an ordinary
-Bot, private to you, and you can talk to it in its conversation like any other. By default it is the
-Bot OpenBot makes for the job, but any of your own Bots can run them, including a Bot you connected
-yourself.
+They never act for you. Anything they suggest asks you first. They run in the background, private to
+you; what they find reaches you in your Inbox. (In the design before OpenBot 1.5, the Bot that runs
+them was listed with your Bots, you could talk to it, and any of your own Bots could take the job.)
 
 A setup from before every 4 hours was the default, and still on every hour, moves to every 4 hours
 once. A schedule you chose stays as you chose it, every hour included.
@@ -292,8 +305,8 @@ Any of your Bots can read and change your checks across Bots for you, built in o
 - "Keep back newsletters" saves new instructions as a new version, and "put back version 2" or
   "reset the instructions" brings an older one back.
 - "Stop reading Slack in my checks" switches a connector off for them, or back on.
-- "Have Sales run my checks" gives the job to one of your own Bots, and "go back to OpenBot's own"
-  gives it back.
+- In the design before OpenBot 1.5 only: "Have Sales run my checks" gives the job to one of your own
+  Bots, and "go back to OpenBot's own" gives it back.
 - "Pause my checks across Bots" stops them, and "start them again" starts them.
 - "Set up checks across my Bots, but leave Finance out" shows you who they will hear from on a card,
   and makes the change when you press Allow.

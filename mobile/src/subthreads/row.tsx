@@ -1,4 +1,4 @@
-import MenuView, { type MenuAction } from "@expo/ui/community/menu";
+import MenuView from "@expo/ui/community/menu";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { cn, Icon, SweepRow, Text } from "../components";
@@ -13,6 +13,7 @@ import {
   IconShieldCheckFilled,
   type TablerIcon,
 } from "../icons";
+import { type MenuItem, menuActions, type RowMenuId, rowMenu } from "./menu";
 import { type RowPaint, rowLook } from "./paint";
 import { ATTENTION_LABEL, type Attention, type ListRow } from "./sections";
 
@@ -31,7 +32,53 @@ export type RowActions = {
   archive?: (row: ListRow) => void;
   /** Move a pinned row up (-1) or down (1) among the pins shown. */
   shift: (row: ListRow, delta: -1 | 1) => void;
+  /** Rename and Delete, offered to the person who started it (`canRename`). */
+  rename?: (row: ListRow) => void;
+  remove?: (row: ListRow) => void;
 };
+
+/**
+ * A row's menu, in the design's order (./menu.ts), with each item's action: the one list the row's options button,
+ * its long press, a screen reader's actions and the long-press preview all draw.
+ */
+export function rowMenuFor({
+  row,
+  group,
+  index,
+  pins,
+  canMove,
+  actions,
+}: {
+  row: ListRow;
+  group: Group;
+  index: number;
+  pins: number;
+  canMove: boolean;
+  actions: RowActions;
+}): { items: MenuItem<RowMenuId>[]; pick: (id: string) => void } {
+  const items = rowMenu({
+    pinned: row.pinned,
+    archived: row.archived,
+    owner:
+      row.conversation.canRename === true &&
+      Boolean(actions.rename && actions.remove),
+    sortable: group === "pinned" && canMove,
+    index,
+    pins,
+    archive: Boolean(actions.archive),
+  });
+  const pick = (id: string) => {
+    if (id === "open") actions.open(row);
+    else if (id === "pin") actions.togglePin(row);
+    else if (id === "rename") actions.rename?.(row);
+    else if (id === "up") actions.shift(row, -1);
+    else if (id === "down") actions.shift(row, 1);
+    else if (id === "options") actions.options(row);
+    else if (id === "archive") actions.archive?.(row);
+    else if (id === "remove") actions.remove?.(row);
+  };
+  return { items, pick };
+}
 
 /**
  * The mark a row waiting on the person carries, as the design draws each: a solid shield for an approval and a solid
@@ -111,56 +158,19 @@ export function SubthreadListRow({
     .filter(Boolean)
     .join(", ");
   const verb = pinned ? "Unpin" : "Pin";
-  const menu: MenuAction[] = [
-    { id: "open", title: "Open subthread", image: "arrow.up.right" },
-    { id: "pin", title: verb, image: pinned ? "pin.slash" : "pin" },
-    ...(group === "pinned" && canMove && index > 0
-      ? [{ id: "up", title: "Move up", image: "arrow.up" as const }]
-      : []),
-    ...(group === "pinned" && canMove && index + 1 < pins
-      ? [{ id: "down", title: "Move down", image: "arrow.down" as const }]
-      : []),
-    { id: "options", title: "All subthread options", image: "ellipsis" },
-    ...(actions.archive
-      ? [
-          {
-            id: "archive-section",
-            title: "",
-            displayInline: true,
-            subactions: [
-              {
-                id: "archive",
-                title: row.archived ? "Unarchive" : "Archive",
-                image: row.archived
-                  ? ("tray.and.arrow.up" as const)
-                  : ("archivebox" as const),
-              },
-            ],
-          },
-        ]
-      : []),
-  ];
-  const pick = (id: string) => {
-    if (id === "open") actions.open(row);
-    else if (id === "pin") actions.togglePin(row);
-    else if (id === "up") actions.shift(row, -1);
-    else if (id === "down") actions.shift(row, 1);
-    else if (id === "options") actions.options(row);
-    else if (id === "archive") actions.archive?.(row);
-  };
-  const a11yActions = [
-    { name: "pin", label: verb },
-    ...(group === "pinned" && canMove && index > 0
-      ? [{ name: "up", label: "Move up" }]
-      : []),
-    ...(group === "pinned" && canMove && index + 1 < pins
-      ? [{ name: "down", label: "Move down" }]
-      : []),
-    ...(actions.archive
-      ? [{ name: "archive", label: row.archived ? "Unarchive" : "Archive" }]
-      : []),
-    { name: "options", label: "All subthread options" },
-  ];
+  const { items, pick } = rowMenuFor({
+    row,
+    group,
+    index,
+    pins,
+    canMove,
+    actions,
+  });
+  const menu = menuActions(items);
+  // Everything but Open, which the row's own press does.
+  const a11yActions = items
+    .filter((item) => item.id !== "open")
+    .map((item) => ({ name: item.id, label: item.title }));
   const look = rowLook(paint, Boolean(selected));
   const body = (
     <View
