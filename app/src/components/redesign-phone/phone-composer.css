@@ -12,9 +12,7 @@
  * control at the bar's end shrink.
  */
 
-:root:where([data-redesign])
-  [data-glass]
-  [data-slot="composer-bar"] {
+:root:where([data-redesign]) [data-glass] [data-slot="composer-bar"] {
   @variant phone {
     & [data-slot="composer-bot"] {
       display: none;

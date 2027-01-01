@@ -102,14 +102,18 @@
 }
 
 /* Page titles at OpenFuse's 25px, semibold and tight. */
-:root[data-skin="openfuse"]:not([data-redesign]) .openfuse-stage [data-slot="page-title"] {
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="page-title"] {
   font-size: 25px;
   font-weight: 600;
   letter-spacing: -0.7px;
 }
 
 /* OpenBot's "a Bot needs you" badge, drawn as OpenFuse's small blue dot on the menu button. */
-:root[data-skin="openfuse"]:not([data-redesign]) .openfuse-menu-badge [role="img"] {
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-menu-badge
+  [role="img"] {
   position: absolute;
   top: 7px;
   right: 9px;
@@ -148,7 +152,9 @@
 }
 
 /* A conversation's own header row carries no rule beneath it; the frame above already separates. */
-:root[data-skin="openfuse"]:not([data-redesign]) .openfuse-stage [data-slot="conversation-header"] {
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="conversation-header"] {
   border-bottom-color: transparent;
   padding-inline: 0;
 }
@@ -195,7 +201,9 @@
 }
 
 /* The composer: OpenFuse's white pill with a soft shadow, a "+" on the left and a round send. */
-:root[data-skin="openfuse"]:not([data-redesign]) .openfuse-stage [data-slot="composer"] {
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="composer"] {
   min-height: 62px;
   padding: 8px;
   border: 1px solid var(--openfuse-composer-border);
@@ -211,28 +219,44 @@
   box-shadow: 0 4px 20px var(--openfuse-composer-shadow);
 }
 
-:root[data-skin="openfuse"]:not([data-redesign]) .openfuse-stage [data-slot="composer-input"] > * {
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="composer-input"]
+  > * {
   font-size: 17px;
   line-height: 24px;
 }
 
-:root[data-skin="openfuse"]:not([data-redesign]) .openfuse-stage [data-slot="composer-attach"],
-:root[data-skin="openfuse"]:not([data-redesign]) .openfuse-stage [data-slot="composer-send"],
-:root[data-skin="openfuse"]:not([data-redesign]) .openfuse-stage [data-slot="composer-stop"] {
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="composer-attach"],
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="composer-send"],
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="composer-stop"] {
   width: 44px;
   height: 44px;
   border-radius: 9999px;
   align-self: flex-end;
 }
 
-:root[data-skin="openfuse"]:not([data-redesign]) .openfuse-stage [data-slot="composer-attach"] svg {
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="composer-attach"]
+  svg {
   width: 24px;
   height: 24px;
   stroke-width: 1.5;
 }
 
-:root[data-skin="openfuse"]:not([data-redesign]) .openfuse-stage [data-slot="composer-send"],
-:root[data-skin="openfuse"]:not([data-redesign]) .openfuse-stage [data-slot="composer-stop"] {
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="composer-send"],
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="composer-stop"] {
   background: var(--primary);
   color: var(--primary-foreground);
 }
@@ -245,13 +269,18 @@
   opacity: 1;
 }
 
-:root[data-skin="openfuse"]:not([data-redesign]) .openfuse-stage [data-slot="composer-send"] svg {
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="composer-send"]
+  svg {
   width: 22px;
   height: 22px;
 }
 
 /* A row that opens something reads from its start, as every other row does. */
-:root[data-skin="openfuse"]:not([data-redesign]) .openfuse-stage button[data-slot="item"] {
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  button[data-slot="item"] {
   text-align: start;
 }
 
@@ -266,7 +295,9 @@
  * leaves the button where it was. An update notice drawn across the top starts past the buttons
  * too. Outside the desktop nothing changes.
  */
-:root[data-skin="openfuse"]:not([data-redesign])[data-desktop-titlebar="overlay"]
+:root[data-skin="openfuse"]:not(
+    [data-redesign]
+  )[data-desktop-titlebar="overlay"]
   .openfuse-frame
   [data-openfuse-menu] {
   left: max(0px, calc(68px - (100vw - 100% - 40px) / 2));
@@ -277,7 +308,9 @@
    */
   top: calc(16px - clamp(0px, 68px - (100vw - 800px) / 2, 6px));
 }
-:root[data-skin="openfuse"]:not([data-redesign])[data-desktop-titlebar="overlay"]
+:root[data-skin="openfuse"]:not(
+    [data-redesign]
+  )[data-desktop-titlebar="overlay"]
   .openfuse-frame
   > aside {
   padding-left: 88px;

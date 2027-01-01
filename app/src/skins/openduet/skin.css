@@ -149,7 +149,9 @@
  * themselves with `data-slot`, so one rule covers every page without touching any of them. A link
  * drawn as a button sits inside a sentence and keeps its line height.
  */
-[data-skin="openduet"]:not([data-redesign]) [data-openduet-frame] [data-slot="button"] {
+[data-skin="openduet"]:not([data-redesign])
+  [data-openduet-frame]
+  [data-slot="button"] {
   border-radius: 9999px;
 }
 [data-skin="openduet"]:not([data-redesign])
@@ -157,13 +159,19 @@
   [data-slot="button"]:not([data-variant="link"]) {
   min-height: 44px;
 }
-[data-skin="openduet"]:not([data-redesign]) [data-openduet-page] [data-slot="select-trigger"] {
+[data-skin="openduet"]:not([data-redesign])
+  [data-openduet-page]
+  [data-slot="select-trigger"] {
   min-height: 44px;
 }
-[data-skin="openduet"]:not([data-redesign]) [data-openduet-page] [data-slot="input"] {
+[data-skin="openduet"]:not([data-redesign])
+  [data-openduet-page]
+  [data-slot="input"] {
   min-height: 44px;
 }
-[data-skin="openduet"]:not([data-redesign]) [data-openduet-page] [data-slot="input-group"] {
+[data-skin="openduet"]:not([data-redesign])
+  [data-openduet-page]
+  [data-slot="input-group"] {
   min-height: 44px;
 }
 
@@ -171,7 +179,9 @@
  * A conversation's composer floats inset from the column's edges, as OpenDuet's does, with its
  * focus ring off the screen's edge. OpenBot draws it in a column with no side padding.
  */
-[data-skin="openduet"]:not([data-redesign]) [data-openduet-frame] [data-slot="composer-column"] {
+[data-skin="openduet"]:not([data-redesign])
+  [data-openduet-frame]
+  [data-slot="composer-column"] {
   padding-inline: 12px;
 }
 
@@ -180,7 +190,9 @@
  * title, which stays for screen readers only, as OpenDuet draws a page. The page then starts right
  * under the chrome, and its one action keeps its place on the right of the title's line.
  */
-[data-skin="openduet"]:not([data-redesign]) [data-openduet-page] [data-slot="page-title"] {
+[data-skin="openduet"]:not([data-redesign])
+  [data-openduet-page]
+  [data-slot="page-title"] {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -191,7 +203,10 @@
   white-space: nowrap;
   border: 0;
 }
-[data-skin="openduet"]:not([data-redesign]) [data-openduet-page] [data-slot="page-header"] > div {
+[data-skin="openduet"]:not([data-redesign])
+  [data-openduet-page]
+  [data-slot="page-header"]
+  > div {
   justify-content: flex-end;
 }
 [data-skin="openduet"]:not([data-redesign])
@@ -222,7 +237,9 @@
  * update notice drawn across the top starts past the buttons too. Outside the desktop nothing
  * changes.
  */
-:root[data-skin="openduet"]:not([data-redesign])[data-desktop-titlebar="overlay"]
+:root[data-skin="openduet"]:not(
+    [data-redesign]
+  )[data-desktop-titlebar="overlay"]
   [data-openduet-column]
   > header {
   padding-inline: max(16px, calc(88px - (100vw - 100%) / 2));
@@ -233,17 +250,23 @@
    */
   padding-top: calc(var(--spacing) * 2.5);
 }
-:root[data-skin="openduet"]:not([data-redesign])[data-desktop-titlebar="overlay"]
+:root[data-skin="openduet"]:not(
+    [data-redesign]
+  )[data-desktop-titlebar="overlay"]
   [data-openduet-column]
   > header
   > button,
-:root[data-skin="openduet"]:not([data-redesign])[data-desktop-titlebar="overlay"]
+:root[data-skin="openduet"]:not(
+    [data-redesign]
+  )[data-desktop-titlebar="overlay"]
   [data-openduet-column]
   > header
   > a {
   margin-top: 0;
 }
-:root[data-skin="openduet"]:not([data-redesign])[data-desktop-titlebar="overlay"]
+:root[data-skin="openduet"]:not(
+    [data-redesign]
+  )[data-desktop-titlebar="overlay"]
   [data-openduet-frame]
   > aside {
   padding-left: 88px;

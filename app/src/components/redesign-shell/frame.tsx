@@ -160,8 +160,13 @@ function Shell({ list }: { list?: ReactNode }) {
   // Inbox, as the design draws it.
   const atInbox =
     location.pathname === "/inbox" || location.pathname.startsWith("/inbox/");
-  // A skin that reaches the Bots and subthreads through its own chrome never draws the rails.
-  const railsHidden = variant?.rails === "hidden";
+  /*
+   * A skin that reaches the Bots and subthreads through its own chrome never draws the Bot rail or
+   * the subthread list. Settings' navigation, which a page passes as `list`, still shows: it is how
+   * the person moves around Settings.
+   */
+  const botsHidden = variant?.rails === "hidden";
+  const railsHidden = botsHidden && list === undefined;
   const overlay = !railsHidden && shell.small && shell.railsOpen;
   // A desktop keeps the Bot rail when the list is hidden; focus mode, and a small screen's closed
   // rails, hide both.
@@ -193,7 +198,7 @@ function Shell({ list }: { list?: ReactNode }) {
         data-overlay={overlay ? "" : undefined}
         id={RAILS_ID}
       >
-        <BotRail />
+        {botsHidden ? null : <BotRail />}
         <div
           className="shell-list"
           hidden={rails === "list-closed" || atInbox}

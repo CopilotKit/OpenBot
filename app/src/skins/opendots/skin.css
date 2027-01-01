@@ -139,7 +139,9 @@
  */
 
 /* The composer is OpenDots' rounded card on the canvas: a 22px radius, a hairline and a breath of shadow. */
-:root[data-skin="opendots"]:not([data-redesign]) [data-opendots-main] [data-slot="composer"] {
+:root[data-skin="opendots"]:not([data-redesign])
+  [data-opendots-main]
+  [data-slot="composer"] {
   background: var(--background);
   border-radius: 22px;
   border-color: var(--opendots-composer-line);
@@ -197,7 +199,9 @@
  * OpenDots' right pane: its grey ground, a ruled 56px header and the title as the selected tab.
  * Only the Computer gives the pane a title; Bot settings leave it empty and keep a plain header.
  */
-:root[data-skin="opendots"]:not([data-redesign]) [data-opendots-main] [data-slot="detail-pane"] {
+:root[data-skin="opendots"]:not([data-redesign])
+  [data-opendots-main]
+  [data-slot="detail-pane"] {
   background: var(--opendots-pane);
   border-left-color: var(--opendots-line);
 }
@@ -232,14 +236,18 @@
 @media (prefers-reduced-motion: reduce) {
   :root[data-skin="opendots"]:not([data-redesign]) [data-opendots-chrome],
   :root[data-skin="opendots"]:not([data-redesign]) [data-opendots-chrome] *,
-  :root[data-skin="opendots"]:not([data-redesign]) [data-slot="tooltip-content"],
-  :root[data-skin="opendots"]:not([data-redesign]) [data-slot="dropdown-menu-content"],
-  :root[data-skin="opendots"]:not([data-redesign]) [data-slot="context-menu-content"],
+  :root[data-skin="opendots"]:not([data-redesign])
+    [data-slot="tooltip-content"],
+  :root[data-skin="opendots"]:not([data-redesign])
+    [data-slot="dropdown-menu-content"],
+  :root[data-skin="opendots"]:not([data-redesign])
+    [data-slot="context-menu-content"],
   :root[data-skin="opendots"]:not([data-redesign]) [data-slot="select-content"],
   :root[data-skin="opendots"]:not([data-redesign]) [data-slot="sheet-content"],
   :root[data-skin="opendots"]:not([data-redesign]) [data-slot="sheet-overlay"],
   :root[data-skin="opendots"]:not([data-redesign]) [data-slot="dialog-content"],
-  :root[data-skin="opendots"]:not([data-redesign]) [data-slot="dialog-overlay"] {
+  :root[data-skin="opendots"]:not([data-redesign])
+    [data-slot="dialog-overlay"] {
     animation: none;
     transition: none;
   }

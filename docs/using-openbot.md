@@ -1379,6 +1379,13 @@ providers**, **Routines**, **Memory** (the facts every Bot shares), **Skills**, 
 **Explore Bots**, with how many you have. **Memory** and **Skills** end with **By Bot**: each Bot
 that keeps facts or skills of its own, opening that Bot's page.
 
+**Skin**, under General's Preferences after Appearance, changes how OpenBot looks for you, on
+every device: **OpenBot**, **OpenDuet** (one phone-width column, a menu and a Chat and Tasks bar),
+**OpenDots** (a dot for each Bot down the side and a top bar with the Bot's pause and its computer)
+or **OpenFuse** (one Bot at the centre, with Chat, Activity, Ideas, Routines and Connectors along
+the bottom). Every skin keeps everything OpenBot does, each Bot keeps its colour, and the skin you
+chose before stays chosen.
+
 **Account access**, under General's Preferences, holds your **Vault** (with how many logins it
 keeps), **Sessions** (where you're signed in) and **API keys**.
 

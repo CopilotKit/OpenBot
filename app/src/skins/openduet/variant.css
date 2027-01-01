@@ -138,12 +138,16 @@
 }
 [data-redesign][data-skin="openduet"]
   .redesign-shell[data-skin-column="page"]
-  :is(
-    [data-slot="button"]:not([data-variant="link"]),
-    [data-slot="select-trigger"],
-    [data-slot="input"],
-    [data-slot="input-group"]
-  ) {
+  [data-slot="button"]:not([data-variant="link"]),
+[data-redesign][data-skin="openduet"]
+  .redesign-shell[data-skin-column="page"]
+  [data-slot="select-trigger"],
+[data-redesign][data-skin="openduet"]
+  .redesign-shell[data-skin-column="page"]
+  [data-slot="input"],
+[data-redesign][data-skin="openduet"]
+  .redesign-shell[data-skin-column="page"]
+  [data-slot="input-group"] {
   min-height: 44px;
 }
 
@@ -194,6 +198,11 @@
   .redesign-shell
   .shell-main
   > header
-  > :is(button, a) {
+  > button,
+:root[data-redesign][data-skin="openduet"][data-desktop-titlebar="overlay"]
+  .redesign-shell
+  .shell-main
+  > header
+  > a {
   margin-top: 0;
 }

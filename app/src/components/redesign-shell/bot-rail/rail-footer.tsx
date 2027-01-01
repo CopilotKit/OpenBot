@@ -3,11 +3,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
 import { AccountRow } from "@/components/app-sidebar/account-label";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
-import {
-  IconLogout,
-  IconSettings,
-  IconShieldLock,
-} from "@/components/icons";
+import { IconLogout, IconSettings, IconShieldLock } from "@/components/icons";
 import { openNewOrganization } from "@/components/organizations/new-organization-dialog";
 import {
   OrganizationMenuItems,
