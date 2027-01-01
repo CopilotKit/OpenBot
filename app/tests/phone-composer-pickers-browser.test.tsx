@@ -394,6 +394,30 @@ describe.skipIf(!asked)("the message box's pickers on a phone", () => {
       expect(await crowded(page)).toEqual([]);
     }, 60_000);
 
+    test(`doubled text leaves a separate target for every chat control on a narrow phone in ${engine}`, async () => {
+      const page = await conversation(engine, NARROW, "dark");
+      await page.addStyleTag({ content: "html {font-size:200%;}" });
+      await styleConversation(page);
+      // The conversation opens at the end. Make sure the entire introduction is reachable.
+      await page
+        .locator("[data-scroll-root]")
+        .evaluate((el) => (el.scrollTop = 0));
+      await styleConversation(page);
+      await shoot(page, shots, `chat-double-text-${engine}`);
+      const intro = page.getByRole("heading", { name: BOT.name });
+      expect(
+        await intro.evaluate(
+          (el) =>
+            el.scrollWidth <= el.clientWidth + 1 &&
+            el.getBoundingClientRect().right <= innerWidth,
+        ),
+      ).toBe(true);
+      expect(await crowded(page)).toEqual([]);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(NARROW.width);
+    });
+
     test(`under 359px the model is a 44px circle of its name, cut at 38px, in ${engine}`, async () => {
       const page = await conversation(engine, NARROW);
       await expectSettled(async () => (await pickers(page)).bot).toBeNull();

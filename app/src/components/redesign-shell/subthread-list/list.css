@@ -192,14 +192,14 @@
   align-items: center;
   justify-content: flex-start;
   gap: 10px;
-  height: 36px;
+  height: auto;
   min-height: 36px;
   margin: 0 9px 2px;
   padding: 0 12px;
   color: var(--foreground);
   font-size: var(--text-body);
   font-weight: 500;
-  line-height: 20px;
+  line-height: max(20px, 1.25em);
   letter-spacing: -0.017em;
   text-align: start;
 }

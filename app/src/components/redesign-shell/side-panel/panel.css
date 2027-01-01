@@ -76,7 +76,7 @@
 
 /* Home on a phone: after the toggle, 44px high, 11px in (prototype #homeUsage on a phone). */
 .redesign-shell[data-small] .shell-home-billing {
-  top: 5px;
+  top: 2px;
   right: auto;
   left: 52px;
   height: 44px;

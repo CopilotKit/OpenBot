@@ -433,6 +433,69 @@ async function openAndStill(page: Page, slot: string): Promise<void> {
 
 describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
   for (const engine of engines)
+    test(`Home controls stay reachable on a phone and tablet with doubled text in ${engine}`, async () => {
+      freshScene();
+      const page = await open(engine, PHONE, "dark", "/");
+      await box(page).waitFor();
+      await page.addStyleTag({ content: "html {font-size: 200%;}" });
+      await box(page).fill("Draft a reply");
+      const send = page.getByRole("button", { name: "Send message" });
+      const recipient = page.getByRole("combobox", { name: /^Send to/ });
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: PHONE.height });
+        await styleConversation(page);
+        await shoot(page, shots, `home-double-text-${width}-${engine}`);
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(width);
+        const head = page.locator(
+          ".shell-rails-toggle, .shell-home-billing, .shell-workspace, [data-head-search]",
+        );
+        const rects = await head.evaluateAll((rows) =>
+          rows
+            .filter((r) => r.getClientRects().length)
+            .map((r) => r.getBoundingClientRect())
+            .sort((a, b) => a.left - b.left)
+            .map((r) => ({
+              left: r.left,
+              right: r.right,
+              center: r.top + r.height / 2,
+            })),
+        );
+        expect(rects.length).toBeGreaterThanOrEqual(3);
+        // Keep the corner controls on the same 48px bar, with separate tap targets.
+        for (const [index, rect] of rects.entries()) {
+          expect(rect.center).toBe(24);
+          expect(rect.left).toBeGreaterThanOrEqual(
+            rects[index - 1]?.right ?? 0,
+          );
+        }
+        // Playwright scrolls a target into view for a click. Check it is already inside the window.
+        for (const control of [send, recipient]) {
+          const rect = await control.boundingBox();
+          if (!rect) throw new Error("Missing Home control");
+          expect(rect.x).toBeGreaterThanOrEqual(0);
+          expect(rect.x + rect.width).toBeLessThanOrEqual(width);
+          await control.click({ trial: true, timeout: 3000 });
+        }
+      }
+      await page.setViewportSize({ width: 844, height: PHONE.height });
+      const topic = page.getByRole("button", { name: "New Subthread" });
+      await topic.waitFor();
+      await styleConversation(page);
+      await shoot(page, shots, `topic-double-text-${engine}`);
+      expect(
+        await topic.evaluate(
+          (el) =>
+            el.scrollHeight <= el.clientHeight + 1 &&
+            parseFloat(getComputedStyle(el).lineHeight) >=
+              parseFloat(getComputedStyle(el).fontSize),
+        ),
+      ).toBe(true);
+      await page.close();
+    });
+
+  for (const engine of engines)
     test(`Send to stays in order until reopened, with the keyboard or touch in ${engine}`, async () => {
       freshScene();
       const page = await open(engine, { width: 320, height: 568 }, "dark", "/");
