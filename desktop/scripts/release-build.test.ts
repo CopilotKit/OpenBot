@@ -118,6 +118,7 @@ describe("the native window build", () => {
         { cwd: desktop, env: { ...env, ...environment } },
       );
       expect(built.exitCode).toBe(0);
+      // ci-reads: none (what its own build wrote)
       const scripts = readdirSync(join(out, "assets"))
         .filter((file) => file.endsWith(".js"))
         .map((file) => readFileSync(join(out, "assets", file), "utf8"))

@@ -126,7 +126,7 @@ function AccessLostCard() {
     <GateCard name="access-lost">
       <GateHeading lead={LINE} title={TITLE} />
       {mine.length > 1 ? (
-        <nav aria-label="Your organizations" className="fv-choices">
+        <nav aria-label="Your organizations" className="fv-org-choices">
           {mine.map((organization) => {
             const current = organization.id === here;
             return (

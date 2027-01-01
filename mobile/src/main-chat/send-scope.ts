@@ -2,8 +2,9 @@
  * WHAT SEND WILL DO, said on the line above the message box before the person sends.
  *
  * Tagging Bots means different things in different places (the design's composer scope):
- * - in a Bot's main chat, a tag starts a new subthread with the tagged Bots: "New Subthread with
- *   Sales and Finance";
+ * - in a Bot's main chat, the message still goes to that Bot, which works with the tagged Bots and
+ *   reports back there, while the person stays: "Work with Sales and Finance" (the web app's
+ *   app/src/lib/main-chat/send-scope.ts says why);
  * - inside a subthread, a tag adds a Bot that isn't in it yet: "Add to this subthread · Sales", and
  *   one already in it is simply addressed: "Message Sales".
  *
@@ -17,7 +18,11 @@ export type ChatPlace =
   | { kind: "subthread"; lead: string; partners: readonly string[] };
 
 export type SendScope = {
-  action: "new-subthread" | "add" | "message";
+  /**
+   * `hand-off`: to the main chat's own Bot, to work with the tagged Bots. `new-subthread`: a new
+   * subthread with them, only ever asked for on purpose, never from a tag alone.
+   */
+  action: "hand-off" | "new-subthread" | "add" | "message";
   /** The tagged Bots, in the order they were tagged. */
   botIds: readonly string[];
 };
@@ -37,7 +42,7 @@ export function sendScope(
   if (replying) return null;
   const botIds = [...new Set(tagged)].filter((id) => canTag(place, id));
   if (botIds.length === 0) return null;
-  if (place.kind === "main") return { action: "new-subthread", botIds };
+  if (place.kind === "main") return { action: "hand-off", botIds };
   const added = botIds.some(
     (id) => id !== place.lead && !place.partners.includes(id),
   );
@@ -60,13 +65,15 @@ export function joinNames(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
 }
 
-/** The line's words: "New Subthread with Sales and Finance". */
+/** The line's words: "Work with Sales and Finance". */
 export function sendScopeWords(
   scope: SendScope,
   nameOf: (botId: string) => string,
 ): string {
   const names = joinNames(scope.botIds.map(nameOf));
   switch (scope.action) {
+    case "hand-off":
+      return `Work with ${names}`;
     case "new-subthread":
       return `New Subthread with ${names}`;
     case "add":

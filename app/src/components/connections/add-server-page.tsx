@@ -258,6 +258,7 @@ export function AddServerPage({
           title: value.title.trim(),
           url: value.url.trim(),
           hostToken: { tokenEndpoint: hostTokenEndpoint },
+          ...(visibility ? { visibility } : {}),
         });
       } catch (thrown) {
         setRefusal({
@@ -267,10 +268,11 @@ export function AddServerPage({
         return;
       }
       /*
-       * Added at an id of its own (replaceApp), which doesn't take who it is for: made just the
-       * admin's next, where they chose Just me.
+       * Who it is for goes in the replaceApp that adds it, so Just me is never everyone's in
+       * between. Only a server older than that answers it everyone's after Just me: there it is
+       * made the admin's with a second request, as before.
        */
-      if (visibility === "private") {
+      if (visibility === "private" && server.visibility !== "private") {
         try {
           await setVisibility.mutateAsync({
             serverId: server.id,

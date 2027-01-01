@@ -98,9 +98,26 @@ function Orb({
   );
 }
 
+/** Another Bot the work went to: one of the person's Bots it asked, else one of the Bot's own agents. */
+function partnerOf(
+  task: BotTask | undefined,
+  helper: HandRowProps["helper"],
+): { id: string; name: string } | undefined {
+  return helper ?? task?.agent ?? undefined;
+}
+
 /** The Bot that handed the work out, and the one it went to when it went to another. */
-function Pair({ task, size }: { task: BotTask | undefined; size: number }) {
+function Pair({
+  task,
+  helper,
+  size,
+}: {
+  task: BotTask | undefined;
+  helper: HandRowProps["helper"];
+  size: number;
+}) {
   const lead = useKnownBot(task?.agentId ?? "");
+  const partner = partnerOf(task, helper);
   return (
     <span aria-hidden="true" className="isolate flex shrink-0 py-px">
       <Orb
@@ -109,11 +126,11 @@ function Pair({ task, size }: { task: BotTask | undefined; size: number }) {
         name={lead?.name ?? ""}
         size={size}
       />
-      {task?.agent ? (
+      {partner ? (
         <Orb
           className="relative z-[1] -ms-1.5"
-          id={task.agent.id}
-          name={task.agent.name}
+          id={partner.id}
+          name={partner.name}
           size={size}
         />
       ) : null}
@@ -122,10 +139,13 @@ function Pair({ task, size }: { task: BotTask | undefined; size: number }) {
 }
 
 /** Who works on it, in words: "Growth Analyst and Sales", or the one Bot. */
-function useNames(task: BotTask | undefined): string {
+function useNames(
+  task: BotTask | undefined,
+  helper: HandRowProps["helper"],
+): string {
   const lead = useKnownBot(task?.agentId ?? "");
-  const names = [lead?.name, task?.agent?.name].filter((name): name is string =>
-    Boolean(name),
+  const names = [lead?.name, partnerOf(task, helper)?.name].filter(
+    (name): name is string => Boolean(name),
   );
   return names.join(" and ");
 }
@@ -153,6 +173,11 @@ export type HandRowProps = {
   brief?: string;
   /** Why no task was started, when the server said no. */
   refusal?: string;
+  /**
+   * Another of the person's Bots the work was handed to ("Work with @Knowledge to ..."), as the
+   * hand-off said it (`DelegateResult.with`): its orb sits beside the Bot's, and it is named.
+   */
+  helper?: { id: string; name: string };
   /** Drawn as a citation whatever its state: a report's or a list's mention, not the hand-off. */
   citation?: boolean;
   /** What sits directly under the row and belongs to it. */
@@ -169,6 +194,7 @@ export function HandRow({
   title: given,
   brief,
   refusal,
+  helper,
   citation = false,
   children,
 }: HandRowProps) {
@@ -181,7 +207,7 @@ export function HandRow({
     ? "failed"
     : cardState(taskId ? data : undefined);
   const labelOf = useStateLabel();
-  const names = useNames(data);
+  const names = useNames(data, helper);
   const now = useNow(state === "working" ? 1_000 : 30_000, Boolean(data));
   const describedBy = useId();
   // A task this OpenBot has no such task for: no row, rather than one that says Working for ever.
@@ -204,7 +230,7 @@ export function HandRow({
 
   const inner = (
     <>
-      <Pair size={size} task={data} />
+      <Pair helper={helper} size={size} task={data} />
       <span
         className={cn(
           "min-w-0 truncate",

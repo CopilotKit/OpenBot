@@ -55,7 +55,7 @@ import {
   IconX,
 } from "@/components/icons";
 import { ReadOnlyNotice } from "@/components/licence/read-only";
-import { PluginLogo } from "@/components/plugins/plugin-logo";
+import { ConnectorTile } from "@/components/plugins/connector-tile";
 import { RoutinesAppHint } from "@/components/routines/routines-app-hint";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { SearchInput } from "@/components/ui/search-input";
@@ -1368,7 +1368,12 @@ function MakerFlow({
           <ul aria-label="Connectors it can use" className="mk-every">
             {(turnedOn.data ?? []).map((server) => (
               <li className="mk-switch" key={server.id}>
-                <PluginLogo logo={server.logo} />
+                <ConnectorTile
+                  appId={server.id}
+                  logo={server.logo}
+                  look="glyph"
+                  name={server.title}
+                />
                 <span>
                   <b>{server.title}</b>
                   {server.id === ALWAYS_ON_APP ? (
@@ -1387,7 +1392,14 @@ function MakerFlow({
               detail={
                 app.key === ALWAYS_ON_APP ? <RoutinesAppHint /> : undefined
               }
-              icon={<PluginLogo logo={app.logo} />}
+              icon={
+                <ConnectorTile
+                  appId={app.key}
+                  logo={app.logo}
+                  look="glyph"
+                  name={app.displayName}
+                />
+              }
               id={`mkApp-${app.key}`}
               key={app.key}
               label={app.displayName}

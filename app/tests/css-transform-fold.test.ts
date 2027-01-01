@@ -171,4 +171,23 @@ describe("the production build's CSS optimiser", () => {
     });
     expect(lost).toEqual([]);
   });
+
+  /*
+   * Safari before 18 blurs only through `-webkit-backdrop-filter` (the build's oldest browser is
+   * Safari 16, vite.config.ts), so every rule that blurs what is behind it keeps the prefixed twin
+   * after the optimiser, or the glass and the dim behind a dialog draw flat there.
+   */
+  test("keeps Safari's `-webkit-backdrop-filter` beside every `backdrop-filter`", () => {
+    const out = optimise(css, { minify: false }).code;
+    const blurs = blocks(out).filter(({ body }) =>
+      properties(body).includes("backdrop-filter"),
+    );
+    expect(blurs.length).toBeGreaterThan(0);
+    const bare = blurs
+      .filter(
+        ({ body }) => !properties(body).includes("-webkit-backdrop-filter"),
+      )
+      .map(({ selector }) => selector);
+    expect(bare).toEqual([]);
+  });
 });

@@ -39,6 +39,7 @@ import {
   ArrowRight01Icon,
   ArrowRight02Icon,
   ArrowTurnBackwardIcon,
+  ArrowTurnDownIcon,
   ArrowUp01Icon,
   ArrowUp02Icon,
   ArrowUpDownIcon,
@@ -993,6 +994,8 @@ export const WorkIcon = {
   reply: ListIcon.draft,
   later: IconClock,
   takeOver: defineIcon("user-switch", UserSwitchIcon),
+  // The design's Redirect (`ArrowTurnDown` in its menu).
+  redirect: defineIcon("arrow-turn-down", ArrowTurnDownIcon),
   open: ListIcon.open,
   stop: IconPlayerStop,
 };
