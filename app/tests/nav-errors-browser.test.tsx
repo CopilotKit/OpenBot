@@ -176,7 +176,8 @@ const PAGES = [
   { to: "/inbox", ready: ".shell-main h1, .shell-main h2" },
   { to: "/channel/main-ledger", ready: "[data-slot=main-chat-heading]" },
   { to: "/channel/sub-ledger", ready: "[data-slot=subthread-heading]" },
-  { to: "/bots", ready: "[data-slot=page-title]" },
+  // The new design opens Bots as Explore Bots, in the side panel.
+  { to: "/bots", ready: "text=Included with OpenBot" },
   { to: "/skills", ready: "[data-slot=page-title]" },
   { to: "/routines", ready: ".shell-main h1" },
   { to: "/settings", ready: "[data-slot=page-title]" },
@@ -200,7 +201,17 @@ describe.skipIf(!asked)("the new design on a slow server", () => {
           .waitFor({ timeout: 30_000 });
         for (const one of PAGES) {
           await go(page, one.to);
-          await page.locator(one.ready).first().waitFor({ timeout: 30_000 });
+          await page
+            .locator(one.ready)
+            .first()
+            .waitFor({ timeout: 30_000 })
+            .catch(async (error: unknown) => {
+              // Which page never drew, and what it showed instead, for whoever reads the failure.
+              const shown = await page.locator("body").innerText();
+              throw new Error(`${one.to} never drew: ${shown.slice(0, 600)}`, {
+                cause: error,
+              });
+            });
         }
         // at once: every page has drawn; what the app raised and asked is the whole record.
         expect(await refused(page)).toEqual({ refused: [], joinTokens: [], twice: [] });

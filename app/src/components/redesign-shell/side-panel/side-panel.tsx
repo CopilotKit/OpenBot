@@ -128,6 +128,7 @@ const NO_SIDE_PANEL: SidePanel = {
   open: () => {},
   back: () => {},
   close: () => {},
+  setTab: () => {},
   current: null,
 };
 
