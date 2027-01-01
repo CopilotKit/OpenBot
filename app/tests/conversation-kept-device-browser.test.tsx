@@ -194,10 +194,6 @@ const BOTS = [PLAN_BOT, NOTES_BOT, OLD_BOT];
 let port = 0;
 let server: ReturnType<typeof Bun.serve> | undefined;
 
-/** The thread a conversation holds, by its id. */
-function threadOfConversation(conversationId: string): string {
-  return conversationId.replace("-conversation", "-thread");
-}
 function threadOfBot(botId: string): string {
   return botId.replace("-bot", "-thread");
 }
@@ -237,23 +233,8 @@ function answer(
       },
     };
   }
-  const joinToken = path.match(/\/conversations\/([^/]+)\/join-tokens$/);
-  if (joinToken) {
-    const threadId = threadOfConversation(joinToken[1] ?? "");
-    return {
-      status: 201,
-      json: {
-        joinToken: "join-token",
-        expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        threadId,
-        runId: null,
-        realtime: {
-          clientUrl: `ws://127.0.0.1:${port}/client`,
-          topic: `thread:${threadId}`,
-        },
-      },
-    };
-  }
+  if (method === "GET" && /\/conversations\/[^/]+\/run-status$/.test(path))
+    return { json: { runId: null } };
   const bot = path.match(/\/bots\/([^/]+)$/);
   if (bot)
     return { json: { bot: BOTS.find((one) => one.id === bot[1]) ?? BOT } };

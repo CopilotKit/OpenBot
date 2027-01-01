@@ -102,13 +102,13 @@ let stops: string[] = [];
 /** Whether the server refuses a Stop, as it does for a turn that is not the asker's. */
 let stopRefused = false;
 /**
- * How long the server takes, now, to answer the page's asks about the conversation's run (a join
- * token, a run's ending). Nothing, unless a test says.
+ * How long the server takes, now, to answer the page's asks about the conversation's run (its run
+ * status, a run's ending). Nothing, unless a test says.
  */
 let slowAnswers: () => number = () => 0;
-/** Whether the server refuses a join token now, its live channels unavailable. */
-let joinsRefused: () => boolean = () => false;
-/** Whether a join token for a thread nothing has run in is refused, as the server refuses it (409). */
+/** Whether the server refuses to say the conversation's run status now, its live channels unavailable. */
+let runStatusRefused: () => boolean = () => false;
+/** Whether a thread nothing has run in is said to have no last run either, as the server says it. */
 let notStartedWhileEmpty = false;
 /** The steps the person was asked about, as the server's inbox lists them. None, unless a test says. */
 let asked: unknown[] = [];
@@ -343,17 +343,18 @@ beforeAll(() => {
           ? NativeResponse.json({ messages: stored })
           : NativeResponse.json({ error: "Not found" }, { status: 404 });
       }
-      // Which run is going in the conversation, as a join token names it.
+      // Which run is going in the conversation, as its run status names it.
       const ran = url.pathname.match(
         /^\/api\/v2\/organizations\/default\/conversations\/[^/]+\/runs\/([^/]+)$/,
       );
-      const joinTokens =
+      const runStatus =
+        request.method === "GET" &&
         url.pathname ===
-        `/api/v2/organizations/default/conversations/${channel.id}/join-tokens`;
+          `/api/v2/organizations/default/conversations/${channel.id}/run-status`;
       // The server answers about the moment it answers, however long that took.
-      if (joinTokens || ran) await after(slowAnswers(), init?.signal ?? null);
+      if (runStatus || ran) await after(slowAnswers(), init?.signal ?? null);
       // The service that carries live channels not answering the server, as the API says so.
-      if (joinTokens && joinsRefused())
+      if (runStatus && runStatusRefused())
         return NativeResponse.json(
           {
             type: "https://open.bot/errors/live-channels-unavailable",
@@ -369,40 +370,16 @@ beforeAll(() => {
             headers: { "content-type": "application/problem+json" },
           },
         );
-      // A thread nothing has run in yet: the spec's 409, as the server answers it.
+      // A thread nothing has run in yet: no run going and no last run, as the server answers it.
       if (
-        joinTokens &&
+        runStatus &&
         notStartedWhileEmpty &&
         !live &&
         lastRun === null &&
         stored.length === 0
       )
-        return NativeResponse.json(
-          {
-            type: "https://open.bot/errors/conversation-not-started",
-            title: "No Bot has run in this conversation yet.",
-            status: 409,
-            detail: "No Bot has run in this conversation yet.",
-            code: "CONVERSATION_NOT_STARTED",
-            category: "conflict",
-            retryable: false,
-          },
-          {
-            status: 409,
-            headers: { "content-type": "application/problem+json" },
-          },
-        );
-      if (joinTokens)
-        return NativeResponse.json(
-          {
-            joinToken: "jt",
-            expiresAt: "2026-11-26T00:00:30.000Z",
-            threadId: channel.threadId,
-            runId: live?.runId ?? null,
-            realtime: { clientUrl: "ws://localhost/client", topic: "thread" },
-          },
-          { status: 201 },
-        );
+        return NativeResponse.json({ runId: null, lastRun: null });
+      if (runStatus) return NativeResponse.json({ runId: live?.runId ?? null });
       // How a run ended, as getConversationRun answers: not found for a run with no ending kept.
       if (ran) {
         const runId = decodeURIComponent(ran[1] ?? "");
@@ -492,7 +469,7 @@ beforeEach(() => {
   period = quietRunPeriod.ms;
   atScale(150);
   slowAnswers = () => 0;
-  joinsRefused = () => false;
+  runStatusRefused = () => false;
   notStartedWhileEmpty = false;
   runs = [];
   stored = [];
@@ -1054,7 +1031,7 @@ test("a run the page lost touch with while it went on is followed again, to its 
   subagentRun(seconds(180));
   // From the subagents' first minute to their third, the server can't say which run is going (the
   // service behind live channels is not answering it), though it answers how a run stands.
-  joinsRefused = () => {
+  runStatusRefused = () => {
     const since = Date.now() - handedOutAt;
     return live !== null && since > seconds(60) && since < seconds(150);
   };
@@ -1190,9 +1167,9 @@ test("an empty conversation the server starts a turn in shows it working, then t
  * going as it takes the turn, before it has built the Bot and begun its run, so the page that heard it
  * at once asked for the run and heard there was none. It asked again only when the roster next changed
  * or the 45 s quiet period went by, and a first look that ran 73 s streamed nothing for most of it.
- * Here the page is opened on the empty conversation just before the server starts (the server refuses
- * a join token for a thread nothing has run in, as it does), the work arrives, and the run begins a
- * moment later. The quiet period is the real one, so the old wait would miss the whole run.
+ * Here the page is opened on the empty conversation just before the server starts (the server says a
+ * thread nothing has run in has no run and no last run, as it does), the work arrives, and the run
+ * begins a moment later. The quiet period is the real one, so the old wait would miss the whole run.
  *
  * And a routine firing into the conversation, which the work lists as the routine it is: the page
  * showed "running a routine" and none of its words until the run was over.
