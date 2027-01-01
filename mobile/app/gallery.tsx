@@ -126,6 +126,7 @@ import {
 import { typingLine } from "../src/shared-conversation/words";
 import type { MembershipEvent } from "../src/shared-copy/membership-words";
 import { SubthreadsGallery } from "../src/subthreads/gallery";
+import { SubthreadScopeGallery } from "../src/subthreads/scope-gallery";
 import { FINISH_SAMPLES } from "../src/orb-samples";
 import { REDESIGN_OFF, type RedesignOffer } from "../src/redesign";
 import { RedesignPreview } from "../src/use-redesign";
@@ -629,6 +630,11 @@ export default function Gallery() {
         </Part>
         <Part only={params.only} title="Subthreads, in the new design">
           <SubthreadsGallery />
+        </Part>
+        <Part only={params.only} title="Subthreads by Bot, in the new design">
+          <RedesignPreview offer={NEW_DESIGN}>
+            <SubthreadScopeGallery />
+          </RedesignPreview>
         </Part>
         <Part only={params.only} title="A list's rows, to the screen's edges">
           <View className="-mx-4">
