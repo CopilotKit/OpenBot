@@ -4005,7 +4005,14 @@ fn kept_engine<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     root: &Path,
 ) -> Result<Option<engine::Address>, String> {
-    let Some(seen) = desktop_move::engine_seen(app, root) else {
+    regular_engine(desktop_move::engine_seen(app, root))
+}
+
+/// `kept_engine`, from what this computer says of the engine (`seen`).
+pub(crate) fn regular_engine(
+    seen: Option<desktop_move::EngineSeen>,
+) -> Result<Option<engine::Address>, String> {
+    let Some(seen) = seen else {
         return Ok(None);
     };
     if let Some(address) = seen.answering {
@@ -7150,6 +7157,7 @@ async fn start_stack<R: tauri::Runtime>(
                         "This native preview uses OpenBot’s built-in Bot.",
                     ));
                 }
+                desktop_scv1_move::earlier_server::down_before_start(&app)?;
                 start_native_locked_with_folder_access(&app, &root, NativeConnection::Chosen(model))
             })
             .await;
@@ -16506,6 +16514,9 @@ async fn native_intelligence_command<R: tauri::Runtime>(
         ));
     }
     tauri::async_runtime::spawn_blocking(move || {
+        if action == local_eval::Action::Start {
+            desktop_scv1_move::earlier_server::down_before_start(&app)?;
+        }
         let shell = app.state::<Shell>();
         let _startup = shell.startup.lock().unwrap();
         // Again under the lock the floor's one stop takes: a floor that rose while this Start
@@ -33241,6 +33252,175 @@ fn main() {
         assert_eq!(launch, Some(said.clone()), "the launch's look let it go");
         assert_eq!(full, Err(said.clone()), "the full Start went past it");
         assert_eq!(backend, Err(said), "the backend's Start went past it");
+    }
+
+    /**
+    The update from the regular app stops its server first, and goes on when that stop fails: the
+    earlier OpenBot then still runs, with its schedules, as this one opens. Each Start of this
+    OpenBot, through the app's own commands, looks itself and stops it first. One that can't be
+    stopped, or whose engine can't say, keeps this OpenBot from starting, with nothing begun or
+    changed. An engine that is off runs nothing, and holds nobody up.
+    */
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    #[test]
+    fn the_earlier_openbot_is_down_before_this_one_starts() {
+        use openbot_desktop_lib::engine::Engine;
+        if crate::test_support::isolated_process(
+            "tests::the_earlier_openbot_is_down_before_this_one_starts",
+        ) {
+            return;
+        }
+        const STILL_RUNS: &str = "Your earlier OpenBot is still running and couldn't be stopped, \
+             so OpenBot can't go on. Nothing was moved or deleted. Select Retry. If that doesn't \
+             help, restart your computer, then open OpenBot again.";
+        const CANT_TELL: &str = "OpenBot couldn't tell whether your earlier OpenBot is still \
+             running, because Docker isn't answering. Nothing was moved or deleted. Start Docker, \
+             or restart your computer, then select Retry.";
+        let _path = SerializedPath::set_with("docker", "earlier-running");
+        let home = temp_root("native-start-earlier-home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::env::set_var("HOME", &home);
+        // Where this OpenBot's own folder is on Windows.
+        let local = home.join("local");
+        std::fs::create_dir_all(&local).unwrap();
+        std::env::set_var("LOCALAPPDATA", &local);
+        let record = home.join("commands.log");
+        let _engine = fake_engine(&record);
+        let native = native_vnext::testing::host("embedded-postgres")
+            .root(None)
+            .unwrap();
+        let app_with = |seen: Option<desktop_move::EngineSeen>| {
+            let shell = Shell::default();
+            let host = native_vnext::testing::host("embedded-postgres");
+            assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+            let app = tauri::test::mock_builder()
+                .manage(shell)
+                .manage(desktop_telemetry::DesktopTelemetry::for_tests(
+                    temp_root("native-start-earlier-telemetry"),
+                    true,
+                ))
+                .build(tauri::test::mock_context(tauri::test::noop_assets()))
+                .unwrap();
+            desktop_connected::use_for_test(
+                app.handle(),
+                temp_root("native-start-earlier-config"),
+                openbot_desktop_lib::connected::credentials::Store::of(
+                    keyring_core::mock::Store::new().unwrap(),
+                ),
+            );
+            if let Some(seen) = seen {
+                desktop_move::engine_seen_for_test(app.handle(), seen);
+            }
+            app
+        };
+        let full = |app: &tauri::App<tauri::test::MockRuntime>| {
+            start_through_the_command(app, &native)
+                .expect_err("nothing is prepared here")
+                .said
+        };
+        let backend = |app: &tauri::App<tauri::test::MockRuntime>| {
+            tauri::async_runtime::block_on(native_intelligence_command(
+                app.handle().clone(),
+                None,
+                local_eval::Action::Start,
+                None,
+            ))
+            .map(|_| ())
+            .expect_err("nothing is prepared here")
+            .said
+        };
+        // What this OpenBot's own Start says here, with no earlier OpenBot: it isn't prepared.
+        let own = full(&app_with(None));
+
+        let scv1 = stack::default_root();
+        write_installed_deployment(&scv1);
+        openbot_desktop_lib::preparation::save_engine(&scv1, Engine::Docker).unwrap();
+        let down = scv1.join(".fixture-down");
+        let asked = || std::fs::read_to_string(&record).unwrap_or_default();
+
+        // Left running by the update's stop that failed: stopped, then this OpenBot's own Start.
+        let stopped = (full(&app_with(None)), down.exists());
+        // It can't be stopped. What this OpenBot's own Starts above began is gone first.
+        let _ = std::fs::remove_dir_all(&native);
+        let _ = std::fs::remove_file(&down);
+        std::fs::write(scv1.join(".fixture-down-fails"), "").unwrap();
+        let app = app_with(None);
+        let stuck = (full(&app), backend(&app), down.exists());
+        std::fs::remove_file(scv1.join(".fixture-down-fails")).unwrap();
+        // Its Docker is here and doesn't answer, also after it was started.
+        std::fs::write(&record, "").unwrap();
+        let silent = |engine, own_machine| desktop_move::EngineSeen {
+            engine,
+            installed: true,
+            answering: None,
+            own_machine,
+        };
+        let cant_tell = (
+            full(&app_with(Some(silent(Engine::Docker, None)))),
+            asked().contains(" down"),
+        );
+        let begun =
+            native.exists() || openbot_desktop_lib::scv1_move::Journal::folder(&native).exists();
+        // OpenBot's own machine is off: nothing in it runs.
+        let off = (
+            full(&app_with(Some(silent(Engine::Podman, Some(false))))),
+            asked().contains(" down"),
+        );
+        println!(
+            "its own Start: {own:?}\nstopped: {stopped:?}\nstuck: {stuck:?}\ncan't tell: \
+             {cant_tell:?}\noff: {off:?}"
+        );
+        let kept = scv1.join("docker-compose.yml").is_file();
+        let _ = std::fs::remove_dir_all(&home);
+        assert_eq!(stopped, (own.clone(), true));
+        assert_eq!(stuck, (STILL_RUNS.to_owned(), STILL_RUNS.to_owned(), false));
+        assert_eq!(cant_tell, (CANT_TELL.to_owned(), false));
+        assert_eq!(off, (own, false));
+        assert!(kept, "something of the earlier OpenBot was deleted");
+        assert!(!begun, "something of this OpenBot, or the move, began");
+    }
+
+    /// An engine that doesn't answer is started before the earlier OpenBot counts as down, and one
+    /// that came up with its engine is stopped: never taken for down while it was off.
+    #[test]
+    fn earlier_server_comes_up_with_its_engine_and_is_stopped() {
+        use openbot_desktop_lib::engine::{Address, Engine};
+        if crate::test_support::isolated_process(
+            "tests::earlier_server_comes_up_with_its_engine_and_is_stopped",
+        ) {
+            return;
+        }
+        let _path = SerializedPath::set_with("docker", "earlier-running");
+        let root = temp_root("earlier-server-woken");
+        write_installed_deployment(&root);
+        let _engine = fake_engine(&root.join("commands.log"));
+        let app = tauri::test::mock_builder()
+            .manage(Shell::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let seen = |answering| {
+            desktop_move::engine_seen_for_test(
+                app.handle(),
+                desktop_move::EngineSeen {
+                    engine: Engine::Docker,
+                    installed: true,
+                    answering,
+                    own_machine: None,
+                },
+            )
+        };
+        seen(None);
+        let ended = desktop_scv1_move::earlier_server::down_with(app.handle(), &root, || {
+            seen(Some(Address::new(Engine::Docker, None)));
+            Ok(())
+        });
+        let down = root.join(".fixture-down").exists();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(ended.map_err(|problem| problem.said), Ok(true));
+        assert!(down, "it still runs");
     }
 
     /// By hand only: a native Start through the app's own command on a prepared, licensed

@@ -5513,7 +5513,8 @@ pub fn any_running_of(engine: &Address, root: &Path) -> Result<bool, String> {
     let mut listing = engine.command();
     listing
         .current_dir(root)
-        .args(["ps", "--quiet", "--filter", "status=running", "--filter"])
+        // With no status asked: that left out a container its engine is starting again.
+        .args(["ps", "--quiet", "--filter"])
         .arg(format!("label=com.docker.compose.project={project}"));
     let listed = crate::quiet::output_within(&mut listing, ENGINE_ANSWERS_WITHIN)
         .map_err(|error| format!("the engine couldn't list containers: {error}"))?;
