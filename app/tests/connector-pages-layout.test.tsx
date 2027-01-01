@@ -244,7 +244,7 @@ describe.skipIf(!asked)("The personal group's connector pages", () => {
                   await expectSettled(() => tile.locator("svg").count()).toBe(
                     1,
                   );
-                  expect(await tile.textContent()).toBe("");
+                  await expectSettled(() => tile.textContent()).toBe("");
                 }
                 // Every mark sits in the one tile, centred on its row's words.
                 const off = await page.evaluate(() =>
