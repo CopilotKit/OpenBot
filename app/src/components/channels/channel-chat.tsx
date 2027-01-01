@@ -59,6 +59,7 @@ import {
   putBackFirstMessage,
   putBackUnsent,
   putInBox,
+  takeBackDelivered,
 } from "@/components/channels/composer/kept-first-message";
 import { sendBoxAgain } from "@/components/channels/composer/send-on-open";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
@@ -449,6 +450,13 @@ function markSaid<T>(error: T): T {
   if (typeof error === "object" && error !== null) saidOnScreen.add(error);
   return error;
 }
+
+/**
+ * The id a failed send went under, beside its error (`say`), so what a send with no box of its own
+ * puts in the box is recorded under it (`putInBox`): a page gone before it heard the server had the
+ * message leaves the next page to take the words out again (`takeBackDelivered`).
+ */
+const sentUnder = new WeakMap<object, string>();
 
 /**
  * The longest a message drawn as sent waits for its conversation to join its thread before it is
@@ -1916,6 +1924,10 @@ export function ChannelChat({
           const inThread = new Set(
             [...stored.messages, ...agent.messages].map(({ id }) => id),
           );
+          // What a failed send put in the box while its page went away, when the server had the
+          // message after all: out of the box again, by its id (`takeBackDelivered`).
+          if (takeBackDelivered(channel.id, inThread))
+            setComposerOpenings((count) => count + 1);
           const unsent = putBackUnsent(channel.id, inThread);
           if (unsent?.said === "put back")
             setComposerOpenings((count) => count + 1);
@@ -4293,6 +4305,8 @@ export function ChannelChat({
         // Queued, it waits in the queue, which keeps it; otherwise its words go back in the box.
         if (error instanceof StillWorkingError) forgetUnsent(channel.id);
         else handBackUnsent(channel.id);
+        if (typeof error === "object" && error !== null)
+          sentUnder.set(error, message.id);
         throw error;
       }
       // The turn ran: the server has the message.
@@ -4358,7 +4372,17 @@ export function ChannelChat({
     } = {},
   ) => {
     if (error instanceof StillWorkingError && !noBox) return;
-    if (noBox && putInBox(channel.id, noBox.text, noBox.attachments))
+    if (
+      noBox &&
+      putInBox(
+        channel.id,
+        noBox.text,
+        noBox.attachments,
+        typeof error === "object" && error !== null
+          ? sentUnder.get(error)
+          : undefined,
+      )
+    )
       setComposerOpenings((count) => count + 1);
     if (typeof error === "object" && error !== null && saidOnScreen.has(error))
       return;
