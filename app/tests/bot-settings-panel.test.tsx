@@ -453,6 +453,7 @@ test("every row the design opens as a page opens it in the panel, titled as the 
   let panel = await openPanel(view);
   for (const [row, title] of [
     ["Plugins", "Plugins"],
+    ["Artifacts", "Artifacts"],
     ["Memory", "Memory"],
     ["Skills", "Skills"],
     ["Activity", "Activity"],

@@ -1,5 +1,5 @@
 {
-  "source": "The new design's bot-settings scene, measured at 1440x900 and 390x844 in light and dark (#workTitle, .wsIntro, .wsSwitch, #work .wRow).",
+  "source": "The new design's bot-settings scene, measured at 1440x900 and 390x844 in light and dark (#workTitle, .wsIntro, .wsSwitch, #work .wRow); a row with a line under its title (botscope, reach) and a conversation in Activity (activity).",
   "desktop": {
     "title": { "size": 16, "weight": 610 },
     "intro": {
@@ -16,7 +16,9 @@
       "gap": 12,
       "size": 13.5,
       "radius": 3
-    }
+    },
+    "twoLine": { "h": 62.3 },
+    "conversation": { "h": 64.3 }
   },
   "phone": {
     "title": { "size": 18, "weight": 610 },
@@ -34,6 +36,8 @@
       "gap": 12,
       "size": 15,
       "radius": 3
-    }
+    },
+    "twoLine": { "h": 64.7 },
+    "conversation": { "h": 66.7 }
   }
 }

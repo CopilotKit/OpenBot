@@ -240,10 +240,27 @@ top are the Bot's orb, its name and what it does. Under them:
   **Activity** each say what the Bot has, and open it.
 - **Setup**, **Computer**, **Approvals**, **Sharing** and **Notifications** say how the Bot is set
   up, and open the page that changes each.
-- **Plugins**, **Memory**, **Skills**, **Activity**, **Setup**, **Approvals**, **Sharing**,
-  **Notifications** and **Explore Bots** open their page in the panel itself. **Back**, at the top
-  of the panel, returns to Bot settings. Routines, Proactivity, Artifacts and Computer open their
-  own page.
+- **Plugins**, **Artifacts**, **Memory**, **Skills**, **Activity**, **Setup**, **Approvals**,
+  **Sharing**, **Notifications** and **Explore Bots** open their page in the panel itself.
+  **Back**, at the top of the panel, returns to Bot settings. Routines and Proactivity open the
+  Bot's plan in the panel; Computer opens its own page.
+- **Sharing** says who can use the Bot: **Only you**, **People and teams** (it shows how many, such
+  as "1 person, 2 teams") or **Everyone in** your organization. Press one to change it. People and
+  teams opens a page to choose people and teams; press **Save**, and everyone else loses access.
+  Only the Bot's owner publishes it to people and teams. A Bot on its own computer says first that
+  the people who use it share that computer's files and sign-ins. If the Bot isn't yours to
+  change, Sharing says its owner manages access. Your private conversations stay private.
+- Where Bot Admin is on, Sharing also has **Share conversations**: turn it on, then choose who can
+  see the Bot's conversations, everyone with access (**Read** or **Read & reply**) or only some
+  people and teams, each at their own level.
+- **Activity** lists your conversations with the Bot, the latest first, each with what it's doing
+  and when; press one to open it. For the organization's admins, where Bot Admin is on,
+  **Changes** follows: who changed the Bot (its settings, sharing, roles, exports) and when, newest
+  first. The Bot's work follows.
+- **Memory** lists what the Bot has learned about you, then **Add fact**. A fact you add is
+  remembered by every one of your Bots. **Manage shared facts** opens your memory.
+- **Artifacts** lists what was made in your conversations with the Bot; press one to open it.
+  **All artifacts** opens the Artifacts page.
 - **Notifications** sets how much of the Bot's work reaches you: everything, only when it needs
   you, or nothing but badges. Under it are where updates go for every Bot, and the places outside
   OpenBot where you can continue a conversation with the Bot.
@@ -270,7 +287,8 @@ connector you connect after that goes to all your Bots, the copy included. The c
 with. Duplicate Bot is there for a Bot you may change that runs on OpenBot; a Bot connected from
 outside OpenBot can't be copied this way.
 
-**Setup** also shows the Bot's instructions, **Edit setup** for its name, title and instructions,
+**Setup** also shows what the Bot is told (its INSTRUCTIONS.md where it keeps one, as Bot Admin
+shows it), **Edit setup** for its name, title and instructions,
 its default model (or the agent it's connected to), who it's shared with, and, if you may change
 it, the **Isolated computer** switch: the Bot gets a computer of its own, at extra cost, and
 everybody who uses it shares that computer's files and sign-ins. Edit setup, the default model, the
