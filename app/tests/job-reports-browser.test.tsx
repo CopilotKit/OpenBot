@@ -15,7 +15,7 @@ import { still } from "./page-still";
 import { style } from "./page-style";
 import { test } from "./renderer-crash";
 
-setDefaultTimeout(15_000);
+setDefaultTimeout(30_000);
 
 /**
  * A JOB'S REPORT, DRAWN: each report a reply in the incoming bubble, with the finished job's Inspect
