@@ -144,11 +144,18 @@ if (process.env.FAIL_WEBKIT === "1" && process.env.OPENBOT_APP_ENGINE === "webki
 }
 
 test("changed browser files run side by side as a shard runs them, and gently on a fork's 4 cores", () => {
+  const ci = { CI: "true" };
   // Depot's 16 cores: eight files at once, four of a file's tests at a time, as ci.yml's lists.
-  expect(browserParallel(16)).toEqual(["--parallel=8", "--max-concurrency=4"]);
+  expect(browserParallel(16, ci)).toEqual([
+    "--parallel=8",
+    "--max-concurrency=4",
+  ]);
   // GitHub's standard runner, a fork's: two files, one test at a time each.
-  expect(browserParallel(4)).toEqual(["--parallel=2", "--max-concurrency=1"]);
-  expect(browserParallel(1)[0]).toBe("--parallel=1");
+  expect(browserParallel(4, ci)).toEqual([
+    "--parallel=2",
+    "--max-concurrency=1",
+  ]);
+  expect(browserParallel(1, ci)[0]).toBe("--parallel=1");
 });
 
 describe("changed desktop browser tests", () => {
@@ -166,7 +173,7 @@ describe("changed desktop browser tests", () => {
           "test",
           "--timeout=15000",
           // Side by side, as the desktop setup window's job runs them.
-          ...browserParallel(availableParallelism()),
+          ...browserParallel(availableParallelism(), process.env),
           "--retry=1",
           "./src/setupLayout.browser.test.ts",
           "./src/other.browser.test.ts",
