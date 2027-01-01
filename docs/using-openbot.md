@@ -181,6 +181,12 @@ stays at the top of your list, for you alone. Deleting can't be undone. In a con
 people are in, deleting takes only you out, as leaving does: everyone else keeps it, with everything
 said in it, and is told you left.
 
+Where your OpenBot shows its new look, **Delete** is last in a subthread row's **...** (or a
+right-click on the row), and only on a subthread you own. A shared conversation you own has **Delete
+for everyone** instead, which first names everyone who loses it, then deletes it for all of them. One
+someone else owns has **Leave conversation** and no Delete. See [Leave or delete a shared
+conversation](#leave-or-delete-a-shared-conversation).
+
 Your main chat with a Bot has no **Delete**, and a Bot can't delete it for you either. Resetting the
 Bot, deleting your account or moving to another organization takes it, and the next time you open that
 Bot a new main chat starts.
