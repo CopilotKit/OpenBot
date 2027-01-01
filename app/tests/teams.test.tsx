@@ -36,6 +36,7 @@ import type {
   Team,
   TeamMember,
 } from "@/lib/api/generated/model";
+import { getPreviewAppsNarrowingMockHandler } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import {
   getListOrganizationMembersMockHandler,
   getListOrganizationsMockHandler,
@@ -1443,6 +1444,72 @@ test("deleting a team goes to the list without ever saying the team can't be fou
       (request) => request === `GET ${teamsPath(ACME)}/team_emea`,
     ),
   ).toHaveLength(1);
+});
+
+/*
+ * Deleting a team takes every connector granted to it off the Bots whose owners can no longer give
+ * it, and nothing brings that back. Where the server says `appsNarrowingPreview`, the dialog says how
+ * many Bots lose which connectors first, and Delete team waits for that count. The words under test
+ * are the count and the connectors.
+ */
+test("deleting a team says first how many Bots lose which connectors, and Delete team waits for the count", async () => {
+  queryClient.setQueryData(deploymentKeys.capabilities(), {
+    generativeUi: true,
+    selfHostBanner: false,
+    localEvaluation: false,
+    edition: "team",
+    appsNarrowingPreview: true,
+  });
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const asked: unknown[] = [];
+  server.use(
+    getPreviewAppsNarrowingMockHandler(async ({ request }) => {
+      asked.push(await request.json());
+      await held;
+      return {
+        bots: 3,
+        apps: [
+          { id: "notion", name: "Notion", bots: 2 },
+          { id: "github", name: "GitHub", bots: 1 },
+        ],
+      };
+    }),
+  );
+  const { view, router, person } = open("/settings/teams/team_emea");
+  await view.findByRole("heading", { level: 1, name: "Sales EMEA" });
+  await person.click(view.getByRole("button", { name: "Delete team" }));
+  const confirm = await view.findByRole("dialog", {
+    name: "Delete “Sales EMEA”?",
+  });
+  const remove = () =>
+    within(confirm).getByRole("button", {
+      name: "Delete team",
+    }) as HTMLButtonElement;
+
+  // Asked about this team, and Delete team waits while the count is on its way.
+  await waitFor(() => expect(asked).toEqual([{ deleteTeam: "team_emea" }]));
+  expect(remove().disabled).toBe(true);
+
+  release();
+  await waitFor(() =>
+    expect((confirm.textContent ?? "").replaceAll(" ", " ")).toContain(
+      "3 Bots lose access to connectors their owners can no longer give: Notion (2), GitHub (1).",
+    ),
+  );
+  await waitFor(() => expect(remove().disabled).toBe(false));
+  // Asking saves nothing: no team is deleted until the dialog's own button is pressed.
+  expect(writes.filter((write) => write.method === "DELETE")).toEqual([]);
+
+  await person.click(remove());
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/settings/teams"),
+  );
+  expect(
+    writes.filter((write) => write.method === "DELETE").map((w) => w.path),
+  ).toEqual([`${teamsPath(ACME)}/team_emea`]);
 });
 
 test("a team is never offered itself, a team under it, or a directory team as its parent", () => {
