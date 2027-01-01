@@ -116,6 +116,7 @@ import {
   SentFromBot,
   TaskSentByBot,
   TaskSentFrom,
+  ThreadReactions,
 } from "@/components/tasks/task-thread";
 import {
   publishThreadWork,
@@ -2567,7 +2568,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
             )
           ) : null}
           {isUser && threadId ? (
-            <MessageReactions messageId={messageId} threadId={threadId} />
+            <MessageReactions messageId={messageId} />
           ) : null}
         </Arriving>
       </MessageContent>
@@ -5426,7 +5427,7 @@ export function ChatTranscript({
     (item) =>
       item.kind === "tool" && item.toolCall.function.name.startsWith("mcp__"),
   );
-  return (
+  const transcript = (
     <ArrivalsLive hasConnector={hasConnector}>
       {hasActivities ? (
         <TranscriptRenderersWatch onVersion={setRenderersVersion} />
@@ -5707,5 +5708,15 @@ export function ChatTranscript({
         </FolderNamesContext.Provider>
       </BrowserWaitContext.Provider>
     </ArrivalsLive>
+  );
+  // Previews without the app's query client draw the same transcript without reading reactions.
+  if (!queryClient) return transcript;
+  const hasPerson = items.some(
+    (item) => item.kind === "text" && item.role === "user",
+  );
+  return (
+    <ThreadReactions threadId={hasPerson ? threadId : undefined}>
+      {transcript}
+    </ThreadReactions>
   );
 }

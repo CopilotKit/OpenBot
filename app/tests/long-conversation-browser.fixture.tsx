@@ -151,6 +151,7 @@ function Conversation() {
     <ChatTranscript
       busy={false}
       messages={held}
+      threadId={search.has("reactions") ? "thread-long" : undefined}
       restoring={restoring}
       {...(more && held.length > 0 ? { older: { reading, failed, load } } : {})}
     />

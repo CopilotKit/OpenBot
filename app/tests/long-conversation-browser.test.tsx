@@ -396,6 +396,86 @@ async function toTheTop(page: Page, { exact = false } = {}) {
 
 describe.skipIf(!asked)("a long conversation", () => {
   for (const engine of engines)
+    test(`mounting older messages never retries a failed reactions read, and reconnecting restores the reaction in ${engine}`, async () => {
+      const older = Promise.withResolvers<void>();
+      const path = "/api/v2/organizations/default/reactions";
+      let available = false;
+      const reads: string[] = [];
+      const page = await open(
+        engine,
+        "light",
+        390,
+        "total=500&redesign&reactions",
+        {
+          holdOlder: older.promise,
+          styledFromStart: true,
+          beforeLoad: async (page) => {
+            await page.route(
+              (url) => url.pathname === path,
+              async (route) => {
+                const url = new URL(route.request().url());
+                reads.push(url.searchParams.get("threadId") ?? "");
+                if (!available)
+                  return route.fulfill({
+                    status: 404,
+                    json: { detail: "Not found." },
+                  });
+                return route.fulfill({
+                  json: {
+                    reactions: [
+                      {
+                        messageId: "m400",
+                        agentId: "ledger",
+                        emoji: "👍",
+                        createdAt: "2026-11-12T22:01:00.000Z",
+                      },
+                    ],
+                    nextCursor: null,
+                  },
+                });
+              },
+            );
+          },
+        },
+      );
+      try {
+        // Let the query client's own bounded retries finish before any more rows mount.
+        await still(page);
+        const opening = reads.length;
+        expect(opening).toBeGreaterThan(0);
+        await toTheTop(page, { exact: true });
+        await page.locator('[data-message-id="m400"]').waitFor();
+        older.resolve();
+        await page
+          .locator('[data-message-id="m380"]')
+          .waitFor({ state: "attached" });
+        await still(page);
+        await shoot(page, `reactions-before-reconnect-${engine}`);
+        expect(reads).toHaveLength(opening);
+        expect(await page.locator("[data-slot=reactions]").count()).toBe(0);
+
+        await page.context().setOffline(true);
+        await expectSettled(() => page.evaluate(() => navigator.onLine)).toBe(
+          false,
+        );
+        available = true;
+        await page.context().setOffline(false);
+        const reaction = page.locator(
+          '[data-message-id="m400"] [data-slot=reactions]',
+        );
+        await reaction.waitFor();
+        await still(page);
+        expect(await reaction.getByRole("img").count()).toBe(1);
+        expect(await page.locator("[data-slot=reactions]").count()).toBe(1);
+        expect(reads).toEqual(Array(opening + 1).fill("thread-long"));
+        await shoot(page, `reactions-reconnected-${engine}`);
+      } finally {
+        older.resolve();
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const engine of engines)
     test(`a busy group reads an older page once across consecutive scrolls in ${engine}`, async () => {
       groupReads.length = 0;
       const older = Promise.withResolvers<void>();
