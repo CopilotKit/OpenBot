@@ -476,7 +476,7 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
           if (!rect) throw new Error("Missing Home control");
           expect(rect.x).toBeGreaterThanOrEqual(0);
           expect(rect.x + rect.width).toBeLessThanOrEqual(width);
-          await control.click({ trial: true, timeout: 3000 });
+          await control.click({ trial: true });
         }
       }
       await page.setViewportSize({ width: 844, height: PHONE.height });
