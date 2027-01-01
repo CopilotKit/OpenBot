@@ -21,7 +21,10 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
-import type { AppsLockDownPreviewApp } from "@/lib/api/generated/model";
+import type {
+  AppsLockDownPreviewApp,
+  AppsTakenBackApp,
+} from "@/lib/api/generated/model";
 import { useOffersAppsLockDownPreview } from "@/lib/deployment/queries";
 import { setAppsLockedDownMutationOptions } from "@/lib/enterprise/mutations";
 import {
@@ -167,7 +170,9 @@ function botsLost(count: number): string {
 }
 
 /** "GitHub (2), Notion (1)": each connector with how many Bots, a count never wrapped from its name. */
-function connectorsWithCounts(apps: AppsLockDownPreviewApp[]): string {
+function connectorsWithCounts(
+  apps: (AppsLockDownPreviewApp | AppsTakenBackApp)[],
+): string {
   return apps.map((app) => `${app.name}\u00a0(${app.bots})`).join(", ");
 }
 

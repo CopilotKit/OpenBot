@@ -17,7 +17,10 @@ import {
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { OpenAppsSection } from "@/components/admin/controls/open-apps-section";
-import type { AppsLockDownPreview } from "@/lib/api/generated/model";
+import type {
+  AppsLockDownPreview,
+  AppsTakenBack,
+} from "@/lib/api/generated/model";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
 import { overviewResponse, SETTINGS_PATH } from "./admin-settings-api";
@@ -50,7 +53,7 @@ let preview: AppsLockDownPreview | number;
 let held: Promise<void> | null = null;
 let release: () => void = () => {};
 /** What locking down took back, as a newer server counts it; absent from an older one. */
-let takenBack: AppsLockDownPreview | undefined;
+let takenBack: AppsTakenBack | undefined;
 
 const APPS_SETTING_PATH = `${SETTINGS_PATH}/apps`;
 const PREVIEW_PATH = `${SETTINGS_PATH}/apps/lock-down-preview`;

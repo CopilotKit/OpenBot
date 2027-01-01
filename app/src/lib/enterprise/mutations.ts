@@ -5,7 +5,6 @@ import {
   updateCapability,
 } from "@/lib/api/generated/capabilities/capabilities";
 import type {
-  AppsLockDownPreview,
   AppsSetting,
   Capability,
   CapabilityChangeScopeKind,
@@ -299,19 +298,12 @@ export function setEnterpriseSettingMutationOptions(queryClient: QueryClient) {
 }
 
 /**
- * The apps setting as a change to it answers: `takenBack`, only when that change locked down apps
- * that were open, says how many Bots lost which apps, counted from what the server removed. A read
- * of the setting never carries it, and an older server never sends it.
- */
-export type AppsSettingSaved = AppsSetting & {
-  takenBack?: AppsLockDownPreview;
-};
-
-/**
  * Open the organization's apps, or lock them down (`lockedDown`, at the apps setting's own address).
  * Either changes what giving an app does from then on. Locking down takes nothing back unless
  * `takeBackWhatOpenGave` asks it to: what OpenBot gave Bots by itself while open goes, and what
- * anybody gave or changed by hand stays. Opening never sends it.
+ * anybody gave or changed by hand stays. Opening never sends it. The answer to a lock that locked
+ * down open apps says what it took back (`takenBack`, counted from what the server removed); a read
+ * of the setting never carries it, and an older server never sends it.
  *
  * NEVER DRAWN AS CHANGED BEFORE THE SERVER SAYS SO: whether Bots get people's apps is access, as
  * requiring SSO is. The switch shows the pressed value dimmed while the write is out (its
@@ -323,7 +315,7 @@ export function setAppsLockedDownMutationOptions(queryClient: QueryClient) {
       variables:
         | { lockedDown: true; takeBackWhatOpenGave: boolean }
         | { lockedDown: false },
-    ): Promise<AppsSettingSaved> =>
+    ): Promise<AppsSetting> =>
       updateAppsSetting(
         organizationId(),
         variables,
