@@ -353,6 +353,8 @@ function thread(withCard: boolean): unknown[] {
 let offered = true;
 let listed: ConversationFilePage = PAGE;
 let withCard = false;
+/** Whether the server offers the new design, with the Bot paused. */
+let redesigned = false;
 
 const json = (body: unknown, status = 200) =>
   Response.json(body, {
@@ -405,6 +407,13 @@ async function answer(request: Request): Promise<Response | undefined> {
   if (path.startsWith(`${ORGANIZATION}/people/me/approval-modes/`))
     return json({ asksEveryStep: false });
   if (path === BOT_PATH) return json({ bot: BOT });
+  if (path === `${BOT_PATH}/lifecycle`)
+    return json({
+      botId: BOT_ID,
+      paused: redesigned,
+      pausedAt: redesigned ? "2026-12-14T15:00:00.000Z" : null,
+      notify: "everything",
+    });
   if (path === `${ORGANIZATION}/bots`)
     return json({ bots: [BOT], nextCursor: null });
   if (path === `${BOT_PATH}/grants`) return json(botGrantsBody());
@@ -433,6 +442,7 @@ async function answer(request: Request): Promise<Response | undefined> {
       ssoRequired: false,
       botComputers: true,
       ...(offered ? { conversationFiles: true } : {}),
+      ...(redesigned ? { redesign: true } : {}),
     });
   if (/\/conversations\/[^/]+\/(activity|signal-busy)$/.test(path))
     return new Response(null, { status: 204 });
@@ -1100,4 +1110,77 @@ describe.skipIf(!asked)("a conversation's Files and links", () => {
         await page.close();
       }
     }, 120_000);
+});
+
+/*
+ * In the new design (prototype `filesPanel`, `filePanel`, the box's `pausedNote`): Files and links
+ * opens in the side panel, in the design's words, with the rows after the list; a file opens as a
+ * page of the panel, its kind and size over its preview, with Download and Show in conversation and
+ * Back to the list; and a paused Bot is said in the box's notice zone, with Resume, not in a banner
+ * under the header. Everything fits the window, with nothing sideways.
+ */
+describe.skipIf(!asked)("Files and links in the new design", () => {
+  for (const engine of engines)
+    for (const [width, window] of [
+      [390, PHONE],
+      [1440, WIDE],
+    ] as const)
+      for (const theme of ["light", "dark"] as const)
+        test(`opens in the side panel, a file opens as its page, and a paused Bot is said in the box, in ${engine}, ${theme}, ${width}`, async () => {
+          offered = true;
+          listed = PAGE;
+          withCard = false;
+          redesigned = true;
+          const page = await opened(engine, theme, window, "redesign");
+          // The side panel: beside the page on a computer, a sheet over it below 1,120px.
+          const panel = (name: string) =>
+            page.getByRole(width === 390 ? "dialog" : "complementary", {
+              name,
+            });
+          try {
+            const paused = page.getByRole("region", { name: "Bot paused" });
+            await paused.waitFor({ timeout: 15_000 });
+            await paused.getByRole("button", { name: "Resume" }).waitFor();
+            // The box says it, so the banner under the header doesn't.
+            await expectSettled(() =>
+              page.getByRole("button", { name: "Paused. Resume" }).count(),
+            ).toBe(0);
+            await shoot(page, `redesign-box-${engine}-${theme}-${width}`);
+            expect(await fits(page)).toBe(true);
+
+            await page.getByRole("button", { name: "Files and links" }).click();
+            const list = panel("Files and links");
+            await list
+              .getByRole("link", { name: "All artifacts" })
+              .waitFor({ timeout: 15_000 });
+            await list
+              .getByRole("region", { name: /Made in this conversation/ })
+              .waitFor();
+            await shoot(page, `redesign-files-${engine}-${theme}-${width}`);
+            expect(await fits(page)).toBe(true);
+
+            await list
+              .getByRole("button", { name: startsWith(REPORT) })
+              .first()
+              .click();
+            const file = panel(REPORT);
+            await file
+              .getByRole("table", { name: REPORT })
+              .waitFor({ timeout: 15_000 });
+            await file
+              .getByRole("link", { name: `Download ${REPORT}` })
+              .waitFor();
+            await file
+              .getByRole("button", { name: "Show in conversation" })
+              .waitFor();
+            await shoot(page, `redesign-file-${engine}-${theme}-${width}`);
+            expect(await fits(page)).toBe(true);
+
+            await file.getByRole("button", { name: "Back" }).click();
+            await panel("Files and links").waitFor({ timeout: 15_000 });
+          } finally {
+            redesigned = false;
+            await page.close();
+          }
+        }, 120_000);
 });

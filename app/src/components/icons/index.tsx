@@ -124,6 +124,7 @@ import {
   File01Icon,
   File02Icon,
   FileAddIcon,
+  FileAttachmentIcon,
   FileBracesIcon,
   FileRemoveIcon,
   FileScriptIcon,
@@ -552,6 +553,10 @@ export const IconEye = defineIcon("eye", ViewIcon);
 export const IconEyeCheck = defineIcon("eye-check", CheckmarkBadge01Icon);
 export const IconEyeOff = defineIcon("eye-off", ViewOffSlashIcon);
 export const IconFile = defineIcon("file", File01Icon);
+export const IconFileAttachment = defineIcon(
+  "file-attachment",
+  FileAttachmentIcon,
+);
 export const IconFileCheck = defineIcon("file-check", FileValidationIcon);
 export const IconFileOff = defineIcon("file-off", FileRemoveIcon);
 export const IconFilePlus = defineIcon("file-plus", FileAddIcon);
