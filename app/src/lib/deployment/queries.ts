@@ -515,6 +515,75 @@ function cameInThroughEntryAddress(): boolean {
     .some((pair) => pair.trim().startsWith(`${INSTALL_ENTERED_COOKIE}=`));
 }
 
+/**
+ * Reads of an organization's deployment already on their way: every caller that asks while one is
+ * joins it rather than ask again. TanStack Query joins reads of one key the same way; this document
+ * is read under a dozen keys (what each screen makes of it), so they are joined here.
+ *
+ * FOUND ON STAGING (build 332, 1 Jan 2027): opening a conversation read the deployment ten times in
+ * its first two seconds, a dozen reads at once from one tab with everything else the page reads, past
+ * the twelve a person may have open on a server at once, so the page was refused ("Try again in a
+ * second") on reads of its own.
+ */
+const deploymentReads = new Map<string, Promise<Deployment>>();
+
+/**
+ * Nothing on its way is joined any more, as on a page just loaded. For the tests, where every test is
+ * one page: a fake server that never answered one would otherwise answer every later test's reads.
+ */
+export function forgetDeploymentReads(): void {
+  deploymentReads.clear();
+}
+
+function joinedDeploymentRead(
+  organization: string,
+  options: { signal?: AbortSignal; fallback: string },
+): Promise<Deployment> {
+  let read = deploymentReads.get(organization);
+  if (!read) {
+    // Not tied to the first caller's signal: another may still be waiting on it.
+    const started = getDeployment(organization, {
+      fallback: options.fallback,
+    }).finally(() => {
+      if (deploymentReads.get(organization) === started)
+        deploymentReads.delete(organization);
+    });
+    deploymentReads.set(organization, started);
+    read = started;
+  }
+  return joined(read, options);
+}
+
+/** `read` for one caller: given up when its own signal aborts, and failing in its own words. */
+function joined(
+  read: Promise<Deployment>,
+  options: { signal?: AbortSignal; fallback: string },
+): Promise<Deployment> {
+  const { signal, fallback } = options;
+  const own = read.catch((error: unknown) => {
+    // The server's own sentence stands; where it said none, the caller's own fallback.
+    if (error instanceof ClientError && error.said === undefined)
+      throw new ClientError(
+        fallback,
+        error.status,
+        error.code,
+        error.body,
+        error.retryAfterMs,
+        error.authenticate,
+      );
+    throw error;
+  });
+  if (!signal) return own;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<Deployment>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    own
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
 export async function readDeployment(options: {
   signal?: AbortSignal;
   fallback: string;
@@ -522,7 +591,7 @@ export async function readDeployment(options: {
   const known = currentOrganizationId();
   if (known !== undefined) {
     try {
-      return await getDeployment(known, options);
+      return await joinedDeploymentRead(known, options);
     } catch (error) {
       if (!(error instanceof ClientError) || error.status !== 404) throw error;
       if (servedFromThisComputer()) throw error;
@@ -531,7 +600,7 @@ export async function readDeployment(options: {
   }
   if (!servedFromThisComputer()) return asNobody(options);
   try {
-    return await getDeployment(DEPLOYMENT_ORGANIZATION, options);
+    return await joinedDeploymentRead(DEPLOYMENT_ORGANIZATION, options);
   } catch (error) {
     if (!(error instanceof ClientError) || error.status !== 404) throw error;
     const own = (await listOrganizations({ limit: 1 }, undefined, options))
