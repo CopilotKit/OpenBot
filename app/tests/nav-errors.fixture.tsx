@@ -10,7 +10,10 @@ import {
   ORGANIZATION_PATH,
   seedArtifacts,
 } from "./artifacts-api";
-import { OrganizationsServed } from "./organizations-served";
+import {
+  MY_ORGANIZATIONS_PATH,
+  OrganizationsServed,
+} from "./organizations-served";
 import { budgetArtifact } from "./stand-in-agent-words";
 
 /**
@@ -41,7 +44,17 @@ const artifacts = createArtifactsServer({
   me: DANA,
   artifacts: [...seedArtifacts(), budgetArtifact("main-ledger")],
 });
-const ORG = { id: "org_acme", slug: "acme", name: "Acme" };
+/*
+ * Who is signed in, and where: Dana in Acme unless `?person=` or `?org=` names another, so a test can
+ * open the same browser as somebody else, or in another organization, as a shared computer or a
+ * switch elsewhere would.
+ */
+const orgId = params.get("org") ?? "org_acme";
+const ORG = { id: orgId, slug: orgId.replace(/^org_/, ""), name: "Acme" };
+const personId = params.get("person") ?? "dana";
+/** Signed out here (`POST /api/auth/sign-out`): OpenBot says nobody is signed in from then on. */
+let signedOut = false;
+/** The one organization the person is in, as the server lists it (organizations-served.ts). */
 const ORGANIZATIONS = new OrganizationsServed([{ ...ORG, role: "owner" }], {
   canCreate: true,
 });
@@ -163,7 +176,34 @@ const seen = window as unknown as {
   refused: string[];
   writes: string[];
   inFlight: number;
+  held: number;
+  releaseHeld: () => void;
+  deploymentRefused: number;
+  answerDeployment: () => void;
 };
+/*
+ * `?deployment=503`: THE DEPLOYMENT READ ANSWERS 503 until the test lets it answer
+ * (`window.answerDeployment()`), as the end-to-end run on staging build 311 had it: a plain 503, no
+ * sentence of OpenBot's and no Retry-After, as a proxy in front of a server that is down answers.
+ * `window.deploymentRefused` counts the refusals, so a test sees the app ask again.
+ */
+let deploymentDown = params.get("deployment") === "503";
+seen.deploymentRefused = 0;
+seen.answerDeployment = () => {
+  deploymentDown = false;
+};
+/*
+ * `?hold=1`: EVERY /api/ ANSWER IS HELD UNTIL THE TEST LETS THEM GO (`window.releaseHeld()`), as the
+ * end-to-end run on staging holds them for 5 s: what the page draws while it knows nothing is on
+ * screen for as long as the test looks. `window.held` counts the requests held so far.
+ */
+const holding = params.get("hold") === "1";
+let letGo: () => void = () => {};
+const released = new Promise<void>((resolve) => {
+  letGo = resolve;
+});
+seen.held = 0;
+seen.releaseHeld = () => letGo();
 /** Requests asked and not yet answered. */
 seen.inFlight = 0;
 seen.unanswered = [];
@@ -203,6 +243,10 @@ globalThis.fetch = Object.assign(
       init?.signal ?? (input instanceof Request ? input.signal : undefined);
     seen.inFlight += 1;
     try {
+      if (holding && url.pathname.startsWith("/api/")) {
+        seen.held += 1;
+        await released;
+      }
       if (slow > 0) await later(slow);
       signal?.throwIfAborted();
     } finally {
@@ -223,11 +267,25 @@ async function answer(
 ): Promise<Response> {
   const path = url.pathname;
   const listed = ORGANIZATIONS.answer(url, { method });
+  // Better Auth's sign-out, as the server answers it; from then on every signed-in read is refused.
+  if (method === "POST" && path === "/api/auth/sign-out") {
+    signedOut = true;
+    return Response.json({ success: true });
+  }
+  if (signedOut && (path === MY_ORGANIZATIONS_PATH || path.startsWith(O)))
+    return problem(401, "UNAUTHORIZED");
   if (listed) return Response.json(listed);
   if (
     path === "/api/v2/organizations/default/deployment" ||
     path === `${O}/deployment`
-  )
+  ) {
+    if (deploymentDown) {
+      seen.deploymentRefused += 1;
+      return new Response("Service Unavailable", {
+        status: 503,
+        headers: { "content-type": "text/plain", "x-unserved": "down" },
+      });
+    }
     return Response.json({
       generativeUi: true,
       selfHostBanner: false,
@@ -237,6 +295,7 @@ async function answer(
       personalOrder: newDesign,
       mainConversations: newDesign,
     });
+  }
   // Artifacts, from the artifacts server, which serves one organization under its own path.
   if (path.startsWith(`${O}/artifacts`)) {
     const served = new URL(url);
@@ -272,7 +331,7 @@ async function answer(
   if (path === `${O}/people/me`)
     return Response.json({
       person: {
-        id: "dana",
+        id: personId,
         email: "dana@example.com",
         name: "Dana Fresh",
         needsName: false,

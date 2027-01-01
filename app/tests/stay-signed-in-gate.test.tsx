@@ -109,7 +109,11 @@ async function answer(request: Request): Promise<Response> {
       status: 502,
       headers: { "content-type": "text/plain; charset=utf-8" },
     });
-  if (path === "/api/v2/organizations/default/deployment")
+  // The one read OpenBot answers for everybody, the organization's as well (which design to draw).
+  if (
+    path === "/api/v2/organizations/default/deployment" ||
+    path === "/api/v2/organizations/org_acme/deployment"
+  )
     return NativeResponse.json(
       GetDeploymentResponse.parse({
         ...getGetDeploymentResponseMock(),
@@ -118,6 +122,7 @@ async function answer(request: Request): Promise<Response> {
         hostedSignIn: false,
         ssoConfigured: false,
         ssoRequired: false,
+        redesign: false,
       }),
     );
   if (answering === "broken")

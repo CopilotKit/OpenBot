@@ -24,6 +24,11 @@ import { AppFrameSkeleton } from "@/components/layout/app-frame-skeleton";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
 import { forgetSignedIn, rememberSignedIn } from "@/lib/auth/was-signed-in";
+import {
+  designMemoryFor,
+  forgetRememberedDesigns,
+  rememberDesign,
+} from "@/lib/deployment/remembered-design";
 import { ReportedErrorComponent } from "@/lib/error-reporting";
 import {
   beforeCapabilities,
@@ -128,6 +133,12 @@ beforeEach(() => {
   sessionStorage.clear();
   globalThis.fetch = pageFetch();
   rememberSignedIn();
+  /*
+   * Bea was in today's design last time, as the app keeps it (lib/deployment/remembered-design.ts):
+   * today's skeleton is drawn only for somebody whose design is known to be today's.
+   */
+  designMemoryFor("bea");
+  rememberDesign("org_acme", false);
 });
 afterEach(async () => {
   cleanup();
@@ -240,6 +251,30 @@ test("a flag that was never set renders nothing", async () => {
   forgetSignedIn();
   const view = await openAt("/");
   expect(view.container.innerHTML).toBe("");
+});
+
+/*
+ * FOUND ON STAGING BUILD 305, 1 JAN 2027: a returning person in the new design saw today's skeleton
+ * (its strip and Conversations panel) for as long as the checks ran. The skeleton is drawn in the
+ * design the person gets, and not knowing it draws neither design's.
+ */
+test("a returning person in the new design gets the new design's, and nobody known gets neither", async () => {
+  rememberDesign("org_acme", true);
+  const kept = await openAt("/");
+  expect(stripOf(kept)).toBeNull();
+  expect(panelOf(kept)).toBeNull();
+  expect(
+    kept.container.querySelector(".redesign-shell[data-frame-placeholder]"),
+  ).not.toBeNull();
+  cleanup();
+
+  forgetRememberedDesigns();
+  const unknown = await openAt("/");
+  expect(stripOf(unknown)).toBeNull();
+  expect(unknown.container.querySelector(".redesign-shell")).toBeNull();
+  expect(
+    unknown.container.querySelector("[data-slot=frame-pending]"),
+  ).not.toBeNull();
 });
 
 /**

@@ -18,7 +18,11 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
-import { currentRequestId, requestOpen } from "@/lib/computers/browser-wait";
+import {
+  currentRequestId,
+  requestOpen,
+  WAITS_FOR_HAND_BACK,
+} from "@/lib/computers/browser-wait";
 import { waitingReason } from "@/lib/computers/control";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { isWaitingForPerson } from "@/lib/copilot/approval-context";
@@ -347,7 +351,10 @@ function BrowserWaitStep({
     return (
       <BrowserWaitCard
         botId={botId}
-        reason={request.reason}
+        // A person's own take carries the app's words for asking, not the Bot's (`botsReason`).
+        reason={
+          request.source === "manual" ? WAITS_FOR_HAND_BACK : request.reason
+        }
         toolCallId={toolCallId}
       />
     );

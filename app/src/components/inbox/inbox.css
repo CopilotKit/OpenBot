@@ -25,7 +25,7 @@
     --title-track-phone: -0.008em;
   }
 
-  /* The bar above the title: 56px, where the shell's controls sit over it. */
+  /* The bar above the title: 56px, where the shell's controls sit over it, or the page's own Back. */
   & .inbox-bar {
     display: flex;
     align-items: center;
@@ -52,6 +52,11 @@
   }
   & .inbox-heading-space {
     flex: 1;
+  }
+  /* Search OpenBot at the bar's end (the design's `panelSearch`), with no spacer to catch a press
+     meant for the heading under the phone's bar. */
+  & .inbox-bar .head-search {
+    margin-left: auto;
   }
 
   & .inbox-glyph {
@@ -319,6 +324,16 @@
     rotate: 180deg;
   }
 
+  /* How a closed row closed (`RequestReceipt`), under its title, in line with its words. */
+  & .inbox-receipt {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin: -8px var(--row-inset) 12px var(--task-indent);
+  }
+  & .inbox-answer .inbox-receipt {
+    margin: 4px 0 0;
+  }
+
   /* What opens under a row. */
   & .inbox-answer {
     grid-column: 1 / -1;
@@ -348,6 +363,10 @@
     line-height: 1.5;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+  & .inbox-answer-file {
+    display: flex;
+    margin: 0 0 10px;
   }
   & .inbox-answer-summary {
     margin: 0 0 10px;
@@ -616,6 +635,17 @@
     align-items: center;
     gap: 4px;
     margin-top: 20px;
+  }
+  /* A started finding: its task's state (an alert where it couldn't finish), then the way there. */
+  & .inbox-finding-work {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 16px;
+  }
+  & .inbox-finding-work .inbox-finding-buttons,
+  & .inbox-finding-work .inbox-note {
+    margin: 0;
   }
   & .inbox-finding-feedback button {
     gap: 6px;

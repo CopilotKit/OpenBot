@@ -144,19 +144,20 @@ export function originLine(
 
 /**
  * Which Bot sent a task, on the line that opens its conversation, as the web app's `SentFromLabel`
- * (app/src/components/tasks/task-thread.tsx): "Sent from" the Bot, the conversation that asked for
- * it to go back to, and the agent it went to when it went to one. Before the task is read, the Bot
- * reads as "your Bot" and there is nowhere to go yet; a check-in's task has no conversation that
- * asked.
+ * (app/src/components/tasks/task-thread.tsx, by the rule in app/src/lib/tasks/opened-by.ts): "Sent
+ * from" the task's own Bot, which handed the work out and does it, and the conversation that asked
+ * for it to go back to. Which of the Bot's agents runs the work is never named here as if another Bot
+ * had been sent it (staging, candidate 290: "sent by General Assistant to OpenBot"). Before the task
+ * is read, the Bot reads as "your Bot" and there is nowhere to go yet; a check-in's task has no
+ * conversation that asked.
  */
 export function sentFrom(
-  task: Pick<Task, "botId" | "originConversationId" | "agent"> | undefined,
+  task: Pick<Task, "botId" | "originConversationId"> | undefined,
   bots: readonly Pick<Bot, "id" | "name">[] | undefined,
-): { label: string; to: string; conversationId: string | null } {
+): { label: string; conversationId: string | null } {
   const name = bots?.find((bot) => bot.id === task?.botId)?.name;
   return {
     label: `Sent from ${name ?? "your Bot"}`,
-    to: task?.agent?.name ? ` to ${task.agent.name}` : "",
     conversationId: task?.originConversationId ?? null,
   };
 }

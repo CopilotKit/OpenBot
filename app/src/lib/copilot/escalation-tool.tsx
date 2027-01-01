@@ -1,6 +1,7 @@
 import { useRenderTool } from "@copilotkit/react-core/v2";
 import { z } from "zod";
 import { ToolLine } from "@/components/channels/tool-line";
+import { FileRequestCard } from "@/components/requests/file-request";
 import { NOT_ASKED, PUT_TO } from "@/lib/copilot/markers";
 import {
   asText,
@@ -20,6 +21,8 @@ import {
 const parameters = z.object({
   question: z.string().optional(),
   why: z.string().optional(),
+  /** The Bot needs a file only the person has: answered through the private picker. */
+  file: z.boolean().optional(),
   parts: z
     .array(
       z.object({
@@ -68,9 +71,22 @@ export function EscalationTool() {
   useRenderTool({
     name: "ask_person",
     parameters,
-    render: ({ parameters: given, result, status }) => {
+    render: ({ parameters: given, result, status, toolCallId }) => {
       if (settledInstead(result)) return null;
       const running = status !== "complete" && result === undefined;
+      /*
+       * A CALL FOR A FILE (`file: true`) draws its own card, from the request the server keeps for
+       * it: waiting with Add a source, the file given, or answered without one. A call that reached
+       * nobody stays the refused line below.
+       */
+      if (given?.file === true && (running || reached(result)))
+        return (
+          <FileRequestCard
+            question={given.question ?? ""}
+            running={running}
+            toolCallId={typeof toolCallId === "string" ? toolCallId : undefined}
+          />
+        );
       return (
         <ToolLine
           label="Asked you"

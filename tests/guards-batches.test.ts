@@ -44,6 +44,7 @@ function repository(tests: Record<string, string>): string {
     "exit-written",
     "gh",
     "installed-tools",
+    "processes-at-once",
   ])
     if (existsSync(join(ROOT, `scripts/${name}.ts`)))
       cpSync(join(ROOT, `scripts/${name}.ts`), join(dir, `scripts/${name}.ts`));

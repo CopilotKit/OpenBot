@@ -23,6 +23,7 @@ import {
 } from "@/lib/markdown";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { tryTaskAgainMutationOptions } from "@/lib/tasks/mutations";
+import { senderBotId } from "@/lib/tasks/opened-by";
 import {
   type BotTask,
   canTryAgain,
@@ -58,7 +59,8 @@ export function FindingOrigin({
   const item = useQuery(checkInItemQueryOptions(origin.itemId)).data;
   const roster = useQuery(agentListQueryOptions()).data;
   const listed = useListedBot();
-  const botId = item ? (item.replyBotId ?? item.botId) : null;
+  // The Bot that works on it sends its ask (`openedBy`); until the finding is read, nobody is named.
+  const botId = item ? senderBotId({ origin, item }) : null;
   const bot = botId ? roster?.find((one) => one.id === botId) : undefined;
   const ownName =
     bot?.name ??
@@ -159,24 +161,27 @@ export function useFindingTask(
 }
 
 /**
- * What heads a subthread's transcript when it is a finding's whose turn never named the finding
- * (`FindingHead`), or null: not a finding's, its history still read, or the line is there already.
- * `subthread`: the conversation is a subthread in the new design.
+ * What a finding's subthread draws of its task, once its history is read (`subthread`: the
+ * conversation is a subthread in the new design):
+ * - `head`, what heads the transcript when the turn never named the finding (`FindingHead`), or null:
+ *   not a finding's, or the line is there already;
+ * - `failure`, where the line is there, the task's Couldn't finish with Try again (`FindingFailure`),
+ *   over the box. A turn the worker ran failed where the browser never heard it, so nothing else here
+ *   says so (staging, E2E 297: a run refused with a 400 left the subthread as if still to come).
  */
 export function useFindingHead(
   channelId: string,
   messages: readonly { activityType?: string; content?: unknown }[],
   subthread: boolean,
   historyLoading: boolean,
-): ReactNode {
+): { head: ReactNode; failure: ReactNode } {
   const named = holdsFindingLine(messages);
-  const task = useFindingTask(
-    channelId,
-    subthread && !historyLoading && !named,
-  );
-  return task && subthread && !historyLoading && !named ? (
-    <FindingHead task={task} />
-  ) : null;
+  const ready = subthread && !historyLoading;
+  const task = useFindingTask(channelId, ready);
+  if (!task || !ready) return { head: null, failure: null };
+  return named
+    ? { head: null, failure: <FindingFailure className="mb-2" task={task} /> }
+    : { head: <FindingHead task={task} />, failure: null };
 }
 
 /**
@@ -189,50 +194,66 @@ export function useFindingHead(
  * can change how it ends.
  */
 export function FindingHead({ task }: { task: BotTask }) {
-  const retry = useMutation(tryTaskAgainMutationOptions(queryClient));
   if (!task.suggestionId) return null;
-  const failed = task.status === "failed" && !stoppedByYou(task);
   return (
     <div className="flex w-full min-w-0 flex-col" data-slot="finding-head">
       <FindingOrigin
         origin={{ kind: "item", itemId: task.suggestionId, title: task.title }}
       />
-      {failed ? (
-        <Alert
-          className="mt-6 w-full"
-          data-slot="finding-turn-failed"
-          variant="warning"
-        >
-          <IconAlertTriangle />
-          <AlertTitle>{TASK_FAILED_LABEL}</AlertTitle>
-          {task.failure ? (
-            <AlertDescription className="[overflow-wrap:anywhere]">
-              {failureSentence(task.failure)}
-            </AlertDescription>
-          ) : null}
-          {retry.error ? (
-            <p className="col-start-2 text-sm" role="alert">
-              {retry.error.message}
-            </p>
-          ) : null}
-          {canTryAgain(task) ? (
-            <div className="col-start-2 mt-2">
-              <Button
-                disabled={retry.isPending}
-                onClick={() => {
-                  // A run the person pays for: while Bots can't run, the dialog says why instead.
-                  if (stopIfNeedsCard()) return;
-                  retry.mutate(task.id);
-                }}
-                size="sm"
-              >
-                {retry.isPending ? "Starting…" : "Try again"}
-              </Button>
-            </div>
-          ) : null}
-        </Alert>
-      ) : null}
+      <FindingFailure className="mt-6" task={task} />
     </div>
+  );
+}
+
+/**
+ * A FINDING'S TASK THAT COULDN'T FINISH, read from the task itself: "Couldn't finish", why, and Try
+ * again (retryTask) where asking again can change how it ends. The same alert on the finding's page
+ * and in its subthread, so the two never say different things. Nothing for a task still going, done,
+ * or stopped by the person (their own choice, never a failure).
+ */
+export function FindingFailure({
+  task,
+  className,
+}: {
+  task: BotTask;
+  className?: string;
+}) {
+  const retry = useMutation(tryTaskAgainMutationOptions(queryClient));
+  if (task.status !== "failed" || stoppedByYou(task)) return null;
+  return (
+    <Alert
+      className={cn("w-full", className)}
+      data-slot="finding-turn-failed"
+      variant="warning"
+    >
+      <IconAlertTriangle />
+      <AlertTitle>{TASK_FAILED_LABEL}</AlertTitle>
+      {task.failure ? (
+        <AlertDescription className="[overflow-wrap:anywhere]">
+          {failureSentence(task.failure)}
+        </AlertDescription>
+      ) : null}
+      {retry.error ? (
+        <p className="col-start-2 text-sm" role="alert">
+          {retry.error.message}
+        </p>
+      ) : null}
+      {canTryAgain(task) ? (
+        <div className="col-start-2 mt-2">
+          <Button
+            disabled={retry.isPending}
+            onClick={() => {
+              // A run the person pays for: while Bots can't run, the dialog says why instead.
+              if (stopIfNeedsCard()) return;
+              retry.mutate(task.id);
+            }}
+            size="sm"
+          >
+            {retry.isPending ? "Starting…" : "Try again"}
+          </Button>
+        </div>
+      ) : null}
+    </Alert>
   );
 }
 

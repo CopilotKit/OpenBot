@@ -4,7 +4,8 @@ import { asksOf } from "@/components/bot-profile/attention";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { orderBots } from "@/lib/bots/order";
 import { channelListQueryOptions } from "@/lib/channels/queries";
-import { useBotAttention } from "@/lib/channels/unread";
+import type { BotAttention } from "@/lib/bot-lifecycle/queries";
+import { markShown, useBotAttention } from "@/lib/channels/unread";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { usePersonalOrder } from "@/lib/deployment/queries";
 import { botOrderQueryOptions } from "@/lib/sidebar-layout/queries";
@@ -28,10 +29,22 @@ export type RailModel = {
   arrangeable: boolean;
   profiles: Map<string, AgentProfile>;
   signals: Map<string, RailSignal>;
-  /** Everything waiting on the person across their Bots: the Inbox's count. */
-  forReview: number;
   nameOf: (botId: string) => string;
 };
+
+/**
+ * A Bot's signal on the rail: the server's mark (`BotAttention.mark`, one rule for every app: a current
+ * request, else unread in a conversation the person directs, else quiet; a request put off for Later,
+ * a routine and the Bot's own subthreads add nothing), as `useBotAttention` keeps it in step with what
+ * is on screen. A server that serves no mark: what the Bot asks, else its unread.
+ */
+export function botSignal(bot: BotAttention): RailSignal {
+  const mark = markShown(bot);
+  if (mark === "needs_input") return "input";
+  if (mark === "unread") return "unread";
+  if (mark === "none") return "idle";
+  return railSignal(asksOf(bot), bot.unread);
+}
 
 /** The order without Bots the person can't see (not yet listed, or gone), and no empty group. */
 function known(order: BotOrder, profiles: Map<string, AgentProfile>): BotOrder {
@@ -90,19 +103,13 @@ export function useRailModel(): RailModel {
               })),
             };
     const signals = new Map<string, RailSignal>();
-    let forReview = 0;
-    for (const bot of attention ?? []) {
-      const asks = asksOf(bot);
-      forReview += asks;
-      signals.set(bot.botId, railSignal(asks, bot.unread));
-    }
+    for (const bot of attention ?? []) signals.set(bot.botId, botSignal(bot));
     return {
       order,
       source: personal ? mine : undefined,
       arrangeable: personal,
       profiles,
       signals,
-      forReview,
       nameOf: (botId: string) => profiles.get(botId)?.name ?? "",
     };
   }, [agents, roster, mine, attention, personal, listed]);

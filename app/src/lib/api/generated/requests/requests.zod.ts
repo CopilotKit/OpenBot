@@ -100,11 +100,15 @@ export const listRequestsResponseRequestsItemAllowedChoicesMax = 8;
 
 export const listRequestsResponseRequestsItemSourceIdMin = 1;
 
+export const listRequestsResponseRequestsItemReceiptOneAnswerFileAttachmentIdMin = 1;
+
 export const listRequestsResponseRequestsItemReceiptOneVersionMin = 1;
 
 export const listRequestsResponseRequestsItemQuestionIdMin = 1;
 
 export const listRequestsResponseRequestsItemApprovalIdMin = 1;
+
+export const listRequestsResponseRequestsItemApprovalActionToolTitleMax = 81;
 
 export const listRequestsResponseRequestsItemApprovalActionPicturesItemIdMin = 1;
 
@@ -390,6 +394,27 @@ export const ListRequestsResponse = zod.object({
                         .describe(
                           "A question's answer: the person's words, or what they filled in, as sent. Any JSON value.",
                         ),
+                      file: zod
+                        .object({
+                          attachmentId: zod
+                            .string()
+                            .min(
+                              listRequestsResponseRequestsItemReceiptOneAnswerFileAttachmentIdMin,
+                            )
+                            .describe(
+                              "The attachment's id, as uploadConversationAttachment gave it.",
+                            ),
+                          name: zod.string().describe("The file's name."),
+                          mimeType: zod
+                            .string()
+                            .describe(
+                              "The file's type, as the server stored it.",
+                            ),
+                        })
+                        .optional()
+                        .describe(
+                          "The file a person gave in answer to a question that asked for one (Question.wants file): the attachment as getAttachment serves it. The Bot is handed the file with the answer, never its bytes in a tool call.",
+                        ),
                     })
                     .optional()
                     .describe(
@@ -423,6 +448,42 @@ export const ListRequestsResponse = zod.object({
                     .nullish()
                     .describe(
                       "The sentence that says what came of it, in the person's words, or null when there is nothing more to say than the outcome.",
+                    ),
+                  organizationId: zod
+                    .string()
+                    .optional()
+                    .describe(
+                      "The organization the request was raised in. Absent on a receipt from a server from before it said.",
+                    ),
+                  botId: zod
+                    .string()
+                    .optional()
+                    .describe(
+                      "The Bot whose request it was (the same as the request's botId). Absent on a receipt from a server from before it said.",
+                    ),
+                  taskId: zod
+                    .string()
+                    .nullish()
+                    .describe(
+                      "The job that asked (getTask), or null when it was asked outside one. Absent on a receipt from a server from before it said.",
+                    ),
+                  runId: zod
+                    .string()
+                    .nullish()
+                    .describe(
+                      "The run that asked, or null when no run is known. Absent on a receipt from a server from before it said.",
+                    ),
+                  actionId: zod
+                    .string()
+                    .nullish()
+                    .describe(
+                      "On an approval, OpenBot's own id for the action the answer let go out (the same id on every retry of it), or null when nothing went out. Absent otherwise.",
+                    ),
+                  correctedAt: zod.iso
+                    .datetime({ offset: true })
+                    .nullish()
+                    .describe(
+                      "When a later result from the app changed the outcome (an action whose outcome was unknown turned out to have gone out, or not), or null when the outcome is as first recorded. The outcome and message already say the corrected result. Absent on a receipt from a server from before it said.",
                     ),
                 })
                 .describe(
@@ -471,6 +532,12 @@ export const ListRequestsResponse = zod.object({
                     ),
                 )
                 .optional(),
+              wants: zod
+                .string()
+                .optional()
+                .describe(
+                  "What the answer must carry besides words. file: the Bot asked for a file only the person has, so a client offers a file picker, and the question is answered through answerRequest with the file. Absent for a question answered in words. A client reads a value it doesn't know as a question answered in words.",
+                ),
               createdAt: zod.iso.datetime({ offset: true }),
             })
             .optional()
@@ -580,6 +647,21 @@ export const ListRequestsResponse = zod.object({
                     .optional()
                     .describe(
                       "Which of the person's accounts at the app, where they hold several.",
+                    ),
+                  toolTitle: zod
+                    .string()
+                    .max(
+                      listRequestsResponseRequestsItemApprovalActionToolTitleMax,
+                    )
+                    .optional()
+                    .describe(
+                      "The tool's own name for people, as its app listed it: an MCP tool's title (or its annotations' title), or a broker's display name. Absent where the app gave none, and for OpenBot's own tools, whose words are their own. A client shows it in place of the tool's name.",
+                    ),
+                  appTitle: zod
+                    .string()
+                    .optional()
+                    .describe(
+                      "The name of the app the action calls, as the Apps page shows it. Absent for OpenBot's own tools and for an action on no app.",
                     ),
                   pictures: zod
                     .array(
@@ -848,11 +930,15 @@ export const getRequestResponseAllowedChoicesMax = 8;
 
 export const getRequestResponseSourceIdMin = 1;
 
+export const getRequestResponseReceiptOneAnswerFileAttachmentIdMin = 1;
+
 export const getRequestResponseReceiptOneVersionMin = 1;
 
 export const getRequestResponseQuestionIdMin = 1;
 
 export const getRequestResponseApprovalIdMin = 1;
+
+export const getRequestResponseApprovalActionToolTitleMax = 81;
 
 export const getRequestResponseApprovalActionPicturesItemIdMin = 1;
 
@@ -1117,6 +1203,25 @@ export const GetRequestResponse = zod
                   .describe(
                     "A question's answer: the person's words, or what they filled in, as sent. Any JSON value.",
                   ),
+                file: zod
+                  .object({
+                    attachmentId: zod
+                      .string()
+                      .min(
+                        getRequestResponseReceiptOneAnswerFileAttachmentIdMin,
+                      )
+                      .describe(
+                        "The attachment's id, as uploadConversationAttachment gave it.",
+                      ),
+                    name: zod.string().describe("The file's name."),
+                    mimeType: zod
+                      .string()
+                      .describe("The file's type, as the server stored it."),
+                  })
+                  .optional()
+                  .describe(
+                    "The file a person gave in answer to a question that asked for one (Question.wants file): the attachment as getAttachment serves it. The Bot is handed the file with the answer, never its bytes in a tool call.",
+                  ),
               })
               .optional()
               .describe(
@@ -1150,6 +1255,42 @@ export const GetRequestResponse = zod
               .nullish()
               .describe(
                 "The sentence that says what came of it, in the person's words, or null when there is nothing more to say than the outcome.",
+              ),
+            organizationId: zod
+              .string()
+              .optional()
+              .describe(
+                "The organization the request was raised in. Absent on a receipt from a server from before it said.",
+              ),
+            botId: zod
+              .string()
+              .optional()
+              .describe(
+                "The Bot whose request it was (the same as the request's botId). Absent on a receipt from a server from before it said.",
+              ),
+            taskId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The job that asked (getTask), or null when it was asked outside one. Absent on a receipt from a server from before it said.",
+              ),
+            runId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The run that asked, or null when no run is known. Absent on a receipt from a server from before it said.",
+              ),
+            actionId: zod
+              .string()
+              .nullish()
+              .describe(
+                "On an approval, OpenBot's own id for the action the answer let go out (the same id on every retry of it), or null when nothing went out. Absent otherwise.",
+              ),
+            correctedAt: zod.iso
+              .datetime({ offset: true })
+              .nullish()
+              .describe(
+                "When a later result from the app changed the outcome (an action whose outcome was unknown turned out to have gone out, or not), or null when the outcome is as first recorded. The outcome and message already say the corrected result. Absent on a receipt from a server from before it said.",
               ),
           })
           .describe(
@@ -1192,6 +1333,12 @@ export const GetRequestResponse = zod
               .describe("One decision inside a question, answered on its own."),
           )
           .optional(),
+        wants: zod
+          .string()
+          .optional()
+          .describe(
+            "What the answer must carry besides words. file: the Bot asked for a file only the person has, so a client offers a file picker, and the question is answered through answerRequest with the file. Absent for a question answered in words. A client reads a value it doesn't know as a question answered in words.",
+          ),
         createdAt: zod.iso.datetime({ offset: true }),
       })
       .optional()
@@ -1293,6 +1440,19 @@ export const GetRequestResponse = zod
               .optional()
               .describe(
                 "Which of the person's accounts at the app, where they hold several.",
+              ),
+            toolTitle: zod
+              .string()
+              .max(getRequestResponseApprovalActionToolTitleMax)
+              .optional()
+              .describe(
+                "The tool's own name for people, as its app listed it: an MCP tool's title (or its annotations' title), or a broker's display name. Absent where the app gave none, and for OpenBot's own tools, whose words are their own. A client shows it in place of the tool's name.",
+              ),
+            appTitle: zod
+              .string()
+              .optional()
+              .describe(
+                "The name of the app the action calls, as the Apps page shows it. Absent for OpenBot's own tools and for an action on no app.",
               ),
             pictures: zod
               .array(
@@ -1465,7 +1625,7 @@ export const GetRequestResponse = zod
   );
 
 /**
- * Answer one request at the version the person saw: a question with the person's words (response), an approval with one of its allowedDecisions (decision), a run paused at its limit with keep_going or stop (choice). It is the same answer, under the same rules, as the operation of its kind (respondToQuestion, decideApproval, respondToConversationQuestion, decideConversationApproval, answerPausedRun): what an approval may be allowed for, and who may answer, are those rules. The answer goes to that version only. A request that changed since (a new version: what it asks, its answers or whom it waits on) is refused with 409 REQUEST_CHANGED, carrying the request as it stands now and the answer that was not sent (unsent), so the person reviews the new version; nothing is applied to it. A request no longer waiting (answered here or elsewhere, from Slack, Teams or another tab; out of time; withdrawn because its work stopped or the conversation moved on) is refused with 409 REQUEST_CLOSED, carrying the request and its receipt, and unsent. The first answer wins. Nothing a person types in a conversation ever answers an approval: only this operation and the operations of its kind do. Sending again with the same Idempotency-Key answers once. Every answer is recorded on the audit trail. Only the person themselves may answer it.
+ * Answer one request at the version the person saw: a question with the person's words (response), an approval with one of its allowedDecisions (decision), a run paused at its limit with keep_going or stop (choice). A question that asks for a file (question.wants file) takes one the person uploaded to its conversation and hasn't sent (file), with or without words. A file that isn't the person's, isn't in that conversation or was already sent is refused with 400, as is a file given to a request that doesn't ask for one. It is the same answer, under the same rules, as the operation of its kind (respondToQuestion, decideApproval, respondToConversationQuestion, decideConversationApproval, answerPausedRun): what an approval may be allowed for, and who may answer, are those rules. The answer goes to that version only. A request that changed since (a new version: what it asks, its answers or whom it waits on) is refused with 409 REQUEST_CHANGED, carrying the request as it stands now and the answer that was not sent (unsent), so the person reviews the new version; nothing is applied to it. A request no longer waiting (answered here or elsewhere, from Slack, Teams or another tab; out of time; withdrawn because its work stopped or the conversation moved on) is refused with 409 REQUEST_CLOSED, carrying the request and its receipt, and unsent. The first answer wins. Nothing a person types in a conversation ever answers an approval: only this operation and the operations of its kind do. Sending again with the same Idempotency-Key answers once. Every answer is recorded on the audit trail. Only the person themselves may answer it.
  * @summary Answer a request
  */
 export const answerRequestPathOrganizationIdMin = 1;
@@ -1517,6 +1677,9 @@ export const AnswerRequestHeader = zod.object({
 
 export const answerRequestBodyVersionMin = 1;
 
+export const answerRequestBodyFileAttachmentIdMin = 1;
+export const answerRequestBodyFileAttachmentIdMax = 200;
+
 export const AnswerRequestBody = zod
   .object({
     version: zod
@@ -1540,6 +1703,17 @@ export const AnswerRequestBody = zod
       .optional()
       .describe(
         "A question's answer: the person's words, one of its options, or, where it has a responseSchema, what fits that schema. Words are trimmed and hold at most 6000 characters. Any JSON value.",
+      ),
+    file: zod
+      .object({
+        attachmentId: zod
+          .string()
+          .min(answerRequestBodyFileAttachmentIdMin)
+          .max(answerRequestBodyFileAttachmentIdMax),
+      })
+      .optional()
+      .describe(
+        "On a question that asks for a file (question.wants file), the file the person gives: one they uploaded to the request's conversation with uploadConversationAttachment and haven't sent yet. Words in response may go with it.",
       ),
     choice: zod
       .enum(["keep_going", "stop"])
@@ -1568,11 +1742,15 @@ export const answerRequestResponseAllowedChoicesMax = 8;
 
 export const answerRequestResponseSourceIdMin = 1;
 
+export const answerRequestResponseReceiptOneAnswerFileAttachmentIdMin = 1;
+
 export const answerRequestResponseReceiptOneVersionMin = 1;
 
 export const answerRequestResponseQuestionIdMin = 1;
 
 export const answerRequestResponseApprovalIdMin = 1;
+
+export const answerRequestResponseApprovalActionToolTitleMax = 81;
 
 export const answerRequestResponseApprovalActionPicturesItemIdMin = 1;
 
@@ -1839,6 +2017,25 @@ export const AnswerRequestResponse = zod
                   .describe(
                     "A question's answer: the person's words, or what they filled in, as sent. Any JSON value.",
                   ),
+                file: zod
+                  .object({
+                    attachmentId: zod
+                      .string()
+                      .min(
+                        answerRequestResponseReceiptOneAnswerFileAttachmentIdMin,
+                      )
+                      .describe(
+                        "The attachment's id, as uploadConversationAttachment gave it.",
+                      ),
+                    name: zod.string().describe("The file's name."),
+                    mimeType: zod
+                      .string()
+                      .describe("The file's type, as the server stored it."),
+                  })
+                  .optional()
+                  .describe(
+                    "The file a person gave in answer to a question that asked for one (Question.wants file): the attachment as getAttachment serves it. The Bot is handed the file with the answer, never its bytes in a tool call.",
+                  ),
               })
               .optional()
               .describe(
@@ -1872,6 +2069,42 @@ export const AnswerRequestResponse = zod
               .nullish()
               .describe(
                 "The sentence that says what came of it, in the person's words, or null when there is nothing more to say than the outcome.",
+              ),
+            organizationId: zod
+              .string()
+              .optional()
+              .describe(
+                "The organization the request was raised in. Absent on a receipt from a server from before it said.",
+              ),
+            botId: zod
+              .string()
+              .optional()
+              .describe(
+                "The Bot whose request it was (the same as the request's botId). Absent on a receipt from a server from before it said.",
+              ),
+            taskId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The job that asked (getTask), or null when it was asked outside one. Absent on a receipt from a server from before it said.",
+              ),
+            runId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The run that asked, or null when no run is known. Absent on a receipt from a server from before it said.",
+              ),
+            actionId: zod
+              .string()
+              .nullish()
+              .describe(
+                "On an approval, OpenBot's own id for the action the answer let go out (the same id on every retry of it), or null when nothing went out. Absent otherwise.",
+              ),
+            correctedAt: zod.iso
+              .datetime({ offset: true })
+              .nullish()
+              .describe(
+                "When a later result from the app changed the outcome (an action whose outcome was unknown turned out to have gone out, or not), or null when the outcome is as first recorded. The outcome and message already say the corrected result. Absent on a receipt from a server from before it said.",
               ),
           })
           .describe(
@@ -1914,6 +2147,12 @@ export const AnswerRequestResponse = zod
               .describe("One decision inside a question, answered on its own."),
           )
           .optional(),
+        wants: zod
+          .string()
+          .optional()
+          .describe(
+            "What the answer must carry besides words. file: the Bot asked for a file only the person has, so a client offers a file picker, and the question is answered through answerRequest with the file. Absent for a question answered in words. A client reads a value it doesn't know as a question answered in words.",
+          ),
         createdAt: zod.iso.datetime({ offset: true }),
       })
       .optional()
@@ -2015,6 +2254,19 @@ export const AnswerRequestResponse = zod
               .optional()
               .describe(
                 "Which of the person's accounts at the app, where they hold several.",
+              ),
+            toolTitle: zod
+              .string()
+              .max(answerRequestResponseApprovalActionToolTitleMax)
+              .optional()
+              .describe(
+                "The tool's own name for people, as its app listed it: an MCP tool's title (or its annotations' title), or a broker's display name. Absent where the app gave none, and for OpenBot's own tools, whose words are their own. A client shows it in place of the tool's name.",
+              ),
+            appTitle: zod
+              .string()
+              .optional()
+              .describe(
+                "The name of the app the action calls, as the Apps page shows it. Absent for OpenBot's own tools and for an action on no app.",
               ),
             pictures: zod
               .array(
@@ -2268,11 +2520,15 @@ export const deferRequestResponseAllowedChoicesMax = 8;
 
 export const deferRequestResponseSourceIdMin = 1;
 
+export const deferRequestResponseReceiptOneAnswerFileAttachmentIdMin = 1;
+
 export const deferRequestResponseReceiptOneVersionMin = 1;
 
 export const deferRequestResponseQuestionIdMin = 1;
 
 export const deferRequestResponseApprovalIdMin = 1;
+
+export const deferRequestResponseApprovalActionToolTitleMax = 81;
 
 export const deferRequestResponseApprovalActionPicturesItemIdMin = 1;
 
@@ -2539,6 +2795,25 @@ export const DeferRequestResponse = zod
                   .describe(
                     "A question's answer: the person's words, or what they filled in, as sent. Any JSON value.",
                   ),
+                file: zod
+                  .object({
+                    attachmentId: zod
+                      .string()
+                      .min(
+                        deferRequestResponseReceiptOneAnswerFileAttachmentIdMin,
+                      )
+                      .describe(
+                        "The attachment's id, as uploadConversationAttachment gave it.",
+                      ),
+                    name: zod.string().describe("The file's name."),
+                    mimeType: zod
+                      .string()
+                      .describe("The file's type, as the server stored it."),
+                  })
+                  .optional()
+                  .describe(
+                    "The file a person gave in answer to a question that asked for one (Question.wants file): the attachment as getAttachment serves it. The Bot is handed the file with the answer, never its bytes in a tool call.",
+                  ),
               })
               .optional()
               .describe(
@@ -2572,6 +2847,42 @@ export const DeferRequestResponse = zod
               .nullish()
               .describe(
                 "The sentence that says what came of it, in the person's words, or null when there is nothing more to say than the outcome.",
+              ),
+            organizationId: zod
+              .string()
+              .optional()
+              .describe(
+                "The organization the request was raised in. Absent on a receipt from a server from before it said.",
+              ),
+            botId: zod
+              .string()
+              .optional()
+              .describe(
+                "The Bot whose request it was (the same as the request's botId). Absent on a receipt from a server from before it said.",
+              ),
+            taskId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The job that asked (getTask), or null when it was asked outside one. Absent on a receipt from a server from before it said.",
+              ),
+            runId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The run that asked, or null when no run is known. Absent on a receipt from a server from before it said.",
+              ),
+            actionId: zod
+              .string()
+              .nullish()
+              .describe(
+                "On an approval, OpenBot's own id for the action the answer let go out (the same id on every retry of it), or null when nothing went out. Absent otherwise.",
+              ),
+            correctedAt: zod.iso
+              .datetime({ offset: true })
+              .nullish()
+              .describe(
+                "When a later result from the app changed the outcome (an action whose outcome was unknown turned out to have gone out, or not), or null when the outcome is as first recorded. The outcome and message already say the corrected result. Absent on a receipt from a server from before it said.",
               ),
           })
           .describe(
@@ -2614,6 +2925,12 @@ export const DeferRequestResponse = zod
               .describe("One decision inside a question, answered on its own."),
           )
           .optional(),
+        wants: zod
+          .string()
+          .optional()
+          .describe(
+            "What the answer must carry besides words. file: the Bot asked for a file only the person has, so a client offers a file picker, and the question is answered through answerRequest with the file. Absent for a question answered in words. A client reads a value it doesn't know as a question answered in words.",
+          ),
         createdAt: zod.iso.datetime({ offset: true }),
       })
       .optional()
@@ -2715,6 +3032,19 @@ export const DeferRequestResponse = zod
               .optional()
               .describe(
                 "Which of the person's accounts at the app, where they hold several.",
+              ),
+            toolTitle: zod
+              .string()
+              .max(deferRequestResponseApprovalActionToolTitleMax)
+              .optional()
+              .describe(
+                "The tool's own name for people, as its app listed it: an MCP tool's title (or its annotations' title), or a broker's display name. Absent where the app gave none, and for OpenBot's own tools, whose words are their own. A client shows it in place of the tool's name.",
+              ),
+            appTitle: zod
+              .string()
+              .optional()
+              .describe(
+                "The name of the app the action calls, as the Apps page shows it. Absent for OpenBot's own tools and for an action on no app.",
               ),
             pictures: zod
               .array(
@@ -2959,11 +3289,15 @@ export const bringBackRequestResponseAllowedChoicesMax = 8;
 
 export const bringBackRequestResponseSourceIdMin = 1;
 
+export const bringBackRequestResponseReceiptOneAnswerFileAttachmentIdMin = 1;
+
 export const bringBackRequestResponseReceiptOneVersionMin = 1;
 
 export const bringBackRequestResponseQuestionIdMin = 1;
 
 export const bringBackRequestResponseApprovalIdMin = 1;
+
+export const bringBackRequestResponseApprovalActionToolTitleMax = 81;
 
 export const bringBackRequestResponseApprovalActionPicturesItemIdMin = 1;
 
@@ -3230,6 +3564,25 @@ export const BringBackRequestResponse = zod
                   .describe(
                     "A question's answer: the person's words, or what they filled in, as sent. Any JSON value.",
                   ),
+                file: zod
+                  .object({
+                    attachmentId: zod
+                      .string()
+                      .min(
+                        bringBackRequestResponseReceiptOneAnswerFileAttachmentIdMin,
+                      )
+                      .describe(
+                        "The attachment's id, as uploadConversationAttachment gave it.",
+                      ),
+                    name: zod.string().describe("The file's name."),
+                    mimeType: zod
+                      .string()
+                      .describe("The file's type, as the server stored it."),
+                  })
+                  .optional()
+                  .describe(
+                    "The file a person gave in answer to a question that asked for one (Question.wants file): the attachment as getAttachment serves it. The Bot is handed the file with the answer, never its bytes in a tool call.",
+                  ),
               })
               .optional()
               .describe(
@@ -3263,6 +3616,42 @@ export const BringBackRequestResponse = zod
               .nullish()
               .describe(
                 "The sentence that says what came of it, in the person's words, or null when there is nothing more to say than the outcome.",
+              ),
+            organizationId: zod
+              .string()
+              .optional()
+              .describe(
+                "The organization the request was raised in. Absent on a receipt from a server from before it said.",
+              ),
+            botId: zod
+              .string()
+              .optional()
+              .describe(
+                "The Bot whose request it was (the same as the request's botId). Absent on a receipt from a server from before it said.",
+              ),
+            taskId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The job that asked (getTask), or null when it was asked outside one. Absent on a receipt from a server from before it said.",
+              ),
+            runId: zod
+              .string()
+              .nullish()
+              .describe(
+                "The run that asked, or null when no run is known. Absent on a receipt from a server from before it said.",
+              ),
+            actionId: zod
+              .string()
+              .nullish()
+              .describe(
+                "On an approval, OpenBot's own id for the action the answer let go out (the same id on every retry of it), or null when nothing went out. Absent otherwise.",
+              ),
+            correctedAt: zod.iso
+              .datetime({ offset: true })
+              .nullish()
+              .describe(
+                "When a later result from the app changed the outcome (an action whose outcome was unknown turned out to have gone out, or not), or null when the outcome is as first recorded. The outcome and message already say the corrected result. Absent on a receipt from a server from before it said.",
               ),
           })
           .describe(
@@ -3305,6 +3694,12 @@ export const BringBackRequestResponse = zod
               .describe("One decision inside a question, answered on its own."),
           )
           .optional(),
+        wants: zod
+          .string()
+          .optional()
+          .describe(
+            "What the answer must carry besides words. file: the Bot asked for a file only the person has, so a client offers a file picker, and the question is answered through answerRequest with the file. Absent for a question answered in words. A client reads a value it doesn't know as a question answered in words.",
+          ),
         createdAt: zod.iso.datetime({ offset: true }),
       })
       .optional()
@@ -3406,6 +3801,19 @@ export const BringBackRequestResponse = zod
               .optional()
               .describe(
                 "Which of the person's accounts at the app, where they hold several.",
+              ),
+            toolTitle: zod
+              .string()
+              .max(bringBackRequestResponseApprovalActionToolTitleMax)
+              .optional()
+              .describe(
+                "The tool's own name for people, as its app listed it: an MCP tool's title (or its annotations' title), or a broker's display name. Absent where the app gave none, and for OpenBot's own tools, whose words are their own. A client shows it in place of the tool's name.",
+              ),
+            appTitle: zod
+              .string()
+              .optional()
+              .describe(
+                "The name of the app the action calls, as the Apps page shows it. Absent for OpenBot's own tools and for an action on no app.",
               ),
             pictures: zod
               .array(

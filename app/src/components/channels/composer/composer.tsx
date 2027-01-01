@@ -58,6 +58,7 @@ import {
   mediaTypeOf,
   shouldClaimPaste,
 } from "@/lib/channels/attachments";
+import { MESSAGE_PROMPT } from "@/lib/channels/message-box-words";
 import { cancelUpload, wasCancelled } from "@/lib/channels/upload-progress";
 import { attachmentLimitsNow } from "@/lib/deployment/attachment-limits-now";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
@@ -102,8 +103,10 @@ import {
   canSendDraft,
   enforceSingleAgent,
   toDraft,
+  wordsToSegments,
 } from "./draft";
 import { CONTROLS_ROW, MESSAGE_BOX_FRAME } from "./frame";
+import { type PutBack, recordPutBack, sentUnderOf } from "./kept-first-message";
 import { keepLinesAsTyped } from "./line-breaks";
 import { type ComposerMenuRow, MessageOptions } from "./message-options";
 import { setOutgoingIn } from "./outgoing";
@@ -166,6 +169,9 @@ const NO_MENU_ROWS: readonly ComposerMenuRow[] = [];
 
 /** Send was pressed while live dictation listened, it heard nothing, and the box had nothing else. */
 const NOTHING_HEARD = "No words were heard, so nothing was sent. Try again.";
+
+/** What an empty box says in today's design, where a screen asks nothing else of it. */
+const OLD_DESIGN_PLACEHOLDER = "Ask anything";
 
 /**
  * The SDK's upload failure, derived rather than imported for the reason `attachments.ts` records
@@ -436,6 +442,11 @@ export type ComposerProps = {
    */
   channelId?: string;
   /**
+   * The conversation whose Try again presses this box's Send (`sendBoxAgain`), for a box that has no
+   * `channelId` because it takes no files: a group's. Defaults to `channelId`.
+   */
+  sendAgainKey?: string;
+  /**
    * For a screen whose conversation is created by its first message: `/channel/new` and the home
    * screen. Picked, pasted and dropped files are held in this tab and shown on the strip exactly as
    * in a conversation, and `onSubmit` receives them on the draft with nothing uploaded yet. The
@@ -530,7 +541,10 @@ export type ComposerProps = {
    * nothing, as before.
    */
   draftKey?: string;
-  /** What the empty box says. "Ask anything" unless a screen asks something else of it. */
+  /**
+   * What the empty box says. Unless a screen asks something else of it, the new design's "Message…"
+   * (shared/message-box-words.ts), and today's design's "Ask anything".
+   */
   placeholder?: string;
   /**
    * What a screen reader calls the box. "Message" unless a screen asks something else of it, and
@@ -716,8 +730,8 @@ export function Composer({
 
 function MessageBox({
   outOfSight = false,
-  placeholder: emptyPlaceholder = "Ask anything",
-  label = "Message",
+  placeholder: askedPlaceholder,
+  label = MESSAGE_PROMPT.label,
   dictates = true,
   spinsWhileSending = false,
   oneLine = false,
@@ -750,6 +764,7 @@ function MessageBox({
   pending = false,
   autoFocus = false,
   channelId,
+  sendAgainKey = channelId,
   holdsFilesUntilSent = false,
   startsConversation: startsConversationAsked = false,
   dropArea,
@@ -797,9 +812,8 @@ function MessageBox({
       : undefined;
   });
   const [value, setValue] = useState<Segment[]>(() =>
-    initialValue
-      ? [{ type: "text", text: initialValue }]
-      : (saved?.segments ?? []),
+    // A Bot link in words put back is its chip again (`wordsToSegments`).
+    initialValue ? wordsToSegments(initialValue) : (saved?.segments ?? []),
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submitInFlight = useRef(false);
@@ -875,6 +889,10 @@ function MessageBox({
   /** Drawn as the new design's box, on its glass: see the branch that draws it, below. */
   const redesign = useRedesign();
   const onGlass = redesign && glass !== undefined;
+  // The design's "Message…" (shared/message-box-words.ts), unless the screen says who it goes to.
+  const emptyPlaceholder =
+    askedPlaceholder ??
+    (redesign ? MESSAGE_PROMPT.placeholder : OLD_DESIGN_PLACEHOLDER);
   /**
    * What live dictation has heard so far, drawn in the new design's dictation line where a recording
    * draws its waveform: the recognizer gives no sound to draw, and the words are what it heard.
@@ -1606,6 +1624,14 @@ function MessageBox({
   /** Where what was typed during a Send that makes a conversation was kept, until that Send is over. */
   const wroteFollowUp = useRef<string | undefined>(undefined);
   const followUpHeld = useRef(0);
+  /**
+   * A failed Send's words and files, put back in the box (`submitDraft`) under the id the message
+   * went under: recorded with the draft they are saved in, so a next page can take them out again if
+   * the server had the message after all (`recordPutBack`, kept-first-message.ts).
+   */
+  const putBackPending = useRef<Omit<PutBack, "whole" | "between"> | null>(
+    null,
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: `draftRestored` is the trigger to save once the saved files are back.
   useEffect(() => {
     if (!savedKey) {
@@ -1680,6 +1706,16 @@ function MessageBox({
         : held.length,
       savedAt: Date.now(),
     });
+    // The first save after a failed Send put its words back: the box as the put-back left it.
+    const putBack = putBackPending.current;
+    if (putBack && !isSubmitting) {
+      putBackPending.current = null;
+      recordPutBack(savedKey, {
+        ...putBack,
+        between: " ",
+        whole: segmentsToPlainText(value),
+      });
+    }
     const before = savedHeld.current;
     if (
       holdsFilesUntilSent &&
@@ -2238,6 +2274,8 @@ function MessageBox({
       agents: () => agentsRef.current,
       commands: () => commandsRef.current,
       mentionHeading: () => mentionHeadingRef.current,
+      // The new design's @ offers every usable Bot: an empty list means none matched.
+      ...(mentionButton ? { mentionEmpty: "No Bots match" } : {}),
     }),
   );
   const draft = useMemo(
@@ -2355,8 +2393,11 @@ function MessageBox({
       // `overCap` is asked here as well as at the button, and not only there: Enter reaches this
       // function through prompt-area's own `onSubmit`, which has never looked at `canSend`. A gate
       // drawn on the button alone would refuse the press and accept the keystroke.
+      // In the new design a Bot picked from the @ list is sent by its id (`botTags`).
       const submitted = lockedTo(
-        toDraft(withoutLocked(segments, lockedAgent), staged),
+        toDraft(withoutLocked(segments, lockedAgent), staged, {
+          botTags: redesign,
+        }),
         lockedAgent,
       );
       if (
@@ -2475,6 +2516,25 @@ function MessageBox({
          */
         for (const id of refusedHeldAttachments(error)) removeAttachment(id);
         /*
+         * RECORDED UNDER THE MESSAGE'S ID, WHEN IT GOT ONE (`sentUnderOf`). A page going away sees its
+         * Send fail though the server may have the message; the next page takes these words out of
+         * the box again if the thread has it, and the box is as this left it (`takeBackDelivered`).
+         */
+        const sentAs = sentUnderOf(error);
+        const refused = new Set(refusedHeldAttachments(error));
+        putBackPending.current = sentAs
+          ? {
+              id: sentAs,
+              words: segmentsToPlainText(segments),
+              files: submitted.attachments.flatMap((attachment) => {
+                const rowId = stagedRowId(attachment);
+                return rowId === undefined || refused.has(attachment.id)
+                  ? []
+                  : [rowId];
+              }),
+            }
+          : null;
+        /*
          * THE WORDS COME BACK IN FRONT OF WHATEVER ARRIVED WHILE THE SEND WAS OUT, NOT OVER IT.
          *
          * The editor is never disabled mid-turn, and that is deliberate — it is how a correction
@@ -2538,6 +2598,7 @@ function MessageBox({
       onQueue,
       onSendHeld,
       onSubmit,
+      redesign,
       releaseStagedRows,
       removeAttachment,
       staged,
@@ -2618,9 +2679,9 @@ function MessageBox({
     return true;
   };
   useEffect(() => {
-    if (channelId === undefined) return;
-    return listenForSendAgain(channelId, () => sendAgainRef.current());
-  }, [channelId]);
+    if (sendAgainKey === undefined) return;
+    return listenForSendAgain(sendAgainKey, () => sendAgainRef.current());
+  }, [sendAgainKey]);
 
   /**
    * SEND WHILE LIVE DICTATION LISTENS STOPS IT AND SENDS, IN ONE PRESS.

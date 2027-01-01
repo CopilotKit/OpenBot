@@ -17,7 +17,11 @@ import {
   parseGenerateImageResult,
 } from "@openbot/shared/generate-image";
 import { answeredBy } from "@openbot/shared/handoff-markers";
-import { readBrief, readTaskReport } from "@openbot/shared/orchestration";
+import {
+  readBrief,
+  readReportShape,
+  readTaskReport,
+} from "@openbot/shared/orchestration";
 import { READ_ATTACHMENT_TOOL } from "@openbot/shared/read-attachment";
 import { isSendFileTool } from "@openbot/shared/send-file";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
@@ -94,7 +98,16 @@ import { AddCardButton } from "@/components/plan/add-card-button";
 import { useSkipTarget } from "@/components/redesign-shell/skip-links";
 import { hasSettingsToolCard } from "@/components/settings-tools/carded-names";
 import { LazySettingsToolCall } from "@/components/settings-tools/lazy-cards";
+import {
+  MentionableContext,
+  MentionText,
+} from "@/components/shared-chat/mention-text";
 import { HandOffReport } from "@/components/tasks/hand-row";
+import {
+  InspectWork,
+  StopReceipt,
+  stopReceiptState,
+} from "@/components/tasks/job-report";
 import { reportsUnderTheirCards } from "@/components/tasks/report-under-card";
 import { SteerLanded } from "@/components/tasks/task-steer";
 import {
@@ -145,10 +158,6 @@ import {
   useMessageScrollerScrollable,
 } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  MentionableContext,
-  MentionText,
-} from "@/components/shared-chat/mention-text";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { useArtifactFromDrawing } from "@/lib/artifacts/from-drawing";
 import {
@@ -482,6 +491,11 @@ type ChatTranscriptProps = {
    * words are back in the message box, and this sends them from there.
    */
   onSendUnsent?: () => void;
+  /**
+   * The way on beside `stopped` for a message the server refused for good, where Try again could
+   * only fail the same way: a new conversation with its Bot, say. Drawn in Try again's place.
+   */
+  stoppedWay?: React.ReactNode;
   /**
    * Stop a turn that goes on by itself at a usage limit's reset (`TurnEnding.resumesAt` on
    * `stopped`), before it does: drawn as Stop beside the time it goes on.
@@ -825,12 +839,19 @@ function useAllInView(
 const ESCAPE_BELONGS_TO =
   'input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
+/**
+ * The notice itself, for a screen that draws a send's failure outside this transcript: a group's or a
+ * shared conversation's, the same row with the same ways on (lib/channels/unsent.ts).
+ */
+export { Stopped as TurnEndedNotice };
+
 function Stopped({
   threadId,
   messageId,
   reason,
   onCarryOn,
   onSendUnsent,
+  way,
   onStopResume,
   onDismiss,
   notice,
@@ -839,6 +860,8 @@ function Stopped({
   reason: Failure;
   /** A message that never reached the server can be sent again from here. See the transcript's. */
   onSendUnsent?: () => void;
+  /** The way on for a message refused for good. See `stoppedWay` on the transcript. */
+  way?: React.ReactNode;
   threadId?: string;
   messageId?: string;
   /** Stops a turn that goes on by itself at a usage limit's reset. See the transcript's. */
@@ -939,7 +962,9 @@ function Stopped({
           reason={reason.message}
         />
       </>
-    ) : null;
+    ) : (
+      (way ?? null)
+    );
   const slot: StoppedRowSlot = {
     said: reason.message,
     kind: (reason as TurnEnding).refusalKind,
@@ -1265,6 +1290,7 @@ function Queued({
    */
   const files = parkedTiles(attachments);
   const redesign = useRedesign();
+  const mentionable = useContext(MentionableContext);
 
   return (
     <MessageRow align="end">
@@ -1294,8 +1320,10 @@ function Queued({
                   : undefined
               }
             >
-              {/* Shown exactly as typed, for the same reason a sent message is. */}
-              <span className="whitespace-pre-wrap">{text}</span>
+              {/* Shown exactly as typed, for the same reason a sent message is, its tags as chips. */}
+              <span className="whitespace-pre-wrap">
+                <MentionText mentionable={mentionable} text={text} />
+              </span>
             </BubbleContent>
           </Bubble>
         ) : null}
@@ -2055,10 +2083,21 @@ function ReplyActions({
    * Copy reply, Quote reply, More reply options, the newest reply's shown as the rest are.
    */
   const redesign = useRedesign();
+  /*
+   * A job's report carries the way into the job's work first, as the design's finished source joins
+   * the reply's actions (`InspectWork`). Read from the reply's own id, wherever its tools are drawn:
+   * beside its bubble, or under the cards or steps its turn ended on.
+   */
+  const job = readTaskReport(messageId);
   if (redesign)
     return (
       <ReplyToolsRow
         copy={copy}
+        lead={
+          job && job.kind !== "steer" ? (
+            <InspectWork taskId={job.taskId} />
+          ) : undefined
+        }
         messageId={messageId}
         settled={settled}
         threadId={threadId}
@@ -2237,6 +2276,34 @@ const TranscriptMessage = memo(function TranscriptMessage({
    * reads it on the line under the task's card, once, so the transcript draws no message for it.
    */
   if (report?.kind === "steer") return <SteerLanded taskId={report.taskId} />;
+  /*
+   * In the new design a job's report is a reply like any other, in the incoming bubble with its words
+   * as they came and Inspect work in its tools; a Stop's receipt and outcome draw the Stop mark beside
+   * the words (job-report.tsx). Framed around the reply, not inside it (`HandOffReport`).
+   */
+  const framed = redesign && report !== null;
+  const shape = report ? readReportShape(messageId) : null;
+  const stop = framed ? stopReceiptState(shape) : null;
+  const markdown = (words: string) => (
+    <BotMarkdown
+      className={REPLY_TYPESET_CLASS}
+      components={replyMarkdownComponents}
+      mode={mode}
+      parseIncompleteMarkdown={repairing}
+      plugins={markdownPlugins}
+      remarkPlugins={replyRemarkPluginsFor(slackNames)}
+    >
+      {words}
+    </BotMarkdown>
+  );
+  const replyWords =
+    stop && report ? (
+      <StopReceipt state={stop} taskId={report.taskId}>
+        {markdown(revealed)}
+      </StopReceipt>
+    ) : (
+      markdown(revealed)
+    );
 
   return (
     <MessageRow
@@ -2312,9 +2379,42 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 }
               </BubbleContent>
             </Bubble>
+          ) : framed && report ? (
+            /*
+             * A job's report, in the new design: the reply in its bubble and tools, framed with the
+             * job it is about and what the job made (`HandOffReport`).
+             */
+            <HandOffReport
+              kind={report.kind}
+              shape={shape}
+              taskId={report.taskId}
+              underCard={underItsCard}
+              words={text}
+            >
+              <ReplyBubble
+                // A reply not yet begun: no empty pill.
+                bare={revealed.trim() === ""}
+                contentClassName="text-(length:--text-conversation)/(--text-conversation--line-height)"
+                // The reply's tools, Inspect work among them (`ReplyActions`).
+                tools={
+                  copy !== undefined && (settled || streaming) ? (
+                    <ReplyActions
+                      copy={copy}
+                      messageId={messageId}
+                      newestReply={newestReply}
+                      settled={settled}
+                      threadId={threadId}
+                      writtenAt={writtenAt}
+                    />
+                  ) : undefined
+                }
+              >
+                <div ref={resultRef}>{replyWords}</div>
+              </ReplyBubble>
+            </HandOffReport>
           ) : (
             <ReplyBubble
-              // A task's report keeps its own card's frame; a reply not yet begun, no empty pill.
+              // Today's task report keeps its own card's frame; a reply not yet begun, no empty pill.
               bare={report !== null || revealed.trim() === ""}
               contentClassName="text-(length:--text-conversation)/(--text-conversation--line-height)"
               /*
@@ -4049,6 +4149,7 @@ export function ChatTranscript({
   stoppedNotice,
   onCarryOn,
   onSendUnsent,
+  stoppedWay,
   onStopResume,
   onContinueStopped,
   onMakeArtifact,
@@ -4176,6 +4277,8 @@ export function ChatTranscript({
    * Each finished reply's words, under its last line. A task's folded working is not what it said
    * back, a steer note is the person's words, not the Bot's, and OpenBot's note on a turn it stopped
    * is OpenBot's (`RunGuardNotice`): Copy copies the Bot's answer, and its actions stay under it.
+   * In the new design each job's report is a reply of its own, with its own tools and Inspect work,
+   * even right after another (a Stop's receipt, then its outcome).
    */
   const replies = replyCopies(
     items,
@@ -4183,6 +4286,7 @@ export function ChatTranscript({
       folds.inside.has(id) ||
       readTaskReport(id)?.kind === "steer" ||
       isRunGuardNotice(id),
+    (id) => redesign && (readTaskReport(id)?.kind ?? "steer") !== "steer",
   );
   // The latest reply's Copy stays shown; earlier ones show on hover (`TranscriptMessage`).
   const newestReply = [...replies.keys()].at(-1);
@@ -5405,6 +5509,7 @@ export function ChatTranscript({
                               }
                               onCarryOn={onCarryOn}
                               onSendUnsent={onSendUnsent}
+                              way={stoppedWay}
                               onStopResume={onStopResume}
                               onDismiss={onDismissStopped}
                               reason={stopped}

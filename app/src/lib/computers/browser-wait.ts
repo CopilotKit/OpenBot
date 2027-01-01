@@ -33,6 +33,13 @@ const ASKS_ITSELF: ReadonlySet<string> = new Set([
   "computer_request_sign_in",
 ]);
 
+/**
+ * What the card says when the Bot's step came while the person held the wheel themselves: the step
+ * waits, and runs once they hand back (`browserWaitStep`).
+ */
+export const WAITS_FOR_HAND_BACK =
+  "Waiting for you to hand back the computer, then it carries on.";
+
 /** A request still waiting on the person: not answered yet, or answered by taking the wheel. */
 export function requestOpen(request: HandoffRequest | undefined): boolean {
   return request?.status === "waiting" || request?.status === "taken";
@@ -83,8 +90,14 @@ export function browserWaitStep(
     return ASKS_ITSELF.has(named.name)
       ? null
       : { toolCallId: named.id, named: true };
-  // A person's own take is theirs, not the Bot asking; and only an open request is drawn on a guess.
-  if (request.source === "manual" || !requestOpen(request)) return null;
+  /*
+   * Only an open request is drawn on a guess. A person's own take is theirs, not the Bot asking,
+   * except while they hold the wheel and the Bot's last step has no answer: the computer turned that
+   * step away because they had it, and the server holds it until they hand back, then runs it. The
+   * card says so, rather than the step reading as stopped while the Bot waits for them.
+   */
+  if (!requestOpen(request)) return null;
+  if (request.source === "manual" && request.status !== "taken") return null;
   const last = steps.findLast((step) => step.name.startsWith("computer_"));
   if (!last || ASKS_ITSELF.has(last.name) || !unanswered(last.result))
     return null;

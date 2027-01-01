@@ -6,11 +6,13 @@ import { QuestionParts } from "@/components/approvals/question-notice";
 import { RunLimitDecision } from "@/components/decisions/run-limit-decision";
 import {
   IconDots,
+  IconFileAttachment,
   IconMessage,
   IconPencil,
   IconPlayerPause,
   IconShieldCheck,
 } from "@/components/icons";
+import { AddSourceButton, wantsFile } from "@/components/requests/file-request";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -21,6 +23,7 @@ import {
 import { noteAnswered } from "@/lib/computers/activity";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
+import { noteAnsweredHere, requestNames } from "@/lib/requests/answered-here";
 import {
   type LiveCard,
   liveCardKey,
@@ -40,6 +43,8 @@ import { queryClient } from "@/query-client";
 export function RequestMark({ request }: { request: BotRequest }) {
   if (request.kind === "approval") return <IconShieldCheck aria-hidden />;
   if (request.kind === "run_limit") return <IconPlayerPause aria-hidden />;
+  // The design's mark for a Bot that needs a source.
+  if (wantsFile(request)) return <IconFileAttachment aria-hidden />;
   return <IconMessage aria-hidden />;
 }
 
@@ -279,6 +284,7 @@ function RequestCardDrawn({
                     picked: option.value,
                     options: live.options,
                   });
+                  noteAnsweredHere(...requestNames(request));
                   live.submit({ value: option.value });
                 };
                 const busy = sentToCard?.picked === option.value || undefined;
@@ -414,6 +420,15 @@ function RequestCardDrawn({
               ))
             ) : (
               <>
+                {/* A question that wants a file: Add a source, in the Bot's colour, opens the private
+                    picker; a reply in words still answers it. */}
+                {wantsFile(request) ? (
+                  <AddSourceButton
+                    className="rd-primary"
+                    disabled={busy}
+                    request={request}
+                  />
+                ) : null}
                 {options.map((option) => (
                   <Button
                     disabled={busy}

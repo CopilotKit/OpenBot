@@ -1889,6 +1889,10 @@ paths:
         and no Bot answers it, unless the caller is the only person in the
         conversation and it has one Bot: then that Bot answers. In any other
         conversation botId says which of its Bots answers.
+        A Bot is tagged in the text by its id as [@Name](openbot://bot/id), which
+        names that Bot whatever it is called now, and a name typed as @Name alone
+        tags the one Bot the message can reach by that name, or none where two
+        or more of them share it.
         The message's id is the caller's own, so the same id sent again is the
         same message, not a second one. Where getDeployment says
         attachmentsSentWithMessage, the files the caller holds for their next
@@ -2074,19 +2078,26 @@ paths:
       tags:
         - Conversations
       operationId: addConversationBot
-      summary: Add a Bot to a shared or group conversation
+      summary: Add a Bot to a shared conversation, a group or a subthread
       description: >-
         Add a Bot the caller may use to a shared conversation or a group
-        conversation they are in. In a shared conversation, everyone in it
+        conversation they are in, or to one of their own subthreads (one with
+        an `originConversationId`: started from their main chat, a task's, a
+        check-in's or a routine's). In a shared conversation, everyone in it
         can ask the Bot there from then on, including people who could not
         otherwise see it. A group conversation stays a group, and each person
-        in it asks the Bots they may use, as with the Bots it started with.
+        in it asks the Bots they may use, as with the Bots it started with. A
+        subthread that takes a second Bot becomes the caller's group
+        conversation, as one started with two does (createSubthread).
         Adding a Bot already in it changes nothing. A shared conversation
         answers only a request that names the shared-conversations
-        capability. A conversation with one Bot, or one the caller is not in,
-        is not found. A caller shared conversations aren't offered to is
-        refused with 403 SHARED_CONVERSATIONS_OFF, in a group conversation
-        too.
+        capability. A main chat, any other conversation with one Bot, and one
+        the caller is not in, are not found (404 CONVERSATION_NOT_FOUND,
+        "Couldn't find that conversation."), and a Bot tagged in a main chat
+        is handed the work by that chat's own Bot instead. A caller shared
+        conversations aren't offered to is refused with 403
+        SHARED_CONVERSATIONS_OFF, in a group conversation too, but not in
+        their own subthread.
       security:
         - webSession: []
         - appOAuth:
@@ -5483,6 +5494,8 @@ components:
           $ref: '#/components/schemas/ConversationRunNumber'
         unread:
           $ref: '#/components/schemas/ConversationUnread'
+        matchedMessage:
+          $ref: '#/components/schemas/ConversationMatchedMessage'
     MainConversation:
       type: object
       required:
@@ -5594,13 +5607,11 @@ components:
           type: array
           description: >-
             On a combined result: every job that started from the same
-            message of the person's, in the order they started. When one
-            message starts several jobs, the server holds their results and
-            says them in one result once each of them has finished, failed or
-            stopped to wait on the person (failed true when any failed). A job
-            waiting on the person is named in it as waiting, and its own
-            result is said later, on its own, once. A lone job's result names
-            it in taskId, as before.
+            message of the person's, in the order they started (failed true
+            when any failed). Only older messages carry it: a server that
+            gives each job's result its own message, as soon as it lands,
+            names the job in taskId, and keeps taskIds on the combined results
+            it said before.
           minItems: 2
           items:
             type: string
@@ -5884,6 +5895,56 @@ components:
           type: string
           format: date-time
           description: When it was said.
+        messageId:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: \S
+          description: >-
+            The id of the message that was said, as the conversation's messages
+            name it, so a search that finds the conversation by these words
+            opens it at this message (matchedMessage). Optional: left out, the
+            words are kept as before and a search that finds them opens the
+            conversation as it always has. A client sends it only where
+            getDeployment says conversationActivityMessageId.
+    ConversationMatchedMessage:
+      type: object
+      description: >-
+        On a page of listConversations with q, the message the words were found
+        in, when they were in the person's first words in it or in the last
+        thing said in it. Absent when they were only in what it is called or
+        its Bots' names, on a page without q, and from a server that predates
+        it. An app opens
+        a conversation with an id here at that message and quotes text under
+        it, and opens one without matchedMessage as before.
+      required:
+        - id
+        - text
+        - part
+      properties:
+        id:
+          type: [string, 'null']
+          maxLength: 500
+          description: >-
+            The message's id, as the conversation's messages name it, to open
+            the conversation at it. Null when the server can't say which
+            message it was: words kept before the server kept their message,
+            reported by an app that didn't name it, or a last line that is a
+            notice (lastMessageIsNotice), which is no message. An app then opens the
+            conversation as it would without a match, and still quotes text.
+        text:
+          type: string
+          description: >-
+            The words to quote under the conversation: the found words in a few
+            words of the message around them, on one line, with … where the
+            message was cut.
+        part:
+          type: string
+          x-extensible-enum: [opening, last]
+          description: >-
+            Which message it was: the person's first words in it (opening) or
+            the last thing said in it (last). When both hold the words, opening.
+            An app reads a value it doesn't know as a message it can't name.
     MarkConversationReadRequest:
       type: object
       description: Where the caller read to, when their app knows. Keys it doesn't
@@ -7898,6 +7959,17 @@ components:
             - 'null'
           format: date-time
           description: When the person stopped its run. Its status is failed while this is set. Null or absent otherwise, and once it carries on.
+        jobState:
+          $ref: '#/components/schemas/TaskJobState'
+        runNumber:
+          type: integer
+          minimum: 1
+          description: Which run of the task this is, counting from 1. Every run keeps the task's id; a reply that carries it on, or trying it again, starts the next run. Absent from a server that does not count them.
+        successRecord:
+          oneOf:
+            - $ref: '#/components/schemas/TaskSuccessRecord'
+            - type: 'null'
+          description: What the task was handed out to achieve, written when it was handed out. Null for a task handed out without one, and absent from a server that does not keep it.
         canTryAgain:
           type: boolean
           description: Whether trying a failed task again could change how it ends. False when it couldn't finish for a reason asking again gets the same answer to, such as a Bot it asked that isn't shared with the person, or this Bot no longer being shared with them. Absent from a server that does not say, which reads as true.
@@ -7946,6 +8018,54 @@ components:
           type: string
           format: date-time
           description: When it last changed.
+    TaskJobState:
+      type: string
+      x-extensible-enum:
+        - accepted
+        - at_work
+        - waiting_for_you
+        - succeeded
+        - failed
+        - stopped
+      description: 'Where a task stands as a job: handed out and not yet started,
+        at work, waiting for the person, finished with its result, failed (a
+        reply or trying again carries it on), or stopped, by the person when
+        `stoppedAt` is set and by OpenBot when `stopReason` is. Unlike `status`,
+        a task the person stopped reads stopped here. Absent from a server that
+        does not say. An app reads a value it doesn''t know as nothing to say.'
+    TaskSuccessLimit:
+      type: string
+      x-extensible-enum:
+        - none
+        - read_only
+        - draft_only
+      description: 'What a task may do on its way to its result: anything its
+        Bot may, only read, or read and draft without sending, sharing,
+        publishing or paying. OpenBot refuses a step past the limit. An app
+        reads a value it doesn''t know as nothing to say.'
+    TaskSuccessRecord:
+      type: object
+      description: What counts as success for a task, written when it was handed out.
+      required:
+        - recordedAt
+        - result
+        - source
+        - limit
+      properties:
+        recordedAt:
+          type: string
+          format: date-time
+          description: When it was written.
+        result:
+          type: string
+          description: The result the task must reach, in one line.
+        source:
+          type:
+            - string
+            - 'null'
+          description: The account or source the task works from, such as an inbox or a spreadsheet. Null when none was named.
+        limit:
+          $ref: '#/components/schemas/TaskSuccessLimit'
     TaskSteer:
       type: object
       description: What the person told a task directly in its conversation, as its card says it in the conversation that started the task.

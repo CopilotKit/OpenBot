@@ -110,6 +110,7 @@
     "app/tests/composer-keeps-every-key-browser.test.tsx": 80387,
     "app/tests/composer-keeps-picks-browser.test.tsx": 34450,
     "app/tests/composer-long-paste-browser.test.tsx": 7374,
+    "app/tests/composer-popups-inside-browser.test.tsx": 77350,
     "app/tests/composer-send-while-dictating.test.tsx": 2814,
     "app/tests/composer-touch-return.test.tsx": 12320,
     "app/tests/computer-panel-phone-layout.test.tsx": 35047,

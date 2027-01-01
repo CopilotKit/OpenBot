@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useBotLooking } from "@/components/bot-proactivity/use-bot-looking";
 import {
+  IconArrowUpRight,
   IconBell,
   IconCircleCheck,
   IconClock,
@@ -34,6 +36,7 @@ import {
   recordFact,
   recordMark,
   recordTitle,
+  recordWaiting,
   recordWarns,
   showsMeasure,
 } from "@/lib/planning/records";
@@ -111,10 +114,12 @@ export function RecordRow({
       ? record.goal.progress.trim()
       : "";
   const line = measure ? measureLine(measure) : words || recordFact(record);
+  const waits = recordWaiting(record);
   return (
     <div
       className="plan-record"
       data-plan-kind={record.kind}
+      data-plan-waiting={waits ? "" : undefined}
       data-plan-warning={recordWarns(record) ? "" : undefined}
     >
       <PlanRowButton
@@ -137,7 +142,47 @@ export function RecordRow({
         </RowWords>
         <RowChevron />
       </PlanRowButton>
+      {waits?.conversationId ? (
+        <ReviewRun
+          channelId={waits.conversationId}
+          glyph
+          name={recordTitle(record)}
+        />
+      ) : null}
     </div>
+  );
+}
+
+/**
+ * Review run: opens the conversation a routine's waiting run asks its question in, where the person
+ * answers it. Beside the row as its icon alone, as the design puts a routine row's one quick action
+ * (.routineRow's glyph), and in place of Run now on its view, in words, as the design's "Review run"
+ * is.
+ */
+export function ReviewRun({
+  channelId,
+  name,
+  glyph = false,
+}: {
+  channelId: string;
+  /** The routine's title, so the link says whose question it opens. */
+  name: string;
+  /** The row's icon alone, named by its label and its tooltip. */
+  glyph?: boolean;
+}) {
+  return (
+    <Link
+      aria-label={`Review run: ${name}`}
+      className={
+        glyph ? "plan-act-link plan-record-glyph" : "plan-act plan-act-link"
+      }
+      params={{ channelId }}
+      title={glyph ? "Review run" : undefined}
+      to="/channel/$channelId"
+    >
+      <IconArrowUpRight aria-hidden />
+      {glyph ? null : "Review run"}
+    </Link>
   );
 }
 

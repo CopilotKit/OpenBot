@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { InboxOrigin } from "@/components/planning/inbox-origin";
 import { useProactivityOff } from "@/components/suggestions/proactive-panel";
 import { agentListQueryOptions } from "@/lib/agents/queries";
@@ -72,7 +73,7 @@ export function InboxPage({
   frame?: InboxRowFrame;
 }) {
   const navigate = useNavigate();
-  const inbox = useInbox();
+  const inbox = useInbox({ receipts: true });
   const off = useProactivityOff();
   // Whether the person has a Bot at all: the rail reads the same list.
   const noBots = useQuery({
@@ -269,6 +270,7 @@ export function InboxPage({
           ? { onDismiss: () => take(entry) }
           : {})}
         request={inbox.requestOf.get(entry.id)}
+        closed={inbox.closedOf.get(entry.id)}
         onToggle={(byKey) => toggle(entry, byKey)}
       />
     );
@@ -292,8 +294,10 @@ export function InboxPage({
       data-undo={undo.shown ? "" : undefined}
       ref={page}
     >
+      {/* The design's `.inboxBar`: Back at its start, Search OpenBot at its end (`panelSearch`). */}
       <div className="inbox-bar">
         <InboxOrigin />
+        <HeadSearchButton />
       </div>
       <header className="inbox-heading">
         <h1 id="inbox-title" tabIndex={-1}>

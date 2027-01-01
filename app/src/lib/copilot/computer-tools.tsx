@@ -11,7 +11,10 @@ import { SentFileCard } from "@/components/channels/sent-file-card";
 import { ToolLine } from "@/components/channels/tool-line";
 import { BrowserLogStep } from "@/components/computer/browser-log-step";
 import { ComputerView } from "@/components/computer/computer-view";
-import { HelpRequestCard } from "@/components/computer/help-request-card";
+import {
+  BrowserWaitContext,
+  HelpRequestCard,
+} from "@/components/computer/help-request-card";
 import {
   commandCall,
   STILL_STARTING_DETAIL,
@@ -55,6 +58,7 @@ import {
   offeredDrivable,
   offeredNavigate,
 } from "./computer-available";
+import { useToolPlace } from "./tool-place";
 
 /**
  * Frontend registrations for computer tools, including inline rendering and policy-refusal display.
@@ -93,7 +97,9 @@ async function waitForSecret(
 /**
  * A command's line, running only while its turn is. The SDK's status says `inProgress` for any call
  * with no answer, so a command whose turn the person stopped read "Running a command" for good; with
- * its turn over and no answer, it was stopped under way (`commandCall`).
+ * its turn over and no answer, it was stopped under way (`commandCall`). Except one the computer is
+ * holding for the person (`BrowserWaitContext`): it was not stopped, it waits, and runs once they
+ * hand back, and the card under it says so.
  */
 function CommandLine({
   computerId,
@@ -104,7 +110,11 @@ function CommandLine({
   command: unknown;
   result: string | undefined;
 }) {
-  const live = useContext(TurnInFlightContext);
+  const place = useToolPlace();
+  const held = useContext(BrowserWaitContext)?.toolCallId;
+  const live =
+    useContext(TurnInFlightContext) ||
+    (held !== undefined && held === place?.toolCallId);
   return (
     <TerminalStep
       computerId={computerId}

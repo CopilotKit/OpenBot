@@ -291,6 +291,12 @@ const api = {
   closedElsewhere: null as string | null,
   /** The finish somebody chose for the conversation's Bot; null: none chosen. */
   finish: null as string | null,
+  /** The apps added here, as listApps gives them. */
+  apps: [] as { id: string; title: string }[],
+  /** The person's waiting approvals, as listApprovals gives them (the card's, where no dock is drawn). */
+  approvals: [] as unknown[],
+  /** Whether the server serves requests, so the dock is drawn; off, each approval is a card in chat. */
+  dock: true,
 };
 
 const json = (body: unknown, status = 200) =>
@@ -313,9 +319,11 @@ async function requestsAt(
       authProviders: [],
       ssoConfigured: false,
       ssoRequired: false,
-      redesign: true,
-      requests: true,
+      redesign: api.dock,
+      requests: api.dock,
     });
+  if (path === "/api/v2/organizations/default/apps")
+    return json({ apps: api.apps, nextCursor: null });
   // The Bot as the server sends it, with the finish somebody chose for it, or none.
   const bot = { ...BOT, finish: api.finish ?? undefined };
   if (path === "/api/v2/organizations/default/bots")
@@ -323,7 +331,7 @@ async function requestsAt(
   if (path === `/api/v2/organizations/default/bots/${BOT_ID}`)
     return json({ bot });
   if (path === "/api/v2/organizations/default/people/me/approvals")
-    return json({ approvals: [], nextCursor: null });
+    return json({ approvals: api.approvals, nextCursor: null });
   // A screenshot, held while its approval waits (getApprovalPicture).
   const picture =
     /^\/api\/v2\/organizations\/default\/people\/me\/approvals\/([^/]+)\/pictures\/([^/]+)$/.exec(
@@ -420,6 +428,9 @@ beforeEach(() => {
   api.answers = [];
   api.closedElsewhere = null;
   api.finish = null;
+  api.apps = [];
+  api.approvals = [];
+  api.dock = true;
 });
 
 type Window = { width: number; height: number };
@@ -934,6 +945,142 @@ describe.skipIf(!asked)("the decision dock", () => {
       await opened.close();
       expect(api.answers).toEqual([]);
     }, 120_000);
+
+    /*
+     * AN APP'S ACTION HAS ONE NAME EVERYWHERE: the step line in chat, the dock and the card say the
+     * same words, the tool's own title, or its name in words, on the app's added name. FOUND IN THE
+     * END-TO-END RUN ON STAGING (1 Jan 2027): the step read "Post message on E2E Chat" while the card
+     * and the dock read "post message on e2e chat", the raw tool name and the app's key.
+     */
+    const E2E_CHAT = { id: "e2e-chat", title: "E2E Chat" };
+    const POSTING = {
+      id: "post",
+      toolCallId: "call-post",
+      name: "mcp__e2e-chat__post_message",
+      words: "Post message on E2E Chat",
+    };
+    /** The conversation as the thread holds it: the person's ask, and the Bot's call waiting on them. */
+    const asking = () => {
+      server.scene().stored = [
+        { id: "ask", role: "user", content: "Say hello in the E2E channel." },
+        {
+          id: "posting",
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              id: POSTING.toolCallId,
+              type: "function",
+              function: {
+                name: POSTING.name,
+                arguments: JSON.stringify({ text: "Hello" }),
+              },
+            },
+          ],
+        },
+      ];
+      const waiting = {
+        id: POSTING.id,
+        status: "pending",
+        decision: null,
+        result: null,
+        createdAt: "2026-12-31T10:00:00.000Z",
+        decidedAt: null,
+        consumedAt: null,
+        completedAt: null,
+        action: {
+          botId: BOT_ID,
+          toolRef: "e2e-chat/post_message",
+          effect: "write",
+          scope: "e2e-chat",
+          threadId: "launch-thread",
+          toolCallId: POSTING.toolCallId,
+          args: { text: "Hello" },
+          target: {},
+          // As the server keeps it: no title from this tool, and the app by its added name.
+          appTitle: E2E_CHAT.title,
+          policy: {
+            behaviour: "ask",
+            source: "safety",
+            reason: "Sending something to other people asks you first.",
+            kind: "sending",
+          },
+        },
+        allowedDecisions: ["allow_once", "deny"],
+      };
+      api.apps = [E2E_CHAT];
+      api.approvals = [waiting];
+      api.requests = [
+        request({
+          id: POSTING.id,
+          kind: "approval",
+          // The server heads it as the card does (requests.ts, `approvalTitle`).
+          subject: POSTING.words,
+          message: "Sending something to other people asks you first.",
+          allowedDecisions: ["allow_once", "deny"],
+          toolCallId: POSTING.toolCallId,
+          source: { kind: "approval", id: POSTING.id },
+          approval: waiting,
+        }),
+      ];
+    };
+    /**
+     * The step line in chat, opened: "Used E2E Chat", and its row the action in the same words,
+     * "Post message", beside the app's logo, which names the app (app-step-rows.test.tsx).
+     */
+    async function stepSays(page: Page) {
+      const line = page.getByText("Used E2E Chat", { exact: true }).first();
+      await line.waitFor({ timeout: 20_000 });
+      const steps = page.getByRole("list", { name: "Tool steps" }).first();
+      if (!(await steps.isVisible())) await line.click();
+      const row = steps.getByText("Post message", { exact: true }).first();
+      await row.waitFor({ timeout: 15_000 });
+      return row;
+    }
+
+    for (const theme of ["light", "dark"] as const)
+      for (const window of [LAPTOP, PHONE])
+        test(`an app's action reads the same on its step, the dock and the card, ${theme}, ${window.width}px, in ${engine}`, async () => {
+          asking();
+          const page = await open(engine, window, theme, window === PHONE);
+          await docked(page);
+          await expectSettled(() => heading(page).textContent()).toBe(
+            POSTING.words,
+          );
+          // The step says the same action on the same app: its row, under "Used E2E Chat".
+          await stepSays(page);
+          await styleConversation(page);
+          await shoot(
+            page,
+            shots,
+            `tool-title-dock-${engine}-${theme}-${window.width}`,
+          );
+          await page.close();
+
+          // Where no dock is drawn, the card in the conversation says the same words.
+          api.dock = false;
+          const carded = await open(engine, window, theme, window === PHONE);
+          const card = carded.getByRole("region", {
+            name: "Waiting for your approval",
+          });
+          await card.waitFor({ timeout: 20_000 });
+          await styleConversation(carded);
+          await expectSettled(
+            async () =>
+              (await card.getByText(POSTING.words, { exact: true }).count()) >
+              0,
+          ).toBe(true);
+          await expectSettled(() =>
+            card.getByText(/post message on e2e chat/).count(),
+          ).toBe(0);
+          await stepSays(carded);
+          await shoot(
+            carded,
+            shots,
+            `tool-title-card-${engine}-${theme}-${window.width}`,
+          );
+          expect(api.answers).toEqual([]);
+        }, 120_000);
 
     test(`folds itself in a short landscape window, in ${engine}`, async () => {
       api.requests = [approval("invite", "Send the invite to Sam")];

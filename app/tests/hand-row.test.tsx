@@ -10,6 +10,7 @@ import {
   MADE,
   MADE_FILES,
   MADE_RECORD,
+  NEEDS_RESULT,
   NEEDS_WORDS,
   TASKS,
   type TaskKey,
@@ -39,7 +40,11 @@ import { test } from "./renderer-crash";
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/hand-row.test.tsx
  *
- * With OPENBOT_APP_SHOTS=<dir> each page is saved as hand-row-<theme>-<width>.png.
+ * A row's hint, pointed at, also says the goal the work was handed out with, labelled with the limit
+ * OpenBot holds it to (the task's job record), and no run number, which the design doesn't draw.
+ *
+ * With OPENBOT_APP_SHOTS=<dir> each page is saved as hand-row-<theme>-<width>.png, and with the
+ * hint open as hand-row-hint-<theme>-<width>.png.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
@@ -161,11 +166,17 @@ async function open(theme: Theme, width: number) {
   });
   await page.goto(`${ORIGIN}/`);
   await page.getByText(DONE_WORDS).first().waitFor({ timeout: 15_000 });
-  for (const key of TASKS)
+  for (const key of TASKS.filter((key) => key !== "done"))
     await page
       .locator(`[data-slot=hand-row][data-state=${STATE[key]}]`)
       .first()
       .waitFor({ timeout: 15_000 });
+  // The finished task's link has gone; its result carries Inspect work instead.
+  await page
+    .locator(
+      `a[data-slot=quiet-thread][aria-label="Inspect work: ${TITLES.done}"]`,
+    )
+    .waitFor({ state: "attached", timeout: 15_000 });
   await page
     .locator(`[data-slot=artifact-card][data-artifact-id="${MADE.id}"]`)
     .waitFor({ timeout: 15_000 });
@@ -193,6 +204,9 @@ function rows(page: Page) {
         live: row.hasAttribute("data-live"),
         orbs: row.querySelectorAll("[data-slot=hand-row-orb]").length,
         dots: row.querySelectorAll("[data-slot=hand-row-working]").length,
+        /** The limit OpenBot holds the work to, in sight on the row, beside its title. */
+        limit:
+          row.querySelector("[data-slot=hand-row-limit]")?.textContent ?? null,
         manage:
           row
             .querySelector("[data-slot=work-item-manage]")
@@ -240,6 +254,7 @@ describe.skipIf(!asked)("a Bot's hand-off in the new design", () => {
               live: true,
               orbs: 2,
               dots: 1,
+              limit: null,
               manage: `Manage ${TITLES.working}`,
               href: "/channel/c-working",
               oneLine: true,
@@ -252,36 +267,38 @@ describe.skipIf(!asked)("a Bot's hand-off in the new design", () => {
               live: true,
               orbs: 2,
               dots: 0,
+              // Handed out to draft only: the row says so, in sight.
+              limit: "Draft only",
               manage: `Manage ${TITLES.needs}`,
               href: "/channel/c-needs",
               oneLine: true,
               inside: true,
               tucked: true,
             },
+            /*
+             * The finished task's link is gone, under its hand-off and under its result ("After
+             * success remove the persistent work link"): the result's reply carries Inspect work in
+             * its tools instead, into the same thread.
+             */
+          ]);
+          expect(
+            await page
+              .locator(`a[data-slot=quiet-thread]`)
+              .evaluateAll((links) =>
+                links.map((link) => ({
+                  name: link.getAttribute("aria-label"),
+                  href: link.getAttribute("href"),
+                  inResult:
+                    link.closest(
+                      "[data-slot=task-report][data-kind=result]",
+                    ) !== null,
+                })),
+              ),
+          ).toEqual([
             {
-              title: TITLES.done,
-              state: "done",
-              live: false,
-              orbs: 2,
-              dots: 0,
-              manage: null,
+              name: `Inspect work: ${TITLES.done}`,
               href: "/channel/c-done",
-              oneLine: true,
-              inside: true,
-              tucked: true,
-            },
-            // The result that came back away from its row cites its task, quietly, once.
-            {
-              title: TITLES.done,
-              state: "done",
-              live: false,
-              orbs: 2,
-              dots: 0,
-              manage: null,
-              href: "/channel/c-done",
-              oneLine: true,
-              inside: true,
-              tucked: null,
+              inResult: true,
             },
           ]);
           // Today's boxed card is gone, and so is the second "Needs your input" card: with the dock
@@ -330,6 +347,64 @@ describe.skipIf(!asked)("a Bot's hand-off in the new design", () => {
               ours: true,
             },
           ]);
+
+          /*
+           * Pointed at, the row's hint says who is on it and where it stands, and the goal it was
+           * handed out with, labelled with the limit OpenBot holds it to.
+           */
+          await page
+            .getByRole("link", { name: TITLES.needs, exact: false })
+            .hover();
+          const hint = page.locator("[data-slot=tooltip-content]");
+          await hint.waitFor();
+          await still(page);
+          expect(
+            await hint.evaluate((box) => {
+              const inside = (slot: string) => {
+                const line = box.querySelector(`[data-slot=${slot}]`);
+                if (!line) return null;
+                const at = line.getBoundingClientRect();
+                const outer = box.getBoundingClientRect();
+                return {
+                  text: line.textContent,
+                  // Inside the hint, and never cut off at its edge.
+                  inside:
+                    at.left >= outer.left - 0.5 &&
+                    at.right <= outer.right + 0.5 &&
+                    at.bottom <= outer.bottom + 0.5,
+                };
+              };
+              const activity = box.querySelector(
+                "[data-slot=task-last-activity]",
+              );
+              const words = box.querySelector("[data-slot=hand-row-goal]");
+              return {
+                goal: inside("hand-row-goal"),
+                // The design draws no run number on the job, even on its second run.
+                run: /\bRun \d/.test(box.textContent ?? ""),
+                // Its times are drawn in the hint's own colour, never a grey lost on its fill.
+                activityInk:
+                  activity !== null &&
+                  words !== null &&
+                  getComputedStyle(activity).color ===
+                    getComputedStyle(words).color,
+              };
+            }),
+          ).toEqual({
+            goal: {
+              text: `Goal: ${NEEDS_RESULT} · Draft only`,
+              inside: true,
+            },
+            run: false,
+            activityInk: true,
+          });
+          if (shots)
+            await page.screenshot({
+              path: join(shots, `hand-row-hint-${theme}-${width}.png`),
+              fullPage: true,
+            });
+          await page.mouse.move(0, 0);
+          await hint.waitFor({ state: "detached" });
 
           // The title leads into the task's thread.
           await page

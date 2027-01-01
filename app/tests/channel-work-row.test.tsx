@@ -57,7 +57,8 @@ test("says who was asked, with their avatar and no clock", () => {
   // The avatar is decoration beside a label that already names the Bot, so it is announced once.
   const avatar = row.querySelector("[aria-hidden='true'] [role='img']");
   expect(avatar?.getAttribute("aria-label")).toBe("Ana");
-  expect(row.querySelector("svg")).not.toBeNull();
+  // A Bot this person holds no record of is the neutral orb, never a colour worked out from its id.
+  expect(avatar?.getAttribute("data-palette")).toBe("none");
 });
 
 test("prefers the name and avatar the person knows the Bot by", () => {

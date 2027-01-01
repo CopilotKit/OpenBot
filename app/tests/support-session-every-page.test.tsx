@@ -3,38 +3,42 @@ import {
   afterEach,
   beforeAll,
   beforeEach,
+  describe,
   expect,
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClientProvider } from "@tanstack/react-query";
-import {
-  type AnyRoute,
-  createMemoryHistory,
-  createRouter,
-  RouterProvider,
-} from "@tanstack/react-router";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, waitFor } from "@testing-library/react";
 import { getGetPersonalAiConnectionResponseMock } from "@/lib/api/generated/models/models.msw";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
-import { ReportedErrorComponent } from "@/lib/error-reporting";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
-import { routeTree } from "@/routeTree.gen";
+import {
+  type Bar,
+  barSays,
+  DESIGNS,
+  DESKTOP_WIDTH,
+  type Design,
+  openApp,
+  pagesBehindSignIn,
+  TEAM_ON_CLOUD,
+  walkEveryPage,
+} from "./every-page-walk";
 import { OrganizationsServed } from "./organizations-served";
 import { settleReactWork } from "./settle-react-work";
 
 /*
- * A SUPPORT SESSION'S BAR IS ON EVERY PAGE IT CAN REACH.
+ * A SUPPORT SESSION'S BAR IS ON EVERY PAGE IT CAN REACH, IN EITHER DESIGN.
  *
  * The app as it ships (its generated route tree, its real sign-in gate, frames and pages), opened in
  * a tab the server's support entry marked, against a fake of OpenBot's API at the fetch boundary that
- * answers who is signed in, the gates and the support session, and refuses everything else. Every
- * page behind sign-in is visited, the route tree's own list of them, so a route added tomorrow is
- * walked without anybody adding it here. On each, the bar is there exactly once, found by its role
- * and name: drawn by the page's frame where it has one, and over the page where it hasn't
- * (`SupportSessionLayer`), its error page included, as a page whose reads were all refused shows.
+ * answers who is signed in, the gates, the support session and which design is drawn, and refuses
+ * everything else. Every page behind sign-in is visited (every-page-walk.tsx), the route tree's own
+ * list of them, so a route added tomorrow is walked without anybody adding it here. On each, the bar
+ * is there exactly once, found by its role and name: drawn by the page's frame where it has one, and
+ * over the page where it hasn't (`SupportSessionLayer`), its error page included, as a page whose
+ * reads were all refused shows. And each page opens, or says why not.
  */
 
 const NativeResponse = globalThis.Response;
@@ -63,6 +67,8 @@ const refused = () =>
 
 /** The pages the gate shows in place of the app: terms to agree to, onboarding unfinished. */
 const gates = { terms: false, onboarding: false };
+/** The design the server offers. */
+let design: Design = "today";
 
 /** The person's organizations, as the server lists them (organizations-served.ts). */
 const ORGANIZATIONS = new OrganizationsServed(() => [
@@ -90,6 +96,7 @@ function answer(path: string): Response {
         // Support sessions come with Bot admin (an organization offered it is the only one support
         // can enter), so its pages are walked as well, open, rather than sent elsewhere.
         botAdmin: true,
+        redesign: design === "new",
       }),
     );
   if (listed) return json(listed);
@@ -128,10 +135,18 @@ function answer(path: string): Response {
 const originalFetch = globalThis.fetch;
 const originalWebSocket = globalThis.WebSocket;
 
-beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
+// At the new design's desktop width, where its side panel sits beside the page (every-page-walk.tsx).
+beforeAll(() =>
+  GlobalRegistrator.register({
+    url: "http://localhost/",
+    width: DESKTOP_WIDTH,
+    height: 900,
+  }),
+);
 beforeEach(() => {
   gates.terms = false;
   gates.onboarding = false;
+  design = "today";
   queryClient.clear();
   setCurrentOrganization("default");
   globalThis.fetch = Object.assign(
@@ -161,101 +176,52 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-/** Every page behind sign-in, as the generated route tree lists them, at an address that opens it. */
-function pagesBehindSignIn(): string[] {
-  const router = createRouter({ routeTree, context: {} as never });
-  const routes = Object.values(router.routesById) as AnyRoute[];
-  const leaves = routes.filter(
-    (route) =>
-      route.id.startsWith("/_authed/") &&
-      // The catch-all for an address with no page (`_authed/_app/$.tsx`) is no page of its own.
-      route.id !== "/_authed/_app/$" &&
-      !routes.some((other) => other.parentRoute === route),
-  );
-  return [
-    ...new Set(
-      leaves.map(
-        (route) =>
-          route.fullPath.replace(/\$[A-Za-z]*\b/g, "x").replace(/\/$/, "") ||
-          "/",
-      ),
-    ),
-  ].sort();
-}
-
 test("the route tree lists the pages a support session reaches, the frames' and the rest", () => {
-  const pages = pagesBehindSignIn();
+  const pages = pagesBehindSignIn().map(({ page }) => page);
   // Under the app's frame, Admin's and Settings', and pages drawn without one.
   for (const page of ["/", "/admin/support-access", "/onboarding", "/terms"])
     expect(pages).toContain(page);
   expect(pages.some((page) => page.startsWith("/settings/"))).toBeTrue();
 });
 
-/**
- * Opens the app in a tab the server's support entry marked, visits each page, and gives back each
- * that didn't show the bar exactly once, and where each visit landed.
- */
-async function walk(pages: string[]) {
+const SUPPORT: Bar = { name: "Support session" };
+
+/** The app, in a tab the server's support entry marked, open at `page` with the bar shown. */
+async function openInSupportSession(page = "/") {
   // The server's entry marked this tab: it asks for its support session from here on.
   window.sessionStorage.setItem("openbot.support-session", "entered");
-  const router = createRouter({
-    routeTree,
-    history: createMemoryHistory({ initialEntries: [pages[0] ?? "/"] }),
-    context: { queryClient },
-    defaultErrorComponent: ReportedErrorComponent,
+  const app = openApp(page);
+  await waitFor(() => expect(barSays(SUPPORT)).toBe("shown"), {
+    timeout: 5_000,
   });
-  const view = render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router as never} />
-    </QueryClientProvider>,
-  );
-
-  const missing: string[] = [];
-  const landed: string[] = [];
-  for (const page of pages) {
-    await act(() => router.navigate({ to: page } as never));
-    landed.push(router.state.location.pathname);
-    try {
-      await waitFor(
-        () =>
-          expect(
-            view.getAllByRole("complementary", { name: "Support session" }),
-          ).toHaveLength(1),
-        { timeout: 3_000 },
-      );
-    } catch {
-      missing.push(
-        `${page} (at ${router.state.location.pathname}): ${
-          view.queryAllByRole("complementary", { name: "Support session" })
-            .length
-        } bars`,
-      );
-    }
-  }
-  return { missing, landed };
+  return app;
 }
 
-test("every page behind sign-in shows the support session's bar, once", async () => {
-  const pages = pagesBehindSignIn();
-  const { missing, landed } = await walk(pages);
-  expect(missing).toEqual([]);
-  // Walked, not sent elsewhere: most visits opened the page they asked for. The rest are old
-  // addresses that send the visit on, and the gate's own pages, walked in the next test.
-  const opened = pages.filter((page, index) => landed[index] === page);
-  expect(opened.length).toBeGreaterThan(pages.length * 0.7);
-}, 600_000);
+describe.each(DESIGNS)("in %s", (_name, walked) => {
+  test("every page behind sign-in shows the support session's bar, once, and opens", async () => {
+    design = walked;
+    await walkEveryPage({
+      app: await openInSupportSession(),
+      design: walked,
+      bar: SUPPORT,
+      said: "shown",
+      // A team organization on OpenBot Cloud, as the fake answers. The gate's own pages, the terms and
+      // onboarding, send the visit on while nothing needs them; they are walked with their gate below.
+      worldSendsOn: TEAM_ON_CLOUD[walked],
+    });
+  }, 600_000);
 
-test("the pages a gate shows in place of the app, the terms and onboarding, show it too", async () => {
-  gates.terms = true;
-  const terms = await walk(["/terms"]);
-  expect(terms.landed).toEqual(["/terms"]);
-  expect(terms.missing).toEqual([]);
-  cleanup();
-  queryClient.clear();
+  test("the pages a gate shows in place of the app, the terms and onboarding, show it too", async () => {
+    design = walked;
+    gates.terms = true;
+    const terms = await openInSupportSession("/terms");
+    expect(terms.router.state.location.pathname).toBe("/terms");
+    cleanup();
+    queryClient.clear();
 
-  gates.terms = false;
-  gates.onboarding = true;
-  const onboarding = await walk(["/onboarding"]);
-  expect(onboarding.landed).toEqual(["/onboarding"]);
-  expect(onboarding.missing).toEqual([]);
-}, 60_000);
+    gates.terms = false;
+    gates.onboarding = true;
+    const onboarding = await openInSupportSession("/onboarding");
+    expect(onboarding.router.state.location.pathname).toBe("/onboarding");
+  }, 60_000);
+});

@@ -6,9 +6,11 @@ import {
   RequestAnswers,
   useWaitingById,
 } from "@/components/approvals/waiting";
+import { RequestReceipt } from "@/components/channels/requests/request-receipt";
 import { IconArrowUpRight, IconCopy } from "@/components/icons";
 import { ReconnectAction } from "@/components/inbox/reconnect-action";
 import { ReplyPiece } from "@/components/inbox/reply-piece";
+import { AddSourceButton, wantsFile } from "@/components/requests/file-request";
 import { copyText } from "@/components/settings/linked-accounts";
 import { originWords } from "@/components/suggestions/origin-bots";
 import { PausedRunAnswer } from "@/components/tasks-list/paused-run-answer";
@@ -74,18 +76,24 @@ const settle = () =>
 export function InboxAnswer({
   entry,
   request,
+  closed,
 }: {
   entry: TaskListEntry;
   /** The request behind the row, where the server serves requests: a question is answered by it. */
   request?: BotRequest | undefined;
+  /** The request behind the row once it no longer waits: how it closed is said in place of answers. */
+  closed?: BotRequest | undefined;
 }) {
-  const paused = entry.state === "needs_you" ? pausedEntry(entry) : null;
+  const paused =
+    entry.state === "needs_you" && !closed ? pausedEntry(entry) : null;
   const body = paused ? (
     <PausedBody entry={paused} />
   ) : entry.kind === "question" ? (
-    <QuestionBody entry={entry} request={request} />
+    <QuestionBody closed={closed} entry={entry} request={request} />
   ) : entry.kind === "approval" ? (
-    <WaitBody entry={entry} />
+    <WaitBody closed={closed} entry={entry} />
+  ) : closed ? (
+    <AnsweredElsewhere closed={closed} entry={entry} />
   ) : (
     <TaskBody entry={entry} />
   );
@@ -181,13 +189,20 @@ function PausedBody({
   );
 }
 
-function WaitBody({ entry }: { entry: TaskListEntry }) {
+function WaitBody({
+  entry,
+  closed,
+}: {
+  entry: TaskListEntry;
+  closed: BotRequest | undefined;
+}) {
   const waiting = useWaitingById();
-  const request = waiting.request(entry.sourceId);
+  // Closed, as the server's requests say: nothing of the old queue's copy is offered to answer.
+  const request = closed ? undefined : waiting.request(entry.sourceId);
   return (
     <>
       <Heading>{entry.detail || entry.title}</Heading>
-      {waiting.failure ? (
+      {waiting.failure && !closed ? (
         <p className="inbox-answer-error" role="alert">
           {failureSaid(waiting.failure.error)}
         </p>
@@ -200,28 +215,43 @@ function WaitBody({ entry }: { entry: TaskListEntry }) {
           </div>
         </>
       ) : null}
-      {!request && !waiting.loading ? (
-        <AnsweredElsewhere entry={entry} />
+      {!request && (closed || !waiting.loading) ? (
+        <AnsweredElsewhere closed={closed} entry={entry} />
       ) : null}
     </>
   );
 }
 
-/** Nothing to answer here any more: its conversation, where it was asked, or that it was answered. */
-function AnsweredElsewhere({ entry }: { entry: TaskListEntry }) {
+/**
+ * Nothing to answer here any more. How it closed, from the receipt the server wrote (who answered,
+ * where, when, what came of it), where the server serves requests; then its conversation, where it was
+ * asked. With no receipt to read (an older server), only that it was answered.
+ */
+function AnsweredElsewhere({
+  entry,
+  closed,
+}: {
+  entry: TaskListEntry;
+  closed?: BotRequest | undefined;
+}) {
   const place = entryPlace(entry);
   return (
-    <div className="inbox-answer-actions">
-      {place?.kind === "conversation" ? (
-        <PlaceLink className="inbox-act" place={place}>
-          Open the conversation
-        </PlaceLink>
-      ) : (
-        <p className="inbox-answer-summary">
-          This was answered somewhere else.
-        </p>
-      )}
-    </div>
+    <>
+      {closed ? (
+        <RequestReceipt className="inbox-receipt" request={closed} />
+      ) : null}
+      <div className="inbox-answer-actions">
+        {place?.kind === "conversation" ? (
+          <PlaceLink className="inbox-act" place={place}>
+            Open the conversation
+          </PlaceLink>
+        ) : closed ? null : (
+          <p className="inbox-answer-summary">
+            This was answered somewhere else.
+          </p>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -239,13 +269,16 @@ function AnsweredElsewhere({ entry }: { entry: TaskListEntry }) {
 function QuestionBody({
   entry,
   request,
+  closed,
 }: {
   entry: TaskListEntry;
   request: BotRequest | undefined;
+  closed: BotRequest | undefined;
 }) {
   const waiting = useWaitingById();
-  // With a request to answer, the old queue's copy of the question is never read for it.
-  const question = request ? undefined : waiting.question(entry.sourceId);
+  // With a request to answer, or one closed, the old queue's copy of the question is never read for it.
+  const question =
+    request || closed ? undefined : waiting.question(entry.sourceId);
   const viaRequest = useMutation({
     ...answerRequestMutationOptions(queryClient),
     onSettled: settle,
@@ -268,8 +301,9 @@ function QuestionBody({
       request.answeredIn === "here"
     : question !== undefined;
   const parts = request ? request.question?.parts : question?.parts;
-  const asked = request
-    ? request.message?.trim() || request.subject
+  const record = request ?? closed;
+  const asked = record
+    ? record.message?.trim() || record.subject
     : (question?.question ?? entry.detail ?? "");
   const choices = request?.options?.length
     ? request.options
@@ -304,14 +338,14 @@ function QuestionBody({
           {entry.title}
         </h3>
       )}
-      {!request && waiting.failure ? (
+      {!record && waiting.failure ? (
         <p className="inbox-answer-error" role="alert">
           {failureSaid(waiting.failure.error)}
         </p>
       ) : null}
       {!answerable ? (
-        request || !waiting.loading ? (
-          <AnsweredElsewhere entry={entry} />
+        request || closed || !waiting.loading ? (
+          <AnsweredElsewhere closed={closed} entry={entry} />
         ) : null
       ) : parts && parts.length > 1 ? (
         <QuestionParts
@@ -332,14 +366,23 @@ function QuestionBody({
           parts={parts}
         />
       ) : (
-        <ReplyPiece
-          botName={botName}
-          choices={choices}
-          disabled={sending}
-          kept={kept}
-          onSend={send}
-          placeholder="Write a reply…"
-        />
+        <>
+          {/* A question that wants a file: Add a source opens the private picker, and a reply in
+              words still answers it. */}
+          {request && wantsFile(request) ? (
+            <div className="inbox-answer-file">
+              <AddSourceButton disabled={sending} request={request} />
+            </div>
+          ) : null}
+          <ReplyPiece
+            botName={botName}
+            choices={choices}
+            disabled={sending}
+            kept={kept}
+            onSend={send}
+            placeholder="Write a reply…"
+          />
+        </>
       )}
       {conflict?.code === "REQUEST_CHANGED" ? (
         <p className="inbox-answer-error" role="alert">

@@ -8,6 +8,8 @@ import {
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { isRedirect } from "@tanstack/react-router";
+import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
+import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
 import { configureEmbed, resetEmbedForTests } from "@/lib/embed/config";
 import {
   EMBED_SESSION_PATH,
@@ -91,6 +93,15 @@ async function answer(request: Request): Promise<Response> {
       },
       openbotVersion: null,
     });
+  // Which design to draw: OpenBot answers the organization's deployment as it always does.
+  if (path === "/api/v2/organizations/org_acme/deployment")
+    return NativeResponse.json(
+      GetDeploymentResponse.parse({
+        ...getGetDeploymentResponseMock(),
+        edition: "team",
+        redesign: false,
+      }),
+    );
   if (path === "/api/v2/organizations/org_acme/shortened-tool-names")
     return NativeResponse.json({ names: {} });
   if (path === "/api/v2/organizations/org_acme/people/me/terms")

@@ -25,6 +25,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { MESSAGE_PROMPT } from "@/lib/channels/message-box-words";
 import { cn } from "@/lib/utils";
 import { useUnderlap } from "./use-underlap";
 
@@ -162,7 +163,7 @@ export function useFullDraft(
 }
 
 /** The design's short placeholder, for a box too narrow for its own on one line. */
-export const SHORT_PLACEHOLDER = "Message…";
+export const SHORT_PLACEHOLDER = MESSAGE_PROMPT.placeholder;
 
 /**
  * THE PLACEHOLDER IS ONE LINE, NEVER CUT. The box's words row is one 24px line while it's empty, so a

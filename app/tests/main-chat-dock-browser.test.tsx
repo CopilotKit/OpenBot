@@ -55,6 +55,13 @@ const LEAD = {
   visibility: "private" as const,
 };
 const SALES = { ...LEAD, id: "sales", name: "Sales", packageBotId: null };
+/** The person's coordinator, OpenBot's own Chief of Staff Bot: never offered by @ in the new design. */
+const CHIEF = {
+  ...LEAD,
+  id: "chief",
+  name: "Chief of Staff",
+  packageBotId: null,
+};
 
 const at = new Date(Date.UTC(2026, 11, 31, 10, 0)).toISOString();
 const WAITING = {
@@ -131,6 +138,9 @@ const YOURS_TO_DO = raised("a-sign-in", 6, {
 /** What the server lists as waiting on the person: the question, unless a test says otherwise. */
 let waitingNow: unknown[] = [WAITING];
 
+/** The adds and sends the page asked of the server, in order, each as its path under the organization. */
+let written: { path: string; body: unknown }[] = [];
+
 const json = (body: unknown) =>
   Response.json(body, { headers: { "cache-control": "private, no-store" } });
 
@@ -152,8 +162,23 @@ async function mainChatServer(request: Request): Promise<Response | undefined> {
       mainConversations: true,
     });
   if (path === `${ORGANIZATION}/bots`)
-    return json({ bots: [LEAD, SALES], nextCursor: null });
+    return json({ bots: [LEAD, SALES, CHIEF], nextCursor: null });
+  if (path === `${ORGANIZATION}/people/me/chief-of-staff`)
+    return json({ chiefOfStaff: { botId: CHIEF.id, builtIn: true } });
   if (path === `${ORGANIZATION}/bots/${SALES.id}`) return json({ bot: SALES });
+  // A Bot added to the conversation, and a message sent to its Bots, as the server takes them.
+  if (
+    request.method === "POST" &&
+    /^\/conversations\/[^/]+\/(bots|messages)$/.test(
+      path.slice(ORGANIZATION.length),
+    )
+  ) {
+    const body = (await request.json()) as Record<string, unknown>;
+    written.push({ path: path.slice(ORGANIZATION.length), body });
+    return path.endsWith("/bots")
+      ? Response.json({ botId: body.botId }, { status: 201 })
+      : Response.json({ id: body.id }, { status: 202 });
+  }
   if (path === `${ORGANIZATION}/people/me/requests`)
     return json({
       requests: waitingNow,
@@ -313,6 +338,112 @@ describe.skipIf(!asked)("a Bot picked from the @ list", () => {
           await page.close();
         }
       });
+});
+
+/*
+ * WHOM @ OFFERS, THE ONE RULE (shared/mentionable.ts): every Bot the person can use now, in any
+ * conversation, never only the Bots already in it. A conversation from before main chats offered its
+ * own Bot alone, so a Bot the person uses every day couldn't be tagged there. The coordinator's Bot
+ * is never offered, as no list of the person's Bots shows it.
+ */
+describe.skipIf(!asked)(
+  "a conversation from before main chats, its @ list",
+  () => {
+    for (const engine of engines)
+      for (const [size, window] of [
+        ["laptop", LAPTOP],
+        ["phone", PHONE],
+      ] as const)
+        test(`offers every Bot the person can use, not only its own, and never the coordinator's, on a ${size} in ${engine}`, async () => {
+          const page = await open(engine, window, "light", "older");
+          await styleConversation(page);
+          await box(page).click();
+          await page.keyboard.type("@");
+          await page
+            .getByRole("option", { name: SALES.name })
+            .waitFor({ timeout: 20_000 });
+          await expectSettled(async () =>
+            (
+              await page
+                .locator('[role="option"]')
+                .evaluateAll((options) =>
+                  options.map((option) => option.textContent?.trim() ?? ""),
+                )
+            ).map((text) =>
+              [LEAD.name, SALES.name, CHIEF.name].find((name) =>
+                text.includes(name),
+              ),
+            ),
+          ).toEqual([LEAD.name, SALES.name]);
+          await shoot(page, shots, `older-at-list-${size}-${engine}`);
+          await page.close();
+        });
+  },
+);
+
+/*
+ * A SUBTHREAD GROWS A BOT (the design's "Add to this subthread"): a Bot picked from the @ list that
+ * isn't in it is added first (addConversationBot, which the server now takes for the person's own
+ * subthread), then the message goes to it, and the conversation opens as the group it became. On
+ * staging the add answered 404, and the message never went.
+ */
+describe.skipIf(!asked)("a Bot tagged from the @ list and sent", () => {
+  for (const engine of engines)
+    test(`in a subthread is added to it before the message goes to it, and it opens as a group, in ${engine}`, async () => {
+      written = [];
+      const page = await open(engine, LAPTOP, "light", "taken");
+      await styleConversation(page);
+      await box(page).click();
+      await page.keyboard.type("Work with @Sal");
+      await page
+        .getByRole("option", { name: SALES.name })
+        .click({ timeout: 20_000 });
+      await page.keyboard.type("on the pricing page");
+      await page.keyboard.press("Enter");
+      await expectSettled(async () => ({
+        written: written.map((one) => one.path),
+        added: written[0]?.body,
+        sent: (written[1]?.body as { botId?: string } | undefined)?.botId,
+        at: new URL(page.url()).pathname,
+      })).toEqual({
+        written: [
+          `/conversations/${CONVERSATION}/bots`,
+          `/conversations/${CONVERSATION}/messages`,
+        ],
+        added: { botId: SALES.id },
+        sent: SALES.id,
+        at: `/group/${CONVERSATION}`,
+      });
+      await page.close();
+    });
+  /*
+   * A main chat never grows a Bot (the design keeps it the person's and its Bot's alone): the tag
+   * goes to the main chat's own Bot, which hands the work out, and add-a-Bot is never asked there.
+   */
+  for (const engine of engines)
+    test(`in a main chat goes to its own Bot, and no Bot is added to it, in ${engine}`, async () => {
+      written = [];
+      const runs = server.scene().posted.length;
+      const page = await open(engine, LAPTOP, "light", "main");
+      await styleConversation(page);
+      await box(page).click();
+      await page.keyboard.type("Work with @Sal");
+      await page
+        .getByRole("option", { name: SALES.name })
+        .click({ timeout: 20_000 });
+      await page.keyboard.type("on the pricing page");
+      await page.keyboard.press("Enter");
+      await expectSettled(async () => ({
+        ran: server.scene().posted.length > runs,
+        written: written.map((one) => one.path),
+        at: new URL(page.url()).pathname,
+      })).toEqual({
+        ran: true,
+        written: [],
+        at: `/channel/${CONVERSATION}`,
+      });
+      await page.close();
+    });
 });
 
 /*
@@ -697,7 +828,11 @@ describe.skipIf(!asked)("a conversation on a phone", () => {
         await shoot(page, shots, `phone-message-options-${theme}-${engine}`);
         await handBack.click();
         // The sheet goes, and what was chosen opens.
-        await page.getByRole("dialog", { name: /^Hand back to/ }).waitFor();
+        await page
+          .getByRole("dialog", {
+            name: /^Hand back (.+ )?to General Assistant\?$/,
+          })
+          .waitFor();
         await page.close();
       }
     });

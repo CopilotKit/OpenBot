@@ -164,13 +164,17 @@ opening when you press it.
 
 ### Search everything, and filter your conversations
 
-From OpenBot 1.5, ⌘K or Ctrl+K (or the search button at the top right) opens **Search**. Before you
+From OpenBot 1.5, ⌘K or Ctrl+K (or the search button at the top right of Home, a conversation,
+Inbox or Settings, on a phone too) opens **Search**. Before you
 type, it lists your four most recent conversations and the places you go most: a chat with the Bot
 you're looking at, **New Subthread**, **Inbox**, **All routines**, **Explore Bots**, **Global
 settings**, and that Bot's tasks and routines. Type two characters or more and it finds Bots, your
 conversations (each naming its Bot and where the words were), files in your conversations by name,
 where your OpenBot offers it, and the pages and actions whose name matches. Use the arrow keys and
-Enter, or press a row. **Show more conversations** lists more.
+Enter, or press a row. **Show more conversations** lists more. A conversation found by its first
+message or its last one quotes the words it found ("Research · Last message · …the launch numbers")
+and, where your OpenBot offers it, opens at that message, marked. One found by its name opens as
+usual.
 
 Search looks through everything your sidebar lists (your subthreads, the work your Bots handed out,
 group and shared conversations, and your chat with each Bot), and finds each one by the title the
@@ -180,7 +184,9 @@ has named yet is **New subthread**.
 The filter button beside the search box narrows the conversations, where your OpenBot offers it:
 
 - **All Bots**, or one Bot: only conversations with it.
-- **Led by**: **You** (the default), **Bot** (subthreads a Bot started for you), or **All**.
+- **Led by**: **You** (the default), **Bot** (subthreads a Bot started for you), or **All**. Once
+  you type, the words search every conversation whoever leads it, and no choice is marked; pick one
+  to narrow them.
 - **Unread**, **For review** (waiting on you), **Pinned**, **Shared** (with another person, or with
   more than one Bot) and **Archived**.
 
@@ -349,9 +355,18 @@ of Bots without other people. It's offered where your OpenBot offers shared conv
 
 ### When a Bot needs you
 
+- A Bot's orb on the rail shows one mark. **Needs your input** comes first: a question, an approval
+  or a run paused at its limit that waits on you. Otherwise a dot means something unread from it in a
+  conversation you're driving: your chat with it, a conversation you started, or a subthread you took
+  over. Something you saved for **Later**, a routine's run, and work the Bot is driving on its own
+  add no mark. Inbox's number on the rail, and on a phone's **Inbox** tab, is the count **For review**
+  shows.
 - With notifications on, your computer shows a notice when a Bot starts needing you and OpenBot
   isn't in front. Click it to open the conversation that's waiting, or **Inbox** when nothing is
   waiting in one.
+- When several Bots need you at once, one speaks first: whatever waits on you comes before anything
+  unread, then whichever started first. The others wait as marks on their orbs, and the next one's
+  notice comes once you've dealt with it. A reply in a subthread a Bot is driving brings no notice.
 - What your Bots' checks found that can't wait comes as one notice, such as "3 things need you".
   Click it to open **Inbox**.
 
@@ -588,6 +603,14 @@ and the button that takes it:
 Where nobody can connect a connector on this OpenBot, the row says why and offers nothing to press.
 **All connectors** opens every connector.
 
+On your own Bot, each of your connectors it uses has a switch, **Let {Bot} use {connector}**, and
+the arrow beside it opens that connector. Turn the switch off and the Bot stops using your account
+there; the row stays where it is until you leave, so you can turn it straight back on. Next time,
+the connector is under **Add connector** with **Allow access**. A connector an admin gave the Bot is
+switched on and locked: only an admin can take it away. In the personal edition there are no
+switches, since every Bot uses every connector you connect. The connector's **Bot access** page
+makes the same choice from the connector's side.
+
 **Continue a conversation outside OpenBot.** Open **Notifications** in Bot settings. Under
 **Continue a conversation** is a row for each way: **Slack**, **Microsoft Teams** and **SMS**.
 
@@ -740,15 +763,20 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   there. A Bot or person you tag shows in your sent message as it did in the box, with its picture
   and name, in your chats, subthreads and groups, on a computer and on a phone. A Bot you can't use
   shows as plain words, and nothing is handed to it: your Bot says so and does the work itself.
+  A Bot you pick from the `@` list is the one reached, even when two of your Bots have the same
+  name or it is renamed later. If you type a name two of your Bots share instead of picking it,
+  your Bot asks which one you meant. Click a Bot's name in a message to open your chat with it.
   From anywhere, ⌘N or Ctrl+N in OpenBot Desktop (**File → New Subthread** in a Mac's menu bar), or
   ⌘K or Ctrl+K and **New Subthread** in a browser, starts one where you choose the Bot.
 - **Work the Bot does for you.** When a Bot works on something you asked, it says so in your chat and
   links to the work. Only its latest word on a piece of work is a live link: an older progress line
   is left out once a newer one arrives, and a question it moved past without your answer is left out
-  too. A question you answered stays, as what was asked. When one message of yours started several
-  pieces of work, the Bot reports once, when all of them are done. A piece of work waiting on your
-  answer doesn't hold the others back: the report names it as waiting, and its own result comes
-  later, on its own.
+  too. A question you answered stays, as what was asked. Each piece of work reports on its own, in a
+  reply of its own, as soon as it's done or can't go on; when other work of the chat ran at the same
+  time, the reply starts with the work's title. A result that could only be done in part says what's
+  done and what's on hold, and what you can do to let the rest go ahead. When you stop a piece of
+  work, the Bot says at once that it got your Stop, then, in another reply, what stopped and what had
+  already happened before it did.
 - **What's new.** Come back to the chat and a line marks **New since you left**. Something that arrives
   while you read further up is marked **New messages**. The line stays until you send. A Bot saying
   it has started, or how far it has got, doesn't count as new.
@@ -779,14 +807,33 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   above the message box, never again as a line in the chat.
 - **Follow a piece of work.** The line under the Bot's reply shows both Bots' pictures and the
   work's title, with three dots while it's working; point at it to see who's on it and where it
-  stands. Press the title to open its subthread. Once the work is done or stopped, the line turns
-  quiet and has no menu. When the work made an artifact, the artifact's card shows with the result
-  in your chat, as well as in the work's subthread.
+  stands. Work you stopped reads **Stopped**. Where the Bot said what the work should achieve when it
+  handed it out, a line starting **Goal:** says it. Work OpenBot holds to a limit shows it beside its
+  title, and on that line: **Draft only** work may read and draft, but never sends, shares,
+  publishes or pays, and **Read only** work changes nothing. Press the title to open its subthread.
+  Once the work is stopped, the line turns quiet and has no menu. Once it's done, the line goes, and
+  the work's result in your chat carries **Inspect work** among its reply's buttons (point at the
+  reply, tab to it, or tap it on a phone, where it reads **Subthread**), which opens the work's
+  subthread. When the work made an artifact, the artifact's card shows with the result in your chat,
+  as well as in the work's subthread.
+- **Answer a Bot that's driving.** In a subthread the Bot drives, the message box is locked, but you
+  can still answer what it asks: press **Write a reply** on its request above the box, and the box
+  opens for that answer only. Send it, or press Escape to close it and keep what you wrote; the lock
+  comes back, and the Bot keeps driving.
 - **Hand back.** In a subthread you took over, the message box's **+** menu has **Hand back to** the
-  Bot. Say what it should do next if you want to (up to 2,000 characters), and the Bot carries on and
-  reports back in your chat. You can't hand back during a call, while a message of yours is still
+  Bot. The box that opens names the work and the Bot ("Hand back Pricing page draft to Ledger?").
+  Say what it should do next if you want to (up to 2,000 characters), and the Bot carries on and
+  reports back in your chat. Handing back decides nothing: an approval still waits for you, a
+  question stays open, and if the work waits on you at the Bot's computer, who controls the computer
+  stays the same. You can't hand back during a call, while a message of yours is still
   queued (send it or remove it first), or while a message is still sending or a file is still
   uploading. Anything you typed and haven't sent stays in the message box.
+- **Requests above the message box.** When you answer one, the next takes its place, ready for the
+  keyboard; after the last, the keyboard goes back to the message box. Writing "yes" in the message
+  box never allows anything: it's a message to the Bot, and an approval still waiting comes forward
+  above the box for you to decide there. If OpenBot couldn't load the list, it says "Couldn't load
+  all requests", keeps the ones it already had, and offers **Retry**. An answer you give in Inbox
+  closes the same request in the Bot's chat too.
 
 You can also ask a Bot: "take over the pricing subthread" or "hand it back to Ledger and tell it to
 send the draft". The Bot shows who drives the subthread now on a card.
@@ -805,8 +852,9 @@ you can only read the conversation.
   after it, ready for your answer. It's only there when you can write in the chat: not in a subthread a Bot is
   driving until you take it over.
 - **More reply options** has **Report a problem with this response**.
-- A request a Bot sent to start its work says **sent by** the Bot under it, with the Bot's color.
-  Press it to go back to the chat it came from.
+- A request a Bot sent to start its work says **sent by** the Bot under it, with the Bot's color:
+  the Bot that handed the work out, which is the Bot doing it. Press it to go back to the chat it came
+  from. Which of the Bot's agents does the work shows on the work's card in that chat.
 - Labels say when each day starts: **Today**, **Yesterday**, or the date.
 - Read further up while something new arrives, and the round arrow above the message box says **New
   update**. Press it to go to the latest message. The keyboard carries on from there.
@@ -869,7 +917,8 @@ again, **Record again** starts a new one, and the cross closes it with your draf
 ## Write to a Bot while it works
 
 You don't have to wait for a Bot to finish. Type your message and send it while it works. It shows
-under the conversation as **Queued**.
+under the conversation as **Queued**. A button a Bot drew that you press while it works is queued the
+same way, once, however often you press it.
 
 - A message of words alone reaches the Bot at its next step, where your OpenBot offers it, so it can
   change course mid-task, as Claude Code and Codex do. Once the Bot reads it, it moves into the
@@ -885,14 +934,37 @@ sent when the turn ends.
 When a Bot stops to ask you before it uses a tool, see
 [Approvals, "When a Bot asks by itself to allow a tool"](approvals.md#when-a-bot-asks-by-itself-to-allow-a-tool).
 
+## When your message wasn't sent
+
+A message that didn't send says so under the conversation, and its words go back in the message box.
+This includes a suggestion you pressed, a button a Bot drew, a first message from Home, a new
+conversation's or a new subthread's first message, and a message in a group or a shared conversation.
+
+- If sending it again may work (OpenBot couldn't be reached, or was busy), press **Try again**. It
+  sends the message once, even if the first try got further than it seemed: a first message that
+  already made its conversation opens that conversation, never a second one. When OpenBot gave a
+  reason, the notice says it; when OpenBot is busy, it says so calmly and when to try again.
+- If it can't be sent in this conversation, the notice says why and there is no **Try again**. Where
+  it helps, it offers **Start a new conversation with** the Bot, which opens a new conversation with
+  your message as its first: when the conversation can't take another Bot, when it's gone, or when
+  shared conversations aren't available to you.
+
+Press **Dismiss** (or Escape) to put the notice away. Your words stay in the box.
+
 ## When a question says "Not answered"
 
 A Bot can put a question in the conversation: something to approve, a choice, a form, or a Bot or
 skill to create. If the question ends before you answer it, its card says **Not answered**, whatever
 Bot asked:
 
-- **The conversation went on without an answer.** The Bot withdrew the question, its turn failed, or
-  someone pressed **Stop**.
+- **The conversation went on without an answer.** You sent something else in that conversation, the
+  Bot withdrew the question, its turn failed, or someone pressed **Stop**. A question closes only
+  when you go on in its own conversation: a routine running there, or another Bot's answer coming
+  back to it, leaves it, and one from another
+  chat, another Bot or a routine waits until you answer it. A question from a job a Bot handed to a
+  helper stays open while you talk about something else in the main chat; allow it later and the
+  helper does it in its own conversation. A closed question leaves everything that lists what waits on you at
+  once, the dock above the message box included.
 - **The Bot didn't take your answer.** You answered, and the Bot turned the answer down.
 
 If the Bot had already stopped waiting when you pressed the button, the card says it couldn't send
@@ -1013,10 +1085,12 @@ choose, the new design starts on Auto and today's design on Simplified. Once you
 keeps your choice on your account, so it's the same on every device. In the new design the button
 is in every message box, on Home, in a conversation and in a new subthread, even where there is
 only one model you can use: it then says **Auto**, and Auto stays on, because there is nothing else
-to pick. A Bot that hands its work out (the General Assistant, unless you set it otherwise) answers
-on its own default, so its box says **Auto** too, held on. On a narrow window, Home's **+** opens it
-under **Model**. A Bot connected from outside
-OpenBot runs its own model, so its box has no model button.
+to pick. A Bot that hands its work out to agents (the General Assistant, unless you set it
+otherwise) takes your choice too: the model you pick is the one it answers you on in its chat and
+its subthreads, and the agents it hands work to keep their own models. With no choice, it answers on
+the model set under how it works, or the Bot's default. On a narrow window, Home's **+** opens it
+under **Model**. A Bot connected from outside OpenBot runs its own model, so its box has no model
+button, unless it hands its work out: OpenBot then answers you for it, on the model you pick.
 
 ## When the model declines to answer
 
@@ -1216,6 +1290,23 @@ any other way (your connection, your session ending, a proxy in front of OpenBot
 back with your words, so you can send again.
 
 A Bot can send you any of these files too, with the same exceptions; they arrive as the same card.
+
+### When a Bot asks you for a file
+
+A Bot that needs a file only you have, such as a report, a spreadsheet or an export, asks you for
+it instead of asking you to paste it. Its question is marked with a file, says **Needs a source**
+in the chat, and offers **Add a source** above the message box and on its row under **For review**
+in Inbox. Any Bot can ask this way, one you connected included.
+
+- Press **Add a source**. In the picker, drop one file or press **Choose a file**, add a note if you
+  like, then press **Send file**. The file goes into that conversation and to the Bot with your
+  answer, and nowhere else. Your Bot reads it the way it reads any file you attach.
+- Don't have it? Press **I don't have it**, and the Bot is told once and carries on without it. Or
+  press **Write a reply** and paste the part it needs.
+- Closing the picker answers nothing: the question still waits for you.
+- The chat keeps what happened: **Source added** with the file's name, **Answered without a file**,
+  or **Request ended** if the Bot withdrew it.
+- In a group, a question can't take a file. Attach the file to a message in the group instead.
 
 ## View or download a file in a conversation
 
@@ -1534,6 +1625,11 @@ to use another source. To try the check once more, ask the Bot to hand you its b
 
 While you're in control, paste as you would in your own browser: the page gets it as a paste, so a
 sign-in code pasted into the first of its boxes fills them all.
+
+If you took control yourself, from the Computer, and the Bot tries a step while you have it, the Bot
+waits for you. The card says **Waiting for you to hand back the computer**. Press **Hand back** and
+the Bot does that step and carries on, with nothing for you to type. If you write to the Bot before
+you hand back, it takes your message instead and doesn't do the old step.
 
 A passkey on your own device can't be used in the Bot's browser. The site is told that no passkey was
 given, as when you cancel the passkey window in your own browser, so sign in another way if the site
@@ -2079,9 +2175,10 @@ and every open invitation is a seat. Type a number into **Seats** to see what th
 each seat costs the price of its band (the first few seats at one price, the next ones at another),
 and the breakdown lists each band's seats, what one more seat would add, and the monthly total. **All
 seat rates** lists every band. Past the last listed seat you pay for that many until you agree a
-price with sales. On the free trial, **Set up billing** opens the same payment page as **Add a card**,
-and **Back to billing** goes back. Trying numbers changes nothing. Where there's no price to show,
-Billing offers **See pricing** instead.
+price with sales. The prices show even before your organization can pay by card, the way a pricing
+page shows them before you buy. On the free trial, once your organization can pay by card, **Set up
+billing** opens the same payment page as **Add a card**; **Back to billing** goes back. Trying
+numbers changes nothing. Where there's no price to show, Billing offers **See pricing** instead.
 
 You can also ask your Bot, as an owner or an admin, "What does our plan cost?" or "What would one
 more seat add?". It shows the same three numbers as Estimate your bill, with a link to open it. It
@@ -3182,15 +3279,29 @@ To have it work with other Bots, tap **@** in the message box and pick them: the
 do, such as "Work with Sales and Finance", and Send goes to the Bot, which hands the work to them and reports back in
 its chat while you stay there. In a subthread, tagging a Bot adds it. A subthread a Bot started for you shows "Research is driving" in place of the message box; tap **Take over**
 to write in it yourself, and **+**, then **Hand back to Research**, to give it back, with what it should do next if
-you like. Taking over answers nothing: an approval or a question stays open on its own card. When you come back, a
-line marks what's new.
+you like; the sheet names the work and the Bot. Taking over or handing back answers nothing: an approval or a question
+stays open on its own card, and who controls the Bot's computer stays the same. When you come back, a line marks
+what's new. If the list of what a Bot waits on couldn't load, it says so above the message box, keeps what it had,
+and offers **Retry**.
 
 **What a Bot is waiting on you for** sits just above the message box in its chat: a question, an approval, or work
 that paused at its limit. It shows one at a time; tap "2 / 3" to see them all. Answer right there, or tap **Write a
 reply** to answer a question in your own words in the message box. **Later** puts a request behind the others without
 deciding anything, and **Bring back** returns it. The dock folds to one line while you type. If a request changed or
 was answered elsewhere before your answer arrived, it says so and shows it as it is now; what you wrote can be copied
-or discarded, and is never sent to the changed request.
+or discarded, and is never sent to the changed request. Something new the Bot asks while you're there never takes
+the place of what you're looking at: the count goes up, and the new one waits after it, one tap away. Open the chat
+again and the dock shows what it showed last, unless it was something from elsewhere and the chat itself asked you
+something: that comes first.
+
+**When a request closes somewhere else**, it leaves the dock with a short line that says how it closed: what was
+decided ("Allowed once", "Denied", or that it ran out of time or closed when its work was stopped), who answered and
+where ("By you in Slack", "By someone else in Teams", "By a standing rule"), when, and what came of it: **Done**,
+**Not done**, **Nothing was done**, **Still in progress** or **Outcome unknown**. Press the **×** beside it to put it
+away. Inbox shows the same line under a row that closed, and, opened, says so and offers no answer. An approval's card
+in a subthread shows it under its answer. When the work was stopped while an allowed action ran, and the app that ran
+it later said what happened, the line says the outcome was corrected and when. A request you answer in this window
+folds away on its own, without a line.
 
 **Subthreads** lists your subthreads in three parts: **Pinned**, **For review** (where a Bot waits on you) and
 **Subthreads**, with **You're driving**, **Bots are driving** or **All subthreads** at its heading. That choice never

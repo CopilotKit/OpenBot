@@ -30,6 +30,13 @@ import {
 } from "@/components/ui/dialog";
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { conversationAt } from "@/lib/channels/conversation-at";
 import { opensAsGroup } from "@/lib/channels/kind";
@@ -53,6 +60,7 @@ import {
 } from "@/lib/search/match";
 import {
   conversationSearchQueryOptions,
+  drivenBy,
   fileSearchQueryOptions,
   isFiltered,
   NO_FILTERS,
@@ -92,6 +100,8 @@ const MORE = 15;
 /** How many Bots a search shows before More Bots. */
 const BOTS_FOUND = 8;
 const SEARCH_DEBOUNCE_MS = 250;
+/** The Bot filter's choice of no Bot in particular. */
+const ALL_BOTS = "All Bots";
 
 /** The search text, settled for a moment, so a request isn't sent for every keystroke. */
 function useDebounced(value: string, ms: number) {
@@ -132,6 +142,7 @@ type Tag = { key: string; text: string; without: SearchFilters };
 function tagsOf(
   filters: SearchFilters,
   botName: (id: string) => string | undefined,
+  searching: boolean,
 ): Tag[] {
   const tags: Tag[] = [];
   if (filters.botId)
@@ -140,12 +151,21 @@ function tagsOf(
       text: botName(filters.botId) ?? "One Bot",
       without: { ...filters, botId: undefined },
     });
-  if (filters.driver !== "you")
+  // The design's default is no chip; with words, a "You" the person picked narrows them, so shows.
+  const leader = drivenBy(filters, searching);
+  if (leader && (leader !== "you" || searching)) {
+    const { driverPicked: _picked, ...rest } = filters;
     tags.push({
       key: "driver",
-      text: filters.driver === "all" ? "All subthreads" : "Bot-led",
-      without: { ...filters, driver: "you" },
+      text:
+        leader === "all"
+          ? "All subthreads"
+          : leader === "bot"
+            ? "Bot-led"
+            : "Led by you",
+      without: { ...rest, driver: "you" },
     });
+  }
   for (const trait of filters.traits)
     tags.push({
       key: trait,
@@ -175,7 +195,7 @@ export function SearchMenuBody({
   const navigate = useNavigate();
   const id = useId();
   const field = useRef<HTMLInputElement>(null);
-  const botField = useRef<HTMLSelectElement>(null);
+  const botField = useRef<HTMLButtonElement>(null);
   const [text, setText] = useState(returnedTo?.text ?? "");
   const [filters, setFilters] = useState<SearchFilters>(
     returnedTo?.filters ?? NO_FILTERS,
@@ -202,6 +222,8 @@ export function SearchMenuBody({
     subthreadSearch: capabilities?.subthreadSearch === true,
   };
   const fileSearch = capabilities?.fileSearch === true;
+  // The server names the message a search found, and quotes it (`matchedMessage`).
+  const serverQuotes = capabilities?.conversationActivityMessageId === true;
   // Only a server that reads the filters is offered them.
   const chosen = serves.listFilters ? filters : NO_FILTERS;
   const filtered = isFiltered(chosen);
@@ -391,7 +413,9 @@ export function SearchMenuBody({
     filtersChosen.current = true;
     setFilters({ ...NO_FILTERS, botId: scopeBot });
   }, [scopeBot]);
-  const tags = serves.listFilters ? tagsOf(filters, botName) : [];
+  const tags = serves.listFilters ? tagsOf(filters, botName, enough) : [];
+  // Who leads what the words find: not set while the design's default gives way to words.
+  const leader = drivenBy(filters, enough);
 
   const shownActions = filtered
     ? []
@@ -468,6 +492,8 @@ export function SearchMenuBody({
   const conversationResults: Result[] = [
     ...conversationRows.map((channel) => {
       const archived = Boolean(channel.archivedAt);
+      // The message the words were found in, where the server can name it: it opens there.
+      const at = trimmed ? channel.matchedMessage?.id : undefined;
       return {
         id: `conversation-${channel.id}`,
         // What the sidebar calls it: a main chat "Chat with {Bot}", by the Bot's name as listed now.
@@ -477,20 +503,26 @@ export function SearchMenuBody({
         ),
         detail:
           (archived ? "Archived · " : "") +
-          (trimmed ? matchLine(channel, trimmed) : channel.name),
+          (trimmed ? matchLine(channel, trimmed, serverQuotes) : channel.name),
         media: archived ? (
           <ListIcon.archive aria-hidden="true" className="search-menu-icon" />
         ) : (
           <ListIcon.chat aria-hidden="true" className="search-menu-icon" />
         ),
-        run: go(
-          () =>
-            void navigate({
-              to: opensAsGroup(channel)
-                ? "/group/$channelId"
-                : "/channel/$channelId",
-              params: { channelId: channel.id },
-            }),
+        /*
+         * At the message the words were in, marked, as Slack opens a search hit (`conversationAt`: a
+         * group's page is reached through the channel page's redirect, its hash kept). Found by what
+         * it is called, or where the message can't be named, it opens as it always has.
+         */
+        run: go(() =>
+          at
+            ? void navigate(conversationAt(channel.id, at))
+            : void navigate({
+                to: opensAsGroup(channel)
+                  ? "/group/$channelId"
+                  : "/channel/$channelId",
+                params: { channelId: channel.id },
+              }),
         ),
       };
     }),
@@ -737,25 +769,32 @@ export function SearchMenuBody({
         >
           <div className="search-menu-scope">
             <div className="search-menu-bot">
-              <select
-                aria-label="Conversations with a Bot"
-                onChange={(event) =>
-                  change({
-                    ...filters,
-                    botId: event.target.value || undefined,
-                  })
+              <Select
+                items={[
+                  { value: null, label: ALL_BOTS },
+                  ...myBots.map((bot) => ({ value: bot.id, label: bot.name })),
+                ]}
+                onValueChange={(next) =>
+                  change({ ...filters, botId: next ?? undefined })
                 }
-                ref={botField}
-                value={filters.botId ?? ""}
+                value={filters.botId ?? null}
               >
-                <option value="">All Bots</option>
-                {myBots.map((bot) => (
-                  <option key={bot.id} value={bot.id}>
-                    {bot.name}
-                  </option>
-                ))}
-              </select>
-              <ListIcon.choose aria-hidden="true" />
+                <SelectTrigger
+                  aria-label="Conversations with a Bot"
+                  className="search-menu-bot-menu"
+                  ref={botField}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="start">
+                  <SelectItem value={null}>{ALL_BOTS}</SelectItem>
+                  {myBots.map((bot) => (
+                    <SelectItem key={bot.id} value={bot.id}>
+                      {bot.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             {personalOrder ? (
               <fieldset className="search-menu-leader">
@@ -768,12 +807,16 @@ export function SearchMenuBody({
                   ] as const
                 ).map(([value, label]) => (
                   <Choice
-                    checked={filters.driver === value}
+                    checked={leader === value}
                     key={value}
                     label={label}
                     name={`${id}-leader`}
                     onChange={() =>
-                      change({ ...filters, driver: value as SearchDriver })
+                      change({
+                        ...filters,
+                        driver: value as SearchDriver,
+                        driverPicked: true,
+                      })
                     }
                     type="radio"
                   />

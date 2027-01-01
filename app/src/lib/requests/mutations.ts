@@ -11,8 +11,14 @@ import {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { approvalsKey } from "@/lib/approvals";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import { uploadAttachment } from "@/lib/channels/upload";
 import { ClientError } from "@/lib/client";
 import { inBackground } from "@/lib/in-background";
+import {
+  forgetAnsweredHere,
+  noteAnsweredHere,
+  requestNames,
+} from "@/lib/requests/answered-here";
 import { type BotRequest, ME, requestKeys } from "@/lib/requests/queries";
 
 /**
@@ -52,6 +58,7 @@ function settle(queryClient: QueryClient, request: BotRequest) {
 function readAgain(queryClient: QueryClient) {
   inBackground(
     queryClient.invalidateQueries({ queryKey: ["requests", "open"] }),
+    queryClient.invalidateQueries({ queryKey: ["requests", "closed"] }),
     queryClient.invalidateQueries({ queryKey: approvalsKey }),
     queryClient.invalidateQueries({ queryKey: botLifecycleKeys.attention }),
   );
@@ -87,6 +94,47 @@ export const lostOnTheWay = (error: unknown) => !(error instanceof ClientError);
 /** One of: a decision on an approval, the person's words on a question, a choice on a paused run. */
 export type RequestAnswer = Omit<AnswerBotRequestBody, "version">;
 
+/** Send one answer, under the request's and version's one key. */
+function sendAnswer(request: BotRequest, answer: RequestAnswer) {
+  const { key } = keyFor("answer", request);
+  // Noted before it goes, so a hint that it closed, arriving before the answer's own reply, is known
+  // for this tab's own answer (`answered-here.ts`).
+  noteAnsweredHere(...requestNames(request));
+  return answerRequest(
+    organizationId(),
+    ME,
+    request.id,
+    { version: request.version, ...answer },
+    { "Idempotency-Key": key },
+    { fallback: "Your answer couldn't be sent. Try again." },
+  );
+}
+
+function answered(
+  queryClient: QueryClient,
+  request: BotRequest,
+  now: BotRequest,
+) {
+  keys.delete(keyFor("answer", request).name);
+  settle(queryClient, now);
+  readAgain(queryClient);
+}
+
+function notAnswered(
+  queryClient: QueryClient,
+  request: BotRequest,
+  error: unknown,
+) {
+  // A verdict from the server ends this write; a dropped connection keeps its key for the retry.
+  if (lostOnTheWay(error)) return;
+  keys.delete(keyFor("answer", request).name);
+  // Refused: whatever closed or changed it, it wasn't this tab's answer.
+  forgetAnsweredHere(...requestNames(request));
+  const conflict = conflictOf(error);
+  if (conflict?.request) settle(queryClient, conflict.request);
+  if (conflict) readAgain(queryClient);
+}
+
 /** Answer a request, at the version the person saw. The answer is the server's to carry to the Bot. */
 export const answerRequestMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
@@ -96,30 +144,46 @@ export const answerRequestMutationOptions = (queryClient: QueryClient) =>
     }: {
       request: BotRequest;
       answer: RequestAnswer;
+    }) => sendAnswer(request, answer),
+    onSuccess: (now, { request }) => answered(queryClient, request, now),
+    onError: (error, { request }) => notAnswered(queryClient, request, error),
+  });
+
+/**
+ * GIVE A FILE TO A QUESTION THAT ASKED FOR ONE (`question.wants: "file"`): the file goes up to the
+ * request's conversation through the composer's own upload (`uploadAttachment`: in parts where the
+ * server takes them, each request tried again while its failure may pass), then the request is
+ * answered with the upload's id, at the version the person saw. The server checks the file is the
+ * person's own unsent upload there, and hands it to the Bot with the answer: the Bot's tool call
+ * never carries it.
+ */
+export const giveFileMutationOptions = (queryClient: QueryClient) =>
+  mutationOptions({
+    mutationFn: async ({
+      request,
+      file,
+      note,
+    }: {
+      request: BotRequest;
+      file: File;
+      /** Words the person adds, or none. */
+      note?: string | undefined;
     }) => {
-      const { key } = keyFor("answer", request);
-      return answerRequest(
-        organizationId(),
-        ME,
-        request.id,
-        { version: request.version, ...answer },
-        { "Idempotency-Key": key },
-        { fallback: "Your answer couldn't be sent. Try again." },
-      );
+      if (!request.conversationId)
+        throw new Error("This request has no conversation to take a file.");
+      const uploaded = await uploadAttachment({
+        channelId: request.conversationId,
+        file,
+        fallback: `'${file.name}' couldn't be uploaded. Try again.`,
+      });
+      const words = note?.trim();
+      return sendAnswer(request, {
+        file: { attachmentId: uploaded.id },
+        ...(words ? { response: words } : {}),
+      });
     },
-    onSuccess: (answered, { request }) => {
-      keys.delete(keyFor("answer", request).name);
-      settle(queryClient, answered);
-      readAgain(queryClient);
-    },
-    onError: (error, { request }) => {
-      // A verdict from the server ends this write; a dropped connection keeps its key for the retry.
-      if (lostOnTheWay(error)) return;
-      keys.delete(keyFor("answer", request).name);
-      const conflict = conflictOf(error);
-      if (conflict?.request) settle(queryClient, conflict.request);
-      if (conflict) readAgain(queryClient);
-    },
+    onSuccess: (now, { request }) => answered(queryClient, request, now),
+    onError: (error, { request }) => notAnswered(queryClient, request, error),
   });
 
 /** Put a request off until Later, at the version the person saw. Nothing is decided. */

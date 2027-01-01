@@ -91,6 +91,8 @@ export type ConversationServer = {
   ownLicence: (on: boolean) => void;
   /** Whether a run stays under way once it has begun, so Stop stays on screen, from here on. */
   holdsRuns: (on: boolean) => void;
+  /** Ends the run under way that `holdsRuns` kept open, its answer finished, as the Bot ending its turn. */
+  finishRun: () => void;
   /**
    * A turn sent from another device, as the person's `text`: under way on the server, its first
    * words streamed, until `finish` ends it. So a test can send while a turn it did not start goes on.
@@ -531,6 +533,16 @@ export async function startConversationServer({
     },
     holdsRuns: (on) => {
       holdsRuns = on;
+    },
+    finishRun: () => {
+      const run = scene.current;
+      if (!run || run.over) return;
+      emit(run, { type: "TEXT_MESSAGE_END", messageId: `reply-${run.id}` });
+      emit(run, { type: "RUN_FINISHED" });
+      run.over = true;
+      for (const send of scene.listeners)
+        send("stream_idle", { latestEventId: `event-${seq}` });
+      scene.listeners.clear();
     },
     elsewhere: (text) => {
       // Started as a turn sent from another device: under way, and kept so until `finish`.

@@ -69,6 +69,8 @@ export const ListTasksQueryParams = zod.object({
     ),
 });
 
+export const listTasksResponseTasksItemRunNumberMin = 1;
+
 export const listTasksResponseNextCursorMax = 4096;
 
 export const listTasksResponseNextCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -159,6 +161,50 @@ export const ListTasksResponse = zod.object({
           .nullish()
           .describe(
             "When the person stopped its run. Its status is failed while this is set. Null or absent otherwise, and once it carries on.",
+          ),
+        jobState: zod
+          .string()
+          .optional()
+          .describe(
+            "Where a task stands as a job: handed out and not yet started, at work, waiting for the person, finished with its result, failed (a reply or trying again carries it on), or stopped, by the person when `stoppedAt` is set and by OpenBot when `stopReason` is. Unlike `status`, a task the person stopped reads stopped here. Absent from a server that does not say. An app reads a value it doesn't know as nothing to say.",
+          ),
+        runNumber: zod
+          .int()
+          .min(listTasksResponseTasksItemRunNumberMin)
+          .optional()
+          .describe(
+            "Which run of the task this is, counting from 1. Every run keeps the task's id; a reply that carries it on, or trying it again, starts the next run. Absent from a server that does not count them.",
+          ),
+        successRecord: zod
+          .union([
+            zod
+              .object({
+                recordedAt: zod.iso
+                  .datetime({ offset: true })
+                  .describe("When it was written."),
+                result: zod
+                  .string()
+                  .describe("The result the task must reach, in one line."),
+                source: zod
+                  .string()
+                  .nullable()
+                  .describe(
+                    "The account or source the task works from, such as an inbox or a spreadsheet. Null when none was named.",
+                  ),
+                limit: zod
+                  .string()
+                  .describe(
+                    "What a task may do on its way to its result: anything its Bot may, only read, or read and draft without sending, sharing, publishing or paying. OpenBot refuses a step past the limit. An app reads a value it doesn't know as nothing to say.",
+                  ),
+              })
+              .describe(
+                "What counts as success for a task, written when it was handed out.",
+              ),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            "What the task was handed out to achieve, written when it was handed out. Null for a task handed out without one, and absent from a server that does not keep it.",
           ),
         canTryAgain: zod
           .boolean()
@@ -280,6 +326,8 @@ export const GetTaskParams = zod.object({
     .describe("The task's id."),
 });
 
+export const getTaskResponseTaskRunNumberMin = 1;
+
 export const GetTaskResponse = zod.object({
   task: zod
     .object({
@@ -365,6 +413,50 @@ export const GetTaskResponse = zod.object({
         .nullish()
         .describe(
           "When the person stopped its run. Its status is failed while this is set. Null or absent otherwise, and once it carries on.",
+        ),
+      jobState: zod
+        .string()
+        .optional()
+        .describe(
+          "Where a task stands as a job: handed out and not yet started, at work, waiting for the person, finished with its result, failed (a reply or trying again carries it on), or stopped, by the person when `stoppedAt` is set and by OpenBot when `stopReason` is. Unlike `status`, a task the person stopped reads stopped here. Absent from a server that does not say. An app reads a value it doesn't know as nothing to say.",
+        ),
+      runNumber: zod
+        .int()
+        .min(getTaskResponseTaskRunNumberMin)
+        .optional()
+        .describe(
+          "Which run of the task this is, counting from 1. Every run keeps the task's id; a reply that carries it on, or trying it again, starts the next run. Absent from a server that does not count them.",
+        ),
+      successRecord: zod
+        .union([
+          zod
+            .object({
+              recordedAt: zod.iso
+                .datetime({ offset: true })
+                .describe("When it was written."),
+              result: zod
+                .string()
+                .describe("The result the task must reach, in one line."),
+              source: zod
+                .string()
+                .nullable()
+                .describe(
+                  "The account or source the task works from, such as an inbox or a spreadsheet. Null when none was named.",
+                ),
+              limit: zod
+                .string()
+                .describe(
+                  "What a task may do on its way to its result: anything its Bot may, only read, or read and draft without sending, sharing, publishing or paying. OpenBot refuses a step past the limit. An app reads a value it doesn't know as nothing to say.",
+                ),
+            })
+            .describe(
+              "What counts as success for a task, written when it was handed out.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "What the task was handed out to achieve, written when it was handed out. Null for a task handed out without one, and absent from a server that does not keep it.",
         ),
       canTryAgain: zod
         .boolean()
@@ -601,6 +693,8 @@ export const ResolveTaskHeader = zod.object({
     ),
 });
 
+export const resolveTaskResponseTaskRunNumberMin = 1;
+
 export const ResolveTaskResponse = zod.object({
   task: zod
     .object({
@@ -686,6 +780,50 @@ export const ResolveTaskResponse = zod.object({
         .nullish()
         .describe(
           "When the person stopped its run. Its status is failed while this is set. Null or absent otherwise, and once it carries on.",
+        ),
+      jobState: zod
+        .string()
+        .optional()
+        .describe(
+          "Where a task stands as a job: handed out and not yet started, at work, waiting for the person, finished with its result, failed (a reply or trying again carries it on), or stopped, by the person when `stoppedAt` is set and by OpenBot when `stopReason` is. Unlike `status`, a task the person stopped reads stopped here. Absent from a server that does not say. An app reads a value it doesn't know as nothing to say.",
+        ),
+      runNumber: zod
+        .int()
+        .min(resolveTaskResponseTaskRunNumberMin)
+        .optional()
+        .describe(
+          "Which run of the task this is, counting from 1. Every run keeps the task's id; a reply that carries it on, or trying it again, starts the next run. Absent from a server that does not count them.",
+        ),
+      successRecord: zod
+        .union([
+          zod
+            .object({
+              recordedAt: zod.iso
+                .datetime({ offset: true })
+                .describe("When it was written."),
+              result: zod
+                .string()
+                .describe("The result the task must reach, in one line."),
+              source: zod
+                .string()
+                .nullable()
+                .describe(
+                  "The account or source the task works from, such as an inbox or a spreadsheet. Null when none was named.",
+                ),
+              limit: zod
+                .string()
+                .describe(
+                  "What a task may do on its way to its result: anything its Bot may, only read, or read and draft without sending, sharing, publishing or paying. OpenBot refuses a step past the limit. An app reads a value it doesn't know as nothing to say.",
+                ),
+            })
+            .describe(
+              "What counts as success for a task, written when it was handed out.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "What the task was handed out to achieve, written when it was handed out. Null for a task handed out without one, and absent from a server that does not keep it.",
         ),
       canTryAgain: zod
         .boolean()
@@ -811,6 +949,8 @@ export const ReopenTaskHeader = zod.object({
     ),
 });
 
+export const reopenTaskResponseTaskRunNumberMin = 1;
+
 export const ReopenTaskResponse = zod.object({
   task: zod
     .object({
@@ -896,6 +1036,50 @@ export const ReopenTaskResponse = zod.object({
         .nullish()
         .describe(
           "When the person stopped its run. Its status is failed while this is set. Null or absent otherwise, and once it carries on.",
+        ),
+      jobState: zod
+        .string()
+        .optional()
+        .describe(
+          "Where a task stands as a job: handed out and not yet started, at work, waiting for the person, finished with its result, failed (a reply or trying again carries it on), or stopped, by the person when `stoppedAt` is set and by OpenBot when `stopReason` is. Unlike `status`, a task the person stopped reads stopped here. Absent from a server that does not say. An app reads a value it doesn't know as nothing to say.",
+        ),
+      runNumber: zod
+        .int()
+        .min(reopenTaskResponseTaskRunNumberMin)
+        .optional()
+        .describe(
+          "Which run of the task this is, counting from 1. Every run keeps the task's id; a reply that carries it on, or trying it again, starts the next run. Absent from a server that does not count them.",
+        ),
+      successRecord: zod
+        .union([
+          zod
+            .object({
+              recordedAt: zod.iso
+                .datetime({ offset: true })
+                .describe("When it was written."),
+              result: zod
+                .string()
+                .describe("The result the task must reach, in one line."),
+              source: zod
+                .string()
+                .nullable()
+                .describe(
+                  "The account or source the task works from, such as an inbox or a spreadsheet. Null when none was named.",
+                ),
+              limit: zod
+                .string()
+                .describe(
+                  "What a task may do on its way to its result: anything its Bot may, only read, or read and draft without sending, sharing, publishing or paying. OpenBot refuses a step past the limit. An app reads a value it doesn't know as nothing to say.",
+                ),
+            })
+            .describe(
+              "What counts as success for a task, written when it was handed out.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "What the task was handed out to achieve, written when it was handed out. Null for a task handed out without one, and absent from a server that does not keep it.",
         ),
       canTryAgain: zod
         .boolean()
@@ -1021,6 +1205,8 @@ export const RetryTaskHeader = zod.object({
     ),
 });
 
+export const retryTaskResponseTaskRunNumberMin = 1;
+
 export const RetryTaskResponse = zod.object({
   task: zod
     .object({
@@ -1106,6 +1292,50 @@ export const RetryTaskResponse = zod.object({
         .nullish()
         .describe(
           "When the person stopped its run. Its status is failed while this is set. Null or absent otherwise, and once it carries on.",
+        ),
+      jobState: zod
+        .string()
+        .optional()
+        .describe(
+          "Where a task stands as a job: handed out and not yet started, at work, waiting for the person, finished with its result, failed (a reply or trying again carries it on), or stopped, by the person when `stoppedAt` is set and by OpenBot when `stopReason` is. Unlike `status`, a task the person stopped reads stopped here. Absent from a server that does not say. An app reads a value it doesn't know as nothing to say.",
+        ),
+      runNumber: zod
+        .int()
+        .min(retryTaskResponseTaskRunNumberMin)
+        .optional()
+        .describe(
+          "Which run of the task this is, counting from 1. Every run keeps the task's id; a reply that carries it on, or trying it again, starts the next run. Absent from a server that does not count them.",
+        ),
+      successRecord: zod
+        .union([
+          zod
+            .object({
+              recordedAt: zod.iso
+                .datetime({ offset: true })
+                .describe("When it was written."),
+              result: zod
+                .string()
+                .describe("The result the task must reach, in one line."),
+              source: zod
+                .string()
+                .nullable()
+                .describe(
+                  "The account or source the task works from, such as an inbox or a spreadsheet. Null when none was named.",
+                ),
+              limit: zod
+                .string()
+                .describe(
+                  "What a task may do on its way to its result: anything its Bot may, only read, or read and draft without sending, sharing, publishing or paying. OpenBot refuses a step past the limit. An app reads a value it doesn't know as nothing to say.",
+                ),
+            })
+            .describe(
+              "What counts as success for a task, written when it was handed out.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "What the task was handed out to achieve, written when it was handed out. Null for a task handed out without one, and absent from a server that does not keep it.",
         ),
       canTryAgain: zod
         .boolean()
@@ -1231,6 +1461,8 @@ export const StopTaskHeader = zod.object({
     ),
 });
 
+export const stopTaskResponseTaskRunNumberMin = 1;
+
 export const StopTaskResponse = zod.object({
   task: zod
     .object({
@@ -1316,6 +1548,50 @@ export const StopTaskResponse = zod.object({
         .nullish()
         .describe(
           "When the person stopped its run. Its status is failed while this is set. Null or absent otherwise, and once it carries on.",
+        ),
+      jobState: zod
+        .string()
+        .optional()
+        .describe(
+          "Where a task stands as a job: handed out and not yet started, at work, waiting for the person, finished with its result, failed (a reply or trying again carries it on), or stopped, by the person when `stoppedAt` is set and by OpenBot when `stopReason` is. Unlike `status`, a task the person stopped reads stopped here. Absent from a server that does not say. An app reads a value it doesn't know as nothing to say.",
+        ),
+      runNumber: zod
+        .int()
+        .min(stopTaskResponseTaskRunNumberMin)
+        .optional()
+        .describe(
+          "Which run of the task this is, counting from 1. Every run keeps the task's id; a reply that carries it on, or trying it again, starts the next run. Absent from a server that does not count them.",
+        ),
+      successRecord: zod
+        .union([
+          zod
+            .object({
+              recordedAt: zod.iso
+                .datetime({ offset: true })
+                .describe("When it was written."),
+              result: zod
+                .string()
+                .describe("The result the task must reach, in one line."),
+              source: zod
+                .string()
+                .nullable()
+                .describe(
+                  "The account or source the task works from, such as an inbox or a spreadsheet. Null when none was named.",
+                ),
+              limit: zod
+                .string()
+                .describe(
+                  "What a task may do on its way to its result: anything its Bot may, only read, or read and draft without sending, sharing, publishing or paying. OpenBot refuses a step past the limit. An app reads a value it doesn't know as nothing to say.",
+                ),
+            })
+            .describe(
+              "What counts as success for a task, written when it was handed out.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "What the task was handed out to achieve, written when it was handed out. Null for a task handed out without one, and absent from a server that does not keep it.",
         ),
       canTryAgain: zod
         .boolean()
@@ -1455,6 +1731,8 @@ export const RedirectTaskBody = zod.object({
     .describe("What the task is told, in the caller's words."),
 });
 
+export const redirectTaskResponseTaskRunNumberMin = 1;
+
 export const RedirectTaskResponse = zod.object({
   task: zod
     .object({
@@ -1540,6 +1818,50 @@ export const RedirectTaskResponse = zod.object({
         .nullish()
         .describe(
           "When the person stopped its run. Its status is failed while this is set. Null or absent otherwise, and once it carries on.",
+        ),
+      jobState: zod
+        .string()
+        .optional()
+        .describe(
+          "Where a task stands as a job: handed out and not yet started, at work, waiting for the person, finished with its result, failed (a reply or trying again carries it on), or stopped, by the person when `stoppedAt` is set and by OpenBot when `stopReason` is. Unlike `status`, a task the person stopped reads stopped here. Absent from a server that does not say. An app reads a value it doesn't know as nothing to say.",
+        ),
+      runNumber: zod
+        .int()
+        .min(redirectTaskResponseTaskRunNumberMin)
+        .optional()
+        .describe(
+          "Which run of the task this is, counting from 1. Every run keeps the task's id; a reply that carries it on, or trying it again, starts the next run. Absent from a server that does not count them.",
+        ),
+      successRecord: zod
+        .union([
+          zod
+            .object({
+              recordedAt: zod.iso
+                .datetime({ offset: true })
+                .describe("When it was written."),
+              result: zod
+                .string()
+                .describe("The result the task must reach, in one line."),
+              source: zod
+                .string()
+                .nullable()
+                .describe(
+                  "The account or source the task works from, such as an inbox or a spreadsheet. Null when none was named.",
+                ),
+              limit: zod
+                .string()
+                .describe(
+                  "What a task may do on its way to its result: anything its Bot may, only read, or read and draft without sending, sharing, publishing or paying. OpenBot refuses a step past the limit. An app reads a value it doesn't know as nothing to say.",
+                ),
+            })
+            .describe(
+              "What counts as success for a task, written when it was handed out.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "What the task was handed out to achieve, written when it was handed out. Null for a task handed out without one, and absent from a server that does not keep it.",
         ),
       canTryAgain: zod
         .boolean()

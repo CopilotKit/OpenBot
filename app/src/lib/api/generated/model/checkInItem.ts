@@ -3,6 +3,7 @@
  */
 import type { CheckInItemFeedback } from "./checkInItemFeedback";
 import type { CheckInItemOriginBot } from "./checkInItemOriginBot";
+import type { CheckInItemTask } from "./checkInItemTask";
 import type { TaskListSpeed } from "./taskListSpeed";
 
 /**
@@ -60,10 +61,12 @@ export interface CheckInItem {
   /** How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today is never pushed and waits for the morning brief. A server from before speeds leaves it out; read that as today. */
   speed?: TaskListSpeed;
   /**
-   * Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem's `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.
+   * Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem's `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (`task` names it), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.
    * @nullable
    */
   conversationId?: string | null;
+  /** Where Work on it made the item a task (a server that runs tasks in conversations of their own): the task, whose state getTask reads, and its conversation, where the work goes on. Null while it is open, where it became no task, and once that conversation is deleted. A server from before leaves it out. */
+  task?: CheckInItemTask | null;
   /**
    * What the Bot suggested the person reply with, in its order, written when it raised the item: an app offers each as a reply on the item's page. Empty when it wrote none. Absent from a server from before.
    * @maxItems 3

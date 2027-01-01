@@ -1,7 +1,3 @@
-import { BOT_GRANTS_READ_PATH } from "./bot-grants-api";
-import { CONVERSATIONS_PATH, problem, ROUTE_PATH } from "./conversations-api";
-import "./home-fallback-routing.fixture";
-
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -22,6 +18,11 @@ import { billingKey } from "@/lib/licence/billing";
 import { pluginKeys } from "@/lib/plugins/queries";
 import { queryClient as appQueryClient } from "@/query-client";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
+import { BOT_GRANTS_READ_PATH } from "./bot-grants-api";
+import { CONVERSATIONS_PATH, problem, ROUTE_PATH } from "./conversations-api";
+import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
+
+await drawHomeWithoutSidebarToggle();
 
 beforeAll(() => {
   GlobalRegistrator.register();

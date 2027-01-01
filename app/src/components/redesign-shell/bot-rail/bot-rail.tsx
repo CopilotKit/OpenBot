@@ -44,9 +44,9 @@ export function BotRail() {
   const ungroupRef = useRef<HTMLDivElement>(null);
   const listId = useId();
   const { order, arrangeable } = model;
-  // Inbox's badge is the number its For review tab shows, so the two always agree; the Bots' asks
-  // stand in only until the list has been read.
-  const forReview = useInboxCount() ?? model.forReview;
+  // Inbox's badge is the number its For review tab shows, so the two always agree: nothing until the
+  // list has been read, never a count of the app's own in its place.
+  const forReview = useInboxCount();
   const namesOpen = shell.namesOpen;
   const arrange = useRailArrange({
     model,

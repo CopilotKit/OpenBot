@@ -279,8 +279,17 @@ export function buildTaskList(
  */
 export function needsYouCount(list: TaskList): number {
   const counted = list.counts?.needsYou;
+  /*
+   * What the person put off for Later waits, and counts for nothing until it comes back: the server's
+   * Needs you less its Later (TaskListCounts.later), the web app's For review count. FOUND 1 JAN 2027:
+   * the tab counted a request put off for Later as one more thing waiting.
+   */
+  const later = list.counts?.later;
   return typeof counted === "number" && counted >= 0
-    ? counted
+    ? Math.max(
+        0,
+        counted - (typeof later === "number" && later > 0 ? later : 0),
+      )
     : list.needs_you.length;
 }
 

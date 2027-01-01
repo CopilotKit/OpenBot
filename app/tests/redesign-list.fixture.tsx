@@ -25,7 +25,8 @@ import { OrganizationsServed } from "./organizations-served";
  * query in `window.reads`, and anything it doesn't answer in `window.unanswered`.
  *
  * `?frame=phone` mounts the real frame around a page with one button, which opens the phone's
- * Subthreads full screen in the side panel as the Subthreads tab will, each row in a stand-in swipe.
+ * Subthreads full screen in the side panel as the Subthreads tab will, each row in a stand-in swipe;
+ * another opens the phone's Bots in its place. `window.appNavigate(href)` moves within the app.
  */
 const ACME = { id: "org_acme", slug: "acme", name: "Acme" };
 type Wire = {
@@ -513,6 +514,13 @@ function PhonePage() {
         Subthreads, as the phone shell opens them
       </button>
       <button
+        id="open-phone-bots"
+        onClick={() => openPhoneList("bots")}
+        type="button"
+      >
+        Bots
+      </button>
+      <button
         id="open-phone-tab"
         onClick={() =>
           openPhoneList("chats", {
@@ -548,6 +556,17 @@ const frameRouter = createRouter({
     }),
   ]),
 });
+
+/*
+ * Moves within the app as a link does, with nothing read again that is still fresh: how a list is
+ * left and opened again with its rows already read.
+ */
+declare global {
+  interface Window {
+    appNavigate?: (href: string) => Promise<void>;
+  }
+}
+window.appNavigate = (href) => router.navigate({ href });
 
 const root = document.getElementById("root");
 if (root)

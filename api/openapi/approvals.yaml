@@ -3827,6 +3827,20 @@ components:
         account:
           type: string
           description: Which of the person's accounts at the app, where they hold several.
+        toolTitle:
+          type: string
+          maxLength: 81
+          description: >-
+            The tool's own name for people, as its app listed it: an MCP
+            tool's title (or its annotations' title), or a broker's display
+            name. Absent where the app gave none, and for OpenBot's own
+            tools, whose words are their own. A client shows it in place of
+            the tool's name.
+        appTitle:
+          type: string
+          description: >-
+            The name of the app the action calls, as the Apps page shows it.
+            Absent for OpenBot's own tools and for an action on no app.
         pictures:
           type: array
           maxItems: 10
@@ -4008,6 +4022,15 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/QuestionPart'
+        wants:
+          type: string
+          description: >-
+            What the answer must carry besides words. file: the Bot asked for a
+            file only the person has, so a client offers a file picker, and the
+            question is answered through answerRequest with the file. Absent
+            for a question answered in words. A client reads a value it doesn't
+            know as a question answered in words.
+          x-extensible-enum: [file]
         createdAt:
           type: string
           format: date-time
