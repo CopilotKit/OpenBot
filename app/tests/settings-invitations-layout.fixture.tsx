@@ -69,7 +69,11 @@ queryClient.setQueryData(organizationKeys.mine(), {
 
 const invitation = {
   id: "inv_1",
-  organization: { id: "org_acme", slug: "acme-research", name: "Acme Research" },
+  organization: {
+    id: "org_acme",
+    slug: "acme-research",
+    name: "Acme Research",
+  },
   role: "member",
   status: "pending",
   invitedBy: { name: "Lee Park", email: "lee.park@example.com" },

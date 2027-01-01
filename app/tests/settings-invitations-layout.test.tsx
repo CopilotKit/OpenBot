@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { afterAll, beforeAll, describe } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
@@ -272,9 +272,9 @@ describe.skipIf(!asked)("Settings' pages, wherever the app keeps them", () => {
     test(`a page of the app's own stays in the chat's frame, ${engine}`, async () => {
       const page = await open("/", engine, "light", WIDE, "main[aria-label]");
       try {
-        await expectSettled(() =>
-          page.locator(".settings-nav").count(),
-        ).toBe(0);
+        await expectSettled(() => page.locator(".settings-nav").count()).toBe(
+          0,
+        );
       } finally {
         await page.close();
       }

@@ -42,9 +42,7 @@ const marked = readdirSync(ROUTES)
 describe("Settings' pages at other addresses", () => {
   test("the app has some, invitations among them", () => {
     expect(marked.map(({ address }) => address)).toContain("/invitations");
-    expect(marked.map(({ address }) => address)).toContain(
-      "/invitations/x",
-    );
+    expect(marked.map(({ address }) => address)).toContain("/invitations/x");
   });
 
   test("every route that says it is Settings' is drawn in Settings' frame, with its entry lit", () => {
@@ -69,9 +67,14 @@ describe("Settings' pages at other addresses", () => {
 
   test("the chat's own pages stay out of it", () => {
     expect(
-      ["/", "/inbox", "/bots/x", "/channel/x", "/routines", "/invitationsx"].filter(
-        inSettings,
-      ),
+      [
+        "/",
+        "/inbox",
+        "/bots/x",
+        "/channel/x",
+        "/routines",
+        "/invitationsx",
+      ].filter(inSettings),
     ).toEqual([]);
   });
 });

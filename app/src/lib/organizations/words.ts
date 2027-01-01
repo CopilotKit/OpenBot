@@ -1,10 +1,10 @@
+import { formatDate } from "@openbot/shared/time-text";
 import {
   isKnownRole,
   isOrganizationAdmin,
   type KnownRole,
   knownRole,
 } from "@/lib/auth/roles";
-import { formatDate } from "@openbot/shared/time-text";
 import type {
   OrganizationMemberSummary,
   ReceivedInvitation,
@@ -198,7 +198,8 @@ export function acceptingNote(
   hosted: boolean,
   currentOrganization: string | undefined,
 ): string {
-  if (hosted) return "Accepting starts you working in the organization you join.";
+  if (hosted)
+    return "Accepting starts you working in the organization you join.";
   return currentOrganization
     ? `Accepting keeps you in ${currentOrganization}.`
     : "Accepting keeps you where you are until you switch.";

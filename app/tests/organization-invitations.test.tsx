@@ -672,9 +672,7 @@ describe("the words and the controls", () => {
         ...sent("a", "ana@example.com", "pending", 6),
         ...january5,
       }),
-    ).toBe(
-      "Member · Pending · Expires January\u00A05",
-    );
+    ).toBe("Member · Pending · Expires January\u00A05");
     expect(
       sentInvitationLine(sent("a", "ana@example.com", "expired", -3)),
     ).toBe("Member · Expired");
@@ -686,9 +684,7 @@ describe("the words and the controls", () => {
     );
     expect(
       receivedInvitationLine({ ...received("a", "pending"), ...january5 }),
-    ).toBe(
-      "Lee Park invited you to join as a member. Expires January\u00A05.",
-    );
+    ).toBe("Lee Park invited you to join as a member. Expires January\u00A05.");
     expect(
       receivedInvitationLine({ ...received("a", "pending"), role: "admin" }),
     ).toStartWith("Lee Park invited you to join as an admin.");
