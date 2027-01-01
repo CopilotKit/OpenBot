@@ -22,6 +22,7 @@ import {
 } from "@/components/redesign-shell/side-panel/side-panel";
 import { PeopleLineOpener } from "@/components/shared-conversation/people-line-opener";
 import { SharedPeoplePanel } from "@/components/shared-conversation/people-panel";
+import { sharedConversationsQueryOptions } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { answerBotsList } from "./bots-api";
@@ -78,6 +79,8 @@ const INVITED = "new@example.test";
 
 let me: Person = PRIYA;
 let people: Person[] = [];
+/** getDeployment's sharedConversationsStart: absent as an older server answers, false while nobody else is in the organization. */
+let start: boolean | undefined;
 const writes: [string, string, unknown][] = [];
 let originalFetch: typeof fetch;
 
@@ -198,6 +201,7 @@ beforeAll(() => {
         selfHostBanner: false,
         localEvaluation: false,
         sharedConversations: true,
+        ...(start === undefined ? {} : { sharedConversationsStart: start }),
         redesign: true,
       });
     if (url.pathname === ME_PATH)
@@ -230,6 +234,7 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   me = PRIYA;
+  start = undefined;
   writes.length = 0;
 });
 afterAll(async () => {
@@ -494,6 +499,39 @@ const fifty = (): Person[] => [
     creator: false,
   })),
 ];
+
+test("alone in the organization there's no Add someone; a second member brings it back", async () => {
+  // The server says nobody else is in the organization (getDeployment sharedConversationsStart).
+  start = false;
+  let view = await openPanel(PRIYA, [PRIYA]);
+  // Once the offer is read, not while it's on its way (which shows nothing either).
+  await waitFor(() =>
+    expect(
+      queryClient.getQueryState(sharedConversationsQueryOptions().queryKey)
+        ?.status,
+    ).toBe("success"),
+  );
+  await settleReactWork();
+  expect(view.queryByRole("button", { name: "Add someone" })).toBeNull();
+
+  // Somebody joins the organization: the next read offers adding again.
+  cleanup();
+  queryClient.clear();
+  start = true;
+  view = await openPanel(PRIYA, [PRIYA]);
+  expect(
+    await view.findByRole("button", { name: "Add someone" }),
+  ).not.toBeNull();
+
+  // An older server, which doesn't say: offered as before.
+  cleanup();
+  queryClient.clear();
+  start = undefined;
+  view = await openPanel(PRIYA, [PRIYA]);
+  expect(
+    await view.findByRole("button", { name: "Add someone" }),
+  ).not.toBeNull();
+});
 
 test("at 50 people Add someone is off, and says why", async () => {
   const view = await openPanel(PRIYA, fifty());

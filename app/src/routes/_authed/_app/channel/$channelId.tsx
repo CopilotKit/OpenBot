@@ -111,7 +111,7 @@ import {
   useMainChats,
   useNoBotComputers,
   useRedesign,
-  useSharedConversations,
+  useSharedConversationsStart,
 } from "@/lib/deployment/queries";
 import { useConnectionLost } from "@/lib/desktop/connection-lost";
 import { useOpensFromHere } from "@/lib/history-trail";
@@ -227,8 +227,9 @@ function RouteComponent() {
         channel={channel.data}
       />
     ) : null;
-  // Add people, for a person the server offers shared conversations to.
-  const sharedOffered = useSharedConversations();
+  // Add people, for a person the server lets start a shared conversation: offered them, with
+  // somebody else in the organization to add.
+  const sharedOffered = useSharedConversationsStart();
   /*
    * The new design's head carries Call and the live call (voice-call-slot.ts), and ends in the
    * conversation's options. On a phone, Files, Canvas and Computer move from the head into them.
