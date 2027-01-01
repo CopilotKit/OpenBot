@@ -18,6 +18,7 @@ import { BotOrb } from "@/components/agents/bot-orb";
 import {
   isWorking,
   NONE_DELEGATING,
+  workStatus,
 } from "@/components/app-sidebar/conversations-panel";
 import {
   BOT_SETTINGS_PANEL,
@@ -42,12 +43,13 @@ import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { maySubthreadMove } from "@/lib/channels/move";
 import { channelQueryOptions } from "@/lib/channels/queries";
-import {
-  setChannelArchivedMutationOptions,
-  setChannelPinnedMutationOptions,
-} from "@/lib/channels/mutations";
+import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import { isUnread, mentionCount } from "@/lib/channels/unread";
 import { useChangesConversationBots } from "@/lib/deployment/queries";
+import {
+  dismissEntriesMutationOptions,
+  restoreEntriesMutationOptions,
+} from "@/lib/inbox/mutations";
 import { INBOX_WORDS } from "@/lib/inbox/words";
 import {
   failureToastType,
@@ -57,6 +59,7 @@ import {
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
 import { relativeTimeShort } from "@/lib/relative-time";
 import { movePinMutationOptions } from "@/lib/sidebar-layout/mutations";
+import { ATTENTION_WORDS } from "@/lib/sidebar-layout/review-waits";
 import {
   DRIVER_FILTER_EMPTY,
   type DriverFilter,
@@ -88,9 +91,10 @@ import {
   SubthreadRowView,
   type WrapRow,
 } from "./row";
-import { type ListRow, orderOf, rowFinish } from "./rows";
+import { type ListRow, orderOf, rowFinish, withWaits } from "./rows";
 import { DriverFilterMenu, Section } from "./section";
 import { useArchive, useSharedUndo, useUndoToast } from "./undo-toast";
+import { useReview } from "./use-review";
 import { scopeKey, useDriverFilter, useSubthreads } from "./use-subthreads";
 
 /** A row's height, and the space between rows, as the design draws them. */
@@ -151,6 +155,8 @@ function rowPreview(
   facts: {
     bot: AgentProfile | undefined;
     working: boolean;
+    /** What the working row is on ("Waiting on Research"), or null for plain Working. */
+    workStatus: string | null;
     open: () => void;
     options: RowOption[];
   },
@@ -160,6 +166,8 @@ function rowPreview(
   const draft = saved ? segmentsToPlainText(saved.segments).trim() : "";
   const channel = row.channel;
   const at = channel.lastMessageAt ?? channel.createdAt;
+  // What it waits on the person for, in the design's words, with what is asked as its text.
+  const waiting = row.wait && !row.dismissed ? row.wait : undefined;
   return {
     bot: {
       name: facts.bot?.name ?? "",
@@ -169,16 +177,19 @@ function rowPreview(
     },
     status: draft
       ? "Draft"
-      : facts.working
-        ? "Working"
-        : at
-          ? relativeTimeShort(at)
-          : undefined,
+      : waiting
+        ? ATTENTION_WORDS[waiting.attention]
+        : facts.working
+          ? (facts.workStatus ?? "Working")
+          : at
+            ? relativeTimeShort(at)
+            : undefined,
     title: row.title,
-    text: draft || channel.lastMessage || "",
+    text: draft || waiting?.lead.title || channel.lastMessage || "",
     // The person's own words: no Bot, no one else, and not a notice.
     byYou:
       !draft &&
+      !waiting &&
       Boolean(channel.lastMessage) &&
       !channel.lastMessageAgentId &&
       !channel.lastMessagePersonId &&
@@ -266,9 +277,18 @@ export function ScopedList({
   // Move to… is offered where the server carries a conversation's history to another Bot.
   const movesBots = useChangesConversationBots();
 
+  // What each row waits on the person for, and what they dismissed: For review, live.
+  const review = useReview();
+  const rows = useMemo(
+    () => withWaits(subthreads.rows, review.waits, review.dismissed),
+    [subthreads.rows, review.waits, review.dismissed],
+  );
+  const dismissRow = useMutation(dismissEntriesMutationOptions(queryClient));
+  const restoreRow = useMutation(restoreEntriesMutationOptions(queryClient));
+
   const sections = useMemo(
-    () => subthreadSections(subthreads.rows, shownFilter),
-    [subthreads.rows, shownFilter],
+    () => subthreadSections(rows, shownFilter),
+    [rows, shownFilter],
   );
   // While a pin's move is on its way, the pins are drawn in the order it asked for.
   const pinned = useMemo(() => {
@@ -410,6 +430,29 @@ export function ScopedList({
     remove: setDeleting,
     leave: setLeaving,
     shift,
+    // Dismiss from review: for the person alone, answering nothing; Undo for 6.5 seconds. The row
+    // drops to Subthreads, and comes back by itself when its Bot asks anything new.
+    ...(review.dismissOffered
+      ? {
+          dismiss: (row: ListRow) => {
+            const entries = row.wait?.entries ?? [];
+            if (entries.length === 0) return;
+            if (lastPressWasKey())
+              focusAfter(row.pinned ? row.id : neighbour(row) || row.id);
+            dismissRow.mutate(entries, { onError: said });
+            offer("Dismissed from review", () =>
+              restoreRow.mutate(entries, { onError: said }),
+            );
+          },
+          restore: (row: ListRow) => {
+            const entries = row.dismissedEntries ?? [];
+            if (entries.length === 0) return;
+            if (lastPressWasKey()) focusAfter(row.id);
+            restoreRow.mutate(entries, { onError: said });
+            shell.announce(`${row.title} restored to review.`);
+          },
+        }
+      : {}),
   };
 
   // A new choice of filter: back to the top, and say how many it shows once that is known.
@@ -462,6 +505,7 @@ export function ScopedList({
         mentions={mentionCount(row.channel, openId)}
         unread={isUnread(row.channel, openId)}
         working={isWorking(row.channel, delegating)}
+        status={workStatus(row.channel, delegating)}
       />
     );
     return (
@@ -476,6 +520,7 @@ export function ScopedList({
                 rowPreview(row, {
                   bot: botOf(row),
                   working: isWorking(row.channel, delegating),
+                  workStatus: workStatus(row.channel, delegating),
                   open: () => actions.open(row),
                   options: rowOptions({
                     row,

@@ -130,6 +130,82 @@ export const restoreEntryMutationOptions = (queryClient: QueryClient) =>
   });
 
 /**
+ * DISMISS FROM REVIEW, FOR A WHOLE SUBTHREAD: every entry its row stands for (dismissTaskListEntry,
+ * the same per-person dismiss Inbox sends, so it leaves both at once). The row leaves For review as
+ * the person presses, and is held as dismissed at once so its menu offers Restore to review.
+ * Offered only where the server serves Inbox.
+ */
+export const dismissEntriesMutationOptions = (queryClient: QueryClient) =>
+  mutationOptions({
+    mutationKey: ["inbox", "dismiss-entries"],
+    mutationFn: (entries: TaskListEntry[]) =>
+      Promise.all(entries.map((entry) => dismissEntry(entry, true))),
+    onMutate: async (entries) => {
+      await queryClient.cancelQueries({ queryKey: tasksListKeys.all });
+      const before = queryClient.getQueryData<TasksList>(tasksListKeys.list);
+      const dismissedBefore = queryClient.getQueryData<TaskListEntry[]>(
+        tasksListKeys.dismissed,
+      );
+      for (const entry of entries) without(queryClient, entry.id);
+      const gone = new Set(entries.map((entry) => entry.id));
+      queryClient.setQueryData<TaskListEntry[]>(
+        tasksListKeys.dismissed,
+        (dismissed) => [
+          ...entries.map((entry) => ({ ...entry, state: "dismissed" })),
+          ...(dismissed ?? []).filter((one) => !gone.has(one.id)),
+        ],
+      );
+      return { before, dismissedBefore };
+    },
+    onError: (_error, _entries, context) => {
+      if (context?.before)
+        queryClient.setQueryData(tasksListKeys.list, context.before);
+      queryClient.setQueryData(
+        tasksListKeys.dismissed,
+        context?.dismissedBefore,
+      );
+    },
+    onSettled: () => settle(queryClient),
+  });
+
+/**
+ * Restore to review, for a whole subthread: every entry of it the person dismissed
+ * (restoreTaskListEntry), the row's Undo and its menu's Restore to review. It is back in For review
+ * as the server answers.
+ */
+export const restoreEntriesMutationOptions = (queryClient: QueryClient) =>
+  mutationOptions({
+    mutationKey: ["inbox", "restore-entries"],
+    mutationFn: (entries: TaskListEntry[]) =>
+      Promise.all(
+        entries.map((entry) =>
+          restoreTaskListEntry(organizationId(), ME, entry.id, once(), {
+            fallback: "Couldn't bring this back. Try again.",
+          }),
+        ),
+      ),
+    onSuccess: (restored) => {
+      const back = new Set(restored.map((entry) => entry.id));
+      queryClient.setQueryData<TasksList>(tasksListKeys.list, (list) =>
+        list
+          ? {
+              ...list,
+              entries: [
+                ...restored,
+                ...list.entries.filter((one) => !back.has(one.id)),
+              ],
+            }
+          : list,
+      );
+      queryClient.setQueryData<TaskListEntry[]>(
+        tasksListKeys.dismissed,
+        (dismissed) => dismissed?.filter((one) => !back.has(one.id)),
+      );
+    },
+    onSettled: () => settle(queryClient),
+  });
+
+/**
  * Restore finding, on a dismissed finding's own page: its entry is off the list, so it is found in
  * what is still dismissed (listTaskListHistory, view dismissed), then put back (restoreTaskListEntry).
  */

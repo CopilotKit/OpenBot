@@ -514,6 +514,76 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
       }
     }, 120_000);
 
+    for (const theme of ["light", "dark"] as const)
+      for (const width of [1440, 390] as const)
+        test(`For review lists what waits, marked in its Bot's colour, and Dismiss from review takes a row out with Undo, in ${engine}, ${theme}, ${width}px`, async () => {
+          const page = await open(engine, `${JUNO}&review=1`, theme, width);
+          try {
+            if (width < 768) await openRails(page);
+            // The approval before the question, whatever the server's own rank.
+            await expectSettled(() => rowsOf(page, "review")).toEqual([
+              "bot_juno_c0",
+              "bot_juno_c2",
+            ]);
+            await style(page);
+            await still(page);
+            // The solid marks draw at the design's 12px, in the row's Bot colour.
+            const mark = await box(
+              page,
+              '#topicList [data-chat-key="bot_juno_c0"] .row-flag .icon-approval-mark',
+            );
+            expect({ width: mark.width, height: mark.height }).toEqual({
+              width: 12,
+              height: 12,
+            });
+            if (shots && engine === "chromium") {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(shots, `list-review-${theme}-${width}.png`),
+              });
+            }
+            const row = page.locator(
+              '#topicList [data-chat-key="bot_juno_c0"]',
+            );
+            await row.hover();
+            const cross = row.locator("[data-row-dismiss]");
+            await cross.waitFor();
+            if (shots && engine === "chromium" && width >= 768) {
+              // The row's tools fade in on hover: shot once they have.
+              await still(page);
+              await page.screenshot({
+                path: join(shots, `list-review-hover-${theme}-${width}.png`),
+              });
+            }
+            await cross.click();
+            await expectSettled(() => writes(page)).toContainEqual({
+              method: "POST",
+              path: "/api/v2/organizations/org_acme/people/me/task-list/approval:juno_share/dismiss",
+              body: undefined,
+            });
+            await expectSettled(() => rowsOf(page, "review")).toEqual([
+              "bot_juno_c2",
+            ]);
+            const toast = page.locator(".undo-viewport .undo-toast");
+            await toast.waitFor();
+            await style(page);
+            if (shots && engine === "chromium")
+              await page.screenshot({
+                path: join(
+                  shots,
+                  `list-review-dismissed-${theme}-${width}.png`,
+                ),
+              });
+            await page.locator(".undo-viewport .undo-action").click();
+            await expectSettled(() => rowsOf(page, "review")).toEqual([
+              "bot_juno_c0",
+              "bot_juno_c2",
+            ]);
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+
     test(`archive offers Undo, which waits while pointed at, and Cmd/Ctrl+Z takes it, in ${engine}`, async () => {
       const page = await open(engine, ATLAS);
       try {

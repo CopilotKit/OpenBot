@@ -2696,7 +2696,14 @@ or discarded, and is never sent to the changed request.
 order: sort them with the grip, or **Move up** and **Move down** in a row's menu (up to 50 pins). Swipe a row left to
 show **Pin**, then tap it. **Archive**, in the row's menu, takes it off the list with **Undo** for a few seconds;
 search finds archived ones under **Archived**. A subthread that waits on you carries a small solid mark in its Bot's
-colour at the row's end: a shield when a Bot needs your approval, a speech bubble when it asked you a question. The
+colour at the row's end: a shield when a Bot needs your approval, a speech bubble when it asked you a question, an
+"i" when its work couldn't finish, a pause when a run paused at its limit. Hover the row, or hold it on a phone, to
+read what it asks. **For review** lists those subthreads, approvals first, then questions, then what couldn't finish,
+then paused runs, newest first within each; what you saved for **Later** stays out of it. **Dismiss from review** (the
+cross at the row's end, or in its menu) takes a subthread off **For review** for you alone, with **Undo** for a few
+seconds: it answers nothing and stops nothing, the same as dismissing it in **Inbox**, so it leaves both. It comes back
+by itself when its Bot asks anything new, and **Restore to review** in its menu brings it back sooner. A working row
+says what it is on when you hover it: **Waiting on** the Bot it asked, or **Running a routine**. The
 title turns heavier only while there is something you haven't read. With two or more pins, each pinned row has a grip
 at its start. On an iPad, the subthread open beside the list is filled in its Bot's colour.
 
