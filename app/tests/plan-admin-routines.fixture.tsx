@@ -214,9 +214,17 @@ async function answer(
     return Response.json({});
   // Edit trigger's Save and Add trigger: the trigger as saved, with what was sent.
   const saved = (id: string, body: string) => {
-    const was = TRIGGERS.find((one) => one.id === id) ?? TRIGGERS[0];
-    const { config } = JSON.parse(body || "{}") as { config?: unknown };
-    return { ...was, id, config: config ?? was?.config };
+    const was: Record<string, unknown> =
+      TRIGGERS.find((one) => one.id === id) ?? TRIGGERS[0] ?? {};
+    const { config } = JSON.parse(body || "{}") as {
+      config?: { kind?: string };
+    };
+    return {
+      ...was,
+      id,
+      kind: config?.kind ?? was.kind,
+      config: config ?? was.config,
+    };
   };
   const body = typeof init?.body === "string" ? init.body : "";
   const patched = new RegExp(`^${org}/goals/${GOAL.id}/triggers/([^/]+)$`).exec(
