@@ -158,22 +158,33 @@ export function ReplyToolbar({
  * canvas mark and its words, on a fine edge. Drawn as an icon alone, it was a lone grid mark under
  * a table, a chart or a card, with nothing saying what it does (only a tooltip, which a finger never
  * sees). Today's design keeps the SDK's own toolbar button, drawn as Copy is under a reply.
+ *
+ * `opens`: the drawing was made into an artifact, and the action is "Open artifact", as the canvas's
+ * is for the same drawing (`useArtifactFromDrawing`).
  */
-export function MakeArtifactToolbar({ onPress }: { onPress: () => void }) {
+export function MakeArtifactToolbar({
+  onPress,
+  opens = false,
+}: {
+  onPress: () => void;
+  opens?: boolean;
+}) {
   const redesign = useRedesign();
+  const label = opens ? "Open artifact" : "Make this an artifact";
+  const testId = opens ? "open-artifact" : "make-artifact";
   if (redesign)
     return (
       <div className="flex items-center" data-slot="drawn-actions">
         <Button
-          aria-label="Make this an artifact"
+          aria-label={label}
           className="h-auto gap-[7px] border-border bg-transparent px-[11px] py-[7px] text-13 font-[510] text-muted-foreground shadow-none [&_svg]:size-4"
-          data-testid="make-artifact"
+          data-testid={testId}
           onClick={onPress}
           type="button"
           variant="outline"
         >
           <IconCanvas aria-hidden="true" />
-          Make this an artifact
+          {label}
         </Button>
       </div>
     );
@@ -182,9 +193,9 @@ export function MakeArtifactToolbar({ onPress }: { onPress: () => void }) {
       <CopilotChatAssistantMessage.Toolbar>
         <div className="cpk:flex cpk:w-full cpk:items-center cpk:gap-1">
           <CopilotChatAssistantMessage.ToolbarButton
-            data-testid="make-artifact"
+            data-testid={testId}
             onClick={onPress}
-            title="Make this an artifact"
+            title={label}
           >
             <IconLayoutCollage className="cpk:size-[18px]" />
           </CopilotChatAssistantMessage.ToolbarButton>
