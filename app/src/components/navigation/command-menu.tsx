@@ -1,3 +1,4 @@
+import { holdsWords } from "@openbot/shared/search-words";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { lazyRouteComponent, useNavigate } from "@tanstack/react-router";
 import {
@@ -164,9 +165,8 @@ type Result = {
   go: () => void;
 };
 
-function matches(text: string, query: string) {
-  return text.toLocaleLowerCase().includes(query.toLocaleLowerCase());
-}
+/** The one rule every search finds a name by (shared/search-words.ts). */
+const matches = holdsWords;
 
 /** What the sidebar calls a conversation. */
 function conversationTitle(channel: ChannelSummary): string {

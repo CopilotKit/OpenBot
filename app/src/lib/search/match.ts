@@ -1,3 +1,4 @@
+import { holdsWords, searchTerm } from "@openbot/shared/search-words";
 import { sidebarTitle } from "@/lib/channels/label";
 import type { ChannelSummary } from "@/lib/channels/queries";
 
@@ -29,7 +30,7 @@ const SHOWN = 80;
  * (the name, the first message and the last), so one of them holds the words or the Bot's name did.
  */
 export function matchLine(channel: ChannelSummary, words: string): string {
-  const term = words.trim().toLocaleLowerCase();
+  const term = searchTerm(words);
   const name = channel.name;
   if (!term) return name;
   const fields: [string, string | null | undefined][] = [
@@ -37,9 +38,8 @@ export function matchLine(channel: ChannelSummary, words: string): string {
     ["First message", channel.opening],
     ["Last message", channel.lastMessage],
   ];
-  const found = fields.find(([, text]) =>
-    text?.toLocaleLowerCase().includes(term),
-  );
+  // The one rule every search finds a name by (shared/search-words.ts), the phone's Inbox search too.
+  const found = fields.find(([, text]) => holdsWords(text, words));
   if (!found || found[0] === "Title") return name;
   const where = found[0];
   const text = found[1] ?? "";
@@ -57,7 +57,7 @@ const PLACE =
   /^(?:global )?(?:computer|billing|settings|connectors?|usage|run usage|payments?|payment methods?|add (?:a )?(?:credit )?card|card|credit card|goals?|tasks?|routines?|approvals?|notifications|proactivity|skills?)$/;
 
 export function namesAPlace(words: string, labels: readonly string[]): boolean {
-  const term = words.trim().toLocaleLowerCase();
+  const term = searchTerm(words);
   if (!term) return false;
   return (
     PLACE.test(term) ||
@@ -70,12 +70,8 @@ export function actionMatches(
   action: { label: string; aliases?: readonly string[] },
   words: string,
 ): boolean {
-  const term = words.trim().toLocaleLowerCase();
-  if (!term) return true;
   return (
-    action.label.toLocaleLowerCase().includes(term) ||
-    (action.aliases ?? []).some((alias) =>
-      alias.toLocaleLowerCase().includes(term),
-    )
+    holdsWords(action.label, words) ||
+    (action.aliases ?? []).some((alias) => holdsWords(alias, words))
   );
 }
