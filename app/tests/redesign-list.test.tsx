@@ -522,6 +522,32 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
       }
     }, 120_000);
 
+    test(`Tab at a slow page boundary continues at the next subthread when it arrives, in ${engine}`, async () => {
+      const page = await open(engine, `${ATLAS}&served=1&pages=held`);
+      try {
+        const list = page.locator("#topicList");
+        await list.evaluate((el) => {
+          el.scrollTop = el.scrollHeight;
+        });
+        const pager = list.locator('button[aria-busy="true"]');
+        await pager.waitFor();
+        await list
+          .locator('[data-chat-key="bot_atlas_c49"] [data-row-pin]')
+          .focus();
+        await page.keyboard.press(engine === "webkit" ? "Alt+Tab" : "Tab");
+        // The server is holding page two. Tab must land on the pager and stay in the list.
+        await expectSettled(() =>
+          pager.evaluate((button) => button === document.activeElement),
+        ).toBe(true);
+        await page.evaluate(() =>
+          (window as unknown as { releasePage: () => void }).releasePage(),
+        );
+        await list.locator('[data-ref="bot_atlas_c50"]:focus').waitFor();
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
     for (const response of ["repeated", "error"] as const)
       test(`the ${response} cursor response stops automatic paging, in ${engine}`, async () => {
         const page = await open(engine, `${ATLAS}&served=1&pages=${response}`);

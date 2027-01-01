@@ -107,13 +107,13 @@ for (const [index, mentions] of [
   row.unreadMentions = mentions;
 }
 
-// A first page with no ordinary subthreads. Home on an older server filters the roster here.
+// First-page cases. Home on an older server filters the roster here.
 const pages = new URLSearchParams(location.search).get("pages");
 if (pages) {
   conversations.length = 0;
   for (let index = 0; index < (pages === "hidden" ? 101 : 51); index++) {
     const first = index < 50;
-    const pin = first && pages !== "review" && pages !== "hidden";
+    const pin = first && !["review", "hidden", "held"].includes(pages);
     add("bot_atlas", index, pin ? String(index + 10) : null);
     const row = conversations[index];
     if (!row) continue;
@@ -355,6 +355,10 @@ async function answer(
     rows = ordered(rows);
     const from = Number(query.cursor ?? 0);
     if (pages === "error" && from > 0) return problem(400, "INVALID_CURSOR");
+    if (pages === "held" && from > 0)
+      await new Promise<void>((resolve) => {
+        Object.assign(window, { releasePage: () => resolve() });
+      });
     const limit = Number(query.limit ?? (pages ? 50 : 100));
     const page = rows.slice(from, from + limit);
     return Response.json({
