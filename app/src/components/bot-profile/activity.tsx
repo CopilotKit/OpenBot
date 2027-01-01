@@ -63,7 +63,10 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { loadFailure } from "@/lib/load-failure";
-import { proactiveSettingsQueryOptions } from "@/lib/proactive";
+import {
+  checkInPause,
+  proactiveSettingsQueryOptions,
+} from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 import { scheduleWords } from "@/lib/routines/words";
@@ -695,7 +698,13 @@ export function BotActivitySections({
                     <ItemDescription>
                       {routinesSummary(
                         activity.data,
-                        { goalRoutineIds, checkIns: ownCheckIns.length },
+                        {
+                          goalRoutineIds,
+                          // One whose Bot's Proactivity paused isn't lined up to run.
+                          checkIns: ownCheckIns.filter(
+                            (checkIn) => !checkInPause(checkIn),
+                          ).length,
+                        },
                         readOnly,
                       )}
                     </ItemDescription>

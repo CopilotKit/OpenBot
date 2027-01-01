@@ -1,5 +1,6 @@
 import type { AgentProfile } from "@/lib/agents/queries";
 import type { ScheduleWords } from "@/lib/inbox/design-words";
+import { checkInPause } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { checkStopped, STOPPED_STATUS } from "@/lib/run-stop";
 import { lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
@@ -63,6 +64,12 @@ export function rowName(row: MergedRoutine): string {
   }
 }
 
+/**
+ * A proactive check whose Bot's Proactivity paused (nothing it raised got an answer for 14 days), as
+ * its row says it: in amber, since it waits on the person, and never with a next run.
+ */
+export const CHECK_IN_PAUSED = "Paused until you turn it back on";
+
 /** What went wrong with a row last time, if anything did. */
 function warning(row: MergedRoutine): string | null {
   switch (row.kind) {
@@ -76,6 +83,9 @@ function warning(row: MergedRoutine): string | null {
     case "goal":
       return null;
     case "check-in":
+      // Its Bot's Proactivity paused: it waits on the person to turn it back on.
+      if (row.checkIn.enabled && checkInPause(row.checkIn))
+        return CHECK_IN_PAUSED;
       if (lookWaitsOnYou(row.checkIn.lastRun)) return "Waiting for you";
       if (row.checkIn.lastStatus === "error") return "Couldn't check last time";
       // OpenBot stopped its last look before the Bot finished: said as a stop, never an error.
@@ -95,7 +105,9 @@ function off(row: MergedRoutine): string | null {
       if (row.goal.status === "completed") return "Completed";
       return row.goal.status === "paused" ? "Paused" : null;
     case "check-in":
-      return row.checkIn.enabled ? null : "Paused";
+      return row.checkIn.enabled && !checkInPause(row.checkIn)
+        ? null
+        : "Paused";
   }
 }
 
@@ -137,7 +149,10 @@ function nextStart(row: MergedRoutine): number | null {
         ? Date.parse(row.routine.nextRunAt)
         : null;
     case "check-in":
-      return row.checkIn.enabled ? Date.parse(row.checkIn.nextRunAt) : null;
+      // Paused for its Bot, its kept time is none it will run at.
+      return row.checkIn.enabled && !checkInPause(row.checkIn)
+        ? Date.parse(row.checkIn.nextRunAt)
+        : null;
     case "goal": {
       const starts = row.routines
         .filter((routine) => routine.enabled && !startsOnEvent(routine))
