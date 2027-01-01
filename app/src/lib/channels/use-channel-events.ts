@@ -710,7 +710,8 @@ function botsInConversation(
  * list that does not is read again only for something said in the conversation, and only when its
  * Bot is in it. Which Bots are in it is the roster's word (the event was just applied to it). When
  * the roster does not know the conversation either, it is being read again for it, and once that
- * read lands it says; a conversation it still does not hold, a task's thread, is on no Bot's list.
+ * read lands it says; a conversation it still does not hold (a subthread, a task's thread) is the
+ * Bot's that spoke in it.
  *
  * Found in review: every busy, work or naming event on a conversation past a Bot's loaded rows read
  * that Bot's list again, and a task thread's events read every open Bot's list, each read cancelling
@@ -757,6 +758,16 @@ export function applyToBotLists(
     readFor(known);
     return;
   }
+  /*
+   * A CONVERSATION THE ROSTER NEVER HOLDS IS STILL ITS BOT'S: a subthread and a task's thread are
+   * listed under their Bot in the new design's Subthreads list (listConversations
+   * `withSubthreads`), never on the roster. So where the roster doesn't know it, the Bot that spoke
+   * is in it, and only that Bot's list is read again. FOUND ON STAGING (1.5, candidate 237): a task
+   * the Bot started and a subthread it asked in never appeared in the list until a reload.
+   */
+  const spoke = activity.lastMessageAgentId
+    ? [activity.lastMessageAgentId]
+    : [];
   const roster = queryClient
     .getQueryCache()
     .find({ queryKey: channelKeys.list(), exact: true });
@@ -765,12 +776,12 @@ export function applyToBotLists(
       if (event.query !== roster || roster.state.fetchStatus === "fetching")
         return;
       stop();
-      readFor(botsInConversation(queryClient, activity.channelId) ?? []);
+      readFor(botsInConversation(queryClient, activity.channelId) ?? spoke);
     });
     return;
   }
-  // No roster read to wait on (nothing shows it): the Bot that spoke is in the conversation.
-  if (activity.lastMessageAgentId) readFor([activity.lastMessageAgentId]);
+  // No roster read to wait on, or one that doesn't hold it: the Bot that spoke is in the conversation.
+  readFor(spoke);
 }
 
 /**
