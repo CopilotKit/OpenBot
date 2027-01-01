@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { IconDots, IconPlus, IconTrash } from "@/components/icons";
-import { PlanLine, RowWords } from "@/components/planning/rows";
+import { RowWords } from "@/components/planning/rows";
 import {
   describeFilter,
   KIND_LABEL,
@@ -40,79 +40,94 @@ import { queryClient } from "@/query-client";
 
 /*
  * A GOAL'S TRIGGERS AND APP EVENTS, IN ITS STARTS (the plan panel's goal view). The design's Starts
- * lists a goal's schedules, the app event it is subscribed to and its triggers, with + Schedule and
- * + Trigger on its heading. This part draws the event and trigger rows and + Trigger; a goal's
- * schedules are the plan panel's own (they go in `schedules`, their add in `scheduleAction`).
+ * lists a goal's schedules, the app event it is subscribed to and its triggers, with Schedule and
+ * Trigger beside its heading. The goal view draws the heading, its note and the schedules, and
+ * leaves two places for these (planning/goal-starts-slot.tsx): `TriggerStartsAdd` beside the
+ * heading, and `TriggerStartRows` under the schedules.
  *
  * - An app event it is subscribed to: the event in words, its exact name under them, and, where
  *   nothing on this OpenBot ever sends it, why it never starts the goal and what to do instead.
  * - A trigger: its switch (on runs the goal on its events), what it listens for, and its options
  *   sheet: how to wire it up, its URL or address to copy, its key (show, copy, copy as a header,
  *   replace), the vendor's signing secret pasted or replaced, and Remove trigger, asked first.
- * - + Trigger: the goal page's Add trigger. A new trigger's sheet opens at once, with its key.
+ * - Trigger: the goal page's Add trigger. A new trigger's sheet opens at once, with its key.
  *
- * Every write is the goal page's own (responsibilities/triggers.tsx), and a goal that is paused,
- * complete or read-only says why its starts won't start it.
+ * Every write is the goal page's own (responsibilities/triggers.tsx). The goal view says when a
+ * paused or completed goal's starts won't start it; these rows add why while OpenBot is read-only.
  */
 
-/** The design's heading note, or why its triggers won't start it while OpenBot is read-only. */
-function startsNote(status: string, readOnly: boolean): string | null {
-  if (status === "completed") return "This goal is complete.";
-  if (status === "paused") return "Resume the goal to use these starts.";
-  return triggersNote(status, readOnly);
+/** Trigger, beside Starts: adds one as the goal page's Add trigger does, then opens its sheet. */
+export function TriggerStartsAdd({ goal }: { goal: ResponsibilityRecord }) {
+  const triggers = useGoalTriggers(goal.id);
+  const [adding, setAdding] = useState(false);
+  const [made, setMade] = useState<{
+    trigger: TriggerRecord;
+    secret: string | null;
+  } | null>(null);
+  if (goal.status === "completed") return null;
+  // The list's copy once it has it, so a change made in the sheet shows there too.
+  const shown = made
+    ? (triggers.data?.find((one) => one.id === made.trigger.id) ?? made.trigger)
+    : null;
+  return (
+    <>
+      <Button
+        className="plan-add"
+        onClick={() => setAdding(true)}
+        size="sm"
+        type="button"
+        variant="ghost"
+      >
+        <IconPlus aria-hidden />
+        Trigger
+      </Button>
+      {adding ? (
+        <NewTriggerDialog
+          botId={goal.botId}
+          goalId={goal.id}
+          onClose={() => setAdding(false)}
+          onCreated={(created) => {
+            setAdding(false);
+            // Its sheet opens at once, with the key it was made with.
+            setMade({ trigger: created.trigger, secret: created.secret });
+          }}
+        />
+      ) : null}
+      {shown ? (
+        <TriggerSheet
+          completed={false}
+          freshSecret={made?.secret ?? null}
+          goalTitle={goal.title}
+          onClose={() => setMade(null)}
+          onSecret={(secret) =>
+            setMade((was) => (was ? { ...was, secret } : was))
+          }
+          trigger={shown}
+        />
+      ) : null}
+    </>
+  );
 }
 
-export function GoalTriggerStarts({
-  goal,
-  scheduleAction,
-  schedules,
-}: {
-  goal: ResponsibilityRecord;
-  /** + Schedule, beside + Trigger, where the panel draws a goal's schedules. */
-  scheduleAction?: ReactNode;
-  /** The goal's schedule rows, drawn before its event and triggers. */
-  schedules?: ReactNode;
-}) {
+/** Under the goal's schedules: its app events and its triggers, each a row. */
+export function TriggerStartRows({ goal }: { goal: ResponsibilityRecord }) {
   const triggers = useGoalTriggers(goal.id);
   const matched = useGoalEventSources();
   const readOnly = useReadOnly();
-  const [adding, setAdding] = useState(false);
   const [opened, setOpened] = useState<{
     id: string;
     secret: string | null;
   } | null>(null);
   const completed = goal.status === "completed";
-  const note = startsNote(goal.status, readOnly);
   const list = triggers.data ?? [];
   const kinds = list.filter((one) => one.enabled).map((one) => one.kind);
-  const has =
-    list.length > 0 || goal.subscriptions.length > 0 || Boolean(schedules);
-  if (completed && !has) return null;
+  // Paused and completed are said by the goal view above; read-only only here.
+  const note =
+    goal.status === "active" ? triggersNote("active", readOnly) : null;
   const shown = list.find((one) => one.id === opened?.id) ?? null;
   return (
-    <section aria-label="Starts" data-goal-starts="">
-      <PlanLine
-        action={
-          completed ? null : (
-            <div className="flex flex-none items-center">
-              {scheduleAction}
-              <Button
-                className="plan-add"
-                onClick={() => setAdding(true)}
-                size="sm"
-                type="button"
-                variant="ghost"
-              >
-                <IconPlus aria-hidden />
-                Trigger
-              </Button>
-            </div>
-          )
-        }
-        label="Starts"
-      />
-      {note ? <p className="plan-intro">{note}</p> : null}
-      {schedules}
+    <div data-goal-starts="">
+      {note && list.length > 0 ? <p className="plan-intro">{note}</p> : null}
       {goal.subscriptions.map((subscription) => {
         const starts =
           matched && triggers.data
@@ -169,19 +184,7 @@ export function GoalTriggerStarts({
           trigger={shown}
         />
       ) : null}
-      {adding ? (
-        <NewTriggerDialog
-          botId={goal.botId}
-          goalId={goal.id}
-          onClose={() => setAdding(false)}
-          onCreated={(created) => {
-            setAdding(false);
-            // Its sheet opens at once, with the key it was made with.
-            setOpened({ id: created.trigger.id, secret: created.secret });
-          }}
-        />
-      ) : null}
-    </section>
+    </div>
   );
 }
 

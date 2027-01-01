@@ -18,7 +18,10 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import type { ReactNode } from "react";
-import { GoalTriggerStarts } from "@/components/plan-admin/goal-trigger-starts";
+import {
+  GoalStartsAdd,
+  GoalTriggerStarts,
+} from "@/components/planning/goal-starts-slot";
 import { RoutinesTabView } from "@/components/planning/records-view";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
 import {
@@ -45,6 +48,8 @@ import {
   getGetBotResponseMock,
 } from "@/lib/api/generated/bots/bots.msw";
 import {
+  getCreateGoalTriggerMockHandler,
+  getCreateGoalTriggerResponseMock,
   getDeleteGoalTriggerMockHandler,
   getDisableGoalTriggerMockHandler,
   getDisableGoalTriggerResponseMock,
@@ -133,6 +138,10 @@ const server = setupServer(
     trigger: { ...getDisableGoalTriggerResponseMock().trigger, enabled: false },
   })),
   getDeleteGoalTriggerMockHandler(),
+  getCreateGoalTriggerMockHandler(async ({ request }) => {
+    await keep("create", request);
+    return getCreateGoalTriggerResponseMock();
+  }),
   getGetGoalTriggerSecretMockHandler(),
   http.get("*/api/v2/organizations/:organizationId/deployment", () =>
     HttpResponse.json({ ...deploymentBody(), botAdmin, redesign }),
@@ -377,8 +386,17 @@ const GOAL: ResponsibilityRecord = {
   completedAt: null,
 } as ResponsibilityRecord;
 
+/** A goal's Starts as its view in the plan panel mounts it: Trigger beside it, then its rows. */
+const drawStarts = (goal: ResponsibilityRecord = GOAL) =>
+  draw(
+    <>
+      <GoalStartsAdd goal={goal} />
+      <GoalTriggerStarts goal={goal} />
+    </>,
+  );
+
 test("a goal's Starts says when its app event never starts it, and which does", async () => {
-  const view = draw(<GoalTriggerStarts goal={GOAL} />);
+  const view = drawStarts();
   await view.findByRole("switch", { name: /^Trigger · Webhook/ });
   const never = view.container.querySelector(
     '[data-event="connector:gmail.new_message"]',
@@ -393,7 +411,7 @@ test("a goal's Starts says when its app event never starts it, and which does", 
 });
 
 test("a goal's trigger switches off at the API, and its sheet gives its URL, its key and header, and Remove trigger, asked first", async () => {
-  const view = draw(<GoalTriggerStarts goal={GOAL} />);
+  const view = drawStarts();
   const toggle = await view.findByRole("switch", {
     name: /^Trigger · Webhook/,
   });
@@ -433,4 +451,35 @@ test("a goal's trigger switches off at the API, and its sheet gives its URL, its
       `DELETE /api/v2/organizations/${ORG}/goals/${GOAL.id}/triggers/${TRIGGER?.id}`,
     ),
   );
+});
+
+test("Trigger beside Starts adds one as the goal page does, and its sheet opens at once with its new key", async () => {
+  const view = drawStarts();
+  fireEvent.click(await view.findByRole("button", { name: "Trigger" }));
+  const adding = await view.findByRole("dialog", { name: "Add trigger" });
+  fireEvent.submit(adding.querySelector("form") as HTMLFormElement);
+  await waitFor(() => expect(bodies.create).toHaveLength(1));
+  expect(bodies.create?.[0]).toMatchObject({ config: { kind: "webhook" } });
+  const sheet = await view.findByRole("dialog", { name: "Webhook trigger" });
+  // The key it was made with, shown once, without reading it again.
+  expect(
+    await within(sheet).findByText(
+      getCreateGoalTriggerResponseMock().secret ?? "",
+    ),
+  ).toBeTruthy();
+});
+
+test("a completed goal's Starts offers no Trigger and no switch that works", async () => {
+  const view = drawStarts({
+    ...GOAL,
+    status: "completed",
+  } as ResponsibilityRecord);
+  const toggle = await view.findByRole("switch", {
+    name: /^Trigger · Webhook/,
+  });
+  expect(
+    toggle.hasAttribute("disabled") ||
+      toggle.getAttribute("aria-disabled") === "true",
+  ).toBe(true);
+  expect(view.queryByRole("button", { name: "Trigger" })).toBeNull();
 });
