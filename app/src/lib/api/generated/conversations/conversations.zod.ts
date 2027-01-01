@@ -4218,6 +4218,12 @@ export const SharePrivateAnswerResponse = zod
       .describe(
         "In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. In a shared conversation, on a person's message, the files they sent with it. In any other conversation, on a person's message, the files it carries, in the order it carries them, a file given in answer to a Bot's question included. Each is an attachment of the conversation, read at its attachment address by anyone in it, and by nobody once they are no longer in it.",
       ),
+    question: zod
+      .string()
+      .optional()
+      .describe(
+        "In a conversation with one Bot, on a person's answer to a question the Bot asked them, the question it answers, as the Bot asked it. text quotes the question ahead of the answer, for the Bot; a client shows the answer without it, and with this it cuts a question of any length exactly. Absent when the question is not among the messages of the same page, and from a server older than this field.",
+      ),
     origin: zod
       .object({
         kind: zod
@@ -4684,6 +4690,12 @@ export const ListConversationMessagesResponse = zod.object({
           .optional()
           .describe(
             "In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. In a shared conversation, on a person's message, the files they sent with it. In any other conversation, on a person's message, the files it carries, in the order it carries them, a file given in answer to a Bot's question included. Each is an attachment of the conversation, read at its attachment address by anyone in it, and by nobody once they are no longer in it.",
+          ),
+        question: zod
+          .string()
+          .optional()
+          .describe(
+            "In a conversation with one Bot, on a person's answer to a question the Bot asked them, the question it answers, as the Bot asked it. text quotes the question ahead of the answer, for the Bot; a client shows the answer without it, and with this it cuts a question of any length exactly. Absent when the question is not among the messages of the same page, and from a server older than this field.",
           ),
         origin: zod
           .object({
@@ -6068,6 +6080,136 @@ export const GetConversationRunResponse = zod.object({
         ),
     })
     .describe("One of a Bot's runs in a conversation, and how it ended."),
+});
+
+/**
+ * Return one page of a Bot's runs in the caller's thread of the conversation, newest first, each with the model that wrote its reply. The model is the one the run answered on, as the run recorded it: with Auto, the model Auto chose, and after a fallback, the model the run moved to. A Bot's answer to another Bot's ask, put into the conversation that asked, names the model of the Bot that answered. A run whose model nobody named (a connected Bot that doesn't say it) is left out. A client finds a reply's run by lastMessageId, else by askedMessageId. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * @summary See which model wrote each of a Bot's replies
+ */
+export const listConversationReplyModelsPathOrganizationIdMin = 1;
+
+export const listConversationReplyModelsPathConversationIdMin = 1;
+
+export const listConversationReplyModelsPathConversationIdRegExp = new RegExp(
+  "\\S",
+);
+
+export const ListConversationReplyModelsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(listConversationReplyModelsPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  conversationId: zod
+    .string()
+    .min(listConversationReplyModelsPathConversationIdMin)
+    .regex(listConversationReplyModelsPathConversationIdRegExp)
+    .describe("The conversation's id."),
+});
+
+export const listConversationReplyModelsQueryBotIdMin = 1;
+export const listConversationReplyModelsQueryBotIdMax = 200;
+
+export const listConversationReplyModelsQueryBotIdRegExp = new RegExp("\\S");
+export const listConversationReplyModelsQueryLimitDefault = 50;
+export const listConversationReplyModelsQueryLimitMin = 1;
+export const listConversationReplyModelsQueryLimitMax = 100;
+
+export const listConversationReplyModelsQueryCursorMin = 1;
+export const listConversationReplyModelsQueryCursorMax = 4096;
+
+export const listConversationReplyModelsQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListConversationReplyModelsQueryParams = zod.object({
+  botId: zod
+    .string()
+    .min(listConversationReplyModelsQueryBotIdMin)
+    .max(listConversationReplyModelsQueryBotIdMax)
+    .regex(listConversationReplyModelsQueryBotIdRegExp)
+    .optional()
+    .describe("In a shared conversation, the Bot whose thread to read."),
+  limit: zod
+    .int()
+    .min(listConversationReplyModelsQueryLimitMin)
+    .max(listConversationReplyModelsQueryLimitMax)
+    .default(listConversationReplyModelsQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(listConversationReplyModelsQueryCursorMin)
+    .max(listConversationReplyModelsQueryCursorMax)
+    .regex(listConversationReplyModelsQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const listConversationReplyModelsResponseReplyModelsItemRunIdMin = 1;
+
+export const listConversationReplyModelsResponseReplyModelsItemModelMin = 1;
+
+export const listConversationReplyModelsResponseReplyModelsItemNameMin = 1;
+
+export const listConversationReplyModelsResponseNextCursorMax = 4096;
+
+export const listConversationReplyModelsResponseNextCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListConversationReplyModelsResponse = zod.object({
+  replyModels: zod
+    .array(
+      zod
+        .object({
+          runId: zod
+            .string()
+            .min(listConversationReplyModelsResponseReplyModelsItemRunIdMin)
+            .describe("The run's id, as its events carry it."),
+          askedMessageId: zod
+            .string()
+            .nullable()
+            .describe(
+              "The id of the person's message the run answered, as the thread keeps it. Null for a run nobody typed (a routine's, a task's).",
+            ),
+          lastMessageId: zod
+            .string()
+            .nullable()
+            .describe(
+              "The id of the last message the run wrote into the thread. Null while it is going, and for a run that wrote none.",
+            ),
+          model: zod
+            .string()
+            .min(listConversationReplyModelsResponseReplyModelsItemModelMin)
+            .describe(
+              "The model, as provider/model, or as the Bot's own stream named it.",
+            ),
+          name: zod
+            .string()
+            .min(listConversationReplyModelsResponseReplyModelsItemNameMin)
+            .describe(
+              "The model's name as the caller's AI connection lists it (Claude Sonnet 4.5), or the model's own id where it lists none.",
+            ),
+          startedAt: zod.iso
+            .datetime({ offset: true })
+            .describe("When the run started."),
+        })
+        .describe(
+          "One of a Bot's runs in a conversation, and the model that wrote its reply.",
+        ),
+    )
+    .describe("Newest first."),
+  nextCursor: zod
+    .string()
+    .max(listConversationReplyModelsResponseNextCursorMax)
+    .regex(listConversationReplyModelsResponseNextCursorRegExp)
+    .nullable()
+    .describe(
+      "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+    ),
 });
 
 /**

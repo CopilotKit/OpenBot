@@ -118,6 +118,10 @@ beforeEach(() => freeEveryPlace());
  * it in `beforeEach`.
  */
 const { queryClient } = await import("../src/query-client");
+/*
+ * Clearing it also drops any read of the deployment on its way: every answer taken from the
+ * deployment reads it through one query of this client (lib/deployment/queries.ts).
+ */
 beforeEach(() => queryClient.clear());
 
 /*

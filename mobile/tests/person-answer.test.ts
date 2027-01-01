@@ -80,6 +80,20 @@ describe("an answer to a Bot's question on the phone", () => {
     expect(filesOn(sent ?? {}).map((one) => one.name)).toEqual(["q3.pdf"]);
   });
 
+  test("a question of several paragraphs, served with its answer, is cut exactly", () => {
+    const question = "Which deck?\n\nWe have two: Q3 and Q4.";
+    const [answer] = shownMessages([
+      {
+        ...person(
+          "person-response:q-2",
+          `${LEAD}${question}\n\nThe Q3 one.\n\nThe long version.`,
+        ),
+        question,
+      },
+    ]);
+    expect(answer?.text).toBe("The Q3 one.\n\nThe long version.");
+  });
+
   test("leaves a message that is not an answer as it is", () => {
     const typed = person("m-1", `${LEAD}just what I typed`);
     expect(shownMessages([typed])).toEqual([typed]);

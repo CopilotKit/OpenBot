@@ -34,18 +34,23 @@ import {
   WorkIcon,
 } from "@/components/icons";
 import { useSkipTarget } from "@/components/redesign-shell/skip-links";
-import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
+import { wantsFile } from "@/components/requests/file-request";
+import {
+  type AgentChannel,
+  channelQueryOptions,
+  heldRow,
+} from "@/lib/channels/queries";
 import { showInChat } from "@/lib/channels/show-in-chat";
 import { useRedesign } from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
+import { failureSaid } from "@/lib/load-failure";
+import { offersTakeOver } from "@/lib/main-chat/driver";
 import {
   answeredHere,
   noteAnsweredHere,
   requestNames,
 } from "@/lib/requests/answered-here";
 import { askerWords, handedOn, useRosterNames } from "@/lib/requests/asker";
-import { failureSaid } from "@/lib/load-failure";
-import { offersTakeOver } from "@/lib/main-chat/driver";
 import {
   newestCounted,
   rememberedSelection,
@@ -395,24 +400,51 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
    * orders what arrived, since an order once shown never jumps.
    */
   const ranks = Boolean(options.allWork && options.canTakeOver);
-  const raisedIns = useMemo(
-    () => [
+  /*
+   * A conversation a list already holds is ranked from its row there (driver and origin ride on
+   * every row, kept live by the socket): only one no list holds is read by its id.
+   *
+   * FOUND ON STAGING (build 333, 1 Jan 2027): a main chat with requests from a dozen subthreads read
+   * each of them by its id in the same instant, eleven reads at once on top of the page's own, and
+   * one tab went past the twelve a person may have open on a server.
+   */
+  const { held, unheld } = useMemo(() => {
+    const ids = [
       ...new Set(
         requests.flatMap((request) =>
           request.conversationId ? [request.conversationId] : [],
         ),
       ),
-    ],
-    [requests],
-  );
-  const botDriven = useQueries({
-    queries: raisedIns.map((id) => ({
+    ];
+    const rows = ids.flatMap((id) => {
+      const row = heldRow(queryClient, id);
+      return row ? [row] : [];
+    });
+    return {
+      held: rows,
+      unheld: ids.filter((id) => !rows.some((row) => row.id === id)),
+    };
+  }, [requests]);
+  const readDriven = useQueries({
+    queries: unheld.map((id) => ({
       ...channelQueryOptions(id),
       enabled: on && ranks,
     })),
     combine: botDrivenOf,
   });
-  const reading = botDriven === READING;
+  const reading = readDriven === READING;
+  const botDriven = useMemo(
+    () =>
+      [
+        ...(on && ranks
+          ? held.flatMap((row) =>
+              offersTakeOver(row.id, row, []) ? [row.id] : [],
+            )
+          : []),
+        ...(reading ? [] : readDriven.split("\n")),
+      ].join("\n"),
+    [held, readDriven, reading, on, ranks],
+  );
   const items = useMemo<DockItem[]>(() => {
     const driven = new Set(botDriven.split("\n"));
     return requests.map((request) => ({
@@ -746,8 +778,10 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       : replying
         ? {
             draftKey: replyDraftKey(botId, replying.id, replying.version),
-            placeholder:
-              replying.kind === "question" || replyCard
+            // A request for a file takes words too: the part of the file the Bot needs, pasted.
+            placeholder: wantsFile(replying)
+              ? "Paste the part it needs"
+              : replying.kind === "question" || replyCard
                 ? "Write your answer"
                 : "Write a reply",
             label: `Reply to ${replying.subject}`,

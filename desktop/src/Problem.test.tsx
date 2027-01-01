@@ -1,6 +1,7 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { mockModuleForThisFile } from "./moduleMock";
 
 let invokeCalls: Array<{ command: string; args?: unknown }> = [];
 let invokeFailure: string | null = null;
@@ -9,7 +10,7 @@ let answers: Record<string, unknown> = {};
 /** What the shell refuses a command with, as a problem, where a test needs one. */
 let refusals: Record<string, unknown> = {};
 
-mock.module("@tauri-apps/api/core", () => ({
+await mockModuleForThisFile("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: unknown) => {
     invokeCalls.push({ command, args });
     if (invokeFailure) return Promise.reject(invokeFailure);

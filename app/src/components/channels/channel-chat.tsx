@@ -64,6 +64,7 @@ import {
   putInBox,
   sentUnderOf,
   takeBackDelivered,
+  watchForLateArrival,
 } from "@/components/channels/composer/kept-first-message";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { listenForPutBack } from "@/components/channels/composer/put-back";
@@ -141,6 +142,7 @@ import {
   mentionLabel,
   messagePrompt,
 } from "@/lib/channels/message-box-words";
+import { serverHasMessage } from "@/lib/channels/message-held";
 import {
   carryOnInConversation,
   recordChannelActivityMutationOptions,
@@ -154,7 +156,6 @@ import {
   conversationWorkNow,
   refusedTurnsQueryOptions,
 } from "@/lib/channels/queries";
-import { serverHasMessage } from "@/lib/channels/message-held";
 import {
   keepRefusedMessage,
   refusedMessageKept,
@@ -1472,6 +1473,9 @@ export function ChannelChat({
    * again sends them from there and takes this copy off the screen. Cleared by the next turn.
    */
   const [unsentTurn, setUnsentTurn] = useState<string | null>(null);
+  // The same, for a look at the thread that outlives a render (`watchForLateArrival`).
+  const unsentTurnRef = useRef(unsentTurn);
+  unsentTurnRef.current = unsentTurn;
   /**
    * The id the next message sent from here goes under: Try again's, the id the message that never
    * reached the server first went under. Sent again under it, a copy the server did get after all
@@ -2017,11 +2021,38 @@ export function ChannelChat({
             if (unsent === null || !still()) return;
             if (unsent.said === "put back")
               setComposerOpenings((count) => count + 1);
-            if (turnsRef.current === 0) {
+            const said = turnsRef.current === 0;
+            if (said) {
               // Try again sends it under the id it first went under (`sendUnsentAgain`).
+              unsentTurnRef.current = unsent.id;
               setUnsentTurn(unsent.id);
               setRunError((shown) => shown ?? { message: NOT_SENT });
             }
+            /*
+             * One read said it never arrived, but a request that left just before its page went can
+             * land after that read: the thread is looked at again, for a while, and a message that
+             * shows is taken back out of the box and no longer said as not sent. Never once Try
+             * again sent it, nor once the box changed (`watchForLateArrival`).
+             */
+            const { putBack } = unsent;
+            if (!putBack) return;
+            void watchForLateArrival(
+              channel.id,
+              putBack,
+              readAgain,
+              () => still() && (!said || unsentTurnRef.current === putBack.id),
+            ).then((arrived) => {
+              if (!arrived || !still()) return;
+              if (said) {
+                unsentTurnRef.current = null;
+                setUnsentTurn(null);
+                setRunError((shown) =>
+                  shown?.message === NOT_SENT ? null : shown,
+                );
+              }
+              if (arrived.tookOut) setComposerOpenings((count) => count + 1);
+              pullHistoryRef.current?.();
+            });
           });
         }
       } finally {
@@ -4283,8 +4314,17 @@ export function ChannelChat({
      * NOR A TURN THE SERVER REFUSED FOR THE PERSON. See `turnRefused`: the notice under it says
      * why and who can change it, and the same words sent again are refused again.
      */
+    /*
+     * NOR ANY TURN THE SERVER BEGAN (RUN_STARTED heard). The server took the message and keeps it in
+     * the conversation, whatever the run came to after, so the box empties and nothing is kept to
+     * send again (`forgetUnsent` ran as it began). FOUND ON STAGING (1 Jan 2027): a run began, then
+     * ended in a RUN_ERROR before it did anything, and its words went back in the box; sent again,
+     * the conversation held the message twice. Claude and ChatGPT keep a message they accepted in the
+     * conversation when its answer fails, with the box empty, and offer a retry under it.
+     */
     if (
       turnFailure.current !== null &&
+      !began &&
       !turnRefused.current &&
       !carriesOn(turnFailure.current) &&
       !turnDidWork(target.messages, existingMessageIds)
@@ -4294,7 +4334,7 @@ export function ChannelChat({
        * (its runtime down, the request lost). The notice offers Try again, which sends the words
        * from the box once and takes this copy of the message off the screen (`sendUnsentAgain`).
        */
-      if (!began) setUnsentTurn(turnMessage.id);
+      setUnsentTurn(turnMessage.id);
       // Said already: `runError` was set by the same `fail` that set `turnFailure`.
       throw markSaid(new Error(turnFailure.current));
     }
@@ -6065,11 +6105,12 @@ export function ChannelChat({
                     ready={
                       isReady && !restoring && !copyShown && channel.active
                     }
-                    run={async () => {
+                    run={async (input) => {
                       setRunsInFlight((count) => count + 1);
                       try {
+                        // `resume` names the wait the agent holds for the call it answers.
                         await whileObserved(agent, () =>
-                          copilotkit.runAgent({ agent }),
+                          copilotkit.runAgent({ agent, ...input }),
                         );
                       } finally {
                         setRunsInFlight((count) => count - 1);

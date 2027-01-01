@@ -2,7 +2,7 @@ import type { Message } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
 import type { FirstTaskRun } from "@/lib/onboarding/first-task";
 import { personalMemory } from "@/lib/personal-memory";
-import { keepFirstMessage } from "./composer/kept-first-message";
+import { keepFirstMessage, keepUnsent } from "./composer/kept-first-message";
 
 /**
  * What a transcript shows while a brand-new channel is still joining.
@@ -76,7 +76,13 @@ export function stashFirstMessage(
     ...(id === undefined ? {} : { id }),
     ...(firstTaskRun ? { firstTaskRun } : {}),
   });
-  keepFirstMessage(channelId, text, attachments);
+  /*
+   * Its run already started with the conversation: kept under its id, as every message on its way is
+   * (`keepUnsent`), so a page reloaded before the thread shows it can tell it arrived after all.
+   * Otherwise kept as a first message, until the screen sends it under an id of its own.
+   */
+  if (id === undefined) keepFirstMessage(channelId, text, attachments);
+  else keepUnsent(channelId, text, attachments, id);
 }
 
 /** Read the pending first message and forget it. Null for a channel opened any other way. */
