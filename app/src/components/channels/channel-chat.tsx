@@ -309,6 +309,7 @@ import { useClearWhenHoldEnds } from "@/lib/held-ends";
 import { writeInMessageBox } from "@/lib/hotkeys/type-to-focus";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
+import { useComputerStepHere } from "@/lib/main-chat/computer-step";
 import { waitingFrom } from "@/lib/main-chat/driver";
 import { useBoxModelControl } from "@/lib/models/model-control";
 import { conversationModelQueryOptions } from "@/lib/models/queries";
@@ -1924,8 +1925,27 @@ export function ChannelChat({
           const delivered =
             stored.messages.some((message) => message.role === "user") ||
             agent.messages.some((message) => message.role === "user");
-          if (putBackFirstMessage(channel.id, delivered))
-            setComposerOpenings((count) => count + 1);
+          /*
+           * Never one a page still open is sending: a tab closed in the middle leaves it to the next
+           * page, another tab still sending keeps it. One this page waited on is decided on the
+           * thread read again, as the one read here is older than its page going.
+           */
+          const still = () => current;
+          const readAgain = async () => {
+            const again = await readThreadMessages(
+              channel.threadId,
+              runtimeAgentId,
+            );
+            return again.availability === "ready" ? again.messages : null;
+          };
+          void putBackFirstMessage(
+            channel.id,
+            delivered,
+            still,
+            readAgain,
+          ).then((putBack) => {
+            if (putBack && still()) setComposerOpenings((count) => count + 1);
+          });
           /*
            * AND ANY MESSAGE AN EARLIER PAGE DREW AS SENT AND WAS GONE BEFORE IT LEFT (`keepUnsent`):
            * back in the box, said as not sent, unless the thread has it: the message under its own
@@ -1935,17 +1955,25 @@ export function ChannelChat({
             [...stored.messages, ...agent.messages].map(({ id }) => id),
           );
           // What a failed send put in the box while its page went away, when the server had the
-          // message after all: out of the box again, by its id (`takeBackDelivered`).
-          if (takeBackDelivered(channel.id, inThread))
-            setComposerOpenings((count) => count + 1);
-          const unsent = putBackUnsent(channel.id, inThread);
-          if (unsent?.said === "put back")
-            setComposerOpenings((count) => count + 1);
-          if (unsent !== null && turnsRef.current === 0) {
-            // Try again sends it under the id it first went under (`sendUnsentAgain`).
-            setUnsentTurn(unsent.id);
-            setRunError((shown) => shown ?? { message: NOT_SENT });
-          }
+          // message after all: out of the box again, by its id (`takeBackDelivered`). Never while
+          // the page that put it there is still open, as above.
+          void takeBackDelivered(channel.id, inThread, still, readAgain).then(
+            (changed) => {
+              if (changed && still()) setComposerOpenings((count) => count + 1);
+            },
+          );
+          void putBackUnsent(channel.id, inThread, still, readAgain).then(
+            (unsent) => {
+              if (unsent === null || !still()) return;
+              if (unsent.said === "put back")
+                setComposerOpenings((count) => count + 1);
+              if (turnsRef.current === 0) {
+                // Try again sends it under the id it first went under (`sendUnsentAgain`).
+                setUnsentTurn(unsent.id);
+                setRunError((shown) => shown ?? { message: NOT_SENT });
+              }
+            },
+          );
         }
       } finally {
         // Cleared on failure too: placeholders over an empty transcript promise messages that are
@@ -2591,13 +2619,9 @@ export function ChannelChat({
    * The model this conversation's Bot answers on. Only a Bot that runs inside OpenBot uses OpenBot's
    * model, so only it gets a picker; a Bot on its own framework picks its own model.
    */
-  /*
-   * Not a Bot that hands work out either (while that is offered at all): it answers on its own
-   * model.
-   */
   // This conversation's list: only what its Bot allows, where Bot Admin narrows it. The box's control
-  // is the one rule every box shares (`useBoxModelControl`): in the new design a Bot that hands work
-  // out says Auto, held on.
+  // is the one rule every box shares (`useBoxModelControl`): a Bot that hands work out takes the pick
+  // for its own turn, as any Bot inside OpenBot does.
   const modelControl = useBoxModelControl(botProfile, {
     conversationId: channel.id,
   });
@@ -5458,6 +5482,11 @@ export function ChannelChat({
       : null;
   // The screen's canvas, when it has one: the Bot's analysis drawn beside the conversation.
   const canvas = useContext(CanvasContext);
+  // A subthread's work waiting on the person at its Bot's computer (`useComputerStepHere`).
+  const computerStepHere = useComputerStepHere(
+    channel.originConversationId ? channel.agentIds[0] : undefined,
+    transcript,
+  );
   /*
    * A Bot's main chat or one of its subthreads, in the redesign: what it leaves out, its unread line,
    * the stack above the box and, in a subthread its Bot drives, the bar in place of the box. Nothing
@@ -5476,6 +5505,10 @@ export function ChannelChat({
         : { kind: "none" },
     // Review brings the waiting request forward in the dock, where it is decided.
     ...(requestDock.on ? { onReview: requestDock.review } : {}),
+    // A reply to one request is open: the box is that reply's, even where the Bot drives (R58).
+    replying: dockReply !== null,
+    // The work waits on the person at its Bot's computer: Hand back leaves that alone, and says so (R60).
+    computerStep: computerStepHere,
     inCall: call.active,
   });
   const sendFromMainChat = useMainChatSend();
@@ -5991,6 +6024,8 @@ export function ChannelChat({
                     return;
                   }
                   mainChat.onSent?.();
+                  // An approval still waiting comes forward in the dock: a "yes" here grants nothing.
+                  requestDock.messageSent();
                   // In a subthread, tagged Bots join this one. In a main chat they go on to its Bot,
                   // sent below as any message is, which works with them and reports back here. Under
                   // Try again's id when it is Try again (`sendAgainAs`); `say` takes it otherwise.
