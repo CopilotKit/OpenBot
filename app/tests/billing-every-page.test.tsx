@@ -7,6 +7,8 @@ import {
   expect,
   test,
 } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -45,6 +47,11 @@ import { settleReactWork } from "./settle-react-work";
  * of OpenBot's API at the fetch boundary. It answers who is signed in, the plan and the billing state,
  * and refuses everything else. Every page behind sign-in is visited, the route tree's own list of them,
  * so a route added tomorrow is walked without anybody adding it here.
+ *
+ * Each page opens, or says why not: an old address in the screen guide (-screen-guide.json) sends the
+ * visit on, and so do the pages named in SENT_ON_HERE, in these worlds. The walk once only asked that
+ * more than 70% of pages open; the new design's pages, sent to their place in today's design, took it
+ * under that while nothing was wrong, and a page that broke could hide in the other 30%.
  */
 
 const NativeResponse = globalThis.Response;
@@ -225,10 +232,31 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-/** Every page behind sign-in, as the generated route tree lists them, at an address that opens it. */
-function pagesBehindSignIn(): string[] {
+/** The routes the screen guide calls old addresses, by the id each route file gives its route. */
+function oldAddressIds(): Set<string> {
+  const routes = join(import.meta.dir, "..", "src", "routes");
+  const guide = JSON.parse(
+    readFileSync(join(routes, "-screen-guide.json"), "utf8"),
+  ) as { routes: Record<string, { oldAddress?: boolean }> };
+  const ids = new Set<string>();
+  for (const [file, entry] of Object.entries(guide.routes)) {
+    if (entry.oldAddress !== true) continue;
+    const id = /createFileRoute\(\s*["']([^"']+)["']/.exec(
+      readFileSync(join(routes, file), "utf8"),
+    )?.[1];
+    if (id) ids.add(id);
+  }
+  return ids;
+}
+
+/**
+ * Every page behind sign-in, as the generated route tree lists them, at an address that opens it,
+ * and whether the screen guide calls it an old address (one that only sends the visit on).
+ */
+function pagesBehindSignIn(): { page: string; oldAddress: boolean }[] {
   const router = createRouter({ routeTree, context: {} as never });
   const routes = Object.values(router.routesById) as AnyRoute[];
+  const old = oldAddressIds();
   const leaves = routes.filter(
     (route) =>
       route.id.startsWith("/_authed/") &&
@@ -236,16 +264,71 @@ function pagesBehindSignIn(): string[] {
       route.id !== "/_authed/_app/$" &&
       !routes.some((other) => other.parentRoute === route),
   );
-  return [
-    ...new Set(
-      leaves.map(
-        (route) =>
-          route.fullPath.replace(/\$[A-Za-z]*\b/g, "x").replace(/\/$/, "") ||
-          "/",
-      ),
-    ),
-  ].sort();
+  const byPage = new Map<string, boolean>();
+  for (const route of leaves) {
+    const page =
+      route.fullPath.replace(/\$[A-Za-z]*\b/g, "x").replace(/\/$/, "") || "/";
+    // An address two routes share is old only if both are.
+    byPage.set(page, (byPage.get(page) ?? true) && old.has(route.id));
+  }
+  return [...byPage]
+    .map(([page, oldAddress]) => ({ page, oldAddress }))
+    .sort((a, b) => a.page.localeCompare(b.page));
 }
+
+/**
+ * The pages that aren't old addresses but send the visit on in the worlds walked here (today's
+ * design, the team edition, no token usage or organization instructions, a fake that has no record
+ * of anything), each by what sends it. Any other page that lands elsewhere fails, by name: a page
+ * that should open and doesn't is a bug, and one added that only some worlds open is listed here
+ * with why.
+ */
+const SENT_ON_HERE: Record<string, string> = {
+  // Pages only the new design has, sent to their place in today's.
+  "/admin/spend": "new design only",
+  "/admin/spend/x": "new design only",
+  "/inbox": "new design only",
+  "/inbox/findings/x": "new design only",
+  "/new-subthread": "new design only",
+  "/settings/account-access": "new design only",
+  "/settings/billing": "new design only",
+  "/settings/billing/estimate": "new design only",
+  "/settings/every-bot": "new design only",
+  "/settings/notifications/brief": "new design only",
+  "/settings/notifications/checks": "new design only",
+  "/settings/notifications/checks/activity": "new design only",
+  "/settings/notifications/checks/bots": "new design only",
+  "/settings/notifications/checks/connections": "new design only",
+  "/settings/notifications/checks/frequency": "new design only",
+  "/settings/notifications/checks/instructions": "new design only",
+  "/settings/notifications/x": "new design only",
+  "/settings/organization/cancel-plan": "new design only",
+  "/settings/organization/invite": "new design only",
+  "/settings/organization/invoices": "new design only",
+  "/settings/organization/members/x": "new design only",
+  "/settings/organizations": "new design only",
+  "/settings/usage/tokens": "new design only, and token usage is off",
+  // What the deployment doesn't offer here.
+  "/admin/identity-providers":
+    "OpenBot Cloud signs in with CopilotKit, so no identity provider (the organization's plan only)",
+  "/admin/instructions": "organization instructions are off",
+  "/admin/usage": "token usage is off",
+  "/settings/usage": "token usage is off",
+  "/settings/activity": "the personal edition's",
+  "/settings/plugins/$": "the personal edition's",
+  "/settings/vault/new": "the personal edition's",
+  "/skills/new": "the personal edition's",
+  // A record, or a moment, the fake has none of.
+  "/admin/artifacts/turn-off/x": "no such setting",
+  "/admin/computers/x/x": "no such change",
+  "/admin/history-sync/x": "no such source",
+  "/reconnect": "nothing to reconnect",
+  "/reconnect/x": "nothing to reconnect",
+  "/s/x": "no skin has this screen",
+  "/start/x": "no conversation being started",
+  "/onboarding": "setup is done",
+  "/terms": "the terms are agreed",
+};
 
 const PAYMENT = { name: "Payment" } as const;
 
@@ -306,18 +389,24 @@ describe("every page", () => {
       const app = openApp();
       await shows(app, said);
       const missing: string[] = [];
-      const landed: string[] = [];
-      for (const page of pages) {
+      const sentOn: string[] = [];
+      for (const { page, oldAddress } of pages) {
         await act(() => app.router.navigate({ to: page } as never));
-        landed.push(app.router.state.location.pathname);
+        const landed = app.router.state.location.pathname;
         await shows(app, said).catch(() =>
-          missing.push(`${page} (at ${landed.at(-1)}): ${state(app)}`),
+          missing.push(`${page} (at ${landed}): ${state(app)}`),
         );
+        // Opened, not sent elsewhere: every page but an old address and those named above.
+        if (landed !== page && !oldAddress && !(page in SENT_ON_HERE))
+          sentOn.push(`${page} -> ${landed}`);
       }
       expect(missing).toEqual([]);
-      // Opened, not sent elsewhere. The rest are old addresses that send the visit on.
-      const opened = pages.filter((page, index) => landed[index] === page);
-      expect(opened.length).toBeGreaterThan(pages.length * 0.7);
+      expect(sentOn).toEqual([]);
+      // Every page named above is still a page, so the list names nothing that has gone.
+      const walked = new Set(pages.map(({ page }) => page));
+      expect(
+        Object.keys(SENT_ON_HERE).filter((page) => !walked.has(page)),
+      ).toEqual([]);
     },
     600_000,
   );
