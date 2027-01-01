@@ -1742,7 +1742,7 @@ On OpenBot Cloud, while you're on your free runs, the plan entry at the foot of 
 ring that fills as you use them. Point at it to see how many you've used, such as "212 / 500 runs".
 It turns red when 50 or fewer are left. Choose it to open Billing.
 
-**Usage** shows how many runs your Bots started over the last **7 days** or **30 days**: the total,
+**Usage** shows how many runs your Bots started over the last **30 days** (it opens there) or **7 days**: the total,
 a bar for each day (choose a bar, or move between days with the arrow keys, to read its count), and
 **Runs by Bot**, most first. A new request or a scheduled task starts a run; an approval inside a
 run doesn't count again. Days are in UTC. You see your own runs; an admin can also read the
@@ -1822,7 +1822,7 @@ never works a price out itself. Anybody else is told that only an owner or an ad
 and where OpenBot has no plan to pay for, that there's no price to show. In a conversation other
 people read, it won't say; ask in one of your own.
 
-**Usage** shows how many runs were started over the last 7 or 30 days, one bar a day. A run is a new
+**Usage** shows how many runs were started over the last 30 days, or 7, one bar a day. A run is a new
 request or a scheduled task; approvals inside a run don't count again, and days start at midnight
 UTC. Point at a bar, or Tab to the chart and use the arrow keys, Home and End, to read that day's
 count above it. **Runs by Bot** lists each Bot's runs, most first. An owner or an admin sees the
