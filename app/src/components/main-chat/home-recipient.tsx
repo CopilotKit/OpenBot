@@ -1,8 +1,8 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react";
 import { recipientRows } from "@openbot/shared/home-recipient";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
-import { IconChevronDown } from "@/components/icons";
+import { IconChevronDown, IconSearch } from "@/components/icons";
 import {
   Combobox,
   ComboboxCollection,
@@ -11,7 +11,14 @@ import {
   ComboboxItem,
   ComboboxList,
 } from "@/components/ui/combobox";
+import { InputGroupAddon } from "@/components/ui/input-group";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { EASE_OUT } from "@/lib/motion";
+
+const editorOf = (trigger: HTMLElement | null) =>
+  trigger
+    ?.closest("[data-slot=composer]")
+    ?.querySelector<HTMLElement>(".prompt-area-editor");
 
 /**
  * WHO A MESSAGE WRITTEN ON HOME GOES TO, IN THE BOX ITSELF: the design's `#homeRecipient`. A pill
@@ -44,6 +51,39 @@ export function HomeRecipient({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const trigger = useRef<HTMLButtonElement>(null);
+  // Moving from an editable to a search input clears the selection in both Blink and WebKit.
+  // Remember it on blur, before either a click or Tab transfers focus to the picker.
+  const caret = useRef<Range | null>(null);
+  useLayoutEffect(() => {
+    const editor = editorOf(trigger.current);
+    if (!editor) return;
+    const remember = () => {
+      const selection = editor.ownerDocument.getSelection();
+      const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+      caret.current =
+        range && editor.contains(range.commonAncestorContainer)
+          ? range.cloneRange()
+          : null;
+    };
+    editor.addEventListener("blur", remember);
+    return () => editor.removeEventListener("blur", remember);
+  }, []);
+  const orb = useRef<HTMLSpanElement>(null);
+  const previous = useRef(current.id);
+  useLayoutEffect(() => {
+    if (previous.current === current.id) return;
+    previous.current = current.id;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // The design's illuminate(): only the new orb, never the editor or the button.
+    const animation = orb.current?.animate?.(
+      [
+        { opacity: 0.48, transform: "scale(0.85)" },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: 185, easing: `cubic-bezier(${EASE_OUT})` },
+    );
+    return () => animation?.cancel();
+  }, [current.id]);
   const rows = recipientRows(
     bots,
     query,
@@ -79,7 +119,7 @@ export function HomeRecipient({
         ref={trigger}
         render={<button type="button" />}
       >
-        <span aria-hidden className="flex-none leading-none">
+        <span aria-hidden className="flex-none leading-none" ref={orb}>
           <BotOrb
             finish={current.finish}
             name={current.name}
@@ -97,11 +137,33 @@ export function HomeRecipient({
         aria-label="Choose a Bot"
         className="home-recipient-menu w-[min(285px,calc(100vw-32px))] min-w-0"
         // Back in the box once a Bot is chosen, where the person goes on writing.
-        finalFocus={() =>
-          trigger.current
-            ?.closest("[data-slot='composer']")
-            ?.querySelector<HTMLElement>("[contenteditable]") ?? true
-        }
+        finalFocus={() => {
+          // Closing the menu can outlast the next press. Don't steal focus back from a
+          // different control or a second popup that has already opened.
+          const focused = document.activeElement;
+          if (
+            focused &&
+            focused !== document.body &&
+            focused !== trigger.current &&
+            !focused.closest(".home-recipient-menu")
+          )
+            return false;
+          const editor = editorOf(trigger.current);
+          const range = caret.current;
+          if (editor && range) {
+            editor.addEventListener(
+              "focus",
+              () => {
+                if (!editor.contains(range.commonAncestorContainer)) return;
+                const selection = editor.ownerDocument.getSelection();
+                selection?.removeAllRanges();
+                selection?.addRange(range);
+              },
+              { once: true },
+            );
+          }
+          return editor ?? true;
+        }}
         collisionPadding={16}
         side={inConversation ? "top" : "bottom"}
         sideOffset={8}
@@ -115,13 +177,17 @@ export function HomeRecipient({
           placeholder="Search Bots"
           search
           showTrigger={false}
-        />
+        >
+          <InputGroupAddon className="pl-3">
+            <IconSearch aria-hidden className="size-4.5" />
+          </InputGroupAddon>
+        </ComboboxInput>
         {rows.length === 0 ? (
           <p className="px-3 py-4 text-center text-muted-foreground text-sm">
             No matching Bots
           </p>
         ) : null}
-        <ComboboxList className="max-h-[min(20rem,calc(var(--available-height)-6rem))]">
+        <ComboboxList className="max-h-[min(20rem,calc(var(--available-height)-6.5rem))]">
           <ComboboxCollection>
             {(bot: AgentProfile) => (
               <ComboboxItem

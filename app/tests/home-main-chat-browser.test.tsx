@@ -422,6 +422,102 @@ async function openAndStill(page: Page, slot: string): Promise<void> {
 
 describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
   for (const engine of engines)
+    test(`the message box travels from Home, grows on wrap and keeps typing in ${engine}`, async () => {
+      for (const [size, reduce] of [
+        [PHONE, false],
+        [LAPTOP, false],
+        [LAPTOP, true],
+      ] as const) {
+        freshScene();
+        const page = await open(engine, size, "dark", "/");
+        if (!reduce)
+          await page.emulateMedia({ reducedMotion: "no-preference" });
+        await box(page).waitFor();
+        await styleConversation(page);
+        // Sample the live editor each frame. A page fade alone doesn't count as the box
+        // moving, and typing a second line shouldn't replay the controls' entrance.
+        const watch = () =>
+          page.evaluateHandle(() => {
+            const moves = new Set<number>();
+            const before = document
+              .querySelector("form[data-glass]")
+              ?.getBoundingClientRect().top;
+            let origin: number | undefined;
+            let next = 0;
+            const check = () => {
+              const form = document.querySelector("form[data-glass]");
+              for (const animation of form?.getAnimations({ subtree: true }) ??
+                []) {
+                const effect = animation.effect as KeyframeEffect;
+                const first = effect.getKeyframes()[0];
+                if (
+                  form &&
+                  effect.target === form &&
+                  first?.transform &&
+                  origin === undefined
+                ) {
+                  const top =
+                    form
+                      .closest("[data-slot=message-box-stack]")
+                      ?.getBoundingClientRect().top ?? 0;
+                  origin = top + new DOMMatrix(String(first.transform)).m42;
+                }
+                if (
+                  effect.target === form ||
+                  effect.target?.matches("[data-slot=composer-bar]")
+                ) {
+                  if (
+                    effect
+                      .getKeyframes()
+                      .some((frame) => frame.transform || frame.opacity != null)
+                  ) {
+                    moves.add(Number(effect.getTiming().duration));
+                  }
+                }
+              }
+              next = requestAnimationFrame(check);
+            };
+            check();
+            return () => {
+              cancelAnimationFrame(next);
+              return { times: [...moves].sort(), before, origin };
+            };
+          });
+        await box(page).click();
+        await page.keyboard.type("First note");
+        const travel = await watch();
+        await page.locator('[data-slot="composer-send"]').click();
+        await page
+          .locator('[data-place="conversation"] [contenteditable=true]')
+          .waitFor();
+        await styleConversation(page);
+        const trip = await travel.evaluate((read) => read());
+        expect(trip.times).toEqual(reduce ? [] : [165, 300]);
+        // The phone tabs leave during navigation. Start at the position seen before Send.
+        if (!reduce) expect(trip.origin).toBeCloseTo(trip.before ?? 0, 0);
+        await box(page).click();
+        await page.keyboard.type("One line");
+        const wrap = await watch();
+        await page.keyboard.press("Shift+Enter");
+        await page.locator("[data-slot=composer][data-full]").waitFor();
+        await styleConversation(page);
+        expect(await wrap.evaluate((read) => read().times)).toEqual(
+          reduce || size === PHONE ? [] : [180],
+        );
+        const typing = await watch();
+        await page.keyboard.type("Another line");
+        expect(await typing.evaluate((read) => read().times)).toHaveLength(0);
+        expect(
+          await box(page).evaluate(
+            (editor) => document.activeElement === editor,
+          ),
+        ).toBe(true);
+        expect(await box(page).innerText()).toContain("One line\nAnother line");
+        await page.close();
+      }
+    });
+
+  for (const engine of engines)
     for (const [size, window] of [
       ["laptop", LAPTOP],
       ["phone", PHONE],
@@ -452,8 +548,41 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
           }
           await shoot(page, shots, `home-${size}-${theme}-${engine}`);
 
+          await box(page).click();
+          await page.keyboard.type("Draft the note.");
+          for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowLeft");
           await pill.click();
-          await page.getByRole("combobox", { name: "Search Bots" }).fill("sal");
+          const search = page.getByRole("combobox", { name: "Search Bots" });
+          // A text field gets :focus-visible even when the popup gave it focus after a click.
+          // Its quiet pointer edge leaves room for the full ring when the keyboard takes over.
+          const focus = () =>
+            search.evaluate((field) => {
+              const group = field.closest("[data-slot=input-group]");
+              if (!group) throw new Error("Search has no field");
+              return {
+                active: document.activeElement === field,
+                shadow: getComputedStyle(group).boxShadow,
+                ring:
+                  getComputedStyle(group).outlineStyle === "solid" &&
+                  getComputedStyle(group).outlineWidth === "2px",
+                room:
+                  group.getBoundingClientRect().left -
+                  (group.parentElement?.getBoundingClientRect().left ?? 0),
+                font: Number.parseFloat(getComputedStyle(field).fontSize),
+              };
+            });
+          await expectSettled(async () => (await focus()).active).toBe(true);
+          const pointer = await focus();
+          expect(pointer).toMatchObject({ ring: false, shadow: "none" });
+          expect(pointer.room).toBeGreaterThanOrEqual(8);
+          expect(pointer.font).toBeGreaterThanOrEqual(16);
+          await search.press("ArrowDown");
+          expect(await focus()).toMatchObject({
+            active: true,
+            ring: true,
+            shadow: "none",
+          });
+          await search.fill("sal");
           await page.getByRole("option", { name: "Sales" }).waitFor();
           await shoot(page, shots, `home-send-to-${size}-${theme}-${engine}`);
           await page.getByRole("option", { name: "Sales" }).click();
@@ -461,8 +590,11 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
             .getByRole("combobox", { name: "Send to Sales, choose a Bot" })
             .waitFor();
 
-          await box(page).click();
-          await page.keyboard.type("Draft the renewal note.");
+          await expectSettled(() =>
+            box(page).evaluate((editor) => document.activeElement === editor),
+          ).toBe(true);
+          await page.keyboard.type("renewal ");
+          expect(await box(page).innerText()).toBe("Draft the renewal note.");
           // Send, as a phone's Return adds a line.
           await page.getByRole("button", { name: "Send message" }).click();
           await page.waitForURL(/\/channel\/main-sales/);

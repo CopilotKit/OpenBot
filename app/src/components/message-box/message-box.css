@@ -214,6 +214,35 @@
   transform: rotate(180deg);
 }
 
+/*
+ * Leave space between Search Bots, its focus ring and the first result. Text fields match
+ * :focus-visible even on pointer-open. Keep a single visible edge then, with the page search's
+ * 2px ring when the keyboard takes over. An outline survives forced colours.
+ */
+:root:where([data-redesign]) .home-recipient-menu [data-slot="input-group"] {
+  margin: --spacing(2) --spacing(3);
+  height: --spacing(11);
+  background: var(--page-pale);
+}
+
+:root:where([data-redesign]) .home-recipient-menu input {
+  font-size: var(--text-input);
+}
+
+:root:where([data-redesign])
+  .home-recipient-menu
+  [data-slot="input-group"]:has(input:focus-visible) {
+  border-color: var(--muted-foreground);
+  box-shadow: none;
+}
+
+:root:where([data-redesign])[data-input="keyboard"]
+  .home-recipient-menu
+  [data-slot="input-group"]:has(input:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: -1px;
+}
+
 /* A phone: the pill as tall as every other control, a little tighter. */
 @media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
   :root:where([data-redesign]) .home-recipient {
@@ -290,8 +319,8 @@
 /* The editor: 16px on every device, a caret and a selection in the Bot's colour. */
 :root:where([data-redesign])
   [data-slot="composer"][data-glass]
-  [contenteditable] {
-  font-size: 16px;
+  .prompt-area-editor {
+  font-size: var(--text-input);
   line-height: 24px;
   caret-color: color-mix(in srgb, var(--bot) 63%, var(--foreground));
 }

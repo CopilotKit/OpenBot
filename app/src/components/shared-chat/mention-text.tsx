@@ -1,12 +1,11 @@
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useMemo } from "react";
-import { BotOrb } from "@/components/agents/bot-orb";
-import { IconUserCircle02 } from "@/components/icons";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   type MentionTarget,
   mentionParts,
 } from "@/lib/shared-conversations/mention-parts";
+import { MentionLabel } from "./mention-label";
 
 /**
  * Whom the messages below can tag. None by default: every tag stays words, as where nothing says
@@ -87,25 +86,7 @@ export function MentionText({
             // biome-ignore lint/suspicious/noArrayIndexKey: parts never reorder.
             key={index}
           >
-            {who.bot ? (
-              <BotOrb
-                finish={who.bot.finish}
-                name={who.name}
-                seed={who.bot.seed}
-                size={16}
-              />
-            ) : (
-              <IconUserCircle02
-                aria-hidden
-                className="size-4 flex-none text-muted-foreground"
-                data-slot="mention-person"
-              />
-            )}
-            <b className="min-w-0 truncate font-[545]" dir="auto">
-              {/* A screen reader hears the @ as it was written. */}
-              <span className="sr-only">@</span>
-              {who.name}
-            </b>
+            <MentionLabel bot={who.bot} name={who.name} />
           </span>
         );
       })}

@@ -652,9 +652,19 @@ describe.skipIf(!asked)("the new design's message box", () => {
       expect(
         await page.evaluate(() => document.documentElement.dataset.chose),
       ).toBe("hand-back");
-      // A conversation gives it no rows: + opens the file picker, named for it.
-      const chat = await open(engine, `/channel/${CONVERSATION}`);
-      expect((await measure(chat)).attachName).toBe("Attach a file");
+      // The visible + is the one accessible button. Keep the underlying native chooser
+      // out of the tab order and accessibility tree, and prove the button still opens it.
+      for (const path of ["/", `/channel/${CONVERSATION}`]) {
+        const box = await open(engine, path);
+        expect((await measure(box)).attachName).toBe("Attach a file");
+        const [chooser] = await Promise.all([
+          box.waitForEvent("filechooser"),
+          box.getByRole("button", { name: "Attach a file" }).click(),
+        ]);
+        expect(chooser.isMultiple()).toBe(true);
+        expect(await chooser.element().isVisible()).toBe(false);
+        await chooser.setFiles([]);
+      }
     }, 60_000);
 
     /*

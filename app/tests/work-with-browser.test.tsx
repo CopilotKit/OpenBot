@@ -294,6 +294,30 @@ describe.skipIf(!asked)("working with another Bot from a main chat", () => {
           await page.keyboard.type("Work with ");
           await page.keyboard.type("@Know");
           await page.getByRole("option", { name: KNOWLEDGE.name }).click();
+          // The selected Bot is an inline chip in the draft too. One short mention must
+          // not be mistaken for a second line by the message box's wrap measurement.
+          const picked = box(page).getByRole("button", {
+            name: `@${KNOWLEDGE.name}`,
+          });
+          await styleConversation(page);
+          expect(await picked.locator(".bot-orb").count()).toBe(1);
+          expect(
+            await picked.evaluate((chip) => ({
+              name: chip.textContent,
+              height: chip.getBoundingClientRect().height,
+              line: chip.closest("[contenteditable=true]")?.scrollHeight,
+              editing:
+                chip.closest("[contenteditable=true]") ===
+                document.activeElement,
+            })),
+          ).toEqual({
+            name: `@${KNOWLEDGE.name}`,
+            height: 24,
+            line: 24,
+            editing: true,
+          });
+          await picked.click();
+          await page.getByRole("option", { name: KNOWLEDGE.name }).click();
           // A person types their own space after the chip; the box keeps one (`spacedAfterChips`).
           await page.keyboard.type(` ${TYPED}`);
           // The line in the box says what Send does: the main chat's Bot works with Knowledge.

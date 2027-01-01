@@ -104,6 +104,7 @@ import {
   enforceSingleAgent,
   toDraft,
 } from "./draft";
+import { DraftMentions } from "./draft-mentions";
 import { CONTROLS_ROW, MESSAGE_BOX_FRAME } from "./frame";
 import { type PutBack, recordPutBack, sentUnderOf } from "./kept-first-message";
 import { keepLinesAsTyped } from "./line-breaks";
@@ -3163,6 +3164,8 @@ function MessageBox({
       // The input the `+` button clicks, shut along with it: a `click()` on a disabled input opens
       // no dialog, so the door is closed even to a caller that reaches past the button for the ref.
       disabled={disabled}
+      // The new design's named + button or menu item is the one stop for Attach a file.
+      hidden={onGlass}
       multiple
       onChange={handlePickedFiles}
       ref={fileInputRef}
@@ -3332,6 +3335,12 @@ function MessageBox({
                     triggers={triggers}
                     value={shownValue}
                   />
+                  {shownValue.some(
+                    (part) =>
+                      part.type === "chip" && part.trigger === AGENT_TRIGGER,
+                  ) ? (
+                    <DraftMentions agents={agents} box={glassFormRef} />
+                  ) : null}
                 </div>
                 {/* After the words, as the design reads them: the message, then who it goes to. */}
                 {recipient ? (

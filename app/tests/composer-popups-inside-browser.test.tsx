@@ -432,6 +432,22 @@ describe.skipIf(!asked)("the message box's popups", () => {
                   /^no |not open|isn't drawn|still moving/.test(said),
                 ),
               ).toEqual([]);
+              // Closing Search Bots may finish after the next menu opens. Its return
+              // focus must not take the keyboard out of that menu.
+              if (place.name === "home" && mode === "auto" && model && shown) {
+                await still(page);
+                expect(
+                  await box(page).evaluate(
+                    (editor) => editor === document.activeElement,
+                  ),
+                ).toBe(false);
+                expect(
+                  await page
+                    .locator(OPENERS)
+                    .nth(at)
+                    .getAttribute("aria-expanded"),
+                ).toBe("true");
+              }
               const where = await outside(page, at, name);
               if (!where.includes("sheet"))
                 found.push(...where.map((said) => `${mode}: ${said}`));
