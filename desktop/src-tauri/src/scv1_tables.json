@@ -276,6 +276,10 @@
       "class": "exported",
       "said": "how your Bots share"
     },
+    "bot_skill_defaults": {
+      "class": "exported",
+      "said": "the skills you switched off on your Bots"
+    },
     "bot_spend_limits": {
       "class": "exported",
       "said": "your Bots' spend limits"

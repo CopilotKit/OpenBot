@@ -103,11 +103,13 @@ describe("default look tokens", () => {
     expect(lightness(dark.get("--muted"))).toBeGreaterThan(card);
   });
 
+  // In today's design; in the new design a skin keeps the new design's own empty states.
   test("skins start with the empty-state pattern off", () => {
     expect(
-      declared(read("../src/skins/skins.css"), ":root[data-skin]").get(
-        "--empty-pattern-opacity",
-      ),
+      declared(
+        read("../src/skins/skins.css"),
+        ":root[data-skin]:not([data-redesign])",
+      ).get("--empty-pattern-opacity"),
     ).toBe("0");
   });
 });

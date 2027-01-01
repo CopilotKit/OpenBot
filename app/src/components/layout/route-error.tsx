@@ -1,7 +1,10 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ErrorComponentProps, Link } from "@tanstack/react-router";
+import type * as React from "react";
 import { useEffect, useRef, useState } from "react";
 import { OpenBotOrb } from "@/components/agents/openbot-orb";
+import { FrameState } from "@/components/layout/frame-state";
+import { useOptionalShell } from "@/components/redesign-shell/shell-state";
 import { Button } from "@/components/ui/button";
 import {
   isChunkLoadError,
@@ -31,7 +34,8 @@ import { queryClient } from "@/query-client";
  *
  * Drawn where the route was: in the pane beside the sidebar, or the whole window when the route
  * was the whole window. The frame is the sign-in screen's, as the other whole-page answers are
- * (`NoOrganizationPage`, `UpdateScreen`).
+ * (`NoOrganizationPage`, `UpdateScreen`). In the new design's frame it is the lane's error state
+ * (`FrameState`): the frame stays, and the same presses and details are in the design's page.
  */
 export function RouteError({
   error,
@@ -81,6 +85,8 @@ function RouteErrorScreen({
   chunk: boolean;
   error: unknown;
 }) {
+  // Inside the new design's frame, the failed page's lane says it; where the frame failed, the window.
+  const inShell = useOptionalShell() !== null;
   const shell = desktopShell() !== null;
   // The app's own client, named: an error screen can be drawn above wherever it is provided.
   const status = useQuery(
@@ -105,17 +111,78 @@ function RouteErrorScreen({
     at,
   });
 
+  const title = chunk ? "This page didn't load" : "This page couldn't be shown";
+  const said = chunk
+    ? "OpenBot couldn't download part of this page. Reload to try again."
+    : "OpenBot ran into a problem showing this page. Reload to try again.";
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(details);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied("failed");
+    }
+  };
+
+  /*
+   * In the new design's frame the failed page's lane says it, in the design's page: the rails, the
+   * list and the banners stay, with Back to where the person was, and the same presses and details.
+   */
+  if (inShell)
+    return (
+      <FrameState said={said} state="error" title={title}>
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => window.location.reload()}>Reload</Button>
+          {reportable && (
+            <Button
+              render={<ReportLink chunk={chunk} details={details} />}
+              variant="outline"
+            >
+              Report a bug
+            </Button>
+          )}
+        </div>
+        <section aria-label="Error details" data-slot="error-details">
+          <h2 data-slot="page-section-title">Error details</h2>
+          <pre>{details}</pre>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={copy} variant="outline">
+              {copied === true ? "Copied" : "Copy details"}
+            </Button>
+            {logFolder ? (
+              <Button
+                disabled={openLogs.isPending}
+                onClick={() => openLogs.mutate()}
+                variant="outline"
+              >
+                Open log folder
+              </Button>
+            ) : null}
+          </div>
+          {copied === "failed" ? (
+            <p className="text-destructive" role="alert">
+              Couldn't copy the details. Select them above and copy them.
+            </p>
+          ) : null}
+          {openLogs.error ? (
+            <p className="text-destructive" role="alert">
+              Couldn't open the log folder. Find it at {logFolder}.
+            </p>
+          ) : null}
+        </section>
+      </FrameState>
+    );
+
   return (
     <div className="flex min-h-dvh w-full flex-1 flex-col items-center justify-center in-data-[slot=sidebar-inset]:min-h-0">
       <div className="-mt-12 flex w-full max-w-82 flex-col items-center p-4 text-center">
         <OpenBotOrb size="56px" />
         <h1 className="mt-8 text-balance font-medium text-2xl tracking-tight">
-          {chunk ? "This page didn't load" : "This page couldn't be shown"}
+          {title}
         </h1>
         <p className="mt-3 text-balance text-muted-foreground text-sm">
-          {chunk
-            ? "OpenBot couldn't download part of this page. Reload to try again."
-            : "OpenBot ran into a problem showing this page. Reload to try again."}
+          {said}
         </p>
         <div className="mt-8 flex w-full flex-wrap gap-2">
           <Button
@@ -128,20 +195,7 @@ function RouteErrorScreen({
           {reportable && (
             <Button
               className="h-10 flex-1 tracking-tight"
-              render={
-                <Link
-                  to="/report-a-bug"
-                  search={{ from: window.location.pathname }}
-                  state={{
-                    reportError: {
-                      summary: chunk
-                        ? "This page didn't load."
-                        : "This page couldn't be shown.",
-                      details,
-                    },
-                  }}
-                />
-              }
+              render={<ReportLink chunk={chunk} details={details} />}
               size="lg"
               variant="outline"
             >
@@ -158,15 +212,7 @@ function RouteErrorScreen({
         <div className="mt-3 flex w-full flex-col gap-2">
           <Button
             className="h-10 w-full tracking-tight"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(details);
-                setCopied(true);
-                window.setTimeout(() => setCopied(false), 2000);
-              } catch {
-                setCopied("failed");
-              }
-            }}
+            onClick={copy}
             size="lg"
             variant="outline"
           >
@@ -196,5 +242,31 @@ function RouteErrorScreen({
         </div>
       </div>
     </div>
+  );
+}
+
+/** Report a bug, with what failed and its details attached (the report page reads its state). */
+function ReportLink({
+  chunk,
+  details,
+  ...props
+}: { chunk: boolean; details: string } & Omit<
+  React.ComponentProps<"a">,
+  "href"
+>) {
+  return (
+    <Link
+      {...props}
+      search={{ from: window.location.pathname }}
+      state={{
+        reportError: {
+          summary: chunk
+            ? "This page didn't load."
+            : "This page couldn't be shown.",
+          details,
+        },
+      }}
+      to="/report-a-bug"
+    />
   );
 }

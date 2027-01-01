@@ -1,6 +1,6 @@
 import { QueryClientContext } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
-import { useContext } from "react";
+import { type ReactNode, useContext } from "react";
 import { IconBug, IconDots } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,7 +13,20 @@ import { useOffersBugReports } from "@/lib/deployment/queries";
 
 type ChatReport =
   | { kind: "stopped"; threadId?: string; reason: string; messageId?: string }
-  | { kind: "response"; threadId: string; messageId: string };
+  | {
+      kind: "response";
+      threadId: string;
+      messageId: string;
+      /**
+       * The menu's name: "Response options", or the new design's "More reply options", whose
+       * menu holds the same report.
+       */
+      label?: string;
+      /** The new design's look for the menu's button, beside the reply's other tools. */
+      triggerClassName?: string;
+      /** The menu's glyph, when the new design draws its own. */
+      icon?: ReactNode;
+    };
 
 /**
  * The report identifies the turn without copying the person's message or the Bot's answer. Not
@@ -68,19 +81,21 @@ function ReportAction({ path, report }: { path: string; report: ChatReport }) {
       </Button>
     );
   }
+  const label = report.label ?? "Response options";
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
           <Button
-            aria-label="Response options"
-            title="Response options"
+            aria-label={label}
+            className={report.triggerClassName}
+            title={label}
             size="icon-sm"
             variant="ghost"
           />
         }
       >
-        <IconDots />
+        {report.icon ?? <IconDots />}
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-max">
         <DropdownMenuItem render={link}>

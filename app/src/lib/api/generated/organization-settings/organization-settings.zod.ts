@@ -152,6 +152,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether updateSkill is served, which changes only the fields it is sent and a skill's tools one at a time, so an app sends just what the person changed. Absent from a server older than it, which answers 405 to it: an app there saves the whole skill with replaceSkill, as before.",
       ),
+    skillsReachEveryBot: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a person's own skills reach the Bots they own by themselves, Bots and skills made later included. Each such skill is granted once to each such Bot that nobody else can use (not shared and not published); on a Bot other people use it is on for them only once somebody switches it on (replaceBotGrant), and a Bot that starts being shared loses the skills it was given this way. A skill switched off for a Bot (deleteBotGrant) stays off, in the owner's own conversations with that Bot too, and is never given back by itself. What each skill was on each Bot before the server took this on is kept. Organization skills and a Bot's own skills are given as before. Absent from a server older than it, where a person's skill is on only for the Bots they switch it on for.",
+      ),
     partialAppChanges: zod
       .boolean()
       .optional()
@@ -374,6 +380,12 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "Whether the new design of the apps is offered to the caller: Bot finishes, the glass message box and the screens built on them. It is answered for the signed-in caller, in the organization the request names: the server offers it to the organizations its configuration names, and to nobody else. Read without signing in, it is absent. Absent or false, an app keeps the design it has today. An app shows the new design only when this is exactly true. Read it again after signing in as someone else or switching organization.",
+      ),
+    redesignBeforeSignIn: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the pages an app shows before anybody is signed in to an organization draw the new design: sign-in, an invitation's link, and the pages a sign-in or a connection comes back to. It is true only where the server offers the new design in every organization, and it is answered the same whether or not the caller is signed in. Absent or false, an app draws those pages in the design it has today.",
       ),
     attachmentLimits: zod
       .object({

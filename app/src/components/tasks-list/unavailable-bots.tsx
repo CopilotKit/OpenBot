@@ -1,3 +1,4 @@
+import { offYourList } from "@openbot/shared/inbox-words";
 import { IconLock, IconTrash } from "@/components/icons";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import type { LostBotItems } from "@/lib/api/generated/model";
@@ -27,10 +28,7 @@ export function UnavailableBots({
       {bots.map((bot) => {
         const deleted = bot.reason === "deleted";
         const Icon = deleted ? IconTrash : IconLock;
-        const title =
-          bot.items === 1
-            ? `1 item from ${bot.botName} is off your list`
-            : `${bot.items} items from ${bot.botName} are off your list`;
+        const title = offYourList(bot.items, bot.botName);
         return (
           <Alert
             data-reason={bot.reason}

@@ -40,7 +40,8 @@ export type MenuImage =
   | "folder"
   | "checklist"
   | "target"
-  | "house";
+  | "house"
+  | "person.2";
 
 export type MenuItem<Id extends string> = {
   id: Id;

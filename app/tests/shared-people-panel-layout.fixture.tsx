@@ -8,7 +8,7 @@ import {
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { DeleteForEveryoneDialog } from "@/components/channels/delete-for-everyone-dialog";
-import { LeaveConversationDialog } from "@/components/channels/leave-conversation-dialog";
+import { LeaveConversationDialog } from "@/components/shared-conversation/leave-conversation";
 import { PeopleContextLine } from "@/components/shared-conversation/people-context-line";
 import { SharedPeoplePanel } from "@/components/shared-conversation/people-panel";
 import { StartGroupDialog } from "@/components/shared-conversation/start-group-dialog";
@@ -169,11 +169,7 @@ const router = createRouter({
           aria-label="People in this conversation"
           className="h-svh w-[360px] overflow-auto border-border border-l px-2 phone:w-full phone:border-l-0"
         >
-          <SharedPeoplePanel
-            channelId={CHANNEL}
-            onMention={() => undefined}
-            title="Launch plan"
-          />
+          <SharedPeoplePanel channelId={CHANNEL} onMention={() => undefined} />
           <Openers />
         </aside>
       </div>

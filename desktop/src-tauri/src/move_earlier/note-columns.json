@@ -365,6 +365,13 @@
       "updatedAt",
       "updatedBy"
     ],
+    "bot_skill_defaults": [
+      "agentId",
+      "organizationId",
+      "skillId",
+      "state",
+      "updatedAt"
+    ],
     "bot_spend_limits": [
       "botId",
       "changedAt",

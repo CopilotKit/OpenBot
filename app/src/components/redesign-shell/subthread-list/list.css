@@ -518,6 +518,23 @@
   height: 15px;
 }
 
+/*
+ * What a row waits on the person for, in its Bot's colour (the design's `attention` marks): in For
+ * review the mark is the colour itself; the solid shield and bubble draw at 12px in it anywhere.
+ */
+:is(#topicList, #phoneTopics) [data-group="review"] .row-flag {
+  color: var(--signal);
+}
+
+:is(#topicList, #phoneTopics)
+  :is([data-state-key="approval"], [data-state-key="input"])
+  .row-flag
+  > .icon {
+  width: 12px;
+  height: 12px;
+  color: var(--signal);
+}
+
 :is(#topicList, #phoneTopics) .row-flag > .unread-dot {
   flex: none;
   width: 7px;
