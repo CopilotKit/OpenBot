@@ -44,7 +44,7 @@ import {
   ProviderTile,
 } from "./ai-connection-chooser";
 import { failureSaid } from "@/lib/load-failure";
-import { AiConnectionRows, SEVERAL } from "./ai-connection-list";
+import { AiConnectionRows, ownAiNote } from "./ai-connection-list";
 
 /**
  * Settings → AI providers → Your AI: the AI a person's Bots use when they work for them, on an OpenBot
@@ -62,17 +62,10 @@ export function YourAiSection() {
   const { personal } = mine;
   // Their own connections, where the server lists them; the one row from before otherwise.
   const own = mine.list;
-  const usesOrganization =
-    own?.connections.length === 0 && personal.organization.ready;
+  const note = ownAiNote(personal, own);
   return (
     <PageSection
-      description={`Bots use your own AI when they work for you. It's personal to you and never shared with your organization.${
-        usesOrganization
-          ? " Until you connect one, they use your organization's."
-          : own && own.connections.length > 1
-            ? ` ${SEVERAL}`
-            : ""
-      }`}
+      description={`Bots use your own AI when they work for you. It's personal to you and never shared with your organization.${note ? ` ${note}` : ""}`}
       title="Your AI"
     >
       {own ? (

@@ -21,6 +21,7 @@ import { AiConnectionRow } from "@/components/settings/ai-connection";
 import { ProviderTile } from "@/components/settings/ai-connection-chooser";
 import {
   AiConnectionRows,
+  ownAiNote,
   SEVERAL,
   SEVERAL_FOR_THE_ORGANIZATION,
 } from "@/components/settings/ai-connection-list";
@@ -261,10 +262,11 @@ function FixedConnectionRow({
 function ViewerAiSection() {
   const mine = useOwnAiConnections();
   if (!mine) return null;
-  const several = mine.connections.length > 1;
+  // The same sentence Settings adds: the organization's runs while they have none, or any of several.
+  const note = ownAiNote(mine.personal, mine.list);
   return (
     <PageSection
-      description={`Each person can connect their own AI. Bots use it when they work for them, ahead of the organization's.${several ? ` ${SEVERAL}` : ""}`}
+      description={`Each person can connect their own AI. Bots use it when they work for them, ahead of the organization's.${note ? ` ${note}` : ""}`}
       title="Your AI"
     >
       {mine.list ? (
