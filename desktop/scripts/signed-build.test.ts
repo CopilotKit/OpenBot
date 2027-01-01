@@ -21,7 +21,6 @@ import {
   HELPER_OVERLAY,
   type NativeBuild,
   nativeBuild,
-  nativeFeed,
   PINNED_OVERLAY,
   planSignedBuild,
   type Runner,
@@ -93,6 +92,33 @@ const WINDOWS_STABLE_POLICY =
   "src-tauri/native-parts-policy.windows.stable.json";
 const sha256 = (bytes: string | Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
+
+/** The feeds every installed OpenBot reads, in order. */
+const FEEDS = [
+  "https://downloads.copilotkit.ai/latest/latest.json",
+  "https://github.com/CopilotKit/OpenBot/releases/latest/download/latest.json",
+];
+
+/**
+ * The identifier a plan builds the app under: tauri.conf.json's, unless one of its configs, a
+ * file or an inline override, names another.
+ */
+function identifier(dir: string, configs: string[]) {
+  return configs.reduce(
+    (current, config) => {
+      const path = join(dir, config);
+      const json = config.startsWith("{")
+        ? config
+        : existsSync(path)
+          ? readFileSync(path, "utf8")
+          : config === "src-tauri/tauri.build-version.conf.json"
+            ? "{}"
+            : real(config);
+      return JSON.parse(json).identifier ?? current;
+    },
+    JSON.parse(real("src-tauri/tauri.conf.json")).identifier as string,
+  );
+}
 
 /** The environment that names a checked-in parts policy, as the signing workflows name it. */
 function policyEnvFor(policy: string) {
@@ -251,7 +277,7 @@ test("a signed build fails on the proof-build flag or a proof parts policy", () 
 
 // The native installer is the app and its compiled policy. Before, it also carried the backend
 // runtime, `native-vnext/` (1.67 GB), which made a 652 MB DMG.
-test("the native Mac build compiles in its parts policy, carries no native-vnext, and updates from the native feed", () => {
+test("the native Mac build compiles in its parts policy, carries no native-vnext, and updates as the installed app does", () => {
   const dir = desktop(stable);
   const { run, calls } = stableRelease();
   const native = nativeFor("darwin", "arm64", MAC_CI_POLICY);
@@ -265,12 +291,11 @@ test("the native Mac build compiles in its parts policy, carries no native-vnext
   expect(result.updater).toBe(true);
   expect(result.target).toBe("aarch64-apple-darwin");
   expect(result.configs[0]).toBe(PINNED_OVERLAY);
-  expect(result.configs.slice(-2)).toEqual([
+  expect(result.configs.at(-1)).toBe(
     "src-tauri/tauri.native-vnext-macos.conf.json",
-    JSON.stringify({
-      identifier: "ai.copilotkit.openbot.desktop.native.embedded-postgres",
-    }),
-  ]);
+  );
+  // The installed app's identifier, so an update replaces that app and keeps its settings.
+  expect(identifier(dir, result.configs)).toBe("ai.copilotkit.openbot.desktop");
   // The native overlay adds no resources: nothing native is packaged beside the app. Its only
   // change is the minimum macOS: 15.0, the lowest proven on a real Mac with the runtime it
   // downloads (QEMU and its libraries are built from source for it). build-native-runtime.rb
@@ -281,12 +306,10 @@ test("the native Mac build compiles in its parts policy, carries no native-vnext
   ).toEqual({ bundle: { macOS: { minimumSystemVersion: "15.0" } } });
   const overlay = JSON.parse(readFileSync(join(dir, PINNED_OVERLAY), "utf8"));
   const stock = JSON.parse(real("src-tauri/tauri.macos-signing.conf.json"));
-  // The stock key and archives; only the feed is the native one, never the stock or GitHub feed.
+  // The stock key, feeds and archives; only an update must be signed with its version.
   expect(overlay.plugins.updater).toEqual({
     ...stock.plugins.updater,
-    endpoints: [
-      "https://downloads.copilotkit.ai/native/desktop/aarch64-apple-darwin/latest/latest.json",
-    ],
+    endpoints: FEEDS,
     requireSignedVersion: true,
   });
   expect(overlay.bundle).toEqual(stock.bundle);
@@ -337,9 +360,9 @@ test("a native candidate is pinned like any candidate and carries no updater", (
 // Regular would not Start. So a native stable release compiles in its own release's images, as a
 // candidate does, and keeps its updater: an update is a newer app with that newer release's images,
 // so the app and its images always move together.
-for (const [platform, arch, policy, feedTarget] of [
-  ["darwin", "arm64", MAC_STABLE_POLICY, "aarch64-apple-darwin"],
-  ["win32", "x64", WINDOWS_STABLE_POLICY, "x86_64-pc-windows-msvc"],
+for (const [platform, arch, policy] of [
+  ["darwin", "arm64", MAC_STABLE_POLICY],
+  ["win32", "x64", WINDOWS_STABLE_POLICY],
 ] as const) {
   test(`a native ${platform} stable release is pinned to its own release's images and keeps its updater`, () => {
     const dir = desktop(stable);
@@ -368,14 +391,12 @@ for (const [platform, arch, policy, feedTarget] of [
       join(dir, "work", "container-images.json"),
     );
     expect(result.images).toBe("v0.3.0");
-    // And the updater: not a pinned build, the key kept, the native feed in the overlay.
+    // And the updater: not a pinned build, the key kept, the stock feeds in the overlay.
     expect(result.pinned).toBeNull();
     expect(result.updater).toBe(true);
     expect(result.unset).toEqual([]);
     const overlay = JSON.parse(readFileSync(join(dir, PINNED_OVERLAY), "utf8"));
-    expect(overlay.plugins.updater.endpoints).toEqual([
-      `https://downloads.copilotkit.ai/native/desktop/${feedTarget}/latest/latest.json`,
-    ]);
+    expect(overlay.plugins.updater.endpoints).toEqual(FEEDS);
     // latest.json is not signed: the native app takes an update only when its signature names the
     // version the feed announces, so an older signed app is never offered as a newer one.
     expect(overlay.plugins.updater.requireSignedVersion).toBe(true);
@@ -476,29 +497,6 @@ test("a stock stable release is still built from no images and asks GitHub nothi
   expect(calls).toEqual([]);
 });
 
-test("a native build refuses a signing overlay with no downloads-mirror feed to put its own beside", () => {
-  const dir = desktop(stable);
-  const overlay = "src-tauri/tauri.macos-signing.conf.json";
-  const signing = JSON.parse(real(overlay));
-  signing.plugins.updater.endpoints = [
-    "https://github.com/CopilotKit/OpenBot/releases/latest/download/latest.json",
-  ];
-  writeFileSync(join(dir, overlay), JSON.stringify(signing));
-  const { run } = stableRelease();
-  const native = nativeFor("darwin", "arm64", MAC_CI_POLICY);
-  expect(() => plan(dir, run, "darwin", native)).toThrow(
-    /names no \/latest\/latest\.json feed/,
-  );
-  expect(
-    nativeFeed(
-      "https://mirror.example.test/openbot/latest/latest.json",
-      "x86_64-pc-windows-msvc",
-    ),
-  ).toBe(
-    "https://mirror.example.test/openbot/native/desktop/x86_64-pc-windows-msvc/latest/latest.json",
-  );
-});
-
 test("a native build refuses a half-named, changed or foreign parts policy before anything is built", () => {
   const dir = desktop(stable);
   const mac = policyEnvFor(MAC_CI_POLICY);
@@ -547,7 +545,7 @@ test("a native build refuses a half-named, changed or foreign parts policy befor
   );
 });
 
-test("the native Windows build names its target and identifier, carries no native-vnext, and updates from its native feed", () => {
+test("the native Windows build names its target, carries no native-vnext, and updates as the installed app does", () => {
   const dir = desktop(stable);
   const { run } = stableRelease();
   const native = nativeFor("win32", "x64", WINDOWS_CI_POLICY);
@@ -556,24 +554,21 @@ test("the native Windows build names its target and identifier, carries no nativ
   expect(result.target).toBe("x86_64-pc-windows-msvc");
   expect(result.updater).toBe(true);
   expect(result.configs[0]).toBe(PINNED_OVERLAY);
-  expect(result.configs.slice(-2)).toEqual([
+  expect(result.configs.at(-1)).toBe(
     "src-tauri/tauri.native-vnext-windows.conf.json",
-    JSON.stringify({
-      identifier: "ai.copilotkit.openbot.desktop.native.embedded-postgres",
-    }),
-  ]);
+  );
+  // The installed app's identifier, so an update replaces that app and keeps its settings.
+  expect(identifier(dir, result.configs)).toBe("ai.copilotkit.openbot.desktop");
   // NSIS only, and no resources: the installer is the app and what stock ships beside it.
   expect(
     JSON.parse(real("src-tauri/tauri.native-vnext-windows.conf.json")),
   ).toEqual({ bundle: { targets: ["nsis"], createUpdaterArtifacts: false } });
   const overlay = JSON.parse(readFileSync(join(dir, PINNED_OVERLAY), "utf8"));
   const stock = JSON.parse(real("src-tauri/tauri.windows-signing.conf.json"));
-  // The stock key and passive install; the Windows host target's native feed alone.
+  // The stock key, feeds and passive install; only an update must be signed with its version.
   expect(overlay.plugins.updater).toEqual({
     ...stock.plugins.updater,
-    endpoints: [
-      "https://downloads.copilotkit.ai/native/desktop/x86_64-pc-windows-msvc/latest/latest.json",
-    ],
+    endpoints: FEEDS,
     requireSignedVersion: true,
   });
   expect(
