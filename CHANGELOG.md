@@ -8,6 +8,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+**OpenBot Desktop.**
+
+- **Fixed: an interrupted update on Windows leaves an OpenBot that opens.** If the computer or the installer stops during an update, OpenBot still opens, as the old version or the new one. Nothing to do.
+
 ## 1.4.5
 
 **Before upgrading.**
