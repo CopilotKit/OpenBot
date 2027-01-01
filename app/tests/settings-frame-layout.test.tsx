@@ -816,14 +816,7 @@ describe.skipIf(!asked)("Settings in the new design", () => {
             page.getByRole("menuitemradio", { name: "Personal" }).isVisible(),
           ).toBe(true);
           // The menu's own classes, which weren't on the page when its stylesheet was built.
-          const classes = await page.evaluate(() =>
-            [...document.querySelectorAll("[class]")].flatMap((element) => [
-              ...element.classList,
-            ]),
-          );
-          await page.addStyleTag({
-            content: await stylesheet([...new Set(classes)]),
-          });
+          await style(page);
           // The menu is drawn where a person sees it: whole in the window, over the page.
           await still(page);
           const menu = await page.evaluate(() => {
