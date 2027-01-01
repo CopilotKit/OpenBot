@@ -34,6 +34,8 @@ export type PhoneShellProps = {
   closeList: () => void;
   /** The list shown now, or null. */
   listShown: PhoneList | null;
+  /** Whether the tab bar is drawn: a skin with tabs of its own draws those instead. Default true. */
+  tabs?: boolean;
 };
 
 /** Where the Inbox is. */
@@ -78,6 +80,7 @@ export function PhoneShell({
   openList,
   closeList,
   listShown,
+  tabs = true,
 }: PhoneShellProps) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
@@ -138,7 +141,7 @@ export function PhoneShell({
     void navigate({ to: tab === "inbox" ? INBOX_PATH : SETTINGS_PATH });
   };
 
-  const onPage = !listShown && tabBarOnPage(pathname);
+  const onPage = tabs && !listShown && tabBarOnPage(pathname);
   useEffect(() => {
     const root = document.documentElement;
     root.toggleAttribute("data-phone-tabs-shown", onPage);

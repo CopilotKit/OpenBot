@@ -22,6 +22,7 @@ import {
 import { PageRows, PageSection } from "@/components/layout/page-parts";
 import { routeExists } from "@/components/layout/redesign-page";
 import { ThemeRow } from "@/components/settings/theme-row";
+import { SkinPicker } from "@/skins/skin-picker";
 import {
   Item,
   ItemContent,
@@ -226,7 +227,14 @@ export function GeneralRows() {
         </PageRows>
       </PageSection>
       <PageSection title="Preferences">
-        {draw(preferences, <ThemeRow />)}
+        {draw(
+          preferences,
+          <>
+            <ThemeRow />
+            {/* The skin beside Appearance, where the design puts how OpenBot looks. */}
+            <SkinPicker />
+          </>,
+        )}
       </PageSection>
       {bots ? (
         <PageSection className="hidden phone:block" title="Your Bots">

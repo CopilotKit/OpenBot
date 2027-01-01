@@ -22,6 +22,7 @@ import {
 } from "@/lib/channels/queries";
 import { refreshConversations } from "@/lib/channels/roster-head";
 import { ClientError } from "@/lib/client";
+import { groupKeys } from "@/lib/groups";
 import { inBackground } from "@/lib/in-background";
 import { HAND_BACK_NOTE_MAX } from "./driver";
 import { mainChatKeys } from "./queries";
@@ -36,21 +37,31 @@ const once = () => ({ "Idempotency-Key": idempotencyKey() });
  */
 export function openMainChatMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (botId: string): Promise<AgentChannel> => {
-      const { conversation, created } = await openMainConversation(
-        organizationId(),
-        botId,
-        once(),
-        { fallback: "Couldn't open your chat with this Bot." },
-      );
-      const channel = channelOf(conversation);
-      queryClient.setQueryData(channelKeys.detail(channel.id), channel);
-      queryClient.setQueryData(mainChatKeys.main(botId), channel.id);
-      // A main chat started just now is new to the roster.
-      if (created) inBackground(refreshConversations(queryClient));
-      return channel;
-    },
+    mutationFn: async (botId: string): Promise<AgentChannel> =>
+      (await openMainChatNow(queryClient, botId)).channel,
   });
+}
+
+/**
+ * The same as {@link openMainChatMutationOptions}, as a plain step of a larger write (Home's send), and
+ * saying whether the main chat was started just now: one with nothing said in it yet.
+ */
+export async function openMainChatNow(
+  queryClient: QueryClient,
+  botId: string,
+): Promise<{ channel: AgentChannel; created: boolean }> {
+  const { conversation, created } = await openMainConversation(
+    organizationId(),
+    botId,
+    once(),
+    { fallback: "Couldn't open your chat with this Bot." },
+  );
+  const channel = channelOf(conversation);
+  queryClient.setQueryData(channelKeys.detail(channel.id), channel);
+  queryClient.setQueryData(mainChatKeys.main(botId), channel.id);
+  // A main chat started just now is new to the roster.
+  if (created) inBackground(refreshConversations(queryClient));
+  return { channel, created };
 }
 
 /**
@@ -88,6 +99,11 @@ export function createSubthreadMutationOptions(queryClient: QueryClient) {
           queryKey: mainChatKeys.subthreads(mainId),
         }),
       );
+      /*
+       * Every list it belongs in, as a conversation made anywhere else is: the Bot's list beside the
+       * chat (Subthreads) and the person's roster, so it is listed as soon as it opens.
+       */
+      inBackground(refreshConversations(queryClient));
     },
   });
 }
@@ -124,6 +140,18 @@ function applyDriverChange(
   );
   inBackground(
     queryClient.invalidateQueries({ queryKey: mainChatKeys.subthreadLists() }),
+  );
+  /*
+   * WHAT THE PERSON DID SHOWS AT ONCE, WITHOUT THE LIVE CONNECTION: the server writes "You took over
+   * this conversation" (or handed it back) into the transcript, and the transcript and its people are
+   * read with the group. The person who pressed it saw their own line only after a reload when the
+   * live connection was slow or down, as every other write in a shared conversation reads the group
+   * again after it lands.
+   */
+  inBackground(
+    queryClient.invalidateQueries({
+      queryKey: groupKeys.detail(change.conversationId),
+    }),
   );
 }
 

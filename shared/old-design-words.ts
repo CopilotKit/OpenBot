@@ -13,6 +13,8 @@ export const OLD_INBOX_WORDS = {
   done: "Done",
   neededYou: "Needed you",
   openNeedsYou: "Open Needs you",
+  /** The chip on a card that waits on the person's answer. */
+  waitingOnYou: "Waiting on you",
 } as const;
 
 /** What a Bot that reports to the Chief of Staff said of its schedule and of where it reports, before 1.5. */

@@ -55,7 +55,9 @@ const LEDGER = { id: "ledger", name: "Ledger", seed: "ledger", finish: "teal" };
 function channel(overrides: Partial<AgentChannel>): AgentChannel {
   return {
     id: "conversation",
-    name: "Pricing page draft",
+    // As the server answers: a one-Bot conversation is named by its Bot, and titled by its summary.
+    name: "Ledger",
+    summary: "Pricing page draft",
     agentIds: [LEDGER.id],
     threadId: "thread",
     active: true,

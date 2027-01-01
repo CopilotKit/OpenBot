@@ -167,11 +167,22 @@ describe("a Bot's orb and its finish", () => {
     expect(drawn(container).palette).toBe(orbLook(SEED).name);
   });
 
-  test("a skin keeps today's orb, the new design or not", async () => {
-    await mark({ redesign: true, skin: "opendots" });
-    const { container } = render(
-      <BotOrb finish="gold" name="Travel" seed={SEED} />,
-    );
-    expect(drawn(container).palette).toBe(orbLook(SEED).name);
-  });
+  /*
+   * A skin is a variant of the new design, so under the switch its Bots wear their finishes as the
+   * default skin's do; without the switch a skin keeps today's orb. Before 1.5's skins, a skin kept
+   * today's orb under the switch too, so a person with a skin never saw their Bots' finishes.
+   */
+  for (const skin of ["openduet", "opendots", "openfuse"]) {
+    test(`${skin}: the finish under the new design, today's orb without it`, async () => {
+      await mark({ redesign: true, skin });
+      const { container, unmount } = render(
+        <BotOrb finish="gold" name="Travel" seed={SEED} />,
+      );
+      expect(drawn(container).palette).toBe("gold");
+      unmount();
+      await mark({ redesign: false, skin });
+      const today = render(<BotOrb finish="gold" name="Travel" seed={SEED} />);
+      expect(drawn(today.container).palette).toBe(orbLook(SEED).name);
+    });
+  }
 });

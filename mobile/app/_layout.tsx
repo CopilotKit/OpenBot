@@ -258,6 +258,15 @@ function Layout() {
                 sheetAllowedDetents: [SHEET_FULL],
               }}
             />
+            {/* All subthread options, from a row's menu: the subthread's whole menu over it (src/main-chat/chat-menu.ts). */}
+            <Stack.Screen
+              name="subthread-options"
+              options={{
+                title: "Subthread options",
+                ...SHEET,
+                sheetAllowedDetents: [SHEET_FULL],
+              }}
+            />
             {/* A shared conversation's people and Bots, from its header, as the web app's dialog from its top bar. */}
             <Stack.Screen
               name="conversation-people"

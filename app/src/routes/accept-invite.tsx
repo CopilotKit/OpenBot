@@ -2,9 +2,15 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect } from "react";
 import { OpenBotOrb } from "@/components/agents/openbot-orb";
+import {
+  FirstVisitActions,
+  GateCard,
+  GateHeading,
+} from "@/components/onboarding/first-visit";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { type HostedInvitation, hostedSignInAddress } from "@/lib/auth/hosted";
 import { authProvidersQueryOptions } from "@/lib/auth/queries";
+import { useGateRedesign } from "@/lib/deployment/gate-redesign";
 import { appConfig } from "@/lib/generated/application-config";
 import { searchTextEntry } from "@/lib/search-text";
 import { cn } from "@/lib/utils";
@@ -118,6 +124,7 @@ function AcceptInviteScreen() {
       >
         <Button
           className="h-10 w-full tracking-tight"
+          data-first-next=""
           disabled={signIn.isFetching}
           onClick={() => void signIn.refetch()}
           size="lg"
@@ -142,6 +149,8 @@ function AcceptInviteScreen() {
           buttonVariants({ size: "lg", variant: "outline" }),
           "h-10 w-full tracking-tight",
         )}
+        data-first-next=""
+        data-slot="button"
         to="/"
       >
         Open {appConfig.brand.productName}
@@ -150,7 +159,10 @@ function AcceptInviteScreen() {
   );
 }
 
-/** The sign-in screen's own layout: the orb, a heading, one line, and what to do next. */
+/**
+ * The sign-in screen's own layout: the orb, a heading, one line, and what to do next. In the new
+ * design, the first visit's card (`GateCard`), with what to do next at its foot.
+ */
 function AcceptInviteFrame({
   title,
   description,
@@ -160,6 +172,13 @@ function AcceptInviteFrame({
   description: string;
   children?: ReactNode;
 }) {
+  if (useGateRedesign())
+    return (
+      <GateCard name="accept-invite">
+        <GateHeading lead={description} title={title} />
+        {children ? <FirstVisitActions>{children}</FirstVisitActions> : null}
+      </GateCard>
+    );
   return (
     <div className="flex min-h-dvh w-full flex-col items-center pb-24">
       <div className="my-auto flex w-full max-w-82 flex-col items-center p-4">

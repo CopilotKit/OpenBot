@@ -44,7 +44,15 @@ Where your OpenBot offers the new design, setup is one card: OpenBot and what yo
 on the left, the screen you're on at the right, with **Back** (the arrow) and the dashes at its top
 and the screen's buttons at its foot. **Welcome** shows the Bots already in your workspace and how
 many there are. **Sign out** is at the card's top right. The demo calendar for OpenBot for
-Business opens in the card, under the offer. On a phone the card fills the screen.
+Business opens in the card, under the offer. Your first task is the card's last screen, **Start
+your first task**: pick one of the suggested tasks, each with the Bot it goes to, or change the
+message under them, then press **Start task**. Setup is then done and OpenBot opens the
+conversation with the Bot at work. On a phone the card fills the screen.
+
+Where your OpenBot offers the new design to everyone, the pages you see before you're in follow the
+same card: signing in, an invitation's link, the page OpenBot Desktop's sign-in comes back to, and
+the page an app's sign-in comes back to. The ways to sign in are under the heading, and the card's
+buttons are at its foot. On a tablet the card keeps a readable width in the middle of the screen.
 
 ## Home
 
@@ -71,6 +79,12 @@ After you sign in again to OpenBot Mobile on an iPhone that allows its notificat
 
 In the team edition, **Explore Bots** under the box shows up to four Bots shared with you. Press one
 to start a conversation with it. **All Bots** opens the Bots page, with the rest.
+
+In the new design, Home is OpenBot's name and the message box, whose button at the bottom names the
+Bot it goes to (see "Send from Home" below). If you have no Bots yet, **Explore Bots** under the box
+opens the Bots page. The greeting and a Bot's starter tasks are in your chat with that Bot while it is
+empty. **OpenBot for Business** is in your account menu, at the bottom of the left edge, and what is
+working now shows as a dot on the Bot's button at the left edge and in the Inbox.
 
 ### Choose which Bot answers
 
@@ -140,6 +154,12 @@ In a group conversation, **People in this group** lists who is in it. Anyone in 
 someone from the organization, who then sees everything said in it so far. The person who started
 the group can take others out, and anyone else can leave. The person who started it stays while
 others are in it.
+
+Where your OpenBot shows its new look, a group or a shared conversation is headed by its title, with
+**Back to** its first Bot before it. Press the line at the top of the conversation saying who is in
+it ("3 people · 2 Bots") to open **People in this conversation** beside it: the same list for a
+group and a shared conversation, with **Add someone**, **Leave** on your own row and, in a group,
+**Start a shared conversation** with everyone in it. **Leave** asks first, naming the conversation.
 
 You can also ask a Bot: "list my conversations with Ledger", "call this one Q3 budget", "pin the
 Northwind invoices conversation", "delete the launch plan group", "who's in this group?", "add Ana
@@ -250,6 +270,14 @@ of Bots without other people. It's offered where your OpenBot offers shared conv
   mode**, to bring them back. Focus mode is for a computer's screen; a phone has no room for it.
 - On a phone or a small window, the button at the top left opens your Bots and subthreads over the
   page. Press outside them, or Escape, to close them.
+
+### When a Bot needs you
+
+- With notifications on, your computer shows a notice when a Bot starts needing you and OpenBot
+  isn't in front. Click it to open the conversation that's waiting, or **Inbox** when nothing is
+  waiting in one.
+- What your Bots' checks found that can't wait comes as one notice, such as "3 things need you".
+  Click it to open **Inbox**.
 
 ### On a phone
 
@@ -482,7 +510,9 @@ it, as if you had sent it there.
   again** for one that couldn't finish, **Review** for an approval and **Answer** for a question, which
   open under the row so you can answer there. A card asked in a conversation opens that conversation.
   **In progress** is what the Bot is working on, with **Stop**. **Done** is folded; open it to
-  **Reopen** a task. **Inbox**, under the list, has what waits on you from every Bot.
+  **Reopen** a task. **Inbox**, under the list, has what waits on you from every Bot. It takes the
+  page; its back arrow at the top left (or Escape) returns you to the conversation with the Bot's
+  Tasks open again, and what you were writing there is still in the box.
 - **Routines** lists the Bot's routines and goals, each with the one thing worth knowing first:
   waiting for your decision, running now, its conversation deleted, its last run that couldn't
   finish, completed, paused, or when it runs. **New routine** opens New routine for this Bot.
@@ -507,13 +537,23 @@ Before anything is said in it, the chat opens on the Bot: its name, what it does
 start. Choose the first to send it as your first message, **Work with another Bot** to tag one with
 `@`, or **Open computer** to watch the Bot's computer.
 
-- **Start a subthread.** Tag another Bot with `@` in your chat with a Bot, and the top line of the
+- **Send from Home.** Home's message box shows who your message goes to, in the box, with the Bot's
+  orb and name. Press it to choose another Bot: **Send to** lists your Bots in your own order, and
+  **Search Bots** finds one by name or by what it does. What you typed stays. Send, and the message
+  goes into your chat with that Bot, which opens: the same chat every time, not a new conversation.
+  Home remembers the Bot you last sent to on this device. A link that names a Bot (`/?bot=`) picks
+  it, and words that start with a Bot's name ("Chief of Staff, plan my week") pick that Bot unless
+  you chose one. Tag another Bot with `@` on Home, and Send starts a subthread of your chat with
+  the Bot in the box, with them.
+- **Start a subthread.** Press **New Subthread** in a Bot's list of subthreads, and a new subthread
+  of your chat with that Bot opens, with **Back to** the Bot at its top. You drive it, so **Take
+  over** and **Hand back** work in it as in any subthread. From the list of every Bot's subthreads,
+  pick the Bot first. Or tag another Bot with `@` in your chat with a Bot, and the top line of the
   message box says **New Subthread with** that Bot. Send, and the message starts a subthread of its
-  own, so your chat stays between you and the Bot. In a subthread, tagging a Bot that isn't there yet
-  says **Add to this subthread**, and Send adds it. **New Subthread**, above a Bot's subthreads,
-  starts one with that Bot alone. From anywhere, ⌘N or Ctrl+N in OpenBot Desktop (**File → New
-  Subthread** in a Mac's menu bar), or ⌘K or Ctrl+K and **New Subthread** in a browser, starts one
-  where you choose the Bot.
+  own, so your chat stays between you and the Bot. In a subthread, tagging a Bot that isn't there
+  yet says **Add to this subthread**, and Send adds it. From anywhere, ⌘N or Ctrl+N in OpenBot
+  Desktop (**File → New Subthread** in a Mac's menu bar), or ⌘K or Ctrl+K and **New Subthread** in a
+  browser, starts one where you choose the Bot.
 - **Work the Bot does for you.** When a Bot works on something you asked, it says so in your chat and
   links to the work. Only its latest word on a piece of work is a live link: an older progress line
   is left out once a newer one arrives, and a question it moved past without your answer is left out
@@ -545,6 +585,23 @@ start. Choose the first to send it as your first message, **Work with another Bo
 
 You can also ask a Bot: "take over the pricing subthread" or "hand it back to Ledger and tell it to
 send the draft". The Bot shows who drives the subthread now on a card.
+
+### Copy, quote and find your place in a chat
+
+In the new design, a message's tools show when you point at it or move to it with the keyboard. On a
+phone or a tablet they're always there.
+
+- **Copy reply**, under a Bot's answer, copies its words. **Copy your message**, beside your own
+  message, copies what you wrote. The time beside them shows the whole date when you point at it.
+- **Quote reply** puts the answer in the message box as a quote, with your cursor after it, ready
+  for your answer. It's only there when you can write in the chat: not in a subthread a Bot is
+  driving until you take it over.
+- **More reply options** has **Report a problem with this response**.
+- A request a Bot sent to start its work says **sent by** the Bot under it, with the Bot's color.
+  Press it to go back to the chat it came from.
+- Labels say when each day starts: **Today**, **Yesterday**, or the date.
+- Read further up while something new arrives, and the round arrow above the message box says **New
+  update**. Press it to go to the latest message. The keyboard carries on from there.
 
 ### Chat options and Subthread options
 
@@ -1522,6 +1579,21 @@ that conversation, and it takes you back there. A page with a close button, such
 admin, has that instead of a back link. In OpenBot Desktop, ⌘[ and ⌘] on a Mac, or Alt+← and Alt+→
 on Windows, go back and forward, and so do your mouse's back and forward buttons.
 
+### When a page isn't there
+
+Where your OpenBot has the new design, a link to something that isn't there opens on a page that
+says so, with your Bots and subthreads still beside it and a back link at the top. That's an
+address OpenBot has no page for ("This page isn't available"), a conversation that was deleted, or
+a Bot that was deleted or isn't shared with you. The back link takes you to the page you came from,
+or to Home when you opened the link from outside OpenBot. Without the new design, an address
+OpenBot has no page for takes you to Home.
+
+When a page fails to show, the same place says so, with **Reload**, **Report a bug**, **Copy
+details** and, in OpenBot Desktop, **Open log folder**.
+
+Notices about your organization, your plan, a new version and the like sit in one strip above the
+page in the new design. Each one works as before.
+
 ### Keyboard shortcuts
 
 Settings → **Help** lists every shortcut under **Keyboard shortcuts**, with its keys on your
@@ -1539,6 +1611,11 @@ instead, and ⌘/ opens it there.
 | Show or hide the sidebar | ⌘B or Ctrl+B. In the new design, this hides the subthread list and keeps your Bots. |
 | Focus mode | ⇧⌘B or Ctrl+Shift+B, in the new design: hide your Bots and subthreads, then bring them back. |
 | Keyboard shortcuts | ⌘/ or Ctrl+/. |
+
+In the new design, the first Tab on a screen shows a skip link at its top left, so you can jump past
+the Bot rail and the subthread list: **Skip to composer** on Home; **Skip to messages**, **Skip to
+requests** (when a Bot is waiting on you) and **Skip to composer** in a conversation; **Skip to
+settings** in Settings and **Skip to inbox** in Inbox. Press Enter to move there.
 
 On a Mac, OpenBot Desktop's menu bar has them too, as other Mac apps do: **File → New
 Subthread** (⌘N) and **Close Window** (⌘W), **OpenBot → Settings…** (⌘,) and **Hide** (⌘H),
@@ -1589,6 +1666,13 @@ providers**, **Routines**, **Memory** (the facts every Bot shares), **Skills**, 
 **Computer**, **Approvals** (your approval mode) and, in the personal edition, **Activity**. Then
 **Explore Bots**, with how many you have. **Memory** and **Skills** end with **By Bot**: each Bot
 that keeps facts or skills of its own, opening that Bot's page.
+
+**Skin**, under General's Preferences after Appearance, changes how OpenBot looks for you, on
+every device: **OpenBot**, **OpenDuet** (one phone-width column, a menu and a Chat and Tasks bar),
+**OpenDots** (a dot for each Bot down the side and a top bar with the Bot's pause and its computer)
+or **OpenFuse** (one Bot at the centre, with Chat, Activity, Ideas, Routines and Connectors along
+the bottom). Every skin keeps everything OpenBot does, each Bot keeps its colour, and the skin you
+chose before stays chosen.
 
 **Account access**, under General's Preferences, holds your **Vault** (with how many logins it
 keeps), **Sessions** (where you're signed in) and **API keys**.
@@ -1670,6 +1754,28 @@ On OpenBot Mobile, a notification from another of your organizations switches to
 from an organization you're no longer in opens nothing: the app stays where you are and says "You're not in that
 organization". If the app can't check (you're offline, say), it says "Couldn't open that notification", with **Try
 again**. It never opens a notification in an organization it didn't come from.
+
+In the new design, OpenBot doesn't switch while a message box still holds attached files you haven't
+sent, or while you're on a voice call. The menu says why under the list: send or remove the files,
+or end the call, then switch. Your words and files stay where they were, and the words you leave
+unsent in each organization are kept for when you come back.
+
+### A link to an organization you're not in
+
+A link to an organization you're not a member of opens a page that says so, and nothing of what
+the link points to. Ask whoever sent it to invite you. **Go home** takes you to your own home page.
+In the new design the page is a card: where you belong to more than one organization it lists
+yours, with the one you're working in marked, and choosing one switches to it and goes home.
+**Go back** returns to the page you came from, where there is one.
+
+### Accept an invitation
+
+When somebody invites you to an organization, **Invitations** shows in the menu under your name.
+Choose it (in the new design, **Your invitations** in your organization's settings), then press
+**Accept** or **Decline**. On OpenBot Cloud, Accept also works when you already had an account
+before you were invited: it checks you're signed in, adds you to the organization and opens it.
+Elsewhere you keep working where you are, and the invitation then offers the switch. You can also
+accept from the invitation's email.
 
 ## Report a bug
 
@@ -2626,7 +2732,14 @@ or discarded, and is never sent to the changed request.
 order: sort them with the grip, or **Move up** and **Move down** in a row's menu (up to 50 pins). Swipe a row left to
 show **Pin**, then tap it. **Archive**, in the row's menu, takes it off the list with **Undo** for a few seconds;
 search finds archived ones under **Archived**. A subthread that waits on you carries a small solid mark in its Bot's
-colour at the row's end: a shield when a Bot needs your approval, a speech bubble when it asked you a question. The
+colour at the row's end: a shield when a Bot needs your approval, a speech bubble when it asked you a question, an
+"i" when its work couldn't finish, a pause when a run paused at its limit. Hover the row, or hold it on a phone, to
+read what it asks. **For review** lists those subthreads, approvals first, then questions, then what couldn't finish,
+then paused runs, newest first within each; what you saved for **Later** stays out of it. **Dismiss from review** (the
+cross at the row's end, or in its menu) takes a subthread off **For review** for you alone, with **Undo** for a few
+seconds: it answers nothing and stops nothing, the same as dismissing it in **Inbox**, so it leaves both. It comes back
+by itself when its Bot asks anything new, and **Restore to review** in its menu brings it back sooner. A working row
+says what it is on when you hover it: **Waiting on** the Bot it asked, or **Running a routine**. The
 title turns heavier only while there is something you haven't read. With two or more pins, each pinned row has a grip
 at its start. On an iPad, the subthread open beside the list is filled in its Bot's colour.
 
@@ -2775,8 +2888,9 @@ without sending, nothing is left behind. From the **Subthreads** tab, pick the B
   Both are in red and ask first. Deleting takes it and its messages off your phone at once, and can't be undone; if
   other people are in it, only you leave, and they keep it. The Bot stays.
 
-Hold a row in **Subthreads** for the same **Rename** and **Delete** on a subthread you started; open the subthread for
-the rest.
+Hold a row in **Subthreads** for the same **Rename** and **Delete** on a subthread you started; **All subthread
+options** opens the subthread with its whole menu over it. In a group, **People in this group** on that menu opens
+the group's details: its Bots, and starting a shared conversation with them.
 
 ## Suspend a member, or sign them out of their devices
 

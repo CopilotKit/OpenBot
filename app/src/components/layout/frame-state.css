@@ -1,0 +1,40 @@
+/*
+ * A WHOLE-PAGE STATE IN THE NEW DESIGN'S FRAME (`FrameState`): an address or an item that isn't
+ * there, or a page that failed to draw, in the design's page (redesign-page.css draws its Back, title,
+ * hint and buttons). Only what the page has no part for is here: the gaps between the presses and the
+ * error's details, and the details themselves on the inset surface, in the design's tokens.
+ *
+ * Unlayered, so it wins over Tailwind's utilities (which live in a layer) without `!important`.
+ */
+.redesign-page [data-slot="frame-state-body"] {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.redesign-page [data-slot="error-details"] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.redesign-page [data-slot="error-details"] pre {
+  max-height: 160px;
+  margin: 0;
+  overflow: auto;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--muted-foreground);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.redesign-page [data-slot="frame-state-body"] [role="alert"] {
+  color: var(--alert);
+  font-size: 13px;
+}

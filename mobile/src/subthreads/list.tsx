@@ -336,11 +336,15 @@ export function SubthreadList({
   const actions = {
     open: (row: ListRow) => onOpen(row.id),
     togglePin,
-    options: (row: ListRow) =>
+    // All subthread options, as the design's: the subthread opens, with its whole menu over it. A group's details are
+    // that menu's People in this group, as on its bar.
+    options: (row: ListRow) => {
+      onOpen(row.id);
       router.push({
-        pathname: "/conversation-info",
+        pathname: "/subthread-options",
         params: { channelId: row.id },
-      }),
+      });
+    },
     ...(personal
       ? { archive: (row: ListRow) => setArchived(row, !row.archived) }
       : {}),

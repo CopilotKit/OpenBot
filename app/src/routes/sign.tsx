@@ -9,6 +9,7 @@ import {
 } from "@/components/auth/cloud-sign-in";
 import { ProviderLogo } from "@/components/auth/provider-logo";
 import { Trademarked } from "@/components/edition/brand-name";
+import { GateCard, GateHeading } from "@/components/onboarding/first-visit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
@@ -22,6 +23,7 @@ import {
   signInReturnPath,
   verifierPathFor,
 } from "@/lib/auth/resume";
+import { useGateRedesign } from "@/lib/deployment/gate-redesign";
 import {
   signInWithBrowser,
   startsWindowSignIn,
@@ -38,6 +40,10 @@ import {
   authProvidersQueryOptions,
   signedInUser,
 } from "../lib/auth/queries";
+
+const SSO_REQUIRED =
+  "Your organization requires you to sign in with your company account.";
+const NOT_SET_UP = "Sign-in isn't set up yet. An admin has to set it up first.";
 
 const ENTRANCE_SECONDS = 0.4;
 const ENTRANCE_STAGGER_SECONDS = 0.08;
@@ -140,6 +146,8 @@ function SignScreen() {
   // OpenBot Cloud: its own screen (`CloudSignIn`), and none of the ways in below.
   const hosted = options?.hosted === true;
   const [email, setEmail] = useState("");
+  const redesign = useGateRedesign();
+  const prefersReducedMotion = useReducedMotion();
 
   /**
    * Inside OpenBot Desktop's window on this OpenBot's own address, every way in signs in in the
@@ -234,7 +242,122 @@ function SignScreen() {
     </div>
   );
 
-  const prefersReducedMotion = useReducedMotion();
+  const notSetUp =
+    !hosted &&
+    !(providers.length > 0 && !options?.ssoRequired) &&
+    !(options?.sso || options?.ssoRequired);
+
+  /*
+   * Every way in this OpenBot offers, the same in either design: the providers, a company's own
+   * sign-in by work email, the admins' break-glass while SSO is required, and what went wrong. The
+   * new design says the two lines about them (SSO required, not set up) under its heading instead.
+   */
+  const ways = (
+    <>
+      {options?.ssoRequired && !redesign ? (
+        <p className="mb-3 text-center text-sm text-muted-foreground">
+          {SSO_REQUIRED}
+        </p>
+      ) : null}
+      {providers.length > 0 && !options?.ssoRequired ? (
+        providerButtons
+      ) : notSetUp && !redesign ? (
+        <p className="text-center text-sm text-muted-foreground">
+          {NOT_SET_UP}
+        </p>
+      ) : null}
+      {/*
+       * The way in for a company that runs its own identity provider.
+       *
+       * Below the buttons, because a deployment with both has more people arriving through the
+       * buttons: the registered providers are for the companies whose IdP was added by hand.
+       */}
+      {options?.sso ? (
+        <form className="mt-3" onSubmit={handleDomainSignIn}>
+          {providers.length > 0 ? (
+            <div className="mb-3 flex items-center gap-3">
+              <Separator className="flex-1" />
+              <span className="text-muted-foreground text-xs">or</span>
+              <Separator className="flex-1" />
+            </div>
+          ) : null}
+          <Input
+            aria-label="Work email"
+            autoComplete="email"
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="you@company.com"
+            required
+            type="email"
+            value={email}
+          />
+          <Button
+            className="mt-2 h-auto min-h-10 w-full whitespace-normal py-2 tracking-tight"
+            disabled={opening !== null || email.trim().length === 0}
+            size="lg"
+            type="submit"
+            variant="outline"
+          >
+            {opening === "sso"
+              ? "Opening…"
+              : "Continue with your company account"}
+          </Button>
+        </form>
+      ) : null}
+      {/* The administrators' audited break-glass while SSO is required; everybody else is refused. */}
+      {options?.ssoRequired && providers.length > 0 ? (
+        <details className="mt-4 text-sm" data-admin-sign-in="">
+          <summary
+            className={cn(
+              "cursor-pointer text-muted-foreground",
+              !redesign && "text-center",
+            )}
+          >
+            Admin sign-in
+          </summary>
+          <div className="mt-3">{providerButtons}</div>
+        </details>
+      ) : null}
+      {error ? (
+        <p
+          className={cn(
+            "mt-3 text-sm",
+            redesign ? "fv-error" : "text-destructive",
+          )}
+          role="alert"
+        >
+          {failureSaid(error)}
+        </p>
+      ) : null}
+    </>
+  );
+
+  if (redesign)
+    return (
+      <GateCard name="sign-in">
+        <GateHeading
+          lead={
+            hosted
+              ? undefined
+              : options?.ssoRequired
+                ? SSO_REQUIRED
+                : notSetUp
+                  ? NOT_SET_UP
+                  : undefined
+          }
+          title={
+            hosted ? (
+              <Trademarked>{CLOUD_SIGN_IN_TITLE}</Trademarked>
+            ) : (
+              `Sign in to ${appConfig.brand.productName}`
+            )
+          }
+        />
+        <div className="fv-ways" data-gate-ways="">
+          {hosted ? <CloudSignIn resumeUrl={resumeUrl} /> : ways}
+        </div>
+      </GateCard>
+    );
+
   const hidden = {
     opacity: 0,
     ...(prefersReducedMotion ? {} : { transform: ENTRANCE_OFFSET }),
@@ -283,76 +406,7 @@ function SignScreen() {
            * own sign-in) has a screen of its own: sign in, Self-hosted, or a company's own OpenBot.
            * Every other OpenBot keeps the ways in it was set up with, below.
            */}
-          {hosted ? (
-            <CloudSignIn resumeUrl={resumeUrl} />
-          ) : (
-            <>
-              {options?.ssoRequired ? (
-                <p className="mb-3 text-center text-sm text-muted-foreground">
-                  Your organization requires you to sign in with your company
-                  account.
-                </p>
-              ) : null}
-              {providers.length > 0 && !options?.ssoRequired ? (
-                providerButtons
-              ) : options?.sso || options?.ssoRequired ? null : (
-                <p className="text-center text-sm text-muted-foreground">
-                  Sign-in isn't set up yet. An admin has to set it up first.
-                </p>
-              )}
-              {/*
-               * The way in for a company that runs its own identity provider.
-               *
-               * Below the buttons, because a deployment with both has more people arriving through the
-               * buttons: the registered providers are for the companies whose IdP was added by hand.
-               */}
-              {options?.sso ? (
-                <form className="mt-3" onSubmit={handleDomainSignIn}>
-                  {providers.length > 0 ? (
-                    <div className="mb-3 flex items-center gap-3">
-                      <Separator className="flex-1" />
-                      <span className="text-muted-foreground text-xs">or</span>
-                      <Separator className="flex-1" />
-                    </div>
-                  ) : null}
-                  <Input
-                    aria-label="Work email"
-                    autoComplete="email"
-                    onChange={(event) => setEmail(event.target.value)}
-                    placeholder="you@company.com"
-                    required
-                    type="email"
-                    value={email}
-                  />
-                  <Button
-                    className="mt-2 h-auto min-h-10 w-full whitespace-normal py-2 tracking-tight"
-                    disabled={opening !== null || email.trim().length === 0}
-                    size="lg"
-                    type="submit"
-                    variant="outline"
-                  >
-                    {opening === "sso"
-                      ? "Opening…"
-                      : "Continue with your company account"}
-                  </Button>
-                </form>
-              ) : null}
-              {/* The administrators' audited break-glass while SSO is required; everybody else is refused. */}
-              {options?.ssoRequired && providers.length > 0 ? (
-                <details className="mt-4 text-sm">
-                  <summary className="cursor-pointer text-center text-muted-foreground">
-                    Admin sign-in
-                  </summary>
-                  <div className="mt-3">{providerButtons}</div>
-                </details>
-              ) : null}
-              {error ? (
-                <p className="mt-3 text-sm text-destructive" role="alert">
-                  {failureSaid(error)}
-                </p>
-              ) : null}
-            </>
-          )}
+          {hosted ? <CloudSignIn resumeUrl={resumeUrl} /> : ways}
         </motion.div>
       </motion.div>
     </div>

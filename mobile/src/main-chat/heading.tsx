@@ -104,9 +104,12 @@ export function ChatMenu({
   botName,
   addPeople,
   files = false,
+  group = false,
   subthread,
   onPress,
 }: {
+  /** It opens as a group: People in this group, in Add people's place. */
+  group?: boolean;
   kind: ChatPlaceKind;
   botName: string;
   addPeople: boolean;
@@ -121,6 +124,7 @@ export function ChatMenu({
     botName,
     addPeople,
     files,
+    group,
     ...(subthread ? { subthread } : {}),
   });
   return (

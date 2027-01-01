@@ -102,6 +102,49 @@ for (const [index, mentions] of [
   row.unreadMentions = mentions;
 }
 
+/*
+ * `&review=1`: the server serves Inbox, and two of Juno's subthreads wait on the person on their
+ * Tasks list, an approval and a question, so For review fills. Dismiss and restore are kept as the
+ * server keeps them: for the person, the list leaving a dismissed entry out and its history listing it.
+ */
+const reviewScene = new URLSearchParams(location.search).has("review");
+const waiting = [
+  {
+    id: "question:juno_plan",
+    conversationId: "bot_juno_c2",
+    ask: "question",
+    title: "Which plan should the signup page lead with?",
+  },
+  {
+    id: "approval:juno_share",
+    conversationId: "bot_juno_c0",
+    ask: "approval",
+    title: "Share the report with Marketing",
+  },
+].map((one, index) => ({
+  ...one,
+  kind: one.id.slice(0, one.id.indexOf(":")),
+  sourceId: one.id.slice(one.id.indexOf(":") + 1),
+  state: "needs_you",
+  speed: "today",
+  rank: index + 1,
+  detail: null,
+  bots: [{ id: "bot_juno", name: "Juno", role: "holder" }],
+  taskId: null,
+  link: null,
+  sourceApp: null,
+  waitingOn: null,
+  looksDone: null,
+  returnedAt: null,
+  raisedAt: new Date(now - 40 * minute).toISOString(),
+  updatedAt: new Date(now - 40 * minute).toISOString(),
+  doneAt: null,
+  pausedRun: null,
+  feedback: null,
+  later: null,
+}));
+const dismissed = new Set<string>();
+
 type Seen = { method: string; path: string; body: unknown };
 const writes: Seen[] = [];
 const reads: Record<string, string>[] = [];
@@ -184,6 +227,7 @@ async function answer(
       edition: "team",
       redesign: true,
       personalOrder: true,
+      ...(reviewScene ? { inbox: true } : {}),
     });
   if (path === "/api/v2/people/me/organizations")
     return Response.json({
@@ -258,6 +302,52 @@ async function answer(
     return Response.json({
       conversations: page,
       nextCursor: from + limit < rows.length ? String(from + limit) : null,
+    });
+  }
+  const taskList = `${org}/people/me/task-list`;
+  if (reviewScene && method === "GET" && path === taskList) {
+    const entries = waiting.filter((one) => !dismissed.has(one.id));
+    return Response.json({
+      entries,
+      counts: {
+        needsYou: entries.length,
+        beingHandled: 0,
+        done: 0,
+        now: 0,
+        later: 0,
+      },
+      nextCursor: null,
+      unavailable: [],
+      day: {
+        date: "2026-12-30",
+        timeZone: "UTC",
+        startsAt: "2026-12-30T00:00:00.000Z",
+        endsAt: "2026-12-31T00:00:00.000Z",
+      },
+    });
+  }
+  if (reviewScene && method === "GET" && path === `${taskList}/history`)
+    return Response.json({
+      entries:
+        url.searchParams.get("view") === "dismissed"
+          ? waiting
+              .filter((one) => dismissed.has(one.id))
+              .map((one) => ({ ...one, state: "dismissed" }))
+          : [],
+      nextCursor: null,
+    });
+  const change = new RegExp(`^${taskList}/([^/]+)/(dismiss|restore)$`).exec(
+    decodeURIComponent(path),
+  );
+  if (reviewScene && method === "POST" && change) {
+    writes.push({ method, path: decodeURIComponent(path), body });
+    const entry = waiting.find((one) => one.id === change[1]);
+    if (!entry) return problem(404, "TASK_LIST_ENTRY_NOT_FOUND");
+    if (change[2] === "dismiss") dismissed.add(entry.id);
+    else dismissed.delete(entry.id);
+    return Response.json({
+      ...entry,
+      state: change[2] === "dismiss" ? "dismissed" : "needs_you",
     });
   }
   // Opening a conversation marks it read, as the server keeps it: read now, no mentions left.
