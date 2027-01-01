@@ -126,6 +126,12 @@ import {
 import { typingLine } from "../src/shared-conversation/words";
 import type { MembershipEvent } from "../src/shared-copy/membership-words";
 import { SubthreadsGallery } from "../src/subthreads/gallery";
+import { FINISH_SAMPLES } from "../src/orb-samples";
+import { REDESIGN_OFF, type RedesignOffer } from "../src/redesign";
+import { RedesignPreview } from "../src/use-redesign";
+
+/** The gallery's new-design orbs are drawn in the new design, signed in or not. */
+const NEW_DESIGN: RedesignOffer = { ...REDESIGN_OFF, on: true };
 
 // Sample Bots with no Bot record behind them, so no saved finish: every orb here passes finish null.
 const BOTS = [
@@ -398,34 +404,47 @@ export default function Gallery() {
         </Part>
 
         <Part only={params.only} title="Bot orbs">
-          <View className="flex-row flex-wrap items-center gap-3">
-            {[
-              "a",
-              "b",
-              "c",
-              "d",
-              "e",
-              "f",
-              "g",
-              "h",
-              ...BOTS.map((b) => b.seed),
-            ].map((seed) => (
-              <BotOrb
-                key={seed}
-                finish={null}
-                seed={seed}
-                name={seed}
-                size={36}
-              />
-            ))}
-            <BotOrb
-              finish={null}
-              seed="research"
-              name="Working"
-              size={36}
-              state="working"
-            />
-            <BotOrb finish={null} seed="openbot" name="OpenBot" size={72} />
+          <View className="gap-4">
+            {/* The new design: every finish, one each, as a Bot saved in it is drawn. */}
+            <RedesignPreview offer={NEW_DESIGN}>
+              <View className="gap-4">
+                <View className="flex-row flex-wrap items-center gap-3">
+                  {FINISH_SAMPLES.map((sample) => (
+                    <BotOrb
+                      key={sample.finish}
+                      finish={sample.finish}
+                      seed={sample.seed}
+                      name={sample.name}
+                      size={64}
+                    />
+                  ))}
+                </View>
+                <View className="flex-row flex-wrap items-center gap-3">
+                  {FINISH_SAMPLES.map((sample) => (
+                    <BotOrb
+                      key={sample.finish}
+                      finish={sample.finish}
+                      seed={sample.seed}
+                      name={sample.name}
+                      size={28}
+                    />
+                  ))}
+                </View>
+                {/* A Bot at work breathes; its finish stays its own. */}
+                <View className="flex-row items-center gap-3">
+                  <BotOrb
+                    finish={FINISH_SAMPLES[0].finish}
+                    seed={FINISH_SAMPLES[0].seed}
+                    name={`${FINISH_SAMPLES[0].name}, working`}
+                    size={28}
+                    state="working"
+                  />
+                  <Text variant="caption" tone="muted">
+                    Working
+                  </Text>
+                </View>
+              </View>
+            </RedesignPreview>
           </View>
         </Part>
 
@@ -991,7 +1010,7 @@ export default function Gallery() {
               <Row
                 leading={
                   <BotOrb
-                    finish={null}
+                    finish="sky"
                     seed="research"
                     name="Research"
                     size={32}
@@ -1020,7 +1039,7 @@ export default function Gallery() {
             <RecipientChip
               leading={
                 <BotOrb
-                  finish={null}
+                  finish="sky"
                   seed="research"
                   name="Research"
                   size={20}
