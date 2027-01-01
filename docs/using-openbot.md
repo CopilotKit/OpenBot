@@ -131,6 +131,10 @@ stays at the top of your list, for you alone. Deleting can't be undone. In a con
 people are in, deleting takes only you out, as leaving does: everyone else keeps it, with everything
 said in it, and is told you left.
 
+Your main chat with a Bot has no **Delete**, and a Bot can't delete it for you either. Resetting the
+Bot, deleting your account or moving to another organization takes it, and the next time you open that
+Bot a new main chat starts.
+
 In a group conversation, **People in this group** lists who is in it. Anyone in the group can add
 someone from the organization, who then sees everything said in it so far. The person who started
 the group can take others out, and anyone else can leave. The person who started it stays while
