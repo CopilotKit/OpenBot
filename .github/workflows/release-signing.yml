@@ -50,6 +50,11 @@ on:
 
 permissions: {}
 
+env:
+  # git gives up on a connection silent for 20 s, and tries again (scripts/ci-downloads.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
+
 # One signing run per release PR branch; a second waits rather than cancelling a signing run.
 concurrency:
   group: release-signing-${{ github.ref }}

@@ -63,7 +63,7 @@ async function check(text: string) {
       ...process.env,
       RELEASE_IMAGES: Buffer.from(text).toString("base64"),
       RELEASE_IMAGES_REGISTRY: registry.url,
-      RELEASE_IMAGES_RETRY_DELAY: "0.05",
+      RELEASE_IMAGES_RETRY_DELAY: "0",
       GITHUB_OUTPUT: output,
     },
     stdout: "pipe",
