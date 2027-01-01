@@ -158,10 +158,6 @@ async function style(page: Page) {
 
 type Engine = "chromium" | "webkit";
 type Theme = "light" | "dark";
-
-/** The moment the page is drawn at, on its own clock. */
-const DRAWN_AT = new Date("2026-12-31T12:00:00");
-
 async function open(
   engine: Engine,
   theme: Theme,
@@ -186,9 +182,6 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  // The fixture's times are made off the page's clock, so the page's Date says one stated moment
-  // (browser-clock-pinned.test.ts says why): midday, when every time it draws falls on one day.
-  await page.clock.setFixedTime(DRAWN_AT);
   await page.route(`${ORIGIN}/**`, (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/app.js")
