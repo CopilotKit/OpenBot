@@ -108,8 +108,10 @@ export function BotRail() {
         <RailHint label={inboxTitle}>
           <Link
             aria-current={destination === "inbox" ? "page" : undefined}
-            aria-label="Inbox"
+            // The count is drawn for the eye and said in the name, as the design names it.
+            aria-label={forReview ? `Inbox ${forReview} for review` : "Inbox"}
             className="rail-destination"
+            data-count={forReview || undefined}
             id="railInbox"
             to="/inbox"
           >

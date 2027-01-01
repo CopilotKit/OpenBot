@@ -111,9 +111,28 @@
   font-weight: 595;
 }
 
-.redesign-shell:not([data-names-open]) .bot-rail .rail-destination .rail-label,
-.redesign-shell:not([data-names-open]) .bot-rail .rail-destination b {
+.redesign-shell:not([data-names-open]) .bot-rail .rail-destination .rail-label {
   display: none;
+}
+
+/* Inbox's count on the orbs-only rail: a pill over the icon's corner, ringed in the rail's colour
+   (prototype `#railInbox b`). With names shown it sits at the row's end instead (below). */
+.redesign-shell:not([data-names-open]) .bot-rail #railInbox b {
+  position: absolute;
+  top: 3px;
+  inset-inline-start: 29px;
+  min-width: 16px;
+  padding-inline: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--rail-ink);
+  color: var(--sidebar);
+  box-shadow: 0 0 0 2px var(--sidebar);
+  font-size: var(--text-10\.5);
+  font-weight: 620;
+  letter-spacing: 0;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 /* The list of Bots, scrolling on its own between the destinations and New Bot. */
