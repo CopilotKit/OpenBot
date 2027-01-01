@@ -5,7 +5,7 @@ import type { AppsNarrowingOwnerGrants } from "./appsNarrowingOwnerGrants";
 import type { AppsNarrowingVisibility } from "./appsNarrowingVisibility";
 
 /**
- * One narrowing of who may give an app, as previewAppsNarrowing reads it: app with ownerGrants, app with removeTeams (and any addTeams), deleteTeam alone, or, where getDeployment says appsNarrowingPreviewAllChanges, app with everyBot or app with visibility. Any other mix is refused.
+ * One narrowing of who may give an app, as previewAppsNarrowing reads it: app with ownerGrants, app with removeTeams (and any addTeams), deleteTeam alone, or, where getDeployment says appsNarrowingPreviewAllChanges, app with everyBot or app with visibility, or, where getDeployment says skillsNarrowingPreview, skill with removeTeams (and any addTeams). Any other mix is refused.
  */
 export interface AppsNarrowing {
   /**
@@ -22,7 +22,14 @@ export interface AppsNarrowing {
   /** With app, where getDeployment says appsNarrowingPreviewAllChanges: that server, added by its address, made just the caller's (updateApp with visibility private), which takes it from every Bot the caller doesn't own. */
   visibility?: AppsNarrowingVisibility;
   /**
-   * With app: these teams taken off that app (updateAppTeamGrants with removeTeams), each team's id once, as many as that change takes.
+   * Where getDeployment says skillsNarrowingPreview: the skill whose teams narrow, by its slug, as listSkills names it. Sent with removeTeams, and any addTeams, never with app.
+   * @minLength 1
+   * @maxLength 200
+   * @pattern \S
+   */
+  skill?: string;
+  /**
+   * With app: these teams taken off that app (updateAppTeamGrants with removeTeams), each team's id once, as many as that change takes. With skill: these teams taken off that skill (updateSkillTeamGrants with removeTeams).
    * @minItems 1
    * @maxItems 100
    * @items.minLength 1
@@ -31,7 +38,7 @@ export interface AppsNarrowing {
    */
   removeTeams?: string[];
   /**
-   * With app and removeTeams: teams granted that app in the same change (updateAppTeamGrants with addTeams), so a Bot whose owner is in one of them keeps it. Never a team also in removeTeams.
+   * With app and removeTeams: teams granted that app in the same change (updateAppTeamGrants with addTeams), so a Bot whose owner is in one of them keeps it; with skill and removeTeams, the same for that skill (updateSkillTeamGrants with addTeams). Never a team also in removeTeams.
    * @minItems 1
    * @maxItems 100
    * @items.minLength 1
@@ -40,7 +47,7 @@ export interface AppsNarrowing {
    */
   addTeams?: string[];
   /**
-   * This team deleted (deleteTeam): every app granted to it taken from it. Sent alone.
+   * This team deleted (deleteTeam): every app granted to it taken from it, and, where getDeployment says skillsNarrowingPreview, every skill too. Sent alone.
    * @minLength 1
    * @maxLength 200
    * @pattern ^[A-Za-z0-9_-]+$
