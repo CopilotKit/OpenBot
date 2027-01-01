@@ -104,7 +104,8 @@ export function NewBotForm({
   const [open, setOpen] = useState(startOpen);
   const [errors, setErrors] = useState<NewBotErrors>({});
   const paint = finishPaint(finishNamed(finish), scheme);
-  const ready = name.trim() !== "" && !busy;
+  // As on the web, Create Bot waits only while a create is on its way: an empty name is said beside the field.
+  const ready = !busy;
 
   const create = () => {
     const { errors: found, request } = newBotRequest(
@@ -131,7 +132,6 @@ export function NewBotForm({
             />
           </View>
           <TextField
-            isRequired
             isInvalid={Boolean(errors.name)}
             className="min-w-0 flex-1"
           >

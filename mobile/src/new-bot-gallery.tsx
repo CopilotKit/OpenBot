@@ -16,18 +16,24 @@ const BOTS: Pick<Bot, "name" | "avatarSeed" | "finish">[] = [
  * where whoever may change the Bot opens the palette from its orb and anyone else sees the orb alone.
  */
 export function NewBotGallery() {
+  return (
+    <NewBotForm
+      bots={BOTS}
+      busy={false}
+      failure=""
+      onCreate={() => {}}
+      startOpen
+      autoFocus={false}
+    />
+  );
+}
+
+/** A Bot's page header with the palette open, and the 36-point trigger beside an orb somebody else may not change. */
+export function BotColorGallery() {
   const [finish, setFinish] = useState<FinishName>("red");
   const [open, setOpen] = useState(true);
   return (
     <View className="gap-8">
-      <NewBotForm
-        bots={BOTS}
-        busy={false}
-        failure=""
-        onCreate={() => {}}
-        startOpen
-        autoFocus={false}
-      />
       <View className="items-center gap-3">
         <FinishPickerTrigger
           seed="growth"

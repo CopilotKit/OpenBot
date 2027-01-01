@@ -100,7 +100,7 @@ import {
   IconTrash,
 } from "../src/icons";
 import { MainChatGallery } from "../src/main-chat/gallery";
-import { NewBotGallery } from "../src/new-bot-gallery";
+import { BotColorGallery, NewBotGallery } from "../src/new-bot-gallery";
 import { BotsTabGallery } from "../src/personal-order/bots-gallery";
 import { PHONE_PROVIDERS, startingForm } from "../src/setup";
 // The new design's shared conversation (M7).
@@ -449,9 +449,15 @@ export default function Gallery() {
           </View>
         </Part>
 
-        <Part only={params.only} title="New Bot and orb color (new design)">
+        <Part only={params.only} title="New Bot (new design)">
           <RedesignPreview offer={NEW_DESIGN}>
             <NewBotGallery />
+          </RedesignPreview>
+        </Part>
+
+        <Part only={params.only} title="Orb color on a Bot's page (new design)">
+          <RedesignPreview offer={NEW_DESIGN}>
+            <BotColorGallery />
           </RedesignPreview>
         </Part>
 
