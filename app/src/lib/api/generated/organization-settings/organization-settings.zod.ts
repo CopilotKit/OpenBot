@@ -504,6 +504,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether previewAppsNarrowing also says which Bots lose a skill: for teams taken off a skill (skill with removeTeams), and, for a team deleted, for each skill granted to it, in its answer's skills. Taking teams off a skill, or deleting a team it is granted to, then takes it off those Bots at once, and granting it again gives none of it back. Absent or false, as from an older OpenBot, it refuses skill, its answer has no skills, and an app says no count before taking teams off a skill.",
       ),
+    appsNarrowingPreviewFirstTeams: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether previewAppsNarrowing also takes an app given its first teams (app with addTeams alone), and giving an app no team had its first teams takes it at once off each Bot whose owner is in none of them, apart from a Bot an administrator owns, so taking those teams off again gives none of it back. Absent or false, as from an older OpenBot, it refuses addTeams without removeTeams, and an app says no count before giving an app its first teams.",
+      ),
     api: zod
       .array(zod.string().regex(getDeploymentResponseApiItemRegExp))
       .min(getDeploymentResponseApiMin)
@@ -1357,7 +1363,7 @@ export const PreviewAppsLockDownResponse = zod
   );
 
 /**
- * Say what one narrowing of who may give an app, named in the body (AppsNarrowing), would take back, without changing anything, the same way previewAppsLockDown says it for locking down (AppsLockDownPreview): one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included, and with addTeams where the same change grants it to others), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to teams, when its owner is in a team that has it now and in none that will; a Bot an administrator owns keeps it. Where getDeployment says appsNarrowingPreviewAllChanges, it also says it for the other narrowings updateApp makes: an app put back to the default for who may give it (app with ownerGrants null, which takes it only where the default keeps it to administrators), an app no longer given to every Bot (app with everyBot false), and a server added by its address made just the caller's (app with visibility private). Those last two take back what no owner gave, so every Bot that loses it counts, an administrator's included: what giving it to every Bot gave, and the server from every Bot the caller doesn't own. Where getDeployment says skillsNarrowingPreview, it also says it for teams taken off a skill (skill with removeTeams, and any addTeams, as updateSkillTeamGrants takes them), and a team deleted also counts the skills granted to it, each in skills: a Bot loses a skill when its owner put it there under a team they are in now and in none that will have it; a Bot an administrator owns keeps it. An app, a skill or a team that isn't there takes nothing back, so it answers none, and so does a change updateApp would refuse or that changes nothing. Any other mix is refused. The narrowing travels in the body, so a change of any size is asked about whole. It is safe: it writes nothing and keeps no answer, and sending it again, with the same Idempotency-Key or another, reads it afresh. Only an administrator may ask, apart from app with visibility private, which whoever updateApp lets make that server just theirs may ask too. Where appsNarrowingPreview in getDeployment is absent or false, as from an older OpenBot, this is not served.
+ * Say what one narrowing of who may give an app, named in the body (AppsNarrowing), would take back, without changing anything, the same way previewAppsLockDown says it for locking down (AppsLockDownPreview): one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included, and with addTeams where the same change grants it to others), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to teams, when its owner is in a team that has it now and in none that will; a Bot an administrator owns keeps it. Where getDeployment says appsNarrowingPreviewAllChanges, it also says it for the other narrowings updateApp makes: an app put back to the default for who may give it (app with ownerGrants null, which takes it only where the default keeps it to administrators), an app no longer given to every Bot (app with everyBot false), and a server added by its address made just the caller's (app with visibility private). Those last two take back what no owner gave, so every Bot that loses it counts, an administrator's included: what giving it to every Bot gave, and the server from every Bot the caller doesn't own. Where getDeployment says skillsNarrowingPreview, it also says it for teams taken off a skill (skill with removeTeams, and any addTeams, as updateSkillTeamGrants takes them), and a team deleted also counts the skills granted to it, each in skills: a Bot loses a skill when its owner put it there under a team they are in now and in none that will have it; a Bot an administrator owns keeps it. Where getDeployment says appsNarrowingPreviewFirstTeams, it also says it for an app given its first teams (app with addTeams alone, as updateAppTeamGrants or replaceAppTeamGrants grants them to an app no team had): every owner could give it before, so a Bot loses it when its owner is in none of those teams; a Bot an administrator owns keeps it. An app some team already has takes nothing back that way. An app, a skill or a team that isn't there takes nothing back, so it answers none, and so does a change updateApp would refuse or that changes nothing. Any other mix is refused. The narrowing travels in the body, so a change of any size is asked about whole. It is safe: it writes nothing and keeps no answer, and sending it again, with the same Idempotency-Key or another, reads it afresh. Only an administrator may ask, apart from app with visibility private, which whoever updateApp lets make that server just theirs may ask too. Where appsNarrowingPreview in getDeployment is absent or false, as from an older OpenBot, this is not served.
  * @summary Preview which Bots lose an app when who may give it narrows
  */
 export const previewAppsNarrowingPathOrganizationIdMin = 1;
@@ -1426,7 +1432,7 @@ export const PreviewAppsNarrowingBody = zod
       .regex(previewAppsNarrowingBodyAppRegExp)
       .optional()
       .describe(
-        "The app whose audience narrows, as listApps names it. Sent with ownerGrants, removeTeams, everyBot or visibility.",
+        "The app whose audience narrows, as listApps names it. Sent with ownerGrants, removeTeams, everyBot or visibility, or, where getDeployment says appsNarrowingPreviewFirstTeams, with addTeams alone.",
       ),
     ownerGrants: zod
       .union([zod.enum(["admin"]), zod.null()])
@@ -1481,7 +1487,7 @@ export const PreviewAppsNarrowingBody = zod
       .max(previewAppsNarrowingBodyAddTeamsMax)
       .optional()
       .describe(
-        "With app and removeTeams: teams granted that app in the same change (updateAppTeamGrants with addTeams), so a Bot whose owner is in one of them keeps it; with skill and removeTeams, the same for that skill (updateSkillTeamGrants with addTeams). Never a team also in removeTeams.",
+        "With app and removeTeams: teams granted that app in the same change (updateAppTeamGrants with addTeams), so a Bot whose owner is in one of them keeps it; with skill and removeTeams, the same for that skill (updateSkillTeamGrants with addTeams). Never a team also in removeTeams. Where getDeployment says appsNarrowingPreviewFirstTeams, with app alone: the first teams granted an app no team had, so a Bot whose owner is in none of them loses it.",
       ),
     deleteTeam: zod
       .string()
@@ -1494,7 +1500,7 @@ export const PreviewAppsNarrowingBody = zod
       ),
   })
   .describe(
-    "One narrowing of who may give an app, as previewAppsNarrowing reads it: app with ownerGrants, app with removeTeams (and any addTeams), deleteTeam alone, or, where getDeployment says appsNarrowingPreviewAllChanges, app with everyBot or app with visibility, or, where getDeployment says skillsNarrowingPreview, skill with removeTeams (and any addTeams). Any other mix is refused.",
+    "One narrowing of who may give an app, as previewAppsNarrowing reads it: app with ownerGrants, app with removeTeams (and any addTeams), deleteTeam alone, or, where getDeployment says appsNarrowingPreviewAllChanges, app with everyBot or app with visibility, or, where getDeployment says skillsNarrowingPreview, skill with removeTeams (and any addTeams), or, where getDeployment says appsNarrowingPreviewFirstTeams, app with addTeams alone. Any other mix is refused.",
   );
 
 export const previewAppsNarrowingResponseBotsMin = 0;
