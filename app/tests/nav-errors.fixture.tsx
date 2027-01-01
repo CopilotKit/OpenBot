@@ -75,16 +75,26 @@ function toAgent(address: string, body: string): Promise<Response> {
 }
 
 /**
+ * A fresh id. Not `crypto.randomUUID`: the page is served from http://openbot.test, which is not a
+ * secure context, and there the browser has no randomUUID.
+ */
+function freshId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+/**
  * The server's connection test (testBotConnection), as the server makes it: its own short run sent
  * to the address (the backend's `agentProbe`), and the AG-UI event types that came back.
  */
 async function testConnection(address: string): Promise<Response> {
   const probe = {
-    threadId: `openbot-connection-test-${crypto.randomUUID()}`,
-    runId: `openbot-connection-test-${crypto.randomUUID()}`,
+    threadId: `openbot-connection-test-${freshId()}`,
+    runId: `openbot-connection-test-${freshId()}`,
     messages: [
       {
-        id: crypto.randomUUID(),
+        id: freshId(),
         role: "user",
         content:
           "This is an automated connection test from OpenBot. Reply with one short word.",

@@ -701,6 +701,8 @@ export function redesignQueryOptions() {
   return queryOptions({
     queryKey: deploymentKeys.redesign(organization),
     staleTime: 60_000,
+    // The signed-in gate waits on it, so it is kept while the page is open (route-data.ts).
+    gcTime: KEPT_WHILE_OPEN,
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
     queryFn: async ({ signal }): Promise<boolean> =>
@@ -721,16 +723,36 @@ export function redesignQueryOptions() {
  * Drawn with no query client around it (a component's test, an embed's part), it asks nothing and
  * says no, as a server that never answered would: the switch is off by default, so every component
  * that branches on it can be drawn on its own, as `usePublicAppAddress` can.
+ *
+ * The frame itself never draws on "on its way" (`useRedesignAnswer`), and the signed-in gate waits
+ * for the answer (routes/_authed.tsx), so a page is never drawn in one design and then the other.
  */
 export function useRedesign(): boolean {
+  return useRedesignAnswer() === true;
+}
+
+/**
+ * Whether the server offers the new design, or undefined while that is still being asked: for the
+ * frame, which draws neither design until it knows which (routes/_authed/_app.tsx).
+ *
+ * DRAWN IN ONE DESIGN, THEN THE OTHER, the page was built twice. Found by the end-to-end run on
+ * staging and in the no-errors flows test (app/tests/flows-errors-browser.test.tsx): on a slow server
+ * every page first drew today's frame while the answer was on its way, then the new design's in its
+ * place. Whatever the person had typed in the first was gone (New Bot's name), a press could land on
+ * the first one's layer as it left, and parts drawn in both designs asked for the new frame's side
+ * panel outside it ("useSidePanel is used inside the new design's frame only." in WebKit). Feature
+ * switches are read the way LaunchDarkly (`useInitializationStatus`) and Statsig (`loadingComponent`)
+ * read theirs: nothing that depends on the answer is drawn before it. A read that fails, one held
+ * back offline, or a person with no organization yet, is an answer: no.
+ */
+export function useRedesignAnswer(): boolean | undefined {
   const client = useContext(QueryClientContext);
   const options = redesignQueryOptions();
-  return (
-    useQuery(
-      { ...options, enabled: client !== undefined && options.enabled },
-      client ?? NO_CLIENT,
-    ).data === true
-  );
+  const enabled = client !== undefined && options.enabled;
+  const read = useQuery({ ...options, enabled }, client ?? NO_CLIENT);
+  if (read.data !== undefined) return read.data;
+  // Only while the first read is on its way: a read held back offline never holds the frame.
+  return enabled && read.isLoading ? undefined : false;
 }
 
 /** For a component drawn with no query client around it: it asks nothing. */

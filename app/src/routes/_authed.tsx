@@ -96,6 +96,7 @@ import {
   supportSessionMemory,
 } from "../lib/support-access/session-memory";
 import { RedesignRoot } from "@/lib/deployment/redesign-root";
+import { redesignOffered } from "@/routes/_authed/_app/-redesign-old-address";
 import { SkinAccountSync } from "../skins/account-sync";
 import { useSkinId } from "../skins/store";
 import { skinBotLook } from "../skins/types";
@@ -371,6 +372,12 @@ async function guard({ context, location, preload }: GuardArgs) {
   const toolNames = learnShortenedToolNames(context.queryClient);
   // The visit's to wait for: a hover draws nothing.
   const billing = preload ? null : firstBillingAnswer(context.queryClient);
+  /*
+   * Which design the person is offered, asked with the rest and waited for last, so the first page
+   * is drawn in its own design from the start and never built again in the other (`useRedesignAnswer`).
+   * It never fails: a failed read is no.
+   */
+  const design = redesignOffered(context.queryClient);
   terms.catch(() => undefined);
   ai?.catch(() => undefined);
   toolNames.catch(() => undefined);
@@ -441,6 +448,7 @@ async function guard({ context, location, preload }: GuardArgs) {
   }
   // Before any conversation is drawn, so a long-named action's step never shows its cut name.
   await toolNames;
+  await design;
   /*
    * Only somebody who got past every check into the app is remembered, so the next visit may draw the frame while
    * they run. Onboarding and the terms are let through while the gates still hold, and are drawn without the

@@ -4,7 +4,7 @@ import type { Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
 import { ownBrowsersAsked, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { appOnSlowServer, refused, styled } from "./nav-errors-page";
+import { appOnSlowServer, framesDrawn, framesLog, refused, styled } from "./nav-errors-page";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
 import { test } from "./renderer-crash";
 import { startStandInAgent } from "./stand-in-agent";
@@ -30,6 +30,13 @@ import { ASKED, BUDGET_ID, BUDGET_TITLE } from "./stand-in-agent-words";
  * callback timed out" (its birth waited for the first view inside the transition's update). New Bot,
  * Connect an agent, the agent's address, Use agent (the server's connection test reaches it), Create
  * Bot, and the new Bot's first view. The same as a built-in Bot gets: nothing here is OpenBot's own.
+ *
+ * DRAWN IN THE NEW DESIGN FROM THE FIRST FRAME, ONCE. Both ways first drew today's frame while the
+ * server's answer on the design was on its way, then the new design's in its place: the page was
+ * built twice. New Bot's name, typed into the first, was gone, a press landed on the first one's
+ * layer as it left, and parts drawn in both designs asked for the new frame's side panel outside it,
+ * which is where staging's "useSidePanel is used inside the new design's frame only." came from.
+ * The frame now waits for the answer (`useRedesignAnswer`).
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/flows-errors-browser.test.tsx
  */
@@ -61,14 +68,40 @@ function agentAddress(): string {
 const messageBox = (page: Page) =>
   page.locator('[data-slot="composer-input"] [role="textbox"]').first();
 
+/**
+ * Walk a way from `path` and read the whole record once it is walked: nothing refused, nothing
+ * raised, and the page drawn in the new design's frame from the first frame, once (`framesDrawn`).
+ * Any failure on the way is told with what the page raised and drew, so a stuck step names its cause.
+ */
+async function walk(
+  engine: Parameters<typeof app.open>[0],
+  path: string,
+  steps: (page: Page) => Promise<void>,
+) {
+  const { page, errors, resizeLoops } = await app.open(engine, path);
+  try {
+    await steps(page);
+    // at once: the way is walked; what it raised, asked and drew is the whole record.
+    expect(await refused(page)).toEqual({ refused: [], joinTokens: [], twice: [] });
+    expect(await resizeLoops()).toEqual([]);
+    expect(errors).toEqual([]);
+    expect(await framesDrawn(page)).toEqual({ today: 0, newDesign: 1 });
+  } catch (failure) {
+    const drawn = await framesLog(page).catch(() => ["unknown"]);
+    const loops = await resizeLoops().catch(() => ["unknown"]);
+    throw new Error(
+      `${String(failure)}\nFrames drawn: ${JSON.stringify(drawn, null, 1)}\nResized again in one frame: ${JSON.stringify(loops, null, 1)}\nRaised on the way: ${JSON.stringify(errors, null, 1)}`,
+    );
+  } finally {
+    await page.close();
+  }
+}
+
 describe.skipIf(!asked)("whole ways through the new design on a slow server", () => {
   for (const engine of selectedEngines(process.env.OPENBOT_APP_ENGINES)) {
     test(`a Bot's drawing, made an artifact and opened from its card, raises no error, in ${engine}`, async () => {
-      const { page, errors } = await app.open(
-        engine,
-        `/channel/main-ledger?slow=${SLOW_MS}&agent=${encodeURIComponent(agentAddress())}`,
-      );
-      try {
+      const path = `/channel/main-ledger?slow=${SLOW_MS}&agent=${encodeURIComponent(agentAddress())}`;
+      await walk(engine, path, async (page) => {
         const box = messageBox(page);
         await box.waitFor({ timeout: STEP_MS });
         await styled(page);
@@ -105,17 +138,11 @@ describe.skipIf(!asked)("whole ways through the new design on a slow server", ()
           .getByRole("heading", { name: BUDGET_TITLE })
           .first()
           .waitFor({ timeout: STEP_MS });
-        // at once: the way is walked; what it raised and asked is the whole record.
-        expect(await refused(page)).toEqual({ refused: [], joinTokens: [], twice: [] });
-        expect(errors).toEqual([]);
-      } finally {
-        await page.close();
-      }
+      });
     }, 180_000);
 
     test(`New Bot over a stock AG-UI agent reaches the Bot's first view with no error, in ${engine}`, async () => {
-      const { page, errors } = await app.open(engine, `/bots?new=true&slow=${SLOW_MS}`);
-      try {
+      await walk(engine, `/bots?new=true&slow=${SLOW_MS}`, async (page) => {
         const maker = page.locator("#botBuilder");
         const name = maker.getByRole("textbox", { name: "Name" });
         await name.waitFor({ timeout: STEP_MS });
@@ -130,7 +157,10 @@ describe.skipIf(!asked)("whole ways through the new design on a slow server", ()
         await address.fill(agentAddress());
         // Use agent: the server's connection test reaches the agent, and About shows it chosen.
         await maker.locator('[data-make="useAgent"]').click();
-        await name.waitFor({ timeout: STEP_MS });
+        // A refused test stays on Connect and says why: that sentence is the failure, not a timeout.
+        const refusal = maker.getByRole("alert");
+        await name.or(refusal).first().waitFor({ timeout: STEP_MS });
+        expect(await refusal.allTextContents()).toEqual([]);
         await expectSettled(() => name.inputValue()).toBe("Field Agent");
         await styled(page);
 
@@ -140,12 +170,7 @@ describe.skipIf(!asked)("whole ways through the new design on a slow server", ()
           timeout: STEP_MS,
         });
         await page.locator(".first-greeting").waitFor({ timeout: STEP_MS });
-        // at once: the new Bot's first view is drawn; what it raised and asked is the whole record.
-        expect(await refused(page)).toEqual({ refused: [], joinTokens: [], twice: [] });
-        expect(errors).toEqual([]);
-      } finally {
-        await page.close();
-      }
+      });
     }, 180_000);
   }
 });

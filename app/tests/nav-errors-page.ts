@@ -4,6 +4,7 @@ import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { browserBuild } from "./browser-bundle";
 import { addStyle } from "./page-style";
+import { watchResizeLoops } from "./resize-loops";
 
 /**
  * The whole app on a slow server, in a real browser, and every error it raised: the page the
@@ -144,6 +145,44 @@ export function refused(page: Page) {
   });
 }
 
+/**
+ * Which frames the page drew, and how often, since it opened: today's (`.app-frame`) and the new
+ * design's (`.redesign-shell`). A person offered the new design is drawn in it from the first frame
+ * and it is drawn once: a frame drawn again is a page built again, and whatever the person had typed
+ * or opened in it is gone. Counted by `FRAMES_SEEN`, run in the page before the app.
+ */
+export function framesDrawn(page: Page) {
+  return page.evaluate(
+    () => (window as unknown as { framesDrawn: { today: number; newDesign: number } }).framesDrawn,
+  );
+}
+
+/** Each frame drawn, in order: when, on which page, and its first markup. For a failure's message. */
+export function framesLog(page: Page) {
+  return page.evaluate(() => (window as unknown as { framesLog: string[] }).framesLog);
+}
+
+const FRAMES_SEEN = () => {
+  const drawn = { today: 0, newDesign: 0 };
+  (window as unknown as { framesDrawn: typeof drawn }).framesDrawn = drawn;
+  (window as unknown as { framesLog: string[] }).framesLog = [];
+  const count = (node: Node) => {
+    if (!(node instanceof Element)) return;
+    const all = [node, ...node.querySelectorAll(".app-frame, .redesign-shell")];
+    for (const one of all) {
+      if (one.classList.contains("app-frame")) drawn.today += 1;
+      if (one.classList.contains("redesign-shell")) drawn.newDesign += 1;
+      if (one.classList.contains("app-frame") || one.classList.contains("redesign-shell"))
+        (window as unknown as { framesLog: string[] }).framesLog.push(
+          `${Math.round(performance.now())}ms ${location.pathname} ${one.outerHTML.slice(0, 160)}`,
+        );
+    }
+  };
+  new MutationObserver((changes) => {
+    for (const change of changes) change.addedNodes.forEach(count);
+  }).observe(document, { childList: true, subtree: true });
+};
+
 /** Go to a page as a link does, through the app's router. */
 export function go(page: Page, to: string, search: Record<string, unknown> = {}) {
   return page.evaluate(
@@ -171,11 +210,16 @@ export function appOnSlowServer() {
     async close() {
       await Promise.all(browsers.map((browser) => browser.close()));
     },
-    /** The page, and every error it raised or logged since it opened. */
+    /**
+     * The page, every error it raised or logged since it opened, and every size watcher that
+     * resized what it watches in the same frame (`resizeLoops`, resize-loops.ts): the defect behind
+     * "ResizeObserver loop completed with undelivered notifications", recorded each time rather than
+     * only when the browser happens to give up on it.
+     */
     async open(
       engine: Engine,
       path: string,
-    ): Promise<{ page: Page; errors: string[] }> {
+    ): Promise<{ page: Page; errors: string[]; resizeLoops: () => Promise<string[]> }> {
       const playwright = await import("playwright-core");
       let browser = launched.get(engine);
       if (!browser) {
@@ -194,6 +238,8 @@ export function appOnSlowServer() {
         viewport: { width: 1440, height: 900 },
         reducedMotion: "no-preference",
       });
+      await page.addInitScript(FRAMES_SEEN);
+      const resizeLoops = await watchResizeLoops(page);
       const errors: string[] = [];
       page.on("pageerror", (error) =>
         errors.push(`page error: ${error.message}\n${error.stack ?? ""}`),
@@ -232,7 +278,7 @@ export function appOnSlowServer() {
         });
       });
       await page.goto(`${ORIGIN}${path}`, { waitUntil: "domcontentloaded" });
-      return { page, errors };
+      return { page, errors, resizeLoops };
     },
   };
 }
