@@ -140,6 +140,7 @@ import {
   answered,
   DayLabel,
   OwnToolsRow,
+  ReplyBubble,
   ReplyToolsRow,
   useDayLabels,
   useTapShowsTools,
@@ -1034,6 +1035,8 @@ export function GroupChat({
         {/* The same column and the same compact composer as a conversation with one Bot. */}
         <ComposerColumn
           className={newLook ? SHARED_COMPOSER_COLUMN : undefined}
+          // The dock on the box's glass, drawn by its stack (`MessageBoxDock`).
+          dock={readOnly ? null : requestDock.dock}
         >
           {send.error && !readOnly ? (
             <p className="pb-2 text-sm text-destructive" role="alert">
@@ -1161,8 +1164,6 @@ export function GroupChat({
                 </div>
               ))
             : null}
-          {/* The design's order: the dock, then the box. */}
-          {readOnly ? null : requestDock.dock}
           {readOnly ? (
             <ReadOnlyComposerLine className="relative mt-auto w-full" />
           ) : (
@@ -1620,18 +1621,16 @@ function PrivateBotLine({
                 {message.text || "This Bot couldn't answer."}
               </p>
             ) : message.text ? (
-              <Bubble align="start" variant="ghost" className="w-full">
-                <BubbleContent className="w-full">
-                  <BotMarkdown
-                    components={markdownComponents}
-                    files={message.files}
-                    plugins={markdownPlugins}
-                    remarkPlugins={replyRemarkPlugins}
-                  >
-                    {message.text}
-                  </BotMarkdown>
-                </BubbleContent>
-              </Bubble>
+              <ReplyBubble>
+                <BotMarkdown
+                  components={markdownComponents}
+                  files={message.files}
+                  plugins={markdownPlugins}
+                  remarkPlugins={replyRemarkPlugins}
+                >
+                  {message.text}
+                </BotMarkdown>
+              </ReplyBubble>
             ) : null}
             {privately?.connectApp ? (
               <ConnectAppCard
@@ -1696,23 +1695,16 @@ function SharedReply({
   return (
     <>
       {text ? (
-        <Bubble
-          align="start"
-          aria-busy={running}
-          variant="ghost"
-          className="w-full"
-        >
-          <BubbleContent className="w-full">
-            <BotMarkdown
-              components={markdownComponents}
-              files={files}
-              plugins={markdownPlugins}
-              remarkPlugins={replyRemarkPlugins}
-            >
-              {text}
-            </BotMarkdown>
-          </BubbleContent>
-        </Bubble>
+        <ReplyBubble aria-busy={running}>
+          <BotMarkdown
+            components={markdownComponents}
+            files={files}
+            plugins={markdownPlugins}
+            remarkPlugins={replyRemarkPlugins}
+          >
+            {text}
+          </BotMarkdown>
+        </ReplyBubble>
       ) : null}
       {stoppedBy ? (
         <p className="text-xs text-muted-foreground">Stopped by {stoppedBy}.</p>
@@ -1726,8 +1718,9 @@ function SharedReply({
  * with a person's bubble, and drops the inset only beside a Bot's answer, which has no bubble. A Bot's
  * line still thinking, waiting, asking or failed has no bubble either, only words, so its name sat
  * 12px to the right of them and of every other Bot's name (seen on a line waiting for an approval in
- * the shared conversations end-to-end run). A Bot's line has no bubble in any state, so its name is
- * never inset: one header for every Bot's line, whatever it shows below.
+ * the shared conversations end-to-end run). Its name starts where its line starts, the new design's
+ * reply bubble included (`ReplyBubble`), so it is never inset: one header for every Bot's line,
+ * whatever it shows below.
  */
 function BotLineHeader({
   className,
@@ -1888,25 +1881,21 @@ function GroupLine({
         ) : (
           <>
             {message.text || !lineSteps ? (
-              <Bubble
-                align="start"
+              <ReplyBubble
                 aria-busy={message.status === "running"}
-                variant="ghost"
-                className="w-full"
+                bare={!message.text.trim()}
               >
-                <BubbleContent className="w-full">
-                  <BotMarkdown
-                    components={markdownComponents}
-                    files={message.files}
-                    // Half-written markers closed only while the reply still arrives (`BotMarkdown`).
-                    parseIncompleteMarkdown={message.status === "running"}
-                    plugins={markdownPlugins}
-                    remarkPlugins={replyRemarkPlugins}
-                  >
-                    {message.text}
-                  </BotMarkdown>
-                </BubbleContent>
-              </Bubble>
+                <BotMarkdown
+                  components={markdownComponents}
+                  files={message.files}
+                  // Half-written markers closed only while the reply still arrives (`BotMarkdown`).
+                  parseIncompleteMarkdown={message.status === "running"}
+                  plugins={markdownPlugins}
+                  remarkPlugins={replyRemarkPlugins}
+                >
+                  {message.text}
+                </BotMarkdown>
+              </ReplyBubble>
             ) : null}
             {/*
              * The files the Bot sent from its computer with this reply, each as the card a
