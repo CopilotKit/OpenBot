@@ -306,6 +306,7 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  scroll-padding-block: 6px;
   padding: 6px;
 }
 
@@ -402,6 +403,7 @@
 /* ---------- Touch: 44px targets ---------- */
 
 :root[data-redesign] .search-menu-choice span,
+:root[data-redesign] .search-menu-note button,
 :root[data-redesign] .search-menu-facet-actions button,
 :root[data-redesign] .search-menu-applied button,
 :root[data-redesign] .search-menu-bot .search-menu-bot-menu {
