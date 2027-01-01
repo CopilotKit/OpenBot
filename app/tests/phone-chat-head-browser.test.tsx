@@ -231,6 +231,25 @@ const SUBTHREAD_TITLE = "#pageHeading > span";
 /** The Bot's name in a subthread's Back to {Bot}: the box that holds it. */
 const BACK_NAME = 'a[aria-label^="Back to"] span:has(> bdi)';
 
+/** Use the font shipped by the app. The fixture serves Inter at /files/, while the injected
+ * stylesheet's relative ./files/ links resolve under /channel/. */
+async function styleWithInter(page: Page) {
+  await page.route("**/channel/files/*.woff2", (route) =>
+    route.continue({
+      url: route.request().url().replace("/channel/files/", "/files/"),
+    }),
+  );
+  await styleConversation(page);
+  expect(
+    await page.evaluate(() =>
+      [...document.fonts].some(
+        (face) =>
+          face.family.includes("Inter Variable") && face.status === "loaded",
+      ),
+    ),
+  ).toBe(true);
+}
+
 async function checkBotSettings(page: Page) {
   await page
     .locator("#side-panel .bot-settings-intro")
@@ -314,24 +333,11 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
     test(`a two-line Bot name fits beside Call in the app's font at 380px in ${engine}`, async () => {
       botName = "Engineering Coordinator";
       const page = await open(engine, "light", 380, CONVERSATION);
-      // The test stylesheet's ./files/ URLs resolve inside /channel/. The fixture serves the
-      // bundled Inter files at /files/. Also exercise this face, alongside the fallback cases above.
-      await page.route("**/channel/files/*.woff2", (route) =>
-        route.continue({
-          url: route.request().url().replace("/channel/files/", "/files/"),
-        }),
-      );
       await page
         .getByRole("heading", { name: `Chat with ${botName}` })
         .waitFor();
-      await styleConversation(page);
+      await styleWithInter(page);
       await page.getByRole("button", { name: "Call", exact: true }).waitFor();
-      expect(
-        await page.evaluate(
-          async () =>
-            (await document.fonts.load('590 16px "Inter Variable"')).length,
-        ),
-      ).toBeGreaterThan(0);
       await expectSettled(() => headingAsSeen(page, BOT_NAME)).toEqual({
         text: botName,
         cut: false,
@@ -478,36 +484,47 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
    * A subthread's Back to {Bot} at a computer (the design's `#backMain`, up to 38% of the heading).
    * It keeps the room it is allowed, and the title beside it gives way first: at 1366px, beside the
    * subthread list, "General Assistant" shows in full where the two used to shrink together and cut
-   * it. At 1280px the design's 38% is a little less than the name, and the way back takes all of it.
+   * it. At 1280px the design's 38% is a little less than the name in Inter. A narrower system font
+   * can still fit. In either case the link takes its natural width up to that limit.
    * A name too long for its room is cut at the end, its whole name still the link's title and its
    * name for a screen reader.
    */
   const wayBack = (page: Page) =>
-    page.evaluate(() => {
-      const back = document.querySelector('a[aria-label^="Back to"]');
+    page.locator(BACK_NAME).evaluate((label) => {
+      const back = label.parentElement;
       const heading = back?.parentElement;
       if (!back || !heading) return null;
-      return (
-        back.getBoundingClientRect().width /
-        heading.getBoundingClientRect().width
-      );
+      const width = back.getBoundingClientRect().width;
+      const total = heading.getBoundingClientRect().width;
+      const room = total * 0.38 - (width - label.getBoundingClientRect().width);
+      return {
+        share: width / total,
+        needsCut: label.scrollWidth > Math.round(room),
+        // The name must get all the width it needs up to the cap. DOM widths round to pixels.
+        usesRoom:
+          Math.abs(label.clientWidth - Math.min(label.scrollWidth, room)) <= 1,
+      };
     });
   for (const engine of engines)
     test(`at a computer a subthread's way back keeps its room and names its Bot, in ${engine}`, async () => {
-      for (const [width, name, cut] of [
+      for (const [width, name, expectedCut] of [
         [1366, NORMAL, false],
         [1440, NORMAL, false],
         [1280, NORMAL, true],
         [1280, LONG, true],
+        // Also check the same tight fit before the app's font loads.
+        [1280, NORMAL, null],
       ] as const) {
         botName = name;
         const page = await open(engine, "light", width, SUBTHREAD);
         const back = page.getByRole("link", { name: `Back to ${name}` });
         await back.waitFor({ timeout: 20_000 });
-        await styleConversation(page);
+        if (expectedCut === null) await styleConversation(page);
+        else await styleWithInter(page);
+        const cut = expectedCut ?? (await wayBack(page))?.needsCut;
         await expectSettled(async () => {
           const seen = await headingAsSeen(page, BACK_NAME);
-          const share = await wayBack(page);
+          const size = await wayBack(page);
           // Its whole name, where the link is cut, on a pointer's hover.
           const title = await back.getAttribute("title");
           return (
@@ -516,7 +533,8 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
               title,
               width: seen.width > 60,
               // Cut only once it has all the room it is allowed.
-              atItsRoom: cut ? share !== null && share > 0.375 : null,
+              atItsRoom: cut ? size !== null && size.share > 0.375 : null,
+              usesRoom: size?.usesRoom,
             }
           );
         }).toEqual({
@@ -529,11 +547,12 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
           sideways: false,
           atEdge: true,
           atItsRoom: cut ? true : null,
+          usesRoom: true,
         });
         await shoot(
           page,
           shots,
-          `computer-back-${width}-${name === LONG ? "long" : "normal"}-${engine}`,
+          `computer-back-${width}-${expectedCut === null ? "fallback" : name === LONG ? "long" : "normal"}-${engine}`,
         );
         await page.close();
       }
