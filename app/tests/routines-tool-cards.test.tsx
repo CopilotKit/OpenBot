@@ -4,11 +4,11 @@ import { dirname, join } from "node:path";
 import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * The cards the Routines app's tools draw when they do what a Routines screen does, in a real
@@ -189,7 +189,7 @@ function read(page: Page): Promise<Record<string, Drawn>> {
       out[part.getAttribute("data-part") ?? ""] = {
         state: card.getAttribute("data-state") ?? "",
         title: words(card.querySelector("figcaption p")),
-        badge: words(card.querySelector("figcaption span")),
+        badge: words(card.querySelector("figcaption [data-badge]")),
         text: words(card),
         settings: Object.fromEntries(
           [...card.querySelectorAll("[data-setting]")]
