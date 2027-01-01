@@ -226,3 +226,29 @@ describe("a bun install in a CI step", () => {
     await server.stop(true);
   });
 });
+
+// PowerShell takes a file named exactly `bun` before bun.exe, can't run a shell script, and the step
+// passes with nothing run.
+test("on Windows, no folder setup-bun puts on the PATH holds a bun that is not bun.exe", () => {
+  const bin = join(work, "windows");
+  const added = join(work, "windows-github-path");
+  mkdirSync(bin);
+  symlinkSync(process.execPath, join(bin, "bun.exe"));
+  writeFileSync(added, "");
+  const linked = Bun.spawnSync(["bash", BUN_SH, "link", bin], {
+    env: {
+      PATH: process.env.PATH ?? "",
+      RUNNER_OS: "Windows",
+      RUNNER_ARCH: "X64",
+      GITHUB_PATH: added,
+    },
+  });
+  expect(linked.exitCode, linked.stderr.toString()).toBe(0);
+  const folders = [
+    bin,
+    ...readFileSync(added, "utf8").split("\n").filter(Boolean),
+  ];
+  expect(folders.filter((folder) => existsSync(join(folder, "bun")))).toEqual(
+    [],
+  );
+});

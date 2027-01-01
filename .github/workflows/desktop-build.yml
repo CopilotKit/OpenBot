@@ -647,6 +647,9 @@ jobs:
       - uses: $/.github/actions/setup-bun
         with:
           cache: ${{ inputs.channel != 'release' }}
+      # The test steps below call bun in PowerShell, which passes a step whose `bun` it could not run.
+      - name: PowerShell runs Bun
+        run: if ("$(bun --version)" -notmatch '^\d') { throw "bun did not run in PowerShell, so no test step would" }
       - name: Rust stable
         shell: bash
         env:
