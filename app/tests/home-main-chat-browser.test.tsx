@@ -70,6 +70,8 @@ const SALES = {
   packageBotId: null,
 };
 
+let roster = [LEAD, SALES];
+
 const json = (body: unknown, status = 200) =>
   Response.json(body, {
     status,
@@ -228,10 +230,18 @@ async function mainChatServer(request: Request): Promise<Response | undefined> {
       mainConversations: true,
       attachmentsSentWithMessage: true,
     });
-  if (path === `${ORGANIZATION}/bots`)
-    return json({ bots: [LEAD, SALES], nextCursor: null });
-  if (path === `${ORGANIZATION}/bots/${SALES.id}`) return json({ bot: SALES });
-  if (path === `${ORGANIZATION}/bots/${BOT_ID}`) return json({ bot: LEAD });
+  if (path === `${ORGANIZATION}/bots`) {
+    const start = Number(url.searchParams.get("cursor") ?? 0);
+    const end = start + Number(url.searchParams.get("limit") ?? 100);
+    return json({
+      bots: roster.slice(start, end),
+      nextCursor: end < roster.length ? String(end) : null,
+    });
+  }
+  if (method === "GET" && path.startsWith(`${ORGANIZATION}/bots/`)) {
+    const bot = roster.find((one) => path === `${ORGANIZATION}/bots/${one.id}`);
+    if (bot) return json({ bot });
+  }
   const main = path.match(/\/bots\/([^/]+)\/main-conversation$/);
   if (main && method === "POST") {
     const chat = mainOf(main[1] ?? "");
@@ -365,6 +375,7 @@ async function pickInChooser(
  * thread the runtime plays, and a main chat opened after it was not empty, so it never greeted.
  */
 function freshScene() {
+  roster = [LEAD, SALES];
   conversations.clear();
   sent.length = 0;
   server.reset();
@@ -505,6 +516,113 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
         box(page).evaluate((editor) => editor === document.activeElement),
       ).toBe(true);
       await expectSettled(() => box(page).innerText()).toBe("Keep this.");
+      await page.close();
+    });
+
+  for (const engine of engines)
+    test(`Send to reaches all 1,000 Bots without mounting them all in ${engine}`, async () => {
+      freshScene();
+      roster = [
+        LEAD,
+        ...Array.from({ length: 999 }, (_, index) => ({
+          ...SALES,
+          id: `team-${index + 1}`,
+          name: `Team ${String(index + 1).padStart(3, "0")}`,
+        })),
+      ];
+      const page = await open(engine, LAPTOP, "light", "/");
+      const pill = page.locator("[data-slot=home-recipient]");
+      const search = page.getByRole("combobox", { name: "Search Bots" });
+      const options = page.getByRole("option");
+      await pill.waitFor();
+      await styleConversation(page);
+      await pill.press("Enter");
+      await search.waitFor();
+      await styleConversation(page);
+      await options.first().waitFor();
+      await shoot(page, shots, `home-picker-${engine}`);
+
+      // The active option must both exist and be visible in the scroller, even after
+      // a jump beyond the rows drawn at open. Focus stays in the search box.
+      const active = () =>
+        search.evaluate((input) => {
+          const id = input.getAttribute("aria-activedescendant");
+          const row = id ? document.getElementById(id) : null;
+          const list = row?.closest("[role=listbox]");
+          if (!row || !list || input !== document.activeElement) return null;
+          const item = row.getBoundingClientRect();
+          const view = list.getBoundingClientRect();
+          if (item.top < view.top - 1 || item.bottom > view.bottom + 1)
+            return null;
+          return row.textContent;
+        });
+      const monitor = await search.evaluateHandle((input) => {
+        const stale: string[] = [];
+        const check = () => {
+          const id = input.getAttribute("aria-activedescendant");
+          if (input.isConnected && id && !document.getElementById(id))
+            stale.push(id);
+        };
+        const observer = new MutationObserver(check);
+        observer.observe(input.closest(".home-recipient-menu") ?? input, {
+          subtree: true,
+          childList: true,
+          attributeFilter: ["aria-activedescendant", "id"],
+        });
+        return () => {
+          observer.disconnect();
+          return stale;
+        };
+      });
+      // at once: check how many rows are mounted now, before the first key can change them.
+      expect(await options.count()).toBeLessThan(60);
+      await expectSettled(() =>
+        options.first().getAttribute("aria-setsize"),
+      ).toBe("1000");
+      await search.press("ArrowDown");
+      await expectSettled(active).toBe("Team 001");
+      // Scroll independently of keyboard focus. The next arrow still moves one row.
+      await page.getByRole("listbox").evaluate((list) => {
+        list.scrollTop = list.scrollHeight / 2;
+      });
+      await page.getByRole("option", { name: "Team 500" }).waitFor();
+      await search.press("ArrowDown");
+      await expectSettled(active).toBe("Team 002");
+      await search.press("End");
+      await expectSettled(active).toBe("Team 999");
+      await expectSettled(() =>
+        options.last().getAttribute("aria-posinset"),
+      ).toBe("1000");
+      await search.press("ArrowUp");
+      await expectSettled(active).toBe("Team 998");
+      await search.press("Home");
+      await expectSettled(active).toBe(LEAD.name);
+      await search.press("End");
+      await expectSettled(active).toBe("Team 999");
+      await search.fill("Team 67");
+      await expectSettled(() => options.count()).toBe(10);
+      await expectSettled(() =>
+        options.first().getAttribute("aria-setsize"),
+      ).toBe("10");
+      await search.press("ArrowDown");
+      await expectSettled(active).toBe("Team 670");
+      await search.fill("no match");
+      await expectSettled(() => options.count()).toBe(0);
+      await expectSettled(() =>
+        search.getAttribute("aria-activedescendant"),
+      ).toBeNull();
+      await search.press("Escape");
+      await search.press("End");
+      await expectSettled(active).toBe("Team 999");
+      await shoot(page, shots, `home-picker-end-${engine}`);
+      expect(await monitor.evaluate((read) => read())).toEqual([]);
+      await search.press("Enter");
+      await expectSettled(() => pill.innerText()).toBe("Team 999");
+      await pill.press("Enter");
+      await expectSettled(() => options.first().innerText()).toBe("Team 999");
+      await expectSettled(() =>
+        options.first().getAttribute("aria-selected"),
+      ).toBe("true");
       await page.close();
     });
 

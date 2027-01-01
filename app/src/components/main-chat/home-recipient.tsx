@@ -1,6 +1,18 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react";
 import { recipientRows } from "@openbot/shared/home-recipient";
-import { useLayoutEffect, useRef, useState } from "react";
+import {
+  defaultRangeExtractor,
+  useVirtualizer,
+  type Range as VirtualRange,
+} from "@tanstack/react-virtual";
+import {
+  type ComponentProps,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { IconChevronDown, IconSearch } from "@/components/icons";
 import {
@@ -87,17 +99,33 @@ export function HomeRecipient({
     );
     return () => animation?.cancel();
   }, [current.id]);
-  const rows = recipientRows(bots, query, first, (bot) => bot.roleDescription);
+  const rows = useMemo(
+    () => recipientRows(bots, query, first, (bot) => bot.roleDescription),
+    [bots, query, first],
+  );
+  // Stay on one path as a search narrows the list and clears again. Base UI keeps
+  // the full keyboard order, including the options outside the visible window.
+  const windowed = bots.length > 40;
+  const [highlight, setHighlight] = useState<Highlight | null>(null);
   return (
     <Combobox<AgentProfile>
       disabled={disabled}
       // The rows are ranked here, as the design ranks them; nothing is filtered again.
-      filter={() => true}
+      filteredItems={rows}
       inputValue={query}
       isItemEqualToValue={(one, two) => one.id === two.id}
       items={rows}
       itemToStringLabel={(bot) => bot.name}
       onInputValueChange={setQuery}
+      onItemHighlighted={
+        windowed
+          ? (_, { index, reason }) => {
+              setHighlight(
+                index < 0 ? null : { index, reveal: reason !== "pointer" },
+              );
+            }
+          : undefined
+      }
       onOpenChange={(next) => {
         setOpen(next);
         if (next) {
@@ -110,6 +138,7 @@ export function HomeRecipient({
       }}
       open={open}
       value={current}
+      virtualized={windowed}
     >
       <ComboboxPrimitive.Trigger
         aria-label={`Send to ${current.name}, choose a Bot`}
@@ -188,30 +217,116 @@ export function HomeRecipient({
             No matching Bots
           </p>
         ) : null}
-        <ComboboxList className="max-h-[min(20rem,calc(var(--available-height)-6.5rem))]">
-          <ComboboxCollection>
-            {(bot: AgentProfile) => (
-              <ComboboxItem
-                className="min-h-[39px] gap-2.5 py-1.5 pl-2 font-[450] phone:min-h-11"
-                key={bot.id}
-                value={bot}
-              >
-                <span aria-hidden className="flex-none leading-none">
-                  <BotOrb
-                    finish={bot.finish}
-                    name={bot.name}
-                    seed={bot.avatarSeed}
-                    size={22}
-                  />
-                </span>
-                <span className="min-w-0 truncate" dir="auto">
-                  {bot.name}
-                </span>
-              </ComboboxItem>
-            )}
-          </ComboboxCollection>
-        </ComboboxList>
+        {windowed ? (
+          <LongRecipients rows={rows} highlight={highlight} query={query} />
+        ) : (
+          <ComboboxList className={LIST_HEIGHT}>
+            <ComboboxCollection>
+              {(bot: AgentProfile) => <Recipient key={bot.id} bot={bot} />}
+            </ComboboxCollection>
+          </ComboboxList>
+        )}
       </ComboboxContent>
     </Combobox>
+  );
+}
+
+const LIST_HEIGHT = "max-h-[min(20rem,calc(var(--available-height)-6.5rem))]";
+type Highlight = { index: number; reveal: boolean };
+
+/** Keep aria-activedescendant in the page even when the person scrolls with
+ * a wheel. Home, End and arrow wrap can jump outside the overscan in one key. */
+function LongRecipients({
+  rows,
+  highlight,
+  query,
+}: {
+  rows: readonly AgentProfile[];
+  highlight: Highlight | null;
+  query: string;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const active = highlight?.index ?? -1;
+  const rangeExtractor = useCallback(
+    (range: VirtualRange) => {
+      const shown = new Set(defaultRangeExtractor(range));
+      shown.add(0);
+      shown.add(range.count - 1);
+      if (active >= 0 && active < range.count) shown.add(active);
+      return [...shown].sort((a, b) => a - b);
+    },
+    [active],
+  );
+  const getItemKey = useCallback(
+    (index: number) => rows[index]?.id ?? index,
+    [rows],
+  );
+  const list = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => box.current,
+    getItemKey,
+    estimateSize: () => 39,
+    overscan: 6,
+    rangeExtractor,
+    scrollPaddingEnd: 8,
+  });
+  const previousQuery = useRef(query);
+  useLayoutEffect(() => {
+    if (previousQuery.current === query) return;
+    previousQuery.current = query;
+    list.scrollToOffset(0);
+  }, [list, query]);
+  useLayoutEffect(() => {
+    if (highlight?.reveal && highlight.index < rows.length)
+      list.scrollToIndex(highlight.index, { align: "auto" });
+  }, [list, highlight, rows.length]);
+  return (
+    // A zero-height empty list draws no rows until ResizeObserver runs. Keep it
+    // measurable so Escape to clear, immediately followed by End, names a real option.
+    <ComboboxList className={`${LIST_HEIGHT} min-h-px`} ref={box}>
+      <div className="relative" style={{ height: list.getTotalSize() }}>
+        {list.getVirtualItems().map((item) => {
+          const bot = rows[item.index];
+          if (!bot) return null;
+          return (
+            <Recipient
+              key={bot.id}
+              bot={bot}
+              index={item.index}
+              aria-posinset={item.index + 1}
+              aria-setsize={rows.length}
+              data-index={item.index}
+              ref={list.measureElement}
+              style={{ position: "absolute", top: item.start }}
+            />
+          );
+        })}
+      </div>
+    </ComboboxList>
+  );
+}
+
+function Recipient({
+  bot,
+  ...props
+}: ComponentProps<typeof ComboboxItem> & { bot: AgentProfile }) {
+  return (
+    <ComboboxItem
+      className="min-h-[39px] gap-2.5 py-1.5 pl-2 font-[450] phone:min-h-11"
+      value={bot}
+      {...props}
+    >
+      <span aria-hidden className="flex-none leading-none">
+        <BotOrb
+          finish={bot.finish}
+          name={bot.name}
+          seed={bot.avatarSeed}
+          size={22}
+        />
+      </span>
+      <span className="min-w-0 truncate" dir="auto">
+        {bot.name}
+      </span>
+    </ComboboxItem>
   );
 }
