@@ -289,7 +289,7 @@ async function holdsTheDesign(page: Page, phone: boolean) {
   const rows = await page.evaluate(() =>
     [
       ...document.querySelectorAll(
-        "#by-bot [data-slot=item], [data-row=teach]",
+        "#by-bot [data-slot=item], [data-row=teach], [data-row=add-fact], [data-row=import-facts], [data-row=new-skill], [data-row=upload-skill], [data-row=fact], [data-row=skill]",
       ),
     ].map((row) => {
       const value = row.querySelector("[data-slot=item-value]");
@@ -306,6 +306,40 @@ async function holdsTheDesign(page: Page, phone: boolean) {
     if (row.valueSize !== null) expect(row.valueSize).toBe(VALUE_SIZE);
   }
   for (const row of await byBot(page)) expect(row.orb).toBe(ORB);
+}
+
+/**
+ * The page's rows in order, by what each is (`data-row`, By Bot's folded to one), and its sections'
+ * titles in order.
+ */
+async function outline(page: Page) {
+  return page.evaluate(() => {
+    const body = document.querySelector(".redesign-page [data-slot=page-body]");
+    const rows = [...(body?.querySelectorAll("[data-row]") ?? [])]
+      .map((row) => row.getAttribute("data-row") ?? "")
+      .map((row) => (row.startsWith("by-bot-") ? "by-bot" : row))
+      .filter((row, index, all) => row !== all[index - 1]);
+    const sections = [
+      ...(body?.querySelectorAll("[data-slot=page-section-title]") ?? []),
+    ].map((title) => title.textContent?.trim() ?? "");
+    return { rows, sections };
+  });
+}
+
+/** Whether two rows are drawn in one card: the second's list follows straight on from the first's. */
+async function oneCard(page: Page, first: string, second: string) {
+  return page.evaluate(
+    ([a, b]) => {
+      const card = (row: string) =>
+        document
+          .querySelector(`[data-row=${row}]`)
+          ?.closest("[data-slot=page-rows]");
+      const one = card(a);
+      const two = card(b);
+      return !!one && !!two && (one === two || one.nextElementSibling === two);
+    },
+    [first, second],
+  );
 }
 
 /** Settings, then Every Bot: the rail's gear and the navigation, or the Account tab and its list. */
@@ -419,6 +453,131 @@ describe.skipIf(!asked)("Every Bot's Memory and Skills in Settings", () => {
           await page.close();
         }
       }, 120_000);
+
+      for (const theme of THEMES) {
+        test(`Memory adds and imports facts from rows under the facts, in ${engine}, ${theme}, ${size.width}px`, async () => {
+          const page = await open(engine, size, theme, "/memory");
+          try {
+            await inEveryBot(page, "Memory", phone);
+            // The design's order: the facts, Add fact and Import facts under them in the same card,
+            // then By Bot. Today's search stays above the facts.
+            await expectSettled(() => outline(page)).toEqual({
+              rows: ["fact", "add-fact", "import-facts", "by-bot"],
+              sections: ["By Bot"],
+            });
+            expect(await oneCard(page, "fact", "add-fact")).toBe(true);
+            await expectSettled(() =>
+              page.locator("[data-row=fact]").count(),
+            ).toBe(6);
+            await expectSettled(() =>
+              page.getByRole("searchbox", { name: "Search memories" }).count(),
+            ).toBe(1);
+            // The header's Add fact button is gone: the one Add fact is the row.
+            const add = page.getByRole("button", {
+              name: "Add fact",
+              exact: true,
+            });
+            await expectSettled(() => add.count()).toBe(1);
+            expect(await add.getAttribute("data-row")).toBe("add-fact");
+            const importFacts = page.getByRole("link", {
+              name: "Import facts",
+              exact: true,
+            });
+            expect(await importFacts.getAttribute("data-row")).toBe(
+              "import-facts",
+            );
+            await still(page);
+            await holdsTheDesign(page, phone);
+            await picture(page, `memory-rows-${engine}-${theme}-${size.width}`);
+
+            // Add fact opens today's form.
+            await add.click();
+            const form = page.getByRole("dialog", { name: "Add fact" });
+            await expectSettled(() => form.count()).toBe(1);
+            await expectSettled(() =>
+              form
+                .getByRole("textbox", {
+                  name: "Something you want your Bots to know",
+                })
+                .count(),
+            ).toBe(1);
+            await page.keyboard.press("Escape");
+            await expectSettled(() => form.count()).toBe(0);
+
+            // Import facts opens today's import page.
+            await importFacts.click();
+            await page.waitForURL(`${ORIGIN}/memory/import`);
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+
+        test(`Skills lists Every Bot with New skill and Upload skill rows, in ${engine}, ${theme}, ${size.width}px`, async () => {
+          const page = await open(engine, size, theme, "/skills");
+          try {
+            await inEveryBot(page, "Skills", phone);
+            // The design's order: Teach a Bot, Every Bot (Tyler's skills, then New skill and
+            // Upload skill in the same card), today's Learning (what OpenBot proposes, kept), the
+            // organization's skills, then By Bot.
+            await expectSettled(() => outline(page)).toEqual({
+              rows: [
+                "teach",
+                "skill",
+                "new-skill",
+                "upload-skill",
+                "skill",
+                "by-bot",
+              ],
+              sections: [
+                "Every Bot",
+                "Learning",
+                "Organization skills",
+                "By Bot",
+              ],
+            });
+            expect(await oneCard(page, "skill", "new-skill")).toBe(true);
+            await expectSettled(() =>
+              page.locator("[data-row=skill]").count(),
+            ).toBe(3);
+            await expectSettled(() =>
+              page.getByRole("searchbox", { name: "Search skills" }).count(),
+            ).toBe(1);
+            // The toolbar's Add skill menu is gone: its two choices are the rows.
+            expect(
+              await page.getByRole("button", { name: /Add skill/ }).count(),
+            ).toBe(0);
+            const newSkill = page.getByRole("link", {
+              name: "New skill",
+              exact: true,
+            });
+            expect(await newSkill.getAttribute("data-row")).toBe("new-skill");
+            const upload = page.getByRole("button", {
+              name: "Upload skill",
+              exact: true,
+            });
+            expect(await upload.getAttribute("data-row")).toBe("upload-skill");
+            await still(page);
+            await holdsTheDesign(page, phone);
+            await picture(page, `skills-rows-${engine}-${theme}-${size.width}`);
+
+            // Upload skill opens today's file picker.
+            const chooser = page.waitForEvent("filechooser");
+            await upload.click();
+            expect((await chooser).isMultiple()).toBe(false);
+
+            // New skill opens today's form, over the list.
+            await newSkill.click();
+            await expectSettled(() => new URL(page.url()).search).toBe(
+              "?new=true",
+            );
+            await expectSettled(() =>
+              page.getByRole("heading", { name: "New skill" }).count(),
+            ).not.toBe(0);
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+      }
 
       for (const scene of ["memory", "skills"] as const)
         test(`${scene} holds the design in the dark, in ${engine}, ${size.width}px`, async () => {

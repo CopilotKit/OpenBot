@@ -13,6 +13,7 @@ import {
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
+import { cn } from "@/lib/utils";
 import { PluginsNavigation } from "./plugins-navigation";
 
 export function PluginsPage({
@@ -35,8 +36,10 @@ export function PluginsPage({
   const addLabel = active === "skills" ? "Add skill" : "Add connector";
   /*
    * The new design has no Plugins: Connectors is Settings' own section and Skills is opened from
-   * Every Bot, each under its own name, with Settings' navigation in place of the tabs. Connectors
-   * draws its one Add connector as a row over the accounts, so the toolbar's is left out there.
+   * Every Bot, each under its own name, with Settings' navigation in place of the tabs. Each draws
+   * its adding as rows in its list (Connectors' Add connector over the accounts, Skills' New skill
+   * and Upload skill under Every Bot), so the toolbar's menu is left out there, and the search
+   * takes the toolbar's whole width.
    */
   const drawn = useRedesignDrawn();
   const title = drawn
@@ -44,7 +47,7 @@ export function PluginsPage({
       ? "Skills"
       : "Connectors"
     : "Plugins";
-  const addHere = add && !(drawn && active === "apps");
+  const addHere = add && !drawn;
   return (
     <PageShell
       action={drawn ? undefined : <PluginsNavigation active={active} />}
@@ -53,7 +56,10 @@ export function PluginsPage({
       title={title}
     >
       <div
-        className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_8rem] items-center gap-2 bg-background py-2"
+        className={cn(
+          "sticky top-0 z-10 grid items-center gap-2 bg-background py-2",
+          addHere ? "grid-cols-[minmax(0,1fr)_8rem]" : "grid-cols-1",
+        )}
         ref={toolbarRef}
       >
         <SearchInput
