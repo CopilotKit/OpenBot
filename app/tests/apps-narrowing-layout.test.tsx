@@ -225,6 +225,24 @@ const DIALOG: Record<Kind, { name: string; confirm: string }> = {
 /** The Teams dialog as it was before the count: a server that doesn't say saves at once. */
 const TEAMS_BEFORE = { name: "Teams that can use Notion", confirm: "Save" };
 
+/** How long one step of opening a dialog may take, well inside the test's own limit. */
+const STEP_MS = 15_000;
+
+/**
+ * One step of opening a dialog, named, so a test that stops says where: every wait here has its own
+ * bound (STEP_MS, or expectSettled's and still's), and its failure carries the step's name.
+ */
+async function step<T>(what: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    throw new Error(
+      `${what}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+}
+
 async function open(
   engine: string,
   theme: "light" | "dark",
@@ -270,41 +288,65 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/narrowing.js"></script></body></html>`,
     });
   });
-  await page.goto(
-    `${ORIGIN}/?dialog=${kind}${state === "before" ? "" : "&preview=1"}`,
+  await step("load the page", () =>
+    page.goto(
+      `${ORIGIN}/?dialog=${kind}${state === "before" ? "" : "&preview=1"}`,
+      { timeout: STEP_MS },
+    ),
   );
   if (kind === "teams") {
     const row = page.getByRole("button", { name: /Teams/ });
-    await row.waitFor({ state: "attached", timeout: 15_000 });
-    await style(page);
-    await row.click();
+    await step("find the Teams row", () =>
+      row.waitFor({ state: "attached", timeout: STEP_MS }),
+    );
+    await step("style the page", () => style(page));
+    await step("open the Teams dialog", () => row.click({ timeout: STEP_MS }));
     const teams = page.getByRole("dialog", { name: TEAMS_BEFORE.name });
-    await teams.waitFor({ timeout: 15_000 });
-    await teams.getByRole("checkbox", { name: "Sales" }).click();
+    await step("see the Teams dialog", () =>
+      teams.waitFor({ timeout: STEP_MS }),
+    );
+    // The dialog came after the stylesheet, so its own classes aren't styled yet: unstyled, the
+    // popup sits under the layer that keeps the page behind it inert, and a click on its
+    // checkboxes lands on that layer instead. Style it and let it settle before pressing anything.
+    await step("style the Teams dialog", () => style(page));
+    await step("let the Teams dialog settle", () => still(page));
+    await step("untick Sales", () =>
+      teams
+        .getByRole("checkbox", { name: "Sales" })
+        .click({ timeout: STEP_MS }),
+    );
     // Before the count, the Teams dialog itself is what is drawn: it saves at once.
     if (state !== "before")
-      await teams.getByRole("button", { name: "Save" }).click();
+      await step("press Save", () =>
+        teams.getByRole("button", { name: "Save" }).click({ timeout: STEP_MS }),
+      );
   } else if (kind === "delete") {
     const remove = page.getByRole("button", { name: "Delete team" });
-    await remove.waitFor({ state: "attached", timeout: 15_000 });
-    await style(page);
-    await remove.click();
+    await step("find Delete team", () =>
+      remove.waitFor({ state: "attached", timeout: STEP_MS }),
+    );
+    await step("style the page", () => style(page));
+    await step("press Delete team", () => remove.click({ timeout: STEP_MS }));
   }
   const shown =
     kind === "teams" && state === "before" ? TEAMS_BEFORE : DIALOG[kind];
-  await page
-    .getByRole("dialog", { name: shown.name })
-    .waitFor({ timeout: 15_000 });
-  // The confirm button waits for the count; once it can be pressed, the dialog says all it will say.
-  await expectSettled(() =>
+  await step(`see ${shown.name}`, () =>
     page
       .getByRole("dialog", { name: shown.name })
-      .getByRole("button", { name: shown.confirm })
-      .isEnabled(),
-  ).toBe(true);
-  await style(page);
+      .waitFor({ timeout: STEP_MS }),
+  );
+  // The confirm button waits for the count; once it can be pressed, the dialog says all it will say.
+  await step(`wait for ${shown.confirm} to be pressable`, () =>
+    expectSettled(() =>
+      page
+        .getByRole("dialog", { name: shown.name })
+        .getByRole("button", { name: shown.confirm })
+        .isEnabled(),
+    ).toBe(true),
+  );
+  await step("style the dialog", () => style(page));
   // Styled after it was drawn, the dialog slides to the middle and fades in: measured once still.
-  await still(page);
+  await step("let the dialog settle", () => still(page));
   return page;
 }
 
