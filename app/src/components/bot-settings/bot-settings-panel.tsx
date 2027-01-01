@@ -78,6 +78,7 @@ import {
   BotSectionPage,
 } from "./bot-pages";
 import { useDuplicateBot } from "./duplicate-bot";
+import { ExploreBots, ExploreBotsActions } from "./explore-bots";
 import { ButtonRow, LinkRow, SwitchRow, useFollow } from "./rows";
 
 /*
@@ -88,9 +89,9 @@ import { ButtonRow, LinkRow, SwitchRow, useFollow } from "./rows";
  *
  * Every value is read as today's Bot page reads it. Each row the design opens as a page of the panel
  * (Plugins, Memory, Skills, Activity, Setup, Approvals, Sharing, Notifications; in Setup, Edit setup,
- * Default model and Connected agent) opens there, with Back (`openBotPage`, bot-pages.tsx). A row the
- * design sends to another panel that isn't built yet (Routines and Proactivity to the planning panel,
- * Artifacts, Computer settings, Explore Bots) still opens today's page.
+ * Default model and Connected agent; Explore Bots) opens there, with Back (`openBotPage`, bot-pages.tsx,
+ * explore-bots.tsx). A row the design sends to another panel that isn't built yet (Routines and
+ * Proactivity to the planning panel, Artifacts, Computer settings) still opens today's page.
  */
 
 /** The panel's name, for the side panel's Back and for whoever asks which panel is shown. */
@@ -126,12 +127,19 @@ function openBotPage(panel: SidePanel, at: BotAt, screen: BotPageScreen) {
       bot: at.botId,
     },
     BOT_PAGE_TITLES[screen],
-    <BotPage at={at} screen={screen} />,
+    screen === "bots" ? <ExploreBots /> : <BotPage at={at} screen={screen} />,
+    screen === "bots" ? { actions: <ExploreBotsActions /> } : undefined,
   );
 }
 
 /** A page of Bot settings, for the Bot as it is read now. */
-function BotPage({ at, screen }: { at: BotAt; screen: BotPageScreen }) {
+function BotPage({
+  at,
+  screen,
+}: {
+  at: BotAt;
+  screen: Exclude<BotPageScreen, "bots">;
+}) {
   const panel = useSidePanel();
   const read = useBot(at.botId);
   if (read.isPending) return null;
@@ -522,10 +530,10 @@ function Profile({
             title={bot.hidden ? "Show in my list" : "Hide from my list"}
           />
         )}
-        <LinkRow
+        <PageRow
+          at={here}
           icon={IconLayoutGrid}
-          link={{ to: "/bots" }}
-          onFollow={follow}
+          screen="bots"
           title="Explore Bots"
         />
       </div>

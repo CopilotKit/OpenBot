@@ -216,7 +216,7 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             await page.locator("#open-bot-settings").waitFor();
             await style(page);
             await page.locator("#open-bot-settings").click();
-            await page.getByRole("link", { name: "Explore Bots" }).waitFor();
+            await page.getByRole("button", { name: /^Explore Bots/ }).waitFor();
             await style(page);
             const want = geometry[device];
 
@@ -301,6 +301,36 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               .waitFor();
             await style(page);
             await save(page, `bot-notifications-${device}-${theme}-${engine}`);
+
+            // Explore Bots, in the panel: the design's `bots` list on a desktop (rows padded 11/10,
+            // gap 12, 13.5px, a 24px orb, a 12px line under the name); the phone's Bots list on a phone.
+            await page.getByRole("button", { name: "Back" }).click();
+            await page.getByRole("button", { name: /^Explore Bots/ }).click();
+            await page
+              .locator('.bot-settings[data-page="bots"]')
+              .getByText("Engineering")
+              .waitFor();
+            await style(page);
+            if (device === "desktop") {
+              const bot = await measure(page, "[data-explore-bots] > button");
+              near(bot.padTop, 11);
+              near(bot.padLeft, 10);
+              near(bot.gap, 12);
+              near(bot.size, 13.5);
+              near(bot.radius, want.row.radius);
+              near(bot.h, 62.25);
+              const orb = await measure(
+                page,
+                "[data-explore-bots] > button > span:first-child",
+              );
+              near(orb.w, 24);
+              const line = await measure(page, "[data-explore-bots] em");
+              near(line.size, 12);
+              expect(line.weight).toBe(420);
+            } else {
+              await page.locator(".phone-bots").waitFor();
+            }
+            await save(page, `bot-explore-${device}-${theme}-${engine}`);
           } finally {
             await page.close();
           }

@@ -43,6 +43,35 @@ const BOT = {
   isolationOffReason: null,
 };
 
+const LISTED = [
+  BOT,
+  {
+    ...BOT,
+    id: "sales",
+    name: "Sales",
+    roleDescription: "Opportunities, accounts and pipeline",
+    avatarSeed: "sales",
+    pinned: true,
+  },
+  {
+    ...BOT,
+    id: "engineering",
+    name: "Engineering",
+    roleDescription: "Code and reliability",
+    avatarSeed: "engineering",
+  },
+];
+const HIDDEN = [
+  {
+    ...BOT,
+    id: "operations",
+    name: "Operations",
+    roleDescription: "Vendors and purchasing",
+    avatarSeed: "operations",
+    hidden: true,
+  },
+];
+
 function problem(status: number, code: string): Response {
   return new Response(JSON.stringify({ status, code, title: code }), {
     status,
@@ -121,10 +150,19 @@ async function answer(
       })),
       nextCursor: null,
     });
+  // The person's Bots, for Explore Bots: three in their list, one pinned, and one they hid.
   if (method === "GET" && path === `${org}/bots`)
-    return Response.json({ bots: [BOT], nextCursor: null });
+    return Response.json({
+      bots: url.searchParams.get("hidden") === "true" ? HIDDEN : LISTED,
+      nextCursor: null,
+    });
   if (method === "GET" && path === `${org}/bot-order`)
-    return Response.json({ entries: [] });
+    return Response.json({
+      entries: LISTED.map((bot) => ({
+        kind: "bot",
+        bot: { botId: bot.id, pinned: bot.pinned, placed: true },
+      })),
+    });
   if (method === "GET" && path === `${org}/conversations`)
     return Response.json({ conversations: [], nextCursor: null });
   return problem(404, "NOT_FOUND");
