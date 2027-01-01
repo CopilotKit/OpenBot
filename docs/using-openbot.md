@@ -1219,6 +1219,11 @@ want it to, or send a new message, which takes its place. It does this up to thr
 turn, and not for a reset more than a day away. A limit that doesn't say when it resets, or a plan
 out of credit, is yours to sort out, and the turn says so.
 
+If your AI server turns down every request a Bot sends (the model can't use tools, say), your routines
+and check-ins wait, and **AI providers** in Settings says why. A message you send is still tried, and
+the answer shows what the server said. Choose another model, or check that this one can use tools.
+OpenBot tests this when you connect an AI, so most are caught there.
+
 A Bot you connected at its own address that brings its own model isn't stopped by your connection.
 If it calls its model through OpenBot, those calls are refused in the same words.
 
