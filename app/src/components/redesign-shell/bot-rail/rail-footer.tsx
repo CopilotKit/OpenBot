@@ -3,9 +3,9 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
 import { AccountRow } from "@/components/app-sidebar/account-label";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
-import { IconLogout, IconSettings, IconShieldLock } from "@/components/icons";
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import { openTeamFeatures } from "@/components/edition/team-features-dialog";
+import { IconLogout, IconSettings, IconShieldLock } from "@/components/icons";
 import { openNewOrganization } from "@/components/organizations/new-organization-dialog";
 import {
   OrganizationMenuItems,
@@ -44,10 +44,14 @@ export function RailFooter() {
     <div className="rail-bottom">
       {/*
        * The plan entry opens Settings at Billing, as the design's does (data-do="billing"); on the
-       * free runs its hover card says how many are used.
+       * free runs its ring says how many are used, and so does its hover card.
        */}
       <RailHint label={<BillingHint />}>
-        <BillingEntry className="rail-usage" labelClassName="rail-label" />
+        <BillingEntry
+          className="rail-usage"
+          count
+          labelClassName="rail-label"
+        />
       </RailHint>
       <RailHint label={`Global settings  ${settingsKeys}`}>
         <Link

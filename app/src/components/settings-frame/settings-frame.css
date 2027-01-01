@@ -175,16 +175,16 @@
   stroke-width: 2.4;
 }
 
-.runs-ring circle:first-child {
+.runs-ring circle:first-of-type {
   stroke: color-mix(in srgb, var(--muted-foreground) 24%, transparent);
 }
 
-.runs-ring circle:last-child {
+.runs-ring circle:last-of-type {
   stroke: var(--ring);
   stroke-linecap: round;
 }
 
-[data-attention] > .runs-ring circle:last-child {
+[data-attention] > .runs-ring circle:last-of-type {
   stroke: var(--destructive);
 }
 
@@ -204,6 +204,24 @@
   width: 28px;
   height: 28px;
   margin-inline: 0;
+}
+
+/*
+ * The used count in the rail's ring, in the rail's ink (the design's `#usageShortcut` is `--ink`):
+ * 6.25 of the ring's 20 at 600, tabular (prototype 4918). With names shown the smaller ring drops
+ * it, as the design's does (prototype 4922); the hover card still says it.
+ */
+.bot-rail .rail-usage > .runs-ring text {
+  fill: var(--rail-ink);
+  stroke: none;
+  font-size: 6.25px;
+  font-weight: 600;
+  letter-spacing: -0.22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-usage > .runs-ring text {
+  display: none;
 }
 
 /* Its hover card: "Free runs", then how many are used, muted. */

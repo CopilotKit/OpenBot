@@ -28,7 +28,7 @@
     },
     "_authed/_app/bot-admin.$botId.activity.tsx": {
       "partOf": "bot_admin_bot",
-      "why": "The Activity tab of a Bot in Bot admin: what it is doing and has finished."
+      "why": "The Activity tab of a Bot in Bot admin: what it is doing and has finished. In the new design it opens the Bot's Activity page in Bot settings (Changes and Usage)."
     },
     "_authed/_app/bot-admin.$botId.connectors.tsx": {
       "partOf": "bot_admin_bot",
