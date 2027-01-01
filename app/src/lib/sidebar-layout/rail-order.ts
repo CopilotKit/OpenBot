@@ -344,6 +344,71 @@ export function groupMoveMessage(after: BotOrder, groupId: string): string {
   return `${name} moved to position ${i + 1} of ${units.length}`;
 }
 
+/** What the order needs of a Bot the person sees that the order read doesn't name yet. */
+export type UnplacedBot = {
+  botId: string;
+  /** The person pinned it, or an administrator assigned it to them. */
+  pinned: boolean;
+  /** When it was made, as listBots says. */
+  createdAt?: string | undefined;
+};
+
+const madeAt = (bot: UnplacedBot) => {
+  const at = bot.createdAt ? Date.parse(bot.createdAt) : Number.NaN;
+  return Number.isNaN(at) ? Number.NEGATIVE_INFINITY : at;
+};
+
+/**
+ * The order with every Bot the person sees that it doesn't name yet, put where the server's own rule
+ * puts a Bot nobody placed (openbot-backend bot-order/arrange.ts): at the top level, after the Bots
+ * and groups the person placed, newest first among the Bots nobody placed, a pinned one after the
+ * pinned Bots the person placed. So a Bot just made, by New Bot, a template, Duplicate, an import or a
+ * Bot tool, is drawn the moment the list of Bots has it, in the place the server's next answer gives
+ * it, rather than left out until the order is read again.
+ *
+ * A Bot only listed a moment ago is the newest of the ones nobody placed, so it goes ahead of them.
+ * Several at once go newest first. The server's answer, when it comes, replaces all of this.
+ */
+export function withUnplaced(
+  order: BotOrder,
+  bots: readonly UnplacedBot[],
+): BotOrder {
+  const named = new Set(arranged(order));
+  const missing = bots
+    .filter((bot) => !named.has(bot.botId))
+    .sort(
+      (one, two) =>
+        madeAt(two) - madeAt(one) ||
+        (one.botId < two.botId ? -1 : one.botId > two.botId ? 1 : 0),
+    );
+  if (missing.length === 0) return order;
+  let entries = [...order.entries];
+  // Pinned first, so the unpinned ones are placed against the entries as they then stand.
+  for (const pinned of [true, false]) {
+    const these = missing.filter((bot) => bot.pinned === pinned);
+    if (these.length === 0) continue;
+    // The pinned run heads the top level; the unpinned run is everything after it.
+    const pinnedEnd = entries.findIndex((e) => e.bot?.pinned !== true);
+    const end = pinned && pinnedEnd >= 0 ? pinnedEnd : entries.length;
+    // Ahead of the first Bot nobody placed in its run, else at the end of the run.
+    const unplaced = entries.findIndex(
+      (e, i) => i < end && e.bot?.pinned === pinned && e.bot.placed === false,
+    );
+    const at = unplaced >= 0 ? unplaced : end;
+    entries = [
+      ...entries.slice(0, at),
+      ...these.map(
+        (bot): BotOrderEntry => ({
+          kind: "bot",
+          bot: { botId: bot.botId, pinned, placed: false },
+        }),
+      ),
+      ...entries.slice(at),
+    ];
+  }
+  return { entries };
+}
+
 /** What a Bot's orb says in the rail. */
 export type RailSignal = "input" | "unread" | "idle";
 

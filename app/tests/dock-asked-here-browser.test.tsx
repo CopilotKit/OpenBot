@@ -23,7 +23,8 @@ setDefaultTimeout(120_000);
  *
  * Found on staging build 270: a Bot's main chat with seven older questions from its work open. The
  * Bot asked a new one in the main chat itself ("Which city..."); the dock's count went to 8 but it
- * stayed on an older question, so the reply typed for the new one answered the older one.
+ * stayed on an older question, so the reply typed for the new one answered the older one. Again on
+ * build 282, with nine from other places: the dock opened on 3 of 9, the one it remembered.
  *
  * One order, web and phone: what the chat you're in asks, then work a Bot drives (with Take over),
  * then the rest, each newest first. A question the chat you're in just raised goes to the front and
@@ -106,16 +107,29 @@ function question(
   };
 }
 
-/** Seven older questions from the Bot's work, each in a subthread it drives. */
-const WORK = Array.from({ length: 7 }, (_, at) =>
+/**
+ * Nine older questions from other places, as on staging build 282: seven from background checks,
+ * each in a subthread the Bot drives, and two from subthreads the person drives.
+ */
+const doors = (n: number) =>
   question(
-    `q-doors-${at + 1}`,
-    `sub-doors-${at + 1}`,
-    at + 1,
-    `Which day should I check the doors time for? (${at + 1})`,
+    `q-doors-${n}`,
+    `sub-doors-${n}`,
+    n,
+    `Which day should I check the doors time for? (${n})`,
     "Check tonight's doors time",
-  ),
-);
+  );
+const mine = (n: number) =>
+  question(
+    `q-mine-${n}`,
+    `sub-mine-${n}`,
+    n + 10,
+    `Which venue did you mean? (${n})`,
+    null,
+  );
+const WORK = [1, 2, 3, 4, 5, 6, 7].map(doors).concat([1, 2].map(mine));
+/** The newest of the Bot's work: what the dock leads with before the chat asks anything. */
+const NEWEST = doors(7);
 const CITY = question(
   "q-city",
   CONVERSATION,
@@ -196,14 +210,18 @@ async function dockServer(request: Request): Promise<Response | undefined> {
     return json({
       conversation: {
         id,
-        name: main ? LEAD.name : "Check tonight's doors time",
+        name: main
+          ? LEAD.name
+          : id.startsWith("sub-doors")
+            ? "Check tonight's doors time"
+            : "Venue",
         botIds: [LEAD.id],
         threadId: main ? "launch-thread" : `thread-${id}`,
         active: true,
         lastMessageAt: CITY.raisedAt,
         main,
         originConversationId: main ? null : CONVERSATION,
-        driver: main ? "person" : "bot",
+        driver: id.startsWith("sub-doors") ? "bot" : "person",
         tookOver: false,
         run: main ? 0 : 2,
         work: [],
@@ -261,29 +279,42 @@ async function openMainChat(engine: string): Promise<Page> {
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   await page.goto(`${server.origin}/channel/${CONVERSATION}?theme=light`);
+  await drawn(page);
+  return page;
+}
+
+/** The conversation drawn, in the redesign. */
+async function drawn(page: Page) {
   await page.evaluate(() =>
     document.documentElement.setAttribute("data-redesign", ""),
   );
   await box(page).waitFor({ timeout: 20_000 });
-  return page;
 }
+
+/** The dock's place among everything waiting, as its pager names it: "1 / 10". */
+const at = (page: Page, fraction: string) =>
+  dock(page)
+    .getByRole("button", { name: `${fraction}, show all requests` })
+    .waitFor({ timeout: 20_000 });
 
 describe.skipIf(!asked)("a question the chat you're in just asked", () => {
   for (const engine of engines)
-    test(`the dock moves to it, and the reply goes to it, not an older one, in ${engine}`, async () => {
+    test(`the dock moves to it, 1 of 10, and the reply goes to it, not an older one, in ${engine}`, async () => {
       open = [...WORK];
       answers = [];
       listed = [];
       const page = await openMainChat(engine);
-      // The newest of the Bot's work leads.
+      // The newest of the Bot's work leads, of the nine from other places.
       await dock(page).waitFor({ timeout: 20_000 });
       await expectSettled(() => heading(page).textContent()).toBe(
-        WORK[6]?.subject,
+        NEWEST.subject,
       );
+      await at(page, "1 / 9");
 
-      // The Bot asks, here in the main chat: the dock shows what it asked.
+      // The Bot asks, here in the main chat: the dock shows what it asked, first of ten.
       await asks(page, CITY);
       await expectSettled(() => heading(page).textContent()).toBe(CITY.subject);
+      await at(page, "1 / 10");
       await styleConversation(page);
       await shoot(page, shots, `dock-asked-here-${engine}`);
       await dock(page).getByRole("button", { name: "Write a reply" }).click();
@@ -301,8 +332,7 @@ describe.skipIf(!asked)("a question the chat you're in just asked", () => {
       // A reply being written stays on its question whatever arrives, its words kept.
       // The answered question leaves; the one in its place, the newest of the work, is shown.
       await page.evaluate(() => window.readRequestsAgain?.());
-      const replyTo = WORK[6];
-      if (!replyTo) throw new Error("no work");
+      const replyTo = NEWEST;
       await expectSettled(() => heading(page).textContent()).toBe(
         replyTo.subject,
       );
@@ -312,13 +342,6 @@ describe.skipIf(!asked)("a question the chat you're in just asked", () => {
       await asks(page, UNITS);
       // Once the dock has the new question, the reply still names its own, its words kept.
       await expectSettled(() => listed.includes(UNITS.id)).toBe(true);
-      await page.evaluate(
-        () => new Promise((done) => requestAnimationFrame(() => done(null))),
-      );
-      expect(await replying(page).getAttribute("aria-label")).toBe(
-        `Reply to ${replyTo.subject}`,
-      );
-      expect(await replying(page).innerText()).toBe("Friday");
       // The wait is never hidden: the count went up, and the new question is named, one press away.
       await dock(page)
         .getByRole("button", {
@@ -326,8 +349,14 @@ describe.skipIf(!asked)("a question the chat you're in just asked", () => {
         })
         .waitFor();
       await dock(page)
-        .getByRole("button", { name: "7 more, show all requests" })
+        .getByRole("button", { name: "9 more, show all requests" })
         .waitFor();
+      // at once: the dock has drawn the new question (above), and the reply kept its own then.
+      expect(await replying(page).getAttribute("aria-label")).toBe(
+        `Reply to ${replyTo.subject}`,
+      );
+      // at once: the words typed before the question came, as they are in that same moment.
+      expect(await replying(page).innerText()).toBe("Friday");
       await styleConversation(page);
       await shoot(page, shots, `dock-reply-kept-${engine}`);
       await replying(page).click();
@@ -340,5 +369,48 @@ describe.skipIf(!asked)("a question the chat you're in just asked", () => {
       await expectSettled(() => heading(page).textContent()).toBe(
         UNITS.subject,
       );
+    });
+
+  // Staging build 282: the chat was opened again after it asked, and the dock opened on the request
+  // it remembered from last time, 3 of 9, a background check's; the reply answered that one.
+  for (const engine of engines)
+    test(`opened again, the dock shows what the chat asked, 1 of 10, over the one it remembered, in ${engine}`, async () => {
+      open = [...WORK];
+      answers = [];
+      listed = [];
+      const page = await openMainChat(engine);
+      await dock(page).waitFor({ timeout: 20_000 });
+      await at(page, "1 / 9");
+      // The person looks at the third, and the dock remembers it for this chat.
+      await dock(page).getByRole("button", { name: "Next request" }).click();
+      await dock(page).getByRole("button", { name: "Next request" }).click();
+      await at(page, "3 / 9");
+      await expectSettled(() =>
+        page.evaluate(() =>
+          Object.keys(localStorage).some((name) =>
+            name.startsWith("openbot:dock-selected:"),
+          ),
+        ),
+      ).toBe(true);
+
+      // The Bot asks here while the chat is closed; the person opens it again.
+      open = [...open, CITY];
+      await page.reload();
+      await drawn(page);
+      await expectSettled(() => heading(page).textContent()).toBe(CITY.subject);
+      await at(page, "1 / 10");
+      await styleConversation(page);
+      await shoot(page, shots, `dock-opened-on-asked-here-${engine}`);
+      await dock(page).getByRole("button", { name: "Write a reply" }).click();
+      await expectSettled(() => replying(page).getAttribute("aria-label")).toBe(
+        `Reply to ${CITY.subject}`,
+      );
+      await replying(page).click();
+      await page.keyboard.insertText("Lisbon");
+      await page.keyboard.press("Enter");
+      // The answer names the question the chat asked, by its id.
+      await expectSettled(() => answers.map((one) => one.id)).toEqual([
+        CITY.id,
+      ]);
     });
 });

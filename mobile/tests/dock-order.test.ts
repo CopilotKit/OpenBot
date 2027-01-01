@@ -168,6 +168,19 @@ const SCENARIOS: Record<string, DockAction[]> = {
         ],
       },
     ],
+  "opening a chat shows what it asks before a request remembered from elsewhere":
+    [
+      {
+        type: "sync",
+        items: [
+          { ...renewals, botDriven: true },
+          { ...budget, botDriven: true },
+          { ...slackPost, botDriven: true },
+          { ...invoice, here: true },
+        ],
+        remembered: "req_budget_limit",
+      },
+    ],
   "everything answered empties the dock": [
     { type: "sync", items: [renewals] },
     { type: "sync", items: [] },
@@ -244,6 +257,22 @@ describe("the dock's order", () => {
     expect(whileReplying?.view).toBe("reply");
     expect(whileReplying?.order[0]).toBe("req_slack_post");
     expect([sent?.view, sent?.selectedId]).toEqual(["focus", "req_slack_post"]);
+  });
+
+  // Staging build 282: the dock opened on the request remembered from last time, 3 of 9, and the
+  // reply typed for the chat's own question answered that one.
+  test("opening a chat shows what it asks first, 1 of all, over a remembered request", () => {
+    const [opened] = run(
+      dockReducer,
+      SCENARIOS[
+        "opening a chat shows what it asks before a request remembered from elsewhere"
+      ] ?? [],
+    );
+    expect(opened?.selectedId).toBe("req_invoice");
+    expect(opened && dockPaging(opened)).toMatchObject({
+      position: 1,
+      total: 4,
+    });
   });
 
   test("what is shown keeps its place; a new request joins after, never taking the selection", () => {

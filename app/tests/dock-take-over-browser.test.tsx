@@ -328,6 +328,7 @@ describe.skipIf(!asked)("Take over, in the question dock", () => {
             const takeOver = dock.getByRole("button", { name: "Take over" });
             await takeOver.waitFor({ timeout: 20_000 });
             // The Bot's work leads, ahead of the person's own newer question, which waits behind it.
+            // at once: the dock shows one request at a time, and the Bot's is the one shown now.
             expect(
               await dock
                 .getByRole("heading", { name: personsQuestion().subject })

@@ -8,7 +8,11 @@ import { useBotAttention } from "@/lib/channels/unread";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { usePersonalOrder } from "@/lib/deployment/queries";
 import { botOrderQueryOptions } from "@/lib/sidebar-layout/queries";
-import { type RailSignal, railSignal } from "@/lib/sidebar-layout/rail-order";
+import {
+  type RailSignal,
+  railSignal,
+  withUnplaced,
+} from "@/lib/sidebar-layout/rail-order";
 import type { BotOrder, BotOrderEntry } from "@/lib/sidebar-layout/types";
 
 /**
@@ -58,9 +62,21 @@ export function useRailModel(): RailModel {
       ? (agents ?? []).filter((bot) => listed.shows(bot.id))
       : [];
     const profiles = new Map(shown.map((bot) => [bot.id, bot]));
+    // A Bot the list has and the order read doesn't yet (just made, just shared) is drawn at once,
+    // where the server's next answer puts it (`withUnplaced`), never left out until then.
     const order: BotOrder =
       personal && mine
-        ? known(mine, profiles)
+        ? known(
+            withUnplaced(
+              mine,
+              shown.map((bot) => ({
+                botId: bot.id,
+                pinned: bot.pinned === true || bot.assignedToMe === true,
+                createdAt: bot.createdAt,
+              })),
+            ),
+            profiles,
+          )
         : personal
           ? { entries: [] }
           : {
