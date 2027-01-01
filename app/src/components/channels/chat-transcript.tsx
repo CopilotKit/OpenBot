@@ -21,6 +21,7 @@ import {
   readBrief,
   readReportShape,
   readTaskReport,
+  supersededAcknowledgements,
 } from "@openbot/shared/orchestration";
 import { READ_ATTACHMENT_TOOL } from "@openbot/shared/read-attachment";
 import { type ReplyAnchors, replyAnchors } from "@openbot/shared/reply-model";
@@ -4235,7 +4236,11 @@ export function ChatTranscript({
   // Where the dock draws what a task waits for, its "needs you" line draws nothing (`drawn-once.ts`).
   const dockOwnsQuestions = useDockOwnsQuestions();
   const messages = withoutDockQuestions(
-    withoutHidden(allMessages, hiddenMessages),
+    withoutHidden(
+      withoutHidden(allMessages, hiddenMessages),
+      // A Stop is one message: its receipt gives way to its outcome (`supersededAcknowledgements`).
+      supersededAcknowledgements(allMessages.map((message) => message.id)),
+    ),
     dockOwnsQuestions,
   );
   const isDrawn = useDrawnTool();
