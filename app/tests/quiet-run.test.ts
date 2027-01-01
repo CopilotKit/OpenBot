@@ -138,6 +138,32 @@ test("the server's answer says whether a conversation still has a run going", as
   expect(await askRunLiveness("channel_1")).toBe("unreachable");
 });
 
+test("a server from before the read is asked the way it was, by join token", async () => {
+  // It doesn't know the read's address, so it answers 404 with no conversation named.
+  const asked = server(async () =>
+    asked.length === 1
+      ? problem(404, "NOT_FOUND")
+      : Response.json({ joinToken: "t", threadId: "thread_1", runId: "run-7" }),
+  );
+  expect(await askRunLiveness("channel_1")).toBe("live");
+  expect(asked.map((one) => [one.method, one.path.split("/").pop()])).toEqual([
+    ["GET", "run-status"],
+    ["POST", "join-tokens"],
+  ]);
+  expect(asked[1]?.key).not.toBeNull();
+  // A fresh conversation there is refused as before, and is still no run going.
+  const fresh = server(async () =>
+    fresh.length === 1
+      ? problem(405, "METHOD_NOT_ALLOWED")
+      : problem(409, "CONVERSATION_NOT_STARTED"),
+  );
+  expect(await askRunLiveness("channel_1")).toBe("over");
+  // A conversation that isn't there is not asked about again.
+  const gone = server(async () => problem(404, "CONVERSATION_NOT_FOUND"));
+  expect(await askRunLiveness("channel_1")).toBe("unreachable");
+  expect(gone).toHaveLength(1);
+});
+
 test("a server that never answers, as with the service behind it frozen, has not answered", async () => {
   server(() => new Promise<Response>(() => {}));
   // Given up at answerMs, not before and not after.
