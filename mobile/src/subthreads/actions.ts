@@ -15,10 +15,11 @@ import { AccessibilityInfo, Alert } from "react-native";
 import type { Deployment } from "../api/generated/model";
 import { queries } from "../queries";
 import { queryClient } from "../query-client";
-import { leaveConfirmation } from "../shared-conversation/people-words";
 import {
-  deleteConversationOutcome,
-  deleteConversationQuestion,
+  DELETE_SUBTHREAD,
+  deleteSubthreadOutcome,
+  LEAVE_SUBTHREAD,
+  leaveSubthreadOutcome,
 } from "../shared-copy/conversation-actions";
 import { deleteSubthread, leaveSubthread } from "./writes";
 
@@ -80,12 +81,12 @@ export function confirmDelete({
   failed: (message: string) => void;
 }) {
   Alert.alert(
-    deleteConversationQuestion(title),
-    deleteConversationOutcome(edition()),
+    DELETE_SUBTHREAD.title,
+    deleteSubthreadOutcome(title, edition()),
     [
       { text: "Cancel", style: "cancel" },
       {
-        text: "Delete",
+        text: DELETE_SUBTHREAD.confirm,
         style: "destructive",
         onPress: () => {
           before?.();
@@ -94,7 +95,7 @@ export function confirmDelete({
               AccessibilityInfo.announceForAccessibility(`${title} deleted.`),
             )
             .catch((failure) =>
-              failed(said(failure, "Couldn't delete this conversation.")),
+              failed(said(failure, "Couldn't delete this subthread.")),
             );
         },
       },
@@ -102,7 +103,7 @@ export function confirmDelete({
   );
 }
 
-/** Leave group, asked first, in the People sheet's words. */
+/** Leave group, asked first, in the design's words. */
 export function confirmLeave({
   id,
   title,
@@ -116,11 +117,10 @@ export function confirmLeave({
   before?: () => void;
   failed: (message: string) => void;
 }) {
-  const asked = leaveConfirmation(title);
-  Alert.alert(asked.title, asked.body, [
+  Alert.alert(LEAVE_SUBTHREAD.title, leaveSubthreadOutcome(title), [
     { text: "Cancel", style: "cancel" },
     {
-      text: asked.action,
+      text: LEAVE_SUBTHREAD.confirm,
       style: "destructive",
       onPress: () => {
         before?.();
