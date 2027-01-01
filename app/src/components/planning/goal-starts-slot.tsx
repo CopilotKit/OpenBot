@@ -3,6 +3,7 @@ import {
   TriggerStartRows,
   TriggerStartsAdd,
 } from "@/components/plan-admin/goal-trigger-starts";
+import { useGoalTriggers } from "@/components/responsibilities/use-goal-reads";
 import type { ResponsibilityRecord } from "@/lib/responsibilities";
 
 /*
@@ -24,4 +25,18 @@ export function GoalTriggerStarts(props: {
   goal: ResponsibilityRecord;
 }): ReactNode {
   return <TriggerStartRows goal={props.goal} />;
+}
+
+/**
+ * Whether the goal has a start other than a schedule: an app event it is subscribed to, or a
+ * trigger. Undefined while that isn't known yet (its triggers not read, or not readable). The Starts
+ * note reads it, so "Run this goal when you ask" is said only of a goal that has no start at all.
+ * Its triggers are the same read as the rows above (`useGoalTriggers`), so it asks nothing more.
+ */
+export function useGoalOtherStarts(
+  goal: ResponsibilityRecord,
+): boolean | undefined {
+  const triggers = useGoalTriggers(goal.id);
+  if (goal.subscriptions.length > 0) return true;
+  return triggers.data ? triggers.data.length > 0 : undefined;
 }
