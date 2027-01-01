@@ -7,6 +7,7 @@ import type {
   TaskListPage,
 } from "@/lib/api/generated/model";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
+import { getGetTaskResponseMock } from "@/lib/api/generated/tasks/tasks.msw";
 import { answerBotAttention, answerBotsList } from "./bots-api";
 
 /**
@@ -284,20 +285,38 @@ const DONE: TaskListEntry[] = [
 ];
 
 /** The Tasks list as listTaskListEntries answers it, narrowed by `state` as the server does. */
-export function taskListPage(scene: Scene, url: URL): TaskListPage {
-  const all = [...needsYou(scene), ...HANDLED, ...DONE];
+export function taskListPage(
+  scene: Scene,
+  url: URL,
+  world?: Pick<World, "more" | "restored" | "reopened">,
+): TaskListPage {
+  // What was brought back from Dismissed, or reopened, stands for review again.
+  const back = [
+    ...HISTORY_DISMISSED.filter((one) => world?.restored?.includes(one.id)),
+    ...[...DONE, ...HISTORY_DONE].filter((one) =>
+      world?.reopened?.includes(one.sourceId),
+    ),
+  ].map((one) => ({
+    ...one,
+    state: "needs_you" as const,
+    doneAt: null,
+    dismissedAt: null,
+    day: null,
+  }));
+  const open = [...needsYou(scene), ...(world?.more ? MORE : []), ...back];
+  const done = DONE.filter((one) => !world?.reopened?.includes(one.sourceId));
+  const all = [...open, ...HANDLED, ...done];
   const states = url.searchParams.getAll("state");
   const entries = states.length
     ? all.filter((one) => states.includes(one.state))
     : all;
-  const open = needsYou(scene);
   // The Inbox's fields (S4): the person's business day, and how many are saved for Later (none).
   return {
     entries: entries.map((one) => ({ ...one, later: null })),
     counts: {
       needsYou: open.length,
       beingHandled: HANDLED.length,
-      done: DONE.length,
+      done: done.length,
       now: open.filter((one) => one.speed === "now").length,
       later: 0,
     },
@@ -314,14 +333,201 @@ export const DAY = {
   endsAt: "2027-01-01T00:00:00.000Z",
 };
 
-/** listTaskListHistory: every task done, any day, newest first; nothing dismissed. */
-function historyPage(url: URL) {
+/**
+ * WHAT CAME BEFORE, as listTaskListHistory keeps it: tasks done on earlier days, and what the person
+ * dismissed from review, each with its `day`, newest first. The server pages it by its own size
+ * (`HISTORY_PAGE` here, smaller than the 100 the app asks for), so a second page is read with the
+ * cursor the first handed back.
+ */
+const HISTORY_DONE: TaskListEntry[] = [
+  entry(
+    {
+      id: "task:deck",
+      title: "Board deck numbers",
+      state: "done",
+      ask: "working",
+      taskId: "deck",
+      conversationId: "conv_deck",
+      doneAt: "2026-12-30T16:20:00.000Z",
+      day: "2026-12-30",
+    },
+    "growth",
+    "08:00",
+    20,
+  ),
+  entry(
+    {
+      id: "task:survey",
+      title: "Send the customer survey",
+      state: "done",
+      ask: "working",
+      taskId: "survey",
+      conversationId: "conv_survey",
+      doneAt: "2026-12-30T11:05:00.000Z",
+      day: "2026-12-30",
+    },
+    "success",
+    "08:00",
+    21,
+  ),
+  entry(
+    {
+      id: "task:audit",
+      title: "Audit the vendor invoices",
+      state: "done",
+      ask: "working",
+      taskId: "audit",
+      conversationId: "conv_audit",
+      doneAt: "2026-12-22T15:00:00.000Z",
+      day: "2026-12-22",
+    },
+    "operations",
+    "08:00",
+    22,
+  ),
+];
+
+/** What the person dismissed from review: a finding, and a question. */
+export const DISMISSED_FINDING = "item:old_pricing";
+const HISTORY_DISMISSED: TaskListEntry[] = [
+  entry(
+    {
+      id: DISMISSED_FINDING,
+      title: "Old pricing page still linked",
+      state: "dismissed",
+      ask: "action",
+      dismissedAt: "2026-12-29T10:00:00.000Z",
+      day: "2026-12-29",
+    },
+    "campaign",
+    "08:00",
+    30,
+  ),
+  entry(
+    {
+      id: "question:lunch",
+      title: "Team lunch on Friday?",
+      state: "dismissed",
+      ask: "question",
+      conversationId: "conv_lunch",
+      dismissedAt: "2026-12-28T12:00:00.000Z",
+      day: "2026-12-28",
+    },
+    "operations",
+    "08:00",
+    31,
+  ),
+];
+
+/** How many a history page holds here: small, so the second page is read with its cursor. */
+export const HISTORY_PAGE = 2;
+
+/** listTaskListHistory: done (today's and before), or dismissed (less what was brought back), a page at a time. */
+function historyPage(world: World, url: URL) {
   const view = url.searchParams.get("view");
+  const all =
+    view === "done"
+      ? [...DONE.map((one) => ({ ...one, day: TODAY })), ...HISTORY_DONE]
+      : HISTORY_DISMISSED.filter((one) => !world.restored?.includes(one.id));
+  const from = Number(url.searchParams.get("cursor") ?? "0") || 0;
+  const page = all.slice(from, from + HISTORY_PAGE);
+  const next = from + HISTORY_PAGE;
   return {
-    entries: view === "done" ? DONE.map((one) => ({ ...one, day: TODAY })) : [],
-    nextCursor: null,
+    entries: page,
+    nextCursor: next < all.length ? String(next) : null,
     day: DAY,
   };
+}
+
+/**
+ * The other kinds the list holds (`world.more`), after the design's six for Today: a hand-off between
+ * Bots that stalled with no conversation (it opens the Activity of the Bot it came from), a task the
+ * person stopped (Continue), and one that couldn't finish and can't run again (no Try again).
+ */
+export const STALLED_HANDOFF = "handoff:quote";
+export const STOPPED_TASK = "task:halted";
+export const BROKEN_TASK = "task:broken";
+const MORE: TaskListEntry[] = [
+  entry(
+    {
+      id: STALLED_HANDOFF,
+      title: "Quote for the renewal",
+      ask: "retry",
+      bots: [
+        { ...BOT.sales, role: "holder" },
+        { ...BOT.operations, role: "origin" },
+      ],
+    },
+    "sales",
+    "09:20",
+    40,
+  ),
+  entry(
+    {
+      id: STOPPED_TASK,
+      title: "Draft the press release",
+      ask: "retry",
+      taskId: "halted",
+      conversationId: "conv_halted",
+    },
+    "campaign",
+    "09:10",
+    41,
+  ),
+  entry(
+    {
+      id: BROKEN_TASK,
+      title: "Import the old CRM notes",
+      ask: "retry",
+      taskId: "broken",
+      conversationId: "conv_broken",
+    },
+    "operations",
+    "09:00",
+    42,
+  ),
+];
+
+/** A task as getTask answers it, for the ones the Inbox reads on opening a task that stopped short. */
+function taskOf(id: string) {
+  const task = getGetTaskResponseMock().task;
+  if (id === "halted")
+    return {
+      task: {
+        ...task,
+        id,
+        botId: BOT.campaign.id,
+        conversationId: "conv_halted",
+        status: "failed" as const,
+        failedAt: at("09:10"),
+        stoppedAt: at("09:10"),
+        canTryAgain: true,
+      },
+    };
+  if (id === "broken")
+    return {
+      task: {
+        ...task,
+        id,
+        botId: BOT.operations.id,
+        conversationId: "conv_broken",
+        status: "failed" as const,
+        failure: "The old CRM is no longer connected",
+        failedAt: at("09:00"),
+        canTryAgain: false,
+      },
+    };
+  const done = [...DONE, ...HISTORY_DONE].find((one) => one.sourceId === id);
+  if (done)
+    return {
+      task: {
+        ...task,
+        id,
+        conversationId: done.conversationId ?? task.conversationId,
+        status: "ready_for_review" as const,
+      },
+    };
+  return undefined;
 }
 
 /** The organization's plan: paid with a card on file, or a free trial used up (`usedUp`). */
@@ -446,9 +652,15 @@ export type World = {
   /** Redesign offered to this person (getDeployment's `redesign`). */
   redesign: boolean;
   /** The checks across Bots: on (the default), proactivity off for the person, or paused. */
-  checks?: "on" | "off" | "paused";
+  checks?: "on" | "off" | "paused" | "admin-off";
   /** Bots the person can no longer use, as the first page names them (`unavailable`). None by default. */
   unavailable?: LostBotItems[];
+  /** The other kinds after the design's six (`MORE`): a stalled hand-off, a task stopped, one that can't run again. */
+  more?: boolean;
+  /** Entries brought back from Dismissed (restoreTaskListEntry), by entry id: for review again. */
+  restored?: string[];
+  /** Tasks reopened (reopenTask), by task id: for review again, off Done. */
+  reopened?: string[];
 };
 
 const problem = (status: number, code: string) =>
@@ -469,11 +681,45 @@ export function answerInbox(
   const path = url.pathname;
   if (path === TASK_LIST && method === "GET")
     return Response.json({
-      ...taskListPage(world.scene, url),
+      ...taskListPage(world.scene, url, world),
       ...(world.unavailable ? { unavailable: world.unavailable } : {}),
     });
   if (path === `${TASK_LIST}/history` && method === "GET")
-    return Response.json(historyPage(url));
+    return Response.json(historyPage(world, url));
+  // Bring back to review (restoreTaskListEntry): the entry, for review again where it was.
+  const restoring = HISTORY_DISMISSED.find(
+    (one) => path === `${TASK_LIST}/${encodeURIComponent(one.id)}/restore`,
+  );
+  if (restoring && method === "POST") {
+    world.restored = [...(world.restored ?? []), restoring.id];
+    return Response.json({
+      ...restoring,
+      state: "needs_you",
+      dismissedAt: null,
+      day: null,
+    });
+  }
+  // A task, as getTask answers it; reopenTask, retryTask and stopTask answer it as it then stands.
+  const taskPath =
+    /^\/api\/v2\/organizations\/default\/tasks\/([^/]+)(?:\/(reopen|retry|stop))?$/.exec(
+      path,
+    );
+  if (taskPath) {
+    const [, id = "", write] = taskPath;
+    const task = taskOf(id);
+    if (!task) return problem(404, "TASK_NOT_FOUND");
+    if (!write && method === "GET") return Response.json(task);
+    if (write === "reopen" && method === "POST") {
+      world.reopened = [...(world.reopened ?? []), id];
+      return Response.json({
+        task: { ...task.task, status: "ready_for_review", resolvedAt: null },
+      });
+    }
+    if (write === "retry" && method === "POST")
+      return Response.json({
+        task: { ...task.task, status: "working", stoppedAt: null },
+      });
+  }
   // Later (deferRequest), from the requests the dock answers: none saved for Later here.
   if (path === `${PERSON}/requests` && method === "GET")
     return Response.json({
@@ -493,6 +739,13 @@ export function answerInbox(
     return Response.json(WORK);
   if (path === `${ORGANIZATION}/plan` && method === "GET")
     return Response.json(planOf(world.usedUp));
+  // Whether an admin lets the person's Bots check in (`allowed`), read for the notice when it is off.
+  if (path === `${ORGANIZATION}/check-ins` && method === "GET")
+    return Response.json({
+      checkIns: [],
+      allowed: world.checks !== "admin-off",
+      nextCursor: null,
+    });
   // A Chief of Staff made by a read, that has never looked: opening its old page would start a look.
   if (path === CHIEF && method === "GET")
     return Response.json({

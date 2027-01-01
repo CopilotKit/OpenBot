@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, type RefObject, useEffect } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { MessageToolIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import {
   quoteInMessageBox,
   useMessageBoxTakesQuotes,
 } from "@/lib/hotkeys/type-to-focus";
+import { dayStarts } from "@/lib/message-time";
 import { recordResultAction } from "@/lib/product-telemetry";
 import { cn } from "@/lib/utils";
 import { ChatReportAction } from "./chat-report-action";
@@ -27,6 +28,85 @@ import { ChatReportAction } from "./chat-report-action";
  */
 export const MESSAGE_TOOL =
   "size-[26px] min-w-[26px] rounded-md p-0 font-normal text-soft hover:bg-muted hover:text-foreground aria-expanded:text-foreground tap:size-11 tap:min-w-11 [&_svg]:size-[15px]!";
+
+/*
+ * WHEN THE TOOLS SHOW, as the design shows them. Hidden, and out of a finger's reach, until one of:
+ * - a mouse is over the message (`(hover: hover) and (pointer: fine)`: not a touch screen's
+ *   emulated hover);
+ * - the keyboard is on one of them (the reply's: `:focus-visible`, so a click doesn't pin them; the
+ *   person's own: focus anywhere in them);
+ * - its menu is open;
+ * - on a touch screen, the message was tapped (`useTapShowsTools`, the row's `data-tools-open`).
+ * The newest reply's are no different. The row keeps its room either way, so nothing moves.
+ */
+const SHOWN_WHEN =
+  "group-data-[tools-open]/message:pointer-events-auto group-data-[tools-open]/message:opacity-100 has-aria-expanded:pointer-events-auto has-aria-expanded:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:group-hover/message:pointer-events-auto [@media(hover:hover)_and_(pointer:fine)]:group-hover/message:opacity-100";
+const HIDDEN =
+  "pointer-events-none opacity-0 transition-opacity duration-120 ease-out motion-reduce:transition-none";
+/** The row under a reply (the design's `.replyTools`). */
+export const REPLY_TOOLS_SHOWN = `${HIDDEN} ${SHOWN_WHEN} has-focus-visible:pointer-events-auto has-focus-visible:opacity-100`;
+/** The row under the person's own message (the design's `.ownTools`). */
+export const OWN_TOOLS_SHOWN = `${HIDDEN} ${SHOWN_WHEN} focus-within:pointer-events-auto focus-within:opacity-100`;
+
+/**
+ * The person's own message in a Bot's chat, as the design's sent bubble (`.outgoing`): the Bot's
+ * message colour from the conversation's finish (`data-finish`, from the Bot's saved finish), its
+ * edge where the finish has one, 24px corners, 11px by 18px inside, at most 82% of the column; on a
+ * phone 11px by 16px, 92%, in 16px type. Its wrapper's classes (`wrap`) and its words' (`content`).
+ */
+export const SENT_BUBBLE = {
+  wrap: "max-w-[82%] phone:max-w-[92%]",
+  content:
+    "rounded-bubble border-0 bg-bot-message px-[18px] py-[11px] text-foreground text-pretty inset-ring inset-ring-bot-edge wrap-anywhere phone:px-4 phone:text-16 phone:leading-[1.55]",
+};
+
+const OPEN = "data-tools-open";
+/** A message that has tools: the `group/message` the tools' visibility reads. */
+const TOOLS = "[data-reply-actions], [data-slot=own-message-copy]";
+const TOOLS_ROW = `.group\\/message:has(${TOOLS})`;
+
+/**
+ * On a touch screen, a tap on a message stands in for the mouse over it, as the design's does: it
+ * shows that message's tools and hides the ones shown before. A tap on a button or link in it, or
+ * one that ends a selection, does only what it does; a tap anywhere else hides them again.
+ *
+ * Kept on the row as `data-tools-open`, which the tools' classes read, so a memoised message is not
+ * drawn again for it. Only rows inside `root`: two transcripts on one screen each keep their own.
+ */
+export function useTapShowsTools(
+  root: RefObject<HTMLElement | null>,
+  enabled: boolean,
+) {
+  useEffect(() => {
+    if (!enabled) return;
+    const onClick = (event: MouseEvent) => {
+      const within = root.current;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!within || !target) return;
+      // A press on the tools themselves keeps them up.
+      if (target.closest(TOOLS)) return;
+      const open = within.querySelector(`[${OPEN}]`);
+      open?.removeAttribute(OPEN);
+      const touch =
+        matchMedia("(hover: none), (pointer: coarse)").matches ||
+        ("pointerType" in event && event.pointerType === "touch");
+      if (!touch) return;
+      if (
+        target.closest(
+          "button, a, input, summary, select, textarea, [role=button], [contenteditable=true]",
+        ) ||
+        getSelection()?.isCollapsed === false
+      )
+        return;
+      const row = target.closest(TOOLS_ROW);
+      if (!row || row === open || !within.contains(row)) return;
+      row.setAttribute(OPEN, "");
+      row.querySelector(TOOLS)?.scrollIntoView({ block: "nearest" });
+    };
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, [root, enabled]);
+}
 
 function Tool({
   label,
@@ -73,7 +153,8 @@ async function copy(text: string): Promise<boolean> {
  *
  * - Copy reply puts the reply's words on the clipboard and records the copy as `result_copied`, as
  *   today's Copy does.
- * - Quote reply puts the reply in the message box as a quote (`quoteInMessageBox`), only while there
+ * - Quote reply puts the reply's first line in the message box as a quote (`quoteInMessageBox`,
+ *   `quoted`), only while there
  *   is a box the person can write in: not in a subthread a Bot drives, nor one they can only read.
  * - More reply options holds Report a problem with this response, as today's Response options did.
  */
@@ -129,6 +210,104 @@ export function OwnMessageTools({ text }: { text: string }) {
   );
 }
 
+/*
+ * THE ROWS EVERY TRANSCRIPT DRAWS: a Bot's chat and its subthreads (chat-transcript.tsx), a shared
+ * conversation and a group (group-chat.tsx). One row under a reply and one beside the person's own
+ * message, with the same tools and the same show and hide, so no kind of conversation drifts from
+ * the rest. Each sits inside the message's `group/message`, whose hover and tap bring it out.
+ */
+
+/**
+ * Under a finished reply: its tools (`ReplyTools`), then anything said beside them (its time).
+ * Until `settled`, its room is kept, unseen and out of reach, so the reply doesn't move when it ends.
+ */
+export function ReplyToolsRow({
+  copy: words,
+  messageId,
+  threadId,
+  settled = true,
+  children,
+}: {
+  copy: string;
+  messageId: string;
+  /** The thread the reply is in, where there is one: its copy is counted and its menu reports it. */
+  threadId: string | undefined;
+  settled?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <div
+      aria-hidden={settled ? undefined : true}
+      className={cn(
+        "mt-2 -ms-[5px] flex items-center gap-px",
+        !settled && "invisible",
+        REPLY_TOOLS_SHOWN,
+      )}
+      data-reply-actions=""
+      inert={!settled}
+    >
+      <ReplyTools copy={words} messageId={messageId} threadId={threadId} />
+      {children}
+    </div>
+  );
+}
+
+/** Beside the person's own message, at its right edge: anything said first (its time), then Copy. */
+export function OwnToolsRow({
+  text,
+  children,
+}: {
+  text: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        "mt-1 ml-auto -me-px flex w-fit items-center gap-2",
+        OWN_TOOLS_SHOWN,
+      )}
+      data-slot="own-message-copy"
+    >
+      {children}
+      <OwnMessageTools text={text} />
+    </div>
+  );
+}
+
+/**
+ * A group's or shared conversation's Bot line that is a finished answer the reader can read: words,
+ * and no longer queued, running, waiting or failed. A status this app doesn't know is drawn as a
+ * plain reply, so it counts as one. Not an answer held private to someone, nor an ask to connect.
+ */
+export function answered(line: {
+  text: string;
+  status: string;
+  consent?: unknown;
+  declined?: boolean;
+  private?: { state: string };
+}): boolean {
+  return (
+    line.text.trim() !== "" &&
+    !["queued", "running", "waiting", "failed"].includes(line.status) &&
+    !line.consent &&
+    !line.declined &&
+    (line.private === undefined || line.private.state === "shared")
+  );
+}
+
+/**
+ * The day labels of a transcript's rows (`dayStarts`): the label each row that starts a day draws
+ * above itself (`DayLabel`), "Today", "Yesterday" or the date, as the design's `.dayLabel` and Slack
+ * draw them. None while `on` is false, so the old design draws none.
+ */
+export function dayLabelsFor(
+  rows: readonly { id: string; createdAt?: string }[],
+  on: boolean,
+): ReadonlyMap<string, string> {
+  return on ? dayStarts(rows) : NO_DAYS;
+}
+const NO_DAYS: ReadonlyMap<string, string> = new Map();
+
 /**
  * A message a Bot sent for the person, as the design draws the request that opens a subthread a Bot
  * started: on the person's side, in the sent tint with the Bot's edge, and under it the Bot's small
@@ -155,7 +334,7 @@ export function SentByBot({
       {...(bot.seed ? finishAttributes(bot.seed, bot.finish) : {})}
     >
       <div
-        className="max-w-[80%] whitespace-pre-wrap rounded-bubble bg-bot-message px-[18px] py-[11px] text-bubble text-pretty shadow-[inset_0_0_0_1px_var(--bot-edge)] wrap-anywhere phone:max-w-[92%] phone:rounded-bubble-phone phone:px-[15px] phone:py-[10px] phone:text-16 phone:leading-[1.49]"
+        className="max-w-[80%] whitespace-pre-wrap rounded-bubble bg-bot-message px-[18px] py-[11px] text-bubble text-pretty inset-ring inset-ring-bot-edge wrap-anywhere phone:max-w-[92%] phone:rounded-bubble-phone phone:px-[15px] phone:py-[10px] phone:text-16 phone:leading-[1.49]"
         data-slot="sent-text"
       >
         {children}
@@ -195,7 +374,7 @@ export function DayLabel({ label, first }: { label: string; first: boolean }) {
     <div
       aria-label={label}
       className={cn(
-        "flex items-center justify-center gap-3.5 font-[480] text-[12px] text-soft leading-[18px] tracking-normal",
+        "flex items-center justify-center gap-3.5 font-[480] text-12 text-soft leading-[18px] tracking-normal",
         first ? "mt-1.5 mb-7" : "mt-8 mb-7 phone:mt-6 phone:mb-[18px]",
       )}
       data-slot="day-label"

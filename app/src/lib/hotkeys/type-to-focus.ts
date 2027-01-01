@@ -199,13 +199,14 @@ export function writeInMessageBox(character: string): boolean {
 }
 
 /**
- * Words from the conversation as a quote to put in a message box: each line marked `> `, as
- * Markdown quotes it, then a blank line for the person's answer. Every line, not only the first: a
- * reply of two paragraphs is one quote, not a quote and a paragraph of the person's own.
+ * Words from the conversation as a quote to put in a message box, as the design quotes a reply: its
+ * first line, marked `> ` as Markdown quotes it, then a blank line for the person's answer. Only the
+ * first line: the quote says which reply the person is answering, and the rest of it is still in the
+ * conversation above.
  */
 export function quoted(text: string): string {
-  const lines = text.trim().split(/\r?\n/);
-  return `${lines.map((line) => (line === "" ? ">" : `> ${line}`)).join("\n")}\n\n`;
+  const first = text.split(/\r?\n/).find((line) => line.trim() !== "") ?? "";
+  return `> ${first.trim()}\n\n`;
 }
 
 /**

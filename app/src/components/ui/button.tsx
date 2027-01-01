@@ -90,6 +90,8 @@ function Button({
        * page's buttons by it. Not `data-size`: `has-data-[size=sm]` on an item group would match it.
        */
       data-button-size={size ?? undefined}
+      // And colours a page's danger by it (`destructive`), under the same name for the same reason.
+      data-button-variant={variant ?? undefined}
       className={cn(buttonVariants({ variant, size, className }))}
       nativeButton={nativeButton}
       render={render}

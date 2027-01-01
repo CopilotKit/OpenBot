@@ -246,6 +246,35 @@
   border-radius: var(--rd-radius);
 }
 
+/* The Keep going? card, drawn in a request's place: the dock's card is its box, so it draws none of its own. */
+.request-dock .rd-card .rd-decision > .run-limit {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* The pause is already the request's mark above it, beside where it comes from. */
+.request-dock .rd-card .rd-decision > .run-limit .run-limit-meta svg {
+  display: none;
+}
+
+/* Its one button is sized as the dock's other main answer (an approval's Allow once). */
+.request-dock
+  .rd-card
+  .rd-decision
+  > .run-limit
+  .run-limit-choices
+  [data-slot="button"] {
+  height: auto;
+  min-height: 36px;
+  margin-top: 4px;
+  padding: 8px 15px;
+  border: 0;
+  font-size: 13.44px;
+  font-weight: 570;
+  line-height: 1.35;
+}
+
 .request-dock .rd-body:empty {
   display: none;
 }

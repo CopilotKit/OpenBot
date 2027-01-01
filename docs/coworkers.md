@@ -311,6 +311,14 @@ Ask any Bot to read a Bot's limit, or as an administrator to set, change or remo
 and never runs in a routine. Anybody else is refused before any card. The limit moves and duplicates
 with the Bot.
 
+Where it's set. In today's design, **Spend this month** on the Bot's **Overview** in Bot Admin opens the
+limit beside the row. In the new design it moved to **Settings**, **Admin settings**, **Monthly spend**:
+every Bot is listed with what it spent this month against its limit, and pressing one opens its own
+page (`/admin/spend/{botId}`) with the bar, **Monthly limit in USD**, **Save**, and **Remove limit**
+(or **Cancel** where it has none). Saved or removed, it goes back to Monthly spend. There, **Spend this
+month** on a Bot's Overview opens the same page, and a Bot's answer links to it. Its owner and its Bot
+admins still read the limit on the Bot's Overview in Bot Admin, or by asking a Bot.
+
 ## Conversations
 
 Starting a conversation creates a new channel and Intelligence thread. Two conversations with the

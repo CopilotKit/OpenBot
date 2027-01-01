@@ -38,6 +38,7 @@ import {
   skillsValue,
 } from "@/lib/bot-admin/overview-words";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
+import { useRedesign } from "@/lib/deployment/queries";
 import { botAccessQueryOptions } from "@/lib/bot-access/queries";
 import { whoCanUseIt } from "@/lib/bot-access/who-can-use";
 import { botAuditLogQueryOptions } from "@/lib/bot-audit/queries";
@@ -329,8 +330,16 @@ function Groups({
  * Spend this month, opening the limit's form beside it for an admin, as the Model row opens its
  * own: one amount and Save, a short choice beside the row it changes.
  */
-function SpendRow({ botId }: { botId: string }) {
+export function SpendRow({ botId }: { botId: string }) {
   const [open, setOpen] = useState(false);
+  // The new design sets a Bot's limit in Admin settings, Monthly spend: the row opens its page there.
+  if (useRedesign())
+    return (
+      <BotSpendRow
+        botId={botId}
+        render={<Link params={{ botId }} to="/admin/spend/$botId" />}
+      />
+    );
   return (
     <Popover onOpenChange={setOpen} open={open}>
       <BotSpendRow botId={botId} render={<PopoverTrigger />} />

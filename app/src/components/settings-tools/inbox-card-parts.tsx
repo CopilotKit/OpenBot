@@ -32,6 +32,7 @@ import { useRedesign } from "@/lib/deployment/queries";
 import { copyWords } from "@/lib/inbox/model";
 import { OLD_TASKS_WORDS } from "@/lib/inbox/old-design-words";
 import { INBOX_WORDS } from "@/lib/inbox/words";
+import { appPathOf, usePublicAppAddress } from "@/lib/public-address";
 import { cn } from "@/lib/utils";
 import { CardLabel, CardRows } from "./admin-card-parts";
 import type { AdminScreen, ChangeLine } from "./admin-tool-results";
@@ -99,11 +100,17 @@ export function usePlaceWords(): Record<Place, string> {
 }
 
 /** The screen the card opens at its foot: Inbox, on this entry's row when it has one. */
-export function useListScreen(entryId?: string, tab?: string): AdminScreen {
+export function useListScreen(
+  entryId?: string,
+  tab?: string,
+  /** The part of Inbox's history to open under Done today: done before today, or dismissed. */
+  history?: "done" | "dismissed",
+): AdminScreen {
   const redesign = useRedesign();
   if (!redesign) return { label: "Tasks", path: TASKS_TAB };
   const search = new URLSearchParams();
   if (tab) search.set("tab", tab);
+  if (tab === "done" && history) search.set("history", history);
   if (entryId) search.set("entry", entryId);
   const query = search.toString();
   return { label: "Inbox", path: query ? `/inbox?${query}` : "/inbox" };
@@ -249,6 +256,7 @@ export function OpenButton({
   opens: string | null;
 }) {
   const { parseSearch } = useRouter().options;
+  const publicAddress = usePublicAppAddress();
   if (conversationId)
     return (
       <Button
@@ -265,19 +273,16 @@ export function OpenButton({
       </Button>
     );
   if (!opens) return null;
-  let url: URL;
-  try {
-    url = new URL(opens, window.location.origin);
-  } catch {
-    return null;
-  }
-  if (url.origin === window.location.origin)
+  // A page of the app opens in place, whether the server wrote a path or a link on its address.
+  const inApp = appPathOf(opens, publicAddress);
+  if (inApp !== null) {
+    const page = new URL(inApp, "http://openbot.invalid");
     return (
       <Button
         render={
           <Link
-            search={parseSearch(url.search) as never}
-            to={url.pathname as never}
+            search={parseSearch(page.search) as never}
+            to={page.pathname as never}
           />
         }
         size="sm"
@@ -286,6 +291,13 @@ export function OpenButton({
         Open
       </Button>
     );
+  }
+  let url: URL;
+  try {
+    url = new URL(opens);
+  } catch {
+    return null;
+  }
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
   return (
     <Button
@@ -581,7 +593,12 @@ export function HistoryReadCard({
 }) {
   const words = usePlaceWords();
   const dismissed = view === "dismissed";
-  const screen = useListScreen(undefined, dismissed ? undefined : "done");
+  // Inbox opens on the part of its history the card lists, under Done today.
+  const screen = useListScreen(
+    undefined,
+    "done",
+    dismissed ? "dismissed" : "done",
+  );
   // The server answers `{history: {view, entries, nextCursor, today}}`; a flat page is read the same.
   const page = isObject(output?.history) ? output.history : output;
   const entries = entriesNowOf(page?.entries);

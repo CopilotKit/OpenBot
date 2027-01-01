@@ -66,16 +66,19 @@ export function SpendBar({
   limitUsd,
   state,
   className,
+  label = "Spend this month",
 }: {
   spentUsd: number;
   limitUsd: number | null;
   state: SpendState;
   className?: string;
+  /** What a screen reader calls the bar: the new design's limit page names it "Monthly spend". */
+  label?: string;
 }) {
   if (limitUsd === null) return null;
   return (
     <ProgressPrimitive.Root
-      aria-label="Spend this month"
+      aria-label={label}
       className={cn("w-full", className)}
       data-slot="spend-bar"
       data-spend-state={state}

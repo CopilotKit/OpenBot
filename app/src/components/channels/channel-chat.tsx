@@ -144,6 +144,7 @@ import {
   turnsNoLongerAway,
 } from "@/lib/channels/turns-finished-away";
 import { readWorkAgain } from "@/lib/channels/work-read-again";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { publishedPlaygroundQueryOptions } from "@/lib/components/queries";
 import { useConversationActivity } from "@/lib/computers/activity";
 import { showComputerView } from "@/lib/computers/panel-view";
@@ -966,6 +967,8 @@ export function ChannelChat({
   const { copilotkit } = useCopilotKit();
   // Mentions are scoped to the channel's permitted agents.
   const { data: agentProfiles } = useQuery(agentListQueryOptions());
+  // Which Bots `@` offers beyond the conversation's own: never the coordinator's (the one rule).
+  const listed = useListedBot();
   const botProfile = agentProfiles?.find(
     (profile) => profile.id === runtimeAgentId,
   );
@@ -5224,6 +5227,10 @@ export function ChannelChat({
                   ? agentProfiles
                       ?.map((profile) => profile.id)
                       .filter(mainChat.taggable)
+                      .filter(
+                        (id) =>
+                          listed.shows(id) || channel.agentIds.includes(id),
+                      )
                   : channel.agentIds,
               )}
               channelId={channel.id}

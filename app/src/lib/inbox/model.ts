@@ -4,7 +4,7 @@ import type {
   TaskListEntry,
   TaskListResult,
 } from "@/lib/api/generated/model";
-import { INBOX_WORDS } from "./words";
+import { INBOX_WORDS, WAITING_WORDS } from "./words";
 
 /** A moment as the person's day reads it, in the zone the server counts their day in. */
 function clock(
@@ -47,8 +47,12 @@ export function rowWhen(
  * Bot says looks done, or one that couldn't finish. As the design's `meta`: a status replaces the time.
  */
 export function rowNote(
-  entry: Pick<TaskListEntry, "state" | "kind" | "ask" | "looksDone">,
+  entry: Pick<TaskListEntry, "state" | "kind" | "ask" | "looksDone"> &
+    Partial<Pick<TaskListEntry, "waitingOn">>,
 ): string {
+  // In progress: what it is on, in the words the Bot's Tasks tab and the old list say it.
+  if (entry.state === "being_handled")
+    return entry.waitingOn ? (WAITING_WORDS[entry.waitingOn] ?? "") : "";
   if (entry.state !== "needs_you" || entry.kind !== "task") return "";
   if (entry.looksDone) return "Ready for review";
   if (entry.ask === "retry") return "Couldn’t finish";
@@ -181,6 +185,13 @@ export function rowAction(entry: TaskListEntry): RowAction {
   }
   if (entry.kind === "item")
     return { label: "Review", mark: "finding", expands: false };
+  // A card asked in a conversation (an approval card, a choice, a form) is answered where it was
+  // asked: its button opens the conversation, as the old list's Open did. A run paused at its limit
+  // opens its own card under the row.
+  if (entry.kind === "card" && !entry.pausedRun)
+    return entry.ask === "approval"
+      ? { label: "Review", mark: "approval", expands: false }
+      : { label: "Answer", mark: "question", expands: false };
   if (
     entry.kind === "approval" ||
     (entry.kind === "card" && entry.ask === "approval")
@@ -192,6 +203,10 @@ export function rowAction(entry: TaskListEntry): RowAction {
       mark: "question",
       expands: true,
     };
+  // A hand-off between Bots: its conversation, or, stalled with none, the Activity of the Bot it came
+  // from, where it is carried on (the old list's Open, AnswerHereRow).
+  if (entry.kind === "handoff")
+    return { label: "Open", mark: "open", expands: false };
   if (entry.kind === "task")
     return entry.ask === "retry"
       ? { label: "Review", mark: "alert", expands: true }
@@ -203,7 +218,10 @@ export function rowAction(entry: TaskListEntry): RowAction {
             mark: entry.looksDone ? "task" : "alert",
             expands: true,
           };
-  return { label: "Review", mark: "alert", expands: true };
+  // Anything a newer server lists that this app doesn't know: where it is worked on, or under the row.
+  return entry.conversationId
+    ? { label: "Open", mark: "open", expands: false }
+    : { label: "Review", mark: "alert", expands: true };
 }
 
 /**

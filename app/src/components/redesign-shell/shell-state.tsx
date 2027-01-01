@@ -88,8 +88,11 @@ export function useMedia(query: string): boolean {
   return matches;
 }
 
-/** Which list the URL is in: a Bot's chat or one of its conversations shows that Bot's list. */
-function useScopeFromUrl(): ShellScope {
+/**
+ * Which list the URL is in: a Bot's chat or one of its conversations shows that Bot's list. Read
+ * outside the frame too: the search menu names the Bot the page is about ("Chat with {Bot}").
+ */
+export function useScopeFromUrl(): ShellScope {
   const location = useRouterState({ select: (state) => state.location });
   const channelId = /^\/(?:channel|group)\/([^/]+)/.exec(
     location.pathname,
