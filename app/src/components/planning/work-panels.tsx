@@ -18,6 +18,7 @@ import type { TaskListEntry } from "@/lib/api/generated/model";
 import { botLifecycleQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { useItemConversations } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { rowIcon, rowStatus } from "@/lib/planning/bot-tasks";
 import { askForPlanRow, type PlanTab } from "@/lib/planning/plan-tab";
 import {
@@ -497,7 +498,11 @@ function RunNow({
           icon={<IconPlayerPlayCircle aria-hidden />}
           label={`Run ${title} now`}
           onClick={() => {
-            if (!run.isPending) run.mutate(record.id);
+            if (run.isPending) return;
+            // It runs the Bot at once: while OpenBot is read-only, or Bots can't run until a card
+            // is added, the dialog says why, in place of a run (as Run now on a routine's page).
+            if (stopIfNeedsCard()) return;
+            run.mutate(record.id);
           }}
         />
       ) : null}

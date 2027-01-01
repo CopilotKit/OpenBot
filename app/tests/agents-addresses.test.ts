@@ -27,8 +27,26 @@ const agents = AgentsRoute.options.beforeLoad as unknown as (match: {
   search: Record<string, unknown>;
 }) => unknown;
 const botAgents = BotAgentsRoute.options.beforeLoad as unknown as (match: {
+  context: object;
   params: { agentId: string };
-}) => unknown;
+}) => Promise<unknown>;
+
+/**
+ * As `target`, for a `beforeLoad` the router awaits: a Bot's old pages ask first whether the new
+ * design is offered. With no query client in the context it isn't, so the old address's own place
+ * is what's checked.
+ */
+async function awaitedTarget(
+  run: () => Promise<unknown>,
+): Promise<Redirected["options"]> {
+  try {
+    await run();
+  } catch (thrown) {
+    expect(isRedirect(thrown)).toBe(true);
+    return (thrown as Redirected).options;
+  }
+  throw new Error("No redirect");
+}
 
 test("/agents goes to the Bots, and its old links to New Bot and to a Bot's page", () => {
   expect(target(() => agents({ search: {} })).to).toBe("/bots");
@@ -40,8 +58,10 @@ test("/agents goes to the Bots, and its old links to New Bot and to a Bot's page
   expect(opened.params).toEqual({ agentId: "agent_1" });
 });
 
-test("a Bot's Agents address goes to the Bot's page", () => {
-  const options = target(() => botAgents({ params: { agentId: "agent_1" } }));
+test("a Bot's Agents address goes to the Bot's page", async () => {
+  const options = await awaitedTarget(() =>
+    botAgents({ context: {}, params: { agentId: "agent_1" } }),
+  );
   expect(options.to).toBe("/bots/$agentId");
   expect(options.params).toEqual({ agentId: "agent_1" });
 });

@@ -12,6 +12,9 @@ const BESIDE = 28;
  * change (developer.chrome.com/docs/modern-web-guidance/guides/ui-components/tabs).
  *
  * The strip is the list itself. Returns its ref, merged with the caller's own.
+ *
+ * It sits with the primitives, importing only React, so Tabs stays one of them and goes into the
+ * artifacts kit a Bot's page is built from (app/scripts/build-artifacts-kit.ts).
  */
 export function useTabStrip<T extends HTMLElement>(
   own?: Ref<T>,

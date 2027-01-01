@@ -9,6 +9,7 @@ import { type PlanChip as Chip, planChip } from "../plan-chip";
 import { notOffered } from "../queries";
 import { REDESIGN_PALETTE } from "../redesign-palette";
 import { WEB_APP_PAGES } from "../shared-copy/account-places";
+import { formatDate } from "../shared-copy/tool-name";
 import { useLoad } from "../use-load";
 import { useOpenWebPage } from "../use-web-page";
 
@@ -31,11 +32,7 @@ export const planQuery = () => ({
 });
 
 /** A date as the phone writes one: "Jan 5". */
-const day = (at: string) =>
-  new Date(at).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-  });
+const day = (at: string) => formatDate(at, { month: "short", day: "numeric" });
 
 /**
  * Home's plan chip: read the plan, draw what {@link planChip} says, nothing while it is read, where it couldn't be, or

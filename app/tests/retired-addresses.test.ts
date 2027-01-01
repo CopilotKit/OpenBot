@@ -24,9 +24,20 @@ import { Route as ThisComputerRoute } from "@/routes/_authed/settings/this-compu
  * a Bot has replaced is here, with where its address leads now.
  */
 
-function redirectOf(route: { options: { beforeLoad?: unknown } }, input = {}) {
+/**
+ * What a page's `beforeLoad` redirects to, called as the router calls it: with a context, and
+ * awaited (a Bot's old pages ask first whether the new design is offered). The context holds no
+ * query client, so the new design is not offered and the old address's own place is what's checked.
+ */
+async function redirectOf(
+  route: { options: { beforeLoad?: unknown } },
+  input = {},
+) {
   try {
-    (route.options.beforeLoad as (input: unknown) => void)(input);
+    await (route.options.beforeLoad as (input: unknown) => unknown)({
+      context: {},
+      ...input,
+    });
   } catch (thrown) {
     return (
       thrown as {
@@ -40,19 +51,19 @@ function redirectOf(route: { options: { beforeLoad?: unknown } }, input = {}) {
 test.each([
   ["/settings/this-computer", ThisComputerRoute, "this-computer"],
   ["/settings/browsers", BrowsersRoute, "browsers"],
-])("%s opens Settings → Computer at its section", (_from, route, hash) => {
-  expect(redirectOf(route as never)).toMatchObject({
+])("%s opens Settings → Computer at its section", async (_from, route, hash) => {
+  expect(await redirectOf(route as never)).toMatchObject({
     to: "/settings/computer",
     hash,
   });
 });
 
-test("/settings/skills opens Skills and keeps which panel was open", () => {
-  expect(redirectOf(SettingsSkillsRoute as never, { search: {} })?.to).toBe(
-    "/skills",
-  );
+test("/settings/skills opens Skills and keeps which panel was open", async () => {
   expect(
-    redirectOf(SettingsSkillsRoute as never, {
+    (await redirectOf(SettingsSkillsRoute as never, { search: {} }))?.to,
+  ).toBe("/skills");
+  expect(
+    await redirectOf(SettingsSkillsRoute as never, {
       search: { edit: "weekly-report" },
     }),
   ).toMatchObject({
@@ -60,14 +71,16 @@ test("/settings/skills opens Skills and keeps which panel was open", () => {
     search: { edit: "weekly-report" },
   });
   expect(
-    redirectOf(SettingsSkillsRoute as never, { search: { new: true } }),
+    await redirectOf(SettingsSkillsRoute as never, { search: { new: true } }),
   ).toMatchObject({ to: "/skills", search: { new: true } });
 });
 
-test("the personal edition's skill pages under Settings open the same pages under Skills", () => {
-  expect(redirectOf(NewSkillRoute as never)?.to).toBe("/skills/new");
+test("the personal edition's skill pages under Settings open the same pages under Skills", async () => {
+  expect((await redirectOf(NewSkillRoute as never))?.to).toBe("/skills/new");
   expect(
-    redirectOf(SkillPageRoute as never, { params: { slug: "weekly-report" } }),
+    await redirectOf(SkillPageRoute as never, {
+      params: { slug: "weekly-report" },
+    }),
   ).toMatchObject({
     to: "/skills/$slug",
     params: { slug: "weekly-report" },
@@ -92,18 +105,21 @@ test.each([
     BotAccessRoute,
     { to: "/bots/$agentId/apps", params: { agentId: "scout" } },
   ],
-] as const)("%s leads to its new place", (_from, route, to) => {
+] as const)("%s leads to its new place", async (_from, route, to) => {
   expect(
-    redirectOf(route as never, { params: { agentId: "scout" }, search: {} }),
+    await redirectOf(route as never, {
+      params: { agentId: "scout" },
+      search: {},
+    }),
   ).toMatchObject(to);
 });
 
-test("/capabilities/skills opens Skills and keeps which panel was open", () => {
+test("/capabilities/skills opens Skills and keeps which panel was open", async () => {
   expect(
-    redirectOf(CapabilitiesSkillsRoute as never, { search: {} }),
+    await redirectOf(CapabilitiesSkillsRoute as never, { search: {} }),
   ).toMatchObject({ to: "/skills", search: {} });
   expect(
-    redirectOf(CapabilitiesSkillsRoute as never, {
+    await redirectOf(CapabilitiesSkillsRoute as never, {
       search: { edit: "weekly-report" },
     }),
   ).toMatchObject({ to: "/skills", search: { edit: "weekly-report" } });

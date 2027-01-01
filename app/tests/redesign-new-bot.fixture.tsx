@@ -11,7 +11,7 @@ import { storedPage } from "./stored-thread";
  * to load in a real browser: a server that offers the new design and keeps each person's own order,
  * for a person with three Bots. Atlas and Juniper were placed by the person; Ledger never was.
  *
- * The server's order is its own rule (openbot-backend bot-order/arrange.ts): pinned first, then the
+ * The server's order is its own rule (what it answers for a person's order): pinned first, then the
  * placed Bots by their place, then the Bots nobody placed, newest first. So a Bot just made comes
  * after the placed ones and before Ledger.
  *

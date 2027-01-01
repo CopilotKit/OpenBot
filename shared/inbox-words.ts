@@ -5,7 +5,7 @@
  * being_handled to In progress and done to Done today"), and so does every line that says a Bot looks on the
  * schedule of the checks across Bots, or reports to them. In OpenBot 1.5 the Chief of Staff became the Inbox, and
  * what it did across the Bots is Checks across Bots (docs/proactivity.md, "Where the Chief of Staff went"); the
- * server says the same (server/src/words/inbox-words.ts).
+ * server says the same words in what it writes.
  *
  * The API keeps its names (`needs_you`, `being_handled`, `followsChiefOfStaff`, `route: "reports"`); only what a
  * person reads changes. The old design's words are in ./old-design-words.ts, behind the redesign switch

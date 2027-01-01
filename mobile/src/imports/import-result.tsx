@@ -20,6 +20,7 @@ import {
   type TablerIcon,
 } from "../icons";
 import { queryClient } from "../query-client";
+import { formatDate } from "../shared-copy/tool-name";
 import { ImportHint, ImportRow, ProgressBar } from "./parts";
 import {
   importFinished,
@@ -84,7 +85,7 @@ export function ImportResultScreen({ importId }: { importId: string }) {
 function dayOf(iso: string, now = new Date()): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString(undefined, {
+  return formatDate(date, {
     month: "short",
     day: "numeric",
     ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),

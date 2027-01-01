@@ -313,6 +313,17 @@ function PickList({
   );
 }
 
+/**
+ * A trigger's props without the trigger's own `data-slot`, for an `Item` drawn as the trigger: the
+ * Item then keeps its own slot (`item`), as every row does (tests/item-keeps-its-slot.test.ts).
+ */
+function withoutTriggerSlot<T extends object>({
+  "data-slot": _triggerSlot,
+  ...rest
+}: T & { "data-slot"?: string }) {
+  return rest;
+}
+
 /** One row that opens a search to choose from, naming what is chosen now. */
 function SearchRow({
   part,
@@ -338,9 +349,9 @@ function SearchRow({
         <PopoverTrigger
           render={(props) => (
             <Item
-              {...props}
-              // A row of the list, not the popover's own trigger: the page draws it as its rows.
-              data-slot="item"
+              // A row of the list, not the popover's own trigger: without the trigger's slot, the
+              // Item keeps its own, which is what the page lays its rows out by.
+              {...withoutTriggerSlot(props)}
               data-empty={value ? undefined : "true"}
               data-row={part}
               render={<button type="button" />}
