@@ -13,6 +13,7 @@ import { IconFolderPlus, IconPlus, IconRobot } from "../icons";
 import { openConversationWith } from "../open-conversation";
 import { queries } from "../queries";
 import type { RedesignOffer } from "../redesign";
+import { openBotSubthreads } from "../subthreads/use-scope";
 import { useListedBots } from "../use-listed-bots";
 import { useLoad } from "../use-load";
 import { usePull } from "../use-pull";
@@ -110,10 +111,10 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
   );
   const actions = useOrderActions(nameOf);
 
-  // The design's row: tapping a Bot opens its chat; the button at its end opens its subthreads ("Subthreads for {Bot}").
-  // The Bot's own page stays one tap away, from its name at the top of that chat.
+  // The design's row: tapping a Bot opens its chat; the button at its end opens the Subthreads tab showing that Bot,
+  // its title set to the Bot as if chosen there. The Bot's own page stays one tap away, from its name in that chat.
   const subthreadsOf = (botId: string) =>
-    router.push({ pathname: "/bot-subthreads", params: { botId } });
+    openBotSubthreads(botId, (href) => router.navigate(href));
   // The Bot's chat: its main chat where the server keeps one, else the chat the person already has with it.
   const chat = async (botId: string) => {
     setChatError(null);
