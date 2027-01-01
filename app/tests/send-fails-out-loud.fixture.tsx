@@ -20,6 +20,7 @@ import { type AgentChannel, channelKeys } from "@/lib/channels/queries";
 import { useStartChannel } from "@/lib/channels/start";
 import { useConversation } from "@/lib/copilot/conversation";
 import { CopilotProvider } from "@/lib/copilot/provider";
+import { quietRunPeriod } from "@/lib/copilot/quiet-run";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
@@ -32,6 +33,14 @@ import { queryClient } from "@/query-client";
  * What the server answers comes from the test.
  */
 setCurrentOrganization("default");
+/*
+ * The quiet period is the test's (`?quietMs=`), as run-ended-unheard.fixture.tsx takes it: nothing
+ * in a browser check can wait out the three quarters of a minute the app waits before it asks the
+ * server about a quiet run.
+ */
+quietRunPeriod.ms = Number(
+  new URLSearchParams(location.search).get("quietMs") ?? quietRunPeriod.ms,
+);
 queryClient.setQueryDefaults(authKeys.currentUser(), { staleTime: Infinity });
 queryClient.setQueryData(authKeys.currentUser(), {
   id: "sam",
