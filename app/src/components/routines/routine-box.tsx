@@ -247,7 +247,10 @@ export function RoutineBox({
       </AnimatePresence>
 
       {examples?.length ? (
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div
+          className="mt-3 flex flex-wrap gap-2"
+          data-slot="routine-examples"
+        >
           {examples.map((example) => (
             <WorkButton
               className="h-auto max-w-full whitespace-normal py-1 text-left"
