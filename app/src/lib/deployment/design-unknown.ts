@@ -101,9 +101,7 @@ export type DesignReads = {
  * screen, a component drawn on its own) is false, as it always was: no frame of either design is
  * drawn there.
  */
-export function designOf(
-  reads: DesignReads,
-): boolean | "waiting" | "failed" {
+export function designOf(reads: DesignReads): boolean | "waiting" | "failed" {
   if (reads.answer !== undefined) return reads.answer;
   if (reads.kept !== undefined) return reads.kept;
   if (!reads.asked) return false;

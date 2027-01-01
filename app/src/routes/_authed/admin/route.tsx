@@ -1,5 +1,6 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
+import { AppFrameSkeleton } from "@/components/layout/app-frame-skeleton";
 import { ConfigurationFrame } from "@/components/layout/configuration-frame";
 import {
   LazySettingsFrame,
@@ -7,7 +8,6 @@ import {
 } from "@/components/settings-frame/lazy";
 import { BotListScopeProvider } from "@/lib/agents/list-scope";
 import { adminGate } from "@/lib/auth/admin-gate";
-import { AppFrameSkeleton } from "@/components/layout/app-frame-skeleton";
 import { useFrameDesign } from "@/lib/deployment/queries";
 import { learningOfferedQueryOptions } from "@/lib/learning/queries";
 import { loadFirstScreen } from "@/lib/route-data";

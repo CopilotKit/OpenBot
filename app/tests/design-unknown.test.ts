@@ -17,8 +17,12 @@ import { askAgainAfterMs, unavailableSaid } from "@/lib/load-failure";
 
 describe("which design to draw", () => {
   test("the server's answer, then the kept one, and only a real no is today's design", () => {
-    expect(designOf({ answer: true, kept: false, asked: true, failed: false })).toBe(true);
-    expect(designOf({ answer: false, kept: true, asked: true, failed: false })).toBe(false);
+    expect(
+      designOf({ answer: true, kept: false, asked: true, failed: false }),
+    ).toBe(true);
+    expect(
+      designOf({ answer: false, kept: true, asked: true, failed: false }),
+    ).toBe(false);
     expect(designOf({ kept: true, asked: true, failed: true })).toBe(true);
     expect(designOf({ kept: false, asked: true, failed: false })).toBe(false);
     expect(designOf({ asked: true, failed: false })).toBe("waiting");
@@ -30,7 +34,10 @@ describe("which design to draw", () => {
   test("a failed read is said as OpenBot holding off, and asked again later each time", () => {
     designAnswered();
     // A proxy's 503 for a server that is down: no sentence of OpenBot's, no Retry-After.
-    const proxy = new ClientError("Couldn't load what OpenBot offers you.", 503);
+    const proxy = new ClientError(
+      "Couldn't load what OpenBot offers you.",
+      503,
+    );
     const first = new DesignUnknownError(proxy, 1000, 1);
     expect(unavailableSaid(first)).toBe(DESIGN_UNKNOWN_SAID);
     expect(askAgainAfterMs(first)).toBe(2_000);

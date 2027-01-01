@@ -144,7 +144,9 @@ export function AppFrameSkeleton({
   if (design === undefined) return <NeutralPending>{line}</NeutralPending>;
   if (design)
     return (
-      <NewDesignSkeleton list={!isInboxPath(pathname)}>{line}</NewDesignSkeleton>
+      <NewDesignSkeleton list={!isInboxPath(pathname)}>
+        {line}
+      </NewDesignSkeleton>
     );
   // A page no section owns opens on Conversations, as `SectionProvider` does on a first page.
   const section = sectionForPath(pathname, SECTION_ROUTES) ?? CONVERSATIONS;

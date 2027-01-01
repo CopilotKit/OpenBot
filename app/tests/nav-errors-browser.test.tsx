@@ -361,7 +361,8 @@ describe.skipIf(!asked)("the new design on a slow server", () => {
 /** How many times the stand-in refused the deployment read. */
 function deploymentRefused(page: Page) {
   return page.evaluate(
-    () => (window as unknown as { deploymentRefused: number }).deploymentRefused,
+    () =>
+      (window as unknown as { deploymentRefused: number }).deploymentRefused,
   );
 }
 
@@ -373,7 +374,10 @@ async function whileHeld(page: Page, shown: string, name: string) {
   await expectSettled(() =>
     page.evaluate(() => (window as unknown as { held: number }).held),
   ).toBeGreaterThan(0);
-  await page.locator(shown).first().waitFor({ state: "attached", timeout: 30_000 });
+  await page
+    .locator(shown)
+    .first()
+    .waitFor({ state: "attached", timeout: 30_000 });
   // Two frames: whatever was drawn has been painted.
   await page.evaluate(
     () =>

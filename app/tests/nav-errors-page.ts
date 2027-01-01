@@ -145,8 +145,7 @@ const FRAMES_SEEN = () => {
     ];
     for (const one of all) {
       const when = `${Math.round(performance.now())}ms ${location.pathname}`;
-      if (one.matches(OLD))
-        old.push(`${when} ${one.outerHTML.slice(0, 120)}`);
+      if (one.matches(OLD)) old.push(`${when} ${one.outerHTML.slice(0, 120)}`);
       // The new design's placeholder while the sign-in checks run is not its frame.
       if (one.hasAttribute("data-frame-placeholder")) continue;
       if (one.classList.contains("app-frame")) drawn.today += 1;
