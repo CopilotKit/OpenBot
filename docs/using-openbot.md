@@ -357,7 +357,7 @@ the list to continue from the first new row.
   everyone else keeps it, with everything said in it, and someone else in it owns it from then on.
   You can't undo it. Nobody can delete a shared conversation for everyone in it.
   **Leave conversation** asks first, and while others are in it, tells you to make someone else the
-  owner in **People in this conversation** first.
+  owner in **People in this group** first.
 - Inside the conversation, **Conversation options** (the **...** at the end of its top bar) opens
   **Subthread options**: **Back to** its Bot (the first Bot it was started with, or the first of its
   Bots you can use when that one isn't yours, or **Back to Home** when none of its Bots is yours),
@@ -3747,7 +3747,7 @@ A Bot someone else brought in is drawn in its own colour, even if it isn't one o
 deleted their account says **Deleted user**; **Someone who left** appears only where your OpenBot can't say who it was,
 such as an OpenBot from before names were kept.
 
-In **People in this conversation**, the person who owns a shared conversation sees "Owner" under their name. If you
+In **People in this group**, the person who owns a shared conversation sees "Owner" under their name. If you
 own it, each person in it has **Make owner** beside their name. Tap it, then **Make owner** again to confirm, and they
 own it from then on: they decide who is in the conversation, and you stay in it like anyone else, so you can now leave
 it. The sheet says who the owner is now, and everyone in the conversation sees a line saying who made whom the owner.
