@@ -34,6 +34,7 @@ import { seedMessage } from "@/components/channels/transcript-messages";
 import { useUnsentNotice } from "@/components/channels/unsent-notice";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
+import { Button } from "@/components/ui/button";
 import {
   type AgentProfile,
   agentListQueryOptions,
@@ -52,6 +53,7 @@ import {
   type Failure,
   failureOf,
   failureSaid,
+  isHeld,
   loadFailure,
 } from "@/lib/load-failure";
 import { useBoxModelControl } from "@/lib/models/model-control";
@@ -203,7 +205,9 @@ function NewConversation({ composition }: { composition: string }) {
   });
   const {
     data: profiles,
-    isError: rosterError,
+    isFetched: rosterAnswered,
+    isFetching: readingRoster,
+    refetch: retryRoster,
     error: rosterFailure,
   } = useQuery(agentListQueryOptions());
   /**
@@ -272,7 +276,7 @@ function NewConversation({ composition }: { composition: string }) {
     needsUrlAgentDetail && detailPending && !detailError;
   const urlAgentDetailFailed = needsUrlAgentDetail && detailError && !fetched;
   const loadError =
-    rosterError && profiles === undefined
+    rosterAnswered && profiles === undefined
       ? loadFailure(
           rosterFailure,
           "Couldn't load your Bots. Try again in a moment.",
@@ -593,7 +597,8 @@ function NewConversation({ composition }: { composition: string }) {
     }
   };
 
-  if (profiles === undefined && !rosterError) return null;
+  // Only the first wait is blank. A retry keeps the notice, its focus and the disabled box.
+  if (profiles === undefined && !rosterAnswered) return null;
 
   return (
     <div className="flex h-full flex-col">
@@ -775,9 +780,24 @@ function NewConversation({ composition }: { composition: string }) {
         sendAgainKey={draftKey}
         notice={
           loadError || error ? (
-            <p className="px-3.5 pb-2 text-sm text-destructive" role="alert">
-              {loadError ?? failureSaid(error)}
-            </p>
+            <div className="flex items-center gap-3 px-3.5 pb-2">
+              <p className="text-sm text-destructive" role="alert">
+                {loadError ?? failureSaid(error)}
+              </p>
+              {profiles === undefined && !isHeld(rosterFailure) && (
+                <Button
+                  aria-busy={readingRoster}
+                  className="shrink-0 phone:min-h-11"
+                  disabled={readingRoster}
+                  focusableWhenDisabled
+                  onClick={() => void retryRoster()}
+                  size="sm"
+                  variant="outline"
+                >
+                  {readingRoster ? "Trying again…" : "Try again"}
+                </Button>
+              )}
+            </div>
           ) : unsent.notice ? (
             unsent.notice
           ) : askedForBot && recipients.length === 0 ? (

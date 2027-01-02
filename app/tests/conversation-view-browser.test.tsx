@@ -18,7 +18,7 @@ import { test } from "./renderer-crash";
  * which conversations it shows and whether the page is visible (`conversationView`,
  * api/asyncapi.yaml), and the server counts a run as watched only in its own conversation, seen.
  *
- * In Chromium and WebKit, through the app's own gate and frame (the sidebar holds the socket) and a
+ * In Chromium and WebKit, through the app's own gate and frame (LiveUpdates holds the socket) and a
  * conversation page that says it is on screen as every one does (`useMarkOpenChannelRead`), over
  * real HTTP and a real WebSocket to a server on this machine, which records what the page sends.
  * Hiding is told to the page as the Page Visibility API tells it (`visibility`, below).

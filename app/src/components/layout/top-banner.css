@@ -110,6 +110,14 @@
   color: var(--muted-foreground);
 }
 
+/* The strip clears button shadows, including the button's usual keyboard ring. */
+.redesign-shell
+  [data-slot="top-banner"]
+  :is([data-slot="button"], a):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
 /* A warning is in the design's alert colour, and so is anything the banner says went wrong. */
 .redesign-shell [data-slot="top-banner"][data-tone] :is(p, span, svg),
 .redesign-shell [data-slot="top-banner"] .text-destructive,

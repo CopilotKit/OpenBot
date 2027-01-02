@@ -1,6 +1,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import ts from "typescript";
 import { appName, catalogueName, vendorName } from "./app-name";
 import { approvalWords, appToolName, connectorName } from "./tool-name";
 
@@ -191,8 +192,73 @@ test("the shared readers name apps by the same rule: tool lines, approvals, and 
  */
 const REPO = join(import.meta.dir, "..");
 const ROOTS = ["app/src", "shared", "desktop/src", "mobile/src"];
-const SECOND_LIST =
-  /(^|[\s{,])["']?(googlecalendar|googlesheets|hubspot|openbot-settings)["']?\s*:/m;
+const NAME_KEYS = new Set([
+  "googlecalendar",
+  "googlesheets",
+  "hubspot",
+  "openbot-settings",
+]);
+const CANDIDATE = new RegExp([...NAME_KEYS].join("|"));
+
+/** A key can pick artwork or a suggested task. Check its value, never exempt the whole file. */
+function listsAppNames(source: string, path = "apps.tsx"): boolean {
+  if (!CANDIDATE.test(source)) return false;
+  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest);
+  const pictures = new Set<string>();
+  for (const statement of file.statements) {
+    if (!ts.isImportDeclaration(statement)) continue;
+    const name = statement.importClause?.name;
+    const asset = statement.moduleSpecifier;
+    if (name && ts.isStringLiteral(asset) && asset.text.endsWith(".svg"))
+      pictures.add(name.text);
+  }
+
+  function visit(node: ts.Node): true | undefined {
+    if (ts.isPropertyAssignment(node)) {
+      const key = ts.isComputedPropertyName(node.name)
+        ? node.name.expression
+        : node.name;
+      if (
+        (ts.isIdentifier(key) || ts.isStringLiteralLike(key)) &&
+        NAME_KEYS.has(key.text)
+      ) {
+        const value = node.initializer;
+        const picture = ts.isIdentifier(value) && pictures.has(value.text);
+        const glyph =
+          ts.isPropertyAccessExpression(value) &&
+          ts.isIdentifier(value.expression) &&
+          value.expression.text === "ChatIcon";
+        const task =
+          ts.isObjectLiteralExpression(value) &&
+          value.properties.every(
+            (part) =>
+              ts.isPropertyAssignment(part) &&
+              ts.isIdentifier(part.name) &&
+              ["text", "needsComputer", "interactive"].includes(part.name.text),
+          );
+        if (!picture && !glyph && !task) return true;
+      }
+    }
+    return ts.forEachChild(node, visit);
+  }
+  return visit(file) === true;
+}
+
+test("marks and suggested tasks are allowed, but names in the same file still count", () => {
+  const marks = `
+    import googleCalendar from "./google-calendar.svg";
+    const marks = { googlecalendar: googleCalendar, "openbot-settings": ChatIcon.globalSettings };
+    const suggestions = { hubspot: { text: "Summarize my open deals" } };
+  `;
+  expect(listsAppNames(marks)).toBe(false);
+  for (const entry of [
+    'googlecalendar: "Google Calendar"',
+    '["openbot-settings"]: "Openbot Settings"',
+    "hubspot: anotherSpelling",
+    'googlesheets: /* old title */ "Composio Google Sheets"',
+  ])
+    expect(listsAppNames(`${marks} const titles = { ${entry} };`)).toBe(true);
+});
 
 function* sources(directory: string): Generator<string> {
   let names: string[];
@@ -210,24 +276,13 @@ function* sources(directory: string): Generator<string> {
   }
 }
 
-/*
- * Keyed by an app, naming none: onboarding's ten most used apps (`MOST_USED`), each key mapped to
- * the app's bundled mark or to the first task it suggests. Every name they show still comes from
- * `appName`.
- */
-const KEYED_NOT_NAMED = [
-  join("app", "src", "components", "onboarding", "brand-marks.ts"),
-  join("app", "src", "lib", "onboarding", "first-task.ts"),
-];
-
 test("only the one naming rule keeps a list of app names", () => {
   const offenders = ROOTS.flatMap((root) => [
     ...sources(join(REPO, root)),
   ]).filter(
     (path) =>
-      !path.endsWith(join("shared", "app-name.ts")) &&
-      !KEYED_NOT_NAMED.some((file) => path.endsWith(file)) &&
-      SECOND_LIST.test(readFileSync(path, "utf8")),
+      path !== join(REPO, "shared", "app-name.ts") &&
+      listsAppNames(readFileSync(path, "utf8"), path),
   );
   expect(offenders.map((path) => relative(REPO, path))).toEqual([]);
 });

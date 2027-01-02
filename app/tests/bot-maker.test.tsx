@@ -27,7 +27,7 @@ import {
   redesignQueryOptions,
 } from "@/lib/deployment/queries";
 import { queryClient as appQueryClient } from "@/query-client";
-import { DEPLOYMENT_PATH, deploymentResponse } from "./admin-settings-api";
+import { DEPLOYMENT_PATH, deploymentBody } from "./admin-settings-api";
 import { GIVEABLE_APPS_PATH, giveableAppsResponse } from "./bot-grants-api";
 import {
   answerBotsList,
@@ -103,10 +103,19 @@ let duplicateBodies: unknown[] = [];
 let changes: { path: string; body: Record<string, unknown> }[] = [];
 /** Whether a Bot can run inside OpenBot here (getDeployment's `builtInBots`). */
 let builtIn = true;
+/** Whether Bot Admin is offered here (getDeployment's `botAdmin`). */
+let botAdmin = false;
+/** Each Bot's INSTRUCTIONS.md, as getBotDetermined answers it where Bot Admin is offered. */
+let instructionsFiles: Record<string, string> = {};
+/** Each replaceBotInstructions sent: the Bot's address and its body. */
+let fileWrites: { path: string; body: unknown }[] = [];
 
 beforeEach(() => {
   appQueryClient.clear();
   builtIn = true;
+  botAdmin = false;
+  instructionsFiles = {};
+  fileWrites = [];
   listed = [];
   giveable = [];
   creates = [];
@@ -121,7 +130,20 @@ beforeEach(() => {
       const method = (init?.method ?? "GET").toUpperCase();
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       if (path === DEPLOYMENT_PATH)
-        return deploymentResponse({ edition: "team", builtInBots: builtIn });
+        return Response.json({
+          ...deploymentBody({ edition: "team", builtInBots: builtIn }),
+          botAdmin,
+        });
+      const filed = Object.keys(instructionsFiles).find(
+        (id) => path === `${botPath(id)}/determined`,
+      );
+      if (filed && method === "GET")
+        return Response.json(determinedFolder(filed));
+      if (path === `${botPath("agent_copy")}/determined/instructions`) {
+        fileWrites.push({ path, body });
+        instructionsFiles.agent_copy = body.text;
+        return Response.json(determinedFolder("agent_copy").instructions);
+      }
       const list = answerBotsList(input, init, { visible: listed });
       if (list) return list;
       if (path === BOTS_PATH && method === "POST") {
@@ -171,6 +193,23 @@ beforeEach(() => {
 afterEach(() => {
   global.fetch = originalFetch;
 });
+
+/** A Bot's determined/ folder as getBotDetermined answers it: its INSTRUCTIONS.md and no skills. */
+function determinedFolder(botId: string) {
+  return {
+    botId,
+    instructions: {
+      path: "INSTRUCTIONS.md",
+      supported: true,
+      text: instructionsFiles[botId] ?? "",
+      edited: false,
+      editedBy: null,
+      editedAt: null,
+      maxLength: 20000,
+    },
+    skills: [],
+  };
+}
 
 async function draw(screen: ReactNode, redesign = true) {
   const queryClient = new QueryClient({
@@ -410,6 +449,115 @@ test("a duplicate is named as a copy, made by the server, then changed to what t
   expect(changes[0]?.body.finish).toBe("teal");
   // Shared with the organization, the source; the copy starts private.
   expect(changes[0]?.body.visibility).toBe("private");
+});
+
+/*
+ * A copy's Instructions are what the original is told, never its What it does in their place, and an
+ * edit goes where the copy keeps them. Found 1 Jan 2027: the dialog showed the original's description
+ * as its Instructions and saved an edit as the copy's description, so what the copy is told never
+ * changed.
+ */
+test("a copy shows the instructions its original is told, and an edit replaces the copy's INSTRUCTIONS.md", async () => {
+  botAdmin = true;
+  const source = botOf("agent_src", "Expense Review", {
+    roleDescription: "Checks receipts.",
+  });
+  instructionsFiles = { agent_src: "Never guess an amount." };
+  listed = [source];
+  const created: string[] = [];
+  const { view, user } = await draw(
+    <BotMaker
+      copyFrom={source}
+      onClose={() => {}}
+      onCreated={(id) => created.push(id)}
+      open
+    />,
+  );
+  const guide = (await view.findByLabelText(
+    "Instructions",
+  )) as HTMLTextAreaElement;
+  await waitFor(() => expect(guide.value).toBe("Never guess an amount."));
+  expect(guide.readOnly).toBe(false);
+  await user.type(guide, " Cite the receipt.");
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await waitFor(() => expect(created).toEqual(["agent_copy"]));
+  expect(fileWrites).toEqual([
+    {
+      path: `${botPath("agent_copy")}/determined/instructions`,
+      body: { text: "Never guess an amount. Cite the receipt." },
+    },
+  ]);
+  // What it does stays the original's (an older server is sent the whole Bot, as it was).
+  expect(
+    changes.every(
+      (change) =>
+        change.body.roleDescription === undefined ||
+        change.body.roleDescription === "Checks receipts.",
+    ),
+  ).toBe(true);
+});
+
+test("a copy of a Bot with instructions of its own shows them read-only, and sends neither them nor its description", async () => {
+  const source = botOf("agent_src", "Everyday", {
+    roleDescription: "Your everyday Bot.",
+    instructions: "Keep every answer to three bullets.",
+  });
+  listed = [source];
+  const created: string[] = [];
+  const { view, user } = await draw(
+    <BotMaker
+      copyFrom={source}
+      onClose={() => {}}
+      onCreated={(id) => created.push(id)}
+      open
+    />,
+  );
+  const guide = (await view.findByLabelText(
+    "Instructions",
+  )) as HTMLTextAreaElement;
+  await waitFor(() =>
+    expect(guide.value).toBe("Keep every answer to three bullets."),
+  );
+  expect(guide.readOnly).toBe(true);
+  expect(guide.getAttribute("aria-describedby")).toBe("mkKeptNote");
+  await settle();
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await waitFor(() => expect(created).toEqual(["agent_copy"]));
+  expect(
+    changes.every(
+      (change) =>
+        change.body.roleDescription === undefined ||
+        change.body.roleDescription === "Your everyday Bot.",
+    ),
+  ).toBe(true);
+  expect(fileWrites).toEqual([]);
+});
+
+test("a copy of a Bot that runs on What it does changes it there when its instructions are edited", async () => {
+  const source = botOf("agent_src", "Expense Review", {
+    roleDescription: "Check receipts.",
+  });
+  listed = [source];
+  const created: string[] = [];
+  const { view, user } = await draw(
+    <BotMaker
+      copyFrom={source}
+      onClose={() => {}}
+      onCreated={(id) => created.push(id)}
+      open
+    />,
+  );
+  const guide = (await view.findByLabelText(
+    "Instructions",
+  )) as HTMLTextAreaElement;
+  await waitFor(() => expect(guide.value).toBe("Check receipts."));
+  await user.type(guide, " Flag duplicates.");
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await waitFor(() => expect(created).toEqual(["agent_copy"]));
+  expect(changes[0]?.body.roleDescription).toBe(
+    "Check receipts. Flag duplicates.",
+  );
+  expect(fileWrites).toEqual([]);
 });
 
 test("a Bot made opens its main chat, and its page when the chat can't open", async () => {

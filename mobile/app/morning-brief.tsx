@@ -3,7 +3,7 @@ import { useState } from "react";
 import { ME, ORGANIZATION_ID } from "../src/api";
 import { updateMorningBriefSettings } from "../src/api/generated/tasks/tasks";
 import { authClient } from "../src/auth";
-import { TimeZoneNotice } from "../src/chief-of-staff";
+import { BriefPausedNotice, TimeZoneNotice } from "../src/chief-of-staff";
 import {
   Notice,
   Row,
@@ -98,6 +98,8 @@ export default function MorningBriefScreen() {
               />
             ) : null}
           </Rows>
+          {/* Its Chief of Staff paused itself: no brief comes until it is turned back on. */}
+          <BriefPausedNotice enabled={enabled} />
           <TimeZoneNotice
             kept={brief.timeZone}
             disabled={locked}

@@ -25,6 +25,7 @@ const BOT_MODEL_NOT_ALLOWED = "BOT_MODEL_NOT_ALLOWED";
 export async function saveConversationModel(
   channelId: string,
   pick: ConversationModelInput,
+  signal?: AbortSignal,
 ): Promise<ConversationModel> {
   return replaceModelChoice(
     organizationId(),
@@ -32,7 +33,7 @@ export async function saveConversationModel(
     channelId,
     pick,
     { "Idempotency-Key": idempotencyKey() },
-    { fallback: FALLBACK },
+    { signal, fallback: FALLBACK },
   );
 }
 

@@ -40,8 +40,11 @@ import {
   unofferedTool,
 } from "@/lib/plugins/tool-result";
 import { queryClient } from "@/query-client";
+import { appAccess } from "./app-access-fixture";
 import { CALLS as BOT_ADMIN_INSTRUCTIONS_CALLS } from "./bot-admin-instructions-cards.calls";
 import { BOT_FOLDERS_CALLS } from "./bot-folders-card.calls";
+import { botAppPath, botAppResponse } from "./bot-grants-api";
+import { botPath, botResponse, sentRequest } from "./bots-api";
 import { CALLS as GOAL_TRIGGER_CALLS } from "./goal-trigger-tool-cards.calls";
 import { LICENCE_CALLS } from "./licence.calls";
 import { perceivedText } from "./perceived-text";
@@ -94,7 +97,27 @@ const originalFetch = globalThis.fetch;
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
   globalThis.fetch = Object.assign(
-    async () => Response.json({ error: "not served" }, { status: 404 }),
+    async (input: RequestInfo | URL) => {
+      // The added connector's status is read live, even when the tool result says it is ready.
+      const { path } = sentRequest(input);
+      if (path === botPath("general"))
+        return botResponse({
+          id: "general",
+          name: "General Assistant",
+          mine: true,
+        });
+      if (path === botAppPath("general", "sandbar"))
+        return botAppResponse(
+          appAccess({
+            key: "sandbar",
+            displayName: "Sandbar",
+            source: "address",
+            connect: null,
+            state: "ready",
+          }),
+        );
+      return Response.json({ error: "not served" }, { status: 404 });
+    },
     { preconnect: originalFetch.preconnect },
   );
 });
@@ -925,6 +948,14 @@ async function drawnCard(name: string, result: string | undefined) {
     </QueryClientProvider>,
   );
   await waitFor(() => expect(view.container.textContent).not.toBe(""));
+  if (name === `${SETTINGS_TOOL_PREFIX}add_custom_mcp`)
+    await waitFor(() => {
+      const status = view.container.querySelector(
+        '[data-app-access="sandbar"]',
+      );
+      expect(status?.getAttribute("data-state")).toBe("ready");
+      expect(status?.textContent).not.toBe("");
+    });
   await settleReactWork();
   const drawn = {
     states: [...view.container.querySelectorAll("[data-state]")].map((node) =>

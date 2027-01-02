@@ -14,10 +14,6 @@ const BotSettingsPanel = lazyPanelView(
   () => import("./bot-settings-panel"),
   "BotSettingsPanel",
 );
-const BotPinToggle = lazyPanelView(
-  () => import("./bot-settings-panel"),
-  "BotPinToggle",
-);
 const BotPage = lazyPanelView(() => import("./bot-settings-panel"), "BotPage");
 const ExploreBots = lazyPanelView(
   () => import("./explore-bots"),
@@ -46,7 +42,6 @@ export function openBotSettings(
     { name: BOT_SETTINGS_PANEL, view: null, chat: chatId, bot: botId },
     "Bot settings",
     <BotSettingsPanel botId={botId} chatId={chatId} />,
-    { actions: <BotPinToggle botId={botId} /> },
   );
 }
 

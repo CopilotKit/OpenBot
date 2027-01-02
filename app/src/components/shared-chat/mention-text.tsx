@@ -7,8 +7,6 @@ import {
   useContext,
   useMemo,
 } from "react";
-import { BotOrb } from "@/components/agents/bot-orb";
-import { IconUserCircle02 } from "@/components/icons";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { isUsableBot } from "@/lib/agents/usable";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
@@ -16,6 +14,7 @@ import {
   type MentionTarget,
   tokenParts,
 } from "@/lib/shared-conversations/mention-parts";
+import { MentionLabel } from "./mention-label";
 
 /**
  * Whom the messages below can tag. None by default: every tag stays words, as where nothing says
@@ -37,8 +36,15 @@ export function BotMentionable({ children }: { children: ReactNode }) {
   );
 }
 
+// A transcript can mount because its page just failed to load the roster. Retrying from
+// either mention provider would send /channel/new back to pending and unmount the transcript,
+// only to mount it again on every failure. The page owns recovery. Both still see its result.
+function useMentionBots() {
+  return useQuery({ ...agentListQueryOptions(), retryOnMount: false }).data;
+}
+
 function KnownBots({ children }: { children: ReactNode }) {
-  const { data: bots } = useQuery(agentListQueryOptions());
+  const bots = useMentionBots();
   const mentionable = useMemo(
     () =>
       (bots ?? []).map((bot) => ({
@@ -79,7 +85,7 @@ export function OpensBots({ children }: { children: ReactNode }) {
 
 function OpensBotsHere({ children }: { children: ReactNode }) {
   const openMainChat = useOpenMainChat();
-  const { data: usable } = useQuery(agentListQueryOptions());
+  const usable = useMentionBots();
   const open = useCallback(
     (botId: string) =>
       isUsableBot(usable, botId) ? () => void openMainChat.open(botId) : null,
@@ -143,25 +149,7 @@ export function MentionText({
                 }
               : {})}
           >
-            {who.bot ? (
-              <BotOrb
-                finish={who.bot.finish}
-                name={who.name}
-                seed={who.bot.seed}
-                size={16}
-              />
-            ) : (
-              <IconUserCircle02
-                aria-hidden
-                className="size-4 flex-none text-muted-foreground"
-                data-slot="mention-person"
-              />
-            )}
-            <b className="min-w-0 truncate font-[545]" dir="auto">
-              {/* A screen reader hears the @ as it was written. */}
-              <span className="sr-only">@</span>
-              {who.name}
-            </b>
+            <MentionLabel bot={who.bot} name={who.name} />
           </Chip>
         );
       })}

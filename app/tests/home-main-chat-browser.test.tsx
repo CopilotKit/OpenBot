@@ -70,6 +70,8 @@ const SALES = {
   packageBotId: null,
 };
 
+let roster = [LEAD, SALES];
+
 const json = (body: unknown, status = 200) =>
   Response.json(body, {
     status,
@@ -228,10 +230,18 @@ async function mainChatServer(request: Request): Promise<Response | undefined> {
       mainConversations: true,
       attachmentsSentWithMessage: true,
     });
-  if (path === `${ORGANIZATION}/bots`)
-    return json({ bots: [LEAD, SALES], nextCursor: null });
-  if (path === `${ORGANIZATION}/bots/${SALES.id}`) return json({ bot: SALES });
-  if (path === `${ORGANIZATION}/bots/${BOT_ID}`) return json({ bot: LEAD });
+  if (path === `${ORGANIZATION}/bots`) {
+    const start = Number(url.searchParams.get("cursor") ?? 0);
+    const end = start + Number(url.searchParams.get("limit") ?? 100);
+    return json({
+      bots: roster.slice(start, end),
+      nextCursor: end < roster.length ? String(end) : null,
+    });
+  }
+  if (method === "GET" && path.startsWith(`${ORGANIZATION}/bots/`)) {
+    const bot = roster.find((one) => path === `${ORGANIZATION}/bots/${one.id}`);
+    if (bot) return json({ bot });
+  }
   const main = path.match(/\/bots\/([^/]+)\/main-conversation$/);
   if (main && method === "POST") {
     const chat = mainOf(main[1] ?? "");
@@ -365,6 +375,7 @@ async function pickInChooser(
  * thread the runtime plays, and a main chat opened after it was not empty, so it never greeted.
  */
 function freshScene() {
+  roster = [LEAD, SALES];
   conversations.clear();
   sent.length = 0;
   server.reset();
@@ -422,6 +433,384 @@ async function openAndStill(page: Page, slot: string): Promise<void> {
 
 describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
   for (const engine of engines)
+    test(`Home controls stay reachable on a phone and tablet with doubled text in ${engine}`, async () => {
+      freshScene();
+      const page = await open(engine, PHONE, "dark", "/");
+      await box(page).waitFor();
+      await page.addStyleTag({ content: "html {font-size: 200%;}" });
+      await box(page).fill("Draft a reply");
+      const send = page.getByRole("button", { name: "Send message" });
+      const recipient = page.getByRole("combobox", { name: /^Send to/ });
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: PHONE.height });
+        await styleConversation(page);
+        await shoot(page, shots, `home-double-text-${width}-${engine}`);
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(width);
+        const head = page.locator(
+          ".shell-rails-toggle, .shell-home-billing, .shell-workspace, [data-head-search]",
+        );
+        const rects = await head.evaluateAll((rows) =>
+          rows
+            .filter((r) => r.getClientRects().length)
+            .map((r) => r.getBoundingClientRect())
+            .sort((a, b) => a.left - b.left)
+            .map((r) => ({
+              left: r.left,
+              right: r.right,
+              center: r.top + r.height / 2,
+            })),
+        );
+        expect(rects.length).toBeGreaterThanOrEqual(3);
+        // Keep the corner controls on the same 48px bar, with separate tap targets.
+        for (const [index, rect] of rects.entries()) {
+          expect(rect.center).toBe(24);
+          expect(rect.left).toBeGreaterThanOrEqual(
+            rects[index - 1]?.right ?? 0,
+          );
+        }
+        // Playwright scrolls a target into view for a click. Check it is already inside the window.
+        for (const control of [send, recipient]) {
+          const rect = await control.boundingBox();
+          if (!rect) throw new Error("Missing Home control");
+          expect(rect.x).toBeGreaterThanOrEqual(0);
+          expect(rect.x + rect.width).toBeLessThanOrEqual(width);
+          await control.click({ trial: true });
+        }
+      }
+      await page.setViewportSize({ width: 844, height: PHONE.height });
+      const topic = page.getByRole("button", { name: "New Subthread" });
+      await topic.waitFor();
+      await styleConversation(page);
+      await shoot(page, shots, `topic-double-text-${engine}`);
+      expect(
+        await topic.evaluate(
+          (el) =>
+            el.scrollHeight <= el.clientHeight + 1 &&
+            parseFloat(getComputedStyle(el).lineHeight) >=
+              parseFloat(getComputedStyle(el).fontSize),
+        ),
+      ).toBe(true);
+      await page.close();
+    });
+
+  for (const engine of engines)
+    test(`Send to stays in order until reopened, with the keyboard or touch in ${engine}`, async () => {
+      freshScene();
+      const page = await open(engine, { width: 320, height: 568 }, "dark", "/");
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      const pill = page.locator("[data-slot=home-recipient]");
+      const search = page.getByRole("combobox", { name: "Search Bots" });
+      const rows = page.getByRole("option");
+      await pill.waitFor();
+      await styleConversation(page);
+      await box(page).click();
+      await page.keyboard.type("Keep this.");
+      await pill.press("Enter");
+      await search.waitFor();
+      await styleConversation(page);
+      const stayed = await search.evaluateHandle((input) => {
+        const menu = input.closest("[data-slot=combobox-content]");
+        if (!menu) throw new Error("Missing picker");
+        // Check the actual order from selection until the closing menu disappears.
+        const order = () =>
+          Array.from(
+            menu.querySelectorAll("[role=option]"),
+            (row) => row.textContent,
+          ).join("|");
+        const before = order();
+        let stable = true;
+        const observer = new MutationObserver(() => {
+          if (menu.isConnected && order() !== before) stable = false;
+        });
+        observer.observe(menu, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+        });
+        return () => {
+          observer.disconnect();
+          return stable;
+        };
+      });
+      await page.getByRole("option", { name: "Sales" }).tap();
+      const held = await stayed.evaluate((read) => read());
+      // Reopen without waiting out the close. The new recipient now leads and is selected.
+      await pill.press("Enter");
+      await styleConversation(page);
+      expect(
+        await search.evaluate((field) => field === document.activeElement),
+      ).toBe(true);
+      await expectSettled(() =>
+        rows.first().getAttribute("aria-selected"),
+      ).toBe("true");
+      await expectSettled(() => rows.first().innerText()).toBe("Sales");
+      expect(held).toBe(true);
+      // The next key moves from the selected first row to the second, exactly once.
+      await search.press("ArrowDown");
+      await expectSettled(() =>
+        search.getAttribute("aria-activedescendant"),
+      ).toBe(await rows.nth(1).getAttribute("id"));
+      await search.press("Escape");
+      await search.waitFor({ state: "hidden" });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await pill.tap();
+      await search.waitFor();
+      await page.setViewportSize({ width: 320, height: 340 });
+      await search.fill("gen");
+      await styleConversation(page);
+      const clear = page.getByRole("button", { name: "Clear search" });
+      const menu = page.locator(".home-recipient-menu");
+      expect(
+        await menu.evaluate((el) => getComputedStyle(el).animationName),
+      ).toBe("none");
+      for (const control of [clear, rows.first()]) {
+        const target = await control.boundingBox();
+        expect(target?.height ?? 0).toBeGreaterThanOrEqual(44);
+        expect(target?.width ?? 0).toBeGreaterThanOrEqual(44);
+      }
+      await clear.tap();
+      expect(
+        await search.evaluate((field) => field === document.activeElement),
+      ).toBe(true);
+      await page.getByRole("option", { name: "General Assistant" }).tap();
+      await expectSettled(() =>
+        box(page).evaluate((editor) => editor === document.activeElement),
+      ).toBe(true);
+      await expectSettled(() => box(page).innerText()).toBe("Keep this.");
+      await page.close();
+    });
+
+  for (const engine of engines)
+    test(`Send to reaches all 1,000 Bots without mounting them all in ${engine}`, async () => {
+      freshScene();
+      roster = [
+        LEAD,
+        ...Array.from({ length: 999 }, (_, index) => ({
+          ...SALES,
+          id: `team-${index + 1}`,
+          name: `Team ${String(index + 1).padStart(3, "0")}`,
+        })),
+      ];
+      const page = await open(engine, LAPTOP, "light", "/");
+      const pill = page.locator("[data-slot=home-recipient]");
+      const search = page.getByRole("combobox", { name: "Search Bots" });
+      const options = page.getByRole("option");
+      await pill.waitFor();
+      await styleConversation(page);
+      await pill.press("Enter");
+      await search.waitFor();
+      await styleConversation(page);
+      await options.first().waitFor();
+      await shoot(page, shots, `home-picker-${engine}`);
+
+      // The active option must both exist and be visible in the scroller, even after
+      // a jump beyond the rows drawn at open. Focus stays in the search box.
+      const active = () =>
+        search.evaluate((input) => {
+          const id = input.getAttribute("aria-activedescendant");
+          const row = id ? document.getElementById(id) : null;
+          const list = row?.closest("[role=listbox]");
+          if (!row || !list || input !== document.activeElement) return null;
+          const item = row.getBoundingClientRect();
+          const view = list.getBoundingClientRect();
+          if (item.top < view.top - 1 || item.bottom > view.bottom + 1)
+            return null;
+          return row.textContent;
+        });
+      const monitor = await search.evaluateHandle((input) => {
+        const stale: string[] = [];
+        const check = () => {
+          const id = input.getAttribute("aria-activedescendant");
+          if (input.isConnected && id && !document.getElementById(id))
+            stale.push(id);
+        };
+        const observer = new MutationObserver(check);
+        observer.observe(input.closest(".home-recipient-menu") ?? input, {
+          subtree: true,
+          childList: true,
+          attributeFilter: ["aria-activedescendant", "id"],
+        });
+        return () => {
+          observer.disconnect();
+          return stale;
+        };
+      });
+      // at once: check how many rows are mounted now, before the first key can change them.
+      expect(await options.count()).toBeLessThan(60);
+      await expectSettled(() =>
+        options.first().getAttribute("aria-setsize"),
+      ).toBe("1000");
+      await search.press("ArrowDown");
+      await expectSettled(active).toBe("Team 001");
+      // Scroll independently of keyboard focus. The next arrow still moves one row.
+      await page.getByRole("listbox").evaluate((list) => {
+        list.scrollTop = list.scrollHeight / 2;
+      });
+      await page.getByRole("option", { name: "Team 500" }).waitFor();
+      await search.press("ArrowDown");
+      await expectSettled(active).toBe("Team 002");
+      await search.press("End");
+      await expectSettled(active).toBe("Team 999");
+      await expectSettled(() =>
+        options.last().getAttribute("aria-posinset"),
+      ).toBe("1000");
+      await search.press("ArrowUp");
+      await expectSettled(active).toBe("Team 998");
+      await search.press("Home");
+      await expectSettled(active).toBe(LEAD.name);
+      await search.press("End");
+      await expectSettled(active).toBe("Team 999");
+      await search.fill("Team 67");
+      await expectSettled(() => options.count()).toBe(10);
+      await expectSettled(() =>
+        options.first().getAttribute("aria-setsize"),
+      ).toBe("10");
+      await search.press("ArrowDown");
+      await expectSettled(active).toBe("Team 670");
+      await search.fill("no match");
+      await expectSettled(() => options.count()).toBe(0);
+      await expectSettled(() =>
+        search.getAttribute("aria-activedescendant"),
+      ).toBeNull();
+      await search.press("Escape");
+      await search.press("End");
+      await expectSettled(active).toBe("Team 999");
+      await shoot(page, shots, `home-picker-end-${engine}`);
+      expect(await monitor.evaluate((read) => read())).toEqual([]);
+      await search.press("Enter");
+      await expectSettled(() => pill.innerText()).toBe("Team 999");
+      await pill.press("Enter");
+      await expectSettled(() => options.first().innerText()).toBe("Team 999");
+      await expectSettled(() =>
+        options.first().getAttribute("aria-selected"),
+      ).toBe("true");
+      await page.close();
+    });
+
+  for (const engine of engines)
+    test(`the message box travels from Home, grows on wrap and keeps typing in ${engine}`, async () => {
+      for (const [size, reduce] of [
+        [PHONE, false],
+        [LAPTOP, false],
+        [LAPTOP, true],
+      ] as const) {
+        freshScene();
+        const page = await open(engine, size, "dark", "/");
+        if (!reduce)
+          await page.emulateMedia({ reducedMotion: "no-preference" });
+        await box(page).waitFor();
+        await styleConversation(page);
+        // Sample the live editor each frame. A page fade alone doesn't count as the box
+        // moving, and typing a second line shouldn't replay the controls' entrance.
+        const watch = () =>
+          page.evaluateHandle(() => {
+            const moves = new Set<number>();
+            const before = document
+              .querySelector("form[data-glass]")
+              ?.getBoundingClientRect().top;
+            let origin: number | undefined;
+            let next = 0;
+            const sample = () => {
+              const form = document.querySelector("form[data-glass]");
+              for (const animation of form?.getAnimations({ subtree: true }) ??
+                []) {
+                const effect = animation.effect as KeyframeEffect;
+                const first = effect.getKeyframes()[0];
+                if (
+                  form &&
+                  effect.target === form &&
+                  first?.transform &&
+                  origin === undefined
+                ) {
+                  const top =
+                    form
+                      .closest("[data-slot=message-box-stack]")
+                      ?.getBoundingClientRect().top ?? 0;
+                  origin = top + new DOMMatrix(String(first.transform)).m42;
+                }
+                if (
+                  effect.target === form ||
+                  effect.target?.matches("[data-slot=composer-bar]")
+                ) {
+                  if (
+                    effect
+                      .getKeyframes()
+                      .some((frame) => frame.transform || frame.opacity != null)
+                  ) {
+                    moves.add(Number(effect.getTiming().duration));
+                  }
+                }
+              }
+            };
+            // The box starts its animations during layout, after that frame's callbacks.
+            // Linux WebKit can finish the 165 ms fade before its next frame. Observe
+            // each live form after the box has registered its own resize observer so
+            // the first sample sees the actual start, including on a route change.
+            let current: Element | null = null;
+            let resize: ResizeObserver | undefined;
+            const observeForm = () => {
+              const form = document.querySelector("form[data-glass]");
+              if (!form || form === current) return;
+              current = form;
+              resize?.disconnect();
+              resize = new ResizeObserver(sample);
+              resize.observe(form);
+            };
+            const mounted = new MutationObserver(observeForm);
+            mounted.observe(document.body, { childList: true, subtree: true });
+            observeForm();
+            // Keep sampling between resizes too. A fade on each key would change no size.
+            const frame = () => {
+              sample();
+              next = requestAnimationFrame(frame);
+            };
+            frame();
+            return () => {
+              mounted.disconnect();
+              resize?.disconnect();
+              cancelAnimationFrame(next);
+              return { times: [...moves].sort(), before, origin };
+            };
+          });
+        await box(page).click();
+        await page.keyboard.type("First note");
+        const travel = await watch();
+        await page.locator('[data-slot="composer-send"]').click();
+        await page
+          .locator('[data-place="conversation"] [contenteditable=true]')
+          .waitFor();
+        await styleConversation(page);
+        const trip = await travel.evaluate((read) => read());
+        expect(trip.times).toEqual(reduce ? [] : [165, 300]);
+        // The phone tabs leave during navigation. Start at the position seen before Send.
+        if (!reduce) expect(trip.origin).toBeCloseTo(trip.before ?? 0, 0);
+        await box(page).click();
+        await page.keyboard.type("One line");
+        const wrap = await watch();
+        await page.keyboard.press("Shift+Enter");
+        await page.locator("[data-slot=composer][data-full]").waitFor();
+        await styleConversation(page);
+        expect(await wrap.evaluate((read) => read().times)).toEqual(
+          reduce || size === PHONE ? [] : [180],
+        );
+        const typing = await watch();
+        await page.keyboard.type("Another line");
+        expect(await typing.evaluate((read) => read().times)).toHaveLength(0);
+        expect(
+          await box(page).evaluate(
+            (editor) => document.activeElement === editor,
+          ),
+        ).toBe(true);
+        await expectSettled(() => box(page).innerText()).toContain(
+          "One line\nAnother line",
+        );
+        await page.close();
+      }
+    });
+
+  for (const engine of engines)
     for (const [size, window] of [
       ["laptop", LAPTOP],
       ["phone", PHONE],
@@ -452,8 +841,41 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
           }
           await shoot(page, shots, `home-${size}-${theme}-${engine}`);
 
+          await box(page).click();
+          await page.keyboard.type("Draft the note.");
+          for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowLeft");
           await pill.click();
-          await page.getByRole("combobox", { name: "Search Bots" }).fill("sal");
+          const search = page.getByRole("combobox", { name: "Search Bots" });
+          // A text field gets :focus-visible even when the popup gave it focus after a click.
+          // Its quiet pointer edge leaves room for the full ring when the keyboard takes over.
+          const focus = () =>
+            search.evaluate((field) => {
+              const group = field.closest("[data-slot=input-group]");
+              if (!group) throw new Error("Search has no field");
+              return {
+                active: document.activeElement === field,
+                shadow: getComputedStyle(group).boxShadow,
+                ring:
+                  getComputedStyle(group).outlineStyle === "solid" &&
+                  getComputedStyle(group).outlineWidth === "2px",
+                room:
+                  group.getBoundingClientRect().left -
+                  (group.parentElement?.getBoundingClientRect().left ?? 0),
+                font: Number.parseFloat(getComputedStyle(field).fontSize),
+              };
+            });
+          await expectSettled(async () => (await focus()).active).toBe(true);
+          const pointer = await focus();
+          expect(pointer).toMatchObject({ ring: false, shadow: "none" });
+          expect(pointer.room).toBeGreaterThanOrEqual(8);
+          expect(pointer.font).toBeGreaterThanOrEqual(16);
+          await search.press("ArrowDown");
+          expect(await focus()).toMatchObject({
+            active: true,
+            ring: true,
+            shadow: "none",
+          });
+          await search.fill("sal");
           await page.getByRole("option", { name: "Sales" }).waitFor();
           await shoot(page, shots, `home-send-to-${size}-${theme}-${engine}`);
           await page.getByRole("option", { name: "Sales" }).click();
@@ -461,8 +883,13 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
             .getByRole("combobox", { name: "Send to Sales, choose a Bot" })
             .waitFor();
 
-          await box(page).click();
-          await page.keyboard.type("Draft the renewal note.");
+          await expectSettled(() =>
+            box(page).evaluate((editor) => document.activeElement === editor),
+          ).toBe(true);
+          await page.keyboard.type("renewal ");
+          await expectSettled(() => box(page).innerText()).toBe(
+            "Draft the renewal note.",
+          );
           // Send, as a phone's Return adds a line.
           await page.getByRole("button", { name: "Send message" }).click();
           await page.waitForURL(/\/channel\/main-sales/);

@@ -26,6 +26,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { Composer } from "@/components/channels/composer/composer";
+import { StartElsewhereButton } from "@/components/channels/start-elsewhere-button";
 import { PlanBanner } from "@/components/layout/plan-banner";
 import { OrganizationSettingsPage } from "@/components/organizations/organization-settings-page";
 import { CardNeededDialog } from "@/components/plan/card-needed-dialog";
@@ -420,6 +421,11 @@ test("once the trial is used up, the dialog says so once, and then opens in plac
           sent.push(draft.text);
         }}
       />
+      <StartElsewhereButton
+        botIds={["scout", "ledger"]}
+        names={["Scout", "Ledger"]}
+        text="Summarize this week's signups"
+      />
       <RoutinePage back={{ to: "/" }} routine={routine} />
       <GoalPage back={{ to: "/" }} goal={goal} routines={[]} />
     </>,
@@ -470,6 +476,13 @@ test("once the trial is used up, the dialog says so once, and then opens in plac
 
   const tries: [string, () => HTMLElement][] = [
     ["send a message", () => view.getByLabelText("Send message")],
+    [
+      "start a new group with the unsent message",
+      () =>
+        view.getByRole("button", {
+          name: "Start a new conversation with them",
+        }),
+    ],
     [
       "Run now on a routine",
       () =>

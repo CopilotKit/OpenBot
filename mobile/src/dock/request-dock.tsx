@@ -672,6 +672,7 @@ export function RequestDockShown({
     : Math.min(370, window.height * 0.42 - 44);
 
   let contents: ReactNode = null;
+  let cardShown = false;
   if (writing && replyTarget) {
     const paint = paintOf(replyTarget);
     contents = (
@@ -794,6 +795,7 @@ export function RequestDockShown({
       </View>
     );
   } else if (state.view === "focus" && selected) {
+    cardShown = true;
     contents = (
       <RequestCard
         key={`${selected.id}@${selected.version}`}
@@ -967,14 +969,24 @@ export function RequestDockShown({
         folded(selected)
       ) : (
         <>
-          <ScrollView
-            style={{ maxHeight: contentsHeight }}
-            className="-mx-2.5"
-            contentContainerClassName="px-2.5"
-            keyboardShouldPersistTaps="handled"
-          >
-            {contents}
-          </ScrollView>
+          {cardShown ? (
+            // A card scrolls what it says inside this room and keeps its answers in view below it.
+            <View
+              style={{ maxHeight: contentsHeight }}
+              className="-mx-2.5 px-2.5"
+            >
+              {contents}
+            </View>
+          ) : (
+            <ScrollView
+              style={{ maxHeight: contentsHeight }}
+              className="-mx-2.5"
+              contentContainerClassName="px-2.5"
+              keyboardShouldPersistTaps="handled"
+            >
+              {contents}
+            </ScrollView>
+          )}
           {loadLine}
           {problem ? (
             <Text

@@ -1,6 +1,10 @@
 import type { Message } from "@ag-ui/core";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, Navigate } from "@tanstack/react-router";
+import {
+  CancelledError,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { createFileRoute, Navigate, useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { useDraftSkipApprovals } from "@/components/approvals/skip-approvals";
@@ -10,16 +14,19 @@ import {
   toAgentOptions,
 } from "@/components/channels/composer";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
-import { forgetSavedDraft } from "@/components/channels/composer/saved-draft";
+import {
+  forgetSavedDraft,
+  returnFollowUpTo,
+} from "@/components/channels/composer/saved-draft";
 import { useDraftPicks } from "@/components/channels/composer/use-draft-picks";
-import { ConversationView } from "@/components/channels/conversation-view";
-import { useUnsentNotice } from "@/components/channels/unsent-notice";
-import { seedMessage } from "@/components/channels/transcript-messages";
 import { FILES_AND_LINKS } from "@/components/channels/conversation-files";
+import { ConversationView } from "@/components/channels/conversation-view";
 import {
   FILES_PANEL,
   openDraftFilesPanel,
 } from "@/components/channels/files-side-panel";
+import { seedMessage } from "@/components/channels/transcript-messages";
+import { useUnsentNotice } from "@/components/channels/unsent-notice";
 import { ComputerPanelButton } from "@/components/computer/redesign-computer";
 import {
   ChatIcon,
@@ -27,21 +34,22 @@ import {
   IconArrowRight,
   IconFiles,
 } from "@/components/icons";
-import { Button } from "@/components/ui/button";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { HomeRecipient } from "@/components/main-chat/home-recipient";
 import { SubthreadFirstView } from "@/components/main-chat/subthread-first-view";
 import { BACK_TYPE, HEADING_TYPE } from "@/components/main-chat/type";
 import { useBotsInOwnOrder } from "@/components/main-chat/use-home-main-chat";
+import { useMainChatSend } from "@/components/main-chat/use-main-chat-send";
 import {
   BoxPickers,
   useNarrowBox,
 } from "@/components/main-chat/use-narrow-home-box";
-import { useMainChatSend } from "@/components/main-chat/use-main-chat-send";
 import { keepHomeList } from "@/components/redesign-shell/shell-state";
 import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
+import { Button } from "@/components/ui/button";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { takesNoModelChoice } from "@/lib/bot-agents/queries";
+import { mentionLabel, messagePrompt } from "@/lib/channels/message-box-words";
 import {
   deploymentCapabilitiesQueryOptions,
   redesignQueryOptions,
@@ -50,7 +58,6 @@ import {
   useNoBotComputers,
   useOffersConversationFiles,
 } from "@/lib/deployment/queries";
-import { mentionLabel, messagePrompt } from "@/lib/channels/message-box-words";
 import { finishAttributes } from "@/lib/finish";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { openMainChatNow, useOpenMainChat } from "@/lib/main-chat/mutations";
@@ -62,6 +69,8 @@ import { sendScope } from "@/lib/main-chat/send-scope";
 import { useBoxModelControl } from "@/lib/models/model-control";
 import { useDraftModel } from "@/lib/models/run-model";
 import { newId } from "@/lib/new-id";
+import { anySignal } from "@/lib/older-browsers";
+import { organizationSignal } from "@/lib/organizations/current";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { searchTextEntry } from "@/lib/search-text";
@@ -106,6 +115,7 @@ export const Route = createFileRoute("/_authed/_app/new-subthread")({
 function NewSubthread() {
   const { agent } = Route.useSearch();
   const navigate = Route.useNavigate();
+  const router = useRouter();
   const queryClient = useQueryClient();
   const mainChats = useMainChats();
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
@@ -150,6 +160,26 @@ function NewSubthread() {
   const filesOpen =
     panel?.current?.name === FILES_PANEL && panel.current.chat === draftFiles;
   const [calling, setCalling] = useState(false);
+  // From the press until this draft opens its own conversation, another destination wins.
+  // Even a trip straight back closes the old draft's permission to send or clear the box.
+  const starting = () => {
+    const left = new AbortController();
+    const signal = anySignal([organizationSignal(), left.signal]);
+    const stop = router.subscribe("onBeforeNavigate", ({ hrefChanged }) => {
+      if (hrefChanged) left.abort(new CancelledError({ silent: true }));
+    });
+    return {
+      signal,
+      opening: () => {
+        signal.throwIfAborted();
+        stop();
+      },
+      finish: () => {
+        stop();
+        left.abort();
+      },
+    };
+  };
   /*
    * Call before the first send: the subthread is made under the draft's key, so a send after it, or
    * a second press, finds the same one, and it opens calling (`?call`).
@@ -158,11 +188,17 @@ function NewSubthread() {
     if (calling || stopIfNeedsCard()) return;
     setCalling(true);
     setError(null);
+    const press = starting();
     try {
-      const subthread = await startNewSubthread(queryClient, {
-        botId,
-        startKey: startKey.current,
-      });
+      const subthread = await startNewSubthread(
+        queryClient,
+        {
+          botId,
+          startKey: startKey.current,
+        },
+        press.signal,
+      );
+      press.opening();
       await navigate({
         to: "/channel/$channelId",
         params: { channelId: subthread.id },
@@ -170,8 +206,10 @@ function NewSubthread() {
         replace: true,
       });
     } catch (caught) {
+      if (press.signal.aborted) return;
       setError(failureOf(caught, "Couldn't start the call. Try again."));
     } finally {
+      press.finish();
       setCalling(false);
     }
   };
@@ -194,12 +232,18 @@ function NewSubthread() {
     setError(null);
     unsent.clear();
     setSent(seedMessage(draft.text, messageId.current));
+    const press = starting();
+    const { signal } = press;
+    const keepLater = returnFollowUpTo(DRAFT_KEY);
+    if (!offBox) signal.addEventListener("abort", keepLater, { once: true });
     try {
       const model = await draftModel.atSend({ botId: bot.id });
+      signal.throwIfAborted();
       const pick =
         model && !(await takesNoModelChoice(queryClient, bot))
           ? model.request
           : null;
+      signal.throwIfAborted();
       const tags = sendScope(
         { kind: "main", lead: bot.id },
         draft.agentIds ?? [],
@@ -210,22 +254,42 @@ function NewSubthread() {
          * here, where the person asked for a new subthread; a tag in the main chat itself is a hand-off
          * to its Bot instead (lib/main-chat/send-scope.ts).
          */
-        const { channel: main } = await openMainChatNow(queryClient, bot.id);
+        const { channel: main } = await openMainChatNow(
+          queryClient,
+          bot.id,
+          signal,
+        );
         await sendTagged({
           scope: { action: "new-subthread", botIds: tags.botIds },
           conversationId: main.id,
           members: main.agentIds,
           text: draft.text,
+          messageId: messageId.current,
+          starting: {
+            signal,
+            key: startKey.current,
+            opening: press.opening,
+            discarded: () => {
+              // Only a confirmed deletion makes the next try a different subthread.
+              startKey.current = newId();
+              messageId.current = newId();
+            },
+          },
         });
       } else {
-        const subthread = await sendNewSubthread(queryClient, {
-          botId: bot.id,
-          text: draft.text,
-          startKey: startKey.current,
-          attachments: draft.attachments,
-          pick,
-          skipApprovals: skipApprovals.choice,
-        });
+        const subthread = await sendNewSubthread(
+          queryClient,
+          {
+            botId: bot.id,
+            text: draft.text,
+            startKey: startKey.current,
+            attachments: draft.attachments,
+            pick,
+            skipApprovals: skipApprovals.choice,
+          },
+          signal,
+        );
+        press.opening();
         // In the draft's place, as ChatGPT's new chat becomes the chat: Back goes where it came from.
         // Started from Home's list, it stays there (`keepHomeList`).
         await navigate({
@@ -235,8 +299,12 @@ function NewSubthread() {
           state: keepHomeList,
         });
       }
-      forgetSavedDraft(DRAFT_KEY);
+      if (!signal.aborted && !offBox) {
+        forgetSavedDraft(DRAFT_KEY);
+        keepLater();
+      }
     } catch (caught) {
+      if (signal.aborted) return;
       setSent(null);
       unsent.say(
         caught,
@@ -246,6 +314,9 @@ function NewSubthread() {
           : undefined,
       );
       throw caught;
+    } finally {
+      signal.removeEventListener("abort", keepLater);
+      press.finish();
     }
   };
 

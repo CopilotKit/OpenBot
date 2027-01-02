@@ -184,7 +184,11 @@ async function open(
 async function menuOf(page: Page, id: string, touch: boolean) {
   const reply = page.locator(`[data-message-id="${id}"]`);
   await reply.scrollIntoViewIfNeeded();
-  if (touch) await reply.locator("[data-reply-bubble]").tap();
+  // Both layouts expose tools on the reply. Only the main chat paints a bubble.
+  if (touch)
+    await reply
+      .locator("[data-slot=reply-line] [data-slot=bubble-content]")
+      .tap();
   else await reply.hover();
   await reply.getByRole("button", { name: "More reply options" }).click();
   const menu = page.getByRole("menu");
@@ -263,8 +267,10 @@ describe.skipIf(!asked)("which model wrote a reply", () => {
             await first.menu.waitFor({ state: "hidden" });
 
             // By its own last words, after its steps.
-            expect((await said("r2")).words).toBe("Model: GPT-5.5");
+            const second = await said("r2");
+            expect(second.words).toBe("Model: GPT-5.5");
             await page.keyboard.press("Escape");
+            await second.menu.waitFor({ state: "hidden" });
 
             // Another Bot's answer: that Bot's model.
             const carried = await said(CARRIED);
@@ -280,8 +286,13 @@ describe.skipIf(!asked)("which model wrote a reply", () => {
             await page.close();
           }
 
-          // Bug reports off: the menu is still there, with the model alone.
-          const quiet = await open(engine, theme, window, "?noreports");
+          // In a subthread with reporting off the menu still shows the model alone.
+          const quiet = await open(
+            engine,
+            theme,
+            window,
+            "?subthread&noreports",
+          );
           try {
             const menu = await menuOf(quiet.page, "r2", touch);
             await quiet.page.waitForFunction(

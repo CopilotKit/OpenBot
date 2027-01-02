@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Server } from "bun";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
-import { UNREADABLE_REPLY } from "@/lib/copilot/stopped-turn";
+import { UNREADABLE_REPLY, withoutSendAgain } from "@/lib/copilot/stopped-turn";
 import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
@@ -419,9 +419,15 @@ describe.skipIf(!asked)("a connected Bot's mistakes", () => {
               page,
               `connected-bot-own-failure-${engine}-${theme}-${window.width}`,
             );
+            // Beside Try again, the sentence's "send your message again" is the button's to say.
+            await expectSettled(() =>
+              stopped
+                .getByRole("button", { name: "Try again", exact: true })
+                .isVisible(),
+            ).toBe(true);
             await expectSettled(() =>
               stopped.getByRole("alert").textContent(),
-            ).toBe(OWN_FAILURE);
+            ).toBe(withoutSendAgain(OWN_FAILURE));
             // Collapsed: the Bot's words are there, and not shown until asked for.
             const details = stopped.getByTestId("transcript-stopped-details");
             await expectSettled(() =>

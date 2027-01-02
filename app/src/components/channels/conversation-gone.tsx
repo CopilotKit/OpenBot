@@ -14,6 +14,7 @@ import {
 import { ClientError } from "@/lib/client";
 import { useRedesign } from "@/lib/deployment/queries";
 import { embedConfig } from "@/lib/embed/config";
+import { unavailableSaid } from "@/lib/load-failure";
 import {
   type ConversationElsewhere,
   findConversationOrganization,
@@ -58,6 +59,12 @@ export function useConversationElsewhere(
   });
   if (!notHere) return undefined;
   if (embedded) return "gone";
+  /*
+   * OpenBot holding off (busy, or a hold that says when to ask again) is no answer: the lookup is
+   * asked again by itself after the wait (query-client.ts), and is still looking until then.
+   */
+  if (looked.isError && unavailableSaid(looked.error) !== undefined)
+    return "looking";
   if (looked.isError) return "unknown";
   return looked.data === "nowhere" ? "gone" : "looking";
 }
