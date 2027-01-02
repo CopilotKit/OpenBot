@@ -96,16 +96,39 @@ export function useWorkDockValue(dock: {
 /**
  * A transcript's messages without the lines a task posts when it needs the person ("Needs your input ·
  * Waiting for your answer: …"), where the dock draws what it waits for. Everywhere else, all of them.
+ *
+ * What the task drew before it stopped to wait (a table, a chart) is not the question: the server
+ * carries it under that line (its calls and their answers), and it stays where the line was, drawn as
+ * any drawing is, with the line's words left to the dock. Under an id that is no task's report, so it
+ * is not framed as one. FOUND ON STAGING (1.5): a job's step drew a table and asked the person to take
+ * over its browser; the table came with the job's "needs you" line, and went with it, so the chat that
+ * asked for the job never showed it.
  */
-export function withoutDockQuestions<T extends { id: string }>(
-  messages: readonly T[],
-  dockOwnsQuestions: boolean,
-): readonly T[] {
+export function withoutDockQuestions<
+  T extends { id: string; content?: unknown; toolCalls?: unknown },
+>(messages: readonly T[], dockOwnsQuestions: boolean): readonly T[] {
   if (!dockOwnsQuestions) return messages;
-  const kept = messages.filter(
-    (message) => readTaskReport(message.id)?.kind !== "needs",
-  );
-  return kept.length === messages.length ? messages : kept;
+  let changed = false;
+  const kept: T[] = [];
+  for (const message of messages) {
+    if (readTaskReport(message.id)?.kind !== "needs") {
+      kept.push(message);
+      continue;
+    }
+    changed = true;
+    if (Array.isArray(message.toolCalls) && message.toolCalls.length > 0)
+      kept.push({
+        ...message,
+        id: drawnBeforeWaitingId(message.id),
+        content: "",
+      });
+  }
+  return changed ? kept : messages;
+}
+
+/** The id what a "needs you" line drew is kept under, where the dock says the line: no report's. */
+export function drawnBeforeWaitingId(reportId: string): string {
+  return `drawn-before-waiting:${reportId}`;
 }
 
 /**

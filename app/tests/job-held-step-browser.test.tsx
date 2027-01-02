@@ -133,8 +133,16 @@ const HELD_ID = taskReportMessageId(
   shapedReportOnce("held", "h1"),
 );
 const RESULT_ID = taskReportMessageId("result", TASK, "run-2");
+const NEEDS_ID = taskReportMessageId("needs", TASK, "run-1");
+const NEEDS_WORDS = "This needs you in the Bot's browser";
+// As the server's relay names what a report drew (`call_<hash>_<index>`, its answer `<id>:result`).
+const NEEDS_TABLE_CALL = "call_5eed5eed5eed5eed5eed5eed_0";
 
-/** The main chat: the job handed out, the take over's word, then the job's result. */
+/**
+ * The main chat: the job handed out; its line that it needs the person, with what its step drew (as
+ * every Bot's report is relayed: the call and its answer under the line); the take over's word; then
+ * the job's result.
+ */
 const mainMessages = () => [
   { id: "u-seats", role: "user", content: TITLE },
   {
@@ -150,6 +158,18 @@ const mainMessages = () => [
     role: "tool",
     toolCallId: "call-seats",
     content: JSON.stringify({ taskId: TASK, channelId: JOB, title: TITLE }),
+  },
+  {
+    id: NEEDS_ID,
+    role: "assistant",
+    content: NEEDS_WORDS,
+    toolCalls: [call(NEEDS_TABLE_CALL, "showTable", TABLE)],
+  },
+  {
+    id: `${NEEDS_TABLE_CALL}:result`,
+    role: "tool",
+    toolCallId: NEEDS_TABLE_CALL,
+    content: "The sortable table is now on screen for the person.",
   },
   {
     id: HELD_ID,
@@ -169,6 +189,17 @@ let run = 4;
 let carrying = false;
 let ended = false;
 let handBacks = 0;
+
+/**
+ * The Bot the job is worked by: OpenBot's own, or a stock AG-UI agent the person connected, which
+ * knows nothing of OpenBot. Its reports reach the main chat through the same relay either way.
+ */
+function botKind(stock: boolean) {
+  LEAD.builtIn = !stock;
+  LEAD.endpoint = stock ? "https://agent.example.test/ag-ui" : null;
+  LEAD.packageBotId = stock ? null : BOT_ID;
+  LEAD.runsOnOpenBotModel = !stock;
+}
 
 function fresh(held: boolean) {
   tookOver = held;
@@ -477,11 +508,16 @@ describe.skipIf(!asked)(
         ["laptop", LAPTOP],
         ["phone", PHONE],
       ] as const)
-        test(`draws the table once, live and after a reload, and leaves nothing paused once the job ends, on a ${size} in ${engine}`, async () => {
+        test(`draws the table once in the job's thread and once in the main chat, live and after a reload, and leaves nothing paused once the job ends, for OpenBot's Bot and a stock AG-UI one, on a ${size} in ${engine}`, async () => {
           const phone = size === "phone";
-          for (const theme of ["light", "dark"] as const) {
+          // Light with OpenBot's own Bot, dark with a stock AG-UI agent: both kinds on every screen.
+          for (const [theme, kind] of [
+            ["light", "built-in"],
+            ["dark", "stock"],
+          ] as const) {
             const name = (step: string) =>
-              `job-held-step-${step}-${size}-${theme}-${engine}`;
+              `job-held-step-${step}-${kind}-${size}-${theme}-${engine}`;
+            botKind(kind === "stock");
             fresh(true);
             // Held: the person drives; the table the step drew beside its call for help is there.
             let page = await open(engine, screen, theme, JOB);
@@ -515,9 +551,14 @@ describe.skipIf(!asked)(
             await shoot(page, shots, name("3-reloaded"));
             await page.close();
 
-            // The main chat: the take over's word has given way to the job's result.
+            /*
+             * The main chat: the take over's word has given way to the job's result, and what the
+             * step drew is there once, where the job said it needed the person; that line's words
+             * are the dock's to say, so they are not.
+             */
             page = await open(engine, screen, theme, CONVERSATION);
             await page.getByText(RESULT).first().waitFor({ timeout: 20_000 });
+            await page.getByRole("table").first().waitFor({ timeout: 20_000 });
             await expectSettled(async () => ({
               held: await page
                 .locator(
@@ -527,7 +568,9 @@ describe.skipIf(!asked)(
               result: await page
                 .locator(`[data-slot=task-report][data-task-id="${TASK}"]`)
                 .count(),
-            })).toEqual({ held: 0, result: 1 });
+              tables: await page.getByRole("table").count(),
+              needsWords: await page.getByText(NEEDS_WORDS).count(),
+            })).toEqual({ held: 0, result: 1, tables: 1, needsWords: 0 });
             await styleConversation(page);
             await shoot(page, shots, name("4-main-chat"));
             await page.close();
