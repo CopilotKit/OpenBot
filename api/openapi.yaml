@@ -56855,6 +56855,24 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    CheckInPause:
+      type: object
+      description: A Bot's check-ins, paused because nothing it raised got an answer.
+      required:
+        - botId
+        - pausedAt
+        - why
+      properties:
+        botId:
+          type: string
+          description: The Bot whose check-ins are paused.
+        pausedAt:
+          type: string
+          format: date-time
+          description: When they were paused.
+        why:
+          type: string
+          description: Why, in one sentence written for the person.
     CheckInSkipReason:
       type: string
       enum:
@@ -56977,6 +56995,11 @@ components:
         followsChiefOfStaff:
           type: boolean
           description: 'True while its Bot reports to the person''s Chief of Staff: it runs when the Chief of Staff runs, on the Chief of Staff''s schedule, not every `intervalMinutes`, and `nextRunAt` is the Chief of Staff''s next run. False, or absent from a server that predates it, when it keeps its own schedule.'
+        pause:
+          oneOf:
+            - $ref: '#/components/schemas/CheckInPause'
+            - type: 'null'
+          description: Its Bot's check-ins are paused for the caller because nothing it raised got an answer for 14 days, or null while they aren't. While paused it doesn't run and `nextRunAt` is not a time it will run; turning it back on (deleteCheckInPause) runs it once at its next pass, then on its interval. Absent from a server that predates it.
         nextRunAt:
           type: string
           format: date-time
@@ -57540,24 +57563,6 @@ components:
           type: string
           maxLength: 2000
           description: The whole note, in the person's words. Empty clears it.
-    CheckInPause:
-      type: object
-      description: A Bot's check-ins, paused because nothing it raised got an answer.
-      required:
-        - botId
-        - pausedAt
-        - why
-      properties:
-        botId:
-          type: string
-          description: The Bot whose check-ins are paused.
-        pausedAt:
-          type: string
-          format: date-time
-          description: When they were paused.
-        why:
-          type: string
-          description: Why, in one sentence written for the person.
     CheckInPauseAnswer:
       type: object
       required:

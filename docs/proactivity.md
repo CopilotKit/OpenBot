@@ -23,6 +23,11 @@ Asked about the Chief of Staff, a Bot answers the same way: what needs you is in
 checks across your Bots are under Settings → Notifications → Checks across Bots. Links to the old
 Chief of Staff pages open the Inbox or Checks across Bots.
 
+What your checks across Bots find, and work on, is theirs, never a Bot's: an Inbox row and a
+finding's page say **Checks across Bots**, and a subthread they work a finding in says **Run by your
+checks across Bots** in place of the message box, with **Take over**, and **Back to Inbox** above it.
+No Bot list, Bot picker or search shows a Chief of Staff Bot.
+
 ## Turn proactivity on or off
 
 Proactivity has one switch for all your Bots: **Settings → Notifications → Proactivity**. On, your
@@ -76,6 +81,14 @@ has:
   what it raised is listed too.
 - **Proactivity is paused**, when nothing it raised got an answer for a while and it stopped looking.
   Press **Turn back on** to start it again.
+
+A Bot whose proactivity paused this way (nothing it raised got an answer for 14 days) shows as
+**Paused** everywhere its proactive checks are listed: its Activity, a proactive check's own page,
+and, when it is your Chief of Staff, its schedule and status line and those of checks across Bots.
+None of them shows a next check while it is paused, since it won't look. A proactive check's row and
+page, and the Chief of Staff's Schedule, say why and offer **Turn back on** in one press; a row with
+an on/off switch reads off, and switching it on does the same. Turning it back on starts every
+proactive check of that Bot again: it looks once at its next pass, then on its schedule.
 
 What any Bot raised is also in your Inbox, under **For review**.
 

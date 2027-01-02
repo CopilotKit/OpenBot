@@ -150,6 +150,7 @@ import {
   liveAnswers,
   liveStep,
   liveStepCall,
+  REPLY_STOPPED,
   reduce,
   sentAgain,
   settle,
@@ -202,6 +203,7 @@ import { useSkipApprovals } from "../src/skip-approvals";
 import { StepCard } from "../src/step-card";
 import { originLine, sentFrom } from "../src/turn-origin-line";
 import { useBrowserWaits } from "../src/use-browser-wait";
+import { useListedConversation } from "../src/use-listed-bots";
 import { useLoad } from "../src/use-load";
 import { usePickableBots } from "../src/use-pickable-bots";
 import { useRedesign } from "../src/use-redesign";
@@ -1148,7 +1150,10 @@ function PlainConversation({
   const addPeople = Boolean(offered && conversation && !isGroup && !aTasksOwn);
   // Whether a Bot's computer here waits on the person now, set where that is read (`useBrowserWaits`, below).
   const computerWaits = useRef(false);
+  // How this screen names a Bot: the one rule, so the coordinator's is the checks across Bots in the new design.
+  const botNames = useListedConversation(redesign.on, Boolean(session));
   const mainChat = useMainChat({
+    shown: botNames.shown,
     computerStep: () => computerWaits.current,
     look: redesign.on,
     addPeople,
@@ -2442,7 +2447,7 @@ const MessageLine = memo(function MessageLine({
           <MessageEvent
             icon={IconAlertCircle}
             tone="danger"
-            text="This reply stopped before it finished."
+            text={REPLY_STOPPED}
           />
           <ConnectAi reasons={[message.text, message.reason]} />
           <FailedReplyDetails message={message} />

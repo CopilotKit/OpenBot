@@ -452,7 +452,7 @@ test("a run whose request the server refused is handed over with the request id 
     stop();
     // The backend answered (a 500 problem): it was reached, and is not said to be out of reach.
     const sentence =
-      "OpenBot's backend couldn't start this turn, so your message wasn't sent. Try again, or ask an admin if it keeps happening.";
+      "Something went wrong, so your message wasn't sent. Try again, or ask an admin if it keeps happening.";
     expect(shown.at(-1)).toBe(sentence);
     expect(recorded()).toEqual([
       {
@@ -547,7 +547,7 @@ test("in a browser, the same failures are kept in the page for the troubleshooti
     {
       kind: "run",
       message:
-        "OpenBot's backend couldn't start this turn, so your message wasn't sent. Try again, or ask an admin if it keeps happening.",
+        "Something went wrong, so your message wasn't sent. Try again, or ask an admin if it keeps happening.",
       requestId: "req_run500",
       appVersion: VERSION,
     },
