@@ -2,6 +2,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import {
+  type CSSProperties,
   type Ref,
   useEffect,
   useImperativeHandle,
@@ -58,6 +59,37 @@ function monospace(): string {
     'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace'
   );
 }
+
+/**
+ * None of the page's type styles that change how wide a character is drawn reach the terminal.
+ *
+ * xterm.js measures a character in a hidden span inside this box and draws every cell at its cell width by the
+ * difference, so a style the page gives its text that widens or narrows characters is measured into one and not the
+ * other. The new design's body letter-spacing (-0.015em) made every cell drawn ~0.2px wider than the terminal counts
+ * it, and the last column of a row was cut off: a character lost at every wrap. Every inherited style that changes a
+ * glyph's advance is set back to its neutral value here (CSS Text 3: spacing and case; CSS Fonts 4: features,
+ * variants, variations, width, optical size, size adjust, kerning; text-rendering, which turns kerning and ligatures
+ * on; text-size-adjust, which enlarges text on phones). Family, size, weight and style xterm.js sets itself, on both
+ * the measuring span and the rows. Spacing inside a terminal is xterm.js's own `letterSpacing` option, which its
+ * measuring and drawing both take.
+ *
+ * Spacing is 0, not `normal`: the same layout, and the value the test's DOM carries.
+ */
+export const TERMINAL_TYPE_RESET = {
+  letterSpacing: "0px",
+  wordSpacing: "0px",
+  textTransform: "none",
+  fontFeatureSettings: "normal",
+  fontVariant: "normal",
+  fontVariationSettings: "normal",
+  fontStretch: "normal",
+  fontOpticalSizing: "auto",
+  fontSizeAdjust: "none",
+  fontKerning: "none",
+  textRendering: "auto",
+  WebkitTextSizeAdjust: "100%",
+  textSizeAdjust: "100%",
+} as const satisfies CSSProperties;
 
 export type LiveTerminalHandle = { focus: () => void };
 
@@ -273,14 +305,7 @@ export function LiveTerminal({
       className="h-full w-full"
       data-live={live ? "" : undefined}
       ref={host}
-      /*
-       * None of the page's letter-spacing reaches the terminal. xterm.js measures a character in a hidden span inside
-       * this box and draws every cell at its cell width by the difference, so a spacing the page gives its text (the
-       * new design's body is -0.015em) made every cell that much wider than the terminal counts it, and the last
-       * column of a row was cut off: a character lost at every wrap. Spacing in a terminal is xterm.js's own
-       * `letterSpacing` option, which its measuring and drawing both take.
-       */
-      style={{ letterSpacing: 0 }}
+      style={TERMINAL_TYPE_RESET}
     />
   );
 }

@@ -3,7 +3,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
-import { LiveTerminal } from "@/components/computer/live-terminal";
+import {
+  LiveTerminal,
+  TERMINAL_TYPE_RESET,
+} from "@/components/computer/live-terminal";
 
 /**
  * The Terminal tab's terminal, attached to its socket as the browser attaches it.
@@ -65,7 +68,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   SocketDouble.latest = undefined;
-  document.body.style.letterSpacing = "";
+  document.body.removeAttribute("style");
 });
 
 afterAll(() => {
@@ -181,6 +184,79 @@ test("a long line wraps with no character lost, at the widths and fonts people s
       seen: line,
     });
   }
+});
+
+/**
+ * Letter-spacing was the one that reached it; any inherited style that changes how wide a character is drawn breaks the
+ * measure the same way. Here the page sets each of them, as a skin or a theme could, and the span xterm.js measures
+ * with carries the neutral value of every one. The list is the terminal's own (TERMINAL_TYPE_RESET), so a style added
+ * there is checked here, and one the page sets below but the terminal doesn't reset goes red.
+ */
+const PAGE_SETS: Record<keyof typeof TERMINAL_TYPE_RESET, string> = {
+  letterSpacing: "-0.21px",
+  wordSpacing: "3px",
+  textTransform: "uppercase",
+  fontFeatureSettings: '"liga" 1, "tnum" 1',
+  fontVariant: "small-caps",
+  fontVariationSettings: '"wdth" 80',
+  fontStretch: "condensed",
+  fontOpticalSizing: "none",
+  fontSizeAdjust: "0.5",
+  fontKerning: "normal",
+  textRendering: "optimizeLegibility",
+  WebkitTextSizeAdjust: "150%",
+  textSizeAdjust: "150%",
+};
+
+/** `letterSpacing` as a style sheet spells it, `letter-spacing`; `WebkitTextSizeAdjust` as `-webkit-text-size-adjust`. */
+const cssName = (name: string) =>
+  name
+    .replace(/^Webkit/, "-webkit-")
+    .replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+
+test("none of the page's type styles that change a character's width reach what the terminal measures", async () => {
+  for (const [name, value] of Object.entries(PAGE_SETS))
+    document.body.style.setProperty(cssName(name), value);
+  const { view } = await attached(false);
+  const measuring = view.container.querySelector(
+    ".xterm-width-cache-measure-container .xterm-char-measure-element",
+  ) as HTMLElement;
+  expect(measuring).toBeTruthy();
+
+  const checked: string[] = [];
+  for (const [name, neutral] of Object.entries(TERMINAL_TYPE_RESET)) {
+    const property = cssName(name);
+    // A style this DOM can't set the way React sets it (`style.fontSizeAdjust = …`), or doesn't hand down to a page's
+    // element, can't be checked here; every one it can must be. A browser that lacks the property can't draw it either.
+    const plain = document.createElement("div");
+    document.body.append(plain);
+    const handedDown = getComputedStyle(plain).getPropertyValue(property);
+    plain.remove();
+    if (
+      !(name in plain.style) ||
+      !handedDown ||
+      handedDown !== getComputedStyle(document.body).getPropertyValue(property)
+    )
+      continue;
+    const probe = document.createElement("div");
+    probe.style.setProperty(property, neutral);
+    document.body.append(probe);
+    const neutralHere = getComputedStyle(probe).getPropertyValue(property);
+    probe.remove();
+    expect({
+      property,
+      measured: getComputedStyle(measuring).getPropertyValue(property),
+    }).toEqual({ property, measured: neutralHere });
+    checked.push(property);
+  }
+  // Not a check of nothing: spacing and case, the ones a theme most often sets, are carried and checked.
+  expect(checked).toEqual(
+    expect.arrayContaining([
+      "letter-spacing",
+      "word-spacing",
+      "text-transform",
+    ]),
+  );
 });
 
 test("typing reaches the shell only while the person holds the wheel", async () => {
