@@ -887,8 +887,13 @@ latest message**) above the message box to return to the newest reply.
   can still answer what it asks: press **Write a reply** on its request above the box, and the box
   opens for that answer only. Send it, or press Escape to close it and keep what you wrote; the lock
   comes back, and the Bot keeps driving.
-- **Hand back.** In a subthread you took over, the message box's **+** menu has **Hand back to** the
-  Bot. The box that opens names the work and the Bot ("Hand back Pricing page draft to Ledger?").
+- **Hand back.** In a subthread or a job's thread you took over, the message box's **+** menu has
+  **Hand back to** the Bot (on a computer, pointing at the **+** says "Attach a file or hand back to"
+  the Bot).
+  It's there in every tab and on your phone, and after a reload, until you hand it back. If the Bot
+  asked you something before you took over, you can still answer it while you drive; once you hand
+  back, the Bot carries on with your answer. The box that opens names the work and the Bot ("Hand
+  back Pricing page draft to Ledger?").
   Say what it should do next if you want to (up to 2,000 characters), and the Bot carries on and
   reports back in your chat. Handing back decides nothing: an approval still waits for you, a
   question stays open, and if the work waits on you at the Bot's computer, who controls the computer

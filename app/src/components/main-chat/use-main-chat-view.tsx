@@ -1,6 +1,7 @@
 import type { Message } from "@ag-ui/core";
 import type { AbstractAgent } from "@copilotkit/react-core/v2";
 import { CHECKS_SAID } from "@openbot/shared/coordinator";
+import { handBackWork } from "@openbot/shared/hand-back-words";
 import {
   type TranscriptHead,
   transcriptHead,
@@ -395,7 +396,8 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
         {canHandBack(chat) ? (
           <HandBackDialog
             botName={lead.name}
-            work={title}
+            // The job's own name, else the subthread's, never the Bot's (`handBackWork`).
+            work={handBackWork(lead.name, latestJob?.title, title) ?? ""}
             computerStep={input.computerStep === true}
             blocked={handBack.blocked}
             conversationId={input.channel.id}
@@ -484,6 +486,8 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
             {
               id: "hand-back",
               label: handBackLabel,
+              // The + says so: "Attach a file or hand back to {Bot}", as the design's does.
+              named: true,
               icon: (
                 <BotOrb
                   finish={lead.finish}
