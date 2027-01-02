@@ -28,6 +28,7 @@ import type {
   ConversationResponse,
   ConversationRunResponse,
   ConversationRunStatus,
+  ConversationStopResponse,
   ConversationThread,
   ConversationThreadStatus,
   ConversationWaitPage,
@@ -1468,6 +1469,31 @@ export const stopConversationRun = async (
 ): Promise<ConversationRunResponse> => {
   return apiRequest<ConversationRunResponse>(
     getStopConversationRunUrl(organizationId, conversationId, runId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getStopConversationUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/stop`;
+};
+
+/**
+ * Stop the Bot's turn in the caller's conversation with it, wherever the turn is, as Stop in the message box does: a run that is going, a turn the server is carrying on between runs, or a turn waiting on the caller (a question, an approval, or the Bot's browser). What waited closes as stopped, and the turn is not carried on. A request the caller holds at the Bot's browser stays theirs until they hand it back. Asking again when nothing is left to stop answers stopped false. A group conversation has no single thread of the caller's, so it is not found. A client offers this Stop only where getDeployment says conversationStop.
+ * @summary Stop the Bot's turn in a conversation, at any stage
+ */
+export const stopConversation = async (
+  organizationId: string,
+  conversationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationStopResponse> => {
+  return apiRequest<ConversationStopResponse>(
+    getStopConversationUrl(organizationId, conversationId),
     {
       ...options,
       method: "POST",

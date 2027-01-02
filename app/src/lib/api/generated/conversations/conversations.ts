@@ -62,6 +62,7 @@ import type {
   ConversationRunNotFoundResponse,
   ConversationRunResponse,
   ConversationRunStatus,
+  ConversationStopResponse,
   ConversationThread,
   ConversationThreadNotSingleResponse,
   ConversationThreadStatus,
@@ -142,6 +143,7 @@ import type {
   SharePrivateAnswerRequest,
   SharedConversationRefusedResponse,
   SignalConversationBusyHeaders,
+  StopConversationHeaders,
   StopConversationRunHeaders,
   StopConversationTurnHeaders,
   SubthreadConflictResponse,
@@ -8858,6 +8860,137 @@ export const useStopConversationRun = <
     getStopConversationRunMutationOptions(options),
     queryClient,
   );
+};
+export const getStopConversationUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/stop`;
+};
+
+/**
+ * Stop the Bot's turn in the caller's conversation with it, wherever the turn is, as Stop in the message box does: a run that is going, a turn the server is carrying on between runs, or a turn waiting on the caller (a question, an approval, or the Bot's browser). What waited closes as stopped, and the turn is not carried on. A request the caller holds at the Bot's browser stays theirs until they hand it back. Asking again when nothing is left to stop answers stopped false. A group conversation has no single thread of the caller's, so it is not found. A client offers this Stop only where getDeployment says conversationStop.
+ * @summary Stop the Bot's turn in a conversation, at any stage
+ */
+export const stopConversation = async (
+  organizationId: string,
+  conversationId: string,
+  headers: StopConversationHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationStopResponse> => {
+  return apiRequest<ConversationStopResponse>(
+    getStopConversationUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(headers, options?.headers),
+    },
+  );
+};
+
+export const getStopConversationMutationKey = () =>
+  ["stopConversation"] as const;
+
+export const getStopConversationMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof stopConversation>>,
+    TError,
+    StopConversationMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof stopConversation>>,
+  TError,
+  StopConversationMutationVariables,
+  TContext
+> => {
+  const mutationKey = getStopConversationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof stopConversation>>,
+    StopConversationMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, headers } = props ?? {};
+
+    return stopConversation(
+      organizationId,
+      conversationId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type StopConversationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof stopConversation>>
+>;
+
+export type StopConversationMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ConversationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type StopConversationMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  headers: StopConversationHeaders;
+};
+
+/**
+ * Stop the Bot's turn in the caller's conversation with it, wherever the turn is, as Stop in the message box does: a run that is going, a turn the server is carrying on between runs, or a turn waiting on the caller (a question, an approval, or the Bot's browser). What waited closes as stopped, and the turn is not carried on. A request the caller holds at the Bot's browser stays theirs until they hand it back. Asking again when nothing is left to stop answers stopped false. A group conversation has no single thread of the caller's, so it is not found. A client offers this Stop only where getDeployment says conversationStop.
+ * @summary Stop the Bot's turn in a conversation, at any stage
+ */
+export const useStopConversation = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof stopConversation>>,
+      TError,
+      StopConversationMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof stopConversation>>,
+  TError,
+  StopConversationMutationVariables,
+  TContext
+> => {
+  return useMutation(getStopConversationMutationOptions(options), queryClient);
 };
 export const getCarryOnConversationUrl = (
   organizationId: string,

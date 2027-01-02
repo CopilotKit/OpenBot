@@ -637,6 +637,7 @@ export * from "./conversationRunStatus";
 export * from "./conversationSkipApprovals";
 export * from "./conversationState";
 export * from "./conversationStep";
+export * from "./conversationStopResponse";
 export * from "./conversationSummary";
 export * from "./conversationThread";
 export * from "./conversationThreadNotSingleResponse";

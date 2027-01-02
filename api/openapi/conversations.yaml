@@ -393,6 +393,61 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/stop:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+    post:
+      tags: [Conversations]
+      operationId: stopConversation
+      summary: Stop the Bot's turn in a conversation, at any stage
+      description: >-
+        Stop the Bot's turn in the caller's conversation with it, wherever the
+        turn is, as Stop in the message box does: a run that is going, a turn
+        the server is carrying on between runs, or a turn waiting on the
+        caller (a question, an approval, or the Bot's browser). What waited
+        closes as stopped, and the turn is not carried on. A request the
+        caller holds at the Bot's browser stays theirs until they hand it
+        back. Asking again when nothing is left to stop answers stopped
+        false. A group conversation has no single thread of the caller's, so
+        it is not found. A client offers this Stop only where getDeployment
+        says conversationStop.
+      security:
+        - webSession: []
+        - appOAuth: [conversations:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: What was stopped.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationStopResponse'
+              examples:
+                stopped:
+                  value:
+                    stopped: true
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/mid-turn-messages:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -5036,6 +5091,16 @@ components:
       properties:
         run:
           $ref: '#/components/schemas/ConversationRun'
+    ConversationStopResponse:
+      type: object
+      required: [stopped]
+      properties:
+        stopped:
+          type: boolean
+          description: >-
+            Whether anything was stopped: a run, a turn the server was
+            carrying on, or something the turn waited on the caller for. False
+            when nothing was going or waiting.
     RedirectTaskRequest:
       type: object
       required: [text]

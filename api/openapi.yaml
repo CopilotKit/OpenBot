@@ -33817,6 +33817,53 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/stop:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      tags:
+        - Conversations
+      operationId: stopConversation
+      summary: Stop the Bot's turn in a conversation, at any stage
+      description: 'Stop the Bot''s turn in the caller''s conversation with it, wherever the turn is, as Stop in the message box does: a run that is going, a turn the server is carrying on between runs, or a turn waiting on the caller (a question, an approval, or the Bot''s browser). What waited closes as stopped, and the turn is not carried on. A request the caller holds at the Bot''s browser stays theirs until they hand it back. Asking again when nothing is left to stop answers stopped false. A group conversation has no single thread of the caller''s, so it is not found. A client offers this Stop only where getDeployment says conversationStop.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: What was stopped.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationStopResponse'
+              examples:
+                stopped:
+                  value:
+                    stopped: true
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/carry-on:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -46289,6 +46336,9 @@ components:
         runStop:
           type: boolean
           description: Whether a person can stop a Bot's run from an app with stopConversationRun. Absent from a server older than it.
+        conversationStop:
+          type: boolean
+          description: Whether a person can stop the Bot's turn in a conversation at any stage, a turn waiting on them included, with stopConversation. Absent from a server older than it, where a client offers Stop only while a run is going.
         requests:
           type: boolean
           description: 'Whether this server serves requests: what a person''s Bots wait on them for as one record each, with an id and a version (listRequests, getRequest, answerRequest, deferRequest, bringBackRequest), and tells a socket opened with data-changed when they change (dataChanged with requests). Absent from a server older than it.'
@@ -70828,6 +70878,14 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    ConversationStopResponse:
+      type: object
+      required:
+        - stopped
+      properties:
+        stopped:
+          type: boolean
+          description: 'Whether anything was stopped: a run, a turn the server was carrying on, or something the turn waited on the caller for. False when nothing was going or waiting.'
     CarryOnConversationRequest:
       type: object
       required:

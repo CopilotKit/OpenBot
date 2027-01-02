@@ -31,6 +31,7 @@ import type {
   ConversationResponse,
   ConversationRunResponse,
   ConversationRunStatus,
+  ConversationStopResponse,
   ConversationThread,
   ConversationThreadStatus,
   ConversationWaitPage,
@@ -554,6 +555,9 @@ export const getStopConversationRunResponseMock = () => ({
     endedAt: null,
   },
 });
+
+export const getStopConversationResponseMock =
+  (): ConversationStopResponse => ({ stopped: true });
 
 export const getCarryOnConversationResponseMock =
   (): CarriedOnConversation => ({ started: true });
@@ -2130,6 +2134,39 @@ export const getStopConversationRunMockHandler = (
   );
 };
 
+export const getStopConversationMockHandler = (
+  overrideResponse?:
+    | ConversationStopResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            conversationId: string;
+          }>
+        >[0],
+      ) => Promise<ConversationStopResponse> | ConversationStopResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string; conversationId: string }>(
+    "*/api/v2/organizations/:organizationId/conversations/:conversationId/stop",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; conversationId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStopConversationResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getCarryOnConversationMockHandler = (
   overrideResponse?:
     | CarriedOnConversation
@@ -2429,6 +2466,7 @@ export const getConversationsMock = () => [
   getGetConversationRunMockHandler(),
   getListConversationReplyModelsMockHandler(),
   getStopConversationRunMockHandler(),
+  getStopConversationMockHandler(),
   getCarryOnConversationMockHandler(),
   getSendMidTurnMessageMockHandler(),
   getWithdrawMidTurnMessageMockHandler(),

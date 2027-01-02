@@ -27,6 +27,8 @@ export interface Deployment {
   bugReports?: boolean;
   /** Whether a person can stop a Bot's run from an app with stopConversationRun. Absent from a server older than it. */
   runStop?: boolean;
+  /** Whether a person can stop the Bot's turn in a conversation at any stage, a turn waiting on them included, with stopConversation. Absent from a server older than it, where a client offers Stop only while a run is going. */
+  conversationStop?: boolean;
   /** Whether this server serves requests: what a person's Bots wait on them for as one record each, with an id and a version (listRequests, getRequest, answerRequest, deferRequest, bringBackRequest), and tells a socket opened with data-changed when they change (dataChanged with requests). Absent from a server older than it. */
   requests?: boolean;
   /** Whether the person who started a conversation with one Bot can change which Bot carries it on (botId on updateConversation), the whole conversation so far going to the new Bot. Absent from a server older than it, which refuses botId. */
