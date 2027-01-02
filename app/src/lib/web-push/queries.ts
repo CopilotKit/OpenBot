@@ -41,7 +41,11 @@ export function webPushKeyQueryOptions() {
 export function thisBrowserQueryOptions() {
   return queryOptions({
     queryKey: webPushKeys.thisBrowser,
-    // no request: the browser's own push subscription, asked of the browser, not of a server.
+    /*
+     * No request: the browser's own push subscription, asked of the browser, not of a server. So it
+     * is answered offline too, where a read that waits for the network left the switch dimmed at Off.
+     */
+    networkMode: "always",
     queryFn: async (): Promise<{ on: boolean }> => {
       if (
         webPushSupport() !== "supported" ||

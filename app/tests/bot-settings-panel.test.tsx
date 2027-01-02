@@ -51,6 +51,7 @@ import {
   sentRequest,
 } from "./bots-api";
 import { OrganizationsServed } from "./organizations-served";
+import { panelViewsLoaded } from "./panel-views";
 import { settleReactWork } from "./settle-react-work";
 import { whenReady } from "./stop-when-ready";
 
@@ -246,7 +247,9 @@ function draw(botId: string, duplicate?: OpenDuplicate) {
   );
 }
 
+/** Open Bot settings once the panel views the frame warms have loaded, as a person would (./panel-views.ts). */
 async function openPanel(view: ReturnType<typeof render>) {
+  await panelViewsLoaded();
   fireEvent.click(
     await view.findByRole("button", { name: "Open Bot settings" }),
   );
@@ -1398,6 +1401,7 @@ test("the computer panel's settings button opens the same Computer settings, wit
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
+  await panelViewsLoaded();
   fireEvent.click(
     await view.findByRole("button", { name: "Open the computer" }),
   );

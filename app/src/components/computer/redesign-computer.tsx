@@ -40,6 +40,7 @@ import {
   WHEEL_CHANGING_WORDS,
 } from "@/lib/computers/state-words";
 import { useComputerControl } from "@/lib/computers/use-control";
+import { waitAfterFailure } from "@/lib/failure-wait";
 import { finishAttributes } from "@/lib/finish";
 import { INBOX_WORDS } from "@/lib/inbox/words";
 import { useSwapPress } from "@/lib/swap-press";
@@ -196,6 +197,7 @@ function useThumbnail(
     if (!on) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
     const read = async () => {
       const answer = await readScreenshot(botId);
       if (stopped) return;
@@ -204,7 +206,15 @@ function useThumbnail(
           frame: answer.frame.base64,
           host: hostOf(answer.frame.url),
         });
-      timer = setTimeout(read, THUMBNAIL_EVERY_MS);
+      // A read that failed waits at least the app's one rule for it (doubled, never sooner than a
+      // 429's Retry-After, lib/failure-wait.ts).
+      failures = "thrown" in answer ? failures + 1 : 0;
+      const wait =
+        "thrown" in answer
+          ? (waitAfterFailure(answer.thrown, failures, THUMBNAIL_EVERY_MS) ??
+            THUMBNAIL_EVERY_MS)
+          : THUMBNAIL_EVERY_MS;
+      timer = setTimeout(read, wait);
     };
     void read();
     return () => {
