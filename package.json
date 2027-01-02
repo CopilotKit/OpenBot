@@ -63,40 +63,40 @@
     "fast-xml-parser": "5.12.1",
     "lodash-es": "4.18.0",
     "@copilotkit/channels-core": {
-      "@ag-ui/client": "1.0.8",
-      "@ag-ui/core": "1.0.8"
+      "@ag-ui/client": "1.0.9",
+      "@ag-ui/core": "1.0.9"
     },
     "@copilotkit/channels-intelligence": {
-      "@ag-ui/client": "1.0.8",
-      "@ag-ui/core": "1.0.8"
+      "@ag-ui/client": "1.0.9",
+      "@ag-ui/core": "1.0.9"
     },
     "@copilotkit/channels-slack": {
-      "@ag-ui/client": "1.0.8",
-      "@ag-ui/core": "1.0.8"
+      "@ag-ui/client": "1.0.9",
+      "@ag-ui/core": "1.0.9"
     },
     "@copilotkit/channels-teams": {
-      "@ag-ui/client": "1.0.8",
-      "@ag-ui/core": "1.0.8"
+      "@ag-ui/client": "1.0.9",
+      "@ag-ui/core": "1.0.9"
     },
     "@copilotkit/core": {
-      "@ag-ui/client": "1.0.8",
-      "@ag-ui/core": "1.0.8"
+      "@ag-ui/client": "1.0.9",
+      "@ag-ui/core": "1.0.9"
     },
     "@copilotkit/react-core": {
-      "@ag-ui/client": "1.0.8",
-      "@ag-ui/core": "1.0.8"
+      "@ag-ui/client": "1.0.9",
+      "@ag-ui/core": "1.0.9"
     },
     "@copilotkit/runtime": {
-      "@ag-ui/client": "1.0.8",
-      "@ag-ui/core": "1.0.8"
+      "@ag-ui/client": "1.0.9",
+      "@ag-ui/core": "1.0.9"
     },
     "@copilotkit/shared": {
-      "@ag-ui/client": "1.0.8",
-      "@ag-ui/core": "1.0.8"
+      "@ag-ui/client": "1.0.9",
+      "@ag-ui/core": "1.0.9"
     },
     "@copilotkit/web-inspector": {
-      "@ag-ui/client": "1.0.8",
-      "@ag-ui/core": "1.0.8"
+      "@ag-ui/client": "1.0.9",
+      "@ag-ui/core": "1.0.9"
     }
   }
 }

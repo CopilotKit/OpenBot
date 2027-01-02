@@ -11,9 +11,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@ag-ui/client": "1.0.8",
-    "@ag-ui/core": "1.0.8",
-    "@ag-ui/encoder": "1.0.8",
+    "@ag-ui/client": "1.0.9",
+    "@ag-ui/core": "1.0.9",
+    "@ag-ui/encoder": "1.0.9",
     "@langchain/anthropic": "1.6.5",
     "@langchain/core": "1.4.1",
     "@langchain/google": "0.2.15",
