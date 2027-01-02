@@ -629,6 +629,26 @@ model:
 
 Most gateways publish a model list, which is the way to check a name before configuring it.
 
+### An endpoint with bare model IDs (GreenPT)
+
+Some endpoints serve models from several labs without putting a lab name before the model ID.
+For example, to use [GreenPT's EU endpoint](https://docs.greenpt.ai/get-started), choose
+**Any OpenAI-compatible endpoint** in Settings, AI providers. Enter `https://api.greenpt.ai/v1`
+and a GreenPT key. Pick `deepseek-v4.1-flash-1214` or `glm-5.4` if it appears in the
+[model list for that key](https://docs.greenpt.ai/models). Leave the name exactly as listed.
+
+For a deployment configured by environment, supply the GreenPT key as `OPENAI_API_KEY` to the
+Bot alongside these settings.
+
+```sh
+BOT_PROVIDER=openai
+OPENAI_BASE_URL=https://api.greenpt.ai/v1
+BOT_MODEL=deepseek-v4.1-flash-1214
+```
+
+To switch to GLM-5.4, change only `BOT_MODEL` to `glm-5.4`. Both models use Chat Completions
+with the default API selection.
+
 ### Gateways the AI provider picker names
 
 The AI provider picker (Settings, AI providers, and OpenBot Desktop's setup window) shows OpenAI,
