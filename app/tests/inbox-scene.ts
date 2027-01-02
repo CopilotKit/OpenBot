@@ -1,5 +1,6 @@
 import type {
   BotRequest,
+  BotRequestAnswer,
   CheckInItem,
   CheckInItemWork,
   LostBotItems,
@@ -1132,10 +1133,10 @@ function questionRequest(
         : {
             closedAt: NOON,
             answeredBy: "mira",
-            via: "web",
-            answer,
+            via: "web" as const,
+            answer: answer as BotRequestAnswer,
             version: 1,
-            outcome: "answered",
+            outcome: "answered" as const,
           },
   };
 }
