@@ -13,6 +13,7 @@ import { BotLookProvider } from "../components/agents/bot-look";
 import { AppOpenedReport } from "../components/auth/app-opened";
 import { BeingDeletedGate } from "../components/auth/being-deleted-page";
 import { HeldOutGate } from "../components/auth/company-sign-in-page";
+import { PersonBoundary } from "../components/auth/person-boundary";
 import { SignedOutWatch } from "../components/auth/signed-out-watch";
 import { UsagePixel } from "../components/auth/usage-pixel";
 import { WebPushKeeper } from "../components/delivery/web-push-keeper";
@@ -44,6 +45,8 @@ import {
   connectedThroughDesktop,
   signInRefusedThroughDesktop,
 } from "../lib/auth/mutations";
+// Loaded with the app, so every answer to who is signed in is heard: another person forgets the page.
+import "../lib/auth/person-change";
 import {
   type AuthenticatedUser,
   authKeys,
@@ -62,7 +65,9 @@ import { whenConnectionBack } from "../lib/desktop/connection-lost";
 import { noteUnreachable } from "../lib/desktop/reachability";
 import { embedConfig } from "../lib/embed/config";
 import {
+  EMBED_ANOTHER_PERSON,
   EMBED_REFUSED_DEFAULT_MESSAGE,
+  EMBED_UNCONFIRMED,
   type EmbedRefusal,
   embeddedSignedOut,
   renewEmbedSession,
@@ -71,8 +76,8 @@ import {
 } from "../lib/embed/session";
 import { ReportedErrorComponent } from "../lib/error-reporting";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
-import { standingInWhileLoadingAgain } from "../lib/load-again";
 import { firstBillingAnswer } from "../lib/licence/billing";
+import { standingInWhileLoadingAgain } from "../lib/load-again";
 import { PickerModeAccountSync } from "../lib/models/picker-mode-account-sync";
 import { onboardingDestination } from "../lib/onboarding/destination";
 import {
@@ -242,7 +247,16 @@ async function guard({ context, location, preload }: GuardArgs) {
     if (preload) throw refused(EMBED_NO_SESSION, location.href);
     forgetSignedIn();
     const renewed = await authedGuardDeps.renew();
-    if (renewed !== "ok") throw refused(renewed, location.href);
+    /*
+     * Renewed as another person than the page's: it was forgotten for them, and they go on in.
+     * Renewed when OpenBot never said whose it is: the gate asks who is signed in itself, below.
+     */
+    if (
+      renewed !== "ok" &&
+      renewed.code !== EMBED_ANOTHER_PERSON &&
+      renewed.code !== EMBED_UNCONFIRMED
+    )
+      throw refused(renewed, location.href);
     // Only the answers read as nobody are dropped, so the person is asked for again under the new session.
     await Promise.all([
       context.queryClient.resetQueries({ queryKey: organizationKeys.mine() }),
@@ -510,56 +524,59 @@ async function whoIsSignedIn(
 
 function AuthedApp() {
   return (
-    // Built again for each organization the person works in, the conversation that was running too.
-    <OrganizationBoundary>
-      <CopilotProvider>
-        {/*
-         * Around everything, the command palette included. It sat outside, so it drew every Bot as a
-         * face in the colors of another palette while the sidebar and the Bots list drew its orb.
-         */}
-        <SkinBotLook>
-          <AppHotkeys />
-          {/* Nobody signed in any more, found out by a socket or a read refused: the gate again, so the tab signs in. */}
-          <SignedOutWatch />
-          {/* That the person opened the signed-in app, once per load, session new or kept. */}
-          <AppOpenedReport />
-          {/* The same load, counted with the usage pixel: OpenBot Cloud and OpenBot Desktop only, as the server says. */}
-          <UsagePixel />
-          {/* This browser's push subscription, saved again in each organization OpenBot starts in. */}
-          <WebPushKeeper />
-          {/* For an admin: requests for apps kept counted, and a notice for a new one while OpenBot is out of sight. */}
-          <AccessRequestWatch />
-          {/* The skin saved on the account, drawn over the browser's cached one once it loads. */}
-          <SkinAccountSync />
-          {/* How the model picker offers models, kept on the account and drawn over this browser's copy. */}
-          <PickerModeAccountSync />
-          {/* Opened by the "OpenBot for Business" entry (personal edition and OpenBot Cloud), from whichever skin draws it. */}
-          <TeamFeaturesDialog />
+    // Built again for each person the page is for: nothing a screen held stays for the next one.
+    <PersonBoundary>
+      {/* Built again for each organization the person works in, the conversation that was running too. */}
+      <OrganizationBoundary>
+        <CopilotProvider>
           {/*
-           * Opened when the free trial is used up, and on every try at something that uses the AI
-           * after that, from whichever skin it is tried in (components/plan/card-needed-dialog.tsx).
+           * Around everything, the command palette included. It sat outside, so it drew every Bot as a
+           * face in the colors of another palette while the sidebar and the Bots list drew its orb.
            */}
-          <CardNeededDialog />
-          {/*
-           * Opened once at 100 free Bot runs to go and once at 50, on OpenBot Cloud: a heads-up that
-           * stops nothing (components/plan/free-runs-heads-up-dialog.tsx).
-           */}
-          <FreeRunsHeadsUpDialog />
-          {/* Opened by New organization in the account menu, for somebody who may create one. */}
-          <NewOrganizationDialog />
-          {/* The command palette, from Cmd/Ctrl+K and from the skins' menus. */}
-          <CommandMenu />
-          {/* Back from signing in again to delete the account: General settings, where the dialog opens again. */}
-          <ResumeAccountDeletion />
-          {/* A link into an organization the person isn't in says so, with the way home, wherever it opens. */}
-          <OtherOrganizationGate>
-            <LastConversationProvider>
-              <Outlet />
-            </LastConversationProvider>
-          </OtherOrganizationGate>
-        </SkinBotLook>
-      </CopilotProvider>
-    </OrganizationBoundary>
+          <SkinBotLook>
+            <AppHotkeys />
+            {/* Nobody signed in any more, found out by a socket or a read refused: the gate again, so the tab signs in. */}
+            <SignedOutWatch />
+            {/* That the person opened the signed-in app, once per load, session new or kept. */}
+            <AppOpenedReport />
+            {/* The same load, counted with the usage pixel: OpenBot Cloud and OpenBot Desktop only, as the server says. */}
+            <UsagePixel />
+            {/* This browser's push subscription, saved again in each organization OpenBot starts in. */}
+            <WebPushKeeper />
+            {/* For an admin: requests for apps kept counted, and a notice for a new one while OpenBot is out of sight. */}
+            <AccessRequestWatch />
+            {/* The skin saved on the account, drawn over the browser's cached one once it loads. */}
+            <SkinAccountSync />
+            {/* How the model picker offers models, kept on the account and drawn over this browser's copy. */}
+            <PickerModeAccountSync />
+            {/* Opened by the "OpenBot for Business" entry (personal edition and OpenBot Cloud), from whichever skin draws it. */}
+            <TeamFeaturesDialog />
+            {/*
+             * Opened when the free trial is used up, and on every try at something that uses the AI
+             * after that, from whichever skin it is tried in (components/plan/card-needed-dialog.tsx).
+             */}
+            <CardNeededDialog />
+            {/*
+             * Opened once at 100 free Bot runs to go and once at 50, on OpenBot Cloud: a heads-up that
+             * stops nothing (components/plan/free-runs-heads-up-dialog.tsx).
+             */}
+            <FreeRunsHeadsUpDialog />
+            {/* Opened by New organization in the account menu, for somebody who may create one. */}
+            <NewOrganizationDialog />
+            {/* The command palette, from Cmd/Ctrl+K and from the skins' menus. */}
+            <CommandMenu />
+            {/* Back from signing in again to delete the account: General settings, where the dialog opens again. */}
+            <ResumeAccountDeletion />
+            {/* A link into an organization the person isn't in says so, with the way home, wherever it opens. */}
+            <OtherOrganizationGate>
+              <LastConversationProvider>
+                <Outlet />
+              </LastConversationProvider>
+            </OtherOrganizationGate>
+          </SkinBotLook>
+        </CopilotProvider>
+      </OrganizationBoundary>
+    </PersonBoundary>
   );
 }
 

@@ -1,4 +1,3 @@
-import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { EventType, type Message } from "@ag-ui/core";
 import {
   type Attachment,
@@ -22,10 +21,6 @@ import { BotApprovalNotice } from "@/components/approvals/bot-approval-notice";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
 import { FiledApprovals } from "@/components/approvals/filed-approvals";
 import {
-  ConversationApprovals,
-  SkipApprovalsLine,
-} from "@/components/approvals/skip-approvals";
-import {
   ANSWER_PROMPT,
   answerMessage,
   askedSinceLastMessage,
@@ -35,6 +30,10 @@ import {
   shownAnswer,
   useConversationQuestion,
 } from "@/components/approvals/question-notice";
+import {
+  ConversationApprovals,
+  SkipApprovalsLine,
+} from "@/components/approvals/skip-approvals";
 import { BotKeyRefusedNotice } from "@/components/channels/bot-key-refused-notice";
 import { CanvasContext, CanvasHost } from "@/components/channels/canvas";
 import { ChannelWorkRows } from "@/components/channels/channel-work";
@@ -59,10 +58,10 @@ import {
   sentUnderOf,
   takeBackDelivered,
 } from "@/components/channels/composer/kept-first-message";
-import { sendBoxAgain } from "@/components/channels/composer/send-again";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
 import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
+import { sendBoxAgain } from "@/components/channels/composer/send-again";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import {
   ConversationView,
@@ -90,9 +89,9 @@ import {
   answerPersonQuestionMutationOptions,
   approvalQueueOptions,
   approvalsWaiting,
+  callsBeingCarriedOn,
   finishedInConversation,
   type LeftCall,
-  callsBeingCarriedOn,
   leftAnswers,
   leftEndingKind,
   leftInConversation,
@@ -102,9 +101,11 @@ import {
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
+import { askAgain, wordsOf } from "@/lib/channels/ask-again";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import { useCatchUp } from "@/lib/channels/catch-up";
 import { runEndedIn } from "@/lib/channels/mark-read";
+import { serverHasMessage } from "@/lib/channels/message-held";
 import {
   carryOnInConversation,
   recordChannelActivityMutationOptions,
@@ -118,15 +119,13 @@ import {
   conversationWorkNow,
   refusedTurnsQueryOptions,
 } from "@/lib/channels/queries";
-import { withRefusedTurns } from "@/lib/channels/refused-turns";
-import { serverHasMessage } from "@/lib/channels/message-held";
-import { rosterLineMatches, runReply } from "@/lib/channels/run-reply";
-import { onBotSaidOffTheList } from "@/lib/channels/said-off-the-list";
-import { askAgain, wordsOf } from "@/lib/channels/ask-again";
 import {
   keepRefusedMessage,
   refusedMessageKept,
 } from "@/lib/channels/refused-messages";
+import { withRefusedTurns } from "@/lib/channels/refused-turns";
+import { rosterLineMatches, runReply } from "@/lib/channels/run-reply";
+import { onBotSaidOffTheList } from "@/lib/channels/said-off-the-list";
 import { turnDidWork } from "@/lib/channels/turn-did-work";
 import {
   onRunStartedAway,
@@ -178,11 +177,6 @@ import {
   useKeptAgent,
 } from "@/lib/copilot/kept-agents";
 import {
-  endRedraw,
-  overHeld,
-  useRedrawHeld,
-} from "@/lib/copilot/redrawn-thread";
-import {
   keepTranscript,
   keptTranscript,
   transcriptEra,
@@ -216,16 +210,22 @@ import {
 import { realtimeTrouble } from "@/lib/copilot/realtime-trouble";
 import { resumesAtOf } from "@/lib/copilot/reconnecting";
 import {
+  endRedraw,
+  overHeld,
+  useRedrawHeld,
+} from "@/lib/copilot/redrawn-thread";
+import {
   repairUnansweredToolCalls,
   unansweredToolCalls,
-  withStoredAnswers,
   withoutStandIns,
+  withStoredAnswers,
 } from "@/lib/copilot/repair-history";
 import { askRunFailure } from "@/lib/copilot/run-failure";
 import { holdPartOfHistory } from "@/lib/copilot/run-parts";
 import { useRunUnheard } from "@/lib/copilot/run-truth";
 import { releaseServerOwnedInterrupts } from "@/lib/copilot/server-owned-interrupts";
 import { watchSnapshotRemovals } from "@/lib/copilot/snapshot-removed";
+import { startRun, turnAsked } from "@/lib/copilot/start-run";
 import {
   lastAsk,
   useStoppedTurnDismissal,
@@ -242,8 +242,8 @@ import {
   refusedRun,
   requestNotMade,
   runErrorCode,
-  runRefusalKind,
   runErrorDetails,
+  runRefusalKind,
   sendsAgain,
   stoppedReason,
   THREAD_BUSY,
@@ -275,6 +275,7 @@ import {
   useReconnected,
 } from "@/lib/desktop/connection-lost";
 import { useClearWhenHoldEnds } from "@/lib/held-ends";
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { conversationModelQueryOptions } from "@/lib/models/queries";
 import {
@@ -3295,6 +3296,8 @@ export function ChannelChat({
     sent?: Message,
     firstTaskRun?: FirstTaskRun,
   ) => {
+    // Whose turn this is, before anything it waits on (lib/copilot/start-run.ts).
+    const askedIn = turnAsked();
     // Wait briefly for the runtime agent instance before adding the message.
     if (!isReadyRef.current) {
       await Promise.race([
@@ -3638,15 +3641,19 @@ export function ChannelChat({
           voiceHistory,
           () =>
             whileObserved(target, () =>
-              copilotkit.runAgent({
-                agent: target,
-                ...(!carriedOn && firstTaskRun
-                  ? { runId: firstTaskRun.runId }
-                  : {}),
-                ...(!carriedOn && reportOnboarding
-                  ? { forwardedProps: { openbotOnboarding: firstTaskRun } }
-                  : {}),
-              }),
+              startRun(
+                copilotkit,
+                {
+                  agent: target,
+                  ...(!carriedOn && firstTaskRun
+                    ? { runId: firstTaskRun.runId }
+                    : {}),
+                  ...(!carriedOn && reportOnboarding
+                    ? { forwardedProps: { openbotOnboarding: firstTaskRun } }
+                    : {}),
+                },
+                askedIn,
+              ),
             ),
         );
         const ended = await Promise.race([
@@ -4361,8 +4368,9 @@ export function ChannelChat({
    * the agent refused on its own checks reaches no subscriber, and nothing else would say it. One
    * that failed on the way is already said under the transcript, by the same `fail` as any turn.
    */
-  const answerBotWait = (resume: InterruptAnswer[]) =>
-    duringTurn(async () => {
+  const answerBotWait = (resume: InterruptAnswer[]) => {
+    const askedIn = turnAsked();
+    return duringTurn(async () => {
       const target = agentRef.current;
       setRunError(null);
       turnFailure.current = null;
@@ -4390,7 +4398,7 @@ export function ChannelChat({
       setRunsInFlight((count) => count + 1);
       try {
         await whileObserved(target, () =>
-          copilotkit.runAgent({ agent: target, resume }),
+          startRun(copilotkit, { agent: target, resume }, askedIn),
         );
       } finally {
         watching.unsubscribe();
@@ -4406,6 +4414,7 @@ export function ChannelChat({
       if (!started && turnFailure.current === null)
         throw new Error(ANSWER_NOT_SENT);
     });
+  };
 
   useEffect(() => {
     /*
@@ -5458,11 +5467,12 @@ export function ChannelChat({
                   agent={agent}
                   ready={isReady && !restoring && !copyShown && channel.active}
                   run={async (input) => {
+                    const askedIn = turnAsked();
                     setRunsInFlight((count) => count + 1);
                     try {
                       // `resume` names the wait the agent holds for the call it answers.
                       await whileObserved(agent, () =>
-                        copilotkit.runAgent({ agent, ...input }),
+                        startRun(copilotkit, { agent, ...input }, askedIn),
                       );
                     } finally {
                       setRunsInFlight((count) => count - 1);
