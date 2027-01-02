@@ -855,8 +855,10 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   uploading. Anything you typed and haven't sent stays in the message box.
 - **Requests above the message box.** When you answer one, the next takes its place, ready for the
   keyboard; after the last, the keyboard goes back to the message box. Writing "yes" in the message
-  box never allows anything: it's a message to the Bot, and an approval still waiting comes forward
-  above the box for you to decide there. If OpenBot couldn't load the list, it says "Couldn't load
+  box never allows or answers anything. While a request waits, a message that only says "yes" (or
+  "ok", "sure", "go ahead") isn't sent: the request comes forward above the box, your words stay in
+  the box, and a line at the top of the box tells you to use the request above. The line goes once
+  you change your words or the request is answered. If OpenBot couldn't load the list, it says "Couldn't load
   all requests", keeps the ones it already had, and offers **Retry**. An answer you give in Inbox
   closes the same request in the Bot's chat too.
 

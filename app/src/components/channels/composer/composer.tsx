@@ -37,6 +37,7 @@ import {
 } from "@/components/icons";
 import { IconWaveform } from "@/components/icons/waveform";
 import { ReadOnlyNotice } from "@/components/licence/read-only";
+import { SCOPE_TYPE } from "@/components/main-chat/type";
 import {
   MessageBoxPlus,
   MessageBoxStack,
@@ -585,7 +586,39 @@ export type ComposerProps = {
   takesPageTyping?: boolean;
   /** The person's words changed: a shared conversation tells the others they are typing. */
   onTyping?: () => void;
+  /**
+   * A line at the top of the box that says why nothing happened, drawn as the design's scope line
+   * (`.scopeLine`) is: a held "yes" (channels/requests/held-hint.ts). The box names it as its
+   * description. Never a live region: what happened is said once, by whoever owns the news.
+   */
+  hint?: ComposerHint | null;
 };
+
+/** What `hint` draws: its own id, for the box to name; its words; and what editing the box does. */
+export type ComposerHint = {
+  id: string;
+  words: string;
+  /** The person changed the words in the box. */
+  onEdit: () => void;
+};
+
+/**
+ * The hint's line, inside the box at its top, as the design's `#scopeDraft` and `.scopeLine` are
+ * drawn (components/main-chat/send-scope-line.tsx): 2px 10px 6px around 12px muted text on a 21px
+ * line. It wraps rather than cuts short, since the sentence is the whole point.
+ */
+function ComposerHintLine({ hint }: { hint: ComposerHint }) {
+  return (
+    <div className="px-2.5 pt-0.5 pb-1.5" data-slot="composer-hint">
+      <p
+        className={`flex min-h-6 items-center text-muted-foreground ${SCOPE_TYPE}`}
+        id={hint.id}
+      >
+        {hint.words}
+      </p>
+    </div>
+  );
+}
 
 /**
  * A draft holding more files than one message may carry.
@@ -744,6 +777,7 @@ function MessageBox({
   oneLine = false,
   glass,
   onTyping,
+  hint = null,
   className,
   editorClassName,
   compact = false,
@@ -2339,6 +2373,8 @@ function MessageBox({
   const typedText = useRef(toDraft(value).text);
   const typingRef = useRef(onTyping);
   typingRef.current = onTyping;
+  const hintEditRef = useRef(hint?.onEdit);
+  hintEditRef.current = hint?.onEdit;
   const handleChange = useCallback(
     (next: Segment[]) => {
       // Typing while live dictation listens stops it at once and keeps the box as it is: the
@@ -2353,6 +2389,8 @@ function MessageBox({
       if (typed !== typedText.current) {
         typedText.current = typed;
         if (typed.trim() !== "") typingRef.current?.();
+        // The person changed the words: a hint about the words that were held no longer applies.
+        hintEditRef.current?.();
       }
       // Run after the commit so an action that navigates or opens a panel is not fighting the
       // editor's own state update for the same tick.
@@ -3251,6 +3289,10 @@ function MessageBox({
     editorClassName,
   );
 
+  // Why nothing happened, where a sighted person looks: see `ComposerHintLine`.
+  const hintLine = hint ? <ComposerHintLine hint={hint} /> : null;
+  const describedBy = hint ? { "aria-describedby": hint.id } : {};
+
   const composerHeader = answerPrompt ? (
     <div className="rounded-t-xl border-border border-b bg-muted/35">
       {answerPrompt.content}
@@ -3307,6 +3349,7 @@ function MessageBox({
             ref={glassFormRef}
           >
             {header}
+            {hintLine}
             {filePicker}
             {pasteStatus}
             {/* The files stay in sight while dictating, as the design's `#fileStrip` does. */}
@@ -3359,6 +3402,7 @@ function MessageBox({
                 <div data-slot="composer-input">
                   <PromptArea
                     aria-label={label}
+                    {...describedBy}
                     className={inputClassName}
                     disabled={disabled}
                     maxHeight={COMPACT_MAX_HEIGHT_PX}
@@ -3442,6 +3486,7 @@ function MessageBox({
           onSubmit={handleFormSubmit}
         >
           {composerHeader}
+          {hintLine}
           <DictationSurface
             dictation={dictation}
             canSend={canSendRecording}
@@ -3465,6 +3510,7 @@ function MessageBox({
             <div className="min-w-0" data-slot="composer-input">
               <PromptArea
                 aria-label={label}
+                {...describedBy}
                 className={inputClassName}
                 disabled={disabled}
                 maxHeight={COMPACT_MAX_HEIGHT_PX}
@@ -3563,6 +3609,7 @@ function MessageBox({
         onSubmit={handleFormSubmit}
       >
         {composerHeader}
+        {hintLine}
         <DictationSurface
           dictation={dictation}
           canSend={canSendRecording}
@@ -3585,6 +3632,7 @@ function MessageBox({
               <div data-slot="composer-input">
                 <PromptArea
                   aria-label={label}
+                  {...describedBy}
                   autoGrow
                   className={inputClassName}
                   disabled={disabled}
