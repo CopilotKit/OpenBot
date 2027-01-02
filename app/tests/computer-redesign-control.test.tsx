@@ -71,6 +71,8 @@ class SocketDouble {
 type Wheel = {
   holder: "bot" | "human";
   requested: boolean;
+  /** Why the open request asks, in the Bot's words, as the server says it beside the request. */
+  reason?: string;
   request?: {
     id: string;
     status: string;
@@ -433,6 +435,70 @@ test("a Bot asking for the person badges the heading's button and opens nothing 
   expect(view.queryByRole("complementary")).toBeNull();
   expect(button.getAttribute("aria-expanded")).toBe("false");
   expect(asksForTheWheel()).toEqual([]);
+});
+
+/** What a Bot writes when its computer needs the person: a line with bold, then the steps as a list. */
+const ASKED_WITH_STEPS =
+  "The site asks for a **verification code**.\n\n- Open the Computer\n- Type the code from your phone\n- Hand control back";
+
+test("what the Bot asks its person on the computer is drawn as the chat draws it, in both designs: bold bold, a list a list, no marks", async () => {
+  const lists = (card: HTMLElement) => {
+    expect(
+      within(card)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual([
+      "Open the Computer",
+      "Type the code from your phone",
+      "Hand control back",
+    ]);
+    expect(card.querySelector("strong")?.textContent).toBe("verification code");
+    expect(card.textContent).not.toContain("**");
+    expect(card.textContent).not.toContain("- Open");
+  };
+  // The new design's card, from the server's wheel: the reason it gives for the open request.
+  wheel = {
+    ...WAITING,
+    reason: ASKED_WITH_STEPS,
+    request: {
+      ...(WAITING.request as NonNullable<Wheel["request"]>),
+      reason: ASKED_WITH_STEPS,
+    },
+  };
+  const view = await inFrame(
+    <BrowserWaitCard botId="ops" reason={undefined} toolCallId="call-2" />,
+  );
+  lists(
+    await waitFor(async () => {
+      const card = await view.findByRole("region", {
+        name: /Computer request from/,
+      });
+      within(card).getAllByRole("listitem");
+      return card;
+    }),
+  );
+  cleanup();
+  queryClient.clear();
+
+  // The first design's card says the same.
+  queryClient.setQueryData(
+    deploymentKeys.redesign(currentOrganizationId()),
+    false,
+  );
+  const first = render(
+    <QueryClientProvider client={queryClient}>
+      <BrowserWaitCard botId="ops" reason={undefined} toolCallId="call-2" />
+    </QueryClientProvider>,
+  );
+  lists(
+    await waitFor(async () => {
+      const card = await first.findByRole("region", {
+        name: "The Bot needs you",
+      });
+      within(card).getAllByRole("listitem");
+      return card;
+    }),
+  );
 });
 
 test("the panel says the computer is in use only where the server says so; an older server's says the computer's own state", async () => {
