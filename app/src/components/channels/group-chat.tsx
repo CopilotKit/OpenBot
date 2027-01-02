@@ -99,7 +99,7 @@ import {
   useShowAddressedMessage,
   useShowInChat,
 } from "@/lib/channels/show-in-chat";
-import { settleUnsent, type Unsent } from "@/lib/channels/unsent";
+import { answerLine, settleUnsent, type Unsent } from "@/lib/channels/unsent";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { ClientError } from "@/lib/client";
 import {
@@ -1241,14 +1241,16 @@ function GroupChatHere({
           // The dock on the box's glass, drawn by its stack (`MessageBoxDock`).
           dock={readOnly ? null : requestDock.dock}
         >
+          {/* An answer the person typed is a send: said by the one rule, never its error's text. */}
           {answer.error ? (
             <p className="pb-2 text-sm text-destructive" role="alert">
-              {failureSaid(answer.error)}
+              {failureSaid(answerLine(answer.error))}
             </p>
           ) : null}
           {answerShared.error ? (
             <p className="pb-2 text-sm text-destructive" role="alert">
-              {sharedFailureSaid(answerShared.error)}
+              {sharedRefusalSaid(answerShared.error) ??
+                failureSaid(answerLine(answerShared.error))}
             </p>
           ) : null}
           {/* A reply that had already ended is not a failure: the mutation takes that answer as done. */}

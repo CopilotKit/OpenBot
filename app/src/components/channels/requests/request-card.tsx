@@ -21,6 +21,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { answerLine } from "@/lib/channels/unsent";
 import { noteAnswered } from "@/lib/computers/activity";
 import { edgeFades } from "@/lib/edge-fades";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
@@ -520,7 +521,7 @@ function RequestCardDrawn({
           </p>
         ) : answer.error && !conflict ? (
           <p className="rd-alert" role="alert">
-            {failureSaid(answer.error)}
+            {failureSaid(answerLine(answer.error))}
           </p>
         ) : cancel.error ? (
           <p className="rd-alert" role="alert">

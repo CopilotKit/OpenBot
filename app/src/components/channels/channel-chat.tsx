@@ -179,7 +179,12 @@ import {
   turnsLeftRunning,
   turnsNoLongerAway,
 } from "@/lib/channels/turns-finished-away";
-import { NOT_SENT, NOT_SENT_AGAIN, unsentSaid } from "@/lib/channels/unsent";
+import {
+  answerLine,
+  NOT_SENT,
+  NOT_SENT_AGAIN,
+  unsentSaid,
+} from "@/lib/channels/unsent";
 import { readWorkAgain } from "@/lib/channels/work-read-again";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { publishedPlaygroundQueryOptions } from "@/lib/components/queries";
@@ -6530,8 +6535,9 @@ export function ChannelChat({
                     </p>
                   ) : null}
                   {answer.error ? (
+                    // An answer the person typed is a send: said by the one rule, never its error's text.
                     <p className="pb-2 text-sm text-destructive" role="alert">
-                      {failureSaid(answer.error)}
+                      {failureSaid(answerLine(answer.error))}
                     </p>
                   ) : null}
                   {/* Which Bot the person lost, why and who to ask, from the server's read. */}

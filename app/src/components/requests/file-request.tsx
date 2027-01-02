@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { attachableFilesSentence } from "@/lib/channels/attachments";
+import { answerLine } from "@/lib/channels/unsent";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import { useWorkDock } from "@/lib/requests/drawn-once";
@@ -259,7 +260,7 @@ export function FileRequestDialog({
             </p>
           ) : error ? (
             <p className="file-request-error" role="alert">
-              {failureSaid(error)}
+              {failureSaid(answerLine(error))}
             </p>
           ) : null}
         </DialogBody>

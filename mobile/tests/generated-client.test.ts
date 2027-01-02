@@ -693,9 +693,7 @@ test("a message that wasn't sent says the server's sentence, one sentence for no
     "../src/api/generated/conversations/conversations"
   );
   const { unsentSaid } = await import("../src/unsent");
-  const { NOT_SENT, UNREACHED_NOT_SENT } = await import(
-    "../src/shared-copy/unsent-words"
-  );
+  const { NOT_SENT } = await import("../src/shared-copy/unsent-words");
   const sent = () =>
     sendConversationMessage(ORGANIZATION_ID, "refused-send", {
       id: "m1",
@@ -727,7 +725,11 @@ test("a message that wasn't sent says the server's sentence, one sentence for no
     throw new TypeError("Network request failed");
   }) as unknown as typeof fetch;
   try {
-    expect(await sent()).toBe(UNREACHED_NOT_SENT);
+    // OpenBot Mobile has nothing to quit: the connection is the thing to check. FOUND ON STAGING
+    // E2E (365/366): every send said "Try again, or quit and reopen OpenBot.", Desktop's words.
+    expect(await sent()).toBe(
+      "Couldn't reach OpenBot, so your message wasn't sent. Check your connection and try again.",
+    );
   } finally {
     globalThis.fetch = original;
   }

@@ -186,7 +186,11 @@ export const FAILURE_WORDS = {
     words: NOT_SENT,
     way: "try-again",
   },
-  /** An answer to a Bot's question that never left the browser. */
+  /**
+   * An answer to a Bot's question that never left the browser, and every answer to a Bot's request
+   * or question that wasn't taken with no sentence from the server for the person (an approval, a
+   * choice, a file, a reply: lib/channels/unsent.ts `answerLine`).
+   */
   answerNotSent: {
     words: "Your answer wasn't sent. Try again.",
     way: "try-again",

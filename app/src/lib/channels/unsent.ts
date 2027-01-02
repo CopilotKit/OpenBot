@@ -1,5 +1,6 @@
 import {
   NOT_SENT,
+  saysServerSentence,
   UNREACHED_NOT_SENT,
   unsentSentence,
 } from "@openbot/shared/unsent-words";
@@ -8,7 +9,7 @@ import { ClientError, NoAnswerError } from "@/lib/client";
 import { FAILURE_WORDS } from "@/lib/copilot/failure-words";
 import type { RunFailure } from "@/lib/copilot/stopped-turn";
 import { pageSurface } from "@/lib/desktop/shell";
-import { isHeld } from "@/lib/load-failure";
+import { type Failure, isHeld } from "@/lib/load-failure";
 
 export { NOT_SENT, UNREACHED_NOT_SENT };
 
@@ -109,6 +110,61 @@ export function unsentSaid(
     },
     sendsAgain: true,
     ...(reached ? {} : { unreached: true as const }),
+  };
+}
+
+/** Said under a request's answer (an approval, a choice, a file, a reply) that wasn't taken. */
+export const ANSWER_NOT_SENT = FAILURE_WORDS.answerNotSent.words;
+
+/**
+ * AN ANSWER TO A BOT'S REQUEST OR QUESTION THAT FAILED (approve or deny, a choice, a file, a reply
+ * typed in the dock, a group, the Inbox, a Bot's waiting requests, a task), drawn as a line under it: by the same status rule as every send (`saysServerSentence`). A hold
+ * keeps its refusal, drawn calmly with its wait; a refusal the server wrote a sentence for says it;
+ * anything else, OpenBot failing itself or nothing answering, says {@link ANSWER_NOT_SENT}, never
+ * the error's own text. A failure that never was OpenBot's answer keeps its own words.
+ *
+ * FOUND ON STAGING E2E (build 367), by the same cause as Home's: each request's card drew
+ * `failureSaid(answer.error)`, so a 500 said the server's own words.
+ */
+export function answerLine(error: Failure): Failure {
+  if (error instanceof Error && isHeld(error)) return error;
+  if (error instanceof ClientError)
+    return error.said?.trim() && saysServerSentence(error.status)
+      ? { message: error.said.trim() }
+      : { message: ANSWER_NOT_SENT };
+  if (error instanceof NoAnswerError) return { message: ANSWER_NOT_SENT };
+  return error;
+}
+
+/**
+ * WHAT A SCREEN'S NOTICE SAYS FOR A SEND THAT FAILED (`useUnsentNotice`: Home, New conversation, New
+ * subthread), given the screen's own words for it. Whatever OpenBot answered, or nothing answering
+ * it, is said by the rule (`unsentSaid`), never in words the screen took from the error: a screen's
+ * words are built from the failure itself (`failureOf`), which is the server's own text. The screen's
+ * words stay only for a failure that never was OpenBot's answer (the app's own, such as a file it
+ * couldn't read), and for a refusal for good the table doesn't name, where the rule lets the
+ * server's sentence through (`saysServerSentence`).
+ *
+ * FOUND ON STAGING E2E (build 367): a send from Home that the server refused 500 said its problem's
+ * "Couldn't start the run." with Try again, while the same refusal in a Bot's chat and a group said
+ * "Your message wasn't sent. Try again.". The notice took the screen's words for every failure but
+ * an unreached one and a refusal for good.
+ */
+export function unsentNotice(
+  error: unknown,
+  words: Failure,
+): { readonly reason: Failure; readonly sendsAgain: boolean } {
+  const said = unsentSaid(error);
+  const answered = error instanceof ClientError;
+  if (!answered && !(error instanceof NoAnswerError))
+    return { reason: words, sendsAgain: said.sendsAgain };
+  const unnamed = said.ending.message === CANT_SEND_HERE;
+  return {
+    reason:
+      unnamed && answered && saysServerSentence(error.status)
+        ? words
+        : said.ending,
+    sendsAgain: said.sendsAgain,
   };
 }
 

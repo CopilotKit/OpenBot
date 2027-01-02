@@ -57,7 +57,9 @@ export const UNREACHED_NOT_SENT_DESKTOP =
 
 /** The sentence for a send nothing answered, where the person is. */
 export function unreachedNotSent(surface: SendSurface): string {
-  return surface === "desktop" ? UNREACHED_NOT_SENT_DESKTOP : UNREACHED_NOT_SENT;
+  return surface === "desktop"
+    ? UNREACHED_NOT_SENT_DESKTOP
+    : UNREACHED_NOT_SENT;
 }
 
 /** A send that failed, as far as the rule needs to know it. */
