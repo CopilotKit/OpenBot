@@ -165,5 +165,8 @@ repository, then biome and the types of the files the change touched, and, once 
 request, the public-text check on its title and description, which an admin merge would otherwise skip. The test set is derived, in every folder (`app/` and `desktop/` too), from what each test
 reads itself or through a helper; `bun scripts/ci-of-ci.ts` lists it. Merge only if it passes.
 
-Locally, `bun install` and then `bun test` runs the suite, `bun run lint` and `bun run format:check`
+Locally, `bun install` and then `bun run test` runs the suite, `bun run lint` and `bun run format:check`
 run the linters, and `bun run typecheck` checks the types.
+
+A page test that is cut off in a wait never reaches its `finally`, so a cleanup that matters to other
+tests goes in `atTestEnd` (`tests/support/wait-until.ts`), which runs however the test ended.

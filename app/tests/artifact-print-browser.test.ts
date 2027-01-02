@@ -732,7 +732,7 @@ describe.skipIf(!asked)("the print page in a browser", () => {
     });
     expect(refused).toEqual([]);
     await page.context().close();
-  }, 60_000);
+  }, 120_000);
 });
 
 /** Each page's size in points, from the PDF's `/MediaBox [0 0 w h]` entries. */

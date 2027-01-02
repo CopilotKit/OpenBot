@@ -5,9 +5,12 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
+
+// Past its longest wait, 15 s for a screen to be drawn (scripts/test-waits.ts).
+setDefaultTimeout(30_000);
 
 /**
  * Admin's page of an app added by its address and reached as the person asking, in a real browser:

@@ -34,6 +34,7 @@ import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 import { ranResult } from "./settings-tool-cards-bots.calls";
 import { settleReactWork } from "./settle-react-work";
+import { atTestEnd } from "../../tests/support/wait-until";
 
 /**
  * A SETTINGS CARD SAYS ONLY WHAT IS TRUE OF ITS OWN STATE, IN WORDS A PERSON READS.
@@ -453,20 +454,17 @@ test("a change that worked is drawn done when its answer is too long to come who
     args: { slug: "coding-triage", instructions },
     result: answer,
   });
-  try {
-    const view = draw("long-answer");
-    const status = await view.findByRole("status");
-    const [card] = cardsOf(view.container);
-    expect(card).toBeDefined();
-    expect(within(card as HTMLElement).queryByRole("alert")).toBeNull();
-    expect(card?.contains(status)).toBe(true);
-    expect(card?.querySelector('[data-write-skill="edit"]')).not.toBeNull();
-    expect(
-      within(card as HTMLElement).getByText(/Change \/coding-triage/),
-    ).toBeDefined();
-  } finally {
-    CALLS.pop();
-  }
+  atTestEnd(() => CALLS.pop());
+  const view = draw("long-answer");
+  const status = await view.findByRole("status");
+  const [card] = cardsOf(view.container);
+  expect(card).toBeDefined();
+  expect(within(card as HTMLElement).queryByRole("alert")).toBeNull();
+  expect(card?.contains(status)).toBe(true);
+  expect(card?.querySelector('[data-write-skill="edit"]')).not.toBeNull();
+  expect(
+    within(card as HTMLElement).getByText(/Change \/coding-triage/),
+  ).toBeDefined();
 });
 
 test("an answer whose words are for the Bot is never drawn as failed beside a line saying the Bot got it", () => {

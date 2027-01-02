@@ -115,7 +115,7 @@ const namesABrowser = (node: ts.Expression): boolean =>
       : false;
 
 const parsed = new Map<string, ts.SourceFile>();
-const parse = (path: string) => {
+export const parse = (path: string) => {
   let source = parsed.get(path);
   if (!source) {
     source = ts.createSourceFile(
@@ -129,11 +129,14 @@ const parse = (path: string) => {
   }
   return source;
 };
-const line = (source: ts.SourceFile, node: ts.Node) =>
+export const line = (source: ts.SourceFile, node: ts.Node) =>
   source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
 
 /** The module a relative import names, as a file of this repository, if it is one. */
-function resolveLocal(from: string, specifier: string): string | undefined {
+export function resolveLocal(
+  from: string,
+  specifier: string,
+): string | undefined {
   if (!specifier.startsWith(".")) return undefined;
   const base = resolve(dirname(from), specifier);
   for (const candidate of [
@@ -150,7 +153,7 @@ function resolveLocal(from: string, specifier: string): string | undefined {
  * A number the file writes down: a literal (`30_000`), arithmetic on literals (`3 * 60_000`), or
  * a `const` of the file's own holding one. Undefined when it can't be read without running it.
  */
-function numberOf(
+export function numberOf(
   node: ts.Expression,
   source: ts.SourceFile,
   depth = 0,
@@ -363,7 +366,7 @@ export function startsOf(path: string, seen = new Set<string>()): Module {
 }
 
 /** `test`, `it`, `test.each(...)`, `it.serial` and the like; not `.skip` or `.todo`. */
-function testCall(node: ts.CallExpression): boolean {
+export function testCall(node: ts.CallExpression): boolean {
   let callee: ts.Expression = node.expression;
   const members: string[] = [];
   for (;;) {
@@ -384,7 +387,7 @@ function testCall(node: ts.CallExpression): boolean {
  * A test's own timeout: the number after its function, or `{ timeout }`. Null when it has none;
  * NaN when it has one this can't read without running the file.
  */
-function ownTimeout(
+export function ownTimeout(
   node: ts.CallExpression,
   source: ts.SourceFile,
 ): number | null {

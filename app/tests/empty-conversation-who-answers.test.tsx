@@ -20,6 +20,7 @@ import {
   type GroupFixture,
 } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
+import { atTestEnd } from "../../tests/support/wait-until";
 
 /**
  * Who answers a message that names no Bot is OpenBot's pick, not a setting (2026-12-03): one Bot in
@@ -131,21 +132,20 @@ test("alone in a shared conversation with one Bot, the Bot answers without being
   const { bots, people } = group;
   group.bots = [{ id: "ada", name: "Ada" }];
   group.people = [PRIYA];
-  try {
-    const view = render(
-      <QueryClientProvider client={queryClient}>
-        <GroupChat channelId={CHANNEL} shared />
-      </QueryClientProvider>,
-    );
-    expect(
-      await view.findByText(
-        "Say something to Ada. Once someone else is here, start with @ and its name to ask it.",
-      ),
-    ).not.toBeNull();
-  } finally {
+  atTestEnd(() => {
     group.bots = bots;
     group.people = people;
-  }
+  });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <GroupChat channelId={CHANNEL} shared />
+    </QueryClientProvider>,
+  );
+  expect(
+    await view.findByText(
+      "Say something to Ada. Once someone else is here, start with @ and its name to ask it.",
+    ),
+  ).not.toBeNull();
 });
 
 test("an empty plain group keeps today's words: every Bot answers in turn", async () => {
