@@ -13,7 +13,7 @@ const { failureOf } = await import("@/lib/load-failure");
 /**
  * A SCREEN'S NOTICE FOR A SEND THAT FAILED SAYS IT BY THE RULE, NEVER IN THE ERROR'S OWN TEXT.
  *
- * FOUND ON STAGING E2E (build 367): a send from Home that the server refused 500, with a problem
+ * FOUND ON STAGING: a send from Home that the server refused 500, with a problem
  * reading "Couldn't start the run.", said that with Try again, while the same refusal in a Bot's
  * chat and a group said "Your message wasn't sent. Try again.". Home's notice
  * (`useUnsentNotice`, which New conversation and New subthread use too) took the screen's words for

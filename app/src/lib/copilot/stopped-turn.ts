@@ -515,7 +515,7 @@ function agentNotFound(reported: unknown): boolean {
  * is one OpenBot didn't expect, and a gateway's (502, 504) is not OpenBot's at all. None says anything
  * the person can act on, so each is said as the backend not starting the turn.
  *
- * FOUND ON STAGING E2E (build 328): a Bot's main chat whose run the server refused 503 with its own
+ * FOUND ON STAGING: a Bot's main chat whose run the server refused 503 with its own
  * sentence said "OpenBot's backend couldn't start this turn..." in its place, while a group and Home,
  * whose sends go through the app's client, said the sentence. FOUND ON THE FUSE: a 500 OpenBot problem
  * then said its own words ("Couldn't start the run."), because only the unexpected error's code was

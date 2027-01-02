@@ -123,7 +123,7 @@ export const ANSWER_NOT_SENT = FAILURE_WORDS.answerNotSent.words;
  * anything else, OpenBot failing itself or nothing answering, says {@link ANSWER_NOT_SENT}, never
  * the error's own text. A failure that never was OpenBot's answer keeps its own words.
  *
- * FOUND ON STAGING E2E (build 367), by the same cause as Home's: each request's card drew
+ * FOUND ON STAGING, by the same cause as Home's: each request's card drew
  * `failureSaid(answer.error)`, so a 500 said the server's own words.
  */
 export function answerLine(error: Failure): Failure {
@@ -145,7 +145,7 @@ export function answerLine(error: Failure): Failure {
  * couldn't read), and for a refusal for good the table doesn't name, where the rule lets the
  * server's sentence through (`saysServerSentence`).
  *
- * FOUND ON STAGING E2E (build 367): a send from Home that the server refused 500 said its problem's
+ * FOUND ON STAGING: a send from Home that the server refused 500 said its problem's
  * "Couldn't start the run." with Try again, while the same refusal in a Bot's chat and a group said
  * "Your message wasn't sent. Try again.". The notice took the screen's words for every failure but
  * an unreached one and a refusal for good.

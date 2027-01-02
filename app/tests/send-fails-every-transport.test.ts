@@ -121,7 +121,7 @@ const PROBLEM_403 = JSON.stringify({
 
 describe("a first run the runtime refused", () => {
   /*
-   * FOUND ON STAGING E2E (build 328): a Bot's main chat whose run the server refused 503 with its own
+   * FOUND ON STAGING: a Bot's main chat whose run the server refused 503 with its own
    * sentence said "OpenBot's backend couldn't start this turn..." in its place, while a group and Home
    * said the sentence. Now every send says it (`unsentSaid`, lib/channels/unsent.ts).
    */
@@ -252,7 +252,7 @@ describe("every other send, through the one rule", () => {
 
 /*
  * A SCREEN'S NOTICE AND AN ANSWER'S LINE SAY A FAILURE BY THE RULE, NEVER THE ERROR'S OWN TEXT.
- * FOUND ON STAGING E2E (build 367): a send from Home the server refused 500 said its problem's
+ * FOUND ON STAGING: a send from Home the server refused 500 said its problem's
  * "Couldn't start the run." with Try again, while a Bot's chat and a group said "Your message wasn't
  * sent. Try again.". Home's notice (`useUnsentNotice`, New conversation's and New subthread's too)
  * took the screen's words, built from the error itself (`failureOf`), for every failure but an
@@ -322,8 +322,8 @@ describe("a screen's notice and an answer's line, through the one rule", () => {
 });
 
 /*
- * A SEND NOTHING ANSWERED SAYS WHAT THE PERSON CAN DO WHERE THEY ARE. FOUND ON STAGING E2E
- * (365/366): a browser tab said "Try again, or quit and reopen OpenBot.", where there is nothing to
+ * A SEND NOTHING ANSWERED SAYS WHAT THE PERSON CAN DO WHERE THEY ARE. FOUND ON STAGING:
+ * a browser tab said "Try again, or quit and reopen OpenBot.", where there is nothing to
  * quit. ChatGPT ("A network error occurred.") and Claude name the connection for a send that went
  * nowhere, with a retry, and never ask a web user to restart anything. OpenBot Desktop, whose own
  * OpenBot may be what stopped, keeps quit and reopen.
