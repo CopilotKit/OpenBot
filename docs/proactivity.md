@@ -23,6 +23,11 @@ Asked about the Chief of Staff, a Bot answers the same way: what needs you is in
 checks across your Bots are under Settings → Notifications → Checks across Bots. Links to the old
 Chief of Staff pages open the Inbox or Checks across Bots.
 
+What your checks across Bots find, and work on, is theirs, never a Bot's: an Inbox row and a
+finding's page say **Checks across Bots**, and a subthread they work a finding in says **Run by your
+checks across Bots** in place of the message box, with **Take over**, and **Back to Inbox** above it.
+No Bot list, Bot picker or search shows a Chief of Staff Bot.
+
 ## Turn proactivity on or off
 
 Proactivity has one switch for all your Bots: **Settings → Notifications → Proactivity**. On, your
@@ -77,6 +82,14 @@ has:
 - **Proactivity is paused**, when nothing it raised got an answer for a while and it stopped looking.
   Press **Turn back on** to start it again.
 
+After 14 days without a reply, the Bot's **Activity** and each proactive check's page show
+**Paused**. For **Checks across Bots**, look under **Schedule**. While checks are paused,
+OpenBot shows no next check time.
+
+The check's row and page explain the pause. Press **Turn back on**, or turn on the row's switch.
+In the previous design, you can also open **Schedule** under **Chief of Staff** to do this.
+The Bot resumes all its proactive checks on its next pass, then follows its schedule.
+
 What any Bot raised is also in your Inbox, under **For review**.
 
 In the new design, a Bot's **Proactivity** (in its **Bot settings**) lists what it raised as its
@@ -128,8 +141,9 @@ a routine, a goal or another Bot, because it lets the Bot look and raise things 
 
 Inbox is where you see everything that needs your attention, from every Bot. Open it from **Inbox**
 in the rail. Your **Inbox** is one list of everything your Bots bring you, from every Bot: what they raised, the
-approvals and questions waiting on you, and your tasks. Each row says which Bot it came from. It has
-three tabs:
+approvals and questions waiting on you, and your tasks. A row shows the Bot that brought it to you.
+A check covering several Bots says **Checks across Bots** in place of a single Bot's name and
+picture. A link to an item opens it in place, even far down the list. Inbox has three tabs.
 
 - **For review**: what waits on you, **Now** first, then **Today**, newest first by when each thing
   last changed, the time each row shows. Under it, **Later** keeps what you put off.
@@ -189,7 +203,10 @@ finding, says **Couldn't finish** with the reason above the message box, and off
 **A finding you started says where its work stands.** Open it again (from its Bot's **Findings**
 list, say) and its page says so: the Bot is working on it, needs your answer, has answered, is
 **Done**, or **Couldn't finish** with the reason and **Try again**. **Open conversation** takes you to
-its subthread. It only says **Done** once the work is done.
+its subthread. It only says **Done** once the work is done. Where the Bot's work on it couldn't
+finish, the finding is back in **For review**: its page says **Couldn't finish** with the reason,
+**Open conversation** goes to where the Bot tried, and **Try again** starts the Bot on it once more,
+in that same conversation, which says so too, with the same **Try again**.
 
 **Where it was found.** The source row names the app the Bot read it in and the site its link goes
 to ("Notion" over "notion.so"). It never shows what the Bot used to read it.

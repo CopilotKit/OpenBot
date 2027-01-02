@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect } from "bun:test";
+import { isBareAffirmation } from "@openbot/shared/affirmation-words";
 import type { Browser, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
@@ -32,8 +33,11 @@ setDefaultTimeout(60_000);
  *   goes back to the message box (R48);
  * - a read of the requests that fails keeps what was known, says some may be missing and offers Retry;
  *   with nothing known it still says so, never an all-clear (R49);
- * - "yes" sent in the message box is a message; the approval still waiting comes forward, undecided
- *   (R50);
+ * - "yes" sent in the message box while a request waits is held, never sent nor queued: on the page
+ *   by the server's own rule, or by the server for a request the page hadn't read yet. The request
+ *   comes forward, undecided, the words stay in the box and it is heard, with nothing logged as an
+ *   error; while the Bot's run is still going too, and a "yes" queued before the request came never
+ *   posts when the turn ends. Closed requests hold nothing. A longer message still sends (R50);
  * - a draft in the box and a reply to a request are kept apart; Escape closes the reply and the box's
  *   own draft comes back; the reply belongs to that request at that version only (T2);
  * - a question answered in the Inbox is closed in the Bot's dock too, by the same id, and the next
@@ -110,6 +114,10 @@ const api = {
   /** The list read fails (a 503), until set back. */
   listFails: false,
   listReads: 0,
+  /** Runs held for a request (REQUEST_WAITING): never started. */
+  held: 0,
+  /** Requests the server holds runs for but no list has shown yet: raised as the message was sent. */
+  unlisted: [] as Request[],
 };
 
 const json = (body: unknown, status = 200) =>
@@ -183,6 +191,41 @@ async function answered(
 ): Promise<Response | undefined> {
   const url = new URL(incoming.url);
   const path = url.pathname;
+  /*
+   * A run that only agrees, from an app that names request-held, while a request waits: held, as the
+   * server's gate holds it (REQUEST_WAITING, naming the newest request waiting here).
+   */
+  if (path.endsWith("/run") && incoming.method === "POST") {
+    const run = (await incoming.json()) as {
+      messages?: { role?: string; content?: unknown }[];
+    };
+    const last = run.messages?.at(-1);
+    const waiting = open()[0] ?? api.unlisted[0];
+    if (
+      waiting &&
+      last?.role === "user" &&
+      isBareAffirmation(String(last.content ?? "")) &&
+      (incoming.headers.get("OpenBot-Capabilities") ?? "")
+        .split(" ")
+        .includes("request-held")
+    ) {
+      api.held += 1;
+      return json(
+        {
+          type: "https://open.bot/errors/request-waiting",
+          title: "A request waits on you here.",
+          status: 422,
+          detail: "Your Bot is waiting on you. Answer on its card.",
+          code: "REQUEST_WAITING",
+          category: "conflict",
+          retryable: false,
+          heldFor: { requestId: waiting.id, kind: waiting.kind },
+        },
+        422,
+      );
+    }
+    return undefined;
+  }
   if (path === `${ORG}/deployment`)
     return json({
       generativeUi: true,
@@ -268,6 +311,8 @@ beforeEach(() => {
   api.answers = [];
   api.listFails = false;
   api.listReads = 0;
+  api.held = 0;
+  api.unlisted = [];
 });
 
 async function opened(
@@ -337,6 +382,59 @@ const readAgain = (page: Page) =>
     (
       window as unknown as { readRequestsAgain: () => Promise<void> }
     ).readRequestsAgain(),
+  );
+
+/** What the dock's polite live region says now. */
+const heard = async (page: Page) =>
+  (
+    (await page.locator('[role="status"][aria-atomic="true"]').textContent()) ??
+    ""
+  ).trim();
+
+/** The message the person typed, parked in the queue to go once the Bot's turn ends. */
+const queued = (page: Page, words: string) =>
+  page.getByRole("button", { name: `Remove queued message: ${words}` });
+
+/** Send what is typed, as Enter sends it. */
+async function sendTyped(page: Page, words: string) {
+  await box(page).click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(words);
+  await sendable(page);
+  await page.keyboard.press("Enter");
+}
+
+/** A question closed because the conversation went on, with the receipt the server writes on it. */
+const movedOn = (one: Request) => {
+  one.state = "withdrawn";
+  one.version = 2;
+  one.receipt = {
+    closedAt: new Date(Date.UTC(2026, 11, 31, 11)).toISOString(),
+    answeredBy: null,
+    via: null,
+    version: null,
+    reason: "moved_on",
+    outcome: "unknown",
+    message: null,
+  };
+};
+
+/** The console's errors in `page`, from now. */
+function consoleErrors(page: Page): string[] {
+  const said: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") said.push(message.text());
+  });
+  return said;
+}
+
+/**
+ * A HELD RUN IS AN EXPECTED OUTCOME, NEVER AN ERROR IN THE CONSOLE. The browser's own line for a 422
+ * ("Failed to load resource") is the network's, which no page can silence; these are ours and the SDK's.
+ */
+const heldLogged = (said: readonly string[]) =>
+  said.filter((line) =>
+    /REQUEST_WAITING|Agent execution failed|\[CopilotKit\] Error/.test(line),
   );
 
 describe.skipIf(!asked)("the dock's control", () => {
@@ -418,32 +516,157 @@ describe.skipIf(!asked)("the dock's control", () => {
       await expectSettled(() => dock(page).getByRole("alert").count()).toBe(0);
     }, 120_000);
 
-    test(`"yes" in the box is a message: the approval comes forward undecided, and the keyboard stays in the box, in ${engine}`, async () => {
+    test(`"yes" in the box is held, never sent: the request it waits on comes forward undecided, the words and the keyboard stay in the box, and it is heard, in ${engine}`, async () => {
       api.requests = [
-        approval("invite", "Send the invite to Sam"),
         request({ id: "drafts", subject: "Include drafts?" }),
+        approval("invite", "Send the invite to Sam"),
       ];
       const page = await opened(engine);
       await dock(page).waitFor({ timeout: 20_000 });
-      // The question is the one shown; the approval waits behind it.
+      // The approval is the one shown: it is the newest.
       await expectSettled(() => heading(page).textContent()).toBe(
-        "Include drafts?",
+        "Send the invite to Sam",
       );
       await box(page).click();
       await page.keyboard.insertText("yes");
       await sendable(page);
       await page.keyboard.press("Enter");
-      await expectSettled(() => server.scene().runs.length).toBe(1);
-      // Sent as a message, and nothing granted.
-      expect(server.scene().runs[0]).toBe("yes");
-      // The approval is where the decision is made: forward, with its own Allow.
-      await expectSettled(() => heading(page).textContent()).toBe(
+      // A screen reader hears that it still waits, in the dock's polite live region.
+      await expectSettled(() => heard(page)).toContain(
         "Send the invite to Sam",
       );
-      await dock(page).getByRole("button", { name: "Allow once" }).waitFor();
+      // Held on the page, by the server's own rule: no run asked for, nothing posted, nothing granted.
+      // at once: the hold is heard above, and nothing was sent before it.
+      expect(api.held).toBe(0);
+      expect(server.scene().runs).toEqual([]);
       expect(api.answers).toEqual([]);
+      // The approval is where the decision is made: forward, with its own Allow.
+      await dock(page).getByRole("button", { name: "Allow once" }).waitFor();
+      // The words stay in the box, which keeps the keyboard, and nothing says it failed.
+      await expectSettled(async () => (await typed(page)).trim()).toBe("yes");
       expect(await keyboardIn(page)).toBe("box");
-      await shoot(page, shots, `dock-yes-brings-approval-${engine}`);
+      await expectSettled(() => page.getByText("wasn't sent").count()).toBe(0);
+      await shoot(page, shots, `dock-yes-held-${engine}`);
+
+      // A longer message still sends, as any message does.
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.insertText("yes, but use EMEA");
+      await sendable(page);
+      await page.keyboard.press("Enter");
+      await expectSettled(() => server.scene().runs.length).toBe(1);
+      expect(server.scene().runs[0]).toBe("yes, but use EMEA");
+      expect(api.answers).toEqual([]);
+    }, 120_000);
+
+    /*
+     * FOUND ON STAGING (1 Jan 2027): an approval waits inside the Bot's run, so the run is still going
+     * and the box queues what is sent. "yes" was queued on the page, where the server's hold never saw
+     * it, and posted as a message once the approval was decided. Closed questions sat beside it in the
+     * dock ("Closed when the conversation went on"): they wait on nobody and hold nothing.
+     */
+    test(`"yes" while an approval waits inside a run still going is held, never queued, and never posts after the decision, in ${engine}`, async () => {
+      const drafts = request({ id: "drafts", subject: "Include drafts?" });
+      const owner = request({ id: "owner", subject: "Who owns billing?" });
+      api.requests = [drafts, owner];
+      const page = await opened(engine);
+      const said = consoleErrors(page);
+      await dock(page).waitFor({ timeout: 20_000 });
+      // The Bot's turn: under way, and kept so.
+      server.holdsRuns(true);
+      await sendTyped(page, "Book the room");
+      await page
+        .locator('[data-slot="composer-stop"]')
+        .waitFor({ timeout: 30_000 });
+      // The conversation went on: both questions close, and the run asks for an approval.
+      movedOn(drafts);
+      movedOn(owner);
+      api.requests.push(approval("settings", "Change your settings"));
+      await readAgain(page);
+      await expectSettled(() => heading(page).textContent()).toBe(
+        "Change your settings",
+      );
+
+      await sendTyped(page, "yes");
+      // Held: heard, the words in the box, nothing queued, nothing sent.
+      await expectSettled(() => heard(page)).toContain("Change your settings");
+      await expectSettled(async () => (await typed(page)).trim()).toBe("yes");
+      // at once: held before anything is parked, so nothing is queued now or later.
+      expect(await queued(page, "yes").count()).toBe(0);
+      expect(api.held).toBe(0);
+      await shoot(page, shots, `dock-yes-held-in-run-${engine}`);
+
+      // Decided on its card; the turn ends.
+      await dock(page)
+        .getByRole("button", { name: /^(Deny|Decline)$/ })
+        .click();
+      await expectSettled(() => api.answers.map((one) => one.id)).toEqual([
+        "settings",
+      ]);
+      server.holdsRuns(false);
+      server.finishRun();
+      await expectSettled(() =>
+        page.locator('[data-slot="composer-stop"]').count(),
+      ).toBe(0);
+      // Only what the person sends on purpose goes: the "yes" never does.
+      await sendTyped(page, "Use the small room");
+      await expectSettled(() => server.scene().runs).toEqual([
+        "Book the room",
+        "Use the small room",
+      ]);
+      expect(heldLogged(said)).toEqual([]);
+    }, 120_000);
+
+    test(`"yes" queued before a request came is held when the turn ends, back in the box, never posted nor joined to the next message, in ${engine}`, async () => {
+      const page = await opened(engine);
+      server.holdsRuns(true);
+      await sendTyped(page, "Book the room");
+      await page
+        .locator('[data-slot="composer-stop"]')
+        .waitFor({ timeout: 30_000 });
+      // Nothing waits yet: "yes" is an ordinary message, queued behind the turn.
+      await sendTyped(page, "yes");
+      await queued(page, "yes").waitFor({ timeout: 30_000 });
+      // Then the Bot asks, and its turn ends with the question open.
+      api.requests = [request({ id: "room", subject: "Which room?" })];
+      await readAgain(page);
+      await expectSettled(() => heading(page).textContent()).toBe(
+        "Which room?",
+      );
+      server.holdsRuns(false);
+      server.finishRun();
+      /*
+       * The queue would have sent it now: held instead, back in the box ahead of anything there, and
+       * heard. (A turn this scene held open also hands its own message back to the box as it ends,
+       * with no "yes" at all, so the box is read for what leads it.)
+       */
+      await expectSettled(async () => (await typed(page)).trim()).toMatch(
+        /^yes\b/,
+      );
+      await expectSettled(() => queued(page, "yes").count()).toBe(0);
+      await expectSettled(() => heard(page)).toContain("Which room?");
+      // at once: held on the page before it was sent (the box has it back, above).
+      expect(api.held).toBe(0);
+      expect(server.scene().runs).toEqual(["Book the room"]);
+      // What the person sends next goes alone, never with the held "yes" in front of it.
+      await sendTyped(page, "use EMEA");
+      await expectSettled(() => server.scene().runs).toEqual([
+        "Book the room",
+        "use EMEA",
+      ]);
+    }, 120_000);
+
+    test(`a request the page hadn't read yet: the server holds "yes", the words come back, and nothing is logged as an error, in ${engine}`, async () => {
+      const page = await opened(engine);
+      const said = consoleErrors(page);
+      // Raised as the message went: only the server knows of it, and it holds the run.
+      api.unlisted = [approval("invite", "Send the invite to Sam")];
+      await sendTyped(page, "yes");
+      await expectSettled(() => api.held).toBe(1);
+      await expectSettled(async () => (await typed(page)).trim()).toBe("yes");
+      await expectSettled(() => page.getByText("wasn't sent").count()).toBe(0);
+      // at once: the held run is over (the words are back, above), and nothing ran.
+      expect(server.scene().runs).toEqual([]);
+      expect(heldLogged(said)).toEqual([]);
     }, 120_000);
 
     test(`T2: a reply is kept apart from the box's draft; Escape brings the draft back; the reply is that version's alone, in ${engine}`, async () => {

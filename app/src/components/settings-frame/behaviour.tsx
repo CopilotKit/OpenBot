@@ -1,6 +1,7 @@
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { goBackIfFrom, goBackToApp } from "@/lib/history-trail";
+import { windowTitle } from "@/lib/window-title";
 import { inSettings, settingsParent } from "./places";
 
 /**
@@ -21,6 +22,10 @@ import { inSettings, settingsParent } from "./places";
 export function SettingsBehaviour() {
   const router = useRouter();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  // A lazy route changes the address while the outgoing page still owns the heading.
+  const arrived = useRouterState({
+    select: (s) => s.resolvedLocation?.pathname === s.location.pathname,
+  });
 
   // The window's title, put back as it was on leaving Settings.
   useEffect(() => {
@@ -32,14 +37,16 @@ export function SettingsBehaviour() {
 
   // Each page: its title in the window, focus on its title, and where it was left, if it was.
   useLayoutEffect(() => {
+    if (!arrived) return;
     const frame = requestAnimationFrame(() => {
       const title = pageTitle();
-      const words = title?.textContent?.trim();
       const general = pathname === "/settings" || pathname === "/settings/";
-      document.title =
-        general || !words
-          ? "Settings · OpenBot"
-          : `${words} · Settings · OpenBot`;
+      // The name the page declares (`RedesignPage`'s `data-title`), never the heading's words: a
+      // heading with a phone's title beside the wide one reads "OrganizationOrganization".
+      document.title = windowTitle(
+        general ? null : title?.dataset.title,
+        "Settings",
+      );
       const kept = positions.get(pathname);
       const scroller = pageScroller();
       if (kept && scroller) scroller.scrollTop = kept.scroll;
@@ -61,7 +68,7 @@ export function SettingsBehaviour() {
           inPage?.dataset.pref ?? inPage?.getAttribute("href") ?? undefined,
       });
     };
-  }, [pathname]);
+  }, [pathname, arrived]);
 
   // Escape: a search's words, then up a level, then out of Settings.
   const latest = useRef({ pathname, router });

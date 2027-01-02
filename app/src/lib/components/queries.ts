@@ -16,6 +16,7 @@ import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { revalidated } from "@/lib/api/revalidated";
 import { ClientError } from "@/lib/client";
 import { hinted } from "@/lib/live/hinted";
+import { afterFirstContent, askedIn } from "@/lib/request-lanes";
 
 /** The kind the API gives a component an admin wrote in Playground. */
 export const PLAYGROUND_KIND = "playground";
@@ -166,15 +167,20 @@ async function everyComponent(
 
 /**
  * Every component, as the components screens list them: no source and no draft, which none of them
- * draws (`summary`). Read again when the server says the components changed.
+ * draws (`summary`). Read again when the server says the components changed. After what a screen
+ * shows (lib/request-lanes.ts): what one Bot may draw is its own read, `agentComponentsQueryOptions`.
  */
 export function componentListQueryOptions() {
-  return queryOptions({
-    queryKey: componentKeys.list(),
-    queryFn: async ({ signal }): Promise<ComponentRecord[]> =>
-      (await everyComponent(signal, { view: "summary" })).map(componentRecord),
-    ...hinted("components"),
-  });
+  return queryOptions(
+    afterFirstContent({
+      queryKey: componentKeys.list(),
+      queryFn: async ({ signal }): Promise<ComponentRecord[]> =>
+        (await everyComponent(signal, { view: "summary" })).map(
+          componentRecord,
+        ),
+      ...hinted("components"),
+    }),
+  );
 }
 
 /**
@@ -223,10 +229,13 @@ export async function announceGallery(
   }[],
 ): Promise<string[]> {
   try {
-    const { added } = await announceComponents(
-      organizationId(),
-      { components },
-      { "Idempotency-Key": idempotencyKey() },
+    // After what a screen shows: nothing on it waits for this (lib/request-lanes.ts).
+    const { added } = await askedIn("later", () =>
+      announceComponents(
+        organizationId(),
+        { components },
+        { "Idempotency-Key": idempotencyKey() },
+      ),
     );
     return added;
   } catch {

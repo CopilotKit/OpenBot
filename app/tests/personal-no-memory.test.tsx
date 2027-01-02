@@ -28,6 +28,7 @@ import { Route as CapabilitiesMemoryRoute } from "@/routes/_authed/_app/capabili
 import { Route as MemoryRoute } from "@/routes/_authed/_app/memory";
 import { Route as SettingsMemoryRoute } from "@/routes/_authed/settings/memory";
 import { botPath } from "./bots-api";
+import { redirectedBy } from "./legacy-address";
 import { CHECK_INS_PATH, pathOf } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
@@ -203,20 +204,27 @@ describe("the Bots page", () => {
 });
 
 describe("a Bot's What it can do page", () => {
-  test("is split by kind, and an old link opens the Bot's Apps", () => {
-    let thrown: unknown;
-    try {
-      (
-        BotAccessRoute.options.beforeLoad as unknown as (input: unknown) => void
-      )({ params: { agentId: "expenses" } });
-    } catch (error) {
-      thrown = error;
-    }
+  test("an old link opens Apps, or Plugins in the new design, for that personal Bot", async () => {
+    const params = { agentId: "expenses" };
+    const queryClient = clientFor("personal");
     expect(
-      (thrown as { options?: { to?: string; params?: unknown } }).options,
+      await redirectedBy(BotAccessRoute, { queryClient, params }),
     ).toMatchObject({
       to: "/bots/$agentId/apps",
-      params: { agentId: "expenses" },
+      params,
+      replace: true,
+    });
+    expect(
+      await redirectedBy(BotAccessRoute, {
+        queryClient,
+        params,
+        redesign: true,
+      }),
+    ).toMatchObject({
+      to: "/bots/$agentId",
+      params,
+      search: { settings: "connectors" },
+      replace: true,
     });
   });
 });

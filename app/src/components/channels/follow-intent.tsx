@@ -216,6 +216,7 @@ type ViewportHandlers = Pick<
 export function useFollowIntent(
   viewportRef: React.RefObject<HTMLDivElement | null>,
   restoring: boolean,
+  redesign: boolean,
 ): {
   following: boolean;
   dispatch: (event: FollowEvent) => void;
@@ -388,11 +389,22 @@ export function useFollowIntent(
       const heldEnd = holdsEnd(element);
       const heldBefore = heldEndRef.current;
       heldEndRef.current = heldEnd;
+      const fromEnd = element.scrollHeight - top - element.clientHeight;
+      // The last layout of an older page can return to the end after Show in chat
+      // landed. Keep the marked row in control until the reader moves. A wheel,
+      // touch, key or press releases the mark before its scroll (landOn).
+      if (
+        redesign &&
+        stateRef.current.pausedBy === "scroll" &&
+        fromEnd <= RESUME_PX &&
+        element.querySelector('[data-shown-in-chat=""]')
+      )
+        return;
       dispatch({
         type: "scroll",
         top,
         previousTop,
-        fromEnd: element.scrollHeight - top - element.clientHeight,
+        fromEnd,
         pointerDown: pointerDownRef.current,
         letGoOfEnd: heldBefore && !heldEnd,
         shown: performance.now() - changedAtRef.current > QUIET_MS,

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { AgentThreadLockedError } from "@copilotkit/react-core/v2";
+import { FAILURE_WORDS } from "../src/lib/copilot/failure-words";
 import {
   asksToCarryOn,
   BOT_CANNOT_RUN,
@@ -221,10 +222,7 @@ describe("the reason a turn ended", () => {
       expect([
         failed,
         stoppedReason(`REST connect request failed: ${failed}`),
-      ]).toEqual([
-        failed,
-        "OpenBot couldn't reach its backend. Try again, or quit and reopen OpenBot.",
-      ]);
+      ]).toEqual([failed, FAILURE_WORDS.connectUnreached.words]);
     }
   });
 
@@ -247,7 +245,7 @@ describe("the reason a turn ended", () => {
       const connect = stoppedReason(`REST connect request failed: ${body}`);
       expect([body, connect]).toEqual([body, CONNECT_NOT_OPENED]);
       for (const shown of [run, connect]) {
-        expect(shown).not.toContain("couldn't reach");
+        expect(shown).not.toMatch(/couldn't reach/i);
         expect(shown).not.toContain("{");
         expect(shown).not.toContain("Learning Container");
       }
@@ -395,7 +393,7 @@ describe("the reason a turn ended", () => {
       stillHis,
     );
     expect(reason.message).toBe(BOT_CANNOT_RUN_MESSAGE_NOT_SENT);
-    expect(reason.message).not.toContain("couldn't reach");
+    expect(reason.message).not.toMatch(/couldn't reach/i);
     expect(reason.message).not.toContain("quit and reopen");
     expect(reason.message).not.toContain("picked-");
     // Joining its conversation sends nothing, so nothing is said about a message.
@@ -413,16 +411,12 @@ describe("the reason a turn ended", () => {
   test("says so plainly when nothing was reported, rather than inventing a cause", () => {
     // This is the one moment a person has no other way to find out what went wrong, so a guess here
     // would be worse than an admission.
-    expect(stoppedReason(undefined)).toBe(
-      "The Bot stopped without saying why.",
-    );
-    expect(stoppedReason("")).toBe("The Bot stopped without saying why.");
-    expect(stoppedReason("   ")).toBe("The Bot stopped without saying why.");
-    expect(stoppedReason(new Error(""))).toBe(
-      "The Bot stopped without saying why.",
-    );
-    expect(stoppedReason({ message: "not a string or an Error" })).toBe(
-      "The Bot stopped without saying why.",
-    );
+    const silent = FAILURE_WORDS.stoppedSilent.words;
+    expect(silent).toStartWith("The Bot stopped without saying why.");
+    expect(stoppedReason(undefined)).toBe(silent);
+    expect(stoppedReason("")).toBe(silent);
+    expect(stoppedReason("   ")).toBe(silent);
+    expect(stoppedReason(new Error(""))).toBe(silent);
+    expect(stoppedReason({ message: "not a string or an Error" })).toBe(silent);
   });
 });

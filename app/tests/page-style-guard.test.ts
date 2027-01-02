@@ -33,6 +33,13 @@ const COMPILES_THE_APP = (source: string) =>
 const STYLES_THROUGH_THE_HELPER = /from\s+["']\.\/page-style["']/;
 /** A box read as it is this moment, styled or not. */
 const READS_A_BOX_AT_ONCE = /\.boundingBox\(/;
+/**
+ * A wrapper that calls itself where it meant the helper: a file's own `style(page)` whose body is
+ * `style(page)`, the helper's name shadowed, so every call recursed until the stack ran out (the
+ * app-presses tests, 1 January). The name it calls is the one it is, not the helper's.
+ */
+const CALLS_ITSELF =
+  /function\s+([A-Za-z_$][\w$]*)\s*\([^)]*\)[^{]*\{\s*(?:return\s+)?(?:await\s+)?\1\s*\(/;
 
 /** The source without its comments, so a comment that names one is not counted. */
 function code(text: string): string {
@@ -52,6 +59,11 @@ function faults(source: string): string[] {
   if (STYLES_THROUGH_THE_HELPER.test(text) && READS_A_BOX_AT_ONCE.test(text))
     found.push(
       "reads boundingBox() at once: drawnBox(locator) from ./page-style",
+    );
+  const itself = CALLS_ITSELF.exec(text);
+  if (itself)
+    found.push(
+      `${itself[1]}() calls itself: import the helper under another name (style as styleApp)`,
     );
   return found;
 }
@@ -99,4 +111,16 @@ test("the rule finds the old local style(page), and not a comment or the helper'
     await style(page);
     const radio = await drawnBox(page.getByRole("radio").first());`;
   expect(faults(now)).toEqual([]);
+  // A file's own style(page) that shadows the helper and calls itself, as app-presses-harness did.
+  const shadowed = `async function style(page: Page) {
+      await style(page);
+    }`;
+  expect(faults(shadowed)).toEqual([
+    "style() calls itself: import the helper under another name (style as styleApp)",
+  ]);
+  const wrapped = `import { style as styleApp } from "./page-style";
+    async function style(page: Page) {
+      await styleApp(page);
+    }`;
+  expect(faults(wrapped)).toEqual([]);
 });

@@ -439,7 +439,7 @@ describe.skipIf(!asked)("a first message the backend refuses", () => {
               if (kind !== "no-answer") {
                 expect(runs).toBe(1);
                 await expectSettled(() =>
-                  page.getByText(/couldn't reach|quit and reopen/).count(),
+                  page.getByText(/couldn't reach|quit and reopen/i).count(),
                 ).toBe(0);
               }
               // Nothing of the raw body reaches the person.

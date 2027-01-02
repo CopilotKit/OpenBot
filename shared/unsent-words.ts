@@ -19,7 +19,8 @@
  * chat said "OpenBot couldn't reach its backend, so your message wasn't sent..." for the same
  * failure. Each screen had its own words.
  *
- * Said in the web app (app/src/lib/channels/unsent.ts) and on the phone (its copy in
+ * Said in the web app (app/src/lib/channels/unsent.ts, and the chat's map of failure words,
+ * app/src/lib/copilot/failure-words.ts, names these two) and on the phone (its copy in
  * mobile/src/shared-copy/, written by `bun run mobile:shared`). It imports nothing, so the phone's
  * copy is this file word for word.
  */
@@ -29,7 +30,7 @@ export const NOT_SENT = "Your message wasn't sent. Try again.";
 
 /** Said when nothing answered a send at all: the connection, or OpenBot not there. */
 export const UNREACHED_NOT_SENT =
-  "Couldn't reach OpenBot, so your message wasn't sent. Try again.";
+  "Couldn't reach OpenBot, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
 
 /** A send that failed, as far as the rule needs to know it. */
 export type UnsentFailure = {

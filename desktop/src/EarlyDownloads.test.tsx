@@ -3,7 +3,6 @@ import {
   afterEach,
   beforeAll,
   expect,
-  mock,
   setSystemTime,
   test,
 } from "bun:test";
@@ -11,6 +10,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, cleanup, render, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { EarlyDownloads } from "./EarlyDownloads";
+import { mockModuleForThisFile } from "./moduleMock";
 import type { Problem } from "./Problem";
 import type { Progress } from "./SetupProgress";
 
@@ -56,14 +56,14 @@ async function answer(command: string): Promise<unknown> {
   }
 }
 
-mock.module("@tauri-apps/api/core", () => ({
+await mockModuleForThisFile("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: unknown) => {
     invokeCalls.push({ command, args });
     return answer(command);
   },
 }));
 
-mock.module("@tauri-apps/api/event", () => ({
+await mockModuleForThisFile("@tauri-apps/api/event", () => ({
   listen: async (
     name: string,
     listener: (event: { payload: EarlyDownloads }) => void,
@@ -73,7 +73,7 @@ mock.module("@tauri-apps/api/event", () => ({
   },
 }));
 
-mock.module("./Mark", () => ({
+await mockModuleForThisFile("./Mark", () => ({
   Mark: ({ name }: { name: string }) => <span>{name}</span>,
   // The mark a "Sign in with" button carries, by the id it was given. The real one draws that
   // vendored file, which needs Vite's glob.

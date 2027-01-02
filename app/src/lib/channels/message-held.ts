@@ -9,14 +9,22 @@ import { ClientError } from "@/lib/client";
  * it has it, false only when it has shown it doesn't. "unproven" when its answers are final and show
  * neither; null when it couldn't be asked now (a read that failed), to be asked again later.
  *
- * Asked of `listConversationMessages` with `after` the message's id and a page of one: a server that
- * reads `after` answers a page when the conversation has that message and refuses an id it doesn't
- * hold with 400. A server from before `after` answers the newest page whatever the id (the API's own
- * words), so a page alone proves nothing. So the server first shows it reads `after`: the same read
- * without it is answered, and with an id no conversation holds it is refused with 400. Only then is
- * its answer for the message taken. A server that answers the made-up id has shown it doesn't read
- * `after`: "unproven", which the caller settles quietly, as where there is nothing to ask. A shared
- * conversation lists its own lines, under ids of their own: "unproven", never asked.
+ * ONE READ THAT SAYS SO, NEVER A REFUSAL ASKED FOR. Asked of `listConversationMessages` with `after`
+ * the message's id, a page of one and `reportAfter`: the server answers 200 either way and says in
+ * the page whether it found the message (`after.found`). A message not stored yet (a kept copy whose
+ * send was cut off by a reload) is an ordinary answer, not a failed read. This used to be learnt from
+ * a 400: a read after a made-up id, refused to prove the server reads `after`, then the message's own
+ * id, refused when the server lacked it. Two refused reads for every kept message, on every opening,
+ * and a failing read in the console each time that meant nothing was wrong.
+ *
+ * A SERVER FROM BEFORE `reportAfter` says nothing of `after` in its page, and is asked the old way: a
+ * server that reads `after` answers a page when the conversation has that message and refuses an id
+ * it doesn't hold with 400. A server from before `after` answers the newest page whatever the id (the
+ * API's own words), so a page alone proves nothing. So the server first shows it reads `after`: the
+ * same read without it is answered, and with an id no conversation holds it is refused with 400. Only
+ * then is its answer for the message taken. A server that answers the made-up id has shown it doesn't
+ * read `after`: "unproven", which the caller settles quietly, as where there is nothing to ask. A
+ * shared conversation lists its own lines, under ids of their own: "unproven", never asked.
  *
  * ONLY A PROVEN ANSWER SETTLES. Anything else is null, "couldn't ask now", and the copy stays for
  * the next page to ask: a sign-in that expired a moment ago (401, renewed in the background as any
@@ -56,6 +64,18 @@ export async function serverHasMessage(
         : ("no answer" as const);
     }
   };
+  // A server that says whether it found the message answers in one read.
+  try {
+    const page = await listConversationMessages(
+      organizationId(),
+      conversation.id,
+      { ...one, after: messageId, reportAfter: true },
+      options,
+    );
+    if (page.after?.messageId === messageId) return page.after.found;
+  } catch {
+    // A server from before reportAfter refuses an id it lacks: asked the old way below.
+  }
   // The read itself is one the server answers.
   if ((await read()) !== "answered") return null;
   // And it reads `after`: an id it can't hold is refused, not answered with the newest page.

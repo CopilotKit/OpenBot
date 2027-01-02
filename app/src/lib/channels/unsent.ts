@@ -30,7 +30,8 @@ export { NOT_SENT, UNREACHED_NOT_SENT };
  * The sentences themselves, and the rule that picks one, are shared with OpenBot Mobile
  * (shared/unsent-words.ts), and a Bot's run refused before it began is read through here too
  * (`runUnsent` in lib/copilot/stopped-turn.ts), so a main chat, a subthread and a dock reply say what
- * a group and Home say.
+ * a group and Home say. The chat's map of failure words (lib/copilot/failure-words.ts) names the same
+ * two sentences.
  */
 
 export type Unsent = {

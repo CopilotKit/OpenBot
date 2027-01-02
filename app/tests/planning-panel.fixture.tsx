@@ -16,6 +16,7 @@ import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as InboxFileRoute } from "@/routes/_authed/_app/inbox";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * A Bot's plan in the side panel, for planning-panel.test.tsx to bundle and load in a real browser:
@@ -25,6 +26,9 @@ import { Route as InboxFileRoute } from "@/routes/_authed/_app/inbox";
  * write it was sent in `window.sent`, so the test reads what a press asked the server for.
  */
 const ORG = { id: "org_acme", slug: "acme", name: "Acme" };
+const ORGANIZATIONS = new OrganizationsServed([{ ...ORG, role: "owner" }], {
+  canCreate: true,
+});
 const BOT = { id: "growth", name: "Growth Analyst", avatarSeed: "growth-seed" };
 const SALES = { id: "sales", name: "Sales", avatarSeed: "sales-seed" };
 // Who is signed in, where, as the signed-in gate leaves them: a chat's unsent words are kept under both.
@@ -341,6 +345,8 @@ async function answer(
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   const org = `/api/v2/organizations/${ORG.id}`;
   if (method !== "GET") {
     const body = typeof init?.body === "string" ? init.body : "";
@@ -354,12 +360,6 @@ async function answer(
       edition: "team",
       redesign: true,
       personalOrder: true,
-    });
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [{ ...ORG, role: "owner", active: true }],
-      canCreate: true,
-      nextCursor: null,
     });
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });

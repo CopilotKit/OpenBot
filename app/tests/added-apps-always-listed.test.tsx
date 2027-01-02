@@ -96,7 +96,9 @@ const DIRECTORY: TodayDirectoryApp[] = [
   {
     slug: "gmail",
     name: "Gmail",
-    description: "Email.",
+    // The directory's own words for it, as staging listed them: longer than a row has room for.
+    description:
+      "Gmail is Google’s email service, featuring spam protection, search functions, and seamless integration with other G Suite apps for productivity",
     logo: null,
     categories: [],
     actionCount: 12,
@@ -513,15 +515,32 @@ test("in the new design Add connector lists the directory as rows, chosen from i
     expect(custom.getAttribute("href")).toBe("/connections/new");
     const menu = view.getByRole("combobox", { name: "Browse connectors" });
     expect(menu.textContent).toBe("Suggested");
+    /*
+     * FOUND ON STAGING (1.5, E2E 324): the design's filter menu is its words and a plain down chevron,
+     * where this one drew shadcn's up-and-down chevron in a box. The chevron is the compact filter
+     * Select's own, so search's Bot filter has it too.
+     */
+    expect(
+      [...menu.querySelectorAll("svg")].map((icon) =>
+        icon.classList.contains("icon-chevron-down"),
+      ),
+    ).toEqual([true]);
     await user.click(menu);
     await user.click(
       await view.findByRole("option", { name: "All connectors" }),
     );
     const gmail = await view.findByTestId("directory-gmail");
     expect(gmail.getAttribute("data-slot")).toBe("item");
-    expect(
-      within(gmail).getByRole("button", { name: "Connect Gmail" }),
-    ).toBeTruthy();
+    // The design's "Connect ›": a text link, not a bordered button, and still a button by its name.
+    const connect = within(gmail).getByRole("button", {
+      name: "Connect Gmail",
+    });
+    expect(connect.getAttribute("data-button-variant")).not.toBe("outline");
+    expect(connect.querySelector(".icon-chevron-right")).toBeTruthy();
+    // One line on the row, the whole description kept for a pointer and a screen reader.
+    const about = gmail.querySelector('[data-slot="item-description"]');
+    expect(about?.getAttribute("title")).toBe(DIRECTORY[0]?.description);
+    expect(about?.textContent).toBe(DIRECTORY[0]?.description);
     // A row, not a card: the card's action count is not drawn.
     expect(gmail.textContent).not.toContain("actions");
   } finally {

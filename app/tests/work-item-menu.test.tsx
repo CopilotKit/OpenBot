@@ -322,12 +322,8 @@ test("a work item's menu offers the design's rows, and each one that acts calls 
     expect(within(menu).queryByRole("menuitem", { name: "Later" })).toBeNull(),
   );
 
-  // Stop stops the task: once.
-  await user.click(within(menu).getByRole("menuitem", { name: "Stop" }));
-  await waitFor(() => expect(countOf("POST", `/tasks/${TASK}/stop`)).toBe(1));
-
-  // Take over takes the subthread over at the run as read, then opens it: once.
-  menu = await openMenu();
+  // Take over takes the subthread over at the run as read, then opens it: once. (Stop has its own
+  // test below: once stopped, the work is over, and its menu offers neither Take over nor Stop.)
   await user.click(
     await within(menu).findByRole("menuitem", { name: "Take over" }),
   );
@@ -335,7 +331,7 @@ test("a work item's menu offers the design's rows, and each one that acts calls 
   expect(countOf("POST", `/conversations/${SUBTHREAD}/take-over`)).toBe(1);
   expect(asked.at(-1)?.body).toEqual({ expectedRun: 6 });
   // Nothing was asked twice.
-  expect(asked.length).toBe(3);
+  expect(asked.length).toBe(2);
 });
 
 /*
@@ -358,6 +354,8 @@ test("work that waits on an approval is still stopped from its line, in one pres
   await user.click(manage);
   const menu = await view.findByRole("menu");
   expect(within(menu).getByRole("menuitem", { name: "Stop" })).toBeTruthy();
+  // Under way, its Bot drives the subthread: Take over, once who drives it has been read.
+  await within(menu).findByRole("menuitem", { name: "Take over" });
   await user.keyboard("{Escape}");
   await waitFor(() => expect(view.queryByRole("menu")).toBeNull());
 
@@ -370,4 +368,37 @@ test("work that waits on an approval is still stopped from its line, in one pres
   expect(asked.map((one) => `${one.method} ${one.path}`)).toEqual([
     `POST /api/v2/organizations/default/tasks/${TASK}/stop`,
   ]);
+});
+
+/*
+ * FOUND ON STAGING (1.5, 2 Jan 2027): a job the person stopped still offered Take over, as if its Bot
+ * were driving it. Stopped, it is over: its menu keeps the way into its subthread, and offers neither
+ * Take over nor Stop.
+ */
+test("work the person stopped offers neither Take over nor Stop from its menu", async () => {
+  const view = draw(true);
+  const user = userEvent.setup({ document });
+  await user.click(
+    await view.findByRole("button", { name: `Manage ${TITLE}` }),
+  );
+  let menu = await view.findByRole("menu");
+  // Who drives the subthread is read, and the Bot drives it.
+  await within(menu).findByRole("menuitem", { name: "Take over" });
+  await user.click(within(menu).getByRole("menuitem", { name: "Stop" }));
+  await waitFor(() => expect(countOf("POST", `/tasks/${TASK}/stop`)).toBe(1));
+  await waitFor(() =>
+    expect(view.queryByRole("button", { name: `Stop ${TITLE}` })).toBeNull(),
+  );
+
+  await waitFor(() => expect(view.queryByRole("menu")).toBeNull());
+  await user.click(view.getByRole("button", { name: `Manage ${TITLE}` }));
+  menu = await view.findByRole("menu");
+  await within(menu).findByRole("menuitem", { name: "Open subthread" });
+  expect(
+    within(menu)
+      .getAllByRole("menuitem")
+      .map((row) => row.textContent?.trim()),
+  ).not.toContain("Take over");
+  expect(within(menu).queryByRole("menuitem", { name: "Stop" })).toBeNull();
+  expect(countOf("POST", `/conversations/${SUBTHREAD}/take-over`)).toBe(0);
 });

@@ -1,6 +1,6 @@
 import { getGetChiefOfStaffUrl } from "@/lib/api/generated/chief-of-staff/chief-of-staff";
+import { getGetDeploymentUrl } from "@/lib/api/generated/organization-settings/organization-settings";
 import type { ChiefOfStaffAnswer } from "@/lib/chief-of-staff/queries";
-import { ORGANIZATION_PATH } from "./conversations-api";
 
 /**
  * THE READS EVERY SCREEN MAKES ONCE THE SERVER OFFERS THE NEW DESIGN, answered as the server answers
@@ -21,10 +21,11 @@ import { ORGANIZATION_PATH } from "./conversations-api";
 export function answerNewDesignReads(
   url: URL,
   on: boolean,
+  organization = "default",
 ): Response | undefined {
-  if (url.pathname === `${ORGANIZATION_PATH}/deployment`)
+  if (url.pathname === getGetDeploymentUrl(organization))
     return on ? Response.json({ redesign: true }) : undefined;
-  if (url.pathname === getGetChiefOfStaffUrl("default", "me")) {
+  if (url.pathname === getGetChiefOfStaffUrl(organization, "me")) {
     const none: ChiefOfStaffAnswer = { chiefOfStaff: null, off: null };
     return Response.json(none);
   }

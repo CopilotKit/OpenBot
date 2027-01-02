@@ -55,4 +55,15 @@ export interface BotRunTraceStep {
   input: BotRunTraceStepInput;
   /** What came out, without content, as input. */
   output: BotRunTraceStepOutput;
+  /**
+   * For a model call after the first of its conversation, where its prompt first changed against the conversation's previous call: none (it only grew at its end, so a prompt cache could be read whole), model, tools, system (the system prompt), params (the call's settings) or messages (an earlier message changed or went, at prefixChangeAt, as when a conversation is compacted). Null for the first call, and where it couldn't be told. Hashes are compared, never content. Read a value you don't know as a change.
+   * @nullable
+   */
+  prefixChange?: string | null;
+  /**
+   * For prefixChange messages, the index of the first item of the conversation that changed or went.
+   * @minimum 0
+   * @nullable
+   */
+  prefixChangeAt?: number | null;
 }

@@ -15,7 +15,7 @@ import {
   updateBotGroup,
 } from "@/lib/api/generated/personal-order/personal-order";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
-import { patchRows } from "@/lib/channels/mutations";
+import { patchRows } from "@/lib/channels/row-lists";
 import { channelKeys } from "@/lib/channels/queries";
 import { inBackground } from "@/lib/in-background";
 import { botOrderKeys } from "./queries";

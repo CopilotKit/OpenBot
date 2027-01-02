@@ -220,12 +220,17 @@ describe.skipIf(!asked)(
                   .allTextContents(),
               ).toEqual([
                 "Change which agents Scout works with",
+                "Put Scout back to how it works by default",
                 "Share the agent Research desk with everyone's Bots",
                 "Remove the agent Old helper",
               ]);
               // The done cards open Setup with the link every settings card uses.
               const links = await screenLinkLooks(page, "[data-slot=bot-card]");
-              expect(links.length).toBeGreaterThan(0);
+              // Both changing the agents and restoring the default link to this Bot.
+              expect(links.map((link) => link.href)).toEqual([
+                "/bots/bot_scout/setup",
+                "/bots/bot_scout/setup",
+              ]);
               for (const link of links)
                 expect(link).toMatchObject({
                   underlined: false,

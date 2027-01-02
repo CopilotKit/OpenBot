@@ -831,9 +831,10 @@ function open(selected = channel) {
 async function send(view: ReturnType<typeof open>, text: string) {
   const user = userEvent.setup({ document: view.container.ownerDocument });
   const box = await view.findByRole("textbox", { name: "Message" });
-  await user.clear(box);
+  // Cleared only when it holds words, as a person would: a box a sent turn already emptied is typed in.
+  if ((box.textContent ?? "") !== "") await user.clear(box);
   await user.type(box, text);
-  await user.click(view.getByRole("button", { name: "Send message" }));
+  await user.click(await view.findByRole("button", { name: "Send message" }));
   return user;
 }
 /** Settled: the history is in and the composer is open again. */
@@ -851,7 +852,9 @@ test.each(["a reload", "coming back from another conversation"])(
     const live = open();
     await send(live, "Summarise my inbox");
     const shown = await live.findByTestId("transcript-stopped");
-    expect(shown.textContent).toBe(REJECTED);
+    expect(within(shown).getByRole("alert").textContent).toBe(REJECTED);
+    // Run again with one press, live and after it is opened again (`tryTurnAgain`).
+    within(shown).getByRole("button", { name: "Try again" });
     const liveMarkup = shown.outerHTML;
 
     let back: ReturnType<typeof open>;
@@ -869,7 +872,7 @@ test.each(["a reload", "coming back from another conversation"])(
     await settled(back, "Summarise my inbox");
     const restored = await back.findByTestId("transcript-stopped");
     // In its own words, in the same place, drawn the same way.
-    expect(restored.textContent).toBe(REJECTED);
+    expect(within(restored).getByRole("alert").textContent).toBe(REJECTED);
     expect(restored.outerHTML).toBe(liveMarkup);
   },
 );
@@ -1052,6 +1055,7 @@ test("a failure that a later run answered is not shown after a reload", async ()
   const live = open();
   await send(live, "Summarise my inbox");
   await live.findByTestId("transcript-stopped");
+  await settled(live, "Summarise my inbox");
   await send(live, "Try again");
   await live.findByText("Here is your inbox summary.");
   expect(live.queryByTestId("transcript-stopped")).toBeNull();
@@ -1308,7 +1312,7 @@ test.each(
     ).toBe(tryAgain);
     expect(live.queryByText(/HTTP \d{3}/)).toBeNull();
     if (kind !== "unreachable")
-      expect(live.queryByText(/couldn't reach|quit and reopen/)).toBeNull();
+      expect(live.queryByText(/couldn't reach|quit and reopen/i)).toBeNull();
   },
 );
 
@@ -1318,9 +1322,8 @@ test("a Bot that says why it failed is not asked about again", async () => {
   const live = open();
   await send(live, "Summarise my inbox");
   const before = botReads;
-  expect((await live.findByTestId("transcript-stopped")).textContent).toBe(
-    REJECTED,
-  );
+  const shown = await live.findByTestId("transcript-stopped");
+  expect(within(shown).getByRole("alert").textContent).toBe(REJECTED);
   expect(botReads).toBe(before);
 });
 
@@ -1357,6 +1360,10 @@ test("a turn that failed after it had done some work keeps its message sent, and
     expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
   );
   expect(typed(live)).toBe("");
+  // Never run again from the start: it would repeat what already ran.
+  expect(
+    within(stopped).queryByRole("button", { name: "Try again" }),
+  ).toBeNull();
   // Once, where it was sent.
   expect(
     live.getAllByText("Find all HubSpot deals at S1 and later"),
@@ -1448,6 +1455,8 @@ test("a turn the server refused for the person keeps its message sent, and the b
   expect(
     live.getAllByText("Name one more primary colour, one word only."),
   ).toHaveLength(1);
+  // Nor run again: it would be refused again until an admin changes something.
+  expect(live.queryByRole("button", { name: "Try again" })).toBeNull();
 });
 
 test("two turns refused in a row each keep their own notice, under their own message", async () => {
@@ -1629,8 +1638,79 @@ test("a conversation whose last turn the engine refused shows the notice once af
   ).toContain(ASKED);
 });
 
-test("a turn that failed before it did anything hands the words back to send again", async () => {
+/*
+ * FOUND ON STAGING (1 Jan 2027). A run began (the server stored the message), then ended in a
+ * RUN_ERROR before it did anything: a read the run could have gone without failed. The words went
+ * back in the box as if the message had never gone; the person sent them again, and the turn held the
+ * message twice. A send the server accepted keeps its message where it was sent, once, with the box
+ * empty and nothing kept to send again, live and after a reload. Its notice offers Try again, which
+ * runs the same message again, as ChatGPT's Regenerate does: no second message, and the Bot has it once.
+ */
+test("a turn the server began and then failed before it did anything keeps its message sent once, the box empty, and Try again runs it again once", async () => {
   plans = [{ kind: "fails", message: REJECTED }];
+  const live = open();
+  await send(live, "Summarise my inbox");
+  const stopped = await live.findByTestId("transcript-stopped");
+  await waitFor(() =>
+    expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+  );
+  expect(typed(live)).toBe("");
+  expect(live.getAllByText("Summarise my inbox")).toHaveLength(1);
+  within(stopped).getByRole("button", { name: "Try again" });
+
+  // Reloaded: nothing was kept to put back, the message is there once, and Try again is still offered.
+  cleanup();
+  queryClient.clear();
+  const back = open();
+  await settled(back, "Summarise my inbox");
+  const said = await back.findByTestId("transcript-stopped");
+  expect(typed(back)).toBe("");
+  expect(back.getAllByText("Summarise my inbox")).toHaveLength(1);
+
+  plans = [{ kind: "answers", text: "Three unread, none urgent." }];
+  const asked = runInputs.length;
+  const user = userEvent.setup({ document: back.container.ownerDocument });
+  await user.click(
+    await within(said).findByRole("button", { name: "Try again" }),
+  );
+  await back.findByText("Three unread, none urgent.");
+  expect(back.queryByTestId("transcript-stopped")).toBeNull();
+  // Once on screen, once in what the run was sent, and once in the conversation the Bot reads.
+  expect(back.getAllByText("Summarise my inbox")).toHaveLength(1);
+  expect(typed(back)).toBe("");
+  expect(runInputs).toHaveLength(asked + 1);
+  const words = (messages: readonly Message[]) =>
+    messages.filter(
+      (message) =>
+        message.role === "user" && message.content === "Summarise my inbox",
+    );
+  expect(words(runInputs.at(-1)?.messages ?? [])).toHaveLength(1);
+  expect(words(stored.get(channel.threadId) ?? [])).toHaveLength(1);
+});
+
+test("a turn that did some work and then failed is never run again from the start", async () => {
+  plans = [
+    {
+      kind: "worksThenFails",
+      text: "Looking up deals at S1 and later.",
+      message: REJECTED,
+    },
+  ];
+  const live = open();
+  await send(live, "Find all HubSpot deals at S1 and later");
+  const stopped = await live.findByTestId("transcript-stopped");
+  await waitFor(() =>
+    expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+  );
+  await live.findByText("Looking up deals at S1 and later.");
+  expect(typed(live)).toBe("");
+  expect(
+    within(stopped).queryByRole("button", { name: "Try again" }),
+  ).toBeNull();
+});
+
+test("a turn whose run never began hands the words back to send again", async () => {
+  plans = [{ kind: "breaks" }];
   const live = open();
   await send(live, "Summarise my inbox");
   await live.findByTestId("transcript-stopped");

@@ -15,11 +15,12 @@
  * after it differs from the screen before, or it opened the browser or copied or saved the logs. Then
  * again with the browser and the logs refused: every press says so.
  */
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { useEffect } from "react";
 import type { LocalReport } from "./localEvalCli";
+import { mockModuleForThisFile } from "./moduleMock";
 
 type Answer = (command: string, args?: Record<string, unknown>) => unknown;
 
@@ -28,7 +29,7 @@ let answer: Answer = () => {
   throw new Error("no stop is set up");
 };
 
-mock.module("@tauri-apps/api/core", () => ({
+await mockModuleForThisFile("@tauri-apps/api/core", () => ({
   invoke: async (command: string, args?: Record<string, unknown>) => {
     calls.push({ command, args });
     return answer(command, args);

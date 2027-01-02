@@ -150,7 +150,11 @@ describe.skipIf(!asked)("The sites a Bot's browser is signed in to", () => {
         test(`the page before the section, to compare, in ${name}`, async () => {
           const page = await open(engine, theme, width, "before");
           try {
-            await page.getByText("Asleep").waitFor({ timeout: 15_000 });
+            // The computer's card, by the state it carries rather than its word: the word is the
+            // one list's (lib/computers/state-words.ts), and it changed from "Asleep" to "Off".
+            await page
+              .locator('[data-computer-state="absent"]')
+              .waitFor({ timeout: 15_000 });
             await style(page);
             await shoot(page, "before", name);
             await expectSettled(() => page.getByText("Signed in").count()).toBe(

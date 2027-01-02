@@ -146,6 +146,8 @@ queryClient.setDefaultOptions({
   queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
 });
 setCurrentOrganization(ORG);
+// This fixture renders the classic Organization pages after the frame has resolved the design.
+queryClient.setQueryData(deploymentKeys.redesign(ORG), false);
 queryClient.setQueryData(planKeys.current(), plan);
 // An older server, which has no billing state of an organization to give: the plan alone says what stops.
 queryClient.setQueryData(billingKey, null);

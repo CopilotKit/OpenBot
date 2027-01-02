@@ -342,6 +342,8 @@ type CheckInShown = {
   subject: string;
   focus: string;
   enabled: boolean;
+  /** Its Bot's Proactivity paused (nothing it raised got an answer for 14 days): it doesn't run. */
+  paused: boolean;
   every: string;
   lastRun: {
     outcome: string;
@@ -366,6 +368,8 @@ function checkInOf(value: unknown): CheckInShown | null {
     subject: watchedSubject(text(checkIn.subject), bot),
     focus: text(checkIn.focus) ?? "",
     enabled: checkIn.enabled !== false,
+    // A server from before it sends no `pause`: not paused, as before.
+    paused: object(checkIn.pause) !== null,
     every: text(checkIn.every) ?? "",
     lastRun: last
       ? {
@@ -448,7 +452,7 @@ export function ListCheckInsCard({
                   params={{ checkInId: checkIn.id }}
                   to="/routines/check-ins/$checkInId"
                 >
-                  {checkIn.enabled ? (
+                  {checkIn.enabled && !checkIn.paused ? (
                     <IconEye
                       aria-hidden
                       className="mt-0.5 size-4 shrink-0 text-muted-foreground"
@@ -466,7 +470,9 @@ export function ListCheckInsCard({
                     <span className="text-muted-foreground text-xs" data-when>
                       {[
                         checkIn.subject ? checkIn.bot : null,
-                        checkIn.enabled ? checkIn.every : "Paused",
+                        checkIn.enabled && !checkIn.paused
+                          ? checkIn.every
+                          : "Paused",
                       ]
                         .filter(Boolean)
                         .join(" · ")}

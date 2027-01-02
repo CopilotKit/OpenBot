@@ -16,6 +16,7 @@ import { withNativeUiGuidance } from "@/lib/copilot/a2ui-guidance";
 import { channelAgentId } from "@/lib/copilot/active-bot";
 import { factsFor, offerFor } from "@/lib/copilot/bot-offer";
 import { keptByThePage } from "@/lib/page-memory";
+import { personalMemory } from "@/lib/personal-memory";
 
 /**
  * A NEW CONVERSATION'S FIRST RUN GOES WITH THE REQUEST THAT MAKES IT.
@@ -144,8 +145,11 @@ type HeldAnswer = {
   carried: readonly string[];
 };
 
-/** By thread, the answer waiting for that conversation's first run. */
-const answers = new Map<string, HeldAnswer>();
+/**
+ * By thread, the answer waiting for that conversation's first run. The person's own
+ * (`personalMemory`): it holds the run built for them, taken only by their own screen.
+ */
+const answers = personalMemory<HeldAnswer>("openbot:first-run-answer:");
 
 /** Hold the server's answer to a conversation's first run for the run its screen sends. */
 export function holdFirstRunAnswer(threadId: string, answer: HeldAnswer): void {
@@ -216,6 +220,5 @@ export function firstRunDrifts(): readonly string[][] {
 }
 
 keptByThePage(() => {
-  answers.clear();
   drifts.length = 0;
 });

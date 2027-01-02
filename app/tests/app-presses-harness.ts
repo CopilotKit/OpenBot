@@ -13,7 +13,9 @@ import {
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { browserBuild } from "./browser-bundle";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
+import { style as styleApp } from "./page-style";
 
 /**
  * What the app-presses browser tests share: the fixture's screens bundled and styled as the app's
@@ -64,11 +66,26 @@ export function deferred() {
 export const wait = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** The admin's one organization, as the server lists it (organizations-served.ts). */
+const NORTHWIND = new OrganizationsServed(
+  [
+    {
+      id: "default",
+      slug: "northwind",
+      name: "Northwind Freight",
+      role: "owner",
+    },
+  ],
+  { canCreate: true },
+);
+
 /**
  * What Admin's frame asks for on every page, as the server answers an admin of a team OpenBot:
  * the person, the deployment, Settings' sidebar, and nothing waiting.
  */
 export function adminFrame({ method, url }: ApiRequest): Response | undefined {
+  const listed = NORTHWIND.answer(url, { method });
+  if (listed) return Response.json(listed);
   if (method !== "GET") return undefined;
   const path = url.pathname;
   if (path === DEPLOYMENT_PATH)
@@ -92,22 +109,6 @@ export function adminFrame({ method, url }: ApiRequest): Response | undefined {
   if (path === APP_ACCESS_REQUESTS_PATH) return appAccessRequestsResponse([]);
   if (path === SETUP_CHECKLIST_PATH)
     return setupChecklistResponse({ audience: "admin", rows: [] });
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [
-        {
-          id: "default",
-          slug: "northwind",
-          name: "Northwind Freight",
-          role: "owner",
-          active: true,
-          personal: false,
-          joinedAt: "2026-11-01T09:00:00.000Z",
-        },
-      ],
-      canCreate: true,
-      nextCursor: null,
-    });
   if (path === `${ORGANIZATION}/reviewer-guidance`)
     return Response.json({ guidance: null });
   if (path === `${ORGANIZATION}/management`)
@@ -183,9 +184,9 @@ export function presses() {
     for (const browser of browsers.values()) await browser.close();
   }
 
-  /** Styles the page for the classes on it now, as the app's build styles it. */
+  /** Styles the page with the app's stylesheet (page-style.ts), as the app's build styles it. */
   async function style(page: Page) {
-    await style(page);
+    await styleApp(page);
   }
 
   /**

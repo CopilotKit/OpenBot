@@ -25,7 +25,10 @@
 .redesign-page {
   /* The column: 688px of words, centred, never closer than 32px to the edges. */
   --page-measure: 688px;
-  --pad: max(32px, calc((100% - var(--page-measure)) / 2));
+  --page-edge: 32px;
+  /* Measure the same inset in the fixed bar and inside its scrolling sibling. */
+  container-type: inline-size;
+  --pad: max(var(--page-edge), calc((100cqi - var(--page-measure)) / 2));
 
   position: relative;
   display: grid;
@@ -142,7 +145,8 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable both-edges;
+  /* Reserve only the scrollbar's own edge so the rows start under the title. */
+  scrollbar-gutter: stable;
   padding: 8px var(--pad) max(44px, env(safe-area-inset-bottom));
 }
 
@@ -150,6 +154,10 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /* A classic scrollbar takes space inside the padding. Let the column use
+     the spare trailing inset up to its full measure, keeping the minimum edge. */
+  max-inline-size: var(--page-measure);
+  margin-inline-end: min(0px, calc(var(--page-edge) - var(--pad)));
 }
 
 .redesign-page[data-width="full"] [data-slot="page-body"] {
@@ -487,6 +495,12 @@
   .redesign-page [data-slot="input-group-control"] {
     font-size: 16px;
   }
+
+  /* At 16px WebKit reserves 20px for the text even with an 18px line.
+   * Let the field's 40px minimum center that line in both engines. */
+  .redesign-page input[data-slot="input"] {
+    padding-block: 9px;
+  }
 }
 
 @media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
@@ -715,7 +729,12 @@
   background: var(--enabled);
 }
 
-:root[data-redesign] [data-slot="switch"][data-checked]::after {
+/* The primitive uses ::after for its hit area. Checking the switch must not replace that area. */
+:root[data-redesign] [data-slot="switch"]::after {
+  inset: -12px -5px;
+}
+
+:root[data-redesign] [data-slot="switch"][data-checked]::before {
   content: "";
   position: absolute;
   left: 5px;
@@ -766,7 +785,7 @@
 
 /*
  * A TAB STRIP (ui/tabs.tsx) too wide for its place, a phone's above all: it never widens the page.
- * It is no wider than its place, and when its tabs don't fit (`data-overflows`, lib/tab-strip.ts)
+ * It is no wider than its place, and when its tabs don't fit (`data-overflows`, ui/tab-strip.ts)
  * it scrolls sideways with no bar, from its first tab, the picked tab kept in view, and fades out at
  * each edge with more tabs behind it, as the design fades an edge that has more (its `--edge-mask`,
  * prototype line 82, turned sideways). A strip that fits is drawn as before.

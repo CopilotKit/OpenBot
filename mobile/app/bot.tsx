@@ -76,7 +76,11 @@ import {
 import { MenuRow } from "../src/menu-row";
 import { duplicateNewBot } from "../src/new-bot-apps";
 import { openConversationWith } from "../src/open-conversation";
-import { followsChiefOfStaff, proactiveLine } from "../src/proactivity";
+import {
+  checksPause,
+  followsChiefOfStaff,
+  proactiveLine,
+} from "../src/proactivity";
 import { queries } from "../src/queries";
 import { routineLines } from "../src/routines";
 import { INBOX_WORDS } from "../src/shared-copy/inbox-words";
@@ -521,7 +525,8 @@ export default function BotScreen() {
                       title="Proactivity"
                       // Its tab's Status line, so the page says whether it looks before it is opened.
                       description={
-                        proactivityPause.data
+                        proactivityPause.data ||
+                        checksPause(proactiveChecks.data ?? [], botId)
                           ? "Paused. Turn it back on here."
                           : proactiveChecks.data
                             ? proactiveLine(
