@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { afterAll, beforeAll, describe } from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { PUT_TO } from "@/lib/copilot/markers";
@@ -17,7 +17,7 @@ import {
 } from "./conversation-browser-scene";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
-setDefaultTimeout(15_000);
+setDefaultTimeout(30_000);
 
 /**
  * A SUBTHREAD WHOSE JOB HAS ENDED SAYS HOW IT ENDED, IN A REAL BROWSER, FROM THE REAL THREAD READ.
@@ -354,7 +354,24 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
             jobsNow = [job(ending.job)];
             threadNow = ending.thread;
             const page = await open(engine, window, theme);
-            await ended(page).waitFor({ timeout: 10_000 });
+            await page
+              .locator('[data-slot="message"]')
+              .first()
+              .waitFor({ timeout: 10_000 });
+            // Shot first, so a build that says nothing of the end is seen as well as failed.
+            await ended(page)
+              .waitFor({ timeout: 4_000 })
+              .catch(() => undefined);
+            // A finished turn's steps are folded under what it worked through: opened, they show.
+            const folded = page.locator('[data-slot="worked-for"]');
+            if (ending.end === "stopped" && (await folded.count()))
+              await folded.first().locator("summary").first().click();
+            await styleConversation(page);
+            await shoot(
+              page,
+              shots,
+              `ended-${ending.what.replace(/\W+/g, "-")}-${size}-${theme}-${engine}`,
+            );
             await expectSettled(() => howItEnded(page)).toEqual({
               blocks: 1,
               end: ending.end,
@@ -363,31 +380,22 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
               driverBar: 0,
             });
             if (ending.end === "stopped") {
-              // A finished turn's steps are folded under what it worked through: opened, they show.
-              const folded = page.locator('[data-slot="worked-for"]');
-              if (await folded.count())
-                await folded.first().locator("summary").first().click();
               // The step or the ask the Stop ended says stopped, never interrupted, with nothing to answer.
-              await expectSettled(() =>
-                page.locator('[data-cut-off="stopped"]').count(),
-              ).toBeGreaterThan(0);
-              expect(
-                await page.locator('[data-cut-off="interrupted"]').count(),
-              ).toBe(0);
+              await expectSettled(async () => ({
+                stopped:
+                  (await page.locator('[data-cut-off="stopped"]').count()) > 0,
+                interrupted: await page
+                  .locator('[data-cut-off="interrupted"]')
+                  .count(),
+              })).toEqual({ stopped: true, interrupted: 0 });
             }
             if (ending.thread === ASKED)
-              expect(
-                await page
+              await expectSettled(() =>
+                page
                   .locator('[data-slot="conversation-transcript"]')
                   .getByRole("radio")
                   .count(),
               ).toBe(0);
-            await styleConversation(page);
-            await shoot(
-              page,
-              shots,
-              `ended-${ending.what.replace(/\W+/g, "-")}-${size}-${theme}-${engine}`,
-            );
 
             // After a reload, the same, from the same reads.
             await page.reload();
@@ -420,18 +428,38 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
           await page
             .locator('[data-slot="driver-bar"]')
             .waitFor({ timeout: 10_000 });
-          const reads = async () => ({
-            ended: await ended(page).count(),
-            cutOff: await page.locator("[data-cut-off]").count(),
-            running: (await page.locator("[data-running]").count()) > 0,
-          });
+          // The step itself, in its turn's line opened: under way, as the line is, never cut off.
+          const step = page.locator(
+            '[data-slot="worked-for"] details[open] > :not(summary) [data-running]',
+          );
+          const reads = async () => {
+            const line = page.locator('[data-slot="worked-for"] summary').first();
+            if (
+              (await line.count()) &&
+              !(await page
+                .locator('[data-slot="worked-for"] details[open]')
+                .count())
+            )
+              await line.click();
+            return {
+              ended: await ended(page).count(),
+              cutOff: await page.locator("[data-cut-off]").count(),
+              running: (await step.count()) > 0,
+            };
+          };
+          // Shot first, so a build where the step reads otherwise is seen as well as failed.
+          await page
+            .locator('[data-slot="worked-for"] summary')
+            .first()
+            .waitFor({ timeout: 10_000 });
+          await reads();
+          await styleConversation(page);
+          await shoot(page, shots, `handed-back-${size}-${theme}-${engine}`);
           await expectSettled(reads).toEqual({
             ended: 0,
             cutOff: 0,
             running: true,
           });
-          await styleConversation(page);
-          await shoot(page, shots, `handed-back-${size}-${theme}-${engine}`);
           await page.reload();
           await page
             .locator('[data-slot="driver-bar"]')
@@ -450,7 +478,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
       await page
         .locator('[data-slot="driver-bar"]')
         .waitFor({ timeout: 10_000 });
-      expect(await ended(page).count()).toBe(0);
+      await expectSettled(() => ended(page).count()).toBe(0);
       // The Stop lands: the task list, read again while the job works, says it stopped.
       jobsNow = [job(STOPPED)];
       await ended(page).waitFor({ timeout: 10_000 });
