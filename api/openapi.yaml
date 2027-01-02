@@ -47295,6 +47295,19 @@ components:
           type: string
           format: date-time
           description: When it was last brought in or brought up to date.
+    ConversationSharingBot:
+      type: object
+      description: A Bot whose audience a shared conversation reaches.
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          description: The Bot's id.
+        name:
+          type: string
+          description: The Bot's name, as the conversation's members read it.
     ConversationAudience:
       type: object
       description: Whether a shared conversation reaches the audience of its Bots. Present on a conversation only where getDeployment says botAdmin.
@@ -47308,6 +47321,12 @@ components:
         shareable:
           type: boolean
           description: 'Whether its starter may share it with its Bots'' audience (setConversationAudience): only one started while one of its Bots shared its conversations.'
+        sharedBy:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ConversationSharingBot'
+          description: 'The Bots that share it with their audience right now, so the app names the Bots whose people can read it: each one the conversation was started with while its Share conversations was on, and whose Share conversations is still on. Empty when none does, private or not. Absent from an older server: the app then names no Bot, and never guesses one from the conversation''s members.'
     ConversationMemberAccess:
       type: string
       x-extensible-enum:
@@ -94957,6 +94976,7 @@ components:
       value:
         private: true
         shareable: true
+        sharedBy: []
     BotRoutineEventCatalogueExample:
       summary: A Bot with Gmail and HubSpot on, and HubSpot not connected by the caller.
       value:
