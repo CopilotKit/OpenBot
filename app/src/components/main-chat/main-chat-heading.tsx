@@ -73,7 +73,12 @@ export function MainChatHeading({
           />
         </span>
         {/* On a narrow phone it may take two lines before it is cut (conversation-head.css). */}
-        <span className="min-w-0 truncate" data-slot="main-chat-bot-name">
+        {/* The name the head keeps room for before it folds a control (head-fold.tsx). */}
+        <span
+          className="min-w-0 truncate"
+          data-head-title=""
+          data-slot="main-chat-bot-name"
+        >
           <bdi>{bot.name}</bdi>
         </span>
         <IconChevronDown aria-hidden className="size-3.5 shrink-0 text-soft" />
@@ -166,7 +171,9 @@ function ChecksHeading({
           className={`flex h-[34px] max-w-full items-center rounded-md px-[7px] hover:bg-muted phone:min-h-11 ${BOT_DETAILS_TYPE}`}
           to={COORDINATOR_WORDS.openPath}
         >
-          <span className="min-w-0 truncate">{CHECKS_SAID.from}</span>
+          <span className="min-w-0 truncate" data-head-title="">
+            {CHECKS_SAID.from}
+          </span>
         </Link>
       </h1>
     );
@@ -259,6 +266,7 @@ export function SubthreadHeading({
         {/* On a phone it may take two lines before it is cut (conversation-head.css). */}
         <span
           className="block truncate"
+          data-head-title=""
           data-slot="subthread-title"
           title={title}
         >
