@@ -13,7 +13,6 @@ import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { InboxOrigin } from "@/components/planning/inbox-origin";
 import { useProactivityOff } from "@/components/suggestions/proactive-panel";
 import { SCROLL_ROOT } from "@/hooks/use-scroll-parent";
-import { keepsPlace } from "@/lib/list-place";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { TaskListEntry } from "@/lib/api/generated/model";
 import { openBotMaker } from "@/lib/bot-maker";
@@ -36,6 +35,7 @@ import {
   restoreEntryMutationOptions,
 } from "@/lib/inbox/mutations";
 import { useInbox } from "@/lib/inbox/queries";
+import { keepsPlace } from "@/lib/list-place";
 import { failureSaid } from "@/lib/load-failure";
 import { entryPlace } from "@/lib/tasks-list/place";
 import { queryClient } from "@/query-client";

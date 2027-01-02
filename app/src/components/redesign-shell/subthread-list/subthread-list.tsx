@@ -45,7 +45,6 @@ import {
   useOffsetIn,
   useScrollParent,
 } from "@/hooks/use-scroll-parent";
-import { keepsPlace } from "@/lib/list-place";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
@@ -68,6 +67,7 @@ import {
   restoreEntriesMutationOptions,
 } from "@/lib/inbox/mutations";
 import { INBOX_WORDS } from "@/lib/inbox/words";
+import { keepsPlace } from "@/lib/list-place";
 import {
   failureToastType,
   loadFailure,
