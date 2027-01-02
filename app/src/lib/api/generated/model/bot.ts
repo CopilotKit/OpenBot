@@ -17,7 +17,7 @@ export interface Bot {
   name: string;
   /** The subtitle under its name. May be empty. */
   title: string;
-  /** What it does, in its owner's words. */
+  /** What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it. */
   roleDescription: string;
   /** The seed its avatar is drawn from. */
   avatarSeed: string;

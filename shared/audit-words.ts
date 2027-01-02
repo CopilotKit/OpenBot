@@ -234,6 +234,8 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "bot.follow_up_scheduled": "Schedule a follow-up",
   "bot.follow_up_cancelled": "Cancel a follow-up",
   "bot.handoff_stopped": "Stop handing work on",
+  // Started by OpenBot, not a person: nothing the Bot raised got an answer in 14 days.
+  "bot.check_ins_paused": "Pause a Bot's check-ins that got no answer",
   "bot.access_granted": "Share a Bot",
   "bot.access_revoked": "Stop sharing a Bot",
   "bot_admin.routine_paused": "Pause a Bot's routine or trigger",

@@ -42,8 +42,9 @@ import { expectSettled } from "../../tests/support/settled-read";
  * root's real renewal notices, with a real navigation through the hosted sign-in and back:
  *
  * - made straight away: the person works in it at once, with no reload;
- * - refused for renewal first: back from the round trip, the create sent again, the person works in
- *   it, with no reload of their own;
+ * - refused for renewal first, with the renewal's own window blocked: Continue on the offer in place,
+ *   back from the round trip, the create sent again, the person works in it, with no reload of their
+ *   own;
  *
  * and in both, the switcher's checked organization and the server's `active` flag name the new one,
  * its home's box is empty, and switching back finds the message left in the organization they left.
@@ -341,8 +342,18 @@ describe.skipIf(!asked)("a new organization is where the person works", () => {
           await leaveDraft(page, NORTHWIND_WORDS, "brief.png");
           server.proofExpired = true;
 
+          // Pop-ups blocked: the renewal's own window doesn't open, so the page makes the trip.
+          await page.addInitScript(() => {
+            window.open = () => null;
+          });
+          await page.evaluate(() => {
+            window.open = () => null;
+          });
+
           await createFromMenu(page, MADE.name, engine, look);
-          // Through the hosted sign-in and back: the create is sent again, once, with its own key.
+          // Asked in place; Continue takes the page through the hosted sign-in and back.
+          await page.getByRole("button", { name: "Continue" }).press("Enter");
+          // The create is sent again, once, with its own key.
           await expectSettled(() => server.creates.length).toBe(2);
           expect(server.creates[1]).toBe(server.creates[0]);
           await style(page);
