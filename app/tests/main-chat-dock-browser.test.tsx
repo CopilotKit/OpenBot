@@ -970,11 +970,11 @@ describe.skipIf(!asked)(
                       "Stopped, as you asked. It hadn't finished a step yet.",
                     )
                     .waitFor({ timeout: 20_000 });
-                  // Opened, the run lists the step, marked as its Stop left it.
-                  await page
-                    .getByText(/^Worked through|^Searched/)
-                    .first()
-                    .click();
+                  // The individual steps appear before the finished turn folds them.
+                  // Open its summary, not a step that goes away as the fold arrives.
+                  await styleConversation(page);
+                  const work = page.locator('[data-slot="worked-for"]');
+                  await work.locator("summary").first().click();
                   await expectSettled(() =>
                     page.getByText(/, stopped$|^1 stopped$|^Stopped$/).count(),
                   ).toBeGreaterThan(0);
