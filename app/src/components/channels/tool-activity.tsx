@@ -106,6 +106,7 @@ import {
   readResearchSources,
 } from "@/lib/plugins/research-results";
 import {
+  alreadySoOf,
   asText,
   CUT_OFF_SENTENCE,
   cutOffStep,
@@ -791,11 +792,14 @@ function readDetails(
   const answer = step.result === undefined ? undefined : asText(step.result);
   // Behind the marker, or a step the person declined on the conversation's card. See `refusalOf`.
   const reason = refusalOf(answer);
-  const refused = reason !== undefined;
+  // Nothing needed doing (already so): told as what is so, never drawn as a refusal.
+  const already =
+    answer === undefined ? undefined : alreadySoOf(reason ?? answer);
+  const refused = reason !== undefined && already === undefined;
   // A refusal is said in the person's words, never in the sentence written for the Bot.
   // A long answer's part is the app's own text, without OpenBot's note to the Bot after it.
   const part = answer === undefined ? undefined : withoutPartNote(answer);
-  const body = refused ? outcomeForPerson(reason) : part?.text;
+  const body = refused ? outcomeForPerson(reason) : (already ?? part?.text);
   /*
    * MORE OF A LONG ANSWER, BY ITS HANDLE. A result too long to show at once is kept whole, and the
    * Bot reads on in it through `recall_earlier_results` with the handle its note gives. That is the
@@ -818,7 +822,8 @@ function readDetails(
     id: step.id,
     pending: step.result === undefined,
     failed:
-      !refused &&
+      reason === undefined &&
+      already === undefined &&
       (unoffered || toolResultFailed(step.result) || desktop === "failed"),
     refused,
     // Neither what it was given nor what it said: both were for the model (a tool search's query

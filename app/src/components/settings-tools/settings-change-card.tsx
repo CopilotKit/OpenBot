@@ -105,6 +105,7 @@ export type SettingsChangeState =
   | "running"
   | "waiting"
   | "done"
+  | "unchanged"
   | "refused"
   | "failed"
   | "stopped";
@@ -121,6 +122,8 @@ export const STATE_BADGES: Record<
   running: { label: "Changing", tone: "neutral" },
   waiting: { label: "Waiting for you", tone: "caution" },
   done: { label: "Changed", tone: "positive" },
+  // Already as asked: nothing went wrong, so never drawn as a refusal or an error.
+  unchanged: { label: "Nothing to change", tone: "neutral" },
   refused: { label: "Not changed", tone: "negative" },
   failed: { label: "Didn't work", tone: "negative" },
   stopped: { label: "Stopped", tone: "neutral" },
