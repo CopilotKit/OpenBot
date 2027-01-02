@@ -25,6 +25,7 @@ import { useFollowTheKeyboard } from "@/lib/visible-screen";
 import { useActiveSkin } from "@/skins/registry";
 import { BotRail } from "./bot-rail/bot-rail";
 import { HeadSlotProvider } from "./head-slot";
+import { useListWidth } from "./list-width";
 import { RailsToggle, useShellHotkeys } from "./rails-toggle";
 import { HiddenRailOpeners } from "./settings-openers";
 import { LIST_ID, RAILS_ID, ShellProvider, useShell } from "./shell-state";
@@ -204,6 +205,12 @@ function Shell({ list }: { list?: ReactNode }) {
       ) ?? "page")
     : undefined;
   const { Top, Bottom } = variant ?? {};
+  /*
+   * The list's width, dragged on its edge and remembered (list-width.tsx). A skin draws its own
+   * sidebar at its own width, and a small screen's rails open over the page at theirs.
+   */
+  const listWidth = useListWidth();
+  const resizable = !variant && !shell.small && rails === "open" && !atInbox;
   return (
     // One head slot for the page's head and the skin's bar (head-slot.tsx).
     <HeadSlotProvider names={Top ? variant?.names : undefined}>
@@ -218,6 +225,7 @@ function Shell({ list }: { list?: ReactNode }) {
         data-skin-top={Top ? "" : undefined}
         data-skin-names={variant?.names}
         data-rails-hidden={railsHidden ? "" : undefined}
+        style={resizable ? listWidth.style : undefined}
       >
         <SkipLinks settings={list !== undefined} />
         <div
@@ -233,6 +241,7 @@ function Shell({ list }: { list?: ReactNode }) {
           >
             {list ?? <SubthreadList />}
           </div>
+          {listWidth.grip(resizable)}
         </div>
         {overlay ? (
           <button

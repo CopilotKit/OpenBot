@@ -31,6 +31,8 @@
  */
 
 import "./react-teardown";
+/* No test lets React drop a render that suspended inside `act` (./dropped-suspense.ts). */
+import "./dropped-suspense";
 import { afterEach, beforeEach, mock } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { onlineManager } from "@tanstack/react-query";

@@ -22,6 +22,12 @@ import {
 } from "@/lib/api/generated/tasks/tasks";
 import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import {
+  HISTORY_READ_CEILING_MS,
+  readShare,
+  readThreadMessages,
+  type StoredThread,
+} from "@/lib/copilot/thread-messages";
 import { HINTED_STALE_MS, hintedInterval, hintsSent } from "@/lib/live/hinted";
 import { AFTER_FIRST_CONTENT } from "@/lib/request-lanes";
 import { stoppedLabel } from "@/lib/run-stop";
@@ -157,6 +163,7 @@ export const taskKeys = {
   one: (id: string) => ["tasks", "one", id] as const,
   reactions: (threadId: string) => ["tasks", "reactions", threadId] as const,
   turns: (id: string) => ["tasks", "turns", id] as const,
+  thread: (id: string) => ["tasks", "thread", id] as const,
 };
 
 /** A Bot's reaction to one of the person's messages, in place of a line of its own. */
@@ -312,6 +319,30 @@ export const taskQueryOptions = (id: string) =>
         ? LIVE_MS
         : false,
   });
+
+/**
+ * A task's thread, as its result is drawn where it was asked for: what its apps answered, for their
+ * cards. Read once the result is there, through the route a conversation's history is, and again only
+ * when the task moved on since (`updatedAt`, in its key). Kept as long as the result is on screen.
+ */
+export const taskThreadQueryOptions = (
+  task: Pick<BotTask, "id" | "agentId" | "threadId" | "updatedAt">,
+) =>
+  queryOptions({
+    queryKey: [...taskKeys.thread(task.id), task.updatedAt] as const,
+    queryFn: (): Promise<StoredThread> =>
+      readThreadMessages(task.threadId ?? "", task.agentId, {
+        share: threadReads,
+        deadlineMs: HISTORY_READ_CEILING_MS,
+      }),
+    enabled: Boolean(task.threadId),
+    staleTime: Number.POSITIVE_INFINITY,
+    // The cards already drawn stay while the read after a move arrives, so they never blink out.
+    placeholderData: (previous) => previous,
+  });
+
+/** The reads of tasks' threads on their way, shared by every result of one task drawn at once. */
+const threadReads = readShare();
 
 /** One finished turn of a task: what it answered, how long it worked, and which model answered. */
 export type { TaskTurn };

@@ -37,6 +37,7 @@ import {
   botComponentsResponse,
 } from "./components-api";
 import { settleReactWork } from "./settle-react-work";
+import { whenReady } from "./stop-when-ready";
 
 /**
  * A QUESTION SAYS HOW IT ENDED, WHOEVER ENDED IT.
@@ -498,7 +499,7 @@ for (const question of QUESTIONS) {
     await ask(view);
     await stands(view, question, "answerable");
     await userOf(view).click(
-      view.getByRole("button", { name: "Stop the Bot" }),
+      await whenReady(view.getByRole("button", { name: "Stop the Bot" })),
     );
     await stands(view, question, "not answered");
   }, 20_000);

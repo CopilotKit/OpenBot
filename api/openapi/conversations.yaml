@@ -340,7 +340,10 @@ paths:
         the runId its events carry. A run that is going answers 202 with
         outcome null, since it ends on the replica that runs it a moment
         later. A run that has ended already answers 200, saying how it ended,
-        so asking twice is harmless. A run this server keeps no record of, or
+        so asking twice is harmless. A run that has ended, whose Stop also
+        stopped something it left going (a step the person allowed, or the
+        turn that went on from one), answers 202 and still says how it ended,
+        a success as 200 is. A run this server keeps no record of, or
         one of another conversation, is not found. Only a person in the
         conversation may stop a run in it. A client offers Stop only where
         getDeployment says runStop.
@@ -366,7 +369,10 @@ paths:
                 finished:
                   $ref: '#/components/examples/ConversationRunResponseExample'
         '202':
-          description: The run is being stopped. Its outcome is null until it ends.
+          description: >-
+            The run is being stopped, and its outcome is null until it ends.
+            Or the run had ended, and what it left going was stopped now; its
+            outcome then says how the run itself ended.
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
@@ -1144,8 +1150,9 @@ paths:
         originConversationId) is refused with 409 NOT_A_SUBTHREAD, unless it
         is a shared conversation. A shared conversation is taken over the same way, on the same run: any
         member who can post takes it over from the person driving it (one
-        person drives it at a time: its owner, until somebody takes it
-        over). On success driverPersonId is the
+        person drives it at a time: its owner, from its first message until
+        somebody takes it over; before anything is said in it, nobody). On
+        success driverPersonId is the
         caller, driver is person and the run goes up by one; tookOver stays
         false, as there is nothing to hand back. A member who can only read
         it is refused with 403 CONVERSATION_READ_ONLY, and somebody who isn't
@@ -5304,8 +5311,13 @@ components:
       type: string
       description: >-
         For a shared conversation: which member drives it (its owner, until
-        somebody takes it over with takeOverConversation). A person always
-        drives a shared conversation. Absent for a conversation that isn't
+        somebody takes it over with takeOverConversation); driver is always
+        person there. Absent while nobody drives it yet: before its first
+        message, unless somebody took it over first. An app then names no
+        driver and offers no Take over, as nothing has happened in it to take
+        over. The first message names the driver to everybody in it, on the
+        conversation events channel (driverPersonId and run, as a take over is
+        told). Absent for a conversation that isn't
         shared, where the person driving it is the caller, and from a server
         that predates it, where an app reads the caller as driving whatever
         driver says a person drives.

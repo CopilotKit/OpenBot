@@ -144,11 +144,17 @@ const tokens = (id: string) => id.toLowerCase().split(/[-_/:\s]+/);
  * How big a model is, from its id alone: `KNOWN_TIERS`, else a size word or a parameter count.
  * Undefined when the id says nothing, unless the model is the plain one of a line its siblings name
  * (`gpt-5.5` beside `gpt-5.5-mini` and `gpt-5.5-pro`), which sits between them.
+ *
+ * Only a model whose maker is known (`vendor`) has a size: its maker's way of naming its lines is what
+ * the words are read by. A model no maker names (a server of your own, a gateway's own alias) is named
+ * by whoever runs it, and a word in that name (`team-small`, `fast`) is their name, not a size, so it
+ * is never read as one.
  */
 export function modelRank(
   model: ModelOption,
   siblings: readonly ModelOption[] = [],
 ): number | undefined {
+  if (!model.vendor) return undefined;
   const known = knownTier(model.id);
   if (known !== undefined) return known;
   const ranks = tokens(model.id).flatMap((token) => {
@@ -314,7 +320,26 @@ export function stopFor(ladder: SizeLadder, size: ModelSize): number {
 }
 
 /**
- * The size a pick reads as. Exactly a step's model and effort, that step. Otherwise (a pick made in
+ * The size a pick is called by, where the picker names a size at all: on a ladder that offers more
+ * than one, a pick whose model a step runs is that step's size (the one nearest its effort, as
+ * `sizeOf` reads it). Undefined for any other pick (a model no size runs, picked in All models or
+ * given to a job by a Bot, or the one model of a server of your own): that pick is called by its
+ * model's own name, never by the size of some other model it sits nearest, so the model the picker
+ * names is the model that runs.
+ */
+export function sizeNamed(
+  ladder: SizeLadder,
+  pick: { model: string; effort: string | null },
+  models: readonly ModelOption[],
+): ModelSize | undefined {
+  if (ladder.oneSize) return undefined;
+  if (!ladder.steps.some((step) => step.model.id === pick.model))
+    return undefined;
+  return sizeOf(ladder, pick, models);
+}
+
+/**
+ * Where a pick sits on the slider. Exactly a step's model and effort, that step. Otherwise (a pick made in
  * All models) the step on the same model with the nearest effort, then, of the steps whose model is
  * nearest in size, the one nearest in effort. Undefined for a model whose id says nothing of its size and runs on no step.
  */

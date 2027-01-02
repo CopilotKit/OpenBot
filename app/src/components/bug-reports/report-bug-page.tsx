@@ -76,7 +76,16 @@ export const MAX_TEXT = 4000;
  * (`at`). With a source page, Back and Cancel go back to it, to the reply where there is one, and so
  * does a sent report, with a toast saying it went.
  */
-export function ReportBugPage({ at, from }: { at?: string; from?: string }) {
+export function ReportBugPage({
+  at,
+  back: backTo,
+  from,
+}: {
+  at?: string;
+  /** Where the way back goes when it is not `from` (Settings, Help). */
+  back?: string;
+  from?: string;
+}) {
   const router = useRouter();
   /*
    * The way back to where Report a bug was chosen: the Back bar, Cancel, and Send once it is sent.
@@ -86,13 +95,14 @@ export function ReportBugPage({ at, from }: { at?: string; from?: string }) {
    * sending; a screen here (the layout skill, "Screens, Not Dialogs"), so it goes back to the reply.
    */
   // Only a page of this app: the address is the person's to edit, and Back must never leave it.
-  const back = isAppPath(from)
+  const backPath = isAppPath(backTo) ? backTo : from;
+  const back = isAppPath(backPath)
     ? ({
-        to: from,
-        hash: at ? messageHash(at) : undefined,
+        to: backPath,
+        hash: at && backPath === from ? messageHash(at) : undefined,
       } as unknown as LinkProps)
     : undefined;
-  const backLabel = useBackLabel(from);
+  const backLabel = useBackLabel(backPath);
   const create = useMutation({
     ...createBugReportMutationOptions(),
     onSuccess: (report) => {

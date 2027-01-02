@@ -30,6 +30,7 @@ import {
   historySyncListQueryOptions,
 } from "@/lib/import-sync/queries";
 import { loadFailure } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 
 export const Route = createFileRoute("/_authed/admin/history-sync")({
   component: HistorySyncPage,
@@ -46,7 +47,13 @@ export function HistorySyncPage() {
   const rows = syncs.data ? <SourceRows syncs={syncs.data} /> : null;
   return (
     <PageShell description={HISTORY_SYNC_SENTENCE} title={HISTORY_SYNC_TITLE}>
-      {syncs.isPending ? null : syncs.error ? (
+      {syncs.isPending ? (
+        <NotReadYet
+          loading="Loading enterprise history"
+          read={syncs}
+          said="Couldn't load enterprise history. Try again in a moment."
+        />
+      ) : syncs.error ? (
         <p className="text-destructive text-sm" role="alert">
           {loadFailure(
             syncs.error,

@@ -10,7 +10,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { useBotPicks } from "@/components/agents/bot-typeahead";
@@ -28,6 +28,7 @@ import { ProactivityPointer } from "@/components/routines/proactivity-pointer";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { CheckInItem, TaskListEntry } from "@/lib/api/generated/model";
 import { checkInItemQueryOptions } from "@/lib/check-in-items/queries";
+import { chiefOfStaffKeys } from "@/lib/chief-of-staff/queries";
 import { redesignQueryOptions } from "@/lib/deployment/queries";
 import {
   currentOrganizationId,
@@ -161,6 +162,9 @@ let redesign = true;
 /** getChiefOfStaff's answer, held back while a test says so, as a slow server answers. */
 let chiefHeld: Promise<void> | undefined;
 
+/** getChiefOfStaff refused, as a server that can't answer it refuses, while a test says so. */
+let chiefFails = false;
+
 /** What the coordinator found, as getCheckInItem answers it: from what Sales found. */
 const FOUND: CheckInItem = {
   id: "find_cos",
@@ -250,6 +254,7 @@ beforeAll(() => {
       if (url.pathname === `${ME_PATH}/chief-of-staff`) {
         // As a slow server answers, where a test holds it back.
         await chiefHeld;
+        if (chiefFails) return problem(404, "Not served here.", "NOT_FOUND");
         return Response.json({ chiefOfStaff: CHIEF, off: null });
       }
       if (url.pathname === `${ORGANIZATION_PATH}/check-in-items/${FOUND.id}`)
@@ -402,7 +407,11 @@ const LISTS: List[] = [
     list: "Cmd+K, before anything is typed: recent conversations and Bots",
     path: "/",
     draw: () => <CommandMenu />,
-    open: () => act(() => openCommandMenu()),
+    // An awaited async act: the menu's body may still be loading, and a sync act drops its render.
+    open: () =>
+      act(async () => {
+        openCommandMenu();
+      }),
     shows: "Check the latest news in my industry",
   },
   {
@@ -410,13 +419,12 @@ const LISTS: List[] = [
     path: "/",
     draw: () => <CommandMenu />,
     open: async () => {
-      act(() => openCommandMenu());
-      const box = await waitFor(() => {
-        const found = document.body.querySelector<HTMLInputElement>(
-          'input[aria-label="Search pages, Bots and conversations"]',
-        );
-        if (!found) throw new Error("no search box yet");
-        return found;
+      await act(async () => {
+        openCommandMenu();
+      });
+      // The new design's search menu (search-menu.tsx), as this list is drawn with the design on.
+      const box = await within(document.body).findByRole("combobox", {
+        name: "Search OpenBot",
       });
       // Typed as a person does, key by key, as command-menu.test.tsx types.
       await userEvent.setup({ document }).type(box, "check");
@@ -611,6 +619,56 @@ test("Routines for all Bots lists the coordinator's routine, from Checks across 
   expect(document.body.textContent ?? "").not.toContain("Chief of Staff");
   // The box's examples are only for a person with nothing to list.
   expect(document.body.querySelector(".plan-empty")).toBeNull();
+});
+
+/*
+ * A read of the coordinator's state that failed counts as answered, and reading it again never takes
+ * a drawn list away. Each row of Routines for all Bots reads the rule too, and TanStack Query reads a
+ * failed read again for each observer that mounts, putting it back in `pending`: the list hid itself
+ * on every such read, which mounted its rows again, which read it again, so it never showed the
+ * person's routines while the read failed.
+ */
+test("a list stays drawn while a coordinator state that failed is read again", async () => {
+  chiefFails = true;
+  let release = () => {};
+  try {
+    drawAt("/", () => (
+      <Shell>
+        <AllRoutinesView chat={null} />
+      </Shell>
+    ));
+    const sales = () =>
+      [...document.body.querySelectorAll("section.plan-group")].find(
+        (one) =>
+          one.querySelector(".plan-group-name")?.textContent?.trim() ===
+          "Sales",
+      );
+    await waitFor(() => expect(sales()).toBeDefined(), { timeout: 4000 });
+    // Read again, and held on its way, as a row that mounts or a reconnect reads it.
+    chiefHeld = new Promise<void>((done) => {
+      release = done;
+    });
+    await act(async () => {
+      void queryClient.refetchQueries({ queryKey: chiefOfStaffKeys.state });
+    });
+    expect(queryClient.isFetching({ queryKey: chiefOfStaffKeys.state })).toBe(
+      1,
+    );
+    expect(sales()).toBeDefined();
+    release();
+    await waitFor(
+      () =>
+        expect(
+          queryClient.isFetching({ queryKey: chiefOfStaffKeys.state }),
+        ).toBe(0),
+      { timeout: 4000 },
+    );
+    expect(sales()).toBeDefined();
+  } finally {
+    release();
+    chiefHeld = undefined;
+    chiefFails = false;
+  }
 });
 
 /**

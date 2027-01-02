@@ -29,6 +29,7 @@ import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import { noteAnsweredHere, requestNames } from "@/lib/requests/answered-here";
 import { handedOn } from "@/lib/requests/asker";
+import { dockRoom } from "@/lib/requests/dock-room";
 import {
   type LiveCard,
   liveCardKey,
@@ -278,6 +279,8 @@ function RequestCardDrawn({
       className="rd-card"
       data-request-id={request.id}
       id={`pending-${request.id}`}
+      // Only what it says gives way to the dock's room; its controls stay whole (dock-room.ts).
+      ref={dockRoom}
       {...finish}
     >
       {/* Who asks, as its state: the Bot asking, and the Bot it came through where that is another. */}

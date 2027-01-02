@@ -252,6 +252,7 @@ import {
   askRunEnding,
   askRunGoing,
   askRunLiveness,
+  asksHowLastRunEnded,
   askTimes,
   endedWhole,
   finishedRunId,
@@ -355,7 +356,7 @@ import { sharesOnboardingData } from "@/lib/onboarding/telemetry";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
-import { useWorkDockValue } from "@/lib/requests/drawn-once";
+import { answerSurface, useWorkDockValue } from "@/lib/requests/drawn-once";
 import {
   HELD_QUIETLY,
   type HeldFor,
@@ -385,7 +386,7 @@ import {
 import { useVoiceCall } from "@/lib/voice/use-voice-call";
 import { busyWaitMs, queryClient } from "@/query-client";
 import { newId } from "../../lib/new-id";
-import { useFindingHead } from "./finding-origin";
+import { useFindingHead, withOneFailureNotice } from "./finding-origin";
 import { typedHere } from "./typed-here";
 
 /**
@@ -1619,11 +1620,15 @@ export function ChannelChat({
     /*
      * A MESSAGE WAITING TO GO ENDS THE REPLAY THEN, NOT AT THE DEADLINE. The store's copy of the
      * history is what a join cut short is followed by anyway (the read below), and a message waiting
-     * was held for the rest of the replay for nothing: on staging every send from Home waited the
-     * whole `JOIN_DEADLINE_MS` behind a long main chat's replay, then the read, before its run left
-     * (1.8 s in Chromium, 2 s in WebKit). Only the wait ends sooner: a join carrying a turn the Bot
+     * was held for the rest of the replay for nothing: every send from Home waited the whole
+     * `JOIN_DEADLINE_MS` behind a long main chat's replay, then the read, before its run left (1.8 s
+     * in Chromium, 2 s in WebKit, measured). Only the wait ends sooner: a join carrying a turn the Bot
      * is still writing is kept exactly as at the deadline (`answering`), and the message waits as
-     * queued behind it. See `deliver`.
+     * queued behind it. A turn this page hasn't heard of yet (a page just loaded, opened from a link,
+     * a run started on another device) is not waited for: the server refuses the message's run as
+     * busy (`lockRefused`), the turn is followed here to its end (`followRefusingRun`), and the
+     * message waits as queued and goes once the Bot is free, after its reply
+     * (send-into-unseen-turn.test.tsx). See `deliver`.
      */
     const sendWaiting = new Promise<void>((resolve) => {
       cutJoinForSend.current = resolve;
@@ -2160,20 +2165,16 @@ export function ChannelChat({
        * server keeps how the run ended either way, so it is asked here too, and the notice is the same
        * live and after a reload.
        */
-      const endUnheard =
-        joined === "connected" &&
-        lastRun.running() &&
-        ended === null &&
-        keptEnded === null &&
-        saidStopped === null;
-      /*
-       * NOR WHEN THE JOIN FAILED. A connect that fails settles the join as over, the same as one that
-       * replayed the whole thread, and nothing was said of how the last run ended. FOUND ON STAGING
-       * 361, WEBKIT: a reload whose join the browser turned away ("access control checks").
-       */
-      const joinBroke = joined === "connected" && lastRun.broke();
+      // And when the join failed, or brought no run at all: one rule (`asksHowLastRunEnded`).
       if (
-        (joined !== "connected" || endUnheard || joinBroke) &&
+        asksHowLastRunEnded({
+          joined: joined === "connected",
+          broke: lastRun.broke(),
+          running: lastRun.running(),
+          heardRun: lastRun.runId(),
+          saidFromReplay: ended !== null,
+          saidFromKept: keptEnded !== null || saidStopped !== null,
+        }) &&
         current &&
         turnsRef.current === 0
       ) {
@@ -3603,6 +3604,48 @@ export function ChannelChat({
   const stoppedSince = (stops: number) => () =>
     stopEpoch.current !== stops || !onScreen.current;
 
+  /**
+   * The follow of the run a message was refused for (`followRefusingRun`), while it goes: the
+   * conversation is free for the next message only once it is over (`freeToSend`).
+   */
+  const followingRefused = useRef<Promise<void> | null>(null);
+
+  /**
+   * A RUN REFUSED BECAUSE ANOTHER WAS GOING IS FOLLOWED TO ITS END HERE, AND ITS REPLY READ IN, BEFORE
+   * THE MESSAGE GOES AGAIN. A refusal is the server saying a turn is going that this page hasn't
+   * heard: a page just loaded or opened from a link, whose join was let go before it heard the run
+   * (`sendWaiting`), or a run started on another device. The message waited as queued and went once
+   * the server was free, but nothing here followed the turn it waited for: its reply never reached
+   * the screen, and the message went to the Bot without it, as if the Bot had never answered. So the
+   * run going is joined as a run the server carries on is (`followServerTurn`), streaming its reply
+   * in, and the stored thread is read back after it for anything the stream did not bring. Claude
+   * and ChatGPT, opened on a reply still being written, stream the rest of it in the same way.
+   */
+  const followRefusingRun = (target: typeof agent) => {
+    if (followingRefused.current) return;
+    const stops = stopEpoch.current;
+    const before = new Set(target.messages.map((message) => message.id));
+    const left = () => stoppedSince(stops)() || agentRef.current !== target;
+    const follow = (async () => {
+      try {
+        await followServerTurn({
+          agent: target,
+          conversationId: channel.id,
+          heard: null,
+          join: joinThread(target),
+          quietMs: quietRunPeriod.ms,
+          stopped: left,
+        });
+        if (!left()) await readBackFromThread(target, before);
+      } catch {
+        // Nothing followed or read is no reason to hold the message: the server is asked as before.
+      } finally {
+        followingRefused.current = null;
+      }
+    })();
+    followingRefused.current = follow;
+  };
+
   /** The reply a read-back put right, for the roster, as a run's end would have told it. */
   const reportReadBack = (target: typeof agent) => {
     const reply = runReply(
@@ -4421,6 +4464,8 @@ export function ChannelChat({
       target.setMessages(
         target.messages.filter((message) => existingMessageIds.has(message.id)),
       );
+      // The turn it was refused for is followed here, its reply read in (`followRefusingRun`).
+      followRefusingRun(target);
       throw new StillWorkingError();
     }
     if (!started && turnFailure.current === null && awaitingReply.current) {
@@ -4508,8 +4553,12 @@ export function ChannelChat({
    * Whether the conversation is free for the next message: at once, unless a Stop or a refused run
    * left a run that may still be going on the server, when the server is asked (`askFreeFirst`).
    * A server that can't be asked counts as free, so a message is never held for want of an answer.
+   * And not while the run a message was refused for is still followed here, its reply not yet in
+   * (`followRefusingRun`): the message waits as queued behind it.
    */
   const freeToSend = (): boolean | Promise<boolean> => {
+    const following = followingRefused.current;
+    if (following) return following.then(freeToSend);
     if (!askFreeFirst.current) return true;
     return askRunGoing(channel.id).then((going) => {
       if (going.liveness === "live") return false;
@@ -5614,10 +5663,17 @@ export function ChannelChat({
     redirect: channel.active ? redirecting.start : undefined,
   });
   const cardsElsewhere = useContext(PendingCardsElsewhere);
+  /*
+   * OpenBot's own questions and approvals are server records, so the dock lists every one while it is
+   * on: by the one rule (`answerSurface`), it alone answers them, and the transcript's question notice
+   * and approval cards draw no answers of their own.
+   */
+  const ownRequestsInDock =
+    answerSurface({ closed: false, dockInCharge: requestDock.on }) === "dock";
   const inlineQuestion =
-    !requestDock.on && question && questionUsesComposer(question);
+    !ownRequestsInDock && question && questionUsesComposer(question);
   const questionNotice =
-    question && channel.active && !requestDock.on ? (
+    question && channel.active && !ownRequestsInDock ? (
       <QuestionNotice
         key={question.id}
         avatarSeed={botSeed}
@@ -6064,6 +6120,12 @@ export function ChannelChat({
     historyLoading,
   );
   const findingHead = finding.head;
+  // One failure, one notice: a finding's Couldn't finish is its only one (`withOneFailureNotice`).
+  const { ending: endingDrawn, refusals: refusalsDrawn } = withOneFailureNotice(
+    finding,
+    shownEnding,
+    shownRefusals,
+  );
   /*
    * The notice's Try again, and its sentence as it is drawn. Beside Try again, the server's closing
    * "Send your message again" is said by the button already; where the turn may have started,
@@ -6087,11 +6149,11 @@ export function ChannelChat({
         ? () => tryTurnAgain(failedTurn)
         : null;
   const shownStopped: TurnEnding | null =
-    shownEnding === null
+    endingDrawn === null
       ? null
       : endingSaying(
-          shownEnding,
-          failedTurnWords(shownEnding, {
+          endingDrawn,
+          failedTurnWords(endingDrawn, {
             triesAgain: triesAgain !== null,
             invites: failedToSendAgain,
           }),
@@ -6191,7 +6253,7 @@ export function ChannelChat({
           ) : null}
           {/* With the dock in charge, a waiting approval is answered there: its step keeps its line. */}
           <PendingCardsElsewhere.Provider
-            value={requestDock.on || cardsElsewhere}
+            value={ownRequestsInDock || cardsElsewhere}
           >
             <ConversationView
               mainChat={channel.main === true}
@@ -6447,12 +6509,9 @@ export function ChannelChat({
                 <>
                   {/*
                    * A finding's work that couldn't finish, with Try again, read from the task or the
-                   * item itself. Said once: where this page heard the item's turn fail, its own row
-                   * says so and offers Try again (`onSendUnsent` above).
+                   * item itself: the failure's only notice (`endingDrawn`).
                    */}
-                  {finding.tryAgain && shownEnding !== null
-                    ? null
-                    : finding.failure}
+                  {finding.failure}
                   {/*
                    * The new design says a paused Bot here, first in the notice zone, with Resume;
                    * the old one has its banner under the header (channel route).
@@ -6708,6 +6767,7 @@ export function ChannelChat({
                   : {
                       reading: olderRead === "reading",
                       failed: olderRead === "failed",
+                      before: olderThan,
                       load: loadOlder,
                     }
               }
@@ -6755,7 +6815,7 @@ export function ChannelChat({
                */
               stopped={shownStopped ?? undefined}
               // Each turn the server refused, under its own message, kept as later turns are sent.
-              refusals={shownRefusals}
+              refusals={refusalsDrawn}
               /*
                * A run on a connection that stopped working is refused, so this is drawn under the
                * latest refusal as well as under `stopped`; it draws nothing unless the server says
@@ -6764,13 +6824,13 @@ export function ChannelChat({
                * sentence: OpenBot's gateway refuses its model calls in those words.
                */
               stoppedNotice={
-                shownEnding !== null || shownRefusals.size > 0 ? (
+                endingDrawn !== null || refusalsDrawn.size > 0 ? (
                   <>
                     {/*
                      * The Bot's agent refused its key: the way to the key, under the turn, for
                      * whoever manages the Bot. The run that ended is this conversation's Bot's.
                      */}
-                    {shownEnding?.code === BOT_KEY_REFUSED ? (
+                    {endingDrawn?.code === BOT_KEY_REFUSED ? (
                       <BotKeyRefusedNotice botId={runtimeAgentId} />
                     ) : null}
                     <StoppedConnectionNotice
@@ -6781,8 +6841,8 @@ export function ChannelChat({
                       }
                       onlyWhenSaid={!picksModel}
                       said={[
-                        ...(shownEnding !== null ? [shownEnding.message] : []),
-                        ...shownRefusals.values(),
+                        ...(endingDrawn !== null ? [endingDrawn.message] : []),
+                        ...refusalsDrawn.values(),
                       ]}
                     />
                   </>

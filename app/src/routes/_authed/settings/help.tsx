@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import {
   DESKTOP_DOWNLOAD_URL,
@@ -21,6 +21,7 @@ import {
   PageShell,
 } from "@/components/layout/page-shell";
 import { KeyboardShortcutRows } from "@/components/settings/keyboard-shortcuts";
+import { inSettings } from "@/components/settings-frame/places";
 import {
   Item,
   ItemContent,
@@ -28,7 +29,9 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { reportedFrom } from "@/lib/bug-reports/from";
 import { useOffersBugReports } from "@/lib/deployment/queries";
+import { appPageBeforeSettings } from "@/lib/history-trail";
 import { KEYBOARD_SHORTCUTS_SECTION } from "@/lib/hotkeys/hotkeys";
 
 export const Route = createFileRoute("/_authed/settings/help")({
@@ -42,6 +45,13 @@ export const Route = createFileRoute("/_authed/settings/help")({
  */
 function RouteComponent() {
   const reports = useOffersBugReports();
+  /*
+   * The page a report from here says it happened on: the last page of the app before Settings, as
+   * today's account menu sent the page under it. Help is only the way to the report. Opened from a
+   * link, with no page of the app before it, the report names none.
+   */
+  const router = useRouter();
+  const before = appPageBeforeSettings(router, inSettings);
   const desktop = useOffersDesktopApp();
   const logs = useSaveTroubleshootingLogs();
   const { name, version } = useShownVersion();
@@ -53,7 +63,7 @@ function RouteComponent() {
         key="report"
         render={(props) => (
           <Link
-            search={{ from: "/settings/help" }}
+            search={{ ...reportedFrom(before), back: "/settings/help" }}
             to="/report-a-bug"
             {...props}
           />

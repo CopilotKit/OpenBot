@@ -202,7 +202,8 @@ export async function startGroupWith(input: {
  * Whether a request that failed is a refusal the server answered: a 4xx it sent back, so nothing of it
  * was done. A 408 is not one (the request timed out on its way and may have been carried out), nor is
  * a first request with the same key still being answered (`IDEMPOTENCY_IN_PROGRESS`). Anything else (no
- * answer at all, a 5xx) leaves the outcome unknown.
+ * answer at all, a 5xx) leaves the outcome unknown. The same rule keeps a start's key for Try again
+ * (`outcomeUnknown`).
  */
 export function answeredRefusal(error: unknown): boolean {
   // The same rule a first message's try is kept by (`start-try.ts`), so the two never disagree.

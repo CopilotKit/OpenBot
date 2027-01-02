@@ -73,6 +73,7 @@ import { useLoad } from "../use-load";
 import { useRedesign } from "../use-redesign";
 import { useRedesignColors } from "../use-redesign-colors";
 import { replyDraftKey } from "./dock-memory";
+import { dockRoom } from "./dock-room";
 import {
   type DockAction,
   type DockItem,
@@ -165,6 +166,8 @@ type Orphan = {
   request: BotRequest;
   draftKey: string;
   why: "closed" | "changed";
+  /** OpenBot's own sentence for the refusal, said in place of the dock's (as the web app's dock). */
+  said?: string;
 };
 
 const openConversation = (request: BotRequest) => {
@@ -441,6 +444,7 @@ export function RequestDockShown({
               request: outcome.request ?? request,
               draftKey,
               why: outcome.code === "REQUEST_CHANGED" ? "changed" : "closed",
+              ...(outcome.said ? { said: outcome.said } : {}),
             });
           else if (outcome.kind === "lost")
             setProblem(
@@ -667,9 +671,7 @@ export function RequestDockShown({
   const replyTarget = orphan?.request ?? replying;
   const heldHere = state.heldHere ? byId.get(state.heldHere) : undefined;
   const writing = Boolean(orphan || state.view === "reply");
-  const contentsHeight = low
-    ? Math.max(92, Math.min(window.height - 205, 228))
-    : Math.min(370, window.height * 0.42 - 44);
+  const contentsHeight = dockRoom(window.height, low);
 
   let contents: ReactNode = null;
   let cardShown = false;
@@ -744,9 +746,10 @@ export function RequestDockShown({
         {orphan ? (
           <>
             <Text className="mt-2 mb-px text-[14px] leading-5">
-              {orphan.why === "changed"
-                ? "The Bot changed this request. Your reply wasn't sent."
-                : "This request was answered or closed. Your reply wasn't sent."}
+              {orphan.said ??
+                (orphan.why === "changed"
+                  ? "The Bot changed this request. Your answer wasn't sent."
+                  : "This request was answered or closed. Your answer wasn't sent.")}
             </Text>
             <View className="flex-row gap-[7px]">
               <ChoiceButton
@@ -803,6 +806,8 @@ export function RequestDockShown({
         source={sourceOf(selected)}
         paint={paintOf(selected)}
         replyBegun={draftBegun(selected)}
+        room={contentsHeight}
+        windowHeight={window.height}
         onReply={() => openReply(selected)}
         onOpenConversation={onOpenConversation}
         onTyping={(typing) => {
@@ -970,13 +975,9 @@ export function RequestDockShown({
       ) : (
         <>
           {cardShown ? (
-            // A card scrolls what it says inside this room and keeps its answers in view below it.
-            <View
-              style={{ maxHeight: contentsHeight }}
-              className="-mx-2.5 px-2.5"
-            >
-              {contents}
-            </View>
+            // A card scrolls what it says inside this room and keeps its controls whole below it; it sizes
+            // itself by the room (dock-room.ts), which grows where its controls need more.
+            <View className="-mx-2.5 px-2.5">{contents}</View>
           ) : (
             <ScrollView
               style={{ maxHeight: contentsHeight }}

@@ -1,4 +1,4 @@
-import { Redirect, useLocalSearchParams } from "expo-router";
+import { Redirect, Stack, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
 import { type ReactNode, useEffect, useState } from "react";
 import { View } from "react-native";
@@ -69,6 +69,7 @@ import {
 } from "../src/components/app-access-card";
 import { KeyFields, ProviderList } from "../src/connect-ai";
 import { GalleryDock } from "../src/dock/gallery-dock";
+import { DockLookGallery } from "../src/dock/look-gallery";
 import {
   SAMPLE_APPROVAL,
   SAMPLE_PAUSED,
@@ -101,7 +102,6 @@ import {
 import { ImportGallery } from "../src/imports/gallery";
 import { InboxGallery } from "../src/inbox/inbox-gallery";
 import { REPLY_STOPPED } from "../src/live-run";
-import { chatMenuRows } from "../src/main-chat/chat-menu";
 import { MainChatGallery } from "../src/main-chat/gallery";
 import { JobEndedStrip, JobEndingLine } from "../src/main-chat/job-ended";
 import {
@@ -144,7 +144,10 @@ import { typingLine } from "../src/shared-conversation/words";
 import { JOB_STOPPED_WORD } from "../src/shared-copy/job-end-words";
 import type { MembershipEvent } from "../src/shared-copy/membership-words";
 import { SubthreadsGallery } from "../src/subthreads/gallery";
-import { SubthreadMenusGallery } from "../src/subthreads/menu-gallery";
+import {
+  OPTIONS_SHEET_SAMPLES,
+  SubthreadMenusGallery,
+} from "../src/subthreads/menu-gallery";
 import { OptionsList } from "../src/subthreads/options-list";
 import { SubthreadPeekGallery } from "../src/subthreads/peek-gallery";
 import { SubthreadScopeGallery } from "../src/subthreads/scope-gallery";
@@ -373,7 +376,12 @@ function Part({
 export default function Gallery() {
   const { theme } = useUniwind();
   // `/gallery?only=messages&theme=dark`: one part, in one theme, for a screenshot without scrolling.
-  const params = useLocalSearchParams<{ only?: string; theme?: string }>();
+  // `&bare=1` leaves out the header and the heading row, so a tall part (the dock on a short phone) fits one screenshot whole.
+  const params = useLocalSearchParams<{
+    only?: string;
+    theme?: string;
+    bare?: string;
+  }>();
   useEffect(() => {
     if (params.theme === "light" || params.theme === "dark")
       Uniwind.setTheme(params.theme);
@@ -395,19 +403,24 @@ export default function Gallery() {
   if (!__DEV__) return <Redirect href="/" />;
   return (
     <View className="flex-1 bg-background">
+      {params.bare === "1" ? (
+        <Stack.Screen options={{ headerShown: false }} />
+      ) : null}
       <ScrollScreen>
-        <View className="flex-row items-center justify-between">
-          <Text variant="title">Components</Text>
-          <Button
-            size="sm"
-            variant="outline"
-            onPress={() =>
-              Uniwind.setTheme(theme === "dark" ? "light" : "dark")
-            }
-          >
-            {theme === "dark" ? "Light" : "Dark"}
-          </Button>
-        </View>
+        {params.bare === "1" ? null : (
+          <View className="flex-row items-center justify-between">
+            <Text variant="title">Components</Text>
+            <Button
+              size="sm"
+              variant="outline"
+              onPress={() =>
+                Uniwind.setTheme(theme === "dark" ? "light" : "dark")
+              }
+            >
+              {theme === "dark" ? "Light" : "Dark"}
+            </Button>
+          </View>
+        )}
 
         <Part only={params.only} title="Text">
           <View className="gap-1">
@@ -711,36 +724,26 @@ export default function Gallery() {
         >
           <SubthreadScopeGallery />
         </Part>
-        <Part only={params.only} title="Subthread menus">
+        <Part only={params.only} title="Subthread menus" redesign>
           <SubthreadMenusGallery />
         </Part>
-        <Part only={params.only} title="Chat menus">
+        <Part only={params.only} title="Chat menus" redesign>
           <SubthreadMenusGallery bars />
         </Part>
-        <Part only={params.only} title="All subthread options">
-          <OptionsList
-            label="Subthread options"
-            rows={chatMenuRows({
-              kind: "subthread",
-              botName: "Research",
-              addPeople: false,
-              files: true,
-              group: true,
-              subthread: {
-                owner: false,
-                pinned: true,
-                archived: false,
-                botChange: true,
-                botCount: 2,
-                task: false,
-                botDrives: false,
-                routine: true,
-                archive: true,
-              },
-            })}
-            onPress={() => {}}
-          />
-        </Part>
+        {OPTIONS_SHEET_SAMPLES.map((sample) => (
+          <Part
+            key={sample.kind}
+            only={params.only}
+            title={`All subthread options, ${sample.kind}`}
+            redesign
+          >
+            <OptionsList
+              label={sample.label}
+              rows={sample.rows}
+              onPress={() => {}}
+            />
+          </Part>
+        ))}
         <Part
           only={params.only}
           title="Subthread preview, in the new design"
@@ -1063,6 +1066,7 @@ export default function Gallery() {
             <GalleryDock sample="paused" requests={[SAMPLE_PAUSED]} />
           </View>
         </Part>
+        <DockLookGallery only={params.only} Part={Part} />
 
         <Part only={params.only} title="Sheet title (Android)">
           <SheetTitle title="New chat" />

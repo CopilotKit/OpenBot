@@ -20,6 +20,7 @@ import {
   SidePanelHost,
   SidePanelProvider,
 } from "@/components/redesign-shell/side-panel/side-panel";
+import { PeopleContextLine } from "@/components/shared-conversation/people-context-line";
 import { PeopleLineOpener } from "@/components/shared-conversation/people-line-opener";
 import { SharedPeoplePanel } from "@/components/shared-conversation/people-panel";
 import { sharedConversationsQueryOptions } from "@/lib/deployment/queries";
@@ -81,19 +82,31 @@ let me: Person = PRIYA;
 let people: Person[] = [];
 /** getDeployment's sharedConversationsStart: absent as an older server answers, false while nobody else is in the organization. */
 let start: boolean | undefined;
+/** getDeployment's sharedConversations: whether the server takes a Bot into a plain group. */
+let offered = true;
+/** The conversation's `originConversationId`: a subthread of the person's own takes Bots without it. */
+let origin: string | null = null;
 /** A shared conversation, or a plain group as every release has had them. */
 let kind: "shared" | "group" = "shared";
 const writes: [string, string, unknown][] = [];
 let originalFetch: typeof fetch;
 
+const BOT_NAMES: Record<string, string> = {
+  ada: "Ada",
+  grace: "Grace",
+  hopper: "Hopper",
+};
+/** The conversation's Bots, as the server holds them: POST .../bots adds one, DELETE takes it out. */
+let botIds = ["ada", "grace"];
+
+/** The transcript's lines: a Bot's reply still running keeps the transcript reading every moment. */
+let running: GroupFixture["messages"] = [];
+
 function group(): GroupFixture {
   return {
-    bots: [
-      { id: "ada", name: "Ada" },
-      { id: "grace", name: "Grace" },
-    ],
+    bots: botIds.map((id) => ({ id, name: BOT_NAMES[id] ?? id })),
     people,
-    messages: [],
+    messages: running,
   };
 }
 
@@ -139,6 +152,17 @@ function write(method: string, path: string, body: unknown): Response {
       `${email} isn't in this organization.`,
       "VALIDATION_ERROR",
     );
+  }
+  // addConversationBot: 201 with the Bot's id, in a group as in a shared conversation.
+  if (method === "POST" && path === conversationPath(CHANNEL, "/bots")) {
+    const { botId } = body as { botId: string };
+    if (!botIds.includes(botId)) botIds = [...botIds, botId];
+    return Response.json({ botId }, { status: 201 });
+  }
+  const unbot = path.match(/\/bots\/([^/]+)$/)?.[1];
+  if (method === "DELETE" && unbot) {
+    botIds = botIds.filter((id) => id !== decodeURIComponent(unbot));
+    return noContent();
   }
   const removed = path.match(/\/members\/([^/]+)$/)?.[1];
   if (method === "DELETE" && removed) {
@@ -202,7 +226,7 @@ beforeAll(() => {
         generativeUi: true,
         selfHostBanner: false,
         localEvaluation: false,
-        sharedConversations: true,
+        sharedConversations: offered,
         ...(start === undefined ? {} : { sharedConversationsStart: start }),
         redesign: true,
       });
@@ -239,6 +263,7 @@ beforeAll(() => {
           active: true,
           lastMessageAt: null,
           shared: kind === "shared",
+          originConversationId: origin,
         },
       });
     const read = answerGroupRead(url, init, CHANNEL, group());
@@ -252,6 +277,10 @@ afterEach(() => {
   me = PRIYA;
   start = undefined;
   kind = "shared";
+  botIds = ["ada", "grace"];
+  running = [];
+  offered = true;
+  origin = null;
   writes.length = 0;
 });
 afterAll(async () => {
@@ -405,11 +434,11 @@ test("a plain group opens the same People panel, with today's rules: no owner to
     name: /Start a shared conversation/,
   });
   expect(start.getAttribute("href")).toContain("from=shared-people");
-  // Its Bots are the ones it was started with: none added or taken out here.
-  expect(view.queryByRole("button", { name: "Add a Bot" })).toBeNull();
+  // A group keeps two Bots: with two, neither is taken out, and another may be added.
   expect(
     view.queryByRole("button", { name: /^Remove (Ada|Grace)$/ }),
   ).toBeNull();
+  expect(view.getByRole("button", { name: "Add a Bot" })).not.toBeNull();
   // Nobody is added to a plain group by address alone.
   fireEvent.click(view.getByRole("button", { name: "Add someone" }));
   await userEvent.type(
@@ -434,6 +463,118 @@ test("a plain group opens the same People panel, with today's rules: no owner to
   expect(memberWrites()).toEqual([
     ["DELETE", conversationPath(CHANNEL, "/members/marcus"), undefined],
   ]);
+});
+
+/*
+ * ADD A BOT TO A GROUP, from People in this group, as the design draws it (Add a Bot after the Bots,
+ * P:18798) and as the server takes it (addConversationBot: a group, a shared conversation or the
+ * person's own subthread). It was missing from plain groups, so a group started with two Bots could
+ * never take a third.
+ */
+const botRows = () =>
+  [...document.querySelectorAll('ul[aria-label="Bots"] [data-bot-id]')].map(
+    (row) => row.getAttribute("data-bot-id"),
+  );
+
+test("a plain group takes another Bot from Add a Bot, lists it, and then lets its starter take one out", async () => {
+  kind = "group";
+  const view = await openPanel(PRIYA, [PRIYA, MARCUS]);
+  expect(botRows()).toEqual(["ada", "grace"]);
+  fireEvent.click(await view.findByRole("button", { name: "Add a Bot" }));
+  expect(
+    await dialog().findByRole("heading", { name: "Add a Bot" }),
+  ).not.toBeNull();
+  // Only Bots not in it yet are offered.
+  expect(dialog().queryByRole("checkbox", { name: "Ada" })).toBeNull();
+  await tick("Hopper");
+  fireEvent.click(dialog().getByRole("button", { name: "Add" }));
+  await waitFor(() => expect(botRows()).toEqual(["ada", "grace", "hopper"]));
+  expect(writes).toContainEqual([
+    "POST",
+    conversationPath(CHANNEL, "/bots"),
+    { botId: "hopper" },
+  ]);
+  await waitFor(() =>
+    expect(document.querySelector('[role="dialog"]')).toBeNull(),
+  );
+  // Every Bot the person has is in it now: nothing more to add.
+  expect(view.queryByRole("button", { name: "Add a Bot" })).toBeNull();
+  // Three Bots: its starter may take one out, and the group keeps two.
+  fireEvent.click(view.getByRole("button", { name: "Remove Hopper" }));
+  fireEvent.click(await dialog().findByRole("button", { name: "Remove" }));
+  await waitFor(() => expect(botRows()).toEqual(["ada", "grace"]));
+});
+
+/*
+ * WHILE A BOT IS STILL ANSWERING, a person's own add or take-out shows at once. The transcript's
+ * reads made while a reply streams skip the members, and a Bot's add or take-out never said the
+ * members had changed, so the panel and the head kept the old Bots until the page was opened again.
+ * Found on staging: a fresh group whose first Bot was still thinking.
+ */
+test("a plain group's Bots change at once in the panel and the head count while a Bot is still answering", async () => {
+  kind = "group";
+  me = PRIYA;
+  people = [PRIYA, MARCUS];
+  running = [
+    {
+      id: "thinking",
+      ownerUserId: "",
+      agentId: "ada",
+      text: "",
+      status: "running",
+      createdAt: new Date().toISOString(),
+    },
+  ];
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: createRootRoute({
+      component: () => (
+        <>
+          <PeopleContextLine channelId={CHANNEL} onOpen={() => {}} />
+          <SharedPeoplePanel
+            channelId={CHANNEL}
+            onLeft={() => {}}
+            shared={false}
+          />
+        </>
+      ),
+    }),
+  });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  await view.findByRole("button", { name: "2 people · 2 Bots" });
+  expect(botRows()).toEqual(["ada", "grace"]);
+
+  fireEvent.click(await view.findByRole("button", { name: "Add a Bot" }));
+  await tick("Hopper");
+  fireEvent.click(dialog().getByRole("button", { name: "Add" }));
+  await waitFor(() => expect(botRows()).toEqual(["ada", "grace", "hopper"]));
+  expect(
+    view.getByRole("button", { name: "2 people · 3 Bots" }),
+  ).not.toBeNull();
+
+  fireEvent.click(view.getByRole("button", { name: "Remove Hopper" }));
+  fireEvent.click(await dialog().findByRole("button", { name: "Remove" }));
+  await waitFor(() => expect(botRows()).toEqual(["ada", "grace"]));
+  expect(
+    view.getByRole("button", { name: "2 people · 2 Bots" }),
+  ).not.toBeNull();
+});
+
+test("where the server would refuse a Bot in a plain group, Add a Bot isn't offered; the person's own subthread takes one anyway", async () => {
+  kind = "group";
+  offered = false;
+  let view = await openPanel(PRIYA, [PRIYA, MARCUS]);
+  await settleReactWork();
+  expect(view.queryByRole("button", { name: "Add a Bot" })).toBeNull();
+  cleanup();
+  queryClient.clear();
+  origin = "main-chat";
+  view = await openPanel(PRIYA, [PRIYA, MARCUS]);
+  expect(await view.findByRole("button", { name: "Add a Bot" })).not.toBeNull();
 });
 
 test("Find someone that finds nobody says so, in the design's words", async () => {

@@ -9,6 +9,7 @@ import {
   embedSessionDeps,
   withoutEmbedRenewal,
 } from "@/lib/embed/session";
+import { askAgainAfterMs } from "@/lib/load-failure";
 import { clearOnboardingAttempts } from "@/lib/onboarding/attempt";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { forgetThePage, keptByThePage } from "@/lib/page-memory";
@@ -130,6 +131,7 @@ async function whoIsSignedIn(): Promise<string | undefined> {
   const organization = currentOrganizationId();
   if (!organization) return undefined;
   for (let tried = 1; ; tried++) {
+    let failed: unknown;
     try {
       const { person } = await withoutEmbedRenewal(() =>
         getPerson(organization, "me", {
@@ -139,12 +141,20 @@ async function whoIsSignedIn(): Promise<string | undefined> {
         }),
       );
       return person.id;
-    } catch {
+    } catch (error) {
       if (tried >= WHO_TRIES) return undefined;
+      failed = error;
     }
     const wait = embedSessionDeps.retryDelayMs * 2 ** (tried - 1);
+    // Never sooner than a 429's or a hold's Retry-After: the app's one rule (lib/failure-wait.ts).
     await new Promise((resolve) =>
-      setTimeout(resolve, wait / 2 + Math.random() * (wait / 2)),
+      setTimeout(
+        resolve,
+        Math.max(
+          wait / 2 + Math.random() * (wait / 2),
+          askAgainAfterMs(failed) ?? 0,
+        ),
+      ),
     );
   }
 }
