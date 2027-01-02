@@ -299,6 +299,9 @@ conversation: the step that asked keeps its line, with nothing to press.
   the bar above it says **Replying to** and the question. Your conversation draft waits untouched,
   and each reply keeps its own draft. **×** closes the reply and keeps it; **Resume reply** opens it
   again. Only the request's own buttons answer it.
+- **Correct a task.** In a Bot's main chat, choose **Write a reply** on a task's approval to send
+  a correction to that task. The message leaves the decision open. Only the approval's own buttons
+  allow or deny it. The next message goes to the chat as usual.
 - **"Yes" takes you to the request.** If you send a message that only agrees, such as "yes", "ok",
   "go ahead" or "yes please", while a request waits on you in that conversation, it isn't sent: the
   Bot never sees it, nothing runs, and nothing is answered. The request comes forward, your words

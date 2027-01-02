@@ -2365,7 +2365,8 @@ accepted the message.
 ### A link to an organization you're not in
 
 A link to an organization you're not a member of opens a page that says so, and nothing of what
-the link points to. Ask whoever sent it to invite you. **Go home** takes you to your own home page.
+the link points to. Ask whoever sent it to invite you. **Go home** takes you home in the
+organization you were working in, even if you have access to the conversation somewhere else.
 In the new design the page is a card: where you belong to more than one organization it lists
 yours, with the one you're working in marked, and choosing one switches to it and goes home.
 **Go back** returns to the page you came from, where there is one.
