@@ -20,6 +20,7 @@ import {
   capabilitiesValue,
   DATA_CHANGED,
   REQUEST_HELD,
+  RESUME_CURSOR,
   SHARED_CONVERSATIONS,
 } from "@openbot/shared/client-capabilities";
 import { CLIENT_HEADER, clientToken } from "@openbot/shared/client-version";
@@ -95,6 +96,8 @@ export const CLIENT_NAME = clientToken("web");
  * - `request-held`: a message that only agrees, sent while a request waits on the person, is held for
  *   it and never sent; the request comes forward in the dock and the words stay in the box
  *   (lib/requests/held-for.ts).
+ * - `resume-cursor`: the conversation events socket that drops picks up where it left off, and a short
+ *   drop reads nothing afresh (lib/live/resume-cursor.ts). No REST answer reads it.
  */
 export const PAGE_CAPABILITIES: readonly string[] = [
   COMPUTER_STEP_TAKEN,
@@ -103,6 +106,7 @@ export const PAGE_CAPABILITIES: readonly string[] = [
   DATA_CHANGED,
   SHARED_CONVERSATIONS,
   REQUEST_HELD,
+  RESUME_CURSOR,
 ];
 
 /** {@link PAGE_CAPABILITIES} as the header and the conversation events socket carry it. */
