@@ -185,6 +185,36 @@ async function serve(server: Server, route: Route, scriptText: string) {
   );
   if (path.startsWith("/files/") && existsSync(font))
     return route.fulfill({ path: font });
+  // The new design is offered here, so the Bot's screen opens full size as staging draws it (Screen and Terminal).
+  if (path.endsWith("/deployment"))
+    return route.fulfill({
+      json: {
+        generativeUi: true,
+        selfHostBanner: false,
+        localEvaluation: false,
+        edition: "team",
+        botComputers: true,
+        redesign: true,
+        personalOrder: true,
+      },
+    });
+  // The Bot's browser in the full-size screen: running, one tab, nothing recording.
+  if (path === `/api/computers/${BOT}/browser`)
+    return route.fulfill({
+      json: {
+        open: true,
+        tabs: [
+          {
+            id: "tab-1",
+            url: "https://example.com/sign-in",
+            title: "Sign in",
+            active: true,
+          },
+        ],
+        mine: server.holder === "human",
+        recordingIsMine: false,
+      },
+    });
   if (path === `${COMPUTER}/control/release` && post) {
     server.sent.release += 1;
     await answer(server, "release");
@@ -315,11 +345,13 @@ function stateAt(page: Page, point: { x: number; y: number }) {
   }, point);
 }
 
-/** The panel's status line, as a person reads it. */
+/**
+ * The panel's status line, as a person reads it: beside the full-size screen too, where the open dialog keeps it out
+ * of the accessibility tree, so it is found by what it is rather than by role.
+ */
 function statusOf(page: Page) {
   return page
-    .getByRole("region", { name: "Computer sidebar" })
-    .getByRole("status", { name: "Computer state" })
+    .locator(`.computer-panel [role="status"][aria-label="Computer state"]`)
     .innerText();
 }
 
@@ -416,6 +448,7 @@ describe.skipIf(!asked)(
           await waitUntil(async () => {
             await due(page);
             return (
+              server.sent.request > 0 ||
               server.sent.take > 0 ||
               (await take.getAttribute("aria-disabled")) === "true"
             );
@@ -443,6 +476,7 @@ describe.skipIf(!asked)(
 
           // A second on, it takes a press, and one that is meant does what it says.
           await page.clock.runFor(1000);
+          // at once: the page's time is paused, so this read is the moment the second ends, and nothing moves after it.
           expect(await take.getAttribute("aria-disabled")).toBeNull();
           expect(await statusOf(page)).toBe("Ready");
           await page.mouse.click(pointer.x, pointer.y);
@@ -554,6 +588,7 @@ describe.skipIf(!asked)(
         expect(server.paused).toBe(true);
         expect(whileBusy).toMatchObject({ busy: true, off: true });
         await page.clock.runFor(1000);
+        // at once: the page's time is paused, so this read is the moment the second ends, and nothing moves after it.
         expect(await resume.isDisabled()).toBe(false);
       });
 
@@ -575,7 +610,10 @@ describe.skipIf(!asked)(
                 );
               // The panel's Hand back, busy.
               await panel.getByRole("button", { name: "Hand back" }).waitFor();
-              await panel.screenshot({ path: name("panel-held") });
+              await panel.screenshot({
+                animations: "disabled",
+                path: name("panel-held"),
+              });
               const releasing = held();
               server.hold.release = releasing;
               await panel.getByRole("button", { name: "Hand back" }).click();
@@ -586,7 +624,10 @@ describe.skipIf(!asked)(
               await panel
                 .getByRole("button", { name: "Handing back…" })
                 .waitFor();
-              await panel.screenshot({ path: name("panel-busy") });
+              await panel.screenshot({
+                animations: "disabled",
+                path: name("panel-busy"),
+              });
               releasing.release();
               await panel
                 .getByRole("button", { name: "Take control" })
@@ -600,28 +641,43 @@ describe.skipIf(!asked)(
               await panel
                 .getByRole("button", { name: "Taking control…" })
                 .waitFor();
-              await panel.screenshot({ path: name("panel-taking") });
+              await panel.screenshot({
+                animations: "disabled",
+                path: name("panel-taking"),
+              });
               taking.release();
               const screen = page.getByRole("dialog", {
                 name: "The Bot's screen",
               });
               await screen.getByRole("button", { name: "Hand back" }).waitFor();
               await page.clock.runFor(1000);
-              await page.screenshot({ path: name("screen-held") });
+              await page.screenshot({
+                animations: "disabled",
+                path: name("screen-held"),
+              });
               const again = held();
               server.hold.release = again;
               await screen.getByRole("button", { name: "Hand back" }).click();
               await screen
                 .getByRole("button", { name: "Handing back…" })
                 .waitFor();
-              await page.screenshot({ path: name("screen-busy") });
+              await page.screenshot({
+                animations: "disabled",
+                path: name("screen-busy"),
+              });
               again.release();
               await screen
                 .getByRole("button", { name: "Take control" })
                 .waitFor();
-              await page.screenshot({ path: name("screen-settling") });
+              await page.screenshot({
+                animations: "disabled",
+                path: name("screen-settling"),
+              });
               await page.clock.runFor(1000);
-              await page.screenshot({ path: name("screen-ready") });
+              await page.screenshot({
+                animations: "disabled",
+                path: name("screen-ready"),
+              });
             });
     }
   },
