@@ -114,11 +114,9 @@ test("what one person queued in a shared conversation is not on the next person'
   expect(sent).toEqual([]);
   expect(queuedIn(conversationQueueKey(SHARED))).toEqual([]);
 
-  // Back as Ann, her queue is still hers.
+  // Another person signed in forgot the page, as a sign-out does: back as Ann, it starts afresh.
   signIn("person-ann", "Ann Lee");
-  expect(queuedIn(conversationQueueKey(SHARED)).map((m) => m.text)).toEqual([
-    ANNS_WORDS,
-  ]);
+  expect(queuedIn(conversationQueueKey(SHARED))).toEqual([]);
 });
 
 for (const back of [false, true]) {
@@ -147,11 +145,24 @@ for (const back of [false, true]) {
       { id: "ben", text: "Ben's question", commandIds: [], attachments: [] },
     ];
     setQueuedIn(KEY, bens);
-    if (back) signIn("person-ann", "Ann Lee");
+    const fresh = [
+      {
+        id: "new",
+        text: "Ann's new question",
+        commandIds: [],
+        attachments: [],
+      },
+    ];
+    if (back) {
+      signIn("person-ann", "Ann Lee");
+      // A change of person clears the old page, even on a return to the same account.
+      expect(queuedIn(KEY)).toEqual([]);
+      setQueuedIn(KEY, fresh);
+    }
     turnFinishedAway(SHARED);
     await settleReactWork();
     expect(sent).toEqual([]);
-    expect(queuedIn(KEY)).toEqual(back ? anns : bens);
+    expect(queuedIn(KEY)).toEqual(back ? fresh : bens);
   });
 }
 

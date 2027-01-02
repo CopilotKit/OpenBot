@@ -615,43 +615,58 @@ describe.skipIf(!asked)(
       }, 120_000);
 
     /*
-     * An organization no card pays for (no plan yet): Invoices, opened by its address, stays on
-     * Invoices under Billing with nothing billed yet, as the design has it. Today's design has no
-     * such screen and sends it to the Organization page; the new one must not.
+     * An organization no card pays for (no plan yet): each of Billing's screens, opened by its
+     * address, stays on it under Billing, saying there is nothing there yet, as the design has it.
+     * Today's design has no such screens and sends them to the Organization page; the new one must
+     * not (Cancel plan did, found in the staging walk).
      */
-    test("Invoices, for an organization with no plan, opens on its own empty page under Billing", async () => {
-      const page = await tab(undefined, { usedUp: true });
-      await page.goto(`${ORIGIN}/settings/organization/invoices`);
-      await still(page);
-      await expectSettled(async () => {
-        const { address, current, back } = await standing(page);
-        return {
+    for (const [address, title, empty, shot] of [
+      [
+        "/settings/organization/invoices",
+        "Invoices",
+        "No invoices yet",
+        "invoices",
+      ],
+      [
+        "/settings/organization/cancel-plan",
+        "Cancel plan",
+        "There's no plan to cancel here",
+        "cancel-plan",
+      ],
+    ] as const)
+      test(`${title}, for an organization with no plan, opens on its own empty page under Billing`, async () => {
+        const page = await tab(undefined, { usedUp: true });
+        await page.goto(`${ORIGIN}${address}`);
+        await still(page);
+        await expectSettled(async () => {
+          const standsAt = await standing(page);
+          return {
+            address: standsAt.address,
+            current: standsAt.current,
+            back: standsAt.back,
+            title: await page
+              .getByRole("heading", { name: title, level: 1 })
+              .isVisible(),
+            // The page's empty state (shadcn's Empty), and what it says: nothing there yet.
+            empty: await page
+              .locator('[data-slot="empty-title"]')
+              .allTextContents(),
+          };
+        }).toEqual({
           address,
-          current,
-          back,
-          title: await page
-            .getByRole("heading", { name: "Invoices", level: 1 })
-            .isVisible(),
-          // The page's empty state (shadcn's Empty), and what it says: nothing billed yet.
-          empty: await page
-            .locator('[data-slot="empty-title"]')
-            .allTextContents(),
-        };
-      }).toEqual({
-        address: "/settings/organization/invoices",
-        current: ["billing"],
-        back: { to: "/settings/billing", label: "Billing" },
-        title: true,
-        empty: ["No invoices yet"],
-      });
-      if (shots) {
-        mkdirSync(shots, { recursive: true });
-        await restyle(page);
-        await page.screenshot({
-          path: join(shots, "fresh-load-invoices-no-plan.png"),
-          animations: "disabled",
+          current: ["billing"],
+          back: { to: "/settings/billing", label: "Billing" },
+          title: true,
+          empty: [empty],
         });
-      }
-    }, 120_000);
+        if (shots) {
+          mkdirSync(shots, { recursive: true });
+          await restyle(page);
+          await page.screenshot({
+            path: join(shots, `fresh-load-${shot}-no-plan.png`),
+            animations: "disabled",
+          });
+        }
+      }, 120_000);
   },
 );
