@@ -9,6 +9,7 @@ import { type ReactNode, useId } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { useKnownBot } from "@/components/agents/known-bots";
 import { ArtifactCard } from "@/components/artifacts/artifact-card";
+import { ComputerRequestCard } from "@/components/computer/redesign-computer";
 import { IconChevronRight } from "@/components/icons";
 import {
   type CardState,
@@ -30,15 +31,17 @@ import {
   type ArtifactItem,
   conversationFilesQueryOptions,
 } from "@/lib/channels/conversation-files";
+import { jobComputerWait } from "@/lib/computers/browser-wait";
+import { useComputerControl } from "@/lib/computers/use-control";
 import { useRedesign } from "@/lib/deployment/queries";
 import { useNow } from "@/lib/elapsed";
 import {
   type BotTask,
+  jobEnded,
+  jobEndedLabel,
   successLimitLabel,
   successLine,
-  TASK_STOPPED_LABEL,
   taskQueryOptions,
-  taskStateLabel,
 } from "@/lib/tasks/queries";
 import { cn } from "@/lib/utils";
 
@@ -193,6 +196,11 @@ export type HandRowProps = {
    * while the work is active, waiting, failed or stopped.
    */
   retireOnSuccess?: boolean;
+  /**
+   * Whether an ended job's row says how it ended beside its title (`jobEndedLabel`). Off only where
+   * the row's own line under it already says it (the Stop card's rows).
+   */
+  endedWord?: boolean;
   /** What sits directly under the row and belongs to it. */
   children?: ReactNode;
 };
@@ -210,6 +218,7 @@ export function HandRow({
   helper,
   citation = false,
   retireOnSuccess = false,
+  endedWord = true,
   children,
 }: HandRowProps) {
   const task = useQuery({
@@ -231,13 +240,15 @@ export function HandRow({
   const title = data?.title ?? given;
   const to = data?.channelId ?? channelId;
   const live = !citation && !refusal && isLive(state);
+  // How its job ended, by the one rule (`jobEnded`): said beside the title, as the design marks a
+  // step that ended ("Stopped", "Couldn't finish" beside a step in a computer's history).
+  const ended = refusal || !taskId ? null : jobEnded(data);
+  const endedLabel = ended ? jobEndedLabel(data) : null;
   const caption = refusal
     ? refusal
     : state === "working" && !taskId
       ? "Starting…"
-      : state === "stopped_short" && data
-        ? (taskStateLabel(data) ?? TASK_STOPPED_LABEL)
-        : labelOf(state);
+      : (endedLabel ?? labelOf(state));
   // What the job was handed out to achieve, and the limit OpenBot holds it to.
   const goal = refusal ? null : successLine(data);
   // A safety limit is never only in a hover: the row says it too, as its quiet meta words.
@@ -271,6 +282,16 @@ export function HandRow({
           data-slot="hand-row-limit"
         >
           {limit}
+        </span>
+      ) : null}
+      {endedWord && endedLabel ? (
+        // Said once to a screen reader, in the row's description (`caption`).
+        <span
+          aria-hidden="true"
+          className="shrink-0 whitespace-nowrap font-[430] text-11.5 tabular-nums"
+          data-slot="hand-row-ended"
+        >
+          {endedLabel}
         </span>
       ) : null}
       {state === "working" && live ? <WorkingDots /> : null}
@@ -312,6 +333,7 @@ export function HandRow({
   return (
     <div
       className={cn("w-full", live ? "mt-[5px]" : "mt-1")}
+      data-job-ended={ended ?? undefined}
       data-live={live ? "" : undefined}
       data-slot="hand-row"
       data-state={state}
@@ -357,8 +379,30 @@ export function HandRow({
           <WorkItemMenu channelId={to} taskId={taskId} title={title} />
         ) : null}
       </div>
+      {live && state === "needs" && data ? (
+        <JobComputerWait botId={data.agentId} />
+      ) : null}
       {children}
     </div>
+  );
+}
+
+/**
+ * A JOB WAITING ON THE PERSON AT ITS BOT'S COMPUTER, WHERE THE MAIN CHAT SHOWS THE JOB: the computer's card, as the
+ * job's own conversation draws it (`ComputerRequestCard`), so the person can hand the computer back, or take it, from
+ * where they asked for the work. Nothing while the computer has no request open. FOUND ON STAGING (1 Jan 2027): a
+ * job's step waited for the person to hand the computer back, and the main chat said only "Needs you".
+ */
+function JobComputerWait({ botId }: { botId: string }) {
+  const { control } = useComputerControl(botId);
+  const wait = jobComputerWait(control?.request);
+  if (!wait) return null;
+  return (
+    <ComputerRequestCard
+      botId={botId}
+      reason={wait.reason}
+      toolCallId={wait.toolCallId}
+    />
   );
 }
 

@@ -20,7 +20,7 @@ import { type Arrivals, dayStarts, withArrivalTimes } from "@/lib/message-time";
 import { recordResultAction } from "@/lib/product-telemetry";
 import { plainWords } from "@/lib/shared-conversations/mention-parts";
 import { cn } from "@/lib/utils";
-import { ChatReportAction } from "./chat-report-action";
+import { ChatReportAction, type ReplyModelAsk } from "./chat-report-action";
 
 /*
  * THE NEW DESIGN'S MESSAGE TOOLS (the design's `.replyTools` and `.ownTools`), drawn under a reply
@@ -59,7 +59,7 @@ export const REPLY_TOOLS_SHOWN = `${HIDDEN} ${SHOWN_WHEN} has-focus-visible:poin
 export const OWN_TOOLS_SHOWN = `${HIDDEN} ${SHOWN_WHEN} focus-within:pointer-events-auto focus-within:opacity-100`;
 
 /**
- * The person's own message in a Bot's chat, as the design's sent bubble (`.outgoing`): the Bot's
+ * The person's message in a main chat or subthread, as the design's sent bubble (`.outgoing`): the Bot's
  * message colour from the conversation's finish (`data-finish`, from the Bot's saved finish), its
  * edge where the finish has one, 24px corners, 11px by 18px inside, at most 82% of the column; on a
  * phone 11px by 16px, 92%, in 16px type. Its wrapper's classes (`wrap`) and its words' (`content`).
@@ -83,19 +83,12 @@ export const REPLY_BUBBLE = {
 };
 
 /**
- * A BOT'S WORDS, IN EVERY TRANSCRIPT (a Bot's chat, a subthread, a group, a shared conversation): in
- * the new design, the incoming bubble on the left (`REPLY_BUBBLE`), with what belongs to the reply
- * and not to its words (its tools, steps, cards, files) drawn outside it by the caller, as the design
- * places them. Today's design draws the words bare across the column, as before. Words not yet
- * arrived draw no bubble, so a reply about to stream is never an empty pill. A job's report is a
- * reply like any other in the new design, in the bubble with its tools (job-report.tsx).
- *
- * THE REPLY'S TOOLS (`tools`, its `ReplyToolsRow`), where the design puts them in a conversation: on
- * the bubble's line (the design's `.replyLine`), beside it with a mouse, floating over it on a touch
- * screen (the design's `.replyContext`, reply-line.css). Under it, as before, where there is no
- * bubble to sit beside.
+ * In the new design a reply gets its own line for its tools (beside the words with a mouse,
+ * floating on touch, reply-line.css). Only the main chat also gives it a bubble. A task's
+ * report keeps its card, and a reply that has yet to arrive never draws an empty pill.
  */
 export function ReplyBubble({
+  mainChat = false,
   children,
   bare = false,
   contentClassName,
@@ -104,24 +97,28 @@ export function ReplyBubble({
 }: Omit<ComponentProps<typeof Bubble>, "align" | "variant" | "className"> & {
   /** Draw the words without the bubble: nothing in them yet, or a frame of their own. */
   bare?: boolean;
+  mainChat?: boolean;
   /** The words' own classes (size, leading), under the bubble's. */
   contentClassName?: string;
-  /** The reply's tools: beside the bubble, or under the words where they have none. */
+  /** The reply's tools, beside the words in the new design. */
   tools?: ReactNode;
 }) {
-  const surface = useRedesign() && !bare;
+  const line = useRedesign() && !bare;
+  const surface = line && mainChat;
   const bubble = (
     <Bubble
       align="start"
-      // The bubble draws its own surface; today's ghost draws none, across the column.
       variant={surface ? null : "ghost"}
-      className={surface ? cn(REPLY_BUBBLE.wrap, "shrink") : "w-full"}
+      className={cn(line ? "shrink" : "w-full", surface && REPLY_BUBBLE.wrap)}
       {...props}
     >
       <BubbleContent
         className={cn(
           contentClassName,
           surface ? REPLY_BUBBLE.content : "w-full",
+          line &&
+            !surface &&
+            "border-0 text-conversation phone:text-16 phone:leading-[1.55]",
         )}
         data-reply-bubble={surface ? "" : undefined}
       >
@@ -130,7 +127,7 @@ export function ReplyBubble({
     </Bubble>
   );
   if (!tools) return bubble;
-  if (!surface)
+  if (!line)
     return (
       <>
         {bubble}
@@ -293,16 +290,19 @@ async function copy(text: string): Promise<boolean> {
  * - Quote reply puts the reply's first line in the message box as a quote (`quoteInMessageBox`,
  *   `quoted`), only while there
  *   is a box the person can write in: not in a subthread a Bot drives, nor one they can only read.
- * - More reply options holds Report a problem with this response, as today's Response options did.
+ * - More reply options holds Report a problem with this response, as today's Response options did,
+ *   and, in a conversation, which model wrote the reply (`model`, `ReplyModelLine`).
  */
 export function ReplyTools({
   copy: words,
   messageId,
   threadId,
+  model,
 }: {
   copy: string;
   messageId: string;
   threadId: string | undefined;
+  model?: ReplyModelAsk | undefined;
 }) {
   const canQuote = useMessageBoxTakesQuotes();
   return (
@@ -329,6 +329,7 @@ export function ReplyTools({
           messageId={messageId}
           threadId={threadId}
           triggerClassName={MESSAGE_TOOL}
+          {...(model ? { model } : {})}
         />
       ) : null}
     </>
@@ -365,6 +366,7 @@ export function ReplyToolsRow({
   threadId,
   settled = true,
   lead,
+  model,
   children,
 }: {
   copy: string;
@@ -377,6 +379,8 @@ export function ReplyToolsRow({
    * reply's actions ahead of them (`InspectWork`).
    */
   lead?: ReactNode;
+  /** Which model wrote the reply, asked for when its menu opens. Absent, the menu doesn't say. */
+  model?: ReplyModelAsk | undefined;
   children?: ReactNode;
 }) {
   return (
@@ -391,7 +395,12 @@ export function ReplyToolsRow({
       inert={!settled}
     >
       {lead}
-      <ReplyTools copy={words} messageId={messageId} threadId={threadId} />
+      <ReplyTools
+        copy={words}
+        messageId={messageId}
+        model={model}
+        threadId={threadId}
+      />
       {children}
     </div>
   );

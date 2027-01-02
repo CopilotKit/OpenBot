@@ -115,7 +115,11 @@ export function useUndoToast(container?: RefObject<HTMLElement | null>): {
   const toaster = (
     <ToastProvider toastManager={manager}>
       <ToastPortal container={container}>
-        <ToastViewport aria-live="off" className="undo-viewport">
+        <ToastViewport
+          aria-label="Undo recent changes"
+          aria-live="off"
+          className="undo-viewport"
+        >
           <UndoList
             countdown={countdown}
             dismiss={close}

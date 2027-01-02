@@ -1,5 +1,6 @@
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import type { ChatGateInput, LocalReport } from "./localEvalCli";
+import { mockModuleForThisFile } from "./moduleMock";
 
 // Wire-format cases live with the parser in src-tauri/src/local_eval.rs. These cover the window's
 // side: the command it invokes, how failures arrive, and the chat gate.
@@ -11,7 +12,7 @@ let invokeHandler: Invoke = async () => {
   throw new Error("invoke handler was not installed");
 };
 
-mock.module("@tauri-apps/api/core", () => ({
+await mockModuleForThisFile("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: unknown) => {
     invokeCalls.push({ command, args });
     return invokeHandler(command, args);

@@ -452,6 +452,13 @@ describe("the artifacts kit", () => {
     expect(code).toContain('"check"');
     for (const other of ['"trash"', '"brand-github"', '"layout-dashboard"'])
       expect(`${other}: ${code.includes(other)}`).toBe(`${other}: false`);
+    // Every icon the page carries, by name: the one it draws and no other. Anything at the top of
+    // the icons module that the page's bundler can't leave out (a spread, a property read, a
+    // component named there) keeps the icons around it, and shows here by name.
+    const iconsMade = [
+      ...code.matchAll(/\b(?:defineIcon|drawIcon)\(\s*"([\w-]+)"/g),
+    ].map((match) => match[1]);
+    expect(iconsMade).toEqual(["check"]);
   });
 
   /*
@@ -677,11 +684,11 @@ describe.if(browserAsked)("a page built from the kit, in a browser", () => {
   }, 60_000);
 
   // Dialog runs on Base UI's store, which reads use-sync-external-store: the kit's ES module of it.
-  test("a Dialog from the kit opens and closes", async () => {
+  test("a Dialog from the kit opens, switches tabs and closes", async () => {
     const dialogScript = (
       await bundlePage(
         `
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@openbot/ui";
+import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger, Tabs, TabsList, TabsTrigger, TabsContent } from "@openbot/ui";
 import { createRoot } from "react-dom/client";
 
 createRoot(document.getElementById("root")!).render(
@@ -690,6 +697,14 @@ createRoot(document.getElementById("root")!).render(
     <DialogContent>
       <DialogTitle>Plan details</DialogTitle>
       <DialogDescription>Three steps, due Friday.</DialogDescription>
+      <Tabs defaultValue="plan">
+        <TabsList aria-label="Details">
+          <TabsTrigger value="plan">Plan</TabsTrigger>
+          <TabsTrigger value="people">People</TabsTrigger>
+        </TabsList>
+        <TabsContent value="plan">Print labels</TabsContent>
+        <TabsContent value="people">Operations</TabsContent>
+      </Tabs>
     </DialogContent>
   </Dialog>,
 );
@@ -708,6 +723,13 @@ createRoot(document.getElementById("root")!).render(
       await page.getByRole("button", { name: "Details" }).click();
       const dialog = page.getByRole("dialog", { name: "Plan details" });
       await dialog.waitFor();
+      await dialog.getByRole("tab", { name: "Plan", selected: true }).focus();
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("Enter");
+      await dialog
+        .getByRole("tab", { name: "People", selected: true })
+        .waitFor();
+      await dialog.getByRole("tabpanel", { name: "People" }).waitFor();
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
       expect(errors).toEqual([]);

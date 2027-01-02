@@ -487,7 +487,9 @@ function detailOf(
 ): string | undefined {
   if (name === "computer_run_command") return oneLine(args.command);
   if (FILE_STEPS.has(name)) return oneLine(args.path);
-  if (!name.startsWith("mcp__")) return undefined;
+  // OpenBot's own page read is a fetch too (`researchRoleOfToolName`): it names the site it read, as
+  // a research app's read does, where it named nothing.
+  if (!name.startsWith("mcp__") && role !== "fetch") return undefined;
   if (role === "search")
     return oneLine(
       firstString(

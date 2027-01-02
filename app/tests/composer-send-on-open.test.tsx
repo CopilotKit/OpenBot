@@ -14,6 +14,10 @@ import { forgetThePage } from "@/lib/page-memory";
 import { queryClient } from "@/query-client";
 import { problem } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
+import { signedInForEachTest } from "./signed-in";
+
+// Somebody signed in: what the page keeps of theirs is kept as theirs (tests/signed-in.ts).
+signedInForEachTest();
 
 /**
  * "START TASK" SENDS THE TASK AS THE BOT'S CHAT OPENS, ONCE, AND NEVER AGAIN.

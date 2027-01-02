@@ -135,8 +135,23 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The list of Bots, scrolling on its own between the destinations and New Bot. */
+/*
+ * The list of Bots, scrolling on its own between the destinations and New Bot.
+ *
+ * It comes to rest on whole Bots. Its box is held to whole rows (useWholeRows in bot-rail.tsx), and
+ * a scroll snaps each row's start to the list's own top padding, so however far a wheel, a trackpad
+ * or a key leaves it, it settles with no Bot cut at either edge, the first and last included. Before,
+ * a free scroll stopped anywhere and cut a Bot at each edge (a 1440 by 460 window, 1 Jan 2027).
+ * The scroll padding is the list's padding, so a snapped row sits where the first row sits at rest;
+ * a snap area is a row, never taller than the list, so `mandatory` leaves nothing out of reach
+ * (MDN, "Basic concepts of CSS scroll snap"). Off while a Bot is carried: the drag scrolls the list.
+ */
 .bot-rail .rail-list {
+  /* The start padding cannot exceed the row gap. Otherwise a snapped Bot leaves
+     the previous row's last pixels inside the viewport. Keep the rest outside. */
+  --rail-list-start: 2px;
+  --rail-list-end: 0px;
+  margin-block-start: 3px;
   position: relative;
   display: flex;
   flex: 0 1 auto;
@@ -144,12 +159,21 @@
   align-items: stretch;
   gap: 2px;
   min-height: 0;
-  padding: 5px 8px 0;
+  padding: var(--rail-list-start) 8px var(--rail-list-end);
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  scroll-padding-block: 18px 22px;
+  scroll-padding-block: var(--rail-list-start) var(--rail-list-end);
+  scroll-snap-type: y mandatory;
+}
+
+.bot-rail .rail-list > :is(.rail-bot, .rail-group) {
+  scroll-snap-align: start;
+}
+
+.bot-rail .rail-list[data-reordering] {
+  scroll-snap-type: none;
 }
 
 .bot-rail .rail-list::-webkit-scrollbar {
@@ -204,6 +228,12 @@
   width: 28px;
   height: 28px;
   margin-inline: 2px;
+}
+
+/* A jump can beat the observer by a frame. Keep each Bot visible in its own color. */
+:is(.bot-rail, .phone-bots) .rail-orb:empty {
+  border-radius: 50%;
+  background-color: var(--bot);
 }
 
 .bot-rail .rail-label {
@@ -814,6 +844,10 @@
   letter-spacing: -0.03em;
 }
 
+.bot-rail .rail-initials::before {
+  content: attr(data-initials);
+}
+
 .bot-rail .rail-who {
   display: grid;
   min-width: 0;
@@ -879,8 +913,10 @@
 }
 
 .redesign-shell[data-names-open] .bot-rail .rail-list {
+  --rail-list-start: var(--rail-space);
+  --rail-list-end: 3px;
+  margin-block-start: 0;
   gap: var(--rail-space);
-  padding-block: var(--rail-space) 3px;
 }
 
 .redesign-shell[data-names-open] .bot-rail .rail-orb {

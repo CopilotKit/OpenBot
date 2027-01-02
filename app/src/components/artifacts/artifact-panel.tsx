@@ -1,7 +1,18 @@
 import { useNavigate } from "@tanstack/react-router";
+import { lazy, Suspense } from "react";
 import { z } from "zod";
 import { searchText } from "@/lib/search-text";
-import { ArtifactViewer } from "./viewer/artifact-viewer";
+
+/*
+ * The viewer loads when an artifact opens, not with the page: a conversation's page imports this file,
+ * and with the viewer in it, every kind's preview came with its first screen
+ * (app/tests/first-screen-requests.test.ts).
+ */
+const ArtifactViewer = lazy(() =>
+  import("./viewer/artifact-viewer").then((module) => ({
+    default: module.ArtifactViewer,
+  })),
+);
 
 /**
  * An artifact's id in the address, read as the text it was: the router JSON-parses search values,
@@ -49,35 +60,37 @@ export function ArtifactPanelViewer({
   const navigate = useNavigate();
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <ArtifactViewer
-        artifactId={artifactId}
-        fullScreen
-        key={artifactId}
-        onOpenArtifact={(copy) =>
-          void navigate({
-            to: ".",
-            search: (previous: Record<string, unknown>) => ({
-              ...previous,
-              artifact: copy,
-              artifactVersion: undefined,
-            }),
-          } as never)
-        }
-        // Deleted: the panel closes, and the page beside it stays.
-        onDeleted={() =>
-          navigate({
-            to: ".",
-            search: (previous: Record<string, unknown>) => ({
-              ...previous,
-              artifact: undefined,
-              artifactVersion: undefined,
-            }),
-          } as never)
-        }
-        onVersionChange={onVersionChange}
-        place="panel"
-        version={version}
-      />
+      <Suspense fallback={null}>
+        <ArtifactViewer
+          artifactId={artifactId}
+          fullScreen
+          key={artifactId}
+          onOpenArtifact={(copy) =>
+            void navigate({
+              to: ".",
+              search: (previous: Record<string, unknown>) => ({
+                ...previous,
+                artifact: copy,
+                artifactVersion: undefined,
+              }),
+            } as never)
+          }
+          // Deleted: the panel closes, and the page beside it stays.
+          onDeleted={() =>
+            navigate({
+              to: ".",
+              search: (previous: Record<string, unknown>) => ({
+                ...previous,
+                artifact: undefined,
+                artifactVersion: undefined,
+              }),
+            } as never)
+          }
+          onVersionChange={onVersionChange}
+          place="panel"
+          version={version}
+        />
+      </Suspense>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { CANT_SEND_HERE, sendRefused } from "@/lib/channels/send-refused";
 import { ClientError } from "@/lib/client";
+import { FAILURE_WORDS } from "@/lib/copilot/failure-words";
 import type { RunFailure } from "@/lib/copilot/stopped-turn";
 import { isHeld } from "@/lib/load-failure";
 
@@ -20,7 +21,15 @@ import { isHeld } from "@/lib/load-failure";
  * app/tests/send-fails-one-way.test.ts fails on a screen that sends a message and says its failure
  * any other way.
  */
-export const NOT_SENT = "Your message wasn't sent. Try again.";
+export const NOT_SENT = FAILURE_WORDS.notSent.words;
+
+/**
+ * Said when a message sent again as itself (Try again, Send again) was turned away: the server says
+ * a run already took it (another tab's, a moment ago), or this Bot is still working in the
+ * conversation. Said, never swallowed: a press that does nothing and says nothing reads as broken.
+ */
+export const NOT_SENT_AGAIN =
+  "This message didn't go again. It's already been sent, or this Bot is still working on it.";
 
 export type Unsent = {
   /** What the notice says, with the server's code where it refused. */

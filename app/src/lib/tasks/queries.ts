@@ -1,8 +1,14 @@
+import {
+  JOB_COULD_NOT_FINISH_WORD,
+  JOB_DONE_WORD,
+  JOB_STOPPED_WORD,
+} from "@openbot/shared/job-end-words";
 import { queryOptions } from "@tanstack/react-query";
 import type {
   Reaction,
   RunStopReason,
   Task,
+  TaskEnding,
   TaskJobState,
   TaskSuccessRecord,
   TaskTurn,
@@ -16,6 +22,7 @@ import {
 import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { HINTED_STALE_MS, hintedInterval, hintsSent } from "@/lib/live/hinted";
+import { AFTER_FIRST_CONTENT } from "@/lib/request-lanes";
 import { stoppedLabel } from "@/lib/run-stop";
 
 /*
@@ -115,6 +122,11 @@ export type BotTask = {
   runNumber?: number;
   /** What it was handed out to achieve, and the limit OpenBot holds it to. See `TaskSuccessRecord`. */
   successRecord?: TaskSuccessRecord | null;
+  /**
+   * The line its job ended on, as OpenBot said it in its conversation: a notice that conversation's
+   * messages never hold, so its subthread shows it (`TaskEnding`). Null or absent otherwise.
+   */
+  ending?: TaskEnding | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -133,8 +145,9 @@ export const taskKeys = {
 export type { Reaction };
 
 /**
- * A task is working: read again soon, so its steps and its end show. Otherwise only when the server
- * says what waits on the person changed (`needsYou`, `lib/live/hinted.ts`).
+ * A task is working, on a server that sends no word of what moved: read again soon, so its steps and
+ * its end show. Where the server says so, its own turn's edges and the word that what waits on the
+ * person changed (`needsYou`, `lib/live/hinted.ts`) keep it current instead (`lib/tasks/live.ts`).
  *
  * WAITING ON THE PERSON IS NOT MOVING. A task that needs input waits for them, which can be days, and
  * the list used to be read every three seconds for as long as one did. Their answer, and anything
@@ -196,6 +209,8 @@ export const taskListQueryOptions = () =>
       query.state.data?.some((task) => moving(task.status))
         ? LIVE_MS
         : hintedInterval("needsYou"),
+    // After what a screen shows: its messages never wait for the task list (lib/request-lanes.ts).
+    meta: AFTER_FIRST_CONTENT,
   });
 
 /**
@@ -259,12 +274,25 @@ export const taskQueryOptions = (id: string) =>
         throw error;
       }
     },
+    /*
+     * KEPT CURRENT BY THE SERVER'S WORDS, NOT BY EACH PART THAT DRAWS IT (lib/tasks/live.ts). Its turn
+     * starting or ending, and a word that some task moved, read it again (or lay it from the task
+     * list's answer) whatever this says; a card, its steer line and its report mounting one after
+     * another read it once. Only a server that sends no such word has it read every few seconds while
+     * it works.
+     */
     staleTime: (query) =>
       query.state.status === "success" && query.state.data === null
         ? Number.POSITIVE_INFINITY
-        : 0,
+        : hintsSent("needsYou")
+          ? HINTED_STALE_MS
+          : LIVE_MS,
     refetchInterval: (query) =>
-      query.state.data && moving(query.state.data.status) ? LIVE_MS : false,
+      !hintsSent("needsYou") &&
+      query.state.data &&
+      moving(query.state.data.status)
+        ? LIVE_MS
+        : false,
   });
 
 /** One finished turn of a task: what it answered, how long it worked, and which model answered. */
@@ -383,7 +411,7 @@ export function couldNotFinish(failure: string | null): string {
  * A task that couldn't finish, in a word or two: what its card in the conversation says, and its
  * row on the Needs you board, so the two never name one state twice.
  */
-export const TASK_FAILED_LABEL = "Couldn't finish";
+export const TASK_FAILED_LABEL = JOB_COULD_NOT_FINISH_WORD;
 
 /**
  * Why a task couldn't finish, as a line of its own after a status that already says so: a
@@ -446,6 +474,146 @@ export function stoppedByYou(
   return task?.status === "failed" && Boolean(task.stoppedAt);
 }
 
+/**
+ * WHETHER A JOB IS UNDER WAY: handed out, at work, or waiting on the person. Only then is its Bot
+ * driving it and only then is there anything to stop, so every place that says "{Bot} is driving",
+ * offers Take over or offers the job's Stop reads this one rule: the subthread's bar and the work
+ * item's menu.
+ * Read by the job's state where the server says one this app knows, else by its status, as an older
+ * server says it.
+ */
+export function jobUnderWay(
+  task:
+    | { status?: TaskStatus; stoppedAt?: string | null; jobState?: string }
+    | undefined,
+): boolean {
+  switch (jobStateOf(task)) {
+    case "accepted":
+    case "at_work":
+    case "waiting_for_you":
+      return true;
+    case undefined:
+      return task?.status === "working" || task?.status === "needs_input";
+    default:
+      return false;
+  }
+}
+
+/**
+ * WHETHER A JOB IS AT WORK: accepted or working, not waiting on the person and not ended. A step cut
+ * off at the end of its conversation is then being carried on (after Hand back, an answer or an
+ * approval), and reads as under way, never "interrupted" (`carriedOnAtEnd` in chat-transcript.tsx).
+ * From an older server that says no job state, its status says the same.
+ */
+export function jobAtWork(
+  task:
+    | { status?: TaskStatus; stoppedAt?: string | null; jobState?: string }
+    | undefined,
+): boolean {
+  switch (jobStateOf(task)) {
+    case "accepted":
+    case "at_work":
+      return true;
+    case undefined:
+      return task?.status === "working";
+    default:
+      return false;
+  }
+}
+
+/**
+ * WHETHER A JOB'S BOT STILL DRIVES THE CONVERSATION IT WORKS IN: only while the job is under way
+ * (`jobUnderWay`). Once it has ended, however it ended (done, couldn't finish, stopped by the person
+ * or by OpenBot), nothing runs or waits there, so nothing says its Bot is driving, and nothing offers
+ * to take it over or stop it: there is no driver bar at all, and the job's row and card say where it
+ * stands. The design's stopped job is over ("the old attempt is terminal"), and a work item's menu
+ * is offered only while the work is open. With no job known (none read yet, or none there) the
+ * conversation's own driver decides, as before.
+ */
+export function jobKeepsItsBotDriving(
+  task:
+    | { status?: TaskStatus; stoppedAt?: string | null; jobState?: string }
+    | null
+    | undefined,
+): boolean {
+  return !task || jobUnderWay(task);
+}
+
+/**
+ * HOW A JOB ENDED, BY THE ONE RULE EVERY PLACE THAT SHOWS A JOB READS: done, stopped by the person,
+ * stopped by OpenBot (a reply carries it on), or couldn't finish. Null while it is under way
+ * (`jobUnderWay`), and for no job. Read by the job's state where the server says one this app
+ * knows, else by its status, as an older server says it. The job's subthread, its row under the
+ * reply that handed it out, its card, and the sidebar's For review all read this, so no place says
+ * a job is still going that another says has ended (staging 1.5, build 347: a job the person stopped
+ * said nothing in its subthread, nothing beside its row in the main chat, and sat in For review).
+ */
+export type JobEnd = "done" | "stopped" | "stopped_short" | "failed";
+
+export function jobEnded(
+  task:
+    | {
+        status?: TaskStatus;
+        stoppedAt?: string | null;
+        jobState?: string;
+      }
+    | null
+    | undefined,
+): JobEnd | null {
+  if (!task || jobUnderWay(task)) return null;
+  switch (jobStateOf(task)) {
+    case "succeeded":
+      return "done";
+    case "failed":
+      return "failed";
+    case "stopped":
+      return stoppedByYou(task) ? "stopped" : "stopped_short";
+    case undefined:
+      break;
+    default:
+      return null;
+  }
+  if (task.status === "failed")
+    return stoppedByYou(task) ? "stopped" : "failed";
+  if (task.status === "ready_for_review" || task.status === "resolved")
+    return "done";
+  if (stoppedByOpenBot(task)) return "stopped_short";
+  return null;
+}
+
+/**
+ * How a job ended, in a word or two, as every place that shows an ended job says it: Done, Stopped,
+ * Couldn't finish, or why OpenBot stopped it (`taskStateLabel`). Null while it is under way.
+ */
+export function jobEndedLabel(
+  task:
+    | {
+        status?: TaskStatus;
+        stoppedAt?: string | null;
+        jobState?: string;
+        stopReason?: RunStopReason | null;
+      }
+    | null
+    | undefined,
+): string | null {
+  switch (jobEnded(task)) {
+    case "done":
+      return TASK_DONE_LABEL;
+    case "stopped":
+      return TASK_STOPPED_LABEL;
+    case "stopped_short":
+      return (
+        (task?.status
+          ? taskStateLabel({ ...task, status: task.status })
+          : null) ?? TASK_STOPPED_LABEL
+      );
+    case "failed":
+      return TASK_FAILED_LABEL;
+    default:
+      return null;
+  }
+}
+
 /** The limit a task's success record holds it to, as its label; nothing for no limit. */
 const SUCCESS_LIMIT_LABEL: Partial<Record<string, string>> = {
   read_only: "Read only",
@@ -487,10 +655,10 @@ export function successLine(
  * A finished task's status in a word, on its card and on its row under Done on a Bot's Activity
  * page. One name for one state: a row under Done never reads "Ready for review".
  */
-export const TASK_DONE_LABEL = "Done";
+export const TASK_DONE_LABEL = JOB_DONE_WORD;
 
 /** A stopped task's status in a word, on its card and on every row that lists it. */
-export const TASK_STOPPED_LABEL = "Stopped";
+export const TASK_STOPPED_LABEL = JOB_STOPPED_WORD;
 
 /**
  * What a task OpenBot stopped says after its status, when the server gave no sentence of its own:

@@ -10,6 +10,7 @@ import {
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { Composer } from "@/components/channels/composer/composer";
+import { ComposerColumn } from "@/components/channels/conversation-columns";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { OrchestrationTools } from "@/lib/copilot/orchestration-tools";
@@ -53,14 +54,20 @@ function Conversation() {
       >
         <ChatTranscript
           label="Messages"
+          mainChat
           messages={history()}
           restoring={false}
           threadId="t-main"
         />
       </div>
-      <div className="mx-auto w-full max-w-3xl px-4 pb-4">
-        <Composer onSubmit={async () => {}} takesPageTyping />
-      </div>
+      <ComposerColumn>
+        <Composer
+          compact
+          glass="conversation"
+          onSubmit={async () => {}}
+          takesPageTyping
+        />
+      </ComposerColumn>
     </div>
   );
 }

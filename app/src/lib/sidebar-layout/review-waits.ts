@@ -1,4 +1,5 @@
 import type { TaskListEntry } from "@/lib/api/generated/model";
+import { stoppedByYou } from "@/lib/tasks/queries";
 import { ATTENTION_ORDER, type Attention } from "./subthread-sections";
 
 /*
@@ -37,6 +38,55 @@ export function attentionOf(
   return "input";
 }
 
+/**
+ * WHETHER THE PERSON'S STOP ENDED WHAT AN ENTRY ASKS: its conversation's job is one they stopped
+ * (`stoppedByYou`, the server's `stoppedByThePerson`), and the entry was raised before that stop.
+ * A stopped job is over at their word, with nothing to review or try again, and everything it
+ * waited on ended with it, so it is never For review, whatever a list read before the stop still
+ * says. Something asked in that conversation after the stop is new, and counts.
+ *
+ * FOUND ON STAGING (1.5, build 347): a job the person stopped while it waited on them still sat
+ * under For review with the error mark, after its subthread had ended.
+ */
+export function endedByStop(
+  entry: Pick<TaskListEntry, "raisedAt">,
+  stoppedAt: string | undefined,
+): boolean {
+  if (!stoppedAt) return false;
+  const stop = Date.parse(stoppedAt);
+  const raised = Date.parse(entry.raisedAt);
+  return Number.isNaN(raised) || Number.isNaN(stop) || raised <= stop;
+}
+
+/**
+ * Each conversation whose job the person stopped, with when: its newest job, where that is one they
+ * stopped (`stoppedByYou`). A newer job in the same conversation, under way or ended another way,
+ * means the conversation is not stopped.
+ */
+export function stoppedJobsByConversation(
+  tasks: readonly {
+    channelId: string;
+    updatedAt: string;
+    stoppedAt?: string | null;
+    failedAt: string | null;
+    status?: string;
+    jobState?: string;
+  }[],
+): Map<string, string> {
+  const newest = new Map<string, (typeof tasks)[number]>();
+  for (const task of tasks) {
+    const held = newest.get(task.channelId);
+    if (!held || task.updatedAt > held.updatedAt)
+      newest.set(task.channelId, task);
+  }
+  const stopped = new Map<string, string>();
+  for (const [channelId, task] of newest) {
+    const at = task.stoppedAt ?? task.failedAt ?? task.updatedAt;
+    if (stoppedByYou(task)) stopped.set(channelId, at);
+  }
+  return stopped;
+}
+
 /** One conversation's wait. */
 export type RowWait = {
   attention: Attention;
@@ -56,12 +106,14 @@ export type RowWait = {
 export function waitsByConversation(
   entries: readonly TaskListEntry[],
   laterIds: ReadonlySet<string> = new Set(),
+  stoppedJobs: ReadonlyMap<string, string> = new Map(),
 ): Map<string, RowWait> {
   const byConversation = new Map<string, TaskListEntry[]>();
   for (const entry of entries) {
     if (entry.state !== "needs_you" || entry.kind === "item") continue;
     const id = entry.conversationId;
     if (!id) continue;
+    if (endedByStop(entry, stoppedJobs.get(id))) continue;
     const listed = byConversation.get(id) ?? [];
     if (!listed.some((one) => one.id === entry.id)) listed.push(entry);
     byConversation.set(id, listed);

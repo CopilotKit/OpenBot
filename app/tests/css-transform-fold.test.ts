@@ -109,15 +109,19 @@ describe("the production build's CSS optimiser", () => {
    * Safari 16, vite.config.ts), so every rule that blurs what is behind it keeps the prefixed twin
    * after the optimiser, or the glass and the dim behind a dialog draw flat there.
    */
-  test("keeps Safari's `-webkit-backdrop-filter` beside every `backdrop-filter`", () => {
+  test("keeps both browser spellings of backdrop-filter on every backdrop", () => {
     const out = optimise(css, { minify: false }).code;
     const blurs = blocks(out).filter(({ body }) =>
-      properties(body).includes("backdrop-filter"),
+      properties(body).some(
+        (p) => p === "backdrop-filter" || p === "-webkit-backdrop-filter",
+      ),
     );
     expect(blurs.length).toBeGreaterThan(0);
     const bare = blurs
       .filter(
-        ({ body }) => !properties(body).includes("-webkit-backdrop-filter"),
+        ({ body }) =>
+          !properties(body).includes("-webkit-backdrop-filter") ||
+          !properties(body).includes("backdrop-filter"),
       )
       .map(({ selector }) => selector);
     expect(bare).toEqual([]);

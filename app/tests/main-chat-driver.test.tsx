@@ -1,4 +1,13 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
+import type { Message } from "@ag-ui/core";
+import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
@@ -10,6 +19,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { Composer } from "@/components/channels/composer/composer";
 import { MessageOptions } from "@/components/channels/composer/message-options";
 import { forgetOutgoing } from "@/components/channels/composer/outgoing";
@@ -23,6 +33,9 @@ import {
   hasUnsentDraft,
   putWordsInBox,
 } from "@/components/channels/composer/saved-draft";
+import { JobStoppedByYou } from "@/components/channels/cut-off-word";
+import { forgetOpenedLines } from "@/components/channels/tool-line";
+import { transcriptClosing } from "@/components/main-chat/job-ended";
 import {
   type MainChatViewInput,
   useMainChatView,
@@ -72,6 +85,11 @@ let jobs: {
   title: string;
   status: string;
   stoppedAt: string | null;
+  /** Where it stands as a job, from a server that says so; absent from an older one. */
+  jobState?: string;
+  failure?: string | null;
+  /** The line the job ended on, where the server serves one. */
+  ending?: { text: string; at: string } | null;
   botId: string;
   conversationId: string;
   originConversationId: string;
@@ -187,6 +205,8 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  forgetOpenedLines();
+  setSystemTime();
   asked = [];
   jobs = [];
   listReads = [];
@@ -229,23 +249,41 @@ const NO_EVENTS: MainChatViewInput["agent"] = {
 };
 const BOTS = new Map([[LEDGER.id, LEDGER]]);
 
-/** What the conversation screen draws from the view: the stack, then the bar or the box with its +. */
+/**
+ * What the conversation screen draws from the view: its transcript, when it has one, inside what the
+ * view says of its job (`ConversationView` wraps it the same way); then the stack, then the bar or
+ * the box with its +.
+ */
 function Screen({
   channel,
   more,
+  transcript,
 }: {
   channel: AgentChannel;
   more?: Partial<MainChatViewInput>;
+  transcript?: Message[];
 }) {
   const view = useMainChatView({
     channel,
     agent: NO_EVENTS,
-    messages: [],
+    messages: transcript ?? [],
     bots: BOTS,
     ...more,
   });
   return (
     <div>
+      {transcript ? (
+        <JobStoppedByYou.Provider value={view.jobStoppedByYou === true}>
+          <CopilotKitProvider>
+            <ChatTranscript
+              busy={false}
+              messages={transcript}
+              restoring={false}
+              {...transcriptClosing(view.jobEnded, false)}
+            />
+          </CopilotKitProvider>
+        </JobStoppedByYou.Provider>
+      ) : null}
       {view.aboveComposer}
       {view.inPlaceOfComposer ?? (
         <fieldset aria-label="Message box">
@@ -262,18 +300,31 @@ function Screen({
   );
 }
 
-function Subthread({ more }: { more?: Partial<MainChatViewInput> }) {
+function Subthread({
+  more,
+  transcript,
+}: {
+  more?: Partial<MainChatViewInput>;
+  transcript?: Message[];
+}) {
   const channel = useQuery(channelQueryOptions(SUBTHREAD)).data;
   return channel ? (
-    <Screen channel={channel} {...(more ? { more } : {})} />
+    <Screen
+      channel={channel}
+      {...(more ? { more } : {})}
+      {...(transcript ? { transcript } : {})}
+    />
   ) : null;
 }
 
-function draw(more?: Partial<MainChatViewInput>) {
+function draw(more?: Partial<MainChatViewInput>, transcript?: Message[]) {
   offerMainChats();
   return render(
     <QueryClientProvider client={queryClient}>
-      <Subthread {...(more ? { more } : {})} />
+      <Subthread
+        {...(more ? { more } : {})}
+        {...(transcript ? { transcript } : {})}
+      />
     </QueryClientProvider>,
   );
 }
@@ -342,8 +393,210 @@ test("a subthread whose Bot is at work has the job's own Stop beside Take over: 
   expect(view.getByRole("status").textContent).toBe(
     "You stopped Pricing page draft.",
   );
-  // The Bot still drives what is left there: Take over stays.
-  expect(view.getByRole("button", { name: "Take over" })).toBeTruthy();
+  // Stopped, the job is over: no driver bar at all, so nothing offers to take it over or stop it.
+  await view.findByRole("group", { name: "Message box" });
+  expect(driverBar(view)).toBeNull();
+  expect(view.queryByRole("button", { name: "Take over" })).toBeNull();
+  expect(asked).toHaveLength(1);
+});
+
+/** The subthread's driver bar, or null where there is none. */
+function driverBar(view: ReturnType<typeof render>) {
+  return view.container.querySelector('[data-slot="driver-bar"]');
+}
+
+/*
+ * FOUND ON STAGING (1.5): a job whose request at the Bot's browser ended with nobody answering it,
+ * and then one the person stopped, still read "{Bot} is driving" with Take over: the bar read who
+ * drives the subthread and never whether its job was still going. A subthread's Bot drives it only
+ * while its job is under way, so once the job has ended, however it ended, there is no driver bar at
+ * all (no "is driving", no Take over, no Stop), and the box is the person's. Read by the job's state,
+ * and by the status an older server says.
+ */
+for (const ended of [
+  {
+    what: "couldn't finish: its request at the Bot's browser ended",
+    job: {
+      status: "failed",
+      jobState: "failed",
+      failure:
+        "the request for you in the Bot's browser ended before anyone answered it",
+      stoppedAt: null,
+    },
+  },
+  {
+    what: "the person stopped it",
+    job: {
+      status: "failed",
+      jobState: "stopped",
+      failure: "you stopped it",
+      stoppedAt: "2027-01-01T23:14:41.681Z",
+    },
+  },
+  {
+    what: "the person stopped it, from a server that says no job state",
+    job: {
+      status: "failed",
+      failure: "you stopped it",
+      stoppedAt: "2027-01-01T23:14:41.681Z",
+    },
+  },
+  {
+    what: "OpenBot stopped it at its limit",
+    job: { status: "stopped", jobState: "stopped" },
+  },
+  {
+    what: "it is done, for review",
+    job: { status: "ready_for_review", jobState: "succeeded" },
+  },
+] as const)
+  test(`a subthread whose job has ended (${ended.what}) has no driver bar: nothing says its Bot is driving, and there is no Take over and no Stop`, async () => {
+    server = { driver: "bot", tookOver: false, run: 3 };
+    jobs = [{ ...subthreadJob(), ...ended.job }];
+    const view = draw();
+    await view.findByRole("group", { name: "Message box" });
+    expect(driverBar(view)).toBeNull();
+    expect(view.queryByRole("button", { name: /Take over/ })).toBeNull();
+    expect(view.queryByRole("button", { name: /^Stop / })).toBeNull();
+    // Nothing was asked of the server: the job's state alone decides it.
+    expect(asked).toEqual([]);
+  });
+
+/*
+ * THE STAGING SUBTHREAD ITSELF, AS THE SERVER SERVES IT. Work the Bot was handed from the main chat
+ * (no driver set by anyone, so the Bot drives it). The person took the Bot's computer while the job's
+ * computer step was held, handed it back, the request ended, then they pressed Stop. The task list
+ * says status failed with stoppedAt and job state stopped, with the line its job ended on ("Stopped,
+ * as you asked."), which the thread never holds: it closes the subthread. The bar said "{Bot} is driving" with Take over, and the step the Stop cut off said
+ * "interrupted", a word for a cut-off nobody chose. Now there is no bar, and that step says Stopped,
+ * the job's own word; from an older server that says no job state, the same.
+ */
+const STOPPED_AT = "2027-01-01T23:14:41.681Z";
+const CUT_OFF =
+  "Outcome unknown: this call was started, and the run was cut off before its result was recorded. Nobody knows whether it happened. If it only reads, make it again. If it changes something, do not make it again yet: read the app first to check whether the change is already there, and only make it if it is not.";
+const SEARCH = "mcp__parallel__web_search";
+const FETCH = "mcp__parallel__web_fetch";
+
+/** The subthread's thread as the server keeps it: the brief, the Bot's steps, its last words. */
+function stagingThread(): Message[] {
+  return [
+    { id: "brief", role: "user", content: "Draft the pricing page." },
+    {
+      id: "steps",
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        {
+          id: "search",
+          type: "function",
+          function: {
+            name: SEARCH,
+            arguments: JSON.stringify({ objective: "competitor pricing" }),
+          },
+        },
+        {
+          id: "fetch",
+          type: "function",
+          function: {
+            name: FETCH,
+            arguments: JSON.stringify({
+              urls: ["https://example.com/pricing"],
+            }),
+          },
+        },
+      ],
+    },
+    {
+      id: "search-answer",
+      role: "tool",
+      toolCallId: "search",
+      content: JSON.stringify({
+        search_id: "search_1",
+        results: [
+          {
+            url: "https://example.com/pricing",
+            title: "Pricing",
+            excerpts: ["Three plans."],
+          },
+        ],
+      }),
+    },
+    { id: "fetch-answer", role: "tool", toolCallId: "fetch", content: CUT_OFF },
+    // No message of the Stop's: its line is a notice the thread never holds, served on the task.
+  ];
+}
+
+/** The line the job ended on, as the task serves it (`Task.ending`). */
+const STOP_ENDING = {
+  text: "Stopped, as you asked. It hadn't finished a step yet.",
+  at: "2027-01-01T23:14:45.301Z",
+};
+
+for (const served of [
+  {
+    what: "as served now",
+    job: {
+      status: "failed",
+      jobState: "stopped",
+      failure: "You stopped it.",
+      stoppedAt: STOPPED_AT,
+      ending: STOP_ENDING,
+    },
+  },
+  {
+    what: "from an older server that says no job state",
+    job: {
+      status: "failed",
+      failure: "You stopped it.",
+      stoppedAt: STOPPED_AT,
+      ending: STOP_ENDING,
+    },
+  },
+] as const)
+  test(`the job the person stopped on staging (${served.what}): no driver bar, and the step its Stop cut off says Stopped`, async () => {
+    setSystemTime(new Date("2027-01-01T23:20:00.000Z"));
+    server = { driver: "bot", tookOver: false, run: 3 };
+    jobs = [{ ...subthreadJob(), ...served.job }];
+    const view = draw(undefined, stagingThread());
+    await view.findByText(
+      "Stopped, as you asked. It hadn't finished a step yet.",
+    );
+    // The task list read, and what it says drawn.
+    await waitFor(() => expect(listReads.length).toBeGreaterThan(0));
+    await settleReactWork();
+    // Opened, the run lists the step the Stop cut off.
+    fireEvent.click(view.getByText("Searched the web"));
+    const steps = within(await view.findByRole("list", { name: "Tool steps" }));
+    // Everything at once, so a failure says all that is wrong: the bar, the box, and the step's word.
+    expect({
+      driverBar: driverBar(view) === null,
+      messageBox: view.queryByRole("group", { name: "Message box" }) !== null,
+      takeOver: view.queryByRole("button", { name: /Take over/ }) !== null,
+      stop: view.queryByRole("button", { name: /^Stop / }) !== null,
+      // Counted beside the line as stopped, and marked Stopped among the steps.
+      besideTheLine: view.queryByText(/^1 (stopped|interrupted)$/)?.textContent,
+      onTheStep: steps.queryByText(/^(Stopped|Interrupted)$/)?.textContent,
+      saysInterrupted: view.queryAllByText(/interrupted/i).length > 0,
+    }).toEqual({
+      driverBar: true,
+      messageBox: true,
+      takeOver: false,
+      stop: false,
+      besideTheLine: "1 stopped",
+      onTheStep: "Stopped",
+      saysInterrupted: false,
+    });
+    expect(asked).toEqual([]);
+  });
+
+test("a cut-off nobody chose, in a subthread whose job is still at work, still says interrupted", async () => {
+  setSystemTime(new Date("2027-01-01T23:20:00.000Z"));
+  server = { driver: "bot", tookOver: false, run: 3 };
+  jobs = [subthreadJob()];
+  const view = draw(undefined, stagingThread());
+  await view.findByRole("button", { name: "Take over" });
+  expect(await view.findByText("1 interrupted")).toBeTruthy();
+  expect(view.queryByText("1 stopped")).toBeNull();
 });
 
 /*
@@ -365,9 +618,9 @@ test("Take over reads the job again: it no longer reads as working", async () =>
   await waitFor(() => expect(listReads.at(-1)).toEqual(["failed"]));
 });
 
-test("a subthread with no open job there has no Stop", async () => {
+test("a subthread its Bot drives with no job listed there keeps Take over, and has no Stop", async () => {
   server = { driver: "bot", tookOver: false, run: 3 };
-  jobs = [{ ...subthreadJob(), status: "ready_for_review" }];
+  jobs = [];
   const view = draw();
   await view.findByRole("button", { name: "Take over" });
   await settleReactWork();

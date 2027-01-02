@@ -19,6 +19,8 @@
  * the words written for the Bot, so a sentence added later cannot leak by being forgotten here.
  */
 
+import { afterRefusedSend, isAfterRefusedSend } from "./bot-prompt/unsent";
+
 /**
  * What the Bot is told when the person says no. Plain, and distinct from a policy or boundary
  * refusal, so the model reports it truthfully and does not go looking for another way round it.
@@ -47,16 +49,25 @@ export const DECLINED_BY_PERSON_BEFORE =
  */
 export const CARRY_ON_AFTER_REFUSAL =
   "If you have other work in this task that doesn't depend on this step, carry on with it. Other ordinary tools are fine, but don't look for a way around this refusal; if the step is essential, say so in your answer.";
-/** A refusal's reason with {@link CARRY_ON_AFTER_REFUSAL} after it, once. */
-export function withCarryOn(reason: string): string {
+/**
+ * A refusal's reason with {@link CARRY_ON_AFTER_REFUSAL} after it, once. For a refused send, post or
+ * share, pass the draft tools the Bot holds on that app: what it does next ({@link afterRefusedSend},
+ * a draft first where it can save one) goes between them, for the Bot only as well.
+ */
+export function withCarryOn(
+  reason: string,
+  unsent?: { draftTools: readonly string[] },
+): string {
   const said = reason.trimEnd();
-  return said.endsWith(CARRY_ON_AFTER_REFUSAL)
-    ? said
+  if (said.endsWith(CARRY_ON_AFTER_REFUSAL)) return said;
+  return unsent
+    ? `${said}\n\n${afterRefusedSend(unsent.draftTools)}\n\n${CARRY_ON_AFTER_REFUSAL}`
     : `${said}\n\n${CARRY_ON_AFTER_REFUSAL}`;
 }
 /**
  * A refusal as the person reads it: without the paragraphs after it that were for the Bot
- * ({@link CARRY_ON_AFTER_REFUSAL}, {@link ASK_AFTER_REFUSALS}), in whichever order they came.
+ * ({@link CARRY_ON_AFTER_REFUSAL}, {@link ASK_AFTER_REFUSALS}, a refused send's next step), in
+ * whichever order they came.
  */
 function withoutBotParagraphs(text: string): string {
   let said = text.trimEnd();
@@ -67,6 +78,11 @@ function withoutBotParagraphs(text: string): string {
         said = said.slice(0, -paragraph.length).trimEnd();
         found = true;
       }
+    }
+    const cut = said.lastIndexOf("\n\n");
+    if (cut > 0 && isAfterRefusedSend(said.slice(cut + 2))) {
+      said = said.slice(0, cut).trimEnd();
+      found = true;
     }
   }
   return said.length === text.trimEnd().length ? text : said;

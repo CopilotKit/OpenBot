@@ -4,11 +4,11 @@ import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { personBody } from "./accounts-api";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { test } from "./renderer-crash";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { OrganizationsServed } from "./organizations-served";
+import { test } from "./renderer-crash";
 
 /**
  * THE APP TELLS THE SERVER WHICH CONVERSATION IS ON SCREEN, AND WHETHER THE PERSON CAN SEE IT, in a
@@ -18,7 +18,7 @@ import { browserBuild } from "./browser-bundle";
  * which conversations it shows and whether the page is visible (`conversationView`,
  * api/asyncapi.yaml), and the server counts a run as watched only in its own conversation, seen.
  *
- * In Chromium and WebKit, through the app's own gate and frame (the sidebar holds the socket) and a
+ * In Chromium and WebKit, through the app's own gate and frame (LiveUpdates holds the socket) and a
  * conversation page that says it is on screen as every one does (`useMarkOpenChannelRead`), over
  * real HTTP and a real WebSocket to a server on this machine, which records what the page sends.
  * Hiding is told to the page as the Page Visibility API tells it (`visibility`, below).
@@ -40,6 +40,11 @@ const ME = `${ORGANIZATION}/people/me`;
 const EVENTS = `${ORGANIZATION}/conversation-events`;
 
 type View = { type: string; conversationIds: string[]; visible: boolean };
+
+/** Bea's one organization, as the server lists it (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed([
+  { id: "org_acme", slug: "acme", name: "Acme", role: "member" },
+]);
 
 /** One OpenBot on 127.0.0.1, signed in, that keeps every message its conversation events socket hears. */
 class FakeOpenBot {
@@ -79,6 +84,7 @@ class FakeOpenBot {
   }
 
   private answer(path: string): Response {
+    const listed = ORGANIZATIONS.answer(path);
     if (path === "/screens.js")
       return new Response(this.script, {
         headers: { "content-type": "text/javascript" },
@@ -103,23 +109,7 @@ class FakeOpenBot {
           dataChanged: [],
         }),
       );
-    if (path === "/api/v2/people/me/organizations")
-      return Response.json(
-        ListOrganizationsResponse.parse({
-          organizations: [
-            {
-              id: "org_acme",
-              slug: "acme",
-              name: "Acme",
-              role: "member",
-              active: true,
-              personal: false,
-            },
-          ],
-          canCreate: false,
-          nextCursor: null,
-        }),
-      );
+    if (listed) return Response.json(listed);
     if (path === ME)
       return Response.json({
         person: personBody({

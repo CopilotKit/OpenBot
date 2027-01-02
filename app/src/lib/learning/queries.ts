@@ -48,7 +48,7 @@ import type {
   SkillSharingRequest,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
-import { readDeployment } from "@/lib/deployment/queries";
+import { askDeployment } from "@/lib/deployment/queries";
 import { everyPage } from "@/lib/routines/queries";
 import { assembleProposal } from "./proposal-detail";
 
@@ -123,13 +123,11 @@ export function learningOfferedQueryOptions() {
   return queryOptions({
     queryKey: learningKeys.offered,
     staleTime: 60_000,
-    queryFn: async ({ signal }): Promise<boolean> =>
-      (
-        await readDeployment({
-          signal,
-          fallback: "Couldn't load what OpenBot can do.",
-        })
-      ).learning !== false,
+    // The shared read retries, once for every answer taken from the deployment (`askDeployment`).
+    retry: false,
+    queryFn: async (context): Promise<boolean> =>
+      (await askDeployment(context, "Couldn't load what OpenBot can do."))
+        .learning !== false,
   });
 }
 

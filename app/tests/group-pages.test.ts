@@ -1,13 +1,16 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { isCancelledError, MutationObserver } from "@tanstack/react-query";
 import {
   type GroupConversation,
   groupKeys,
   groupQueryOptions,
   loadOlderGroupLinesMutationOptions,
 } from "@/lib/groups";
+import { deferred } from "@/lib/older-browsers";
+import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
-import { conversationPath } from "./conversations-api";
+import { conversationPath, delayedBody } from "./conversations-api";
 
 /**
  * A LONG GROUP OPENS AT ITS NEWEST LINES, EVERY OLDER LINE IS REACHABLE, AND A STREAMING REPLY IS
@@ -128,6 +131,121 @@ const read = () =>
   queryClient.fetchQuery({ ...groupQueryOptions(CHANNEL), staleTime: 0 });
 const held = () =>
   queryClient.getQueryData<GroupConversation>(groupKeys.detail(CHANNEL));
+
+test.each([
+  "opening",
+  "a new author",
+  "a reply ending",
+  "an interrupted update",
+])(
+  "leaving the organization stops the group's member and transcript pages (%s)",
+  async (reason) => {
+    const delta = reason === "an interrupted update";
+    if (reason !== "opening") {
+      const createdAt = new Date().toISOString();
+      lines[449] = { ...line(449, "running"), createdAt };
+      await read();
+      if (reason === "a new author")
+        lines.push({ ...line(450), personId: "member-0", createdAt });
+      else if (!delta) lines[449] = { ...line(449), createdAt };
+    }
+    const started = deferred<AbortSignal | null | undefined>();
+    const release = deferred<void>();
+    const pages: (string | null)[] = [];
+    const members = Array.from({ length: 100 }, (_, i) => ({
+      kind: "person",
+      id: `member-${i}`,
+      name: `Member ${i}`,
+      email: `member-${i}@example.test`,
+    }));
+    const serve = globalThis.fetch;
+    globalThis.fetch = (async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (delta && url.searchParams.has("after")) {
+        started.resolve(init?.signal);
+        await release.promise;
+        init?.signal?.throwIfAborted();
+      }
+      if (url.pathname === conversationPath(CHANNEL, "/members")) {
+        pages.push(url.searchParams.get("cursor"));
+        if (!delta && pages.length === 1) {
+          started.resolve(init?.signal);
+          // An answer already on its way still has another page. Nobody should ask for it.
+          await release.promise;
+          return Response.json({ members, nextCursor: "old-members" });
+        }
+        if (!url.searchParams.has("cursor"))
+          return Response.json({ members, nextCursor: "fresh-members" });
+      }
+      return serve(input, init);
+    }) as typeof fetch;
+    try {
+      const previous = held();
+      const left = read().catch((error) => {
+        if (!isCancelledError(error)) throw error;
+      });
+      const signal = await started.promise;
+      asked = [];
+      setCurrentOrganization("another");
+      setCurrentOrganization("default");
+      release.resolve();
+      // A cancelled refresh answers the previously held transcript. An initial read has none.
+      expect(await left).toBe(previous);
+      // A fresh visit still reads its members and transcript normally.
+      const fresh = await read();
+      expect(fresh.people).toHaveLength(101);
+      expect(fresh.people.at(-1)?.userId).toBe("me");
+      expect(pages).toEqual(
+        delta ? [null, "fresh-members"] : [null, null, "fresh-members"],
+      );
+      expect(asked).toHaveLength(1);
+      expect(signal?.aborted).toBeTrue();
+    } finally {
+      release.resolve();
+      globalThis.fetch = serve;
+      setCurrentOrganization("default");
+    }
+  },
+);
+
+test("returning to the same group and cursor ignores an older page already arriving", async () => {
+  const first = await read();
+  const pending = delayedBody();
+  const serve = globalThis.fetch;
+  globalThis.fetch = (async (input, init) => {
+    const url = new URL(String(input), "http://localhost");
+    if (!url.searchParams.has("cursor")) return serve(input, init);
+    return pending.hold(listed(url), init?.signal);
+  }) as typeof fetch;
+  const older = () =>
+    new MutationObserver(
+      queryClient,
+      loadOlderGroupLinesMutationOptions(queryClient, CHANNEL),
+    ).mutate();
+  try {
+    const left = older().catch((error) => {
+      if (!isCancelledError(error)) throw error;
+    });
+    const signal = await pending.reading;
+    setCurrentOrganization("another");
+    setCurrentOrganization("default");
+    lines[349] = { ...line(349), text: "The updated line" };
+    const fresh = await read();
+    expect(fresh.olderCursor).toBe(first.olderCursor);
+    pending.finish();
+    await left;
+    expect(held()?.messages[0]?.id).toBe("line-0350");
+    expect(held()?.olderCursor).toBe(first.olderCursor);
+    expect(signal?.aborted).toBeTrue();
+  } finally {
+    pending.finish();
+    globalThis.fetch = serve;
+    setCurrentOrganization("default");
+  }
+  await older();
+  expect(held()?.messages).toHaveLength(200);
+  expect(held()?.messages[99]?.text).toBe("The updated line");
+});
 
 test("it opens at the newest 100 lines, and every older line is reached a page at a time", async () => {
   const first = await read();

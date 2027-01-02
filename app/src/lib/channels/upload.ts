@@ -8,6 +8,7 @@ import {
 import type { Attachment } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { sendRetrying } from "@/lib/api/retrying";
+import { personalSignal } from "@/lib/auth/signed-in-person";
 import { ClientError } from "@/lib/client";
 import { attachmentLimitsNow } from "@/lib/deployment/attachment-limits-now";
 import { oneAtATime } from "./one-at-a-time";
@@ -113,22 +114,33 @@ export async function uploadAttachment({
   uploadGroup,
   fallback,
 }: UploadInput): Promise<Attachment> {
-  if (file.size <= PARTS_ABOVE_BYTES || !(await partsOffered())) {
+  // The limits read, every retry and any cleanup belong to the person and organization that picked it.
+  const organization = organizationId();
+  const visit = personalSignal();
+  const multipart = file.size > PARTS_ABOVE_BYTES && (await partsOffered());
+  visit.throwIfAborted();
+  if (!multipart) {
     // One key for every try, so OpenBot recognises a try whose answer was lost as the same upload.
     const key = idempotencyKey();
-    return sendRetrying(() =>
-      uploadConversationAttachment(
-        organizationId(),
-        channelId,
-        { file, uploadGroup },
-        { "Idempotency-Key": key },
-        { fallback },
-      ),
+    const attachment = await sendRetrying(
+      () =>
+        uploadConversationAttachment(
+          organization,
+          channelId,
+          { file, uploadGroup },
+          { "Idempotency-Key": key },
+          { fallback, signal: visit },
+        ),
+      { signal: visit },
     );
+    visit.throwIfAborted();
+    return attachment;
   }
-  const progress = trackUpload(file);
+  const progress = trackUpload(file, visit);
   try {
     return await uploadInParts({
+      organization,
+      visit,
       channelId,
       file,
       uploadGroup,
@@ -141,12 +153,16 @@ export async function uploadAttachment({
 }
 
 async function uploadInParts({
+  organization,
+  visit,
   channelId,
   file,
   uploadGroup,
   fallback,
   progress,
 }: UploadInput & {
+  organization: string;
+  visit: AbortSignal;
   progress: ReturnType<typeof trackUpload>;
 }): Promise<Attachment> {
   const { signal } = progress;
@@ -155,18 +171,20 @@ async function uploadInParts({
    * Not stopped half way when the file is removed: the upload it starts is one only its answer
    * names, and it is stopped on the server just below once that answer is in.
    */
-  const upload = await sendRetrying(() =>
-    createAttachmentUpload(
-      organizationId(),
-      channelId,
-      {
-        name: file.name,
-        sizeBytes: file.size,
-        ...(uploadGroup === undefined ? {} : { uploadGroup }),
-      },
-      { "Idempotency-Key": startKey },
-      { fallback },
-    ),
+  const upload = await sendRetrying(
+    () =>
+      createAttachmentUpload(
+        organization,
+        channelId,
+        {
+          name: file.name,
+          sizeBytes: file.size,
+          ...(uploadGroup === undefined ? {} : { uploadGroup }),
+        },
+        { "Idempotency-Key": startKey },
+        { fallback, signal: visit },
+      ),
+    { signal: visit },
   );
   let finished = false;
   /** Send one part, one part at a time across the tab, and again while its failure may pass. */
@@ -180,7 +198,7 @@ async function uploadInParts({
         partLane(() => {
           signal.throwIfAborted();
           return uploadAttachmentPart(
-            organizationId(),
+            organization,
             upload.id,
             partNumber,
             part,
@@ -207,13 +225,15 @@ async function uploadInParts({
    */
   const finish = () => {
     const key = idempotencyKey();
-    return sendRetrying(() =>
-      completeAttachmentUpload(
-        organizationId(),
-        upload.id,
-        { "Idempotency-Key": key },
-        { fallback },
-      ),
+    return sendRetrying(
+      () =>
+        completeAttachmentUpload(
+          organization,
+          upload.id,
+          { "Idempotency-Key": key },
+          { fallback, signal: visit },
+        ),
+      { signal: visit },
     );
   };
   try {
@@ -237,11 +257,12 @@ async function uploadInParts({
       attachment = await finish();
     }
     finished = true;
+    visit.throwIfAborted();
     return attachment;
   } finally {
     if (!finished) {
       // Best effort: an upload nobody stops is removed when it expires.
-      void cancelAttachmentUpload(organizationId(), upload.id, {
+      void cancelAttachmentUpload(organization, upload.id, {
         "Idempotency-Key": idempotencyKey(),
       }).catch(() => undefined);
     }

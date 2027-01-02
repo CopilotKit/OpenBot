@@ -30,13 +30,6 @@ export const planQuery = () => ({
   staleTime: 0,
 });
 
-/** A date as the phone writes one: "Jan 5". */
-const day = (at: string) =>
-  new Date(at).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-  });
-
 /**
  * Home's plan chip: read the plan, draw what {@link planChip} says, nothing while it is read, where it couldn't be, or
  * where there is nothing to say. Pressed, it opens the web app's Billing in the phone's browser, as Account's Billing
@@ -45,7 +38,7 @@ const day = (at: string) =>
 export function HomePlanChip({ signedIn }: { signedIn: boolean }) {
   const plan = useLoad(planQuery(), signedIn);
   const openWebPage = useOpenWebPage();
-  const chip = planChip(plan.data, day);
+  const chip = planChip(plan.data);
   return chip ? (
     <PlanChipView
       chip={chip}
@@ -74,7 +67,7 @@ export function PlanChipGallery() {
   return (
     <View className="items-end gap-1">
       {SAMPLES.map((sample) => {
-        const chip = planChip(sample, day);
+        const chip = planChip(sample);
         return chip ? <PlanChipView key={chip.spoken} chip={chip} /> : null;
       })}
     </View>

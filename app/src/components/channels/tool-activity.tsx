@@ -100,6 +100,7 @@ import {
 } from "@/lib/markdown";
 import { ownStepBody } from "@/lib/plugins/own-step-words";
 import {
+  pageReadName,
   RESEARCH_RESULTS_LABELS,
   type ResearchSource,
   readResearchSources,
@@ -127,6 +128,7 @@ import {
 } from "./browser-activity";
 import type { VisibleChatItem } from "./chat-messages";
 import { codingOutcome, lookStep } from "./coding-tool-cards";
+import { type CutOffWord, cutOffSentence, useCutOffWord } from "./cut-off-word";
 import { ResearchResults } from "./research-results";
 import { SubtaskLiveLine, SubtaskStep } from "./subtask-step";
 import { ToolLine, useDrawnOnceOpened } from "./tool-line";
@@ -868,13 +870,15 @@ function readDetails(
     const href = url && /^https?:\/\//.test(url) ? url : undefined;
     const sources =
       !outcome.failed && !refused && body ? readResearchSources(body) : null;
+    // Read, the page's title and its site; under way, or with no title, the site alone.
+    const page = pageReadName(sources);
     return {
       ...outcome,
       kind: "fetch",
       label:
         (refused || outcome.failed ? ownToolAttempt(name) : null) ??
         readToolName(name, outcome.pending).label,
-      ...(url ? { detail: hostOf(url) } : {}),
+      ...(page || url ? { detail: page ?? hostOf(url ?? "") } : {}),
       ...(href ? { href } : {}),
       ...(sources ? { sources } : {}),
       pages: 1,
@@ -933,16 +937,20 @@ function readDetails(
   if (role === "fetch") {
     const [first, ...more] = urls;
     const href = first && /^https?:\/\//.test(first) ? first : undefined;
+    // One page read, named by its title as OpenBot's own read is; several, by the first one's site.
+    const page = more.length ? undefined : pageReadName(sources);
     return {
       ...base,
       kind: "fetch",
-      ...(first
-        ? {
-            detail: more.length
-              ? `${hostOf(first)} and ${more.length} more`
-              : hostOf(first),
-          }
-        : {}),
+      ...(page
+        ? { detail: page }
+        : first
+          ? {
+              detail: more.length
+                ? `${hostOf(first)} and ${more.length} more`
+                : hostOf(first),
+            }
+          : {}),
       ...(href && !more.length ? { href } : {}),
       pages: Math.max(urls.length, 1),
     };
@@ -1399,14 +1407,16 @@ export function summarise(
   all: readonly StepDetails[],
   /** The steps that didn't work and that their finished turn got past (`recoveredSteps`). */
   recovered?: ReadonlySet<string>,
+  /** What a cut-off step says happened to it (`useCutOffWord`). */
+  cutOff: CutOffWord = "interrupted",
 ): string {
   const steps = countedSteps(all, recovered);
   if (steps.length > 0 || all.length === 0) return sentenceOf(phrasesOf(steps));
   const tried = all.filter((step) => !step.interrupted);
   if (tried.length === 0)
     return all.length === 1
-      ? "1 step interrupted"
-      : `${all.length} steps interrupted`;
+      ? `1 step ${cutOff}`
+      : `${all.length} steps ${cutOff}`;
   // None of it happened: said as what was tried, as a send that sent nothing is ("Tried to list 2
   // directories"). Opened, the line lists each, with how it ended.
   return sentenceOf([
@@ -1731,6 +1741,8 @@ export function StepStatus({
   step: StepDetails;
   active: boolean;
 }) {
+  // Cut off by the person's Stop: "Stopped", the job's word. Else "Interrupted".
+  const cutOffWord = useCutOffWord();
   if (step.pending || step.stopped)
     return (
       <span className="shrink-0 text-muted-foreground">
@@ -1738,7 +1750,11 @@ export function StepStatus({
       </span>
     );
   if (step.interrupted)
-    return <span className="shrink-0 text-muted-foreground">Interrupted</span>;
+    return (
+      <span className="shrink-0 text-muted-foreground">
+        {cutOffWord === "stopped" ? "Stopped" : "Interrupted"}
+      </span>
+    );
   if (step.refused)
     return <span className="shrink-0 text-destructive">Blocked</span>;
   if (step.failed)
@@ -1860,6 +1876,8 @@ export function StepRow({
    */
   chevronRoom?: boolean;
 }) {
+  // A cut-off step opens to what happened to it: the person's Stop, or a cut-off nobody chose.
+  const cutOffWord = useCutOffWord();
   if (step.kind === "subtask")
     return <SubtaskStep active={active} step={step} />;
   /*
@@ -1947,7 +1965,11 @@ export function StepRow({
           ) : null}
           {step.output && !step.sources ? (
             <StepOutput
-              output={step.output}
+              output={
+                step.interrupted && step.output === CUT_OFF_SENTENCE
+                  ? cutOffSentence(cutOffWord)
+                  : step.output
+              }
               stepId={step.id}
               verbatim={step.verbatim}
             />
@@ -2228,6 +2250,8 @@ export function ToolActivity({
   // A command with no answer runs while its turn does, whichever row it is in.
   const inFlight = useContext(TurnInFlightContext);
   const appName = useAppName();
+  // What a cut-off step here says happened to it: stopped by the person's Stop, or interrupted.
+  const cutOffWord = useCutOffWord();
   const steps = group.steps.map(
     stepDetailsIn(folders, active || inFlight, appName),
   );
@@ -2248,7 +2272,7 @@ export function ToolActivity({
     : steps.filter((step) => step.interrupted).length;
   const asides = [
     issues ? plural(issues, "issue", "issues") : null,
-    interrupted ? `${interrupted} interrupted` : null,
+    interrupted ? `${interrupted} ${cutOffWord}` : null,
   ].filter(Boolean);
   /*
    * WHAT IS HAPPENING NOW, UNDER THE FOLDED LINE. FOUND ON OPENBOT CLOUD, in a phone's browser: a
@@ -2340,11 +2364,12 @@ export function ToolActivity({
                 ? using
                 : running && current
                   ? `${current.label}…`
-                  : summarise(steps, recovered)
+                  : summarise(steps, recovered, cutOffWord)
         }
         detail={asides.length ? asides.join(" · ") : undefined}
         running={running || thinking !== undefined}
         announce={thinking !== undefined}
+        cutOff={!running && steps.some((step) => step.interrupted)}
       >
         {list}
       </ToolLine>

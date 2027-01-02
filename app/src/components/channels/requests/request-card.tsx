@@ -4,7 +4,6 @@ import { type ComponentProps, Suspense, useState } from "react";
 import { ApprovalBody } from "@/components/approvals/approval-body";
 import { QuestionParts } from "@/components/approvals/question-notice";
 import { RunLimitDecision } from "@/components/decisions/run-limit-decision";
-import { useCancelWhichJob } from "@/components/tasks/which-job-cancel";
 import {
   IconDots,
   IconFileAttachment,
@@ -14,6 +13,7 @@ import {
   IconShieldCheck,
 } from "@/components/icons";
 import { AddSourceButton, wantsFile } from "@/components/requests/file-request";
+import { useCancelWhichJob } from "@/components/tasks/which-job-cancel";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -131,6 +131,7 @@ export function RequestCard(props: ComponentProps<typeof RequestCardDrawn>) {
 }
 
 function RequestCardDrawn({
+  canMessageTask,
   request,
   source,
   onReply,
@@ -139,6 +140,8 @@ function RequestCardDrawn({
   finish,
   inThisConversation,
 }: {
+  /** The main chat can send a correction to just this task without deciding its approval. */
+  canMessageTask: boolean;
   request: BotRequest;
   /** The finish of the Bot that asks (`finishAttributes`), so its answers are in that Bot's colour. */
   finish: { "data-finish"?: string };
@@ -273,7 +276,9 @@ function RequestCardDrawn({
             sending={answer.isPending}
           />
         ) : (
-          <>
+          /* What the card says, in a box of its own: taller than the dock's room, it scrolls there and
+             the answers below it stay in view (request-dock.css). */
+          <div className="rd-said">
             <h3 id={titleId} tabIndex={-1}>
               {request.subject}
             </h3>
@@ -284,16 +289,16 @@ function RequestCardDrawn({
                 <blockquote dir="auto">{whichJob.words}</blockquote>
               </figure>
             ) : null}
-          </>
-        )}
-        {/* The tool's own body, as the conversation's card draws it: the screenshots it would send, a
-            change's before and after, a share, a command. One component for both, so nothing is left
-            out here; the screenshots are a row of thumbnails, to fit the dock's short box. */}
-        {request.kind === "approval" && request.approval ? (
-          <div className="rd-body" data-approval-body>
-            <ApprovalBody approval={request.approval} pictures="row" />
+            {/* The tool's own body, as the conversation's card draws it: the screenshots it would send, a
+                change's before and after, a share, a command. One component for both, so nothing is left
+                out here; the screenshots are a row of thumbnails, to fit the dock's short box. */}
+            {request.kind === "approval" && request.approval ? (
+              <div className="rd-body" data-approval-body>
+                <ApprovalBody approval={request.approval} pictures="row" />
+              </div>
+            ) : null}
           </div>
-        ) : null}
+        )}
         {inConversation && (live || sentToCard) ? (
           <fieldset aria-labelledby={titleId} className="rd-choices">
             {(live?.options ?? sentToCard?.options ?? []).map(
@@ -401,6 +406,13 @@ function RequestCardDrawn({
                     {deny.label}
                   </button>
                 ) : null}
+                {canMessageTask ? (
+                  <WriteAReply
+                    begun={replyBegun}
+                    disabled={busy}
+                    onReply={onReply}
+                  />
+                ) : null}
                 {more.length > 0 ? (
                   <DropdownMenu>
                     <DropdownMenuTrigger
@@ -470,7 +482,7 @@ function RequestCardDrawn({
                   // The person's words are kept until they choose: Cancel puts them back in the box.
                   <button
                     aria-busy={cancel.isPending || undefined}
-                    className="rd-ask-other"
+                    className="rd-cancel"
                     disabled={busy || cancel.isPending}
                     onClick={() =>
                       cancel.mutate({ request, words: whichJob.words })

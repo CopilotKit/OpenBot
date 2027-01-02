@@ -24,6 +24,7 @@ import { refreshConversations } from "@/lib/channels/roster-head";
 import { ClientError } from "@/lib/client";
 import { groupKeys } from "@/lib/groups";
 import { inBackground } from "@/lib/in-background";
+import { organizationSignal } from "@/lib/organizations/current";
 import { taskKeys } from "@/lib/tasks/queries";
 import { HAND_BACK_NOTE_MAX } from "./driver";
 import { mainChatKeys } from "./queries";
@@ -37,9 +38,10 @@ const once = () => ({ "Idempotency-Key": idempotencyKey() });
  * again.
  */
 export function openMainChatMutationOptions(queryClient: QueryClient) {
+  const visit = organizationSignal();
   return mutationOptions({
     mutationFn: async (botId: string): Promise<AgentChannel> =>
-      (await openMainChatNow(queryClient, botId)).channel,
+      (await openMainChatNow(queryClient, botId, visit)).channel,
   });
 }
 
@@ -50,13 +52,17 @@ export function openMainChatMutationOptions(queryClient: QueryClient) {
 export async function openMainChatNow(
   queryClient: QueryClient,
   botId: string,
+  signal = organizationSignal(),
 ): Promise<{ channel: AgentChannel; created: boolean }> {
+  signal.throwIfAborted();
   const { conversation, created } = await openMainConversation(
     organizationId(),
     botId,
     once(),
-    { fallback: "Couldn't open your chat with this Bot." },
+    { signal, fallback: "Couldn't open your chat with this Bot." },
   );
+  // The query client hashes writes by the organization active NOW, including on a trip back.
+  signal.throwIfAborted();
   const channel = channelOf(conversation);
   queryClient.setQueryData(channelKeys.detail(channel.id), channel);
   queryClient.setQueryData(mainChatKeys.main(botId), channel.id);
@@ -69,7 +75,10 @@ export async function openMainChatNow(
  * Start a subthread from a main chat, with its Bot and any other Bots tagged in the message that
  * starts it. The person drives it. It is listed under its main chat, not in the conversation list.
  */
-export function createSubthreadMutationOptions(queryClient: QueryClient) {
+export function createSubthreadMutationOptions(
+  queryClient: QueryClient,
+  signal = organizationSignal(),
+) {
   return mutationOptions({
     mutationFn: async ({
       mainId,
@@ -87,6 +96,7 @@ export function createSubthreadMutationOptions(queryClient: QueryClient) {
        */
       key?: string;
     }): Promise<AgentChannel> => {
+      signal.throwIfAborted();
       const { conversation } = await createSubthread(
         organizationId(),
         mainId,
@@ -95,11 +105,13 @@ export function createSubthreadMutationOptions(queryClient: QueryClient) {
           ...(botIds?.length ? { botIds: [...botIds] } : {}),
           ...(title ? { title } : {}),
         },
-        { fallback: "Couldn't start a subthread." },
+        { signal, fallback: "Couldn't start a subthread." },
       );
+      signal.throwIfAborted();
       return channelOf(conversation);
     },
     onSuccess: (channel, { mainId }) => {
+      if (signal.aborted) return;
       queryClient.setQueryData(channelKeys.detail(channel.id), channel);
       inBackground(
         queryClient.invalidateQueries({
@@ -257,18 +269,27 @@ export function handBackMutationOptions(queryClient: QueryClient) {
 /**
  * Open the person's main chat with a Bot, from wherever a Bot is opened (the sidebar's Bots, a Bot's
  * profile): the server's one main chat, on the conversation screen, which heads it "Chat with {Bot}".
+ *
+ * A PRESS NEVER THROWS. Every place presses it without waiting (`void open(id)`), so a refusal that
+ * escaped was an uncaught error on the page: on staging (1.5, E2E 337) a member of somebody else's
+ * group got "Couldn't find that Bot." that way. A refusal stays on the page instead, as `error`, and
+ * the page stays where it was. It answers whether the chat opened, for a caller that goes elsewhere
+ * when it didn't.
  */
 export function useOpenMainChat() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const mutation = useMutation(openMainChatMutationOptions(queryClient));
   return {
-    open: async (botId: string) => {
-      const channel = await mutation.mutateAsync(botId);
+    open: async (botId: string): Promise<boolean> => {
+      const visit = organizationSignal();
+      const channel = await mutation.mutateAsync(botId).catch(() => null);
+      if (!channel || visit.aborted) return false;
       await navigate({
         params: { channelId: channel.id },
         to: "/channel/$channelId",
       });
+      return true;
     },
     pending: mutation.isPending,
     error: mutation.error,

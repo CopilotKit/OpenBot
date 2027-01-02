@@ -1,6 +1,7 @@
 import {
   type DefaultError,
   type DefaultedQueryObserverOptions,
+  type FetchQueryOptions,
   focusManager,
   hashKey,
   MutationCache,
@@ -25,6 +26,8 @@ import {
   SUSPENDED_NOW,
   suspendedHere,
 } from "@/lib/auth/held-out";
+import { cancelledRead, withCancellationNoted } from "@/lib/cancelled-reads";
+import { ClientError } from "@/lib/client";
 import {
   askWhetherOpenBotAnswers,
   deploymentKeys,
@@ -34,8 +37,12 @@ import {
   queryRetryDelayMs,
   retryWhileConnectionLost,
 } from "@/lib/desktop/connection-lost";
-import { cancelledRead, withCancellationNoted } from "@/lib/cancelled-reads";
-import { askAgainAfterMs, tooManyRequests } from "@/lib/load-failure";
+import {
+  askAgainAfterMs,
+  QUIET_WHILE_BUSY_MS,
+  readForOthers,
+  tooManyRequests,
+} from "@/lib/load-failure";
 import {
   currentOrganizationId,
   onOrganizationChange,
@@ -43,6 +50,7 @@ import {
 import { inNoOrganization } from "@/lib/organizations/in-no-organization";
 import { refusedInOrganization } from "@/lib/organizations/left";
 import { askWhetherStillMember } from "@/lib/organizations/queries";
+import { askedIn, laneOfRead, withLane } from "@/lib/request-lanes";
 
 /**
  * What is the same whichever organization the person works in: the list of their organizations,
@@ -54,6 +62,22 @@ const EVERY_ORGANIZATION: ReadonlySet<unknown> = new Set([
   "deployment",
   "account-deletion",
 ]);
+
+/**
+ * How long an answer stands for every part of a screen that shows it, where the read doesn't say
+ * otherwise: read once as a screen opens, not once by each part as it mounts. A change made here,
+ * a hint from the server and a reconnect still read it again at once (they mark it stale), and a
+ * read that polls keeps its own pace.
+ *
+ * FOUND ON STAGING (builds 332 to 340, 1 Jan 2027): opening a Bot's chat or its computer sent
+ * 95 to 111 requests from one tab, a dozen of them the same reads asked again by a second or third
+ * part within the same two seconds (who is signed in, the plan, the Bot, its attention, the open
+ * requests, the imports, the task list); with two tabs, OpenBot Cloud refused reads at random
+ * ("Try again in a second"). TanStack Query reads again on every mount unless `staleTime` says
+ * otherwise, and names setting it as the way to stop that ("important defaults"), as TkDodo's
+ * "Practical React Query" does (`staleTime` is the setting to adjust).
+ */
+export const SAME_SCREEN_MS = 5_000;
 
 /** Whether a query's answer belongs to the organization it was asked in. */
 export function belongsToOrganization(queryKey: QueryKey): boolean {
@@ -111,11 +135,14 @@ export const SOONEST_ASK_AGAIN_MS = 1_000;
 const LONGEST_ASK_AGAIN_MS = 60_000;
 
 /**
- * How long a read with nothing to show yet is asked again quietly after its first 429, before the
- * screen may say, calmly, that OpenBot is busy. A read that has something to show keeps showing it,
- * and is asked again quietly for as long as it is refused.
+ * NOT FOUND IS AN ANSWER, NOT A FAILURE: the Bot, the conversation or the thing read is not there for
+ * this person, and asking again at once only says the same. Every read the server answers 404 is
+ * given that answer once, and the screen draws it calmly (lib/load-failure.tsx); it is read again
+ * when something says it changed, as any answered read is. FOUND ON STAGING (1.5, E2E 337): a Bot
+ * read refused 404 BOT_NOT_FOUND was asked a second time by the default retry.
  */
-export const QUIET_WHILE_BUSY_MS = 30_000;
+const notFound = (error: unknown) =>
+  error instanceof ClientError && error.status === 404;
 
 /** One read's run of 429s since it was last answered: when it began, how many, and the wait after the last. */
 type Refusals = { since: number; times: number; waitMs: number };
@@ -197,6 +224,17 @@ function refusedTooMany(query: AnyQuery, error: unknown): Refusals {
  * (`refetchInterval` below). Once answered, it polls as before. A read with nothing to show that is
  * still refused after {@link QUIET_WHILE_BUSY_MS} fails with the 429, which screens draw as the calm
  * sentence (lib/load-failure.tsx), and is asked again after each wait until it is answered.
+ *
+ * Two reads step outside that window. A read that turned its retries off (`retry: false`) and has
+ * nothing to show fails with the 429 at once: it asked never to be asked again by itself, and a read
+ * that waits on another (each answer taken from the deployment, lib/deployment/queries.ts) would
+ * otherwise start a quiet window of its own after the one it waited on, and ask the server once per
+ * answer. And a read others wait on (`READ_FOR_OTHERS`, lib/load-failure.tsx) is asked again quietly for as long as
+ * it is refused, on one schedule, while each read waiting on it says OpenBot is busy in its own time.
+ *
+ * FOUND IN REVIEW, 1 JAN 2027: the 429 was checked before a read's own `retry`, so `retry: false` did
+ * nothing for it. With the deployment read refused, the calm sentence came after about 60 seconds,
+ * and after it each answer was asked again on its own, one request per answer at every step.
  */
 class OpenBotQueryClient extends QueryClient {
   override defaultQueryOptions<
@@ -250,6 +288,8 @@ class OpenBotQueryClient extends QueryClient {
         ? undefined
         : (cache.get(queryHash) as AnyQuery | undefined);
     const queryFn = resolved.queryFn;
+    // What this read shows goes out first, and what can wait after it (lib/request-lanes.ts).
+    const lane = laneOfRead(resolved.meta);
     const retries = retryWhileConnectionLost<TError>(
       this,
       (failureCount, error) => {
@@ -257,12 +297,15 @@ class OpenBotQueryClient extends QueryClient {
           const query = read();
           if (!query) return false;
           const { since } = refusedTooMany(query, error);
-          return (
-            query.state.data !== undefined ||
-            Date.now() - since < QUIET_WHILE_BUSY_MS
-          );
+          // Others wait on it, each to say OpenBot is busy in its own time: it is never given up.
+          if (readForOthers(resolved.meta)) return true;
+          if (query.state.data !== undefined) return true;
+          // A read that turned its retries off is never asked again by itself, not even quietly.
+          if (retry === false) return false;
+          return Date.now() - since < QUIET_WHILE_BUSY_MS;
         }
         if (
+          notFound(error) ||
           inNoOrganization(error) ||
           heldOutBySso(error) ||
           suspendedHere(error) ||
@@ -291,11 +334,17 @@ class OpenBotQueryClient extends QueryClient {
     );
     return {
       ...resolved,
-      // A read cancelled on purpose is never reported as an error (`lib/cancelled-reads.ts`).
+      /*
+       * A read cancelled on purpose is never reported as an error (`lib/cancelled-reads.ts`). A read
+       * that can wait sends its requests in the `later` lane, by its signal and, for one that never
+       * reads its signal, as it is asked (`lib/request-lanes.ts`).
+       */
       ...(typeof queryFn === "function"
         ? {
             queryFn: (context: Parameters<typeof queryFn>[0]) =>
-              queryFn(withCancellationNoted(context)),
+              askedIn(lane, () =>
+                queryFn(withLane(withCancellationNoted(context), lane)),
+              ),
           }
         : {}),
       /*
@@ -325,6 +374,32 @@ class OpenBotQueryClient extends QueryClient {
             },
           }),
     };
+  }
+
+  /**
+   * A read asked for in code (`fetchQuery`, and `prefetchQuery` and `fetchInfiniteQuery` through it)
+   * is asked of the server unless its own options say how long an answer stands: the default
+   * {@link SAME_SCREEN_MS} is for the parts of a screen that show a read, not for code that asks
+   * for one to know what the server says now.
+   */
+  override fetchQuery<
+    TQueryFnData,
+    TError = DefaultError,
+    TData = TQueryFnData,
+    TQueryKey extends QueryKey = QueryKey,
+    TPageParam = never,
+  >(
+    options: FetchQueryOptions<
+      TQueryFnData,
+      TError,
+      TData,
+      TQueryKey,
+      TPageParam
+    >,
+  ): Promise<TData> {
+    return super.fetchQuery(
+      options.staleTime === undefined ? { ...options, staleTime: 0 } : options,
+    );
   }
 
   /**
@@ -444,8 +519,10 @@ function askWhetherStillMemberWhenRefused(
   error: unknown,
   queryKey: QueryKey | undefined,
 ): void {
-  if (!refusedInOrganization(error) || queryKey?.[0] === "organizations")
-    return;
+  if (!refusedInOrganization(error)) return;
+  // Members and sent invitations also start with "organizations". Either can be the first
+  // request refused after an admin removes the person working in Settings.
+  if (queryKey?.[0] === "organizations" && queryKey[1] === "mine") return;
   void askWhetherStillMember(queryClient);
 }
 
@@ -500,6 +577,7 @@ export const queryClient = new OpenBotQueryClient({
   }),
   defaultOptions: {
     queries: {
+      staleTime: SAME_SCREEN_MS,
       retry: 1,
       refetchOnWindowFocus: false,
       queryKeyHashFn: organizationScopedHash,

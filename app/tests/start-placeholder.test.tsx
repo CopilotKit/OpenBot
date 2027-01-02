@@ -31,6 +31,10 @@ import { Route as StartRoute } from "@/routes/_authed/_app/start.$startId";
 import { CONVERSATIONS_PATH } from "./conversations-api";
 import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
 import { settleReactWork } from "./settle-react-work";
+import { signedInForEachTest } from "./signed-in";
+
+// Somebody signed in: what the page keeps of theirs is kept as theirs (tests/signed-in.ts).
+signedInForEachTest();
 
 await drawHomeWithoutSidebarToggle();
 

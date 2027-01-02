@@ -365,8 +365,12 @@ export function proactiveLine(
   follows: boolean,
   words: ChecksWords,
   intervalMinutes?: number,
+  /** Its Proactivity paused: nothing it raised got an answer for 14 days (`checksPause`). */
+  paused = false,
 ): string {
   if (!on) return "Off. It doesn't look until you turn it on.";
+  // The web app's Status line for a paused Bot: never how often it looks, which it doesn't.
+  if (paused) return "Paused. It doesn't look until you turn it back on.";
   // On the shared schedule it says what the web app's Proactivity tab says, in either design.
   if (follows) return words.looksOnSchedule;
   const when =
@@ -374,6 +378,37 @@ export function proactiveLine(
       ? "on its schedule"
       : scheduleLabel(intervalMinutes).toLowerCase();
   return `Looks ${when} and tells you when something needs your input.`;
+}
+
+/**
+ * A Bot's Proactivity pause as its checks carry it (`pause`, on every check of the Bot), or null:
+ * none, or a server from before it, where the Bot's own pause read still says it.
+ */
+export function checksPause<Pause>(
+  checks: readonly { botId: string; pause?: Pause | null }[],
+  botId: string,
+): Pause | null {
+  return (
+    checks.find((check) => check.botId === botId && check.pause)?.pause ?? null
+  );
+}
+
+/**
+ * The Chief of Staff's own pause (nothing it raised got an answer for 14 days), read from its check-in among the
+ * person's checks, or null. The morning brief is its first look of the workday, so while it is paused no brief comes.
+ * Null before either read is in, with no Chief of Staff, or from a server that sends no `pause`.
+ */
+export function briefPause<Pause>(
+  state:
+    | { chiefOfStaff: { botId: string; checkInId: string } | null }
+    | null
+    | undefined,
+  checks: readonly { id: string; pause?: Pause | null }[] | undefined,
+): { botId: string; pause: Pause } | null {
+  const chief = state?.chiefOfStaff;
+  if (!chief || !checks) return null;
+  const pause = checks.find((check) => check.id === chief.checkInId)?.pause;
+  return pause ? { botId: chief.botId, pause } : null;
 }
 
 /** What a check watches, as its row says it: its subject, or everything the Bot reads. */
@@ -555,8 +590,11 @@ function briefDays(weekdays: readonly number[]): string {
  */
 export function briefSummary(
   brief: Pick<MorningBriefSettings, "enabled" | "time" | "weekdays">,
+  /** Its Chief of Staff paused itself (`briefPause`): no brief comes, so no days and time. */
+  paused = false,
 ): string {
   if (!brief.enabled) return "Off";
+  if (paused) return "Paused";
   // The same clock and days as the brief's own line, without the zone.
   const days = briefDays(brief.weekdays).replace(/^on /, "");
   return `${days.charAt(0).toUpperCase()}${days.slice(1)} · ${briefClock(brief.time)}`;

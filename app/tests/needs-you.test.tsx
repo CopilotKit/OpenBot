@@ -17,6 +17,7 @@ import {
   useParams,
 } from "@tanstack/react-router";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -57,6 +58,7 @@ import {
   pathOf,
 } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
+import { signedInForEachTest } from "./signed-in";
 
 /*
  * What a Bot's check-ins found and the tasks started from them, where the person meets them: the
@@ -371,6 +373,9 @@ beforeEach(() => {
   // Work on it, Dismiss and a task's actions invalidate the app's one cache, so the lists draw from it.
   queryClient.clear();
 });
+// Somebody signed in, after the cache is cleared: what the page keeps of theirs is kept as theirs
+// (tests/signed-in.ts).
+signedInForEachTest();
 
 /**
  * The Bots page, the Inbox Bot's page and OpenDuet's Tasks, side by side, OpenDuet on its Up next
@@ -717,20 +722,24 @@ test("Work on it on a server that starts the Bot itself opens the conversation w
   expect(tasks).toEqual([]);
 });
 
-test("with task threads on, Work on it takes the item off and shows its task, Working, opening its own conversation", async () => {
+test("with task threads on, Work on it opens the task's own conversation, and the item is its task, Working", async () => {
   taskThreads = true;
   items = [item({ id: "s1", title: "Send Dana the Q3 numbers" })];
   serving();
   const { view, region, router } = await drawAll();
-  const bots = region("Every Bot");
-  fireEvent.click(await bots.findByRole("button", { name: "Work on it" }));
-  await waitFor(() => expect(bots.getByText("Working")).toBeTruthy());
+  fireEvent.click(
+    await region("Every Bot").findByRole("button", { name: "Work on it" }),
+  );
+  // It opens the conversation the server named, the task's own, as Work on it does everywhere.
+  await view.findByRole("region", { name: "Conversation c-task-s1" });
+  expect(router.state.location.pathname).toBe("/channel/c-task-s1");
   expect(sent).toEqual([
     { method: "POST", path: `${CHECK_IN_ITEMS_PATH}/s1/work-on` },
   ]);
-  // It stays where it was: the task's card is the way into its conversation.
-  expect(router.state.location.pathname).toBe("/");
-  // The item became the task: nothing left to start or dismiss for it anywhere.
+  // Back on the board, the item became the task: nothing left to start or dismiss for it anywhere.
+  await act(() => router.navigate({ to: "/" }));
+  const bots = region("Every Bot");
+  await waitFor(() => expect(bots.getByText("Working")).toBeTruthy());
   expect(view.queryAllByRole("button", { name: "Work on it" })).toHaveLength(0);
   expect(bots.getByText("Just started.")).toBeTruthy();
   const row = bots

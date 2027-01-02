@@ -14,7 +14,6 @@ import {
   shoot,
   startConversationServer,
   styleConversation,
-  typed,
 } from "./conversation-browser-scene";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
@@ -153,6 +152,40 @@ const YOURS_TO_DO = raised("a-sign-in", 6, {
 /** What the server lists as waiting on the person: the question, unless a test says otherwise. */
 let waitingNow: unknown[] = [WAITING];
 
+/** The person's jobs, where a test names them; otherwise the task list isn't answered, as before. */
+let jobsNow: unknown[] | null = null;
+
+/** The thread the subthread holds, where a test names one; otherwise the scene's own. */
+let threadNow: readonly unknown[] | null = null;
+
+/** The job the Bot does in the driven subthread, as the task list answers it. */
+const subthreadJob = (over: Record<string, unknown>) => ({
+  id: "task-pricing",
+  botId: BOT_ID,
+  conversationId: CONVERSATION,
+  threadId: "launch-thread",
+  title: "Pricing page draft",
+  why: null,
+  origin: "delegated",
+  suggestionId: null,
+  sourceApp: null,
+  sourceLink: null,
+  originConversationId: "main-general",
+  status: "working",
+  stopReason: null,
+  failure: null,
+  failedAt: null,
+  stoppedAt: null,
+  workingSince: null,
+  tryingAgainAt: null,
+  lastActivityAt: at,
+  next: null,
+  resolvedAt: null,
+  createdAt: at,
+  updatedAt: at,
+  ...over,
+});
+
 /** The adds and sends the page asked of the server, in order, each as its path under the organization. */
 let written: { path: string; body: unknown }[] = [];
 
@@ -200,6 +233,12 @@ async function mainChatServer(request: Request): Promise<Response | undefined> {
       counts: { open: waitingNow.length, later: 0 },
       nextCursor: null,
     });
+  // The person's jobs, where a test names them: the subthread's own, as the task list answers it.
+  if (path === `${ORGANIZATION}/tasks` && jobsNow !== null)
+    return json({ tasks: jobsNow, nextCursor: null });
+  // The subthread's thread, where a test names one, as the history store answers it.
+  if (threadNow !== null && /\/threads\/[^/]+\/messages$/.test(path))
+    return json({ messages: threadNow });
   if (path === `${ORGANIZATION}/people/me/approvals`)
     return json({ approvals: [], nextCursor: null });
   if (path === `${ORGANIZATION}/people/me/questions`)
@@ -264,8 +303,9 @@ async function open(
   await page.evaluate(() =>
     document.documentElement.setAttribute("data-redesign", ""),
   );
+  // A driven subthread draws its bar while its job is under way, and the box once it has ended.
   await (place === "driven"
-    ? page.locator('[data-slot="driver-bar"]')
+    ? page.locator('[data-slot="driver-bar"]').or(box(page)).first()
     : box(page)
   ).waitFor();
   return page;
@@ -346,10 +386,30 @@ describe.skipIf(!asked)("a Bot picked from the @ list", () => {
             .getByRole("option", { name: SALES.name })
             .click({ timeout: 20_000 });
           await page.keyboard.type("word");
-          await expectSettled(async () =>
-            (await typed(page)).replace(/ /g, " ").trim(),
-          ).toBe(`@${SALES.name} word`);
+          await styleConversation(page);
+          // innerText inserts line breaks around flex children. Check the actual space, that
+          // both the chip and the word fit on one line, and what copying the draft gives.
+          const expected = `@${SALES.name} word`;
+          await expectSettled(() =>
+            box(page).evaluate((editor) => ({
+              text: editor.textContent?.replace(/ /g, " "),
+              height: editor.scrollHeight,
+            })),
+          ).toEqual({ text: expected, height: 24 });
           await shoot(page, shots, `at-pick-space-${place}-${size}-${engine}`);
+          const copied = await box(page).evaluate((editor) => {
+            globalThis.getSelection()?.selectAllChildren(editor);
+            const clipboardData = new DataTransfer();
+            editor.dispatchEvent(
+              new ClipboardEvent("copy", {
+                bubbles: true,
+                cancelable: true,
+                clipboardData,
+              }),
+            );
+            return clipboardData.getData("text/plain");
+          });
+          expect(copied).toBe(expected);
           await page.close();
         }
       });
@@ -768,48 +828,234 @@ describe.skipIf(!asked)(
 );
 
 /**
+ * A SUBTHREAD'S BOT DRIVES IT ONLY WHILE ITS JOB IS UNDER WAY. Found on staging (1.5): a job whose
+ * request at the Bot's browser had ended, and one the person stopped, still read "{Bot} is driving"
+ * with Take over. Once the job has ended there is no driver bar at all, and the message box is the
+ * person's; where the person stopped it, the step their Stop cut off says Stopped, not interrupted.
+ * At work, the bar drives, as before.
+ */
+const CUT_OFF =
+  "Outcome unknown: this call was started, and the run was cut off before its result was recorded. Nobody knows whether it happened. If it only reads, make it again. If it changes something, do not make it again yet: read the app first to check whether the change is already there, and only make it if it is not.";
+/** The staging subthread's thread, in the history store's dialect: a step, and the one Stop cut off. */
+const STOPPED_THREAD = [
+  { id: "brief", role: "user", content: "Draft the pricing page." },
+  {
+    id: "a-search",
+    role: "assistant",
+    content: null,
+    toolCalls: [
+      {
+        id: "search",
+        name: "mcp__parallel__web_search",
+        args: JSON.stringify({ objective: "competitor pricing" }),
+      },
+    ],
+  },
+  {
+    id: "r-search",
+    role: "tool",
+    toolCallId: "search",
+    content: JSON.stringify({
+      search_id: "search_1",
+      results: [
+        {
+          url: "https://example.com/pricing",
+          title: "Pricing",
+          excerpts: ["Three plans."],
+        },
+      ],
+    }),
+  },
+  {
+    id: "a-fetch",
+    role: "assistant",
+    content: null,
+    toolCalls: [
+      {
+        id: "fetch",
+        name: "mcp__parallel__web_fetch",
+        args: JSON.stringify({ urls: ["https://example.com/pricing"] }),
+      },
+    ],
+  },
+  { id: "r-fetch", role: "tool", toolCallId: "fetch", content: CUT_OFF },
+  // No message of the Stop's: its line is a notice the thread never holds, served on the task.
+];
+const JOB_STATES = [
+  {
+    what: "at work",
+    job: { status: "working", jobState: "at_work" },
+    words: `${LEAD.name} is driving`,
+    buttons: ["Take over", "Stop Pricing page draft"],
+    thread: null,
+  },
+  {
+    what: "couldn't finish",
+    job: {
+      status: "failed",
+      jobState: "failed",
+      failure:
+        "the request for you in the Bot's browser ended before anyone answered it",
+      failedAt: at,
+    },
+    words: null,
+    buttons: [],
+    thread: null,
+  },
+  {
+    what: "stopped",
+    job: {
+      status: "failed",
+      jobState: "stopped",
+      failure: "You stopped it.",
+      failedAt: at,
+      stoppedAt: at,
+      ending: {
+        text: "Stopped, as you asked. It hadn't finished a step yet.",
+        at,
+      },
+    },
+    words: null,
+    buttons: [],
+    thread: STOPPED_THREAD,
+  },
+] as const;
+
+describe.skipIf(!asked)(
+  "a subthread its Bot drives, by where its job stands",
+  () => {
+    for (const engine of engines)
+      for (const [size, window] of [
+        ["laptop", LAPTOP],
+        ["phone", PHONE],
+      ] as const)
+        for (const state of JOB_STATES)
+          test(`${state.what}: ${state.words ? "the bar says so" : "no driver bar"}, on a ${size} in ${engine}`, async () => {
+            try {
+              waitingNow = [];
+              jobsNow = [subthreadJob(state.job)];
+              threadNow = state.thread;
+              const page = await open(engine, window, "light", "driven");
+              const bar = page.locator('[data-slot="driver-bar"]');
+              try {
+                if (state.words) {
+                  await expectSettled(
+                    async () => (await driverBar(page)).words,
+                  ).toBe(state.words);
+                  await expectSettled(
+                    async () => (await bar.getByRole("button").all()).length,
+                  ).toBe(state.buttons.length);
+                  for (const name of state.buttons)
+                    await expectSettled(() =>
+                      bar.getByRole("button", { name }).count(),
+                    ).toBe(1);
+                  await styleConversation(page);
+                  const drawn = await driverBar(page);
+                  expect([drawn.framed, drawn.orb]).toEqual([true, true]);
+                } else {
+                  // The job has ended: the box is the person's, with no bar and nothing to take over.
+                  await box(page).waitFor({ timeout: 20_000 });
+                  await expectSettled(() => bar.count()).toBe(0);
+                  await expectSettled(() =>
+                    page.getByRole("button", { name: /Take over/ }).count(),
+                  ).toBe(0);
+                  await expectSettled(() =>
+                    page.getByRole("button", { name: /^Stop / }).count(),
+                  ).toBe(0);
+                }
+                if (state.thread) {
+                  // The step the person's Stop cut off says Stopped, never interrupted.
+                  await page
+                    .getByText(
+                      "Stopped, as you asked. It hadn't finished a step yet.",
+                    )
+                    .waitFor({ timeout: 20_000 });
+                  // The individual steps appear before the finished turn folds them.
+                  // Open its summary, not a step that goes away as the fold arrives.
+                  await styleConversation(page);
+                  const work = page.locator('[data-slot="worked-for"]');
+                  await work.locator("summary").first().click();
+                  await expectSettled(() =>
+                    page.getByText(/, stopped$|^1 stopped$|^Stopped$/).count(),
+                  ).toBeGreaterThan(0);
+                  await expectSettled(() =>
+                    page.getByText(/interrupted/i).count(),
+                  ).toBe(0);
+                }
+              } finally {
+                await styleConversation(page);
+                await shoot(
+                  page,
+                  shots,
+                  `job-${state.what.replace(/\W+/g, "-")}-${size}-${engine}`,
+                );
+              }
+              await page.close();
+            } finally {
+              waitingNow = [WAITING];
+              jobsNow = null;
+              threadNow = null;
+            }
+          });
+  },
+);
+
+/**
  * R33: A REPLY IN THE DOCK TO WHAT A TASK WAITS ON IS MARKED FOR THAT TASK. The message goes to the
  * conversation, as any reply that decides nothing does, with the task it answers in the run's
  * forwarded props (`REPLY_TO_PROP`), so the Bot passes it to that task, never to another one the
  * words happen to fit; the next message, typed in the box, carries no such mark.
  */
 describe.skipIf(!asked)("a reply in the dock to a task's request", () => {
-  test("names the task in that one run, and only that one", async () => {
-    try {
-      waitingNow = [TASK_ASKS];
-      server.reset();
-      const page = await open("chromium", LAPTOP, "light");
-      const dock = page.getByRole("region", { name: "Pending requests" });
-      await dock.waitFor({ timeout: 20_000 });
-      await dock.getByRole("button", { name: "Write a reply" }).click();
-      const reply = page.getByRole("textbox", {
-        name: `Reply to ${TASK_ASKS.subject}`,
+  for (const engine of engines)
+    for (const window of [LAPTOP, PHONE])
+      test(`names the task in that one run, and only that one in ${engine} at ${window.width}px`, async () => {
+        try {
+          waitingNow = [TASK_ASKS];
+          server.reset();
+          const page = await open(engine, window, "light");
+          const send = () =>
+            window === PHONE
+              ? page.locator('[data-slot="composer-send"]').click()
+              : page.keyboard.press("Enter");
+          const dock = page.getByRole("region", { name: "Pending requests" });
+          await dock.waitFor({ timeout: 20_000 });
+          await shoot(page, shots, `task-approval-${engine}-${window.width}`);
+          await dock.getByRole("button", { name: "Write a reply" }).click();
+          const reply = page.getByRole("textbox", {
+            name: `Reply to ${TASK_ASKS.subject}`,
+          });
+          await reply.click();
+          await page.keyboard.type("Use the EU prices instead");
+          await shoot(page, shots, `task-reply-${engine}-${window.width}`);
+          await send();
+          await expectSettled(() => server.scene().posted.length).toBe(1);
+          const marked = server.scene().posted[0] as {
+            forwardedProps?: Record<string, unknown>;
+          };
+          expect(marked.forwardedProps?.[REPLY_TO_PROP]).toEqual({
+            taskId: "task-billing",
+          });
+          // The correction left the approval waiting and its own buttons in charge.
+          await dock.getByRole("button", { name: "Allow once" }).waitFor();
+          await expectSettled(() =>
+            dock.getByRole("heading").textContent(),
+          ).toBe(TASK_ASKS.subject);
+          // The next message, from the box, is the person's own: no task named for them.
+          waitingNow = [];
+          await box(page).click();
+          await page.keyboard.type("And thanks");
+          await send();
+          await expectSettled(() => server.scene().posted.length).toBe(2);
+          const plain = server.scene().posted[1] as {
+            forwardedProps?: Record<string, unknown>;
+          };
+          expect(plain.forwardedProps?.[REPLY_TO_PROP]).toBeUndefined();
+          await page.close();
+        } finally {
+          waitingNow = [WAITING];
+        }
       });
-      await reply.click();
-      await page.keyboard.type("Use the EU prices instead");
-      await page.keyboard.press("Enter");
-      await expectSettled(() => server.scene().posted.length).toBe(1);
-      const marked = server.scene().posted[0] as {
-        forwardedProps?: Record<string, unknown>;
-      };
-      expect(marked.forwardedProps?.[REPLY_TO_PROP]).toEqual({
-        taskId: "task-billing",
-      });
-      // The next message, from the box, is the person's own: no task named for them.
-      waitingNow = [];
-      await box(page).click();
-      await page.keyboard.type("And thanks");
-      await page.keyboard.press("Enter");
-      await expectSettled(() => server.scene().posted.length).toBe(2);
-      const plain = server.scene().posted[1] as {
-        forwardedProps?: Record<string, unknown>;
-      };
-      expect(plain.forwardedProps?.[REPLY_TO_PROP]).toBeUndefined();
-      await page.close();
-    } finally {
-      waitingNow = [WAITING];
-    }
-  });
 });
 
 /** Whether the header is out of the way: the layer says it is reading. */

@@ -48,6 +48,10 @@ import {
 } from "./models-api";
 import { answerNewDesignReads } from "./new-design-api";
 import { settleReactWork } from "./settle-react-work";
+import { signedInForEachTest } from "./signed-in";
+
+// Somebody signed in: what the page keeps of theirs is kept as theirs (tests/signed-in.ts).
+signedInForEachTest();
 
 await drawHomeWithoutSidebarToggle();
 

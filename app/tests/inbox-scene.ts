@@ -3,6 +3,7 @@ import type {
   CheckInItemWork,
   LostBotItems,
   OrganizationPlan,
+  Routine,
   TaskListEntry,
   TaskListPage,
 } from "@/lib/api/generated/model";
@@ -12,6 +13,7 @@ import { appAccess } from "./app-access-fixture";
 import { botAppBody, botAppPath } from "./bot-grants-api";
 import { answerBotAttention, answerBotsList } from "./bots-api";
 import { conversationOf } from "./conversations-api";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * THE INBOX'S WORLD, as the server answers it, shared by the Inbox's browser test
@@ -291,7 +293,16 @@ const DONE: TaskListEntry[] = [
 export function taskListPage(
   scene: Scene,
   url: URL,
-  world?: Pick<World, "more" | "restored" | "reopened" | "served" | "answered">,
+  world?: Pick<
+    World,
+    | "acrossBots"
+    | "additionalTasks"
+    | "more"
+    | "restored"
+    | "reopened"
+    | "served"
+    | "answered"
+  >,
 ): TaskListPage {
   // What was brought back from Dismissed, or reopened, stands for review again.
   const back = [
@@ -307,11 +318,35 @@ export function taskListPage(
     day: null,
   }));
   const open = [
+    ...Array.from({ length: world?.additionalTasks ?? 0 }, (_, n) =>
+      entry(
+        {
+          id: `task:draft_${n}`,
+          taskId: `draft_${n}`,
+          conversationId: `conv_draft_${n}`,
+          title: `Review draft ${n + 1}`,
+          detail: "Draft ready",
+          looksDone: {
+            botId: BOT.growth.id,
+            note: "Draft ready.",
+            at: at("10:15"),
+          },
+        },
+        "growth",
+        "10:15",
+        n,
+      ),
+    ),
     ...needsYou(scene).filter((one) => !world?.answered?.includes(one.id)),
     ...(world?.more ? MORE : []),
     ...(world?.served ? [OFFLINE] : []),
     ...back,
   ];
+  const finding = open.find((one) => one.id === FINDING_ENTRY);
+  if (finding && world?.acrossBots)
+    finding.bots = [
+      { id: "cos", name: "Chief of Staff", avatarSeed: "cos", role: "holder" },
+    ];
   const done = DONE.filter((one) => !world?.reopened?.includes(one.sourceId));
   const handled = [...HANDLED, ...(world?.served ? [RETRYING] : [])];
   const all = [...open, ...handled, ...done];
@@ -319,9 +354,11 @@ export function taskListPage(
   const entries = states.length
     ? all.filter((one) => states.includes(one.state))
     : all;
+  const start = Number(url.searchParams.get("cursor") ?? 0);
+  const end = start + Number(url.searchParams.get("limit") ?? 100);
   // The Inbox's fields (S4): the person's business day, and how many are saved for Later (none).
   return {
-    entries: entries.map((one) => ({ ...one, later: null })),
+    entries: entries.slice(start, end).map((one) => ({ ...one, later: null })),
     counts: {
       needsYou: open.length,
       beingHandled: handled.length,
@@ -329,7 +366,7 @@ export function taskListPage(
       now: open.filter((one) => one.speed === "now").length,
       later: 0,
     },
-    nextCursor: null,
+    nextCursor: end < entries.length ? String(end) : null,
     day: DAY,
   } as TaskListPage;
 }
@@ -439,8 +476,32 @@ function historyPage(world: World, url: URL) {
       ? [...DONE.map((one) => ({ ...one, day: TODAY })), ...HISTORY_DONE]
       : HISTORY_DISMISSED.filter((one) => !world.restored?.includes(one.id));
   const from = Number(url.searchParams.get("cursor") ?? "0") || 0;
-  const page = all.slice(from, from + HISTORY_PAGE);
-  const next = from + HISTORY_PAGE;
+  if (world.longHistory && view === "done") {
+    for (let n = 0; n < 200; n++) {
+      const day = new Date(Date.UTC(2026, 11, 27 - (n >> 1)))
+        .toISOString()
+        .slice(0, 10);
+      all.push(
+        entry(
+          {
+            id: `task:complete_${n}`,
+            title: `Completed draft ${n + 1}`,
+            taskId: `complete_${n}`,
+            conversationId: `conv_complete_${n}`,
+            state: "done",
+            ask: "working",
+            day,
+            doneAt: `${day}T10:00:00.000Z`,
+          },
+          "growth",
+          "08:00",
+          30 + n,
+        ),
+      );
+    }
+  }
+  const next = from + (world.longHistory ? 100 : HISTORY_PAGE);
+  const page = all.slice(from, next);
   return {
     entries: page,
     nextCursor: next < all.length ? String(next) : null,
@@ -632,6 +693,21 @@ const STARTED: CheckInItem = {
   conversationId: null,
   task: WORK_TASK,
 };
+/** The item-work failure the server keeps, in the provider's words (not the 400 of E2E 297). */
+export const ITEM_WORK_FAILURE =
+  "your AI provider refused the request: prompt is too long";
+/** The finding back for review, its own conversation's turn having failed (`World.itemFailed`). */
+export const ITEM_WORK_FAILED: CheckInItem = {
+  ...FINDING,
+  status: "open",
+  conversationId: null,
+  task: null,
+  workFailure: {
+    reason: ITEM_WORK_FAILURE,
+    at: at("10:53"),
+    conversationId: "conv_fix_link",
+  },
+};
 export const TASK_WORK: CheckInItemWork = {
   checkInItem: STARTED,
   task: WORK_TASK,
@@ -785,6 +861,12 @@ export type World = {
   checks?: "on" | "off" | "paused" | "admin-off";
   /** Bots the person can no longer use, as the first page names them (`unavailable`). None by default. */
   unavailable?: LostBotItems[];
+  /** The Now finding is from Checks across Bots, which has no visible Bot. */
+  acrossBots?: boolean;
+  /** More than a page of review tasks, before the linked task. */
+  additionalTasks?: number;
+  /** Two full history pages in front of the oldest row. */
+  longHistory?: boolean;
   /** The other kinds after the design's six (`MORE`): a stalled hand-off, a task stopped, one that can't run again. */
   more?: boolean;
   /** Entries brought back from Dismissed (restoreTaskListEntry), by entry id: for review again. */
@@ -819,7 +901,70 @@ export type World = {
    * words (`q`), as the server finds them. None are listed by default.
    */
   conversations?: boolean;
+  /**
+   * The person's routines are listed (listRoutines): Sales's renewal reminders, whose run waits on
+   * the approval in `conv_renewals` with its times skipped meanwhile (`ROUTINE_SKIPPED`), and one
+   * that waits on nothing. None by default.
+   */
+  routines?: boolean;
+  /**
+   * Where the item became no task (a server without task threads, staging E2E 302): the turn Work
+   * on it started in the item's own conversation couldn't finish, and the server put the finding
+   * back on the lists with why (`ITEM_WORK_FAILED`). Work on it, pressed again, answers that
+   * conversation, started (`WORK`).
+   */
+  itemFailed?: boolean;
 };
+
+/** The routine whose run waits on "Send renewal reminders", and the times it skipped meanwhile. */
+export const ROUTINE_WAITING_ENTRY = "approval:renewals";
+export const ROUTINE_SKIPPED = 3;
+
+/** listRoutines, as the server answers it: each routine in the API's own shape. */
+function routinesPage(): { routines: Routine[]; nextCursor: null } {
+  const routine = (given: Partial<Routine> & { id: string }): Routine => ({
+    botId: BOT.sales.id,
+    schedule: "Every weekday at 9:00 AM",
+    cron: "0 9 * * 1-5",
+    timezone: "UTC",
+    instruction: "Send the renewal reminders for this month.",
+    title: "Renewal reminders",
+    conversation: {
+      id: `conv_${given.id}`,
+      name: "Sales",
+      title: "Renewal reminders",
+      gone: false,
+      started: true,
+    },
+    enabled: true,
+    nextRunAt: "2027-01-01T09:00:00.000Z",
+    lastRun: { status: "skipped", at: at("09:00") },
+    goalId: null,
+    createdAt: "2026-12-01T09:00:00.000Z",
+    ...given,
+  });
+  return {
+    routines: [
+      routine({
+        id: "rt_renewals",
+        waiting: {
+          runId: "run_renewals",
+          conversationId: "conv_renewals",
+          since: "2026-12-28T09:00:00.000Z",
+          skippedRuns: ROUTINE_SKIPPED,
+        },
+      }),
+      routine({
+        id: "rt_signups",
+        botId: BOT.growth.id,
+        title: "Signups digest",
+        instruction: "Send the weekly signups digest.",
+        lastRun: { status: "succeeded", at: at("08:00") },
+      }),
+    ],
+    nextCursor: null,
+  };
+}
 
 /**
  * The conversation each row with one is answered in, as listConversations lists it: named after its
@@ -1006,9 +1151,11 @@ export function answerInbox(
         ? world.unnamed
           ? { ...FINDING, status: "started", conversationId: null }
           : STARTED
-        : world.served
-          ? { ...FINDING, excerpt: FINDING_EXCERPT, openedAt: null }
-          : FINDING,
+        : world.itemFailed
+          ? ITEM_WORK_FAILED
+          : world.served
+            ? { ...FINDING, excerpt: FINDING_EXCERPT, openedAt: null }
+            : FINDING,
     });
   // The finding's page says it was opened (markCheckInItemOpened): once, kept by the server.
   if (
@@ -1043,6 +1190,11 @@ export function answerInbox(
   }
   if (path === `${ORGANIZATION}/plan` && method === "GET")
     return Response.json(planOf(world.usedUp));
+  // The person's routines, read for what a routine's run waits on: none unless the world lists them.
+  if (path === `${ORGANIZATION}/routines` && method === "GET")
+    return Response.json(
+      world.routines ? routinesPage() : { routines: [], nextCursor: null },
+    );
   // Whether an admin lets the person's Bots check in (`allowed`), read for the notice when it is off.
   if (path === `${ORGANIZATION}/check-ins` && method === "GET")
     return Response.json({
@@ -1082,6 +1234,11 @@ export function answerInbox(
 }
 
 const PEOPLE = "/api/v2/people/me";
+
+/** Northwind, the admin's one organization, as the server lists it (organizations-served.ts). */
+const NORTHWIND = new OrganizationsServed([
+  { id: "default", slug: "default", name: "Northwind", role: "admin" },
+]);
 
 /**
  * What the app's frame reads around the page, for a signed-in admin of one organization: who they
@@ -1137,21 +1294,8 @@ export function answerFrame(
       requests: true,
       personalOrder: true,
     });
-  if (path === `${PEOPLE}/organizations`)
-    return Response.json({
-      organizations: [
-        {
-          id: "default",
-          slug: "default",
-          name: "Northwind",
-          role: "admin",
-          active: true,
-          personal: false,
-        },
-      ],
-      canCreate: false,
-      nextCursor: null,
-    });
+  const listed = NORTHWIND.answer(url, { method });
+  if (listed) return Response.json(listed);
   if (path === `${PEOPLE}/invitations`)
     return Response.json({ invitations: [], nextCursor: null });
   if (path === PERSON)

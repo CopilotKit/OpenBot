@@ -12,6 +12,9 @@ const BESIDE = 28;
  * change (developer.chrome.com/docs/modern-web-guidance/guides/ui-components/tabs).
  *
  * The strip is the list itself. Returns its ref, merged with the caller's own.
+ *
+ * It sits beside the primitives, importing React alone, because Tabs uses it: a primitive that
+ * imports from the app's lib/ is left out of the artifacts kit (app/scripts/build-artifacts-kit.ts).
  */
 export function useTabStrip<T extends HTMLElement>(
   own?: Ref<T>,
@@ -53,8 +56,19 @@ export function useTabStrip<T extends HTMLElement>(
       reveal();
       list.addEventListener("scroll", mark, { passive: true });
       const resized = new ResizeObserver(reveal);
-      resized.observe(list);
-      const picked = new MutationObserver(reveal);
+      // A web font, zoom or extra text spacing can move the selected tab while
+      // the strip stays the same width. Use the same observer for the tabs.
+      const watchTabs = () => {
+        resized.disconnect();
+        resized.observe(list);
+        for (const tab of list.querySelectorAll('[role="tab"]'))
+          resized.observe(tab);
+      };
+      watchTabs();
+      const picked = new MutationObserver((changes) => {
+        if (changes.some((change) => change.type === "childList")) watchTabs();
+        reveal();
+      });
       picked.observe(list, {
         subtree: true,
         childList: true,

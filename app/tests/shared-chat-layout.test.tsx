@@ -254,7 +254,21 @@ describe.skipIf(!asked)("a shared conversation in the new design", () => {
 
               // .mainReply: the transcript 688px wide; 18px off each edge on a phone.
               const transcript = await look(page, "[data-transcript-column]");
-              expect(transcript.inner).toBe(phone ? 354 : 688);
+              // A system scrollbar can take space inside the viewport. The 18px
+              // belongs on each side of the readable area, clear of the track.
+              const viewport = await page
+                .locator('[data-slot="message-scroller-viewport"]')
+                .evaluate((el) => ({
+                  width: el.clientWidth,
+                  outer: el.getBoundingClientRect().width,
+                }));
+              if (phone) {
+                expect(viewport.outer).toBe(size.width);
+                expect(transcript.left).toBe(0);
+                expect(transcript.padding.split(" ")[1]).toBe("18px");
+                expect(transcript.width).toBe(viewport.width);
+              }
+              expect(transcript.inner).toBe(phone ? viewport.width - 36 : 688);
               // #composeStack: the box's column 896px wide; 12px off each edge on a phone.
               const box = await look(page, "[data-slot=composer-column]");
               expect(box.inner).toBe(phone ? 366 : 896);
@@ -377,13 +391,12 @@ describe.skipIf(!asked)("a shared conversation in the new design", () => {
                 expect(fill).not.toBe("rgba(0, 0, 0, 0)");
               }
 
-              // .replyBubble: 24px corners, 11px by 17px, 15.5px on 24.49px; 22px, 10px by 15px,
-              // 16px on 23.84px on a phone.
-              const bubble = await look(page, "[data-slot=sent-message] > div");
-              expect(bubble.radius).toBe(phone ? 22 : 24);
-              expect(bubble.padding).toBe(phone ? "10px 15px" : "11px 17px");
-              expect(bubble.size).toBe(phone ? "16px" : "15.5px");
-              expect(bubble.line).toBeCloseTo(phone ? 23.84 : 24.49, 1);
+              // Our own message in a shared chat stays on the right without a bubble.
+              const sent = await look(page, "[data-slot=sent-message] > div");
+              expect(sent.radius).toBe(0);
+              expect(sent.padding).toBe("0px 0px");
+              expect(sent.size).toBe(phone ? "16px" : "15.5px");
+              expect(sent.line).toBeCloseTo(phone ? 23.84 : 24.49, 1);
 
               // .messageFile: at most 315px wide, 3px corners.
               const file = await look(page, "[data-slot=message-file]");

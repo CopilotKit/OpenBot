@@ -1,23 +1,28 @@
 import { homeRecipient } from "@openbot/shared/home-recipient";
-import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { CancelledError, useQueryClient } from "@tanstack/react-query";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import type { ComposerDraft } from "@/components/channels/composer";
 import { heldFileOf } from "@/components/channels/composer/attachments";
-import { forgetSavedDraft } from "@/components/channels/composer/saved-draft";
+import {
+  forgetSavedDraft,
+  returnFollowUpTo,
+} from "@/components/channels/composer/saved-draft";
+import { sendOnOpen } from "@/components/channels/composer/send-on-open";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import { useRailModel } from "@/components/redesign-shell/bot-rail/rail-model";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { orderBots } from "@/lib/bots/order";
 import { useListedBots } from "@/lib/chief-of-staff/coordinator";
 import { useMainChats } from "@/lib/deployment/queries";
-import { sendOnOpen } from "@/components/channels/composer/send-on-open";
 import { carryHomePicks } from "@/lib/main-chat/home-send";
 import { openMainChatNow } from "@/lib/main-chat/mutations";
 import { openWithMessage } from "@/lib/main-chat/new-subthread";
 import { type SendScope, sendScope } from "@/lib/main-chat/send-scope";
 import type { ConversationModelInput } from "@/lib/models/queries";
+import { anySignal } from "@/lib/older-browsers";
 import type { FirstTaskRun } from "@/lib/onboarding/first-task";
+import { organizationSignal } from "@/lib/organizations/current";
 import { useDevicePreference } from "@/lib/sidebar-layout/device";
 import { arranged } from "@/lib/sidebar-layout/rail-order";
 import { SendScopeLine } from "./send-scope-line";
@@ -99,6 +104,7 @@ export function useHomeMainChat({
   const on = useMainChats();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const router = useRouter();
   const [chosen, setChosen] = useState<string | null>(null);
   const [remembered, remember] = useDevicePreference<string | null>(
     REMEMBERED,
@@ -175,6 +181,17 @@ export function useHomeMainChat({
     const { pickFor, skipApprovals } = picked;
     const to = (botId && bots.find((bot) => bot.id === botId)) || recipient;
     if (!to) return;
+    // Before the handoff the message still belongs to this Home draft. A later destination wins,
+    // even if the person comes straight back while the old request is still in flight.
+    const visit = organizationSignal();
+    const home = new AbortController();
+    const signal = anySignal([visit, home.signal]);
+    const keepLater = returnFollowUpTo(draftKey);
+    if (!firstTaskRun)
+      signal.addEventListener("abort", keepLater, { once: true });
+    const stop = router.subscribe("onBeforeNavigate", ({ hrefChanged }) => {
+      if (hrefChanged) home.abort(new CancelledError({ silent: true }));
+    });
     setSending(true);
     try {
       const botId = to.id;
@@ -182,16 +199,14 @@ export function useHomeMainChat({
       const { channel: main, created } = await openMainChatNow(
         queryClient,
         botId,
+        signal,
       );
       // Tagged Bots change nothing here: the main chat's Bot works with them (`sendScope`'s hand-off).
       if (firstTaskRun && created) {
         // Onboarding's first task, in a main chat started now: its screen sends it, joined as before.
-        await carryHomePicks(main, { pick, skipApprovals });
+        await carryHomePicks(main, { pick, skipApprovals }, signal);
+        signal.throwIfAborted();
         stashFirstMessage(main.id, draft.text, [], undefined, firstTaskRun);
-        await navigate({
-          params: { channelId: main.id },
-          to: "/channel/$channelId",
-        });
       } else {
         /*
          * The main chat's own screen sends it, as the browser's run with every tool it offers a Bot
@@ -200,14 +215,19 @@ export function useHomeMainChat({
          * it while the Bot is still working.
          */
         if (created)
-          await openWithMessage(main, {
-            text: draft.text,
-            attachments: draft.attachments,
-            pick,
-            skipApprovals,
-          });
+          await openWithMessage(
+            main,
+            {
+              text: draft.text,
+              attachments: draft.attachments,
+              pick,
+              skipApprovals,
+            },
+            signal,
+          );
         else {
-          await carryHomePicks(main, { pick, skipApprovals });
+          await carryHomePicks(main, { pick, skipApprovals }, signal);
+          signal.throwIfAborted();
           sendOnOpen(
             main.id,
             draft.text,
@@ -216,15 +236,29 @@ export function useHomeMainChat({
               .filter((file) => file !== undefined),
           );
         }
-        await navigate({
-          params: { channelId: main.id },
-          to: "/channel/$channelId",
-        });
       }
+      signal.throwIfAborted();
+      stop();
+      await navigate({
+        params: { channelId: main.id },
+        to: "/channel/$channelId",
+      });
+      visit.throwIfAborted();
       remember(botId);
-      forgetSavedDraft(draftKey);
+      if (!firstTaskRun) {
+        // The main chat's box sends only this submission. Giving it later typing too would
+        // prevent the send (sendOnOpen protects an existing draft) or send words never submitted.
+        forgetSavedDraft(draftKey);
+        keepLater();
+      }
       notUsed?.();
+    } catch (error) {
+      signal.throwIfAborted();
+      throw error;
     } finally {
+      stop();
+      signal.removeEventListener("abort", keepLater);
+      home.abort();
       setSending(false);
     }
   };

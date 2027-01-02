@@ -192,8 +192,8 @@
   max-width: 100%;
 }
 
-/* The app's Select (search-menu.tsx), drawn as the design's filled chip; its focus ring is the
-   Select's own. */
+/* The app's compact filter Select (search-menu.tsx, `variant="filter"`), drawn as the design's
+   filled chip; its plain down chevron and its focus ring are the Select's own. */
 :root[data-redesign] .search-menu-bot .search-menu-bot-menu {
   max-width: 100%;
   height: 32px;
@@ -306,6 +306,7 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  scroll-padding-block: 6px;
   padding: 6px;
 }
 
@@ -402,6 +403,7 @@
 /* ---------- Touch: 44px targets ---------- */
 
 :root[data-redesign] .search-menu-choice span,
+:root[data-redesign] .search-menu-note button,
 :root[data-redesign] .search-menu-facet-actions button,
 :root[data-redesign] .search-menu-applied button,
 :root[data-redesign] .search-menu-bot .search-menu-bot-menu {

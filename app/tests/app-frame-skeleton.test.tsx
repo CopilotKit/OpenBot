@@ -23,7 +23,6 @@ import { cleanup, render, waitFor, within } from "@testing-library/react";
 import { AppFrameSkeleton } from "@/components/layout/app-frame-skeleton";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { forgetSignedIn, rememberSignedIn } from "@/lib/auth/was-signed-in";
 import {
   designMemoryFor,
@@ -43,6 +42,7 @@ import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as SignRoute } from "@/routes/sign";
 import { clearSkin, setSkin } from "@/skins/store";
+import { OrganizationsServed } from "./organizations-served";
 import { nativeFetch, pageFetch } from "./page-fetch";
 import { settleReactWork } from "./settle-react-work";
 
@@ -57,8 +57,20 @@ let signedIn: boolean;
 /** While set, the answer to `people/me` waits for it: the sign-in checks are running. */
 let holdPerson: Promise<void> | null;
 
+/** The person's organizations, as the server lists them (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(() => [
+  {
+    id: "org_acme",
+    slug: "acme",
+    name: "Acme",
+    role: "member",
+    personal: false,
+  },
+]);
+
 async function answer(request: Request): Promise<Response> {
   const path = new URL(request.url).pathname;
+  const listed = ORGANIZATIONS.answer(request);
   if (path === "/api/v2/organizations/default/deployment")
     return NativeResponse.json(
       GetDeploymentResponse.parse({
@@ -78,23 +90,7 @@ async function answer(request: Request): Promise<Response> {
       { status: 401, headers: { "content-type": "application/problem+json" } },
     );
   }
-  if (path === "/api/v2/people/me/organizations")
-    return NativeResponse.json(
-      ListOrganizationsResponse.parse({
-        organizations: [
-          {
-            id: "org_acme",
-            slug: "acme",
-            name: "Acme",
-            role: "member",
-            active: true,
-            personal: false,
-          },
-        ],
-        canCreate: false,
-        nextCursor: null,
-      }),
-    );
+  if (listed) return NativeResponse.json(listed);
   if (path === "/api/v2/organizations/org_acme/people/me") {
     await holdPerson;
     return NativeResponse.json({
@@ -251,10 +247,12 @@ test("the strip has the rows the real one starts with, and no Memory", async () 
   ).not.toBeNull();
 });
 
-test("a flag that was never set renders nothing", async () => {
+test("a flag that was never set draws no frame of either design", async () => {
   forgetSignedIn();
   const view = await openAt("/");
-  expect(view.container.innerHTML).toBe("");
+  expect(stripOf(view)).toBeNull();
+  expect(view.container.querySelector(".app-frame")).toBeNull();
+  expect(view.container.querySelector(".redesign-shell")).toBeNull();
 });
 
 /*
@@ -279,6 +277,33 @@ test("a returning person in the new design gets the new design's, and nobody kno
   expect(
     unknown.container.querySelector("[data-slot=frame-pending]"),
   ).not.toBeNull();
+});
+
+/*
+ * FOUND ON STAGING, 1 JAN 2027, with the design's answer held 5 s: the page was plain white, with no
+ * sign it was loading, and a first visit or Admin's and Settings' pages drew nothing at all. While the
+ * design isn't known, every one of them says it is loading, and draws neither design's frame.
+ */
+test("while the design isn't known, the page says it is loading and draws neither design", async () => {
+  forgetRememberedDesigns();
+  const visits: [string, () => void][] = [
+    ["/", () => {}],
+    ["/admin", () => {}],
+    ["/settings", () => {}],
+    ["/onboarding", () => {}],
+    ["/", forgetSignedIn],
+  ];
+  for (const [path, before] of visits) {
+    before();
+    const view = await openAt(path);
+    const loading = view.getByRole("status");
+    expect(loading.getAttribute("aria-label"), path).toBeTruthy();
+    expect(loading.closest('[aria-busy="true"]'), path).not.toBeNull();
+    expect(stripOf(view), path).toBeNull();
+    expect(view.container.querySelector(".app-frame"), path).toBeNull();
+    expect(view.container.querySelector(".redesign-shell"), path).toBeNull();
+    cleanup();
+  }
 });
 
 /**

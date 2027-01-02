@@ -140,7 +140,7 @@ export function TriggerFormDialog({
     issue?.field === field ? true : undefined;
   const errorOf = (field: keyof TriggerFields) =>
     issue?.field === field ? (
-      <FieldError id={`${id}-${field}-error`}>{issue.message}</FieldError>
+      <FieldError errors={[issue]} id={`${id}-${field}-error`} />
     ) : null;
   const describedBy = (field: keyof TriggerFields) =>
     issue?.field === field ? `${id}-${field}-error` : undefined;

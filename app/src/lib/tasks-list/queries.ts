@@ -15,6 +15,7 @@ import {
 } from "@/lib/api/generated/tasks/tasks";
 import { organizationId } from "@/lib/api/request";
 import { HINTED_STALE_MS, hinted, hintedInterval } from "@/lib/live/hinted";
+import { AFTER_FIRST_CONTENT, afterFirstContent } from "@/lib/request-lanes";
 import { taskNotFound } from "@/lib/tasks/queries";
 
 /*
@@ -88,6 +89,8 @@ export const tasksListQueryOptions = () =>
     staleTime: HINTED_STALE_MS,
     // Every change to what waits on the person is announced (`needsYou`): read again on that word.
     refetchInterval: hintedInterval("needsYou"),
+    // After what a screen shows: a conversation opened doesn't wait for the list (lib/request-lanes.ts).
+    meta: AFTER_FIRST_CONTENT,
   });
 
 /** How much of what was dismissed the subthread list reads: its newest page, for Restore to review. */
@@ -101,20 +104,23 @@ const DISMISSED_PAGE = 100;
  * person changes, as the list is.
  */
 export const dismissedTaskListQueryOptions = (served: boolean) =>
-  queryOptions({
-    queryKey: tasksListKeys.dismissed,
-    enabled: served,
-    queryFn: async ({ signal }): Promise<TaskListEntry[]> =>
-      (
-        await listTaskListHistory(
-          organizationId(),
-          ME,
-          { view: "dismissed", limit: DISMISSED_PAGE },
-          { signal, fallback: "Couldn't load what you dismissed" },
-        )
-      ).entries,
-    ...hinted("needsYou"),
-  });
+  // After what a screen shows: Restore to review is behind a menu (lib/request-lanes.ts).
+  queryOptions(
+    afterFirstContent({
+      queryKey: tasksListKeys.dismissed,
+      enabled: served,
+      queryFn: async ({ signal }): Promise<TaskListEntry[]> =>
+        (
+          await listTaskListHistory(
+            organizationId(),
+            ME,
+            { view: "dismissed", limit: DISMISSED_PAGE },
+            { signal, fallback: "Couldn't load what you dismissed" },
+          )
+        ).entries,
+      ...hinted("needsYou"),
+    }),
+  );
 
 /** When the morning brief comes, and whether it does. */
 export const morningBriefSettingsQueryOptions = () =>
