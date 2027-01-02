@@ -31,6 +31,7 @@ import {
 import { editionOf } from "@/lib/edition-guard";
 import { embedConfig } from "@/lib/embed/config";
 import { AFTER_FIRST_CONTENT } from "@/lib/request-lanes";
+import { readSettled } from "@/lib/settled-read";
 import {
   currentOrganizationId,
   organizationSignal,
@@ -620,7 +621,7 @@ export function useOrganizationAudience(): OrganizationAudience {
   return {
     organizationName,
     alone: others.data === undefined ? undefined : !others.data,
-    pending: team && current !== undefined && others.isPending,
+    pending: team && current !== undefined && !readSettled(others),
   };
 }
 

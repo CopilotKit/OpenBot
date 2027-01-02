@@ -26,6 +26,7 @@ import { type HeldFile, holdFilesIn } from "../hold-files";
 import { KINDS, queries } from "../queries";
 import { queryClient, readAgain } from "../query-client";
 import { redesignOffer } from "../redesign";
+import { pressSaid } from "../unsent";
 import { withBotTags } from "./bot-tags";
 import { HAND_BACK_NOTE_MAX } from "./driver";
 import type { SendScope } from "./send-scope";
@@ -254,7 +255,7 @@ export async function handBack(
 
 /** What a refused write says: the server's own words, else ours. */
 export function refusalSaid(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
+  return pressSaid(error, fallback);
 }
 
 /**

@@ -25,6 +25,7 @@ import type {
 import { listOrganizationMembers } from "../api/generated/organizations/organizations";
 import { KINDS } from "../queries";
 import { queryClient, readAgain } from "../query-client";
+import { pressSaid } from "../unsent";
 import { noteSharedRefusal } from "./offered";
 import { PEOPLE_OFFERED } from "./people-rules";
 
@@ -236,7 +237,7 @@ export function failureOf(
   if (error instanceof ApiError)
     return {
       ...(error.code ? { code: error.code } : {}),
-      message: error.message,
+      message: pressSaid(error, fallback),
     };
-  return { message: error instanceof Error ? error.message : fallback };
+  return { message: pressSaid(error, fallback) };
 }

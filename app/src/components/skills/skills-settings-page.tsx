@@ -115,6 +115,7 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
   const [search, setSearch] = useState("");
   const query = search.trim().toLocaleLowerCase();
 
+  // not a gate: the page draws its failure from `.error`, which is cleared while a read is asked again.
   const loaded = !skillList.isPending && !me.isPending;
   /** Both reads answered, so `written` is the whole truth and an empty list means none. */
   const writtenKnown = skillList.data !== undefined && me.data !== undefined;

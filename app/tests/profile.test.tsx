@@ -89,9 +89,10 @@ test("failed saves show an error and preserve the draft for retry", async () => 
     </QueryClientProvider>,
   );
   fireEvent.click(view.getByRole("button", { name: "Save name" }));
+  // A server error's own text is never shown: the save says its own sentence.
   await waitFor(() =>
     expect(view.getByRole("alert").textContent).toContain(
-      "Could not save your profile.",
+      "Your name could not be saved",
     ),
   );
   expect((view.getByLabelText("Name") as HTMLInputElement).value).toBe("Sam");

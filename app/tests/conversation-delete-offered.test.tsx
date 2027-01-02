@@ -77,7 +77,9 @@ setDefaultTimeout(15_000);
  * So the rule is said once (`conversationEndings`, shared/conversation-actions.ts), and this test
  * holds every menu of the new design to its answer for every kind in KINDS: the subthread list's row
  * and a phone's held row, the options at the top of a conversation, and a group's options. A new kind
- * goes in KINDS; a new menu that draws the Delete question has to read the rule.
+ * goes in KINDS; a new menu that draws the Delete question has to read the rule. OpenBot Mobile's
+ * menus are held to the same rule for the same kinds, by name, in
+ * mobile/tests/conversation-endings.test.ts, so a kind added here goes there too.
  */
 beforeAll(() => {
   GlobalRegistrator.register({
