@@ -59,6 +59,8 @@ const NOT_A_PERSONS_OWN: Record<string, string> = {
     "replies the signed-in person's own stream announced, waiting on a timer; a sign-out forgets them",
   "app/src/lib/requests/which-job.ts":
     "which requests were cancelled: ids, no words",
+  "app/src/lib/swap-press.ts":
+    "when a control in each place (the send spot, the Computer panel's spot) was last pressed: a place's name and a time, no words; a reload or a sign-out forgets it",
 };
 
 function sources(): string[] {
