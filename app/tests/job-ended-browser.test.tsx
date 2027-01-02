@@ -322,7 +322,7 @@ async function open(
     .locator('[data-slot="driver-bar"]')
     .or(box(page))
     .first()
-    .waitFor({ timeout: 10_000 });
+    .waitFor();
   return page;
 }
 
@@ -356,11 +356,9 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
             jobsNow = [job(ending.job)];
             threadNow = ending.thread;
             const page = await open(engine, window, theme);
-            await page
-              .locator('[data-slot="message"]')
-              .first()
-              .waitFor({ timeout: 10_000 });
+            await page.locator('[data-slot="message"]').first().waitFor();
             // Shot first, so a build that says nothing of the end is seen as well as failed.
+            // clock: a look for something that may not come, so it stops looking after this long.
             await ended(page)
               .waitFor({ timeout: 4_000 })
               .catch(() => undefined);
@@ -401,7 +399,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
 
             // After a reload, the same, from the same reads.
             await page.reload();
-            await ended(page).waitFor({ timeout: 10_000 });
+            await ended(page).waitFor();
             await expectSettled(() => howItEnded(page)).toEqual({
               blocks: 1,
               end: ending.end,
@@ -427,9 +425,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
           jobsNow = [job({ status: "working", jobState: "at_work" })];
           threadNow = HANDED_BACK;
           const page = await open(engine, window, theme);
-          await page
-            .locator('[data-slot="driver-bar"]')
-            .waitFor({ timeout: 10_000 });
+          await page.locator('[data-slot="driver-bar"]').waitFor();
           // The step itself, in its turn's line opened: under way, as the line is, never cut off.
           const step = page.locator(
             '[data-slot="worked-for"] details[open] > :not(summary) [data-running]',
@@ -455,7 +451,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
           await page
             .locator('[data-slot="worked-for"] summary')
             .first()
-            .waitFor({ timeout: 10_000 });
+            .waitFor();
           await reads();
           await styleConversation(page);
           await shoot(page, shots, `handed-back-${size}-${theme}-${engine}`);
@@ -465,9 +461,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
             running: true,
           });
           await page.reload();
-          await page
-            .locator('[data-slot="driver-bar"]')
-            .waitFor({ timeout: 10_000 });
+          await page.locator('[data-slot="driver-bar"]').waitFor();
           await expectSettled(reads).toEqual({
             ended: 0,
             cutOff: 0,
@@ -496,10 +490,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
           ];
           threadNow = thread;
           const page = await open(engine, window, "light", "taken");
-          await page
-            .locator('[data-slot="message"]')
-            .first()
-            .waitFor({ timeout: 10_000 });
+          await page.locator('[data-slot="message"]').first().waitFor();
           const reads = async () => {
             // Its steps, folded under what its turn worked through, opened.
             const line = page
@@ -544,6 +535,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
               ))
                 if (fold instanceof HTMLDetailsElement) fold.open = true;
             });
+            // clock: a look for something that may not come, so it stops looking after this long.
             await page
               .locator('[data-slot="worked-for"] [data-cut-off]')
               .first()
@@ -560,10 +552,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
           );
           await expectSettled(reads).toEqual(whileHeld);
           await page.reload();
-          await page
-            .locator('[data-slot="message"]')
-            .first()
-            .waitFor({ timeout: 10_000 });
+          await page.locator('[data-slot="message"]').first().waitFor();
           await expectSettled(reads).toEqual(whileHeld);
 
           // Handed back, the job carried on and finished: it says done, and its cut step never
@@ -590,7 +579,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
           await page.evaluate(() =>
             document.documentElement.setAttribute("data-redesign", ""),
           );
-          await ended(page).waitFor({ timeout: 10_000 });
+          await ended(page).waitFor();
           const done = async () => ({
             ...(await reads()),
             end: await ended(page).first().getAttribute("data-job-ended"),
@@ -609,7 +598,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
             end: "done",
           });
           await page.reload();
-          await ended(page).waitFor({ timeout: 10_000 });
+          await ended(page).waitFor();
           await expectSettled(done).toEqual({
             ...whileHeld,
             ended: 1,
@@ -621,13 +610,11 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
       jobsNow = [job({})];
       threadNow = HOME_FOLDER;
       const page = await open(engine, DESKTOP, "light");
-      await page
-        .locator('[data-slot="driver-bar"]')
-        .waitFor({ timeout: 10_000 });
+      await page.locator('[data-slot="driver-bar"]').waitFor();
       await expectSettled(() => ended(page).count()).toBe(0);
       // The Stop lands: the task list, read again while the job works, says it stopped.
       jobsNow = [job(STOPPED)];
-      await ended(page).waitFor({ timeout: 10_000 });
+      await ended(page).waitFor();
       await expectSettled(() => howItEnded(page)).toEqual({
         blocks: 1,
         end: "stopped",
