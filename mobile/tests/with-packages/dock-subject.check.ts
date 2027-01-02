@@ -1,10 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { leadOf, plainMarkdown } from "../src/plain-markdown";
+import type { BotRequest } from "../../src/api/generated/model";
+import { askedUnder, rowTitle, subjectLine } from "../../src/dock/dock-subject";
+import { leadOf, plainMarkdown } from "../../src/plain-markdown";
 
 /**
  * The one-line words of what a Bot wrote, on the phone: the dock's rows, a card's heading and the
  * reply band's title never show a raw `**` or a leading "- ", and say a question in the same one line
  * the web app says it (`app/tests/plain-markdown.test.ts` holds the web app to the same lines).
+ *
+ * Here, not in tests/, because the phone's markdown parser is a package only the phone installs, which the root's
+ * `bun test` runs without (tests/phone-only-packages.test.ts).
  */
 const ASKED = [
   "Which venue should I **book** for the offsite?",
@@ -73,5 +78,38 @@ describe("a Bot's markdown in one line, on the phone", () => {
       lead: "Include drafts?",
       rest: "",
     });
+  });
+});
+
+describe("the dock's words of a request's subject", () => {
+  test("a row, a title and a screen reader say the subject's plain words; the card says the rest under it", () => {
+    const request = { subject: ASKED, message: " From the planning chat. " };
+    expect(subjectLine(request)).toBe(plainMarkdown(ASKED));
+    expect(askedUnder(request)).toBe(
+      "- Lisbon: river view, 40 seats\n- Porto: old town, 30 seats\n- Madrid: near the airport, 50 seats\n\nFrom the planning chat.",
+    );
+  });
+
+  test("two rows with one subject say whose work each is", () => {
+    const subjects = [
+      "Pipeline impact",
+      "Pipeline impact",
+      "Post to #marketing",
+    ];
+    expect(
+      rowTitle(
+        {
+          subject: "Pipeline impact",
+          job: { title: "Q4 review" },
+        } as BotRequest,
+        subjects,
+      ),
+    ).toBe("Pipeline impact · Q4 review");
+    expect(
+      rowTitle(
+        { subject: "Post to #marketing", job: null } as BotRequest,
+        subjects,
+      ),
+    ).toBe("Post to #marketing");
   });
 });

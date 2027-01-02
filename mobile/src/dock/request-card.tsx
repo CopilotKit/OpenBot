@@ -42,12 +42,8 @@ import {
 import { leadOf, plainMarkdown } from "../plain-markdown";
 import { useRedesignColors } from "../use-redesign-colors";
 import { cardRoom } from "./dock-room";
-import {
-  approvalDecisions,
-  askedUnder,
-  partsAnswer,
-  runChoices,
-} from "./dock-words";
+import { askedUnder } from "./dock-subject";
+import { approvalDecisions, partsAnswer, runChoices } from "./dock-words";
 import {
   answer as answerRequest,
   checkAgain,

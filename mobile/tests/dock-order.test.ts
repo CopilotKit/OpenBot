@@ -19,7 +19,6 @@ import {
   approvalDecisions,
   countNews,
   partsAnswer,
-  rowTitle,
   runChoices,
 } from "../src/dock/dock-words";
 import { clearOf, NO_EDGES, scrollEdges } from "../src/dock/scroll-edges";
@@ -632,20 +631,4 @@ test("a question in parts is one answer, a line per part, as the web app sends i
       [["EMEA ", "APAC"], ["Q4"]],
     ),
   ).toBe("Region: EMEA, APAC\nPeriod: Q4");
-});
-
-test("two rows with one subject say whose work each is", () => {
-  const subjects = ["Pipeline impact", "Pipeline impact", "Post to #marketing"];
-  expect(
-    rowTitle(
-      { subject: "Pipeline impact", job: { title: "Q4 review" } } as BotRequest,
-      subjects,
-    ),
-  ).toBe("Pipeline impact · Q4 review");
-  expect(
-    rowTitle(
-      { subject: "Post to #marketing", job: null } as BotRequest,
-      subjects,
-    ),
-  ).toBe("Post to #marketing");
 });

@@ -84,14 +84,8 @@ import { useRedesignColors } from "../use-redesign-colors";
 import { replyDraftKey } from "./dock-memory";
 import { type DockReply, dockMemory, showDockReply } from "./dock-reply";
 import { dockRoom } from "./dock-room";
-import {
-  askedUnder,
-  countNews,
-  countWords,
-  loadFailedWords,
-  rowTitle,
-  subjectLine,
-} from "./dock-words";
+import { askedUnder, rowTitle, subjectLine } from "./dock-subject";
+import { countNews, countWords, loadFailedWords } from "./dock-words";
 import { onHeldHere } from "./held-for";
 import {
   AccentIcon,
