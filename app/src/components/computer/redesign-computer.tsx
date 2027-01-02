@@ -19,6 +19,7 @@ import {
   useSidePanel,
   useSidePanelIfAny,
 } from "@/components/redesign-shell/side-panel/side-panel";
+import { SwapLabel } from "@/components/swap-label";
 import { Button } from "@/components/ui/button";
 import {
   Tooltip,
@@ -34,11 +35,15 @@ import {
   watchComputer,
 } from "@/lib/computers/panel-view";
 import { readScreenshot } from "@/lib/computers/screen";
-import { COMPUTER_STATE_WORDS } from "@/lib/computers/state-words";
+import {
+  COMPUTER_STATE_WORDS,
+  WHEEL_CHANGING_WORDS,
+} from "@/lib/computers/state-words";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { waitAfterFailure } from "@/lib/failure-wait";
 import { finishAttributes } from "@/lib/finish";
 import { INBOX_WORDS } from "@/lib/inbox/words";
+import { useSwapPress } from "@/lib/swap-press";
 import { PANEL_PRIMARY_ID, useWho } from "./panel-control";
 import { useComputerInUse } from "./use-computer-in-use";
 
@@ -251,12 +256,26 @@ export function ComputerRequestCard({
   toolCallId: string | undefined;
   reason: string | undefined;
 }) {
-  const { control, busy, change, someoneElse, problem } =
+  const { control, busy, changing, turnedAt, change, someoneElse, problem } =
     useComputerControl(botId);
   const bot = useQuery(agentQueryOptions(botId)).data;
   const who = useWho(botId, bot?.name);
   const panel = useSidePanelIfAny();
   const holding = control?.holder === "human" && !someoneElse;
+  /*
+   * Each of the card's two places turns into another action once the person holds the wheel (Control computer into
+   * Open computer, Cancel request into Hand back) and back: one gate for each place (shared/swap-press.ts), so a second
+   * click never lands on what the first one turned it into. Busy from the press until the wheel answers.
+   */
+  const first = useSwapPress(holding ? "open" : "take", {
+    pending: busy,
+    turnedAt,
+  });
+  const second = useSwapPress(holding ? "release" : "cancel", {
+    pending: busy,
+    turnedAt,
+  });
+  const underWay = changing ? WHEEL_CHANGING_WORDS[changing] : null;
   const requestId = currentRequestId(control?.request, toolCallId);
   const asked = waitingReason(control) ?? reason?.trim();
   const thumbnail = useThumbnail(botId, true);
@@ -302,7 +321,10 @@ export function ComputerRequestCard({
             <IconDeviceDesktop aria-hidden />
             {thumbnail.host ?? "Computer"}
           </div>
-          <h3>{holding ? COMPUTER_STATE_WORDS.held : `${who} needs you`}</h3>
+          <h3>
+            {underWay ??
+              (holding ? COMPUTER_STATE_WORDS.held : `${who} needs you`)}
+          </h3>
           <p>
             {holding
               ? `${who} will wait until you hand the computer back.`
@@ -339,7 +361,8 @@ export function ComputerRequestCard({
               <Button
                 className="computer-button"
                 data-primary=""
-                onClick={view}
+                {...first.button}
+                onClick={() => first.press(view)}
                 size="sm"
               >
                 Open computer
@@ -347,12 +370,20 @@ export function ComputerRequestCard({
               <Button
                 className="computer-button"
                 data-quiet=""
-                disabled={busy || !control?.request?.id}
-                onClick={() => void change?.("release", control?.request?.id)}
+                {...second.button}
+                disabled={second.button.disabled || !control?.request?.id}
+                onClick={() =>
+                  second.press(() => change?.("release", control?.request?.id))
+                }
                 size="sm"
                 variant="ghost"
               >
-                Hand back
+                <SwapLabel
+                  busy={second.busy && changing === "release"}
+                  busyWords={WHEEL_CHANGING_WORDS.release}
+                >
+                  Hand back
+                </SwapLabel>
               </Button>
             </>
           ) : (
@@ -360,25 +391,45 @@ export function ComputerRequestCard({
               <Button
                 className="computer-button"
                 data-primary=""
-                disabled={busy || !requestId || control?.transitioning}
-                onClick={async () => {
-                  if (!(await change?.("take", requestId))) return;
-                  openPanel();
-                  watchComputer(botId);
-                }}
+                {...first.button}
+                disabled={
+                  first.button.disabled || !requestId || control?.transitioning
+                }
+                onClick={() =>
+                  first.press(async () => {
+                    if (!(await change?.("take", requestId))) return;
+                    openPanel();
+                    watchComputer(botId);
+                  })
+                }
                 size="sm"
               >
-                Control computer
+                <SwapLabel
+                  busy={first.busy && changing === "take"}
+                  busyWords={WHEEL_CHANGING_WORDS.take}
+                >
+                  Control computer
+                </SwapLabel>
               </Button>
               <Button
                 className="computer-button"
                 data-quiet=""
-                disabled={busy || !requestId || control?.transitioning}
-                onClick={() => void change?.("cancel", requestId)}
+                {...second.button}
+                disabled={
+                  second.button.disabled || !requestId || control?.transitioning
+                }
+                onClick={() =>
+                  second.press(() => change?.("cancel", requestId))
+                }
                 size="sm"
                 variant="ghost"
               >
-                Cancel request
+                <SwapLabel
+                  busy={second.busy && changing === "cancel"}
+                  busyWords={WHEEL_CHANGING_WORDS.cancel}
+                >
+                  Cancel request
+                </SwapLabel>
               </Button>
             </>
           )}

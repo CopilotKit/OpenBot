@@ -1,7 +1,7 @@
 import { appName } from "@openbot/shared/app-name";
 import { eventName as eventWords } from "@openbot/shared/event-name";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { IconBolt, IconCheck, IconInfoCircle } from "@/components/icons";
 import {
@@ -55,6 +55,7 @@ import { proactiveSettingsQueryOptions, watchedSubject } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
+import { useBackToProactivity } from "./in-panel";
 import { wakeUpLine } from "./wake-up-line";
 
 /** As long as the API takes it (`CreateEventWakeUpRequest.condition`). */
@@ -78,7 +79,6 @@ const sourceKey = (option: Pick<EventWakeUpSourceOption, "source" | "app">) =>
  */
 export function AddEventScreen({ agent }: { agent: AgentProfile }) {
   const id = useId();
-  const navigate = useNavigate();
   const settings = useQuery(proactiveSettingsQueryOptions());
   const sources = useQuery(eventWakeUpSourcesQueryOptions());
   const test = useMutation(testEventMutationOptions());
@@ -89,10 +89,8 @@ export function AddEventScreen({ agent }: { agent: AgentProfile }) {
   const [secret, setSecret] = useState("");
   const [checkId, setCheckId] = useState<string | null>(null);
   const [saved, setSaved] = useState<EventWakeUpResponse | null>(null);
-  const back = {
-    params: { agentId: agent.id },
-    to: "/bots/$agentId/proactivity",
-  } as const;
+  // Back to Proactivity: its tab today, the panel's Back in the new design.
+  const back = useBackToProactivity(agent.id);
 
   const failed = settings.error ?? sources.error;
   if (failed)
@@ -130,11 +128,7 @@ export function AddEventScreen({ agent }: { agent: AgentProfile }) {
       <PageSection>
         <PageEmpty
           action={
-            <Button
-              render={(props) => <Link {...back} {...props} />}
-              size="sm"
-              variant="outline"
-            >
+            <Button {...back.button} size="sm" variant="outline">
               Proactivity
             </Button>
           }
@@ -212,7 +206,7 @@ export function AddEventScreen({ agent }: { agent: AgentProfile }) {
         add.mutate(draft, {
           onSuccess: (answer) => {
             if (answer.eventWakeUp.address || answer.secret) setSaved(answer);
-            else void navigate(back);
+            else back.go();
           },
         });
       }}
@@ -220,11 +214,7 @@ export function AddEventScreen({ agent }: { agent: AgentProfile }) {
       <PageCard
         footer={
           <>
-            <Button
-              render={(props) => <Link {...back} {...props} />}
-              size="sm"
-              variant="outline"
-            >
+            <Button {...back.button} size="sm" variant="outline">
               Cancel
             </Button>
             <Button
@@ -498,13 +488,13 @@ function SendEventsHere({
   back,
 }: {
   saved: EventWakeUpResponse;
-  back: { params: { agentId: string }; to: "/bots/$agentId/proactivity" };
+  back: ReturnType<typeof useBackToProactivity>;
 }) {
   const { eventWakeUp, secret } = saved;
   return (
     <PageCard
       footer={
-        <Button render={(props) => <Link {...back} {...props} />} size="sm">
+        <Button {...back.button} size="sm">
           <IconCheck />
           Done
         </Button>

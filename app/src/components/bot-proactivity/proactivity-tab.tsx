@@ -84,6 +84,7 @@ import {
   valueUnknown,
 } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
+import { useOpensPage } from "./in-panel";
 import { RecentLooks } from "./recent-looks";
 import { useBotLookingRead } from "./use-bot-looking";
 import { WakesWhenRows } from "./wakes-when";
@@ -298,6 +299,7 @@ function ReportsToSection({ agent }: { agent: AgentProfile }) {
     enabled: Boolean(chiefOfStaff),
   });
   const words = useCoordinatorWords();
+  const opens = useOpensPage();
   /*
    * Not drawn on the Chief of Staff itself, which isn't known until this is read: nothing while it
    * is on its way, and the section's line once it can't be read (offline, asked again, failed).
@@ -321,12 +323,13 @@ function ReportsToSection({ agent }: { agent: AgentProfile }) {
       <PageRows>
         <Item
           data-opens-setting="reports-to"
-          render={
+          render={opens(
+            "reportsTo",
             <Link
               params={{ agentId: agent.id }}
               to="/bots/$agentId/proactivity/reports-to"
-            />
-          }
+            />,
+          )}
           size="sm"
         >
           <ItemContent>
@@ -380,14 +383,16 @@ function WatchesSection({
   const namesRead = named.data !== undefined || named.isError;
   const apps =
     plugins.data && namesRead ? connectorNames(plugins.data, named.data) : null;
+  const opens = useOpensPage();
   const addFocus = (
     <Button
-      render={
+      render={opens(
+        "addFocus",
         <Link
           params={{ agentId: agent.id }}
           to="/bots/$agentId/proactivity/focuses/new"
-        />
-      }
+        />,
+      )}
       size="sm"
       variant="ghost"
     >
@@ -468,15 +473,19 @@ function FocusRow({
     last?.outcome === "failed" || last?.outcome === "skipped"
       ? lastCheckInLine(last)
       : null;
+  const opens = useOpensPage();
   return (
     <Item
-      render={
+      data-opens-setting="focus"
+      render={opens(
+        "focus",
         <Link
           params={{ checkInId: check.id }}
           search={{ agentId: agent.id }}
           to="/routines/check-ins/$checkInId"
-        />
-      }
+        />,
+        check.id,
+      )}
       size="sm"
     >
       <ItemContent>
@@ -518,17 +527,19 @@ function WhenItLooksSection({
 }) {
   const events = useEventWakeUps();
   const words = useCoordinatorWords();
+  const opens = useOpensPage();
   return (
     <PageSection
       action={
         events ? (
           <Button
-            render={
+            render={opens(
+              "addEvent",
               <Link
                 params={{ agentId: agent.id }}
                 to="/bots/$agentId/proactivity/events/new"
-              />
-            }
+              />,
+            )}
             size="sm"
             variant="ghost"
           >
@@ -542,12 +553,13 @@ function WhenItLooksSection({
       <PageRows>
         <Item
           data-opens-setting="schedule"
-          render={
+          render={opens(
+            "schedule",
             <Link
               params={{ agentId: agent.id }}
               to="/bots/$agentId/proactivity/schedule"
-            />
-          }
+            />,
+          )}
           size="sm"
         >
           <ItemContent>
@@ -732,17 +744,19 @@ function HeldRow({ entry, heldBy }: { entry: ClosedItem; heldBy: string }) {
  */
 function LearnedSection({ agentId }: { agentId: string }) {
   const note = useQuery(proactivityNoteQueryOptions(agentId));
+  const opens = useOpensPage();
   return (
     <PageSection title="What it has learned">
       <PageRows>
         <Item
           data-opens-setting="learned"
-          render={
+          render={opens(
+            "learned",
             <Link
               params={{ agentId }}
               to="/bots/$agentId/proactivity/learned"
-            />
-          }
+            />,
+          )}
           size="sm"
         >
           <ItemContent>
