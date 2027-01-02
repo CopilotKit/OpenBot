@@ -127,6 +127,17 @@ const SAME_NAME_ONLY: Readonly<Record<string, string>> = {
     "The phone's says where a message's questions stand; the web's runs a request in a lane.",
   "mobile/src/gallery/drawn.ts#isWebAddress@app/src/lib/web-resources.ts":
     "The phone's says whether a card's link may open; the web's says whether an address loads from another host.",
+  // Shared chats and runs.
+  "mobile/src/run-steps.ts#kindOf@app/src/lib/copilot/next-step-tool.tsx":
+    "The phone's is the kind of a Bot's step as tool-activity.tsx sorts them, held by run-steps-parity; the web's is a Next Step's kind.",
+  "mobile/src/shared-conversation/offered.ts#noteSharedRefusal@app/src/lib/groups.ts":
+    "The phone's is only the wiring to its own query cache; the rule it follows is words.ts sharedRefusalRereads, which shared-conversation-parity holds to the web's noteSharedRefusal.",
+  "mobile/src/shared-conversation/people-rules.ts#SEARCH_DEBOUNCE_MS@app/src/components/app-sidebar/conversations-panel.tsx":
+    "The phone's is the people search's wait, held by shared-conversation-parity to the web's add-people field; the sidebar's is its conversation search.",
+  "mobile/src/shared-conversation/people-rules.ts#botsOf@app/src/components/settings-tools/skills-card-parts.tsx":
+    "The phone's are the Bots in a conversation's members; the web's are the Bots a settings tool card names.",
+  "mobile/src/shared-conversation/people-rules.ts#withBot@app/src/components/manage/audit-page.tsx":
+    "The phone's adds a Bot to a new chat's To line, held by shared-conversation-parity; the web's builds the audit page's query.",
 };
 
 /**
@@ -176,6 +187,13 @@ const ALLOWED: Readonly<Record<string, string>> = {
     "It draws the conversation state line from the generated copy of shared/conversation-state.ts.",
   "mobile/src/gallery/announce.ts":
     "It sends the phone's cards through the generated client; the cards it sends are held to the web's by gallery-parity.test.ts.",
+  // Shared chats and runs.
+  "mobile/src/components/held-image.tsx":
+    "It draws the web's held image tile in the phone's own components; its words come from held-images.ts, which held-images-parity holds to the web's.",
+  "mobile/src/shared-conversation/use-shared.ts":
+    "The screen's hooks; its timings and rules are in shared-reads.ts, run-follow.ts and run-reply.ts, each held by a parity test.",
+  "mobile/src/tool-names.ts":
+    "It reads the short tool names through the generated client and hands them to tool-names-learn.ts, which tool-titles.test.ts holds.",
   // Open changes are editing these now. Each comes off this list once its change lands and a parity test holds it.
   "mobile/src/components/transcript.tsx":
     "Two open dock and question changes edit it now; a parity test follows once they land.",
