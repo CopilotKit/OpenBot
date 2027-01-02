@@ -66,13 +66,14 @@ import {
 } from "@/lib/enterprise/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
-import { cn } from "@/lib/utils";
 import { MISSING_TEAM, teamName } from "@/lib/teams/names";
-import { useDraft } from "@/lib/use-draft";
 import {
   type TeamSummary,
   teamPickerPagesQueryOptions,
 } from "@/lib/teams/queries";
+import { useDraft } from "@/lib/use-draft";
+import { cn } from "@/lib/utils";
+import { NotReadYet } from "@/lib/value-unknown";
 import {
   beingRemoved,
   createWindowsMachineMutationOptions,
@@ -97,6 +98,13 @@ import {
   DescribeAllowlist,
   type WrittenAllowlist,
 } from "./network-describe";
+
+const ALLOWLIST_UNREAD =
+  "Couldn't load the programs Bots may use on Windows computers. Try again in a moment.";
+const MACHINES_UNREAD =
+  "Couldn't load the Windows computers. Try again in a moment.";
+const SELF_SERVICE_UNREAD =
+  "Couldn't load who may create Windows computers. Try again in a moment.";
 
 const MODE_NAMES: Record<NetworkMode, string> = {
   allow_all: "Allow all network access",
@@ -212,15 +220,24 @@ export function WindowsAllowlistSection() {
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [refused, setRefused] = useState(false);
-  if (edition !== "team" || allowlist.isPending) return null;
+  if (edition !== "team") return null;
+  if (allowlist.isPending)
+    return (
+      <PageSection title={WINDOWS_ALLOWLIST_TITLE}>
+        <NotReadYet
+          className="mt-4"
+          loading="Loading the programs Bots may use"
+          read={allowlist}
+          rows={2}
+          said={ALLOWLIST_UNREAD}
+        />
+      </PageSection>
+    );
   if (allowlist.error)
     return (
       <PageSection title={WINDOWS_ALLOWLIST_TITLE}>
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {loadFailure(
-            allowlist.error,
-            "Couldn't load the programs Bots may use on Windows computers. Try again in a moment.",
-          )}
+          {loadFailure(allowlist.error, ALLOWLIST_UNREAD)}
         </p>
       </PageSection>
     );
@@ -413,15 +430,24 @@ export function WindowsComputersSection() {
     ...windowsMachinesQueryOptions(),
     enabled: edition === "team" && managed,
   });
-  if (edition !== "team" || !managed || machines.isPending) return null;
+  if (edition !== "team" || !managed) return null;
+  if (machines.isPending)
+    return (
+      <PageSection title={WINDOWS_COMPUTERS_TITLE}>
+        <NotReadYet
+          className="mt-4"
+          loading="Loading the Windows computers"
+          read={machines}
+          rows={2}
+          said={MACHINES_UNREAD}
+        />
+      </PageSection>
+    );
   if (machines.error) {
     return (
       <PageSection title={WINDOWS_COMPUTERS_TITLE}>
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {loadFailure(
-            machines.error,
-            "Couldn't load the Windows computers. Try again in a moment.",
-          )}
+          {loadFailure(machines.error, MACHINES_UNREAD)}
         </p>
       </PageSection>
     );
@@ -711,7 +737,16 @@ function WindowsSelfService() {
   const save = useMutation(
     updateWindowsComputerSettingsMutationOptions(queryClient),
   );
-  if (!offered || settings.isPending) return null;
+  if (!offered) return null;
+  if (settings.isPending)
+    return (
+      <NotReadYet
+        className="mt-4"
+        loading="Loading who may create Windows computers"
+        read={settings}
+        said={SELF_SERVICE_UNREAD}
+      />
+    );
   // Where this OpenBot can't make Windows computers now (its cloud settings taken away), nobody can create one, so a
   // switch saying a person can would be untrue; the intro of Windows computers, around it, says it can't create them
   // (from the machines' `creation`, which this assumes agrees with the setting's `available`).
@@ -719,10 +754,7 @@ function WindowsSelfService() {
   if (settings.error)
     return (
       <p className="mt-4 text-destructive text-sm" role="alert">
-        {loadFailure(
-          settings.error,
-          "Couldn't load who may create Windows computers. Try again in a moment.",
-        )}
+        {loadFailure(settings.error, SELF_SERVICE_UNREAD)}
       </p>
     );
   return (

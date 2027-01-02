@@ -10,6 +10,12 @@ import {
 } from "@/components/layout/page-shell";
 import { SettingsItemBackground } from "@/components/settings/background";
 import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import {
   Item,
   ItemActions,
   ItemContent,
@@ -17,16 +23,11 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@/components/ui/empty";
 import { componentListQueryOptions } from "@/lib/components/queries";
 import { loadFailure } from "@/lib/load-failure";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { cn } from "@/lib/utils";
+import { NotReadYet } from "@/lib/value-unknown";
 
 /**
  * The gallery of compiled components. Governance for any one of them is its own page, because a
@@ -120,7 +121,14 @@ function RouteComponent() {
        * placeholder, and it has to come first: the empty sentence would otherwise stand there
        * asserting there are no components for as long as the fetch takes.
        */}
-      {components.isPending ? null : components.error ? (
+      {components.isPending ? (
+        <NotReadYet
+          className="mt-12"
+          loading="Loading components"
+          read={components}
+          said="Couldn't load components. Try again in a moment."
+        />
+      ) : components.error ? (
         <p className="mt-12 text-destructive text-sm" role="alert">
           {loadFailure(
             components.error,

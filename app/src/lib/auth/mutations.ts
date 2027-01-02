@@ -2,6 +2,7 @@ import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import type { UseNavigateResult } from "@tanstack/react-router";
 import { updatePerson } from "@/lib/api/generated/people/people";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { ClientError, retryAfterOf } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
   desktopConnectionQueryOptions,
@@ -17,7 +18,9 @@ import {
   EMBED_SIGNED_OUT,
   markEmbeddedSignedOut,
 } from "@/lib/embed/session";
+import { askAgainWhileNotNow } from "@/lib/failure-wait";
 import { inBackground } from "@/lib/in-background";
+import { TOO_MANY_REQUESTS } from "@/lib/load-failure";
 import { forgetPersistedReads } from "@/lib/persisted-reads";
 import { forgetThisBrowser } from "@/lib/web-push/mutations";
 import { authClient } from "./client";
@@ -27,6 +30,9 @@ import { type AuthenticatedUser, authKeys } from "./queries";
 import { forgetSignedIn } from "./was-signed-in";
 
 const SIGN_OUT_UNFINISHED = "Signing out did not finish. Try again.";
+
+/** The longest a sign-out refused 429 is sent again before the person is told (`signOut`). */
+const SIGN_OUT_WITHIN_MS = 15_000;
 
 /**
  * Sign out through Better Auth's own client, which owns sign-in's addresses. It answers a refusal
@@ -41,7 +47,36 @@ async function signOut() {
    * already under way, would otherwise sign the person straight back in (lib/embed/session.ts).
    */
   if (embed) markEmbeddedSignedOut();
-  const answered = await authClient.signOut().catch(() => null);
+  /*
+   * A sign-out refused 429 ("not now") is sent again on the app's one rule (lib/failure-wait.ts),
+   * never sooner than Retry-After, for a short while before the person is told. FOUND IN AN AUDIT OF
+   * REFUSED REQUESTS (Jan 2027): one 429 left the person signed in and told to try again.
+   */
+  const startedAt = Date.now();
+  const answered = await askAgainWhileNotNow(
+    async () => {
+      let retryAfterMs: number | undefined;
+      const answer = await authClient
+        .signOut({
+          fetchOptions: {
+            onError: ({ response }) => {
+              retryAfterMs = retryAfterOf(response);
+            },
+          },
+        })
+        .catch(() => null);
+      if (answer?.error?.status === TOO_MANY_REQUESTS)
+        throw new ClientError(
+          SIGN_OUT_UNFINISHED,
+          TOO_MANY_REQUESTS,
+          undefined,
+          undefined,
+          retryAfterMs,
+        );
+      return answer;
+    },
+    { until: () => startedAt + SIGN_OUT_WITHIN_MS },
+  ).catch(() => null);
   if (!answered || answered.error) {
     // Still signed in, so renewing is allowed again.
     if (embed) clearEmbeddedSignedOut();
