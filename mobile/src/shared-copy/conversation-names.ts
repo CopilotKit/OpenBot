@@ -46,6 +46,25 @@ export type NamedPeople = {
 };
 
 /**
+ * THE ONE RULE for who a line names, heading it or inside a sentence: the reader; somebody the server names (in it now,
+ * or gone from it, `formerMembers`); a deleted account (no id, or a pseudonym); or somebody the server names nowhere.
+ * Both words below are read from it, so a heading and a sentence never name one person two ways (a deleted account's
+ * line headed "Deleted user" while its Bot's reply said "asked by someone who left").
+ */
+export type Who =
+  | { kind: "me" }
+  | { kind: "named"; name: string }
+  | { kind: "deleted" }
+  | { kind: "unnamed" };
+
+export function whoIs(id: string | null | undefined, who: NamedPeople): Who {
+  if (id && id === who.me) return { kind: "me" };
+  if (!id || isDeletedUser(id)) return { kind: "deleted" };
+  const name = who.people.get(id);
+  return name ? { kind: "named", name } : { kind: "unnamed" };
+}
+
+/**
  * Who sent a person's line, heading it: "You", their name whether still in it or not, "Deleted user" for a line whose
  * sender deleted their account (it has no sender, or a pseudonym), and "Someone who left" only where the server names
  * them nowhere.
@@ -54,16 +73,40 @@ export function senderSaid(
   id: string | null | undefined,
   who: NamedPeople,
 ): string {
-  if (id && id === who.me) return "You";
-  if (!id || isDeletedUser(id)) return DELETED_USER;
-  return who.people.get(id) || SOMEONE_WHO_LEFT;
+  const one = whoIs(id, who);
+  if (one.kind === "me") return "You";
+  if (one.kind === "named") return one.name;
+  return one.kind === "deleted" ? DELETED_USER : SOMEONE_WHO_LEFT;
 }
 
-/** Someone inside a sentence ("asked by", "Stopped by", "waiting on"): "you", their name, or "someone who left". */
+/**
+ * Someone inside a sentence ("asked by", "Stopped by", "waiting on"): "you", their name, "Deleted user" (a name, as the
+ * server's own sentences say it: "Waiting for Deleted user to allow sharing this reply."), or "someone who left".
+ */
 export function personSaid(
   id: string | null | undefined,
   who: NamedPeople,
 ): string {
-  if (id && id === who.me) return "you";
-  return (id && who.people.get(id)) || SOMEONE_WHO_LEFT_IN_SENTENCE;
+  const one = whoIs(id, who);
+  if (one.kind === "me") return "you";
+  if (one.kind === "named") return one.name;
+  return one.kind === "deleted" ? DELETED_USER : SOMEONE_WHO_LEFT_IN_SENTENCE;
+}
+
+/**
+ * WHETHER THE LINES HELD MUST BE READ AGAIN WHOLE: somebody (a person or a Bot) who was in the conversation when they
+ * were read is in it no more. A read of only what is new (`after`) answers nothing about the lines before it, so what
+ * those lines said of who wrote them stays as it was read: the sender of somebody who since deleted their account, whom
+ * a fresh load reads with no sender ("Deleted user"), stayed a name the server no longer gives ("Someone who left"),
+ * and the two paths named one person two ways. Whoever left, was taken out or deleted their account, the newest page is
+ * read again, so the lines held say what a fresh load says. Once per departure: the next read compares with the
+ * members read now.
+ */
+export function someoneLeft(
+  before: Iterable<string>,
+  now: Iterable<string>,
+): boolean {
+  const still = new Set(now);
+  for (const id of before) if (!still.has(id)) return true;
+  return false;
 }

@@ -30,7 +30,6 @@ import type {
 } from "../api/generated/model";
 import { getArtifactCollaborationSetting } from "../api/generated/organization-settings/organization-settings";
 import { authClient, serverUrl } from "../auth";
-import { readNewestPage } from "../newest-messages";
 import { threadReady } from "../shared-copy/live-join";
 import { KINDS } from "../queries";
 import { queryClient } from "../query-client";
@@ -45,6 +44,7 @@ import {
   turnsToFollow,
   wasLost,
 } from "./access";
+import { type LinesPage, linesOutOfDate, readSharedLines } from "./lines-read";
 import { onSharedLive, type SharedPresent } from "./live";
 import { followRun, type RunEnd } from "./run-follow";
 import { applyRunEvent, EMPTY_REPLY, type RunReply } from "./run-reply";
@@ -71,7 +71,6 @@ export const sharedKeys = {
     [...KINDS.conversations, channelId, "waits"] as const,
 };
 
-type Page = Awaited<ReturnType<typeof readNewestPage>>;
 
 /**
  * Whether a turn is owed an answer now, so the lines are read again every second and a half: a Bot's turn queued, or
@@ -161,13 +160,19 @@ export function useSharedLines(
   const streamedNow = useRef(streamed);
   streamedNow.current = streamed;
   const key = sharedKeys.lines(channelId);
-  return useQuery({
+  // Who is in it, under the key the screen reads them by: somebody gone reads the lines again whole.
+  const members = useSharedMembers(channelId, enabled).data;
+  const lines = useQuery({
     queryKey: key,
+    // Somebody left, was taken out or deleted their account: the lines are read again whole (./lines-read.ts).
     queryFn: () =>
-      readNewestPage(
+      readSharedLines(
         channelId,
-        { limit: SHARED_PAGE },
-        queryClient.getQueryData<Page>(key),
+        SHARED_PAGE,
+        queryClient.getQueryData<LinesPage>(key),
+        queryClient.getQueryData<ConversationMember[]>(
+          sharedKeys.members(channelId),
+        ),
       ),
     enabled,
     refetchInterval: (query) =>
@@ -176,6 +181,17 @@ export function useSharedLines(
         ? 1_500
         : false,
   });
+  // The members read again show somebody gone since the lines were read: the lines are read again, whole.
+  const held = lines.data;
+  useEffect(() => {
+    if (linesOutOfDate(held, members))
+      void queryClient.invalidateQueries(
+        { queryKey: sharedKeys.lines(channelId), exact: true },
+        // One read at a time: a read under way already reads them whole.
+        { cancelRefetch: false },
+      );
+  }, [members, held, channelId]);
+  return lines;
 }
 
 /** Who is in the conversation, every page. The conversation screen reads them under the same key. */

@@ -8,6 +8,7 @@ import {
 import { channelKeys } from "@/lib/channels/queries";
 import { refreshRoster } from "@/lib/channels/roster-head";
 import { ROW_LISTS } from "@/lib/channels/row-lists";
+import { everyGroupMissedMembers } from "@/lib/groups";
 import { isTaskCard, isTaskList, listFeedsCards } from "@/lib/tasks/live";
 import { taskKeys } from "@/lib/tasks/queries";
 import { missedHintKinds, readsFor } from "./apply-hints";
@@ -237,6 +238,8 @@ export function resync(
     meta: RESYNC_READ,
   } as RefetchOptions;
   const cache = queryClient.getQueryCache();
+  // Who is in a group may have changed unheard: its read reads its members too (lib/groups.ts).
+  if (missed) everyGroupMissedMembers(queryClient);
   const kept = missed ? keptBySocket : readOnFirstOpening;
   const laid = missed && listFeedsCards(queryClient);
   /** Read itself: everything stale but a card the list lays. */

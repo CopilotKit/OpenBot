@@ -1,7 +1,4 @@
-import {
-  SOMEONE_WHO_LEFT_IN_SENTENCE,
-  UNNAMED_BOT,
-} from "@openbot/shared/conversation-names";
+import { personSaid, UNNAMED_BOT } from "@openbot/shared/conversation-names";
 import { sharedChoices } from "@openbot/shared/standing-rule";
 import { approvalPhrase } from "@openbot/shared/tool-name";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -47,9 +44,10 @@ export function SharedWaits({
   const names = new Map(bots.map((bot) => [bot.id, bot.name]));
   const personName = (userId: string) => {
     const person = people.find((one) => one.userId === userId);
+    // Anyone gone from it is said by the one rule the transcript says them by (`personSaid`).
     return person
       ? (person.name ?? person.email)
-      : (named?.get(userId) ?? SOMEONE_WHO_LEFT_IN_SENTENCE);
+      : personSaid(userId, { me: undefined, people: named ?? new Map() });
   };
   // A card only where the server takes an answer from this reader (`sharedChoices`).
   const answerable = (wait: SharedWait) =>

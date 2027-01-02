@@ -1,4 +1,5 @@
 import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
+import { someoneLeft } from "@openbot/shared/conversation-names";
 import { FIRST_RUN_WAITS_MS, threadReady } from "@openbot/shared/live-join";
 import {
   type PersonInConversation,
@@ -578,10 +579,28 @@ export function groupQueryOptions(
           people: now?.people ?? [],
           membersReadAt: now?.membersReadAt ?? 0,
         };
+    /*
+     * Somebody who was in it is in it no more (left, taken out, or deleted their account): the lines
+     * held are read again whole, so who wrote them is said as a fresh load says it (`someoneLeft`).
+     */
+    const departed =
+      members !== undefined &&
+      now !== undefined &&
+      someoneLeft(
+        [
+          ...now.people.map((person) => person.userId),
+          ...now.bots.map((bot) => bot.id),
+        ],
+        [
+          ...people.people.map((person) => person.userId),
+          ...people.bots.map((bot) => bot.id),
+        ],
+      );
     if (
       now &&
       anchor &&
       newer &&
+      !departed &&
       !newer.afterMissing &&
       newer.nextCursor === null
     ) {
@@ -871,6 +890,22 @@ export function membersChanged(queryClient: QueryClient, channelId: string) {
     groupKeys.detail(channelId),
     (now) => now && { ...now, membersReadAt: 0 },
   );
+}
+
+/**
+ * AND SO DOES A WINDOW NOBODY HEARD: after the socket was down, or the server said it may have missed
+ * something (lib/live/resync.ts), who is in each group held may have changed unheard (somebody left,
+ * was taken out, or deleted their account), so each one's next read reads its members too, and reads
+ * its lines again whole when somebody went (`someoneLeft`).
+ */
+export function everyGroupMissedMembers(queryClient: QueryClient) {
+  for (const query of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: ["groups"] })) {
+    const [, channelId, more] = query.queryKey;
+    if (typeof channelId === "string" && more === undefined)
+      membersChanged(queryClient, channelId);
+  }
 }
 
 /** Start a group; the Bots answer in the order given. */
