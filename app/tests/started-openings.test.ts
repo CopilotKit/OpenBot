@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
 import { noteStartedOpening } from "@/lib/channels/started-openings";
+import { signedInForEachTest } from "./signed-in";
+
+// Somebody signed in: what the page keeps of theirs is kept as theirs (tests/signed-in.ts).
+signedInForEachTest();
 
 /*
  * A conversation this page started is called by the words it was started with until the server's own

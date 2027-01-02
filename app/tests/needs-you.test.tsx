@@ -58,6 +58,7 @@ import {
   pathOf,
 } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
+import { signedInForEachTest } from "./signed-in";
 
 /*
  * What a Bot's check-ins found and the tasks started from them, where the person meets them: the
@@ -372,6 +373,9 @@ beforeEach(() => {
   // Work on it, Dismiss and a task's actions invalidate the app's one cache, so the lists draw from it.
   queryClient.clear();
 });
+// Somebody signed in, after the cache is cleared: what the page keeps of theirs is kept as theirs
+// (tests/signed-in.ts).
+signedInForEachTest();
 
 /**
  * The Bots page, the Inbox Bot's page and OpenDuet's Tasks, side by side, OpenDuet on its Up next

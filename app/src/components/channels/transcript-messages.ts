@@ -1,7 +1,7 @@
 import type { Message } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
 import type { FirstTaskRun } from "@/lib/onboarding/first-task";
-import { keptByThePage } from "@/lib/page-memory";
+import { personalMemory } from "@/lib/personal-memory";
 import { keepFirstMessage, keepUnsent } from "./composer/kept-first-message";
 
 /**
@@ -60,9 +60,8 @@ export type FirstMessage = {
   firstTaskRun?: FirstTaskRun;
 };
 
-const firstMessages = new Map<string, FirstMessage>();
-// The person's words, forgotten with the rest of the page when they sign out.
-keptByThePage(() => firstMessages.clear());
+// The person's words: theirs alone (`personalMemory`), and forgotten with the page when they sign out.
+const firstMessages = personalMemory<FirstMessage>("openbot:first-message:");
 
 export function stashFirstMessage(
   channelId: string,
