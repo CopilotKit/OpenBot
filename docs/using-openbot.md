@@ -2333,7 +2333,7 @@ renaming it) may ask you to **Confirm it's you to continue**. You're still signe
 stays where it is, with what you typed. Press **Continue**: your CopilotKit sign-in opens in a small
 window of its own. If you're still signed in there, it closes by itself; otherwise sign in, and it
 closes. Your change then goes through on its own, and the page shows it, for example **Invitation
-sent**. Close the notice instead and nothing changes. If your browser blocks the window, the page
+sent**. Press **Cancel** instead and nothing changes. If your browser blocks the window, the page
 goes to the sign-in and comes back, and your change goes through then.
 
 ## Report a bug
