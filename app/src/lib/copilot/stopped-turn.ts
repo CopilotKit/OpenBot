@@ -1,4 +1,5 @@
 import { type AbstractAgent, useAgent } from "@copilotkit/react-core/v2";
+import { runCancelled } from "@openbot/shared/turn-stopped";
 import { saysServerSentence } from "@openbot/shared/unsent-words";
 import { useEffect, useState } from "react";
 import { botNoLongerUsable } from "@/lib/agents/queries";
@@ -1227,14 +1228,11 @@ export function runErrorEnding(event: unknown): EndingKind {
   return runRefusalKind(event) === "declined" ? "declined" : "failed";
 }
 
-/** Whether a RUN_FINISHED says its run was stopped (AG-UI's `cancelled` outcome). */
-function cancelled(event: unknown): boolean {
-  const outcome =
-    event && typeof event === "object"
-      ? (event as { outcome?: { type?: unknown } }).outcome
-      : undefined;
-  return outcome?.type === "cancelled";
-}
+/**
+ * Whether a RUN_FINISHED says its run was stopped (AG-UI's `cancelled` outcome), read by the one rule
+ * the phone reads it by too (shared/turn-stopped.ts).
+ */
+const cancelled = runCancelled;
 
 /**
  * Watch one Bot's runs and hold on to the reason the last one ended, if it ended badly.

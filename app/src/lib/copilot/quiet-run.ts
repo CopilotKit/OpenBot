@@ -1,3 +1,4 @@
+import { TURN_STOPPED } from "@openbot/shared/turn-stopped";
 import {
   createConversationJoinToken,
   getConversationRun,
@@ -87,12 +88,10 @@ export const SILENT_AFTER_ASKS = 1;
 
 /**
  * Said under a turn that was stopped before the Bot finished: by the person's Stop, or on the
- * server. A stop is not a failure, so it is said quietly, as AI Studio says "You stopped this
- * response" and Claude Code "Interrupted by user". Its work stands, and the person carries on by
- * typing.
+ * server. A stop is not a failure, so it is said quietly. Its words live once, for the web app and
+ * the phone alike (shared/turn-stopped.ts).
  */
-export const TURN_STOPPED =
-  "The Bot was stopped before it finished. What it saved is shown here.";
+export { TURN_STOPPED };
 
 /** Said under a turn whose run ended without telling this browser. */
 export const RUN_ENDED_UNHEARD = FAILURE_WORDS.endedUnheard.words;
