@@ -5,7 +5,8 @@
  * SEEN IN REAL USE (WebKit and Chromium): a shared conversation's head had no
  * Conversation options at all, so a member had no Leave group there and its owner no Delete
  * subthread, and the list's "All subthread options" opened a group with nothing open. The design
- * gives whoever owns it Delete subthread, and everybody else Leave group and no Delete (H:12875).
+ * gives whoever owns it Delete subthread, and everybody else Leave group and no Delete (H:12875);
+ * the owner of a shared one also has Leave, by the one rule every menu asks (conversationEndings).
  */
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -236,10 +237,10 @@ async function options(view: ReturnType<typeof opened>) {
   // Leave or Delete waits on who the person is in it, read with its people.
   await waitFor(() =>
     expect(
-      within(menu).queryByRole("menuitem", {
+      within(menu).queryAllByRole("menuitem", {
         name: /^(Leave group|Delete subthread)$/,
-      }),
-    ).not.toBeNull(),
+      }).length,
+    ).toBeGreaterThan(0),
   );
   return menu;
 }
@@ -271,13 +272,15 @@ test("a member's Subthread options have Leave group and no Delete or Rename, and
   );
 }, 15_000);
 
-test("its owner's Subthread options have Rename and Delete subthread, and no Leave group", async () => {
+test("its owner's Subthread options have Rename, Delete subthread and Leave group beside it, as its row in the list does", async () => {
   const view = opened();
   const menu = await options(view);
   expect(within(menu).getByRole("menuitem", { name: "Rename" })).not.toBeNull();
+  // The owner of a shared conversation has Leave beside Delete (conversationEndings), as Slack,
+  // Google Chat and Teams offer an owner both, and as the list's row menu offers it.
   expect(
-    within(menu).queryByRole("menuitem", { name: "Leave group" }),
-  ).toBeNull();
+    within(menu).getByRole("menuitem", { name: "Leave group" }),
+  ).not.toBeNull();
 
   fireEvent.click(
     within(menu).getByRole("menuitem", { name: "Delete subthread" }),
