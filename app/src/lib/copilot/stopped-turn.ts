@@ -617,13 +617,34 @@ export const BOT_NOT_FOUND = "BOT_NOT_FOUND";
  * (the backend out of reach, the runtime refusing the run, a connected Bot nobody answers at) may pass
  * if sent again, so it offers Try again. Decided by the code, never by the words, which change with
  * the copy.
+ *
+ * NOR A REFUSAL WHOSE WAY ON IS A NEW CONVERSATION (`NEEDS_NEW_CONVERSATION`): the provider turned
+ * the conversation down as too long or too large, so the same conversation sent again is turned down
+ * again, and the notice offers New conversation instead, as its sentence says. FOUND ON STAGING (1.5,
+ * E2E 360): "Start a new conversation" sat beside a Try again. For a chat too long, Claude's help
+ * says to start a new conversation (support.claude.com/en/articles/12466728) and Cursor's staff a
+ * new chat (forum.cursor.com/t/147107), never to send the same one again.
  */
 export function sendsAgain(failure: {
   readonly code?: string;
   readonly retryable?: boolean;
+  readonly refusalKind?: string;
 }): boolean {
-  return failure.retryable !== false && !refusedForGood(failure.code);
+  return (
+    failure.retryable !== false &&
+    !refusedForGood(failure.code) &&
+    !NEEDS_NEW_CONVERSATION.has(failure.refusalKind ?? "")
+  );
 }
+
+/**
+ * The server's refusal kinds (`metadata.refusalKind`) whose sentence asks for a new conversation:
+ * the conversation itself is what the provider can't take.
+ */
+export const NEEDS_NEW_CONVERSATION: ReadonlySet<string> = new Set([
+  "too_long",
+  "too_large",
+]);
 
 /** What a reported failure says, as `stoppedReason` reads it. */
 function errorText(reported: unknown): string {

@@ -49109,7 +49109,7 @@ components:
           type: string
           minLength: 1
           description: 'The sentence the run ended with, as everybody in the conversation was shown it. Never more than they were shown: what a Bot itself said as it failed is not here.'
-          example: OpenBot hit an error while sending this conversation to Claude. This is a problem in OpenBot, and it has been reported. Start a new conversation to keep going.
+          example: Claude couldn't answer this request. It has been reported.
         code:
           type:
             - string
@@ -97477,7 +97477,7 @@ components:
           outcome: failed
           endedAt: '2026-11-14T12:04:10.000Z'
           failure:
-            message: OpenBot hit an error while sending this conversation to Claude. This is a problem in OpenBot, and it has been reported. Start a new conversation to keep going.
+            message: Claude couldn't answer this request. It has been reported.
             code: malformed_request
     ReplyModelPageExample:
       summary: Two replies, one written on the model Auto chose

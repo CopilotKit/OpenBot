@@ -4998,9 +4998,7 @@ components:
             was shown it. Never more than they were shown: what a Bot itself
             said as it failed is not here.
           example: >-
-            OpenBot hit an error while sending this conversation to Claude.
-            This is a problem in OpenBot, and it has been reported. Start a new
-            conversation to keep going.
+            Claude couldn't answer this request. It has been reported.
         code:
           type: [string, 'null']
           description: >-
@@ -9921,9 +9919,7 @@ components:
           endedAt: '2026-11-14T12:04:10.000Z'
           failure:
             message: >-
-              OpenBot hit an error while sending this conversation to Claude.
-              This is a problem in OpenBot, and it has been reported. Start a
-              new conversation to keep going.
+              Claude couldn't answer this request. It has been reported.
             code: malformed_request
     ConversationRunStoppingExample:
       summary: A run being stopped
