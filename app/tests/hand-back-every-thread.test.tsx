@@ -1,10 +1,11 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MessageOptions } from "@/components/channels/composer/message-options";
 import { useMainChatView } from "@/components/main-chat/use-main-chat-view";
+import { MessageBoxPlus } from "@/components/message-box/message-box";
 import { authKeys } from "@/lib/auth/queries";
 import { channelQueryOptions } from "@/lib/channels/queries";
 import { driverChanged } from "@/lib/channels/use-channel-events";
@@ -215,29 +216,57 @@ function Thread({ id }: { id: string }) {
     bots: new Map([[LEDGER.id, LEDGER]]),
   });
   if (!channel) return null;
+  const rows = [
+    ...(view.composerMenuRows ?? []),
+    // The box's own row beside it, as the message box adds one: it never names itself.
+    {
+      id: "mention",
+      label: "Mention a Bot",
+      onSelect: () => undefined,
+    },
+  ];
+  /*
+   * Both message boxes' +, each with the same rows: today's (`MessageOptions`) and the new design's
+   * (`MessageBoxPlus`). FOUND IN A REAL BROWSER: the new design's + drew its own tooltip, so a fix
+   * to one + alone left the other saying only "Message options".
+   */
   return (
     <div>
       {view.aboveComposer}
       {view.inPlaceOfComposer ?? (
-        <fieldset aria-label="Message box">
-          <MessageOptions
-            attachments
-            disabled={false}
-            iconClassName="size-4"
-            onAttach={() => undefined}
-            rows={[
-              ...(view.composerMenuRows ?? []),
-              // The box's own row beside it, as the message box adds one: it never names itself.
-              {
-                id: "mention",
-                label: "Mention a Bot",
-                onSelect: () => undefined,
-              },
-            ]}
-          />
-        </fieldset>
+        <>
+          <fieldset aria-label="Today's message box">
+            <MessageOptions
+              attachments
+              disabled={false}
+              iconClassName="size-4"
+              onAttach={() => undefined}
+              rows={rows}
+            />
+          </fieldset>
+          <fieldset aria-label="Message box">
+            <MessageBoxPlus
+              attachments
+              disabled={false}
+              menuRows={rows}
+              onAttach={() => undefined}
+            />
+          </fieldset>
+        </>
       )}
     </div>
+  );
+}
+
+/** Each box's +, by the box it sits in. */
+async function pluses(view: Opened) {
+  return Promise.all(
+    ["Today's message box", "Message box"].map(async (box) =>
+      within(await view.findByRole("group", { name: box })).getByRole(
+        "button",
+        { name: "Message options" },
+      ),
+    ),
   );
 }
 
@@ -252,14 +281,16 @@ function open(id: string) {
 
 type Opened = ReturnType<typeof open>;
 
-/** Hand back offered: the + says so, and its menu has the row. */
+/** Hand back offered: every box's + says so, and its menu has the row. */
 async function expectHandBack(view: Opened) {
-  const plus = await view.findByRole("button", { name: "Message options" });
-  await waitFor(() =>
-    expect(plus.getAttribute("title")).toBe(
-      "Attach a file or hand back to Ledger",
-    ),
-  );
+  await waitFor(async () => {
+    for (const plus of await pluses(view))
+      expect(plus.getAttribute("title")).toBe(
+        "Attach a file or hand back to Ledger",
+      );
+  });
+  const [, plus] = await pluses(view);
+  if (!plus) throw new Error("no + in the new design's box");
   await userEvent.setup({ document }).click(plus);
   // The row carries the Bot's orb, named for it, before its words.
   await view.findByRole("menuitem", { name: /Hand back to Ledger$/ });
@@ -318,9 +349,12 @@ for (const [kind, id] of [
 test("a main chat is never taken over, so it never offers Hand back", async () => {
   fresh();
   const view = open(MAIN);
-  const plus = await view.findByRole("button", { name: "Message options" });
-  expect(plus.getAttribute("title")).toBe("Message options");
+  const both = await pluses(view);
+  for (const plus of both)
+    expect(plus.getAttribute("title")).toBe("Message options");
   expect(view.queryByRole("button", { name: "Take over" })).toBeNull();
+  const [, plus] = both;
+  if (!plus) throw new Error("no + in the new design's box");
   await userEvent.setup({ document }).click(plus);
   await view.findByRole("menuitem", { name: "Mention a Bot" });
   expect(view.queryByRole("menuitem", { name: /^Hand back/ })).toBeNull();

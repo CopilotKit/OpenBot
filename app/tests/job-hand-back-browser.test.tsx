@@ -336,8 +336,16 @@ async function openJobThread(
 const options = (page: Page) =>
   page.getByRole("button", { name: "Message options" });
 
+/** The + menu's Hand back: a menu item on a laptop, a row of the sheet on a phone. */
+const handBackRow = (page: Page, phone: boolean) =>
+  page
+    .locator('[data-slot="message-box-menu"]')
+    .getByRole(phone ? "button" : "menuitem", {
+      name: new RegExp(`Hand back to ${LEAD.name}$`),
+    });
+
 /** Hand back, where the design offers it: the message box's +, which says so. */
-async function expectHandBackOffered(page: Page) {
+async function expectHandBackOffered(page: Page, phone: boolean) {
   await box(page).waitFor({ timeout: 20_000 });
   await expectSettled(() =>
     page.locator('[data-slot="driver-bar"]').count(),
@@ -346,9 +354,7 @@ async function expectHandBackOffered(page: Page) {
     `Attach a file or hand back to ${LEAD.name}`,
   );
   await options(page).click();
-  await page
-    .getByRole("menuitem", { name: `Hand back to ${LEAD.name}` })
-    .waitFor({ timeout: 20_000 });
+  await handBackRow(page, phone).waitFor({ timeout: 20_000 });
 }
 
 describe.skipIf(!asked)("Take over a job's thread, then hand it back", () => {
@@ -358,6 +364,7 @@ describe.skipIf(!asked)("Take over a job's thread, then hand it back", () => {
       ["phone", PHONE],
     ] as const)
       test(`Hand back is offered after Take over, live and after a reload, and hands the job back, on a ${size} in ${engine}`, async () => {
+        const phone = size === "phone";
         for (const theme of ["light", "dark"] as const) {
           fresh();
           let page = await openJobThread(engine, window, theme);
@@ -377,7 +384,7 @@ describe.skipIf(!asked)("Take over a job's thread, then hand it back", () => {
 
           await takeOver.click();
           // Live: the person drives, and the + offers Hand back and says so.
-          await expectHandBackOffered(page);
+          await expectHandBackOffered(page, phone);
           expect(takeOvers).toEqual([{ expectedRun: 3 }]);
           // The question stays open: taking over answered nothing.
           await page
@@ -405,10 +412,8 @@ describe.skipIf(!asked)("Take over a job's thread, then hand it back", () => {
 
           // After a reload: read from the server, the same.
           page = await openJobThread(engine, window, theme);
-          await expectHandBackOffered(page);
-          await page
-            .getByRole("menuitem", { name: `Hand back to ${LEAD.name}` })
-            .click();
+          await expectHandBackOffered(page, phone);
+          await handBackRow(page, phone).click();
           const dialog = page.getByRole("dialog", {
             name: `Hand back ${TITLE} to ${LEAD.name}?`,
           });
