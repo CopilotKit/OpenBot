@@ -36,6 +36,7 @@ import {
   restoreEntryMutationOptions,
 } from "@/lib/inbox/mutations";
 import { useInbox } from "@/lib/inbox/queries";
+import { keepsPlace } from "@/lib/list-place";
 import { failureSaid } from "@/lib/load-failure";
 import { entryPlace } from "@/lib/tasks-list/place";
 import { queryClient } from "@/query-client";
@@ -343,7 +344,7 @@ export function InboxPage({
         <CheckNow zone={inbox.list.data?.day?.timeZone} />
         <InboxOptions />
       </header>
-      <div className="inbox-body" {...SCROLL_ROOT}>
+      <div className="inbox-body" {...SCROLL_ROOT} {...keepsPlace("inbox")}>
         {/* biome-ignore lint/a11y/useSemanticElements: pressed buttons that pick a view, as the design names them; a fieldset is a form's. */}
         <div aria-label="Inbox status" className="inbox-tabs" role="group">
           {INBOX_TABS.map((one) => (
