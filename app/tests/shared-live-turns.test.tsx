@@ -248,7 +248,7 @@ test("the join asks for this Bot's turn", async () => {
 });
 
 /**
- * FOUND ON STAGING (1.5, 351 and 358): a first message's line is running a moment before its Bot's
+ * SEEN IN REAL USE: a first message's line is running a moment before its Bot's
  * run begins, and a token asked for then was refused (409, logged as an error in the browser), so
  * the first turn was never followed live. The join waits on the run status, an ordinary answer.
  */

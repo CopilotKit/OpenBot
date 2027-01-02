@@ -45,7 +45,7 @@ export function attentionOf(
  * waited on ended with it, so it is never For review, whatever a list read before the stop still
  * says. Something asked in that conversation after the stop is new, and counts.
  *
- * FOUND ON STAGING (1.5, build 347): a job the person stopped while it waited on them still sat
+ * SEEN IN REAL USE: a job the person stopped while it waited on them still sat
  * under For review with the error mark, after its subthread had ended.
  */
 export function endedByStop(

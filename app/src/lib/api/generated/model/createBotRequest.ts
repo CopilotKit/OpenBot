@@ -25,6 +25,7 @@ export interface CreateBotRequest {
   endpoint?: BotEndpoint;
   auth?: BotKey;
   isolated?: BotIsolated;
+  /** What a Bot with no endpoint is told, 1 to 5000 characters once trimmed, kept apart from roleDescription, which the people who use it read. Only whoever may manage the Bot reads them back (getBotDetermined). Absent, the Bot runs on its roleDescription, as before, and that roleDescription is then shown only to whoever may manage it. Ignored with an endpoint. A server older than this keeps them only for the starter Bot; getDeployment says botInstructionsOnCreate where every Bot keeps them. */
   instructions?: BotInstructions;
   /** The Bot's default model and thinking level, checked as updateBot checks it. Omit, or send null, for the deployment default. */
   defaultModel?: BotDefaultModelInput | null;

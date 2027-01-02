@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type DragEvent, useId, useRef, useState } from "react";
+import { GalleryMarkdown } from "@/components/gallery/markdown";
 import {
   IconFileAttachment,
   IconFileText,
@@ -18,6 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { attachableFilesSentence } from "@/lib/channels/attachments";
+import { answerLine } from "@/lib/channels/unsent";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import { useWorkDock } from "@/lib/requests/drawn-once";
@@ -259,7 +261,7 @@ export function FileRequestDialog({
             </p>
           ) : error ? (
             <p className="file-request-error" role="alert">
-              {failureSaid(error)}
+              {failureSaid(answerLine(error))}
             </p>
           ) : null}
         </DialogBody>
@@ -365,7 +367,9 @@ export function FileRequestCard({
         </span>
         <span className="file-request-card-label">{label}</span>
       </header>
-      <p className="file-request-card-question">{question}</p>
+      <GalleryMarkdown className="card-words file-request-card-question">
+        {question}
+      </GalleryMarkdown>
       {state === "given" && given ? (
         <div className="file-request-chosen" data-slot="given-file">
           <span aria-hidden className="file-request-tile">

@@ -21,7 +21,7 @@ setDefaultTimeout(120_000);
 /**
  * A MESSAGE SENT FROM HOME INTO A BOT'S CHAT THAT WAITS ON A QUESTION, IN A REAL BROWSER.
  *
- * FOUND ON STAGING (1.5, builds 270 and 271, every run): the Bot's chat held a question it asked,
+ * SEEN IN REAL USE (every run): the Bot's chat held a question it asked,
  * and a message sent from Home with the pill on that Bot opened the chat, said the Bot was thinking,
  * and was gone. It was never stored, the Bot was never asked, the box was empty, and the dock of
  * what the Bot waits on was not there. Sent from the chat itself it went; sent from Home with no
@@ -250,7 +250,7 @@ describe.skipIf(!asked)("a message sent from Home into a Bot's chat", () => {
       });
 
   /*
-   * FOUND IN THE END-TO-END RUN (1.5, builds 270 to 275): the account's chat had a turn going that
+   * SEEN IN REAL USE: the account's chat had a turn going that
    * another browser sent, and the message sent from Home while it went was never sent at all.
    */
   for (const engine of engines)
@@ -301,7 +301,7 @@ describe.skipIf(!asked)("a message sent from Home into a Bot's chat", () => {
     });
 
   /*
-   * FOUND ON STAGING (1.5, build 270, with the replay slowed by 3 s): the conversation Home opened
+   * SEEN IN REAL USE (with the replay slowed by 3 s): the conversation Home opened
    * took its own "working" signal, sent as the message went, for the Bot answering, and kept its join
    * open for a turn that wasn't there. The message waited, drawn with "Thinking" under it, until the
    * whole replay was in, and with a replay that never ended, until the quiet watch gave up.
@@ -328,7 +328,7 @@ describe.skipIf(!asked)("a message sent from Home into a Bot's chat", () => {
     });
 
   /*
-   * FOUND IN THE END-TO-END RUN (1.5, builds 270 to 275): the page was reloaded, or closed, a second
+   * SEEN IN REAL USE: the page was reloaded, or closed, a second
    * after Home's Send, while the conversation was still joining its thread, before its run reached
    * the server. The message was drawn as sent, and after the reload it was nowhere: not stored, not
    * in the box.

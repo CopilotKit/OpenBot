@@ -8,6 +8,10 @@ import { isBotAdminSettingsRef } from "@openbot/shared/bot-admin-tools";
 import { OFFER_CHECK_IN_TOOL } from "@openbot/shared/check-in-offer";
 import { SHOW_APP_ACCESS_TOOL } from "@openbot/shared/connect-prompt";
 import {
+  CONNECTOR_RESULT_KINDS,
+  resultCardRef,
+} from "@openbot/shared/connector-results";
+import {
   DRAWN_CARDS_HEADER,
   drawnCardsValue,
   DRAWN_CARDS_PROP as SHARED_DRAWN_CARDS_PROP,
@@ -88,6 +92,14 @@ export const DRAWN_TOOL_CARDS: readonly string[] = [
   ...MEMORY_TOOLS,
 ];
 
+/**
+ * The kinds of app answer this app draws as a card of its own (`ConnectorResultCards`), whichever app
+ * answered: a calendar's events, emails, messages, files, pages, tasks, contacts. Every kind has its
+ * card (`CONNECTOR_CARDS`), so every kind is declared.
+ */
+export const RESULT_CARDS: readonly string[] =
+  CONNECTOR_RESULT_KINDS.map(resultCardRef);
+
 /** What the server offers here that changes which cards a run declares. */
 export type OfferedHere = {
   /** Bot Admin is offered (`useBotAdmin`): its tools' cards are declared, and only then. */
@@ -167,7 +179,7 @@ export function drawnCards(offered: OfferedHere): {
     ),
   );
   return {
-    tools: [...new Set([...DRAWN_TOOL_CARDS, ...settings])],
+    tools: [...new Set([...DRAWN_TOOL_CARDS, ...settings, ...RESULT_CARDS])],
     appAccess: true,
   };
 }

@@ -37,7 +37,7 @@
 /*
  * A PAGE'S OWN BACK TAKES THE CORNER (`data-page-back`): the toggle sits where the page draws its
  * Back, so a page that has one draws no toggle, as the design's Inbox pages do (a finding, Inbox from
- * a Bot's tasks). Found on staging (1.5, E2E 309): the toggle covered the finding page's Back, so the
+ * a Bot's tasks). Seen in real use: the toggle covered the finding page's Back, so the
  * page had no way back. Settings' navigation hides it the same way (settings-frame.css).
  */
 .redesign-shell:has([data-page-back]) .shell-rails-toggle:not([data-in-head]) {

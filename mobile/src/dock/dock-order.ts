@@ -183,7 +183,7 @@ function sync(
   /*
    * Opening the chat shows what it showed last (R45). What the chat asked while the person was away,
    * after the newest request they had counted (`rememberedSeen`), comes first: a dock that opened on
-   * the remembered one took the reply typed for the chat's own question (build 282). A memory that
+   * the remembered one took the reply typed for the chat's own question (seen in real use). A memory that
    * kept nothing of what was counted (an earlier build's) gives way to the chat's own, unless it is
    * the chat's own. Only on opening: a request that arrives later never takes the selection (R46).
    */

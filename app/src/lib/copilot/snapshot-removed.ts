@@ -97,8 +97,8 @@ function authoritativeActivityTypes(event: {
  * they followed. What it carries is in its order, and a copy it holds of a message under another id
  * (the same step's answer, the same calls) takes that message's place. With the ids it took away.
  *
- * WHY. A snapshot is a run's word on its own messages, not on the conversation before it. FOUND ON
- * CANDIDATE 5 (GD51-claude, 12 Dec 2026): the server carries each approval a person decides on in a
+ * WHY. A snapshot is a run's word on its own messages, not on the conversation before it. SEEN IN
+ * REAL USE (GD51-claude, 12 Dec 2026): the server carries each approval a person decides on in a
  * run of its own, from the conversation as it stood when that card was asked, and a Bot connected
  * over AG-UI ends each step with a snapshot of that input and what it added. Six cards allowed at
  * once, the page drew the conversation as it stood at the first card ("plan 1 of 4", an early step in

@@ -1185,7 +1185,7 @@ export function useRedesignAnswer(): boolean | undefined {
  * `useRedesignAnswer`, undefined while the answer is on its way (draw neither design's frame,
  * `AppFrameSkeleton`); and where the read failed with no answer kept, it throws
  * `DesignUnknownError`, so the route's error page says OpenBot isn't answering and asks again by
- * itself, never today's frame in its place. FOUND ON STAGING BUILD 311, 1 JAN 2027: the deployment
+ * itself, never today's frame in its place. SEEN IN REAL USE, 1 JAN 2027: the deployment
  * read answered 503, and Admin was drawn whole in today's design and stayed so.
  */
 export function useFrameDesign(): boolean | undefined {
@@ -1228,7 +1228,7 @@ function useDesignReads(): {
  * the one this browser kept for the person (lib/deployment/remembered-design.ts; before the signed-in
  * check knows who this is, the last one kept), else undefined: draw neither design's frame.
  *
- * Unlike `useRedesignAnswer`, not knowing is never "today's design". FOUND ON STAGING BUILD 305, 1 JAN
+ * Unlike `useRedesignAnswer`, not knowing is never "today's design". SEEN IN REAL USE, 1 JAN
  * 2027, with every answer held for 5 s: a returning person in the new design saw today's frame's
  * placeholder (its Conversations panel, square strip tiles, avatar rows) for the whole wait, because
  * the placeholder drew today's frame whenever the answer wasn't a yes.
