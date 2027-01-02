@@ -7,6 +7,7 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useEdition } from "@/components/edition/for-a-team";
+import { ConfirmDialog } from "@/components/shared-conversation/people-dialogs";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -81,19 +82,34 @@ export function DeleteConversationDialog({
     onOpenChange(false);
   };
 
+  // The subthread menu and the open subthread use the same confirmation as Leave,
+  // including its bottom sheet on phones. Deleting still acts only for this person.
+  if (subthread)
+    return (
+      <ConfirmDialog
+        action={
+          deleteChannel.isPending ? "Deleting…" : DELETE_SUBTHREAD.confirm
+        }
+        description={deleteSubthreadOutcome(title, edition)}
+        destructive
+        error={
+          deleteChannel.error ? failureSaid(deleteChannel.error) : undefined
+        }
+        onConfirm={() => void confirm()}
+        onOpenChange={onOpenChange}
+        open={open}
+        pending={deleteChannel.isPending}
+        title={DELETE_SUBTHREAD.title}
+      />
+    );
+
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>
-            {subthread
-              ? DELETE_SUBTHREAD.title
-              : deleteConversationQuestion(title)}
-          </DialogTitle>
+          <DialogTitle>{deleteConversationQuestion(title)}</DialogTitle>
           <DialogDescription>
-            {subthread
-              ? deleteSubthreadOutcome(title, edition)
-              : deleteConversationOutcome(edition)}
+            {deleteConversationOutcome(edition)}
           </DialogDescription>
         </DialogHeader>
         {deleteChannel.error ? (

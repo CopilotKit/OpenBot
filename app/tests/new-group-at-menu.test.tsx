@@ -12,13 +12,19 @@ import {
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import { channelKeys } from "@/lib/channels/queries";
 import {
   type DeploymentCapabilities,
   deploymentKeys,
 } from "@/lib/deployment/queries";
+import { setCurrentOrganization } from "@/lib/organizations/current";
 import { Route as ChannelNewRoute } from "@/routes/_authed/_app/channel/new";
 import { BOT_GRANTS_READ_PATH } from "./bot-grants-api";
-import { CONVERSATIONS_PATH, conversationPath } from "./conversations-api";
+import {
+  CONVERSATIONS_PATH,
+  conversationPath,
+  delayedBody,
+} from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -227,7 +233,7 @@ function renderNewConversation(agents: AgentProfile[]) {
         <RouterProvider router={router} />
       </QueryClientProvider>,
     ),
-    { router },
+    { router, queryClient },
   );
 }
 
@@ -375,3 +381,56 @@ test("a new conversation with its one Bot picked offers that Bot to @, and sends
     ),
   ).toBe(false);
 });
+
+test.each([
+  { group: true, id: "group-1", back: false },
+  { group: true, id: "group-1", back: true },
+  { group: false, id: "channel-1", back: false },
+])(
+  "leaving the workspace retires a pending first send to $id (return immediately: $back)",
+  async ({ group, id, back }) => {
+    const delayed = delayedBody();
+    const respond = globalThis.fetch;
+    globalThis.fetch = (async (
+      input: Parameters<typeof fetch>[0],
+      init?: RequestInit,
+    ) => {
+      const response = await respond(input, init);
+      return init?.method === "POST" && response.status === 201
+        ? delayed.hold(response, init.signal)
+        : response;
+    }) as typeof fetch;
+    try {
+      const view = renderNewConversation([CLAUDE, ASSISTANT]);
+      const user = userEvent.setup({ document });
+      if (group) await addToTo(view, ASSISTANT.name);
+      await addToTo(view, CLAUDE.name);
+      const editor = await view.findByRole("textbox", {
+        hidden: true,
+        name: "Message",
+      });
+      await user.click(editor);
+      await user.keyboard("hello{Enter}");
+      await delayed.reading;
+      expect(sent.at(-1)).toMatchObject({
+        method: "POST",
+        path: CONVERSATIONS_PATH,
+      });
+      const writes = sent.length;
+      view.unmount();
+      setCurrentOrganization("elsewhere");
+      if (back) setCurrentOrganization("default");
+      delayed.finish();
+      await settleReactWork();
+      expect(sent.slice(writes)).toEqual([]);
+      expect(
+        view.queryClient.getQueryData(channelKeys.detail(id)),
+      ).toBeUndefined();
+      expect(view.router.state.location.pathname).toBe("/channel/new");
+    } finally {
+      delayed.finish();
+      globalThis.fetch = respond;
+      setCurrentOrganization("default");
+    }
+  },
+);

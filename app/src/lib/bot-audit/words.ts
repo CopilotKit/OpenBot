@@ -209,12 +209,15 @@ export function cacheShareWords(tokens: BotRunTraceTokens): string {
   return share === null ? "" : `${Math.round(share * 100)}% read from cache`;
 }
 
-/** A model call's four counts, as its cache card lists them. A count not reported is a dash. */
+/** What a figure the provider left out says, to a screen reader and on hover; the card draws a dash. */
+export const NOT_REPORTED = "Not reported";
+
+/** A model call's four counts, as its cache card lists them. A count not reported is null. */
 export function cacheFigures(
   tokens: BotRunTraceTokens,
-): { label: string; value: string }[] {
+): { label: string; value: string | null }[] {
   const figure = (value: number | null) =>
-    value === null ? "—" : count(value);
+    value === null ? null : count(value);
   return [
     { label: "Cache read", value: figure(tokens.cacheRead) },
     { label: "Cache write", value: figure(tokens.cacheWrite) },

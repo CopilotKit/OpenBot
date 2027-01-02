@@ -16,6 +16,12 @@ export function shortWhen(iso: string | null | undefined, now = new Date()) {
     });
   if (days === 1) return "Yesterday";
   if (days > 1 && days < 7) return formatDate(date, { weekday: "long" });
+  return shortDate(date, now);
+}
+
+/** A calendar date like "Dec 8", with the year only outside the phone's current year. */
+export function shortDate(at: Date | string, now = new Date()) {
+  const date = at instanceof Date ? at : new Date(at);
   return formatDate(date, {
     month: "short",
     day: "numeric",

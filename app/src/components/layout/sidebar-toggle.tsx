@@ -140,7 +140,7 @@ function TodaysSidebarToggle({ className }: { className?: string }) {
  */
 export function SidebarToggleBar({ children }: { children?: ReactNode }) {
   return (
-    <div className="h-12 shrink-0 flex items-center px-3">
+    <div className="h-[48px] shrink-0 flex items-center px-[12px] phone:ps-[8px]">
       <SidebarToggle />
       {children ? <div className="ml-auto">{children}</div> : null}
     </div>

@@ -7,6 +7,12 @@
  * back one page at a time as `{ credentials, nextCursor }`, `null` ending it.
  */
 
+import type {
+  ImageModelOption,
+  ModelCatalogue,
+  ModelOption,
+} from "@/lib/api/generated/model";
+
 /**
  * The Response a real `fetch` returns. Read before any test registers happy-dom, as each test file
  * that needs it does at its top.
@@ -87,6 +93,25 @@ export function catalogueBody(
     choosable: catalogue.choosable ?? extra.choosable ?? true,
     listed: catalogue.listed ?? extra.listed ?? true,
     ...catalogue,
+  };
+}
+
+/** A ready provider's Images row reads the offered catalogue, including when it has no image model. */
+export function providerCatalogue(
+  source: ModelCatalogue["source"],
+  model: ModelOption,
+  imageModels: ImageModelOption[] = [],
+): ModelCatalogue {
+  return {
+    provider: model.vendor === "anthropic" ? "anthropic" : "openai",
+    source,
+    exposure: "allowed",
+    default: model.id,
+    models: [model],
+    listed: true,
+    choosable: false,
+    imageModels,
+    imageModel: imageModels[0]?.id ?? null,
   };
 }
 

@@ -87,6 +87,8 @@ export type DockAction =
       remembered?: string | null;
       /** When the newest request counted was raised, as the memory kept it (dock-memory.ts). */
       rememberedSeen?: number | null;
+      /** The ids already counted, in the order the person last saw them. */
+      rememberedOrder?: readonly string[] | null;
       short?: boolean;
     }
   | { type: "select"; id: string }
@@ -130,16 +132,22 @@ function sync(
   const later = new Set(
     action.items.filter((item) => item.later).map((item) => item.id),
   );
-  const shown = state.order.filter((id) => items.has(id));
-  const known = new Set(state.order);
+  const restored = state.order.length === 0 ? action.rememberedOrder : null;
+  const known = new Set(restored ?? state.order);
+  const shown = [...known].filter((id) => items.has(id));
   const arrivals = action.items
     .filter((item) => !known.has(item.id))
     .sort((a, b) => rank(a) - rank(b) || b.at - a.at);
   const arrived = arrivals.map((item) => item.id);
   // What the chat the person is in just asked, named while a reply is written (never selected).
   const askedHere = arrivals.filter((item) => item.here).map((item) => item.id);
-  // Everything that arrives joins after what is shown, before Later: nothing moves ahead of it (R46).
-  const order = laterLast([...shown, ...arrived], later);
+  // New questions here lead on reopening. Once open, arrivals follow what is shown (R46).
+  const order = laterLast(
+    restored
+      ? [...askedHere, ...shown, ...arrived.slice(askedHere.length)]
+      : [...shown, ...arrived],
+    later,
+  );
   const firstFill = state.order.length === 0 && order.length > 0;
 
   if (order.length === 0)
@@ -184,8 +192,9 @@ function sync(
   }
   /*
    * Opening the chat shows what it showed last (R45). What the chat asked while the person was away,
-   * after the newest request they had counted (`rememberedSeen`), comes first: a dock that opened on
-   * the remembered one took the reply typed for the chat's own question (build 282). A memory that
+   * absent from the saved order (or newer than an earlier build's `rememberedSeen`), comes first:
+   * a dock that opened on the remembered one took the reply typed for the chat's own question
+   * (build 282). A memory that
    * kept nothing of what was counted (an earlier build's) gives way to the chat's own, unless it is
    * the chat's own. Only on opening: a request that arrives later never takes the selection (R46).
    */
@@ -194,7 +203,9 @@ function sync(
     const seen = action.rememberedSeen ?? null;
     if (selectedId === action.remembered && seen !== null) {
       const askedSince = waitingHere.find(
-        (id) => (items.get(id)?.at ?? Number.NEGATIVE_INFINITY) > seen,
+        (id) =>
+          restored != null ||
+          (items.get(id)?.at ?? Number.NEGATIVE_INFINITY) > seen,
       );
       if (askedSince) selectedId = askedSince;
     } else if (items.get(selectedId)?.here !== true && waitingHere[0])

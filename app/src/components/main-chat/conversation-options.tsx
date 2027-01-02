@@ -1,5 +1,10 @@
 import { CHECKS_SAID } from "@openbot/shared/coordinator";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
   type ReactNode,
@@ -39,7 +44,7 @@ import { maySubthreadMove } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import { ownsConversation } from "@/lib/channels/owner";
 import type { AgentChannel, ChannelSummary } from "@/lib/channels/queries";
-import { channelKeys } from "@/lib/channels/queries";
+import { channelKeys, channelListQueryOptions } from "@/lib/channels/queries";
 import {
   useChangesConversationBots,
   useOffersConversationFiles,
@@ -58,13 +63,13 @@ import { useStartSubthread } from "./use-start-subthread";
  * main chat and **Subthread options** on a subthread (prototype `conversationMenu`, its `#chatMore`).
  * Each row opens what 1.5 already has for it; nothing here is a second way of doing a thing.
  *
- * - The main chat's keeps its Delete and Move to… where they were (the Bot's panel behind the gear):
- *   the design leaves them off it, and neither is changed here.
+ * - Pin conversation lives here now that the gear opens Bot settings. Main chats never offer
+ *   Delete or Move to….
  * - A subthread's Move to… is offered only where the design offers it (`maySubthreadMove`): one the
  *   person drives, alone with its Bot, idle, with no call on.
  * - Archive offers Undo through the frame's one Undo, the list's own (`useSharedUndo`). Pin has none,
  *   as in the design.
- * - On a phone the head's Files, Canvas, Computer and its gear (This conversation's Bot) give way to
+ * - On a phone the head's Files, Canvas and Computer give way to
  *   rows here (`tools`), its Add people to Start a group, and on the narrowest phones Call does too.
  */
 
@@ -73,8 +78,6 @@ export type HeadTools = {
   files?: () => void;
   canvas?: () => void;
   computer?: () => void;
-  /** The head's gear: this conversation's Bot, with its Pin, Move to… and Delete. */
-  conversationBot?: () => void;
 };
 
 type Row = {
@@ -82,6 +85,7 @@ type Row = {
   label: string;
   icon: ReactNode;
   run: () => void;
+  disabled?: boolean;
   danger?: boolean;
   /** A rule before it. */
   ruleBefore?: boolean;
@@ -192,6 +196,12 @@ export function ConversationOptions({
     enabled: place?.kind === "subthread",
   });
   const [open, setOpen] = useState(false);
+  // The sidebar omits main chats. As in ConversationActions, the first roster page holds every
+  // pin. Only ask for it when opening a main chat's menu without a known row.
+  const roster = useInfiniteQuery({
+    ...channelListQueryOptions(),
+    enabled: open && place?.kind === "main" && !summary,
+  });
   const [renaming, setRenaming] = useState(false);
   const [moving, setMoving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -277,12 +287,6 @@ export function ConversationOptions({
         icon: <ChatIcon.files />,
         run: tools.files,
       },
-    tools.conversationBot && {
-      key: "conversation-bot",
-      label: "This conversation's Bot",
-      icon: <ChatIcon.conversationBot />,
-      run: tools.conversationBot,
-    },
   ];
   const toolRows = maybeTools.filter((row): row is Row => Boolean(row));
   const more: Row[] = [
@@ -303,6 +307,18 @@ export function ConversationOptions({
     },
   ];
 
+  const pinLabel = pinned ? "Unpin" : "Pin";
+  const pin: Row = {
+    key: "pin",
+    label: main ? `${pinLabel} conversation` : pinLabel,
+    icon: <ChatIcon.pin />,
+    disabled: setPinned.isPending || (main && !summary && !roster.isSuccess),
+    run: () =>
+      setPinned.mutate(
+        { channelId: channel.id, pinned: !pinned },
+        { onError: said },
+      ),
+  };
   const rows: Row[] = main
     ? [
         {
@@ -313,6 +329,7 @@ export function ConversationOptions({
         },
         ...people,
         ...toolRows,
+        pin,
         {
           key: "tasks",
           label: "Tasks",
@@ -366,16 +383,7 @@ export function ConversationOptions({
               },
             ]
           : []),
-        {
-          key: "pin",
-          label: pinned ? "Unpin" : "Pin",
-          icon: <ChatIcon.pin />,
-          run: () =>
-            setPinned.mutate(
-              { channelId: channel.id, pinned: !pinned },
-              { onError: said },
-            ),
-        },
+        pin,
         ...(movable
           ? [
               {
@@ -457,6 +465,7 @@ export function ConversationOptions({
             ) : null,
             <DropdownMenuItem
               data-action={row.key}
+              disabled={row.disabled}
               key={row.key}
               onClick={row.run}
               variant={row.danger ? "destructive" : "default"}
@@ -495,6 +504,7 @@ export function ConversationOptions({
         }
         onOpenChange={setDeleting}
         open={deleting}
+        subthread
         title={title}
       />
     </>

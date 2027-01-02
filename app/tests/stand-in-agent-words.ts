@@ -6,6 +6,8 @@ import { DANA, type SeedArtifact } from "./artifacts-api";
  * agent makes.
  */
 
+/** The saved call that the first typed follow-up should bring along. */
+export const PREVIOUS_CALL = "Keep the weekend trip under $500.";
 /** What the person asks the Bot for: an answer it draws in the canvas. */
 export const ASKED = "Plan a weekend trip budget I can change.";
 /** What the Bot says under the budget it drew. */

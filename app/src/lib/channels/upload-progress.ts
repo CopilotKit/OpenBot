@@ -37,7 +37,10 @@ export class UploadCancelled extends Error {
  * Start following one file's upload. `sent` reports the bytes the server has, or is being sent, so
  * far; `signal` is aborted when the person removes the file; `done` forgets it once it has settled.
  */
-export function trackUpload(file: File): {
+export function trackUpload(
+  file: File,
+  visit: AbortSignal,
+): {
   sent: (bytes: number) => void;
   signal: AbortSignal;
   done: () => void;
@@ -47,6 +50,8 @@ export function trackUpload(file: File): {
     percent: 0,
     controller: new AbortController(),
   };
+  const leave = () => entry.controller.abort(visit.reason);
+  visit.addEventListener("abort", leave, { once: true });
   tracked.set(file, entry);
   changed();
   return {
@@ -65,6 +70,7 @@ export function trackUpload(file: File): {
     },
     signal: entry.controller.signal,
     done: () => {
+      visit.removeEventListener("abort", leave);
       if (tracked.get(file) !== entry) return;
       tracked.delete(file);
       changed();

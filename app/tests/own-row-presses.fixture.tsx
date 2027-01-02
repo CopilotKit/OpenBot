@@ -15,7 +15,6 @@ import { PageShell } from "@/components/layout/page-shell";
 import { OrganizationSettingsPage } from "@/components/organizations/organization-settings-page";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { Bot } from "@/lib/api/generated/model";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { identityKeys } from "@/lib/identity/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -25,6 +24,7 @@ import { Route as BrowseRoute } from "@/routes/_authed/_app/connections.browse.c
 import { Route as ComponentRoute } from "@/routes/_authed/admin/components/$name";
 import { Route as PeopleRoute } from "@/routes/_authed/admin/people";
 import { PauseControl } from "@/skins/opendots/frame";
+import { EXPENSES } from "./own-row-presses.bot";
 
 /**
  * The screens whose presses wait on their own row, or say why the server refused them, as pages of
@@ -75,32 +75,6 @@ queryClient.setQueryData(identityKeys.providers(), {
   slack: false,
   github: false,
 });
-
-/** The Bot the Bot's page and the pause control are about, in the API's own shape. */
-const EXPENSES: Bot = {
-  id: "expenses",
-  name: "Expense Review",
-  title: "",
-  roleDescription: "Reviews expense reports before they are paid.",
-  avatarSeed: "Expense Review",
-  visibility: "private",
-  hidden: false,
-  pinned: false,
-  systemOwned: false,
-  endpoint: null,
-  hasAuth: false,
-  hasCallbackToken: false,
-  isolated: false,
-  canManage: false,
-  mine: true,
-  assignedToMe: false,
-  lastConversationAt: null,
-  builtIn: true,
-  runsOnOpenBotModel: true,
-  keyFromOpenBot: true,
-  isolationActive: false,
-  isolationOffReason: null,
-};
 
 const search = new URLSearchParams(location.search);
 

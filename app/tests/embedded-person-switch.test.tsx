@@ -11,7 +11,6 @@ import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComposerDraft } from "@/components/channels/composer/draft";
 import { ConversationView } from "@/components/channels/conversation-view";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { authKeys } from "@/lib/auth/queries";
 import { noteFailure, recentFailures } from "@/lib/bug-reports/recent-failures";
 import { configureEmbed, resetEmbedForTests } from "@/lib/embed/config";
@@ -19,6 +18,7 @@ import { EMBED_SESSION_PATH, embedSessionDeps } from "@/lib/embed/session";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as AuthedRoute } from "@/routes/_authed";
+import { OrganizationsServed } from "./organizations-served";
 import { nativeFetch, pageFetch } from "./page-fetch";
 import { settleReactWork } from "./settle-react-work";
 
@@ -59,7 +59,12 @@ const PEOPLE = {
   ben: { id: "person-ben", email: "ben@example.com", name: "Ben Ito" },
 };
 
+const organizations = new OrganizationsServed([
+  { id: "org_acme", slug: "acme", name: "Acme", role: "member" },
+]);
+
 async function answer(request: Request): Promise<Response> {
+  const page = organizations.answer(request);
   const path = new URL(request.url).pathname;
   if (path === EMBED_SESSION_PATH) {
     const { assertion } = (await request.json()) as { assertion: string };
@@ -71,23 +76,7 @@ async function answer(request: Request): Promise<Response> {
       { status: 401, code: "UNAUTHENTICATED", detail: "Sign in to OpenBot." },
       { status: 401, headers: { "content-type": "application/problem+json" } },
     );
-  if (path === "/api/v2/people/me/organizations")
-    return NativeResponse.json(
-      ListOrganizationsResponse.parse({
-        organizations: [
-          {
-            id: "org_acme",
-            slug: "acme",
-            name: "Acme",
-            role: "member",
-            active: true,
-            personal: false,
-          },
-        ],
-        canCreate: false,
-        nextCursor: null,
-      }),
-    );
+  if (page) return NativeResponse.json(page);
   if (path === "/api/v2/organizations/org_acme/people/me")
     return NativeResponse.json({
       person: {

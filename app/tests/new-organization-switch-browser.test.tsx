@@ -333,8 +333,18 @@ describe.skipIf(!asked)("a new organization is where the person works", () => {
           });
 
           await createFromMenu(page, MADE.name, engine, look);
-          // Asked in place; Continue takes the page through the hosted sign-in and back.
-          await page.getByRole("button", { name: "Continue" }).press("Enter");
+          // The renewal dialog opens above New organization with Continue already focused.
+          // Use the keyboard directly so the test cannot put focus there on the person's behalf.
+          const proceed = page
+            .getByRole("alertdialog")
+            .getByRole("button", { name: "Continue", exact: true });
+          await proceed.waitFor();
+          await expectSettled(() =>
+            proceed.and(page.locator(":focus")).count(),
+          ).toBe(1);
+          expect(server.creates).toHaveLength(1);
+          expect(server.creates[0]).toBeTruthy();
+          await page.keyboard.press("Enter");
           // The create is sent again, once, with its own key.
           await expectSettled(() => server.creates.length).toBe(2);
           expect(server.creates[1]).toBe(server.creates[0]);
