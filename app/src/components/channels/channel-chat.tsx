@@ -225,6 +225,7 @@ import { holdPartOfHistory } from "@/lib/copilot/run-parts";
 import { useRunUnheard } from "@/lib/copilot/run-truth";
 import { releaseServerOwnedInterrupts } from "@/lib/copilot/server-owned-interrupts";
 import { watchSnapshotRemovals } from "@/lib/copilot/snapshot-removed";
+import { startRun, turnAsked } from "@/lib/copilot/start-run";
 import {
   lastAsk,
   useStoppedTurnDismissal,
@@ -3301,6 +3302,8 @@ export function ChannelChat({
     sent?: Message,
     firstTaskRun?: FirstTaskRun,
   ) => {
+    // Whose turn this is, before anything it waits on (lib/copilot/start-run.ts).
+    const askedIn = turnAsked();
     // Wait briefly for the runtime agent instance before adding the message.
     if (!isReadyRef.current) {
       await Promise.race([
@@ -3644,15 +3647,19 @@ export function ChannelChat({
           voiceHistory,
           () =>
             whileObserved(target, () =>
-              copilotkit.runAgent({
-                agent: target,
-                ...(!carriedOn && firstTaskRun
-                  ? { runId: firstTaskRun.runId }
-                  : {}),
-                ...(!carriedOn && reportOnboarding
-                  ? { forwardedProps: { openbotOnboarding: firstTaskRun } }
-                  : {}),
-              }),
+              startRun(
+                copilotkit,
+                {
+                  agent: target,
+                  ...(!carriedOn && firstTaskRun
+                    ? { runId: firstTaskRun.runId }
+                    : {}),
+                  ...(!carriedOn && reportOnboarding
+                    ? { forwardedProps: { openbotOnboarding: firstTaskRun } }
+                    : {}),
+                },
+                askedIn,
+              ),
             ),
         );
         const ended = await Promise.race([
@@ -4396,8 +4403,9 @@ export function ChannelChat({
    * the agent refused on its own checks reaches no subscriber, and nothing else would say it. One
    * that failed on the way is already said under the transcript, by the same `fail` as any turn.
    */
-  const answerBotWait = (resume: InterruptAnswer[]) =>
-    duringTurn(async () => {
+  const answerBotWait = (resume: InterruptAnswer[]) => {
+    const askedIn = turnAsked();
+    return duringTurn(async () => {
       const target = agentRef.current;
       setRunError(null);
       turnFailure.current = null;
@@ -4425,7 +4433,7 @@ export function ChannelChat({
       setRunsInFlight((count) => count + 1);
       try {
         await whileObserved(target, () =>
-          copilotkit.runAgent({ agent: target, resume }),
+          startRun(copilotkit, { agent: target, resume }, askedIn),
         );
       } finally {
         watching.unsubscribe();
@@ -4441,6 +4449,7 @@ export function ChannelChat({
       if (!started && turnFailure.current === null)
         throw new Error(ANSWER_NOT_SENT);
     });
+  };
 
   useEffect(() => {
     /*
@@ -5574,11 +5583,12 @@ export function ChannelChat({
                   agent={agent}
                   ready={isReady && !restoring && !copyShown && channel.active}
                   run={async (input) => {
+                    const askedIn = turnAsked();
                     setRunsInFlight((count) => count + 1);
                     try {
                       // `resume` names the wait the agent holds for the call it answers.
                       await whileObserved(agent, () =>
-                        copilotkit.runAgent({ agent, ...input }),
+                        startRun(copilotkit, { agent, ...input }, askedIn),
                       );
                     } finally {
                       setRunsInFlight((count) => count - 1);
