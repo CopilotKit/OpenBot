@@ -49291,6 +49291,36 @@ components:
           type: string
           format: date-time
           description: When it was last brought in or brought up to date.
+    ConversationOthers:
+      type: object
+      description: 'For a shared conversation: who else is in it, as the caller may see them, so an app can call it after them until it has a name or anybody''s first words (summary, opening), as group chats are called after their members. The people in it other than the caller, in the order they joined, each by name (their email where they have none), then its Bots after the one it was started with, each by the name it has now. Sent with shared, and only where somebody besides the caller and its first Bot is in it. Absent for any other conversation and from a server that predates it, where an app calls it what it calls any conversation with no name yet.'
+      required:
+        - names
+        - more
+      properties:
+        names:
+          type: array
+          maxItems: 5
+          description: The first of them, by name, at most five.
+          items:
+            type: string
+        more:
+          type: integer
+          minimum: 0
+          description: How many more there are beyond names.
+    ConversationSharingBot:
+      type: object
+      description: A Bot whose audience a shared conversation reaches.
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          description: The Bot's id.
+        name:
+          type: string
+          description: The Bot's name, as the conversation's members read it.
     ConversationAudience:
       type: object
       description: Whether a shared conversation reaches the audience of its Bots. Present on a conversation only where getDeployment says botAdmin.
@@ -49304,6 +49334,12 @@ components:
         shareable:
           type: boolean
           description: 'Whether its starter may share it with its Bots'' audience (setConversationAudience): only one started while one of its Bots shared its conversations.'
+        sharedBy:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ConversationSharingBot'
+          description: 'The Bots that share it with their audience right now, so the app names the Bots whose people can read it: each one the conversation was started with while its Share conversations was on, and whose Share conversations is still on. Empty when none does, private or not. Absent from an older server: the app then names no Bot, and never guesses one from the conversation''s members.'
     ConversationMemberAccess:
       type: string
       x-extensible-enum:
@@ -49494,6 +49530,8 @@ components:
         shared:
           type: boolean
           description: 'Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.'
+        others:
+          $ref: '#/components/schemas/ConversationOthers'
         audience:
           $ref: '#/components/schemas/ConversationAudience'
         access:
@@ -49657,6 +49695,8 @@ components:
         shared:
           type: boolean
           description: 'Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.'
+        others:
+          $ref: '#/components/schemas/ConversationOthers'
         unavailableBot:
           $ref: '#/components/schemas/LostBot'
           description: 'Present when the caller can no longer use the conversation''s Bot: it isn''t shared with them any more, or it was deleted. They can still read the conversation, and the Bot can''t reply until its owner shares it with them again. Present when the conversation is read by its id, for a conversation with one Bot.'
@@ -67579,7 +67619,8 @@ components:
             - error_boundary
             - window_error
             - unhandled_rejection
-          description: How the app caught it. error_boundary when its error screen was shown, window_error for an error the page threw, and unhandled_rejection for a promise nobody handled.
+            - message_not_sent
+          description: How the app caught it. error_boundary when its error screen was shown, window_error for an error the page threw, unhandled_rejection for a promise nobody handled, and message_not_sent for a person's message the app said was not sent without its request reaching OpenBot, its type MessageNotSent and its message the reason by name (never the message's words).
         type:
           type: string
           description: The error's name, such as TypeError.
@@ -99791,6 +99832,7 @@ components:
       value:
         private: true
         shareable: true
+        sharedBy: []
     BotRoutineEventCatalogueExample:
       summary: A Bot with Gmail and HubSpot on, and HubSpot not connected by the caller.
       value:

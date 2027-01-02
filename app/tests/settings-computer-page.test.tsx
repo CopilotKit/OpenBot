@@ -24,10 +24,10 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor } from "@testing-library/react";
-import type { ComponentType } from "react";
-import type { DesktopStatus } from "@/lib/desktop/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import type { DesktopStatus } from "@/lib/desktop/queries";
 import { Route as ComputerRoute } from "@/routes/_authed/settings/computer";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 const STATUS: DesktopStatus = {
@@ -109,10 +109,11 @@ function renderPage(
     localEvaluation: edition === "personal",
     edition,
   });
-  const Page = ComputerRoute.options.component as ComponentType;
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => <Page /> }),
-    history: createMemoryHistory({ initialEntries: [options.at ?? "/"] }),
+    routeTree: routeTreeWith(createRootRoute(), [real(ComputerRoute)]),
+    history: createMemoryHistory({
+      initialEntries: [options.at ?? "/settings/computer"],
+    }),
   });
   return render(
     <QueryClientProvider client={queryClient}>
@@ -131,7 +132,7 @@ async function descriptionOf(view: ReturnType<typeof render>) {
 }
 
 test("the extension's Browsers lands on the Browsers section, scrolled into view", async () => {
-  const view = renderPage("team", { at: "/#browsers" });
+  const view = renderPage("team", { at: "/settings/computer#browsers" });
   await descriptionOf(view);
   await waitFor(() => expect(scrolledTo).toContain("browsers"));
   expect(view.container.querySelector("#browsers")).not.toBeNull();
@@ -139,7 +140,10 @@ test("the extension's Browsers lands on the Browsers section, scrolled into view
 
 test("Desktop's Status lands on This computer, scrolled to once its section draws", async () => {
   statusDelay = 150;
-  const view = renderPage("team", { desktop: true, at: "/#this-computer" });
+  const view = renderPage("team", {
+    desktop: true,
+    at: "/settings/computer#this-computer",
+  });
   await descriptionOf(view);
   expect(view.container.querySelector("#this-computer")).toBeNull();
   await waitFor(() => expect(scrolledTo).toContain("this-computer"), {

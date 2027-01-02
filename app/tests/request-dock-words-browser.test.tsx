@@ -1,8 +1,15 @@
 import { afterAll, beforeAll, beforeEach, describe } from "bun:test";
 import type { Browser, Page } from "playwright-core";
+import type { BotRequest } from "@/lib/api/generated/model";
 import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
 import { launchBrowserEngines } from "./browser-engines";
+import {
+  approvalRequest,
+  interruptRequest,
+  questionRequest,
+  runLimitRequest,
+} from "./bot-requests.data";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   BOT_ID,
@@ -26,7 +33,8 @@ setDefaultTimeout(60_000);
  * words as one run-on paragraph ("- Job 1: … - Job 2: …"). Here, on the real conversation with the
  * app's stylesheet, the dock's card shows real list items and bold, the same as the chat's reply of
  * the same words, for a Bot of OpenBot's own and for a Bot connected over AG-UI (its interrupt, as the
- * requests API hands it on), and an approval's line break stays a line break.
+ * requests API hands it on), and an approval's line break stays a line break. The box that answers a
+ * question outside a conversation draws it the same way, in the heading that names the box.
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/request-dock-words-browser.test.tsx
  *
@@ -43,100 +51,85 @@ const PHONE = { width: 390, height: 844 };
 
 const REQUESTS = "/api/v2/organizations/default/people/me/requests";
 
-/** A Bot's words with a list and bold in them, as a Bot writes a question about the work under way. */
-const LISTED = [
-  "These jobs are running now:",
-  "- **Board report**: drafting the Q4 summary",
-  "- **Invoices**: checking last month's totals",
+/**
+ * A Bot's question with bold and a list in it, word for word as a Bot asked it on a live run: the
+ * question, a blank line, then one "- " line for each choice.
+ */
+const ASKED = [
+  "Which venue should I **book** for the offsite?",
   "",
-  "Which one should stop?",
+  "- Lisbon: river view, 40 seats",
+  "- Porto: old town, 30 seats",
+  "- Madrid: near the airport, 50 seats",
 ].join("\n");
 
-/** The list's items as they read, once drawn as a list. */
+/** The list's items as they read, once drawn as a list, and the bold. */
 const ITEMS = [
-  "Board report: drafting the Q4 summary",
-  "Invoices: checking last month's totals",
+  "Lisbon: river view, 40 seats",
+  "Porto: old town, 30 seats",
+  "Madrid: near the airport, 50 seats",
 ];
-const BOLD = ["Board report", "Invoices"];
+const BOLD = ["book"];
 
-type Request = Record<string, unknown> & { id: string; state: string };
+/** The same question in one line, as a row, a card's name or the "Asked you" line says it. */
+const IN_ONE_LINE =
+  "Which venue should I book for the offsite? Lisbon: river view, 40 seats; Porto: old town, 30 seats; Madrid: near the airport, 50 seats";
 
-let raised = 0;
-function request(over: Partial<Request> & { id: string }): Request {
-  raised += 1;
-  const at = new Date(Date.UTC(2026, 11, 31, 10, raised)).toISOString();
-  return {
-    version: 1,
-    kind: "question",
-    state: "open",
-    botId: BOT_ID,
-    askingBotId: BOT_ID,
-    conversationId: CONVERSATION,
-    askedFor: "sam",
-    canAnswer: true,
-    answeredIn: "here",
-    subject: "Which job should stop?",
-    message: null,
-    raisedAt: at,
-    updatedAt: at,
-    expiresAt: null,
-    interruptId: null,
-    toolCallId: null,
-    responseSchema: null,
-    source: { kind: "question", id: over.id },
-    job: null,
-    later: null,
-    receipt: null,
-    ...over,
-  };
-}
+/** Who asks and where, the same on every card here. */
+const HERE = { botId: BOT_ID, conversationId: CONVERSATION };
 
-/** Each kind of card whose words a Bot writes, as the requests API gives it. */
+/**
+ * Each kind of card whose words a Bot writes, built as the server builds it (bot-requests.data.ts):
+ * a question's words whole as its subject, a connected Bot's prompt whole as its subject.
+ */
 const CARDS = [
   {
     name: "question",
+    oneLine: IN_ONE_LINE,
     request: () =>
-      request({
-        id: "jobs",
-        message: LISTED,
-        options: ["Board report", "Invoices"],
+      questionRequest({
+        ...HERE,
+        id: "venue",
+        minute: 1,
+        question: ASKED,
+        options: ["Lisbon", "Porto", "Madrid"],
       }),
   },
   {
     // A Bot connected over plain AG-UI asks through an interrupt; its words reach the dock unchanged.
     name: "connected-bot",
+    oneLine: IN_ONE_LINE,
     request: () =>
-      request({
-        id: "interrupt-jobs",
-        message: LISTED,
+      interruptRequest({
+        ...HERE,
+        id: "interrupt-venue",
+        minute: 2,
+        prompt: ASKED,
         interruptId: "interrupt-1",
         responseSchema: { type: "string" },
-        source: { kind: "interrupt", id: "interrupt-1" },
       }),
   },
   {
     name: "keep-going",
+    oneLine: "Keep going?",
     request: () =>
-      request({
+      runLimitRequest({
+        ...HERE,
         id: "paused",
-        kind: "run_limit",
-        subject: "Keep going?",
-        message: null,
-        allowedChoices: ["keep_going", "stop"],
-        source: { kind: "run_limit", id: "paused" },
+        minute: 3,
         pausedRun: {
           id: "0123456789abcdef0123456789abcdef",
           reason: "step_limit",
           verdict: "progressing",
           steps: 50,
           host: { kind: "task", title: "Month-end close" },
-          summary: LISTED,
+          summary: ASKED,
         },
       }),
   },
 ] as const;
 
-const api = { requests: [] as Request[] };
+const api = { requests: [] as BotRequest[] };
 
 const json = (body: unknown, status = 200) =>
   Response.json(body, {
@@ -176,14 +169,75 @@ async function requestsAt(path: string): Promise<Response | undefined> {
   return found ? json(found) : json({ title: "No such request." }, 404);
 }
 
+/** The question's reason, with a line break in it, as a Bot writes one. */
+const WHY = "All three are free that week.\nThe team is 35 people.";
+
+/** What the person sends for the Bot to ask its question with `ask_person`. */
+const ASK_ME = "Ask me where to hold the offsite";
+const ASK_CALL = "call-venue";
+
+/** The Bot's turn that asks ASKED with `ask_person`, as the runtime streams it and the thread keeps it. */
+function askPersonTurn(runId: string) {
+  const args = JSON.stringify({ question: ASKED, why: WHY });
+  const result = "Put to the person in the source conversation.";
+  return {
+    events: [
+      {
+        type: "TOOL_CALL_START",
+        toolCallId: ASK_CALL,
+        toolCallName: "ask_person",
+        parentMessageId: `asking-${runId}`,
+      },
+      { type: "TOOL_CALL_ARGS", toolCallId: ASK_CALL, delta: args },
+      { type: "TOOL_CALL_END", toolCallId: ASK_CALL },
+      {
+        type: "TOOL_CALL_RESULT",
+        messageId: `${ASK_CALL}-result`,
+        role: "tool",
+        toolCallId: ASK_CALL,
+        content: result,
+      },
+    ],
+    stored: [
+      {
+        id: `asking-${runId}`,
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: ASK_CALL,
+            type: "function",
+            function: { name: "ask_person", arguments: args },
+          },
+        ],
+      },
+      {
+        id: `${ASK_CALL}-result`,
+        role: "tool",
+        toolCallId: ASK_CALL,
+        content: result,
+      },
+    ],
+  };
+}
+
 let server: ConversationServer;
+/** The page of the box that answers a question outside a conversation (Needs you, Tasks). */
+let answering: ConversationServer;
 const browsers: [string, Browser][] = [];
 
 beforeAll(async () => {
   if (!asked) return;
   server = await startConversationServer({
-    answer: LISTED,
+    answer: ASKED,
     also: (incoming) => requestsAt(new URL(incoming.url).pathname),
+    // Asked to, the Bot asks the question with `ask_person`, as a built-in Bot does.
+    turn: ({ runId, person }) =>
+      person === ASK_ME ? askPersonTurn(runId) : undefined,
+  });
+  answering = await startConversationServer({
+    answer: ASKED,
+    fixture: "answer-dialog-words.fixture.tsx",
   });
   await launchBrowserEngines(
     await import("playwright-core"),
@@ -195,6 +249,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
   await server?.stop();
+  await answering?.stop();
 }, BROWSER_TEARDOWN_MS);
 
 beforeEach(() => {
@@ -223,6 +278,30 @@ async function open(
     document.documentElement.setAttribute("data-redesign", ""),
   );
   await box(page).waitFor();
+  return page;
+}
+
+/** The answer box, open on ASKED and its reason. */
+async function openAnswering(
+  engine: string,
+  window: { width: number; height: number },
+  theme: "light" | "dark",
+): Promise<Page> {
+  const browser = browsers.find(([name]) => name === engine)?.[1];
+  if (!browser) throw new Error(`no ${engine}`);
+  const page = await browser.newPage({
+    viewport: window,
+    colorScheme: theme,
+    reducedMotion: "reduce",
+  });
+  atTestEnd(() => page.close());
+  page.on("pageerror", (error) => console.error(error));
+  const words = new URLSearchParams({ theme, question: ASKED, why: WHY });
+  await page.goto(`${answering.origin}/?${words}`);
+  await page.evaluate(() =>
+    document.documentElement.setAttribute("data-redesign", ""),
+  );
+  await page.getByRole("dialog").waitFor({ timeout: 20_000 });
   return page;
 }
 
@@ -293,21 +372,51 @@ describe.skipIf(!asked)("a Bot's words in the dock", () => {
         // Nothing of the markdown shows as its marks.
         await expectSettled(async () => {
           const said = (await dock(page).textContent()) ?? "";
-          return said.includes("**") || said.includes("- Invoices");
+          return said.includes("**") || said.includes("- Lisbon");
         }).toBe(false);
+        // The card's heading is still a heading, and draws the question's first paragraph with its bold.
+        if (card.name !== "keep-going") {
+          const heading = dock(page).getByRole("heading", { level: 3 });
+          await expectSettled(() =>
+            heading.locator("strong").allTextContents(),
+          ).toEqual(BOLD);
+          await expectSettled(async () =>
+            ((await heading.textContent()) ?? "").trim(),
+          ).toBe("Which venue should I book for the offsite?");
+        }
+        // Where the card is named in one line (a screen reader's name for it), its plain words.
+        await expectSettled(() =>
+          dock(page).getByRole("article").getAttribute("aria-label"),
+        ).toBe(card.oneLine);
+
+        if (card.name !== "question") return;
+        // The conversation's "Asked you" line names the same question in its plain words, in one line.
+        await box(page).click();
+        await page.keyboard.insertText(ASK_ME);
+        await sendable(page);
+        await page.keyboard.press("Enter");
+        const line = page
+          .locator("details.tool-line > summary")
+          .filter({ hasText: "Asked you" });
+        await expectSettled(async () => {
+          const said = ((await line.textContent()) ?? "").replace(/\s+/g, " ");
+          return {
+            plain: said.includes(IN_ONE_LINE),
+            marks: said.includes("**") || said.includes("- Lisbon"),
+          };
+        }).toEqual({ plain: true, marks: false });
       });
     }
 
     test(`an approval's line break stays a line break, with no raw HTML, in ${engine}`, async () => {
       api.requests = [
-        request({
+        approvalRequest({
+          ...HERE,
           id: "invite",
-          kind: "approval",
-          subject: "Send the invite to Sam",
-          message:
+          minute: 4,
+          says: "Send the invite to Sam",
+          reason:
             "I'll send the invite to Sam.\nThen I'll book the room for Friday. <script>window.raw = 1</script><b onclick=\"window.raw = 2\">now</b>",
-          allowedDecisions: ["allow_once", "deny"],
-          source: { kind: "approval", id: "invite" },
         }),
       ];
       for (const theme of ["light", "dark"] as const)
@@ -334,6 +443,45 @@ describe.skipIf(!asked)("a Bot's words in the dock", () => {
       await expectSettled(() => page.evaluate(() => "raw" in window)).toBe(
         false,
       );
+    });
+
+    test(`the answer box draws the Bot's list and bold in the question that heads it, in ${engine}`, async () => {
+      for (const theme of ["light", "dark"] as const)
+        for (const window of [WIDE, PHONE]) {
+          const shown = await openAnswering(engine, window, theme);
+          await shoot(
+            shown,
+            shots,
+            `words-answer-box-${engine}-${theme}-${window.width}`,
+          );
+        }
+      const page = await openAnswering(engine, WIDE, "light");
+      await styleConversation(page);
+      // The question's first paragraph heads the box and names it for a screen reader, its bold kept;
+      // its list is drawn as a list under it.
+      const dialog = page.getByRole("dialog", {
+        name: "Which venue should I book for the offsite?",
+      });
+      await expectSettled(() =>
+        dialog
+          .getByRole("heading", { level: 2 })
+          .locator("strong")
+          .allTextContents(),
+      ).toEqual(BOLD);
+      await expectSettled(() =>
+        dialog.getByRole("listitem").allTextContents(),
+      ).toEqual(ITEMS);
+      await expectSettled(async () => {
+        const said = (await dialog.textContent()) ?? "";
+        return said.includes("**") || said.includes("- Lisbon");
+      }).toBe(false);
+      // The reason's line break stays a line break.
+      await expectSettled(() =>
+        page
+          .getByRole("dialog")
+          .locator("[data-slot=dialog-description] br")
+          .count(),
+      ).toBe(1);
     });
   }
 });

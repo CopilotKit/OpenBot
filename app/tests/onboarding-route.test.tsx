@@ -31,6 +31,7 @@ import { Route as OnboardingRoute } from "@/routes/_authed/onboarding";
 import { DEPLOYMENT_PATH } from "./admin-settings-api";
 import { type OnboardingServer, serveOnboarding } from "./onboarding-api";
 import { atStep, openOnboarding } from "./onboarding-open";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -73,34 +74,23 @@ function open(path: string, given?: ReturnType<typeof createMemoryHistory>) {
   const rootRoute = createRootRouteWithContext<RouterContext>()({
     component: Outlet,
   });
-  const authedRoute = createRoute({
-    id: "/_authed",
-    getParentRoute: () => rootRoute,
-    component: Outlet,
-  });
   const homeRoute = createRoute({
     path: "/",
-    getParentRoute: () => authedRoute,
+    getParentRoute: () => rootRoute,
     component: () => <p>Home</p>,
   });
   const settingsRoute = createRoute({
     path: "/settings",
-    getParentRoute: () => authedRoute,
+    getParentRoute: () => rootRoute,
     component: () => <p>Settings</p>,
-  });
-  const wired = (
-    OnboardingRoute as unknown as {
-      update: (options: unknown) => typeof OnboardingRoute;
-    }
-  ).update({
-    id: "/onboarding",
-    path: "/onboarding",
-    getParentRoute: () => authedRoute,
   });
   const history = given ?? createMemoryHistory({ initialEntries: [path] });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([homeRoute, settingsRoute, wired]),
+    // Onboarding under its real id (real-route-ids.ts), never moved out of the app's tree.
+    routeTree: routeTreeWith(rootRoute, [
+      homeRoute,
+      settingsRoute,
+      real(OnboardingRoute, { take: "all" }),
     ]),
     history,
     context: { queryClient },

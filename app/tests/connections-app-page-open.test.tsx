@@ -12,7 +12,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -21,6 +20,7 @@ import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as ConnectionRoute } from "@/routes/_authed/_app/connections.$key";
 import { APPS_SETTING_PATH, appsSettingResponse } from "./admin-settings-api";
 import {
@@ -35,6 +35,7 @@ import {
   connectionsCall,
   startResponse,
 } from "./connections-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -124,31 +125,13 @@ function draw() {
     role: "member",
   } as never);
   const root = createRootRoute({ component: Outlet });
-  const authed = createRoute({
-    id: "/_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-  });
-  const shell = createRoute({
-    id: "/_app",
-    getParentRoute: () => authed,
-    component: Outlet,
-  });
-  const list = createRoute({
-    path: "/connections",
-    getParentRoute: () => shell,
-    component: () => <p data-testid="connections">Connections</p>,
-  });
-  const page = (
-    ConnectionRoute as unknown as { update: (o: unknown) => unknown }
-  ).update({
-    id: "/connections/$key",
-    path: "/connections/$key",
-    getParentRoute: () => shell,
-  });
   const router = createRouter({
-    routeTree: root.addChildren([
-      authed.addChildren([shell.addChildren([list, page as never])]),
+    routeTree: routeTreeWith(root, [
+      under(AppRoute, {
+        path: "/connections",
+        component: () => <p data-testid="connections">Connections</p>,
+      }),
+      real(ConnectionRoute, { take: "all" }),
     ]),
     history: createMemoryHistory({ initialEntries: ["/connections/linear"] }),
   });

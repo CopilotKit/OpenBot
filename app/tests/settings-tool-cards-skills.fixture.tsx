@@ -24,9 +24,12 @@ import { agentKeys } from "@/lib/agents/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as MemoryRoute } from "@/routes/_authed/_app/memory";
 import { Route as MemoryImportRoute } from "@/routes/_authed/_app/memory_.import";
 import { Route as LearningRoute } from "@/routes/_authed/admin/learning";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { CALLS, type Call } from "./settings-tool-cards-skills.calls";
 
 /**
@@ -135,54 +138,40 @@ function Skill() {
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
-const appRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "app-frame",
-  component: () => (
-    <SidebarShell className="h-svh overflow-hidden">
-      <AppSidebar />
-      <SidebarInset className="min-h-0 overflow-hidden">
-        <Outlet />
-      </SidebarInset>
-    </SidebarShell>
-  ),
-});
 const app = (path: string, page: () => ReactNode) =>
-  createRoute({ getParentRoute: () => appRoute, path, component: page });
-
-const adminRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "admin-frame",
-  component: () => (
-    <SidebarShell className="h-svh overflow-hidden">
-      <AdminSidebar />
-      <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
-        <Outlet />
-      </SidebarInset>
-    </SidebarShell>
-  ),
-});
+  under(AppRoute, { path, component: page });
 
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    appRoute.addChildren([
-      app("/conversation/$scene", Conversation),
-      app("/skills", () => <SkillsSettingsPage creating={false} />),
-      app("/skills/$slug", Skill),
-      app("/memory", MemoryRoute.options.component as () => ReactNode),
-      app(
-        "/memory/import",
-        MemoryImportRoute.options.component as () => ReactNode,
+  routeTree: routeTreeWith(rootRoute, [
+    // The app's frame, as `_app` draws it around these pages.
+    real(AppRoute, {
+      component: () => (
+        <SidebarShell className="h-svh overflow-hidden">
+          <AppSidebar />
+          <SidebarInset className="min-h-0 overflow-hidden">
+            <Outlet />
+          </SidebarInset>
+        </SidebarShell>
       ),
-    ]),
-    adminRoute.addChildren([
-      createRoute({
-        getParentRoute: () => adminRoute,
-        path: "/admin/learning",
-        component: LearningRoute.options.component as () => ReactNode,
-      }),
-    ]),
+    }),
+    app("/conversation/$scene", Conversation),
+    app("/skills", () => <SkillsSettingsPage creating={false} />),
+    app("/skills/$slug", Skill),
+    real(MemoryRoute),
+    real(MemoryImportRoute),
+    // Admin's frame, as `admin/route.tsx` draws it.
+    real(AdminRoute, {
+      component: () => (
+        <SidebarShell className="h-svh overflow-hidden">
+          <AdminSidebar />
+          <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+            <Outlet />
+          </SidebarInset>
+        </SidebarShell>
+      ),
+    }),
+    real(LearningRoute),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/",

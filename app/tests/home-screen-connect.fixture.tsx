@@ -8,7 +8,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -19,6 +18,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { AppAccess } from "@/lib/app-access/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as ConnectionsAppRoute } from "@/routes/_authed/_app/connections.$key";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { DEPLOYMENT_PATH } from "./admin-settings-api";
@@ -42,6 +42,7 @@ import {
   startResponse,
 } from "./connections-api";
 import { GUSTO_REFUSAL } from "./home-screen-connect-refusal";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * A conversation in which a Bot asked for an app nobody has turned on, for
@@ -220,58 +221,38 @@ const SO_FAR: Message[] = [
 queryClient.setDefaultOptions({ queries: { retry: false } });
 
 const root = createRootRoute({ component: Outlet });
-const authed = createRoute({
-  id: "/_authed",
-  getParentRoute: () => root,
-  component: Outlet,
-});
-const app = createRoute({
-  id: "/_app",
-  getParentRoute: () => authed,
-  component: Outlet,
-});
-const connections = createRoute({
-  path: "/connections",
-  getParentRoute: () => app,
-  component: () => (
-    <div className="min-h-svh bg-background text-foreground">
-      <Outlet />
-    </div>
-  ),
-});
-const connectionsIndex = createRoute({
-  path: "/",
-  getParentRoute: () => connections,
-  component: () => <p>Connections</p>,
-});
-const appPage = (
-  ConnectionsAppRoute as unknown as { update: (options: unknown) => unknown }
-).update({ id: "/$key", path: "/$key", getParentRoute: () => connections });
-const conversation = createRoute({
-  getParentRoute: () => app,
-  path: "/",
-  component: () => (
-    <div className="flex h-svh flex-col bg-background text-foreground">
-      <ConversationView
-        busy={false}
-        channelId="channel-1"
-        messages={SO_FAR}
-        onStop={() => {}}
-        onSubmit={async () => {}}
-        pending={false}
-        stoppable={false}
-      />
-    </div>
-  ),
-});
 const router = createRouter({
-  routeTree: root.addChildren([
-    authed.addChildren([
-      app.addChildren([
-        conversation,
-        connections.addChildren([connectionsIndex, appPage as never]),
-      ]),
-    ]),
+  routeTree: routeTreeWith(root, [
+    // The app's frame stands in as a plain page background around each page.
+    real(AppRoute, {
+      component: () => (
+        <div className="min-h-svh bg-background text-foreground">
+          <Outlet />
+        </div>
+      ),
+    }),
+    under(AppRoute, {
+      path: "/",
+      component: () => (
+        <div className="flex h-svh flex-col bg-background text-foreground">
+          <ConversationView
+            busy={false}
+            channelId="channel-1"
+            messages={SO_FAR}
+            onStop={() => {}}
+            onSubmit={async () => {}}
+            pending={false}
+            stoppable={false}
+          />
+        </div>
+      ),
+    }),
+    under(AppRoute, {
+      path: "/connections",
+      component: () => <p>Connections</p>,
+    }),
+    // The app's page for one app, under its real id, everything its route file gives it.
+    real(ConnectionsAppRoute, { take: "all" }),
   ]),
   history: createBrowserHistory(),
 });

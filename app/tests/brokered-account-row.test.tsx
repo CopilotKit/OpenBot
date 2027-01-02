@@ -1,17 +1,9 @@
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  expect,
-  test,
-} from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -33,7 +25,9 @@ import { CONNECT_PRESSED } from "@/lib/connections/connect-press";
 import { askWhetherOpenBotAnswers } from "@/lib/deployment/queries";
 import type { BrokerField } from "@/lib/plugins/mutations";
 import { Route as ConnectedAccountRoute } from "@/routes/_authed/_app/connections.$key";
+import { Route as ConnectionsIndexRoute } from "@/routes/_authed/_app/connections.index";
 import { Route as AdminAppRoute } from "@/routes/_authed/admin/plugins/$key";
+import { Route as PluginsIndexRoute } from "@/routes/_authed/admin/plugins/index";
 import { type AppsFixture, answerAppsApi, type TodayServer } from "./apps-api";
 import {
   APP_ACCESS_REQUESTS_PATH,
@@ -52,6 +46,7 @@ import {
   myConnectionPath,
   startResponse,
 } from "./connections-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { answerNoTeamGrants } from "./team-grants-api";
 
 /**
@@ -86,9 +81,9 @@ const BROKERED_PROBE_OUTCOMES = [
  *
  * THE HARNESS IS THIS REPOSITORY'S, from `agent-roster-error.test.tsx` and
  * `bot-app-grants-screen.test.tsx`: `GlobalRegistrator` in `beforeAll`/`afterAll`, `cleanup` in
- * `afterEach`, queries off `render()`'s own return, a `QueryClient` with `retry: false`, and the
- * capture-and-restore of each exported `Route` singleton those files document at length — bun walks
- * every file into one process, and `.update()` merges into the live object rather than replacing it.
+ * `afterEach`, queries off `render()`'s own return, and a `QueryClient` with `retry: false`. Both
+ * pages mount under their real ids through `tests/real-route-ids.ts`, which copies a route rather
+ * than rewiring the app's own, so nothing here outlives the file.
  *
  * What is NOT copied from them is the always-failing `fetch`. What is under test here is a sequence
  * — confirmed live, then disconnected, then read again — so the stub below is a small in-memory
@@ -687,55 +682,10 @@ function queryClient() {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });
 }
 
-/*
- * Capture and restore of each exported `Route` singleton, verbatim from
- * `agent-roster-error.test.tsx` and for the reason recorded there: `.update()` merges into the live
- * object, `createRouter()` derives `_id`/`parentRoute` off it, and nothing re-runs `init()` on a
- * replay — so a render here would otherwise leave the real router (`router.test.ts` builds one in
- * this same bun process) pointed at a decoy parent.
- */
-function captureRouteState(route: object): Record<string, unknown> {
-  return { ...route, options: { ...(route as { options: object }).options } };
-}
-
-function restoreRouteState(
-  route: object,
-  snapshot: Record<string, unknown>,
-): void {
-  for (const key of Object.keys(route)) {
-    if (!(key in snapshot)) {
-      delete (route as Record<string, unknown>)[key];
-    }
-  }
-  Object.assign(route, snapshot);
-}
-
-/** Captured once, at module scope, before any `test()` body here has run — the state this file must
- *  hand back, whatever it happens to be. See `agent-roster-error.test.tsx`. */
-const pristineAccountRouteState = captureRouteState(ConnectedAccountRoute);
-const pristineAdminRouteState = captureRouteState(AdminAppRoute);
-
-let accountRouteSnapshot: Record<string, unknown>;
-let adminRouteSnapshot: Record<string, unknown>;
-
-beforeEach(() => {
-  accountRouteSnapshot = captureRouteState(pristineAccountRouteState);
-  adminRouteSnapshot = captureRouteState(pristineAdminRouteState);
-});
-
-afterEach(() => {
-  restoreRouteState(ConnectedAccountRoute, accountRouteSnapshot);
-  restoreRouteState(AdminAppRoute, adminRouteSnapshot);
-});
-
 /**
- * The personal screen, at its real id.
- *
- * `routeTree.gen.ts` fixes both halves: id `/$key` under `/_authed/_app/connections`, path
- * `/connections/$key`. Decoy pathless/static parents are enough to make the join land on the id
- * `useParams({ from: … })` resolves against; the real ancestors check a session and mount the app
- * shell, neither of which this file is about. The index route is registered only so
- * the Back link has something to build an href from.
+ * The personal screen, whole, at its real id (tests/real-route-ids.ts). The real ancestors check a
+ * session and mount the app shell, neither of which this file is about, so they stand as bare
+ * copies. The list is registered only so the Back link has something to build an href from.
  */
 function renderAccountScreen(
   client: QueryClient,
@@ -743,39 +693,9 @@ function renderAccountScreen(
   pressed = false,
 ) {
   const rootRoute = createRootRoute({ component: Outlet });
-  const authedRoute = createRoute({
-    id: "/_authed",
-    getParentRoute: () => rootRoute,
-    component: Outlet,
-  });
-  const appRoute = createRoute({
-    id: "/_app",
-    getParentRoute: () => authedRoute,
-    component: Outlet,
-  });
-  const connectionsRoute = createRoute({
-    path: "/connections",
-    getParentRoute: () => appRoute,
-    component: Outlet,
-  });
-  const indexRoute = createRoute({
-    path: "/",
-    getParentRoute: () => connectionsRoute,
-    component: () => null,
-  });
-  const wired = (
-    ConnectedAccountRoute as unknown as {
-      update: (options: unknown) => typeof ConnectedAccountRoute;
-    }
-  ).update({
-    id: "/$key",
-    path: "/$key",
-    getParentRoute: () => connectionsRoute,
-  });
-  const tree = rootRoute.addChildren([
-    authedRoute.addChildren([
-      appRoute.addChildren([connectionsRoute.addChildren([indexRoute, wired])]),
-    ]),
+  const tree = routeTreeWith(rootRoute, [
+    real(ConnectionsIndexRoute, { component: () => null }),
+    real(ConnectedAccountRoute, { take: "all" }),
   ]);
   const history = createMemoryHistory({ initialEntries: [at] });
   // A press on the screen before goes on in router state, which only the app can set.
@@ -788,35 +708,12 @@ function renderAccountScreen(
   );
 }
 
-/** The administrator's connector page, the same way: id `/plugins/$key` under `/_authed/admin`. */
+/** The administrator's connector page, the same way. */
 function renderAdminScreen(client: QueryClient) {
   const rootRoute = createRootRoute({ component: Outlet });
-  const authedRoute = createRoute({
-    id: "/_authed",
-    getParentRoute: () => rootRoute,
-    component: Outlet,
-  });
-  const adminRoute = createRoute({
-    path: "/admin",
-    getParentRoute: () => authedRoute,
-    component: Outlet,
-  });
-  const pluginsRoute = createRoute({
-    path: "/plugins/",
-    getParentRoute: () => adminRoute,
-    component: () => null,
-  });
-  const wired = (
-    AdminAppRoute as unknown as {
-      update: (options: unknown) => typeof AdminAppRoute;
-    }
-  ).update({
-    id: "/plugins/$key",
-    path: "/plugins/$key",
-    getParentRoute: () => adminRoute,
-  });
-  const tree = rootRoute.addChildren([
-    authedRoute.addChildren([adminRoute.addChildren([pluginsRoute, wired])]),
+  const tree = routeTreeWith(rootRoute, [
+    real(PluginsIndexRoute, { component: () => null }),
+    real(AdminAppRoute, { take: "all" }),
   ]);
   const router = createRouter({
     routeTree: tree,

@@ -3,7 +3,7 @@
  */
 
 /**
- * How the app caught it. error_boundary when its error screen was shown, window_error for an error the page threw, and unhandled_rejection for a promise nobody handled.
+ * How the app caught it. error_boundary when its error screen was shown, window_error for an error the page threw, unhandled_rejection for a promise nobody handled, and message_not_sent for a person's message the app said was not sent without its request reaching OpenBot, its type MessageNotSent and its message the reason by name (never the message's words).
  */
 export type AppErrorSource =
   (typeof AppErrorSource)[keyof typeof AppErrorSource];
@@ -12,4 +12,5 @@ export const AppErrorSource = {
   error_boundary: "error_boundary",
   window_error: "window_error",
   unhandled_rejection: "unhandled_rejection",
+  message_not_sent: "message_not_sent",
 } as const;

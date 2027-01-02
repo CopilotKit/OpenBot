@@ -22,8 +22,9 @@ import { inboxKeys } from "@/lib/inbox/queries";
 import { applyHint } from "@/lib/live/apply-hints";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { requestKeys } from "@/lib/requests/queries";
-import { Route as InboxFileRoute } from "@/routes/_authed/_app/inbox";
 import { queryClient } from "@/query-client";
+import { Route as InboxFileRoute } from "@/routes/_authed/_app/inbox";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * Requests that closed somewhere else, as a page of their own for request-receipts-layout.test.tsx to
@@ -359,7 +360,7 @@ function Conversation() {
 }
 
 function Inbox() {
-  const { tab } = inboxRoute.useSearch();
+  const { tab } = InboxFileRoute.useSearch();
   return (
     <div className="h-svh bg-background text-foreground">
       <InboxPage tab={tab ?? "review"} />
@@ -368,22 +369,18 @@ function Inbox() {
 }
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
-const inboxRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/inbox",
-  validateSearch: InboxFileRoute.options.validateSearch,
-  search: InboxFileRoute.options.search,
-  component: Inbox,
-});
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
+  routeTree: routeTreeWith(rootRoute, [
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/channel/$channelId",
       component: Conversation,
     }),
-    inboxRoute,
+    real(InboxFileRoute, {
+      take: ["validateSearch", "search"],
+      component: Inbox,
+    }),
   ]),
 });
 

@@ -28,6 +28,7 @@ import type { GuidanceReading } from "@/lib/reviewer-guidance/check";
 import type { GuidanceBacktest } from "@/lib/reviewer-guidance/queries";
 import { Route as GuidanceRoute } from "@/routes/_authed/admin/approvals_.guidance";
 import { answerBotsList } from "./bots-api";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * Guidance for auto-review on Admin → Approvals: written, checked by a reading that sees only the
@@ -212,15 +213,11 @@ function open() {
     getParentRoute: () => root,
     component: () => null,
   });
-  const guidance = (
-    GuidanceRoute as unknown as { update: (options: unknown) => never }
-  ).update({
-    id: "/admin/approvals_/guidance",
-    path: "/admin/approvals/guidance",
-    getParentRoute: () => root,
-  });
   const router = createRouter({
-    routeTree: root.addChildren([approvals, guidance]),
+    routeTree: routeTreeWith(root, [
+      approvals,
+      real(GuidanceRoute, { take: "all" }),
+    ]),
     history: createMemoryHistory({
       initialEntries: ["/admin/approvals/guidance"],
     }),

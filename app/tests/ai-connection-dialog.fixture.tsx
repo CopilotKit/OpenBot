@@ -7,7 +7,6 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { SettingsSidebar } from "@/components/settings/settings-sidebar";
@@ -17,6 +16,8 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as ApiKeysRoute } from "@/routes/_authed/settings/api-keys";
 import { Route as SettingsProvidersRoute } from "@/routes/_authed/settings/providers";
+import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * Settings, AI providers, in the app's real settings frame (its sidebar and inset panel, as
@@ -28,34 +29,24 @@ import { Route as SettingsProvidersRoute } from "@/routes/_authed/settings/provi
  */
 setCurrentOrganization("default");
 
-const component = (route: { options: { component?: unknown } }) =>
-  route.options.component as () => ReactNode;
-
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
-
-const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "settings-frame",
-  component: () => (
-    <SidebarShell className="h-svh overflow-hidden">
-      <SettingsSidebar />
-      <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
-        <Outlet />
-      </SidebarInset>
-    </SidebarShell>
-  ),
-});
-
-const settings = (path: string, page: () => ReactNode) =>
-  createRoute({ getParentRoute: () => settingsRoute, path, component: page });
 
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    settingsRoute.addChildren([
-      settings("/settings/providers", component(SettingsProvidersRoute)),
-      settings("/settings/api-keys", component(ApiKeysRoute)),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    real(SettingsRoute, {
+      take: [],
+      component: () => (
+        <SidebarShell className="h-svh overflow-hidden">
+          <SettingsSidebar />
+          <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+            <Outlet />
+          </SidebarInset>
+        </SidebarShell>
+      ),
+    }),
+    real(SettingsProvidersRoute),
+    real(ApiKeysRoute),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/",

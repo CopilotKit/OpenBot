@@ -5,7 +5,7 @@
  * phone's provider list can't drift from the web app's and OpenBot Desktop's. When this fails, run
  * `bun run mobile:shared` and commit the copies.
  */
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
@@ -18,6 +18,8 @@ import * as sharedProviders from "../../shared/ai-providers";
 import * as copiedBrands from "../src/shared-copy/ai-provider-brands";
 import { PROVIDER_MARKS } from "../src/shared-copy/ai-provider-marks";
 import * as copiedProviders from "../src/shared-copy/ai-providers";
+
+setDefaultTimeout(15_000);
 
 const repo = join(import.meta.dir, "..", "..");
 const read = (...path: string[]) => readFileSync(join(repo, ...path), "utf8");

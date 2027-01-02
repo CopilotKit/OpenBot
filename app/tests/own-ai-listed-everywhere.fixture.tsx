@@ -2,7 +2,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -17,7 +16,10 @@ import { SidebarInset } from "@/components/ui/sidebar";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as AdminProvidersRoute } from "@/routes/_authed/admin/providers";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { Route as SettingsProvidersRoute } from "@/routes/_authed/settings/providers";
+import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * Settings → AI providers and Admin → AI providers, each in the app's real frame and by its real
@@ -27,9 +29,6 @@ import { Route as SettingsProvidersRoute } from "@/routes/_authed/settings/provi
  * Started in `default`, the organization those routes answer for, as every test does.
  */
 setCurrentOrganization("default");
-
-const component = (route: { options: { component?: unknown } }) =>
-  route.options.component as () => ReactNode;
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
@@ -44,34 +43,13 @@ function frame(sidebar: ReactNode) {
   );
 }
 
-const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "settings-frame",
-  component: frame(<SettingsSidebar />),
-});
-const adminRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "admin-frame",
-  component: frame(<AdminSidebar />),
-});
-
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    settingsRoute.addChildren([
-      createRoute({
-        getParentRoute: () => settingsRoute,
-        path: "/settings/providers",
-        component: component(SettingsProvidersRoute),
-      }),
-    ]),
-    adminRoute.addChildren([
-      createRoute({
-        getParentRoute: () => adminRoute,
-        path: "/admin/providers",
-        component: component(AdminProvidersRoute),
-      }),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    real(SettingsRoute, { take: [], component: frame(<SettingsSidebar />) }),
+    real(SettingsProvidersRoute),
+    real(AdminRoute, { take: [], component: frame(<AdminSidebar />) }),
+    real(AdminProvidersRoute),
   ]),
 });
 

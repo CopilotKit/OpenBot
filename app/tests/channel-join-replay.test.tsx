@@ -1,4 +1,3 @@
-import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { CopilotKitProvider, useCopilotKit } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -6,7 +5,6 @@ import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -23,6 +21,7 @@ import {
 import { applyChannelEvent } from "@/lib/channels/use-channel-events";
 import { forgetAgents } from "@/lib/copilot/kept-agents";
 import { queryClient } from "@/query-client";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as ChannelRoute } from "@/routes/_authed/_app/channel/$channelId";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
@@ -48,6 +47,8 @@ import {
   lookupsReplayStart,
   lookupsStored,
 } from "./parallel-lookups.fixture";
+import { isPhoenixFrame } from "./phoenix-frame";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /*
  * Opening a conversation joins its thread, and the join replays the thread onto the screen. A Bot's
@@ -461,34 +462,12 @@ test("a conversation opened while nothing answers says its history could not be 
 
 /*
  * The conversation's real route, under the app's layout ids, beside a home page to leave it for.
- * TanStack's generated tree wires a file route with update({ id, path, getParentRoute })
- * (app/src/routeTree.gen.ts); the update type tests see leaves those fields out, hence the cast.
  */
 const rootRoute = createRootRoute({ component: Outlet });
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  component: Outlet,
-});
-const appRoute = createRoute({
-  id: "/_app",
-  getParentRoute: () => authedRoute,
-  component: Outlet,
-});
-const homeRoute = createRoute({
-  path: "/",
-  getParentRoute: () => appRoute,
-  component: () => <p>Home page</p>,
-});
-const conversationRoute = ChannelRoute.update({
-  id: "/channel/$channelId",
-  path: "/channel/$channelId",
-  getParentRoute: () => appRoute,
-} as Parameters<typeof ChannelRoute.update>[0] & {
-  id: string;
-  path: string;
-  getParentRoute: () => typeof appRoute;
-});
+const routeTree = routeTreeWith(rootRoute, [
+  under(AppRoute, { path: "/", component: () => <p>Home page</p> }),
+  real(ChannelRoute, { take: "all" }),
+]);
 
 test("a reply is shown once and whole after leaving its conversation and coming back while the Bot answers", async () => {
   const start = askPersonReplayStart(channel.threadId);
@@ -516,11 +495,7 @@ test("a reply is shown once and whole after leaving its conversation and coming 
 
   const router = createRouter({
     context: { queryClient },
-    routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([
-        appRoute.addChildren([homeRoute, conversationRoute]),
-      ]),
-    ]),
+    routeTree,
     history: createMemoryHistory({
       initialEntries: [`/channel/${channel.id}`],
     }),

@@ -9,10 +9,8 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
-  type AnyRoute,
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -33,6 +31,7 @@ import { authKeys } from "@/lib/auth/queries";
 import { Route as ChannelRoute } from "@/routes/_authed/_app/channel/$channelId";
 import { Route as ChannelNewRoute } from "@/routes/_authed/_app/channel/new";
 import { Route as GroupRoute } from "@/routes/_authed/_app/group/$channelId";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -231,23 +230,8 @@ function conversationRoutes(path: string) {
       </SidebarProvider>
     ),
   });
-  const authed = createRoute({
-    id: "_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-  });
-  const app = createRoute({
-    id: "_app",
-    getParentRoute: () => authed,
-    component: Outlet,
-  });
-  const route = (path: string, file: AnyRoute) =>
-    createRoute({
-      path,
-      getParentRoute: () => app,
-      component: file.options.component,
-      validateSearch: file.options.validateSearch,
-    });
+  const page = (file: unknown) =>
+    real(file, { take: ["component", "validateSearch"] });
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -259,14 +243,11 @@ function conversationRoutes(path: string) {
   });
   queryClient.setQueryData(agentKeys.list(false), []);
   const router = createRouter({
-    routeTree: root.addChildren([
-      authed.addChildren([
-        app.addChildren([
-          route("channel/new", ChannelNewRoute as AnyRoute),
-          route("channel/$channelId", ChannelRoute as AnyRoute),
-          route("group/$channelId", GroupRoute as AnyRoute),
-        ]),
-      ]),
+    // The conversation pages' real routes, under their real ids (real-route-ids.ts).
+    routeTree: routeTreeWith(root, [
+      page(ChannelNewRoute),
+      page(ChannelRoute),
+      page(GroupRoute),
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
   });

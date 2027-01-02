@@ -4,7 +4,6 @@ import {
   beforeAll,
   describe,
   expect,
-  spyOn,
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -19,7 +18,6 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor } from "@testing-library/react";
-import type { ComponentType } from "react";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { Route as BotAccessRoute } from "@/routes/_authed/_app/bots.$agentId.access";
 import { Route as BotMemoryRoute } from "@/routes/_authed/_app/bots.$agentId.memory";
@@ -29,6 +27,7 @@ import { Route as MemoryRoute } from "@/routes/_authed/_app/memory";
 import { Route as SettingsMemoryRoute } from "@/routes/_authed/settings/memory";
 import { botPath } from "./bots-api";
 import { redirectedBy } from "./legacy-address";
+import { real, routeTreeWith } from "./real-route-ids";
 import { CHECK_INS_PATH, pathOf } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
@@ -92,29 +91,26 @@ describe("an address that opened memory", () => {
     const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
       component: Outlet,
     });
-    const page = (
-      path: string,
-      name: string,
-      real?: { options: { beforeLoad?: unknown } },
-    ): AnyRoute =>
+    const page = (path: string, name: string): AnyRoute =>
       createRoute({
         getParentRoute: () => root,
         path,
-        // The real route's guard, unchanged.
-        beforeLoad: real?.options.beforeLoad as never,
         component: () => <p>{name}</p>,
       }) as unknown as AnyRoute;
+    // The real route's guard, unchanged, under its real id.
+    const guarded = (route: unknown, name: string) =>
+      real(route, { take: ["beforeLoad"], component: () => <p>{name}</p> });
     const router = createRouter({
       context: { queryClient: client },
       history: createMemoryHistory({ initialEntries: [at] }),
-      routeTree: root.addChildren([
+      routeTree: routeTreeWith(root, [
         page("/bots", "Bots"),
         page("/bots/$agentId/access", "What it can do"),
         page("/bots/$agentId/routines", "Routines"),
-        page("/bots/$agentId/memory", "Bot memory", BotMemoryRoute),
-        page("/capabilities/memory", "Old memory", CapabilitiesMemoryRoute),
-        page("/settings/memory", "Older memory", SettingsMemoryRoute),
-        page("/memory", "Memory", MemoryRoute),
+        guarded(BotMemoryRoute, "Bot memory"),
+        guarded(CapabilitiesMemoryRoute, "Old memory"),
+        guarded(SettingsMemoryRoute, "Older memory"),
+        guarded(MemoryRoute, "Memory"),
       ]),
     });
     const view = render(
@@ -154,8 +150,8 @@ describe("an address that opened memory", () => {
   });
 });
 
-/** A real page component, in a router whose every address is a page. */
-function drawPage(edition: Edition, Page: ComponentType, at: string) {
+/** A real page, under its real id, in a router whose every other address is an empty page. */
+function drawPage(edition: Edition, page: unknown, at: string) {
   const client = clientFor(edition);
   const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
     component: Outlet,
@@ -163,11 +159,12 @@ function drawPage(edition: Edition, Page: ComponentType, at: string) {
   const router = createRouter({
     context: { queryClient: client },
     history: createMemoryHistory({ initialEntries: [at] }),
-    routeTree: root.addChildren([
+    routeTree: routeTreeWith(root, [
+      real(page, { take: ["validateSearch", "component"] }),
       createRoute({
         getParentRoute: () => root,
         path: "$",
-        component: () => <Page />,
+        component: () => null,
       }),
     ]),
   });
@@ -181,25 +178,14 @@ function drawPage(edition: Edition, Page: ComponentType, at: string) {
 describe("the Bots page", () => {
   test("has Skills and no Memory under What your Bots learn in the personal edition", async () => {
     servingNothing();
-    // The page reads its search and navigates through its own route, mounted here at `$`.
-    const search = spyOn(BotsRoute, "useSearch").mockImplementation(
-      (() => ({})) as never,
+    // The page reads its search and navigates through its own route, at its real id.
+    const view = drawPage("personal", BotsRoute, "/bots");
+    expect(await view.findByText("What your Bots learn")).toBeTruthy();
+    expect(view.getByText("Skills").closest("a")?.getAttribute("href")).toBe(
+      "/skills",
     );
-    try {
-      const view = drawPage(
-        "personal",
-        BotsRoute.options.component as ComponentType,
-        "/bots",
-      );
-      expect(await view.findByText("What your Bots learn")).toBeTruthy();
-      expect(view.getByText("Skills").closest("a")?.getAttribute("href")).toBe(
-        "/skills",
-      );
-      expect(view.queryByText("Memory")).toBeNull();
-      expect(view.container.querySelector('a[href="/memory"]')).toBeNull();
-    } finally {
-      search.mockRestore();
-    }
+    expect(view.queryByText("Memory")).toBeNull();
+    expect(view.container.querySelector('a[href="/memory"]')).toBeNull();
   });
 });
 

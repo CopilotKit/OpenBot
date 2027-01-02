@@ -47,6 +47,7 @@ import {
   modelChoiceConversation,
 } from "./models-api";
 import { answerNewDesignReads } from "./new-design-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 import { signedInForEachTest } from "./signed-in";
 
@@ -329,13 +330,8 @@ function renderHome(entry = "/") {
     getParentRoute: () => rootRoute,
     component: ChannelScreen,
   });
-  const routeTree = rootRoute.addChildren([
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/",
-      validateSearch: HomeRoute.options.validateSearch,
-      component: HomeRoute.options.component,
-    }),
+  const routeTree = routeTreeWith(rootRoute, [
+    real(HomeRoute, { take: ["validateSearch", "component"] }),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/start/$startId",

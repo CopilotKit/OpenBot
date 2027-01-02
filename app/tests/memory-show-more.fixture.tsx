@@ -2,16 +2,16 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as MemoryRoute } from "@/routes/_authed/_app/memory";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * The Memory screen, as a page of its own for memory-show-more-browser.test.tsx and
@@ -22,22 +22,20 @@ import { Route as MemoryRoute } from "@/routes/_authed/_app/memory";
 setCurrentOrganization("default");
 queryClient.setDefaultOptions({ queries: { retry: false } });
 
-const MemoryPage = MemoryRoute.options.component as () => ReactNode;
-
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/memory",
+  routeTree: routeTreeWith(rootRoute, [
+    real(AppRoute, {
+      take: [],
       // The app's panel: exactly the window's height, the page column scrolling inside it.
       component: () => (
         <div className="flex h-svh flex-col overflow-hidden bg-background text-foreground">
-          <MemoryPage />
+          <Outlet />
         </div>
       ),
     }),
+    real(MemoryRoute),
   ]),
 });
 
