@@ -50,7 +50,17 @@ type Quote = (text: string) => boolean;
  */
 type Attach = () => boolean;
 
-type Box = { take: Take; quote?: Quote; attach?: Attach };
+/** A Bot a box can be asked to mention: its id, and the name its chip shows. */
+export type MentionedBot = { id: string; name: string };
+
+/**
+ * What a box does when a Bot is mentioned from outside it (a subthread's Participants, "Mention in
+ * this subthread"): puts the Bot's chip at the end of what is written, then a space, with the caret
+ * after it, as picking it from the box's own @ list does. False when it can't take it now.
+ */
+type Mention = (bot: MentionedBot) => boolean;
+
+type Box = { take: Take; quote?: Quote; attach?: Attach; mention?: Mention };
 
 /**
  * The boxes that take the page's typing, the newest last. One takes it: the newest, which is the box
@@ -142,6 +152,7 @@ export function useTypeToFocus(
   take: Take,
   quote?: Quote,
   attach?: Attach,
+  mention?: Mention,
 ) {
   const takeRef = useRef(take);
   takeRef.current = take;
@@ -149,8 +160,11 @@ export function useTypeToFocus(
   quoteRef.current = quote;
   const attachRef = useRef(attach);
   attachRef.current = attach;
+  const mentionRef = useRef(mention);
+  mentionRef.current = mention;
   const quotes = quote !== undefined;
   const attaches = attach !== undefined;
+  const mentions = mention !== undefined;
   useEffect(() => {
     if (!enabled) return;
     const box: Box = {
@@ -159,6 +173,11 @@ export function useTypeToFocus(
         ? { quote: (text: string) => quoteRef.current?.(text) ?? false }
         : {}),
       ...(attaches ? { attach: () => attachRef.current?.() ?? false } : {}),
+      ...(mentions
+        ? {
+            mention: (bot: MentionedBot) => mentionRef.current?.(bot) ?? false,
+          }
+        : {}),
     };
     boxes.push(box);
     changed();
@@ -169,7 +188,29 @@ export function useTypeToFocus(
       changed();
       if (boxes.length === 0) window.removeEventListener("keydown", onKeyDown);
     };
-  }, [enabled, quotes, attaches]);
+  }, [enabled, quotes, attaches, mentions]);
+}
+
+/**
+ * "Mention in this subthread" from outside the message box: the Bot's chip goes at the end of the box
+ * the page's typing goes to, as picking it from its @ list puts it. False when there is no box, or it
+ * takes no mention now (a subthread its Bot drives has no box to write in).
+ */
+export function mentionInMessageBox(bot: MentionedBot): boolean {
+  return boxes.at(-1)?.mention?.(bot) ?? false;
+}
+
+function canMention() {
+  return boxes.at(-1)?.mention !== undefined;
+}
+
+/**
+ * Whether there is a message box the person can write in to mention a Bot in: what decides whether a
+ * subthread's Participants offer "Mention in this subthread" and "Mention a Bot", or Take over (the
+ * design's `canCompose`). No box, or a locked one (see `boxes`), and neither is offered.
+ */
+export function useMessageBoxTakesMentions(): boolean {
+  return useSyncExternalStore(subscribe, canMention, () => false);
 }
 
 /**
