@@ -5158,6 +5158,33 @@ components:
                 the thread. Use it as given: outside the organization default
                 it does not name threadId, so a topic made from threadId joins
                 nothing.
+    ConversationOthers:
+      type: object
+      description: >-
+        For a shared conversation: who else is in it, as the caller may see
+        them, so an app can call it after them until it has a name or
+        anybody's first words (summary, opening), as group chats are called
+        after their members. The people in it other than the caller, in the
+        order they joined, each by name (their email where they have none),
+        then its Bots after the one it was started with, each by the name it
+        has now. Sent with shared, and only where somebody besides the caller
+        and its first Bot is in it. Absent for any other conversation and from
+        a server that predates it, where an app calls it what it calls any
+        conversation with no name yet.
+      required:
+        - names
+        - more
+      properties:
+        names:
+          type: array
+          maxItems: 5
+          description: The first of them, by name, at most five.
+          items:
+            type: string
+        more:
+          type: integer
+          minimum: 0
+          description: How many more there are beyond names.
     Conversation:
       type: object
       description: A conversation between the caller and one or more Bots.
@@ -5236,6 +5263,8 @@ components:
             Present and true for a shared conversation: its Bots work for the
             conversation and every person in it reads every reply. Only sent
             to a request that names the shared-conversations capability.
+        others:
+          $ref: '#/components/schemas/ConversationOthers'
         unavailableBot:
           $ref: './common.yaml#/components/schemas/LostBot'
           description: >-
@@ -5619,6 +5648,8 @@ components:
             Present and true for a shared conversation: its Bots work for the
             conversation and every person in it reads every reply. Only sent
             to a request that names the shared-conversations capability.
+        others:
+          $ref: '#/components/schemas/ConversationOthers'
         audience:
           $ref: './bot-admin-sharing.yaml#/components/schemas/ConversationAudience'
         access:
