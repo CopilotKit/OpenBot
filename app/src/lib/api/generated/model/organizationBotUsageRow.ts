@@ -23,6 +23,11 @@ export interface OrganizationBotUsageRow {
    * @minimum 0
    */
   estimatedUsd: number;
+  /**
+   * How many of its model requests added nothing to estimatedUsd, because their model has no known price or they reported no token counts, as BotUsageSpend says. So an estimatedUsd of 0 with some here is not priced, rather than free. Absent from a server older than it: read that as 0.
+   * @minimum 0
+   */
+  unpricedRequests?: number;
   /** When its newest run in the days asked for started. */
   lastActiveAt: string;
 }
