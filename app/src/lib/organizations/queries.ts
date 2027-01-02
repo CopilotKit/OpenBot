@@ -32,6 +32,7 @@ import { editionOf } from "@/lib/edition-guard";
 import { embedConfig } from "@/lib/embed/config";
 import {
   currentOrganizationId,
+  organizationSignal,
   setCurrentOrganization,
   useCurrentOrganizationId,
 } from "./current";
@@ -252,15 +253,27 @@ async function follow(
   from: string,
   to: string,
 ): Promise<void> {
+  const visit = organizationSignal();
+  const mine = () =>
+    queryClient.getQueryData<OwnOrganizations | null>(organizationKeys.mine());
+  // A refresh can discover a removal before any refusal. Keep the name while the old list
+  // still has it and explain the move only if the list we actually followed no longer does.
+  const previous = mine()?.organizations.find((one) => one.id === from);
   await new Promise((kept) => setTimeout(kept, 0));
-  const still = () =>
-    currentOrganizationId() === from &&
-    queryClient.getQueryData<OwnOrganizations | null>(organizationKeys.mine())
-      ?.currentId === to;
+  const still = () => !visit.aborted && mine()?.currentId === to;
   if (!still()) return;
   await leaveForSwitchElsewhere?.();
   // Unless the person switched here meanwhile, or the list has since said otherwise.
-  if (still()) setCurrentOrganization(to);
+  if (!still()) return;
+  const now = mine()?.organizations;
+  setCurrentOrganization(to);
+  if (previous && now?.length && !now.some((one) => one.id === from)) {
+    noteLeftOrganization({
+      leftName: previous.name,
+      nowId: to,
+      nowName: now.find((one) => one.id === to)?.name,
+    });
+  }
 }
 
 /**
@@ -317,15 +330,16 @@ export async function askWhetherStillMember(
   // An OpenBot that keeps one organization lists none, and there is nowhere else to go.
   if (known === undefined || !before || before.organizations.length === 0)
     return;
-  const mine = await queryClient
-    .fetchQuery({ ...ownOrganizationsQueryOptions(), staleTime: 0 })
-    .catch(() => undefined);
-  if (!mine || mine.organizations.some((one) => one.id === known)) return;
-  noteLeftOrganization({
-    leftName: before.organizations.find((one) => one.id === known)?.name,
-    nowId: mine.currentId,
-    nowName: mine.organizations.find((one) => one.id === mine.currentId)?.name,
-  });
+  const visit = organizationSignal();
+  const refresh = () =>
+    queryClient
+      .fetchQuery({ ...ownOrganizationsQueryOptions(), staleTime: 0 })
+      .catch(() => undefined);
+  // fetchQuery shares a read already on its way. That list can predate the refusal. If it
+  // still names this organization, ask once after it, sharing that read with the other refusals.
+  const reading = queryClient.isFetching({ queryKey: organizationKeys.mine() });
+  const mine = await refresh();
+  if (reading && !visit.aborted && mine?.currentId === known) await refresh();
 }
 
 /**
