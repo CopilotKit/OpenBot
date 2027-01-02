@@ -105,6 +105,13 @@ const MAIN_CHAT = row("main", "e2e ask panfk", { main: true });
 const sidebarTitleOf = (one: Row) =>
   one.main ? `Chat with ${one.name}` : (one.summary ?? "");
 
+/** A test's own conversations, beside the ones every test lists. */
+let extra: Row[] = [];
+
+/** The first and last messages, which the server searches too (the conversation's name first). */
+const messagesOf = (one: Row) =>
+  `${one.opening ?? ""} ${one.lastMessage ?? ""}`;
+
 /** What the server does with the filters it reads (api/openapi.yaml, listConversations). */
 function serve(url: URL): Row[] {
   const params = url.searchParams;
@@ -116,19 +123,27 @@ function serve(url: URL): Row[] {
     return [
       ...CONVERSATIONS,
       ...SIDEBAR_ONLY,
+      ...extra,
       ...(q ? [MAIN_CHAT] : []),
     ].filter((one) => {
       if (botId && !one.agentIds.includes(botId)) return false;
       if (driver && (one.driver ?? "person") !== driver) return false;
-      if (q && !sidebarTitleOf(one).toLowerCase().includes(q)) return false;
+      if (
+        q &&
+        !`${sidebarTitleOf(one)} ${messagesOf(one)}`.toLowerCase().includes(q)
+      )
+        return false;
       return true;
     });
-  return [...CONVERSATIONS, MAIN_CHAT].filter((one) => {
+  return [...CONVERSATIONS, ...extra, MAIN_CHAT].filter((one) => {
     const withOthers = one.shared === true || one.agentIds.length > 1;
     if (shared === "true" && !withOthers) return false;
     if (shared === "false" && withOthers) return false;
     if (botId && !one.agentIds.includes(botId)) return false;
-    if (q && !`${one.summary} ${one.name}`.toLowerCase().includes(q))
+    if (
+      q &&
+      !`${one.summary} ${one.name} ${messagesOf(one)}`.toLowerCase().includes(q)
+    )
       return false;
     return true;
   });
@@ -139,6 +154,7 @@ const originalFetch = global.fetch;
 
 beforeEach(() => {
   conversationReads = [];
+  extra = [];
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://localhost");
     if (url.pathname === CONVERSATIONS_PATH) {
@@ -242,14 +258,12 @@ async function openSearch({
 
 const screen = () => within(document.body);
 const box = () => screen().getByRole("combobox", { name: "Search OpenBot" });
-const options = (group: string) => {
-  const found = screen().queryByRole("group", { name: group });
-  return found
-    ? within(found)
-        .queryAllByRole("option")
-        .map((option) => option.querySelector("b")?.textContent)
-    : [];
-};
+/** The rows under every group of that name: the conversations can be two, around the actions. */
+const options = (group: string) =>
+  screen()
+    .queryAllByRole("group", { name: group })
+    .flatMap((found) => within(found).queryAllByRole("option"))
+    .map((option) => option.querySelector("b")?.textContent);
 const lastRead = () => conversationReads.at(-1) ?? new URLSearchParams();
 
 /** Picks a Bot in the filters' menu, the app's Select: opened, its option pressed, closed. */
@@ -452,6 +466,66 @@ test("the morning brief finds Inbox, and Enter opens it", async () => {
   fireEvent.keyDown(box(), { key: "Enter" });
   await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
   expect(screen().queryByRole("dialog")).toBeNull();
+});
+
+/*
+ * FOUND ON STAGING (1.5): "brief" and "needs you" listed Inbox under Actions, below conversations
+ * that only held the words in a message ("briefly", "needs your answer"), so Enter opened one of
+ * those. A place the words name comes before a conversation that merely mentions them; a
+ * conversation whose own title holds them is named by them too, and keeps its place above.
+ */
+test.each([
+  ["brief", "Inbox"],
+  ["needs you", "Inbox"],
+])(
+  '"%s" lists %s before the conversations that only mention it, and Enter opens it',
+  async (words) => {
+    extra = [
+      row("said-briefly", "Venue shortlist", {
+        lastMessage: "Briefly: three venues fit the budget.",
+      }),
+      row("needs-answer", "Hiring loop", {
+        opening: "This needs your answer by Friday.",
+      }),
+    ];
+    const router = await openSearch();
+    await userEvent.setup({ document }).type(box(), words);
+    await waitFor(() => expect(options("Conversations")).toHaveLength(1), {
+      timeout: 2000,
+    });
+    const listed = screen().getAllByRole("option");
+    const inbox = screen().getByRole("option", { name: /^Inbox/ });
+    const mention = screen().getByRole("option", {
+      name: words === "brief" ? /^Venue shortlist/ : /^Hiring loop/,
+    });
+    // Inbox is the first row, the one Enter opens; the conversation is still listed, below it.
+    expect(listed[0]).toBe(inbox);
+    expect(listed.indexOf(mention)).toBeGreaterThan(listed.indexOf(inbox));
+    expect(box().getAttribute("aria-activedescendant")).toBe(inbox.id);
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+    expect(screen().queryByRole("dialog")).toBeNull();
+  },
+);
+
+test("a conversation titled by the words stays above the places, one that only mentions them goes below", async () => {
+  extra = [
+    row("titled", "Brief for the launch"),
+    row("said-briefly", "Venue shortlist", {
+      lastMessage: "Briefly: three venues fit the budget.",
+    }),
+  ];
+  await openSearch();
+  await userEvent.setup({ document }).type(box(), "brief");
+  await waitFor(() => expect(options("Conversations")).toHaveLength(2), {
+    timeout: 2000,
+  });
+  const listed = screen().getAllByRole("option");
+  const at = (name: RegExp) =>
+    listed.indexOf(screen().getByRole("option", { name }));
+  expect(at(/^Brief for the launch/)).toBe(0);
+  expect(at(/^Inbox/)).toBeGreaterThan(at(/^Brief for the launch/));
+  expect(at(/^Venue shortlist/)).toBeGreaterThan(at(/^Inbox/));
 });
 
 /*

@@ -96,6 +96,8 @@ import {
   conversationTitle,
   matchLine,
   namesAPlace,
+  type SearchSectionKey,
+  searchSections,
 } from "@/lib/search/match";
 import {
   conversationSearchQueryOptions,
@@ -795,64 +797,59 @@ export function SearchMenuBody({
     )
       void conversations.fetchNextPage();
   });
-  const conversationResults: Result[] = [
-    ...conversationRows.map((channel) => {
-      const archived = Boolean(channel.archivedAt);
-      // The message the words were found in, where the server can name it: it opens there.
-      const at = trimmed ? channel.matchedMessage?.id : undefined;
-      return {
-        id: `conversation-${channel.id}`,
-        // What the sidebar calls it: a main chat "Chat with {Bot}", by the Bot's name as listed now.
-        label: conversationTitle(
-          channel,
-          conversationBotNames(channel, myBots),
-        ),
-        detail:
-          (archived ? "Archived · " : "") +
-          (trimmed ? matchLine(channel, trimmed, serverQuotes) : channel.name),
-        media: archived ? (
-          <ListIcon.archive aria-hidden="true" className="search-menu-icon" />
-        ) : (
-          <ListIcon.chat aria-hidden="true" className="search-menu-icon" />
-        ),
-        /*
-         * At the message the words were in, marked, as Slack opens a search hit (`conversationAt`: a
-         * group's page is reached through the channel page's redirect, its hash kept). Found by what
-         * it is called, or where the message can't be named, it opens as it always has.
-         */
-        run: go(() =>
-          at
-            ? void navigate(conversationAt(channel.id, at))
-            : void navigate({
-                to: opensAsGroup(channel)
-                  ? "/group/$channelId"
-                  : "/channel/$channelId",
-                params: { channelId: channel.id },
-              }),
-        ),
-      };
-    }),
-    ...(moreConversations
-      ? [
-          {
-            id: "more-conversations",
-            label: "Show more conversations",
-            media: (
-              <ListIcon.choose
-                aria-hidden="true"
-                className="search-menu-icon"
-              />
-            ),
-            run: () => {
-              const last = conversationRows.at(-1);
-              if (last)
-                setActive({ id: `conversation-${last.id}`, after: true });
-              setLimit((shown) => shown + MORE);
-            },
+  const conversationResults: Result[] = conversationRows.map((channel) => {
+    const archived = Boolean(channel.archivedAt);
+    // The message the words were found in, where the server can name it: it opens there.
+    const at = trimmed ? channel.matchedMessage?.id : undefined;
+    return {
+      id: `conversation-${channel.id}`,
+      // What the sidebar calls it: a main chat "Chat with {Bot}", by the Bot's name as listed now.
+      label: conversationTitle(channel, conversationBotNames(channel, myBots)),
+      detail:
+        (archived ? "Archived · " : "") +
+        (trimmed ? matchLine(channel, trimmed, serverQuotes) : channel.name),
+      media: archived ? (
+        <ListIcon.archive aria-hidden="true" className="search-menu-icon" />
+      ) : (
+        <ListIcon.chat aria-hidden="true" className="search-menu-icon" />
+      ),
+      /*
+       * At the message the words were in, marked, as Slack opens a search hit (`conversationAt`: a
+       * group's page is reached through the channel page's redirect, its hash kept). Found by what
+       * it is called, or where the message can't be named, it opens as it always has.
+       */
+      run: go(() =>
+        at
+          ? void navigate(conversationAt(channel.id, at))
+          : void navigate({
+              to: opensAsGroup(channel)
+                ? "/group/$channelId"
+                : "/channel/$channelId",
+              params: { channelId: channel.id },
+            }),
+      ),
+    };
+  });
+  const moreResults: Result[] = moreConversations
+    ? [
+        {
+          id: "more-conversations",
+          label: "Show more conversations",
+          media: (
+            <ListIcon.choose aria-hidden="true" className="search-menu-icon" />
+          ),
+          run: () => {
+            // The row listed just before More: the next page's first row takes its place after it.
+            const last =
+              results[
+                results.findIndex((one) => one.id === "more-conversations") - 1
+              ];
+            if (last) setActive({ id: last.id, after: true });
+            setLimit((shown) => shown + MORE);
           },
-        ]
-      : []),
-  ];
+        },
+      ]
+    : [];
 
   const fileResults: Result[] =
     fileSearch && !filtered && enough && !settling
@@ -875,22 +872,21 @@ export function SearchMenuBody({
     trimmed,
     actions.map((action) => action.label),
   );
-  const actionSection: Section = {
-    key: "actions",
-    heading: trimmed ? "Actions" : undefined,
-    results: actionResults,
+  const headings: Record<SearchSectionKey, string | undefined> = {
+    bots: SEARCH_GROUPS.bots,
+    actions: trimmed ? "Actions" : undefined,
+    named: SEARCH_GROUPS.conversations,
+    conversations: trimmed || filtered ? SEARCH_GROUPS.conversations : "Recent",
+    files: "Files and artifacts",
   };
-  const sections: Section[] = [
-    { key: "bots", heading: SEARCH_GROUPS.bots, results: botResults },
-    ...(direct ? [actionSection] : []),
-    {
-      key: "conversations",
-      heading: trimmed || filtered ? SEARCH_GROUPS.conversations : "Recent",
-      results: conversationResults,
-    },
-    { key: "files", heading: "Files and artifacts", results: fileResults },
-    ...(direct ? [] : [actionSection]),
-  ].filter((section) => section.results.length > 0);
+  // What the words name before what only holds them in its messages (`searchSections`).
+  const sections: Section[] = searchSections(trimmed, direct, {
+    bots: botResults,
+    actions: actionResults,
+    conversations: conversationResults,
+    more: moreResults,
+    files: fileResults,
+  }).map((section) => ({ ...section, heading: headings[section.key] }));
   const results = sections.flatMap((section) => section.results);
 
   const chosenIndex = active
