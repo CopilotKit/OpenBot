@@ -3349,7 +3349,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await page.goto(`${ORIGIN}/settings/providers`);
         await page
           .getByRole("button", {
-            name: /OpenAI.*Signed in with your ChatGPT plan\./,
+            name: /ChatGPT plan.*Signed in with your ChatGPT plan\./,
           })
           .click();
         const dialog = page.getByRole("dialog");
@@ -3818,7 +3818,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await dialog.getByRole("button", { name: "Done" }).click();
         await page
           .getByRole("button", {
-            name: /Anthropic.*Signed in with your Claude plan\./,
+            name: /Claude plan.*Signed in with your Claude plan\./,
           })
           .waitFor();
       } finally {
@@ -4661,14 +4661,14 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
             try {
               await settings
                 .getByRole("button", {
-                  name: /Anthropic.*Signed in with your Claude plan\./,
+                  name: /Claude plan.*Signed in with your Claude plan\./,
                 })
                 .waitFor();
               expect(await measured(settings)).toEqual(FINE);
               await shoot(settings, "settings-plan", engine, theme, window);
               await settings
                 .getByRole("button", {
-                  name: /Anthropic.*Signed in with your Claude plan\./,
+                  name: /Claude plan.*Signed in with your Claude plan\./,
                 })
                 .click();
               await settings.getByRole("dialog").waitFor();
