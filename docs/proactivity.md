@@ -21,7 +21,8 @@ Your morning brief is under **Settings → Notifications → Morning brief**.
 
 Asked about the Chief of Staff, a Bot answers the same way: what needs you is in your Inbox, and the
 checks across your Bots are under Settings → Notifications → Checks across Bots. Links to the old
-Chief of Staff pages open the Inbox or Checks across Bots.
+Chief of Staff pages open the Inbox or the page of Checks across Bots that holds the same thing: its
+**Made** list opens **Made** there.
 
 What your checks across Bots find, and work on, is theirs, never a Bot's. A finding they found opens
 as any finding does, on **Found by a proactive check** (it leads to Checks across Bots). Its Inbox
@@ -102,6 +103,12 @@ Inbox, where you work on it, dismiss it or say whether it was useful. **Show mor
 What your checks across Bots held back of it is listed after, each with why and **Raise anyway**. Ask the Bot "what have you found for
 me?" and it reads the same list back, with the lines it read in each source.
 
+Each row of a Bot's Proactivity in the new design opens its own page in the side panel, with
+**Back** to Proactivity: **Reports to**, **Schedule**, **Add focus**, **Add event** (with **Test**),
+**What it has learned**, and each focus's own page, **Proactive check**, with its switch, **Run
+now**, how often it looks and **Remove proactive check**. A link to a focus's page, or to any of
+these pages of the earlier design, opens the same page over the Bot's Proactivity.
+
 ## Wake a Bot when something happens
 
 A proactive check also looks when an event arrives, not only on its schedule: a new email in Gmail,
@@ -159,8 +166,12 @@ from every Bot. Pressing it while you're in Inbox returns you to the top. In the
 conversations, a conversation waiting on you says **Needs your input** on its row.
 
 **Opening Inbox never starts anything.** Reading it, switching tabs, opening a row and closing it
-again run no Bot and cost nothing. The old **All tasks** and **Made** pages open Inbox, and a link to
-one row of **All tasks** opens that row in Inbox.
+again run no Bot and cost nothing. The old **All tasks** page opens Inbox, and a link to one row of
+**All tasks** opens that row in Inbox. The old **Made** page opens **Made** under Checks across Bots.
+
+**Stop checking.** A finding's page has **Stop checking** and what the check watches (**Stop
+checking renewals**) beside **Dismiss**. It turns off the proactive check that raised the finding,
+as its switch on the Bot's Proactivity does, and keeps the finding. Turn the check back on there.
 
 **Review or answer a row.** Press **Review** (an approval or something to look at) or **Answer** (a
 question). The row opens in place, with everything you need to decide: **Allow** and **Deny** on an
@@ -209,6 +220,8 @@ do, marked **sent by** the Bot (or your reply, if you wrote one), and then the B
 Bot says the work looks done, its row in the Inbox opens to the result, with **Copy**, **Mark done**
 and **Keep open**. If the Bot's work couldn't start or finish, the subthread still opens on the
 finding, says **Couldn't finish** with the reason above the message box, and offers **Try again**.
+That is the only notice for it: the conversation doesn't also say under the ask that the turn
+failed. A message you send after it that fails says so under that message, as usual.
 
 **A finding you started says where its work stands.** Open it again (from its Bot's **Findings**
 list, say) and its page says so: the Bot is working on it, needs your answer, has answered, is
@@ -361,6 +374,8 @@ their own schedules), there are seven parts, each on a page of its own:
   held back of what your Bots reported, and how many checks were used.
 - **Held back**: what was weighed and didn't need you, each with **Raise anyway**. The row shows only
   while something is held back.
+- **Made**: the artifacts the Bots these checks cover made for you, newest first, each opening where
+  it lives. It was the **Made** tab of the Chief of Staff's page.
 
 Each change saves at once. The old addresses of the Chief of Staff's settings open these pages.
 
@@ -505,5 +520,6 @@ brief** page says why and offers **Turn back on** in one press. Your brief's own
 as you set them, and the next brief comes at its usual time once they are back on.
 
 To change it, open **Settings → Notifications → Morning brief**: a switch to turn it off or on, the
-time it's set for, the time zone it uses, and when the last one came. Or ask any of your Bots: "turn
+time it's set for, the time zone it uses, and when the last one came. **Last brief** opens the
+conversation it was posted in, where every earlier brief is too. Or ask any of your Bots: "turn
 off my morning brief" or "brief me at 7:30 instead".

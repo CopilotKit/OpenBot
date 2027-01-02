@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { coldLoadScene } from "./cold-load-scene";
+import { countColdLoad, eventsSocketStandIn } from "./cold-load-count";
+import { CHANNEL_ID, coldLoadScene } from "./cold-load-scene";
+import { conversationPath } from "./conversations-api";
 
 /*
  * EVERY REQUEST A BOT'S CHAT OPENED COLD SENDS, AT MOST {@link COLD_LOAD_REQUESTS}.
@@ -11,6 +13,11 @@ import { coldLoadScene } from "./cold-load-scene";
  * request to it goes red here, with the list to say which. A read something off screen wants is
  * asked after what the screen shows (the `later` lane) or when it is opened; either way, sent during
  * the load, it is counted.
+ *
+ * Counted the same however loaded the machine (cold-load-count.ts): each random wait drawn at one
+ * place, the load over a whole quiet spell after its last request, and the events socket live at once,
+ * before the sign-in gate's wait can run out. A socket live only after the page read is a case of its
+ * own (cold-load-requests-socket-late.test.tsx).
  *
  * One tab: the app's reads go through one query client and one request limiter per page, which a test
  * process holds once. Two tabs send two of these, and in the recordings one more between them.
@@ -26,33 +33,21 @@ import { coldLoadScene } from "./cold-load-scene";
  */
 const COLD_LOAD_REQUESTS = 74;
 
-/**
- * How long the page must ask nothing before its load is over: past every jittered re-read, a socket's
- * resync among them (at most 3 s after it opens).
- */
-const QUIET_MS = 4_000;
-
-const scene = coldLoadScene({ eventsSocket: true });
+const scene = coldLoadScene({
+  eventsSocket: true,
+  answer: (method, url) => socket.answer(method, url),
+});
+const socket = eventsSocketStandIn("now");
 
 test("a Bot's chat opened cold sends no more requests than it did", async () => {
-  await scene.openCold();
-  // How long the chat took to show its last reply, said when tracing: measured, never bounded.
-  if (process.env.COLD_LOAD_TRACE === "1")
-    console.log(`first content ${Math.round(scene.since())} ms`);
-  // Over once a whole quiet spell passes with nothing asked; a load that never goes quiet is the
-  // test's own time limit's.
-  let seen = -1;
-  while (scene.asked().length !== seen) {
-    seen = scene.asked().length;
-    await scene.sleep(QUIET_MS);
-  }
-  scene.trace();
-  const sent = scene.asked().length;
-  // Over, the list, so a red run says which request is new.
-  if (sent > COLD_LOAD_REQUESTS || process.env.COLD_LOAD_TRACE === "1") {
-    for (const [request, count] of [...scene.byRequest()].sort())
-      console.log(`${count} ${request}`);
-    console.log(`sent ${sent}`);
-  }
+  const sent = await countColdLoad(scene, COLD_LOAD_REQUESTS);
+  // One socket, the gate's, taken over by the screen, live before the page read: nothing read again.
+  expect(socket.made()).toBe(1);
+  expect(
+    scene.readsOf(
+      new RegExp(`${conversationPath(CHANNEL_ID)}$`),
+      (query) => [...query.keys()].length === 0,
+    ),
+  ).toBe(1);
   expect(sent).toBeLessThanOrEqual(COLD_LOAD_REQUESTS);
 }, 60_000);

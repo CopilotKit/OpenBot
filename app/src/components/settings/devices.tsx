@@ -31,6 +31,7 @@ import {
   removePushDeviceMutationOptions,
 } from "@/lib/delivery";
 import { failureSaid, isHeld } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /**
@@ -127,7 +128,15 @@ export function NativeDevices() {
           {failureSaid(error)}
         </p>
       ) : null}
-      {devices.isPending || !devices.data ? null : devices.data.length === 0 ? (
+      {devices.isPending || !devices.data ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading your devices"
+          read={devices}
+          said="Couldn't load your devices. Try again in a moment."
+          saidElsewhere
+        />
+      ) : devices.data.length === 0 ? (
         <PageEmpty icon={IconDevices} title="No devices yet">
           Phones and computers you sign in on show up here.
         </PageEmpty>
@@ -198,8 +207,15 @@ export function RecentDeliveries() {
           {failureSaid(deliveries.error)}
         </p>
       ) : null}
-      {deliveries.isPending || !deliveries.data ? null : deliveries.data
-          .length === 0 ? (
+      {deliveries.isPending || !deliveries.data ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading recent deliveries"
+          read={deliveries}
+          said="Couldn't load recent deliveries. Try again in a moment."
+          saidElsewhere
+        />
+      ) : deliveries.data.length === 0 ? (
         <PageEmpty icon={IconSend} title="No deliveries yet">
           Notifications sent to your devices show up here.
         </PageEmpty>

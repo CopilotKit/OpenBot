@@ -6338,9 +6338,9 @@ var OFFER_CHECK_IN_TOOL = "offer_check_in";
 
 var CURRENT_TIME_TOOL = "openbot_current_time";
 var CURRENT_TIME_TOOL_DESCRIPTION = [
-  "Returns the exact date and time now, with its UTC offset, in the person's time zone (or in UTC when theirs is not known).",
-  "You have no clock of your own. The note on the person's message gives today's date and the hour when this run began: use it for anything by the day, such as today, this week, 'as of today', a due date, or what is late or behind by date. Don't call this for those.",
-  "Call this, rather than running a command, when the answer turns on the time of day: a window such as 'the last hour' or 'this morning', or how many hours or minutes until or since something. On a long job (one that has run past the hour in the note, or carried on after a wait) call it before such an answer, since time has passed."
+  "Returns the exact date and time now, with its UTC offset, in the person's time zone (UTC when theirs is not known).",
+  "You have no clock of your own. The note on the person's message gives today's date and the hour this run began: use it for anything by the day (today, this week, 'as of today', a due date, what is late). Don't call this for those.",
+  "Call this, rather than running a command, when the answer turns on the time of day ('the last hour', 'this morning', hours or minutes until or since something). On a long job (past the note's hour, or after a wait) call it before such an answer."
 ].join(" ");
 var CLOCK_LINE = `That time is when this run began. For the exact time now, call ${CURRENT_TIME_TOOL}.`;
 
@@ -6821,10 +6821,10 @@ var planAsHeld = planOf(PLAN_STEP_STATUSES_DRAWN, "");
 var UPDATE_PLAN_TOOL_DESCRIPTION = [
   "Keep a short checklist of a long job, which the person sees fill in while you work.",
   "Most tasks need no plan: never use it for a question, a lookup, or a task of a few steps, even across several apps. Use it only for a long job of four or more distinct parts, such as working through a list one by one, research across many sources, or building several documents. No filler steps.",
-  "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time, and each finished step completed.",
-  "Send it only beside a real call, never as a step of its own: with your first calls, then, the moment a step is done, marked completed and the next one in_progress in the same step as your next call. Never save the ticks for the end.",
-  "A step is done when what it was for is done, even if some of what it covered was missing: mark it completed and say what was missing in your answer. Mark a step cancelled only if you did not do it at all, and say why in your answer.",
-  "You need not tick the last step before you answer: once you have answered, every step still pending or in_progress is shown done.",
+  "Mark the step you are on in_progress, one at a time, and each finished step completed.",
+  "Send it only beside a real call, never as a step of its own: with your first calls, then the moment a step is done, never saving the ticks for the end.",
+  "A step is done when what it was for is done, even if some of what it covered was missing: mark it completed and say what was missing in your answer. Cancelled is only for a step you did not do at all.",
+  "You need not tick the last step: once you have answered, every open step is shown done.",
   "Do not repeat the list in your words: the person can see it."
 ].join(" ");
 

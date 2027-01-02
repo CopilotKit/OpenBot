@@ -33,6 +33,7 @@ import type { AgentProfile } from "@/lib/agents/queries";
 import { queryClient } from "@/query-client";
 import { answerBotsList, sentRequest } from "./bots-api";
 import { CONVERSATIONS_PATH } from "./conversations-api";
+import { panelViewsLoaded } from "./panel-views";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -250,6 +251,8 @@ const panelRole = () =>
   window.innerWidth <= PHONE.width ? "dialog" : "complementary";
 
 async function searchFor(view: ReturnType<typeof render>, words: string) {
+  // The panel's views load as the frame draws, before a person presses anything.
+  await panelViewsLoaded();
   fireEvent.click(
     await view.findByRole("button", { name: "Open Explore Bots" }),
   );
@@ -274,25 +277,29 @@ for (const [width, size] of [
     const view = draw();
     const explore = await searchFor(view, "sales");
 
-    // Bots first: the Bot whose name holds the words.
+    // Bots first: the Bot whose name holds the words. Every row that opens a page is a link.
     const bots = await within(explore).findByRole("region", { name: "Bots" });
-    expect(within(bots).getByRole("button", { name: /^Sales/ })).toBeTruthy();
+    expect(within(bots).getByRole("link", { name: /^Sales/ })).toBeTruthy();
 
-    // Then Conversations: another Bot's main chat, found by its words, and a subthread.
+    // Then Conversations: another Bot's main chat, found by its words, and a subthread, each a
+    // link to its own address, so a new tab or Copy link opens the same place.
     const conversations = await within(explore).findByRole("region", {
       name: "Conversations",
     });
-    await within(conversations).findByRole("button", {
+    const growthMain = await within(conversations).findByRole("link", {
       name: /^Chat with Growth Analyst/,
     });
+    expect(growthMain.getAttribute("href")).toBe(
+      "/channel/main-growth#message-message-7",
+    );
     expect(
-      within(conversations).getByRole("button", {
-        name: /^Sales pipeline review/,
-      }),
-    ).toBeTruthy();
+      within(conversations)
+        .getByRole("link", { name: /^Sales pipeline review/ })
+        .getAttribute("href"),
+    ).toBe("/channel/thread-pipeline");
     // The Sales Bot's own main chat opens from its row above: listed once.
     expect(
-      within(conversations).queryByRole("button", { name: /^Chat with Sales/ }),
+      within(conversations).queryByRole("link", { name: /^Chat with Sales/ }),
     ).toBeNull();
     const kinds = [
       ...conversations.querySelectorAll("[data-found-conversation]"),
@@ -300,11 +307,7 @@ for (const [width, size] of [
     expect(kinds.sort()).toEqual(["main", "subthread"]);
 
     // A found main chat opens at the message the words were in, and the panel closes.
-    fireEvent.click(
-      within(conversations).getByRole("button", {
-        name: /^Chat with Growth Analyst/,
-      }),
-    );
+    fireEvent.click(growthMain);
     await waitFor(() =>
       expect(shownRouter?.state.location.pathname).toBe("/channel/main-growth"),
     );

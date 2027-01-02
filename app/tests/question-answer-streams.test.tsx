@@ -32,6 +32,7 @@ import {
   botPath,
 } from "./bots-api";
 import { botComponentsPath, botComponentsResponse } from "./components-api";
+import { whenReady } from "./stop-when-ready";
 
 /**
  * The Bot asked the person a question in their conversation ("Which city?"), and they answered it
@@ -458,7 +459,9 @@ test("the Bot's work on an answer streams in the conversation, and Stop stops it
   await view.findByText(WORKING);
   expect(view.getByText("Chicago")).toBeTruthy();
   expect(view.queryByText(/is reading your answer/)).toBeNull();
-  await user.click(await view.findByRole("button", { name: "Stop the Bot" }));
+  await user.click(
+    await whenReady(view.findByRole("button", { name: "Stop the Bot" })),
+  );
   await waitFor(() => expect(stopRequests).toEqual([channel.threadId]));
   await waitFor(() =>
     expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
@@ -536,7 +539,9 @@ test("an answer given the moment the Bot asks closes the question, even when its
   await waitFor(() => expect(runs).toHaveLength(1));
   expect(runs[0]?.messages.at(-1)?.id).toBe("person-response:q-1");
   await view.findByText(WORKING);
-  await user.click(await view.findByRole("button", { name: "Stop the Bot" }));
+  await user.click(
+    await whenReady(view.findByRole("button", { name: "Stop the Bot" })),
+  );
   await waitFor(() => expect(stopRequests).toEqual([channel.threadId]));
 
   // Answered, though the turn it started was stopped: nothing asks again, and nothing counts it.

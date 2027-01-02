@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { authClient } from "../src/auth";
 import { Notice, ScrollScreen, SheetTitle } from "../src/components";
+import { backBotOf } from "../src/main-chat/back-bot";
 import {
   barMenuKind,
   chatMenuLabel,
@@ -40,13 +41,15 @@ export default function SubthreadOptions() {
    * no Leave group, Pin, Rename or Archive.
    */
   const kind = conversation ? barMenuKind(conversation) : "subthread";
+  // Where Back goes for this person (the one rule): a Bot of theirs, or none, never somebody else's.
+  const back = conversation ? backBotOf(conversation, bots.data) : undefined;
   const own = useSubthreadMenu({
     conversation,
     leadId,
     enabled: kind !== "main",
     leave: () => {
       if (!conversation || !leadId) return;
-      if (kind === "subthread") backToBot(conversation, leadId);
+      if (kind === "subthread" && back) backToBot(conversation, back.id);
       else router.dismissTo("/");
     },
   });
@@ -62,7 +65,7 @@ export default function SubthreadOptions() {
   const group = opens !== "one";
   const rows = chatMenuRows({
     kind,
-    botName: bots.data?.find((bot) => bot.id === leadId)?.name ?? "the Bot",
+    botName: back?.name ?? null,
     addPeople: offered && !group && own.input?.task !== true,
     files: deployment?.conversationFiles === true,
     group,
@@ -79,7 +82,7 @@ export default function SubthreadOptions() {
           router.back();
           runChatRow(row, {
             conversation,
-            leadId,
+            leadId: back?.id ?? leadId,
             runOwn: own.run,
             appUrl: deployment?.appUrl,
             organizationId,
