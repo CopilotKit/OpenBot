@@ -18,8 +18,8 @@ import {
   approvalPhrase,
   formatDateTime,
   settingsAsk,
-  shareWords,
   appName as sharedAppName,
+  shareWords,
 } from "./shared-copy/tool-name";
 
 /** What an approval is about, as the API sends it. Only what is read here. */
