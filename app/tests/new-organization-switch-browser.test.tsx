@@ -333,20 +333,17 @@ describe.skipIf(!asked)("a new organization is where the person works", () => {
           });
 
           await createFromMenu(page, MADE.name, engine, look);
-          // Asked in place; Continue takes the page through the hosted sign-in and back.
-          // A high-priority toast is announced once by a live region. Base UI exposes
-          // its controls to the keyboard and accessibility tree on F6.
-          await page.locator('[data-slot="toast-action"]').waitFor();
-          await page.keyboard.press("F6");
-          const next = engine === "webkit" ? "Alt+Tab" : "Tab";
-          await page.keyboard.press(next);
-          await page.keyboard.press(next);
+          // The renewal dialog opens above New organization with Continue already focused.
+          // Use the keyboard directly so the test cannot put focus there on the person's behalf.
+          const proceed = page
+            .getByRole("alertdialog")
+            .getByRole("button", { name: "Continue", exact: true });
+          await proceed.waitFor();
           await expectSettled(() =>
-            page
-              .getByRole("button", { name: "Continue" })
-              .and(page.locator(":focus"))
-              .count(),
+            proceed.and(page.locator(":focus")).count(),
           ).toBe(1);
+          expect(server.creates).toHaveLength(1);
+          expect(server.creates[0]).toBeTruthy();
           await page.keyboard.press("Enter");
           // The create is sent again, once, with its own key.
           await expectSettled(() => server.creates.length).toBe(2);
