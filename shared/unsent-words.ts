@@ -149,3 +149,64 @@ export function unsentSentence(
   if (said && saysServerSentence(failure.status)) return said;
   return what === "answer" ? ANSWER_NOT_SENT : NOT_SENT;
 }
+
+/**
+ * A PRESS THAT FAILED, SAID BY THE SAME RULE AS A SEND. Every button that asks OpenBot to do
+ * something (Connect, Give it, Save, Remove, Dismiss, Invite, in the web app, OpenBot Desktop and
+ * OpenBot Mobile) says its failure through {@link pressSentence}:
+ *
+ * - nothing answered: {@link UNREACHED_NOT_DONE}, or in OpenBot Desktop
+ *   {@link UNREACHED_NOT_DONE_DESKTOP};
+ * - OpenBot refused with a sentence of its own for the person (4xx, or 503), or passed on an outside
+ *   service's refusal of the press in its own sentence (502: "Composio would not take this
+ *   deployment's key."): that sentence;
+ * - OpenBot failed itself (a server error, 500; a timeout, 504; a sign-in's refusal, 401) or said
+ *   nothing: the press's own sentence where it has one ("Couldn't save the Bot. Try again."), else
+ *   {@link NOT_DONE}. Never the server's text for its own failure, which names its internals.
+ *
+ * Only 502 differs from a send ({@link saysServerSentence}): a press reaches outside services (a
+ * connector's vendor, a directory) that a send never does, and their refusal is the person's to act
+ * on. A proxy's own 502 carries no sentence of OpenBot's, so it says the press's own words.
+ *
+ * As Claude, ChatGPT and Gemini do: a failure of theirs says "Something went wrong" with a way to try
+ * again, and a lost connection names the connection, never a server's own error text.
+ */
+
+/** Whether a press's failure with this status carries the server's sentence for the person. */
+export function pressSaysServerSentence(status: number | undefined): boolean {
+  return saysServerSentence(status) || status === 502;
+}
+
+/** Said when OpenBot failed a press and the press has no sentence of its own. */
+export const NOT_DONE = "Something went wrong. Try again in a moment.";
+
+/** Said when nothing answered a press, in a browser or on OpenBot Mobile. */
+export const UNREACHED_NOT_DONE =
+  "Couldn't reach OpenBot. Check your connection and try again.";
+
+/** Said when nothing answered a press in OpenBot Desktop, whose OpenBot may be the one that stopped. */
+export const UNREACHED_NOT_DONE_DESKTOP =
+  "Couldn't reach OpenBot. Try again, or quit and reopen OpenBot.";
+
+/** The sentence for a press nothing answered, where the person is. */
+export function unreachedNotDone(surface: SendSurface): string {
+  return surface === "desktop"
+    ? UNREACHED_NOT_DONE_DESKTOP
+    : UNREACHED_NOT_DONE;
+}
+
+/**
+ * The sentence a press that failed says: the server's own for a refusal it wrote one for, else the
+ * press's `own` sentence, else {@link NOT_DONE}.
+ */
+export function pressSentence(
+  failure: UnsentFailure,
+  surface: SendSurface,
+  own?: string,
+): string {
+  if (!failure.reached) return unreachedNotDone(surface);
+  const said = failure.said?.trim();
+  return said && pressSaysServerSentence(failure.status)
+    ? said
+    : own?.trim() || NOT_DONE;
+}

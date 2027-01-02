@@ -315,6 +315,9 @@ function measure(page: Page) {
     const viewport = conversation?.querySelector<HTMLElement>(
       "[data-slot=message-scroller-viewport]",
     );
+    const content = viewport?.querySelector<HTMLElement>(
+      "[data-slot=message-scroller-content]",
+    );
     return {
       form: rect(form),
       stack: rect(stack),
@@ -359,8 +362,10 @@ function measure(page: Page) {
         resolve("var(--bot-ready-ink)", "color"),
       ],
       underlap: transcript ? getComputedStyle(transcript).marginBottom : null,
-      spacer: viewport
-        ? Number.parseFloat(getComputedStyle(viewport, "::after").height) || 0
+      // The room the transcript ends in: its content's end padding past its own 24px at either end.
+      spacer: content
+        ? (Number.parseFloat(getComputedStyle(content).paddingBottom) || 0) -
+          (Number.parseFloat(getComputedStyle(content).paddingTop) || 0)
         : null,
       mask: viewport
         ? getComputedStyle(viewport).getPropertyValue("mask-image") ||

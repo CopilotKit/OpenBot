@@ -83,7 +83,10 @@ export function YourRecordings({
     <PageSection action={action} title="Your recordings">
       {failure && rows.length === 0 ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {failureSaid(failure)}
+          {failureSaid(
+            failure,
+            "Couldn't load your recordings. Try again in a moment.",
+          )}
         </p>
       ) : rows.length === 0 && !recordings.hasNextPage && !unavailable ? (
         variant === "pane" ? (

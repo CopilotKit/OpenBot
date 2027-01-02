@@ -230,7 +230,7 @@ others are in it.
 Where your OpenBot shows its new look, a group or a shared conversation is headed by its title, with
 **Back to** its first Bot you can use before it, or **Back to Home** when none of its Bots is yours:
 every conversation you can open has a way back, and it only ever goes somewhere you can open. Press the line at the top of the conversation saying who is in
-it ("3 people · 2 Bots") to open **People in this conversation** beside it: the same list for a
+it ("3 people · 2 Bots"), or **People in this group** in its options, to open **People in this group** beside it: the same list for a
 group and a shared conversation, with **Add someone**, **Leave** on your own row and, in a group,
 **Start a shared conversation** with everyone in it. **Leave** asks first, naming the conversation.
 
@@ -881,8 +881,10 @@ latest message**) above the message box to return to the newest reply.
   it. While you drive, the Bot does nothing there: what it was about to do, and carrying on from an
   answer you give to something it asked before you took over, waits until you hand the subthread
   back. Taking over pauses what the Bot was doing there, its helpers too; it doesn't end the work.
-  While you hold it, the work says **You took over**, in the subthread and in your chat with the Bot,
-  and a step the Bot had under way says **Held**. Hand it back and the Bot carries on from there, that
+  While you hold it, the work says **You took over**, in the subthread, in your chat with the Bot, on
+  your task lists and the Bot's **Tasks**, and under **In progress** in Inbox, on the web and on your
+  phone, and a step the Bot had under way says **Held**. When the Bot takes it back, its next step
+  shows in the subthread as it runs. Hand it back and the Bot carries on from there, that
   step first, and the work goes on to its end as if you'd never stepped in.
 - **Stop a piece of work where it runs.** While a Bot works in a subthread it's driving, **Stop**
   (named for the work) sits beside **Take over**. It ends that work, its helpers included, and
@@ -1187,6 +1189,21 @@ message, and a message in a group or a shared conversation. OpenBot Mobile says 
   the button explains why. Your words stay in the box and no new conversation starts.
 
 Press **Dismiss** (or Escape) to put the notice away. Your words stay in the box.
+
+### When a button says it didn't work
+
+Any button that asks OpenBot to do something (Connect, Give it, Save, Remove, Request access, Move,
+Rename) says what happened the same way, in the web app, OpenBot Desktop and OpenBot Mobile:
+
+- When OpenBot, or an app it asked for you, refused with a reason, you see that reason, such as
+  "Gmail is ready to use."
+- When OpenBot itself failed, you see what didn't happen and to try again, such as "Couldn't give
+  Gmail to this Bot. Try again.", or "Something went wrong. Try again in a moment."
+- When nothing answered, you see "Couldn't reach OpenBot." and what to do: in a browser or OpenBot
+  Mobile, check your connection and try again; in OpenBot Desktop, try again, or quit and reopen
+  OpenBot.
+- When OpenBot is busy or moving your organization, it says so calmly, not in red, and when to try
+  again.
 
 ## When a question says "Not answered"
 
@@ -3636,7 +3653,9 @@ and offers **Retry**.
 that paused at its limit. It shows one at a time; tap "2 / 3" to see them all. Answer right there, or tap **Write a
 reply** to answer a question in your own words in the message box. A question asked in parts shows one part at a
 time, as on the web: the card says where you are ("Question 1 of 2"), **Next** moves on once you've answered, **Back**
-returns to the part before, and **Send answers** on the last part sends them all. **Later** puts a request behind the others without
+returns to the part before, and **Send answers** on the last part sends them all. To answer a part in your own words
+instead of its options, tap **Other** and type in the field it opens. On a small screen the Bot's words scroll and
+the answers always stay whole below them. **Later** puts a request behind the others without
 deciding anything, and **Bring back** returns it. The dock folds to one line while you type. If a request changed or
 was answered elsewhere before your answer arrived, it says so and shows it as it is now; what you wrote can be copied
 or discarded, and is never sent to the changed request. Something new the Bot asks while you're there never takes

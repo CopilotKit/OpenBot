@@ -40,6 +40,7 @@ import {
   type TablerIcon,
 } from "../icons";
 import { useRedesignColors } from "../use-redesign-colors";
+import { cardRoom } from "./dock-room";
 import { approvalDecisions, partsAnswer, runChoices } from "./dock-words";
 import {
   answer as answerRequest,
@@ -141,9 +142,10 @@ function usePartsForm(parts: Parts) {
 type PartsForm = ReturnType<typeof usePartsForm>;
 
 /**
- * The part of a question asked in parts shown now: its options to pick, and its own words. It scrolls with what the
- * card says; Back, where it stands ("Question 1 of 2"), Next and the send are `PartsNav`, pinned below with the card's
- * other answers, so a second question is always said even when the first fills the dock.
+ * The part of a question asked in parts shown now: its options to pick, and Other for its own words, as the web app's
+ * questionnaire and Claude Code's questions offer free text (a choice that opens a field, never a field beside every
+ * list). A part with no options is its field. It is drawn whole under what the card says, with Back, where it stands
+ * ("Question 1 of 2"), Next and the send (`PartsNav`) below it: none of it scrolls or fades (dock-room.ts).
  */
 function QuestionParts({
   form,
@@ -158,6 +160,8 @@ function QuestionParts({
 }) {
   const { parts, step, picked, setPicked, own, setOwn } = form;
   const several = parts.length > 1;
+  // The parts whose own-words field is open: Other was pressed.
+  const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
   return (
     <View className="mt-3 gap-3">
       {parts.map((part, index) =>
@@ -212,24 +216,46 @@ function QuestionParts({
                 })}
               </View>
             ) : null}
-            <TextInput
-              accessibilityLabel={`${part.header}, in your own words`}
-              editable={!disabled}
-              onFocus={() => onTyping?.(true)}
-              onBlur={() => onTyping?.(false)}
-              value={own[index]}
-              onChangeText={(text) =>
-                setOwn((all) =>
-                  all.map((one, at) => (at === index ? text : one)),
-                )
-              }
-              placeholder={
-                part.options?.length
-                  ? "Or answer in your own words"
-                  : "Your answer"
-              }
-              className="min-h-11 rounded-[3px] border border-field-border bg-field px-2.5 font-normal text-[14px] text-field-foreground placeholder:text-field-placeholder"
-            />
+            {part.options?.length && !opened.has(index) && !own[index] ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Other"
+                accessibilityState={{ disabled }}
+                disabled={disabled}
+                onPress={() => setOpened((all) => new Set(all).add(index))}
+                className={cn(
+                  HIT,
+                  "flex-row gap-1.5 self-start rounded-[3px] px-2.5 active:bg-fill",
+                  disabled && "opacity-50",
+                )}
+              >
+                <Icon icon={IconPencil} size={16} color="accent-muted" />
+                <Text tone="muted" className="font-semibold text-[13px]">
+                  Other
+                </Text>
+              </Pressable>
+            ) : (
+              <TextInput
+                accessibilityLabel={`${part.header}, in your own words`}
+                // Opened by Other: the field takes the typing at once.
+                autoFocus={Boolean(part.options?.length)}
+                editable={!disabled}
+                onFocus={() => onTyping?.(true)}
+                onBlur={() => onTyping?.(false)}
+                value={own[index]}
+                onChangeText={(text) =>
+                  setOwn((all) =>
+                    all.map((one, at) => (at === index ? text : one)),
+                  )
+                }
+                placeholder={
+                  part.options?.length
+                    ? "Or answer in your own words"
+                    : "Your answer"
+                }
+                className="min-h-11 rounded-[3px] border border-field-border bg-field px-2.5 font-normal text-[14px] text-field-foreground placeholder:text-field-placeholder"
+              />
+            )}
           </View>
         ),
       )}
@@ -316,7 +342,14 @@ function PartsNav({
  * fade a scroll edge: a list cut mid-row reads as one that goes on. A body that fits, or is scrolled
  * to its end, is drawn as before.
  */
-function FadingBody({ children }: { children: ReactNode }) {
+function FadingBody({
+  children,
+  onSizes,
+}: {
+  children: ReactNode;
+  /** The height it is shown in and the height of all it holds, as they change: the card's room reads them. */
+  onSizes?: (sizes: { viewport: number; content: number }) => void;
+}) {
   const colors = useRedesignColors();
   const surface = useCSSVariable("--color-surface") as string | undefined;
   const fill = colors?.["dock-fill"] ?? surface ?? "#ffffff";
@@ -326,6 +359,7 @@ function FadingBody({ children }: { children: ReactNode }) {
   const flashed = useRef(false);
   const measure = (next: Partial<typeof sizes.current>) => {
     sizes.current = { ...sizes.current, ...next };
+    if ("viewport" in next || "content" in next) onSizes?.(sizes.current);
     const now = scrollEdges(sizes.current);
     // The first time there is more below, the scroll bar shows for a moment, as iOS asks of a scroll view that
     // comes into view with more in it (UIScrollView flashScrollIndicators).
@@ -400,6 +434,8 @@ export function RequestCard({
   source,
   paint,
   replyBegun,
+  room,
+  windowHeight,
   onReply,
   onOpenConversation,
   onTyping,
@@ -412,6 +448,9 @@ export function RequestCard({
   paint: FinishPaint;
   /** Whether a reply to it was begun and not sent, so the way back to it says Resume. */
   replyBegun: boolean;
+  /** The dock's room for a card (`dockRoom`), and the window's height it may grow toward (`cardRoom`). */
+  room: number;
+  windowHeight: number;
   onReply: () => void;
   /** Go to the conversation it is answered in (`answeredIn: conversation`). */
   onOpenConversation: (request: BotRequest) => void;
@@ -487,23 +526,39 @@ export function RequestCard({
   ) : null;
 
   /*
-   * A card taller than the dock's room keeps its answers in view: what it says (and the fields of a question
-   * asked in parts) scrolls in the room the dock gives it, and the answers below stay put, the parts' send
-   * among them, as the web app's dock pins them. A card that fits is drawn as before.
+   * A card taller than the dock's room keeps its controls whole: only what it says scrolls in the room the dock
+   * gives it, and every control below stays put and whole (a question in parts' choices, Other, its field and its
+   * send among them), as the web app's dock pins them. Where the controls need more, the room grows (`cardRoom`).
+   * A card that fits is drawn as before.
    */
+  // Where the card's last control ends, as laid out: it never shrinks, so with the body's shown height it gives what
+  // the card keeps whatever the room, even while the room is too small for it (the card's own 4 below added).
+  const [end, setEnd] = useState(0);
+  const [body, setBody] = useState({ viewport: 0, content: 0 });
+  const maxHeight = cardRoom({
+    room,
+    keep: end + 4 - body.viewport,
+    said: body.content,
+    window: windowHeight,
+  });
   return (
-    <View accessibilityLabel={request.subject} className="shrink py-1">
-      <FadingBody>
-        <View className="mb-[9px] flex-row items-center gap-1.5">
-          <AccentIcon icon={requestMark(request)} color={paint.accent} />
-          <Text
-            numberOfLines={2}
-            tone="muted"
-            className="flex-1 font-medium text-[12.5px] leading-4"
-          >
-            {source}
-          </Text>
-        </View>
+    <View
+      accessibilityLabel={request.subject}
+      className="shrink py-1"
+      style={{ maxHeight }}
+    >
+      {/* Where it comes from stays put above what it says, as the web app's dock keeps its source line. */}
+      <View className="mb-[9px] flex-row items-center gap-1.5">
+        <AccentIcon icon={requestMark(request)} color={paint.accent} />
+        <Text
+          numberOfLines={2}
+          tone="muted"
+          className="flex-1 font-medium text-[12.5px] leading-4"
+        >
+          {source}
+        </Text>
+      </View>
+      <FadingBody onSizes={setBody}>
         <Text
           accessibilityRole="header"
           className="font-semibold text-[15px] leading-[21px]"
@@ -535,188 +590,194 @@ export function RequestCard({
             {reason}
           </Text>
         ) : null}
-        {questionParts}
       </FadingBody>
+      <View
+        onLayout={(event) =>
+          setEnd(event.nativeEvent.layout.y + event.nativeEvent.layout.height)
+        }
+      >
+        {questionParts}
 
-      {request.answeredIn === "conversation" ? (
-        <View className={choicesClass}>
-          <ChoiceButton
-            label="Answer in the conversation"
-            paint={paint}
-            onPress={() => onOpenConversation(request)}
-          />
-        </View>
-      ) : partsHere ? (
-        <PartsNav
-          form={partsForm}
-          paint={paint}
-          disabled={busy}
-          onAnswered={(text) => send({ response: text })}
-        />
-      ) : answerHere && request.kind === "approval" ? (
-        <View className={choicesClass} accessibilityRole="radiogroup">
-          {decisions.primary ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ disabled: busy, busy: sending }}
-              disabled={busy}
-              onPress={() =>
-                decisions.primary &&
-                send({ decision: decisions.primary.decision })
-              }
-              className={cn(
-                HIT,
-                "rounded-[3px] px-3 py-2 active:opacity-80",
-                busy && "opacity-60",
-              )}
-              style={{ backgroundColor: paint.textFill }}
-            >
-              <Text
-                className="font-semibold text-[13.5px] leading-4"
-                style={{ color: paint.arrow }}
-              >
-                {decisions.primary.label}
-              </Text>
-            </Pressable>
-          ) : null}
-          {decisions.deny ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ disabled: busy }}
-              disabled={busy}
-              onPress={() =>
-                decisions.deny && send({ decision: decisions.deny.decision })
-              }
-              className={cn(
-                HIT,
-                "rounded-[3px] px-3 py-2 active:bg-fill",
-                busy && "opacity-60",
-              )}
-            >
-              <Text className="font-semibold text-[13.5px] leading-4">
-                {decisions.deny.label}
-              </Text>
-            </Pressable>
-          ) : null}
-          {decisions.more.length > 0 ? (
-            // At the row's end, past Deny, as the design's `.permMore` (`margin-inline-start: auto`). On the
-            // popover's own view, the row's child: on the trigger inside it, the margin has no room to take.
-            <Popover className="ml-auto">
-              <Popover.Trigger asChild ref={more}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="More approval options"
-                  disabled={busy}
-                  className={cn(HIT, "w-11 rounded-[3px] active:bg-fill")}
-                >
-                  <Icon icon={IconDots} size={18} color="accent-muted" />
-                </Pressable>
-              </Popover.Trigger>
-              <Popover.Portal unstable_accessibilityContainerViewIsModal>
-                <Popover.Overlay
-                  accessible={false}
-                  className="bg-transparent"
-                />
-                <Popover.Content
-                  presentation="popover"
-                  placement="top"
-                  align="end"
-                  offset={4}
-                  width={240}
-                  className="rounded-xl border border-border bg-overlay p-1.5 shadow-lg"
-                  background={null}
-                >
-                  {decisions.more.map((one) => (
-                    <Pressable
-                      key={one.decision}
-                      accessibilityRole="button"
-                      onPress={() => {
-                        more.current?.close();
-                        send({ decision: one.decision });
-                      }}
-                      className="min-h-11 flex-row items-center rounded-lg px-2.5 active:bg-fill"
-                    >
-                      <Text className="font-medium text-sm">{one.label}</Text>
-                    </Pressable>
-                  ))}
-                </Popover.Content>
-              </Popover.Portal>
-            </Popover>
-          ) : null}
-        </View>
-      ) : answerHere && request.kind === "run_limit" ? (
-        <View className={choicesClass}>
-          {runChoices(request).map((one) => (
+        {request.answeredIn === "conversation" ? (
+          <View className={choicesClass}>
             <ChoiceButton
-              key={one.choice}
-              label={one.label}
+              label="Answer in the conversation"
               paint={paint}
-              disabled={busy}
-              onPress={() => send({ choice: one.choice })}
-            />
-          ))}
-        </View>
-      ) : answerHere ? (
-        <View className={choicesClass}>
-          {(request.options ?? []).map((option) => (
-            <ChoiceButton
-              key={option}
-              label={option}
-              paint={paint}
-              disabled={busy}
-              onPress={() => send({ response: option })}
-            />
-          ))}
-          {/* The design's pencil right after the answers, its words for a screen reader only, as the web app's at a
-              phone's width: it opens the one reply the message box writes, never a second field. */}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={replyBegun ? "Resume reply" : "Write a reply"}
-            accessibilityState={{ disabled: busy }}
-            disabled={busy}
-            onPress={onReply}
-            className={cn(
-              HIT,
-              "w-11 rounded-[3px] active:bg-fill",
-              busy && "opacity-50",
-            )}
-          >
-            <Icon icon={IconPencil} size={16} color="accent-muted" />
-          </Pressable>
-        </View>
-      ) : null}
-
-      {trouble?.kind === "lost" ? (
-        <View accessibilityRole="alert" className="mt-2 gap-1.5">
-          <Text tone="danger" className="text-[13px] leading-[18px]">
-            Your answer may not have arrived. Check before you answer again.
-          </Text>
-          <View className="flex-row">
-            <ChoiceButton
-              label={checking ? "Checking…" : "Check again"}
-              paint={paint}
-              disabled={checking}
-              onPress={check}
+              onPress={() => onOpenConversation(request)}
             />
           </View>
-        </View>
-      ) : trouble?.kind === "changed" ? (
-        <Text
-          accessibilityRole="alert"
-          tone="danger"
-          className="mt-2 text-[13px] leading-[18px]"
-        >
-          This request changed. Review it again.
-        </Text>
-      ) : trouble?.kind === "failed" ? (
-        <Text
-          accessibilityRole="alert"
-          tone="danger"
-          className="mt-2 text-[13px] leading-[18px]"
-        >
-          {trouble.message}
-        </Text>
-      ) : null}
+        ) : partsHere ? (
+          <PartsNav
+            form={partsForm}
+            paint={paint}
+            disabled={busy}
+            onAnswered={(text) => send({ response: text })}
+          />
+        ) : answerHere && request.kind === "approval" ? (
+          <View className={choicesClass} accessibilityRole="radiogroup">
+            {decisions.primary ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: busy, busy: sending }}
+                disabled={busy}
+                onPress={() =>
+                  decisions.primary &&
+                  send({ decision: decisions.primary.decision })
+                }
+                className={cn(
+                  HIT,
+                  "rounded-[3px] px-3 py-2 active:opacity-80",
+                  busy && "opacity-60",
+                )}
+                style={{ backgroundColor: paint.textFill }}
+              >
+                <Text
+                  className="font-semibold text-[13.5px] leading-4"
+                  style={{ color: paint.arrow }}
+                >
+                  {decisions.primary.label}
+                </Text>
+              </Pressable>
+            ) : null}
+            {decisions.deny ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: busy }}
+                disabled={busy}
+                onPress={() =>
+                  decisions.deny && send({ decision: decisions.deny.decision })
+                }
+                className={cn(
+                  HIT,
+                  "rounded-[3px] px-3 py-2 active:bg-fill",
+                  busy && "opacity-60",
+                )}
+              >
+                <Text className="font-semibold text-[13.5px] leading-4">
+                  {decisions.deny.label}
+                </Text>
+              </Pressable>
+            ) : null}
+            {decisions.more.length > 0 ? (
+              // At the row's end, past Deny, as the design's `.permMore` (`margin-inline-start: auto`). On the
+              // popover's own view, the row's child: on the trigger inside it, the margin has no room to take.
+              <Popover className="ml-auto">
+                <Popover.Trigger asChild ref={more}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="More approval options"
+                    disabled={busy}
+                    className={cn(HIT, "w-11 rounded-[3px] active:bg-fill")}
+                  >
+                    <Icon icon={IconDots} size={18} color="accent-muted" />
+                  </Pressable>
+                </Popover.Trigger>
+                <Popover.Portal unstable_accessibilityContainerViewIsModal>
+                  <Popover.Overlay
+                    accessible={false}
+                    className="bg-transparent"
+                  />
+                  <Popover.Content
+                    presentation="popover"
+                    placement="top"
+                    align="end"
+                    offset={4}
+                    width={240}
+                    className="rounded-xl border border-border bg-overlay p-1.5 shadow-lg"
+                    background={null}
+                  >
+                    {decisions.more.map((one) => (
+                      <Pressable
+                        key={one.decision}
+                        accessibilityRole="button"
+                        onPress={() => {
+                          more.current?.close();
+                          send({ decision: one.decision });
+                        }}
+                        className="min-h-11 flex-row items-center rounded-lg px-2.5 active:bg-fill"
+                      >
+                        <Text className="font-medium text-sm">{one.label}</Text>
+                      </Pressable>
+                    ))}
+                  </Popover.Content>
+                </Popover.Portal>
+              </Popover>
+            ) : null}
+          </View>
+        ) : answerHere && request.kind === "run_limit" ? (
+          <View className={choicesClass}>
+            {runChoices(request).map((one) => (
+              <ChoiceButton
+                key={one.choice}
+                label={one.label}
+                paint={paint}
+                disabled={busy}
+                onPress={() => send({ choice: one.choice })}
+              />
+            ))}
+          </View>
+        ) : answerHere ? (
+          <View className={choicesClass}>
+            {(request.options ?? []).map((option) => (
+              <ChoiceButton
+                key={option}
+                label={option}
+                paint={paint}
+                disabled={busy}
+                onPress={() => send({ response: option })}
+              />
+            ))}
+            {/* The design's pencil right after the answers, its words for a screen reader only, as the web app's at a
+              phone's width: it opens the one reply the message box writes, never a second field. */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={replyBegun ? "Resume reply" : "Write a reply"}
+              accessibilityState={{ disabled: busy }}
+              disabled={busy}
+              onPress={onReply}
+              className={cn(
+                HIT,
+                "w-11 rounded-[3px] active:bg-fill",
+                busy && "opacity-50",
+              )}
+            >
+              <Icon icon={IconPencil} size={16} color="accent-muted" />
+            </Pressable>
+          </View>
+        ) : null}
+
+        {trouble?.kind === "lost" ? (
+          <View accessibilityRole="alert" className="mt-2 gap-1.5">
+            <Text tone="danger" className="text-[13px] leading-[18px]">
+              Your answer may not have arrived. Check before you answer again.
+            </Text>
+            <View className="flex-row">
+              <ChoiceButton
+                label={checking ? "Checking…" : "Check again"}
+                paint={paint}
+                disabled={checking}
+                onPress={check}
+              />
+            </View>
+          </View>
+        ) : trouble?.kind === "changed" ? (
+          <Text
+            accessibilityRole="alert"
+            tone="danger"
+            className="mt-2 text-[13px] leading-[18px]"
+          >
+            This request changed. Review it again.
+          </Text>
+        ) : trouble?.kind === "failed" ? (
+          <Text
+            accessibilityRole="alert"
+            tone="danger"
+            className="mt-2 text-[13px] leading-[18px]"
+          >
+            {trouble.message}
+          </Text>
+        ) : null}
+      </View>
     </View>
   );
 }
