@@ -8,6 +8,7 @@
  */
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { PEOPLE_IN_GROUP } from "@openbot/shared/people-actions";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -42,6 +43,7 @@ import {
   type GroupFixture,
   problem,
 } from "./conversations-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 const CHANNEL = "group-heading";
@@ -162,10 +164,7 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-/*
- * TanStack's generated tree wires a file route with update({ id, path, getParentRoute })
- * (app/src/routeTree.gen.ts); the update type tests see leaves those fields out, hence the cast.
- */
+/* The group's route file, everything it gives, under its real id. */
 const rootRoute = createRootRoute({
   // The new design's frame around the page: its side panel, where People opens.
   component: () => (
@@ -177,39 +176,19 @@ const rootRoute = createRootRoute({
     </ShellProvider>
   ),
 });
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  component: Outlet,
-});
-const appRoute = createRoute({
-  id: "/_app",
-  getParentRoute: () => authedRoute,
-  component: Outlet,
-});
-const conversationRoute = GroupRoute.update({
-  id: "/group/$channelId",
-  path: "/group/$channelId",
-  getParentRoute: () => appRoute,
-} as Parameters<typeof GroupRoute.update>[0] & {
-  id: string;
-  path: string;
-  getParentRoute: () => typeof appRoute;
-});
-// Back to a Bot opens the person's main chat with it, on its own page.
-const channelRoute = createRoute({
-  path: "/channel/$channelId",
-  getParentRoute: () => appRoute,
-  component: () => null,
-});
+const routeTree = routeTreeWith(rootRoute, [
+  real(GroupRoute, { take: "all" }),
+  // Back to a Bot opens the person's main chat with it, on its own page.
+  createRoute({
+    path: "/channel/$channelId",
+    getParentRoute: () => rootRoute,
+    component: () => null,
+  }),
+]);
 
 function opened() {
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([
-        appRoute.addChildren([conversationRoute, channelRoute]),
-      ]),
-    ]),
+    routeTree,
     history: createMemoryHistory({ initialEntries: [`/group/${CHANNEL}`] }),
   });
   return render(
@@ -315,7 +294,7 @@ test("a plain group is headed the same way, keeps its Private tag, and opens the
     await view.findByRole("button", { name: "2 people · 2 Bots" }),
   );
   const panel = await view.findByRole("complementary", {
-    name: "People in this conversation",
+    name: PEOPLE_IN_GROUP,
   });
   await within(panel).findByRole("list", { name: "People" });
   expect(

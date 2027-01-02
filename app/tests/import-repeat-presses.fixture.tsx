@@ -22,7 +22,10 @@ import type { HistorySyncSource } from "@/lib/import-sync/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { HistorySyncSourcePage } from "@/routes/_authed/admin/history-sync_.$source";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { Route as ProjectRoute } from "@/routes/_authed/settings/imports_.$importId.projects.$botId";
+import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * The screens import-repeat-presses-browser.test.tsx presses again and again, as pages of their own
@@ -106,66 +109,45 @@ const page = (children: React.ReactNode) => (
 );
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
-const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "settings",
-  component: () => page(<Outlet />),
-});
-const adminRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "admin",
-  component: () => page(<Outlet />),
-});
 const chatgpt = importSource("chatgpt");
 
 const router = createRouter({
   history: createBrowserHistory(),
   context: { queryClient },
-  routeTree: rootRoute.addChildren([
-    settingsRoute.addChildren([
-      createRoute({
-        getParentRoute: () => settingsRoute,
-        path: "/imports/new",
-        component: () =>
-          chatgpt ? (
-            <PageShell title="Import from ChatGPT">
-              <ExportDrop source={chatgpt} />
-            </PageShell>
-          ) : null,
-      }),
-      createRoute({
-        getParentRoute: () => settingsRoute,
-        path: "/imports/$importId",
-        component: () => <Landed what="Import" />,
-      }),
-      ProjectRoute.update({
-        id: "/imports_/$importId/projects/$botId",
-        path: "/imports/$importId/projects/$botId",
-        getParentRoute: () => settingsRoute,
-      } as never),
-      createRoute({
-        getParentRoute: () => settingsRoute,
-        path: "/",
-        component: () => <Landed what="Settings" />,
-      }),
-    ]),
-    adminRoute.addChildren([
-      createRoute({
-        getParentRoute: () => adminRoute,
-        path: "/history-sync/$source",
-        component: function Source() {
-          const { source } = useParams({ strict: false }) as {
-            source: HistorySyncSource;
-          };
-          return <HistorySyncSourcePage source={source} />;
-        },
-      }),
-      createRoute({
-        getParentRoute: () => adminRoute,
-        path: "/history-sync",
-        component: () => <Landed what="Enterprise history" />,
-      }),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    real(SettingsRoute, { component: () => page(<Outlet />) }),
+    under(SettingsRoute, {
+      path: "/imports/new",
+      component: () =>
+        chatgpt ? (
+          <PageShell title="Import from ChatGPT">
+            <ExportDrop source={chatgpt} />
+          </PageShell>
+        ) : null,
+    }),
+    under(SettingsRoute, {
+      path: "/imports/$importId",
+      component: () => <Landed what="Import" />,
+    }),
+    real(ProjectRoute, { take: "all" }),
+    under(SettingsRoute, {
+      path: "/",
+      component: () => <Landed what="Settings" />,
+    }),
+    real(AdminRoute, { component: () => page(<Outlet />) }),
+    under(AdminRoute, {
+      path: "/history-sync/$source",
+      component: function Source() {
+        const { source } = useParams({ strict: false }) as {
+          source: HistorySyncSource;
+        };
+        return <HistorySyncSourcePage source={source} />;
+      },
+    }),
+    under(AdminRoute, {
+      path: "/history-sync",
+      component: () => <Landed what="Enterprise history" />,
+    }),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/memory/import",

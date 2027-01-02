@@ -14,10 +14,10 @@ import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
+  useParams,
 } from "@tanstack/react-router";
 import {
   act,
@@ -34,6 +34,7 @@ import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import { queryClient } from "@/query-client";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as ChannelNewRoute } from "@/routes/_authed/_app/channel/new";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { ME_PATH, meResponse, PREFERENCES_PATH } from "./accounts-api";
@@ -56,6 +57,7 @@ import {
   modelChoiceConversation,
   problemResponse,
 } from "./models-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /** Real home/new routes hand the selected starter prompt to real ChannelChat and its HTTP run. */
@@ -347,52 +349,19 @@ afterAll(async () => {
 });
 
 const rootRoute = createRootRoute({ component: Outlet });
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  component: Outlet,
-});
-const appRoute = createRoute({
-  id: "/_app",
-  getParentRoute: () => authedRoute,
-  component: Outlet,
-});
-type TestFileRouteWiring = Parameters<typeof ChannelNewRoute.update>[0] & {
-  id: string;
-  path: string;
-  getParentRoute: () => typeof appRoute;
-};
-const testChannelNewRoute = ChannelNewRoute.update({
-  id: "/channel/new",
-  path: "/channel/new",
-  getParentRoute: () => appRoute,
-} as TestFileRouteWiring);
 
 /** The channel screen, as far as sending goes: the channel record and `ChannelChat` on it. */
 function ChannelScreen() {
-  const { channelId } = channelRoute.useParams();
+  const { channelId } = useParams({ strict: false }) as { channelId: string };
   const { data } = useQuery(channelQueryOptions(channelId));
   return data ? (
     <ChannelChat channel={data} runtimeAgentId={data.agentIds[0]!} />
   ) : null;
 }
-const channelRoute = createRoute({
-  path: "/channel/$channelId",
-  getParentRoute: () => appRoute,
-  component: ChannelScreen,
-});
-const routeTree = rootRoute.addChildren([
-  authedRoute.addChildren([
-    appRoute.addChildren([
-      testChannelNewRoute,
-      channelRoute,
-      createRoute({
-        path: "/",
-        getParentRoute: () => appRoute,
-        component: HomeRoute.options.component,
-      }),
-    ]),
-  ]),
+const routeTree = routeTreeWith(rootRoute, [
+  real(ChannelNewRoute, { take: "all" }),
+  under(AppRoute, { path: "/channel/$channelId", component: ChannelScreen }),
+  real(HomeRoute),
 ]);
 
 function draw(path: string) {
@@ -482,7 +451,8 @@ test("new conversation model save failure discards the claim and lets the starte
   );
   await waitFor(() => expect(deletes).toBe(1));
   expect(runs).toHaveLength(0);
-  await view.findByText("Model save failed. Try again.");
+  // A server error may pass if asked again: the failure is said with its own Try again.
+  await view.findByRole("button", { name: "Try again" });
   const retry = await view.findByRole("button", {
     name: STARTER_SUGGESTIONS[0].title,
   });

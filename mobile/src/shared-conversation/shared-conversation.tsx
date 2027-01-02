@@ -81,6 +81,7 @@ import {
   Screen,
   Text,
 } from "../components";
+import { BotMarkdown } from "../components/bot-markdown";
 import {
   type Mentionable,
   MentionableContext,
@@ -112,6 +113,7 @@ import {
   drawsConversationMenu,
 } from "../main-chat/conversation-menu";
 import { conversationOf, showConversation } from "../on-screen";
+import { plainMarkdown } from "../plain-markdown";
 import { queries } from "../queries";
 import { readAgain } from "../query-client";
 import {
@@ -131,7 +133,7 @@ import { mentionableIds } from "../shared-copy/mentionable";
 import { readToolName } from "../shared-copy/tool-name";
 import { StepCard } from "../step-card";
 import { useToolNames } from "../tool-names";
-import { unsentSaid } from "../unsent";
+import { pressSaid, unsentSaid } from "../unsent";
 import { useShowsBot } from "../use-listed-bots";
 import { useLoad } from "../use-load";
 import { useRedesign } from "../use-redesign";
@@ -250,8 +252,8 @@ function PersonMark({ name, size }: { name: string; size: number }) {
 /** A failure in the person's words: a shared refusal by its code, else the server's own. */
 function said(error: unknown, fallback: string): string {
   if (error instanceof ApiError)
-    return sharedFailureSaid(error.code, error.message);
-  return error instanceof Error ? error.message : fallback;
+    return sharedFailureSaid(error.code, pressSaid(error, fallback));
+  return pressSaid(error, fallback);
 }
 
 /** A write whose answer may say it was over already: a turn ended, or a wait someone else answered. */
@@ -849,8 +851,11 @@ export function SharedConversation({
                     message={
                       error ||
                       (attaching ? chatFiles.error : "") ||
-                      (lines.error instanceof Error
-                        ? lines.error.message
+                      (lines.error
+                        ? pressSaid(
+                            lines.error,
+                            "Couldn't load this conversation. Try again in a moment.",
+                          )
                         : "") ||
                       undefined
                     }
@@ -1357,12 +1362,13 @@ export function Waits({
         <View
           key={wait.question?.id}
           className="gap-0.5 rounded-xl border border-border bg-surface px-4 py-3"
-          accessibilityLabel={`${botName(wait.botId)} asks: ${wait.question?.question ?? ""}`}
+          accessibilityLabel={`${botName(wait.botId)} asks: ${plainMarkdown(wait.question?.question)}`}
         >
           <Text variant="caption" tone="muted" className="font-medium">
             {botName(wait.botId)} asks
           </Text>
-          <Text className="text-sm leading-5">{wait.question?.question}</Text>
+          {/* The Bot's words, drawn as the chat draws its reply: a list stays a list. */}
+          <BotMarkdown size="card" text={wait.question?.question ?? ""} />
         </View>
       ))}
       {others.map((wait) => (

@@ -11,11 +11,12 @@
  */
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { PARTICIPANTS_WORDS } from "@openbot/shared/participants";
+import { PEOPLE_IN_GROUP } from "@openbot/shared/people-actions";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -27,6 +28,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { FILES_AND_LINKS } from "@/components/channels/conversation-files";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
 import {
   SidePanelHost,
@@ -34,6 +36,7 @@ import {
 } from "@/components/redesign-shell/side-panel/side-panel";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as GroupRoute } from "@/routes/_authed/_app/group/$channelId";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
@@ -43,6 +46,7 @@ import {
   conversationPath,
   type GroupFixture,
 } from "./conversations-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 const CHANNEL = "group-options";
@@ -157,10 +161,7 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-/*
- * TanStack's generated tree wires a file route with update({ id, path, getParentRoute })
- * (app/src/routeTree.gen.ts); the update type tests see leaves those fields out, hence the cast.
- */
+/* The group's real route, under the app's layout ids, beside stand-ins for where it leads. */
 const rootRoute = createRootRoute({
   component: () => (
     <ShellProvider>
@@ -171,43 +172,15 @@ const rootRoute = createRootRoute({
     </ShellProvider>
   ),
 });
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  component: Outlet,
-});
-const appRoute = createRoute({
-  id: "/_app",
-  getParentRoute: () => authedRoute,
-  component: Outlet,
-});
-const conversationRoute = GroupRoute.update({
-  id: "/group/$channelId",
-  path: "/group/$channelId",
-  getParentRoute: () => appRoute,
-} as Parameters<typeof GroupRoute.update>[0] & {
-  id: string;
-  path: string;
-  getParentRoute: () => typeof appRoute;
-});
-const channelRoute = createRoute({
-  path: "/channel/$channelId",
-  getParentRoute: () => appRoute,
-  component: () => null,
-});
-const homeRoute = createRoute({
-  path: "/",
-  getParentRoute: () => appRoute,
-  component: () => null,
-});
+const routeTree = routeTreeWith(rootRoute, [
+  real(GroupRoute, { take: "all" }),
+  under(AppRoute, { path: "/channel/$channelId", component: () => null }),
+  under(AppRoute, { path: "/", component: () => null }),
+]);
 
 function opened() {
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([
-        appRoute.addChildren([conversationRoute, channelRoute, homeRoute]),
-      ]),
-    ]),
+    routeTree,
     history: createMemoryHistory({ initialEntries: [`/group/${CHANNEL}`] }),
   });
   return render(
@@ -254,7 +227,7 @@ test("a member's Subthread options have Leave group and no Delete or Rename, and
     within(menu).getByRole("menuitem", { name: "Back to General Assistant" }),
   ).not.toBeNull();
   expect(
-    within(menu).getByRole("menuitem", { name: "People in this group" }),
+    within(menu).getByRole("menuitem", { name: PEOPLE_IN_GROUP }),
   ).not.toBeNull();
   expect(within(menu).queryByRole("menuitem", { name: /Delete/ })).toBeNull();
   expect(within(menu).queryByRole("menuitem", { name: "Rename" })).toBeNull();
@@ -271,6 +244,30 @@ test("a member's Subthread options have Leave group and no Delete or Rename, and
       `DELETE ${conversationPath(CHANNEL, `/members/${INES.userId}`)}`,
     ]),
   );
+}, 15_000);
+
+/*
+ * A ROW NAMES THE PANEL IT OPENS. SEEN IN REAL USE (2 Jan 2027): People in this group opened a panel
+ * titled "People in this conversation". Each row of these options that opens a side panel is held to
+ * the panel's title, the design's words for both (PEOPLE_IN_GROUP, said once for both apps).
+ */
+const PANEL_ROWS = [PEOPLE_IN_GROUP, PARTICIPANTS_WORDS.title, FILES_AND_LINKS];
+
+test("each row of a group's options that opens a side panel names it as the panel's title", async () => {
+  const view = opened();
+  let menu = await options(view);
+  const present = within(menu)
+    .getAllByRole("menuitem")
+    .map((item) => item.textContent?.trim() ?? "")
+    .filter((name) => PANEL_ROWS.includes(name));
+  expect(present).toContain(PEOPLE_IN_GROUP);
+  for (const [index, name] of present.entries()) {
+    if (index > 0) menu = await options(view);
+    fireEvent.click(within(menu).getByRole("menuitem", { name }));
+    expect(
+      await view.findByRole("complementary", { name }, { timeout: 5_000 }),
+    ).not.toBeNull();
+  }
 }, 15_000);
 
 test("its owner's Subthread options have Rename, Delete group and Leave group beside it, as its row in the list does", async () => {

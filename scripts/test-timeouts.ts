@@ -26,6 +26,23 @@
  *   side, and failed every pull request's shard that held them. Only test code counts here: a
  *   module under a `src` folder is the product, and a test that imports product code which lists
  *   a folder at run time is not reading the repository.
+ * - A `beforeAll` or `beforeEach` that does a database's heavy work sets its time the same way, or
+ *   takes one of its own after its function (`beforeAll(fn, 60_000)`, as
+ *   https://bun.com/docs/test/lifecycle gives hooks one). bun times a setup hook as it times a test,
+ *   on the same 5 seconds, and `setDefaultTimeout` lifts both (bun 1.4.4, checked by running a
+ *   hook that sleeps past it); Jest does the same, and Vitest gives hooks their own 10 seconds
+ *   (https://vitest.dev/config/hooktimeout). The heavy work, in the hook or in a function of the
+ *   test's own it calls (a shared seed helper; the product's code under `src` is not the setup's):
+ *   SQL that makes or drops a whole database; a call that runs migrations (`migrate`,
+ *   `migrateDatabase`, `runMigrations`); or rows by the many, one after another: a loop or an async
+ *   `.map` that awaits on each of MANY_ROWS or more, or a setup that builds that many
+ *   (`Array.from({ length })`) and awaits on each of a list whose count the file doesn't say. One
+ *   statement that writes many rows at once is light, and is left alone. A test's seeding of a
+ *   whole organization, person by person, went past the 5 seconds on a busy runner, and bun ended
+ *   the hook while its writes ran on.
+ * - A test file that takes `test` and the hooks from a module of the repository that re-exports
+ *   them from `bun:test` (a wrapper, such as one that runs them outside a scope) is bun's too, and
+ *   held to all of the above.
  *
  * Where several tests share one browser, server or other process, start it once at the test file's
  * top level and stop it in `afterAll`, not in `beforeAll` (read 2026-12-11). Playwright's
@@ -92,6 +109,15 @@ const LISTS = new Set([
   "globSync",
   "glob",
 ]);
+
+/** The setup hooks bun times as it times a test: on the same 5-second default. */
+const HOOK = /^(beforeAll|beforeEach)$/;
+/** Rows a setup builds before it counts as seeding at size: a list of them, or a loop over them. */
+export const MANY_ROWS = 50;
+/** SQL that makes or drops a whole database. */
+const WHOLE_DATABASE = /\b(create|drop)\s+database\b/i;
+/** A call that runs a schema's migrations: `migrate`, `migrateDatabase`, `runMigrations`, and the like. */
+const MIGRATES = /^(migrate\w*|run\w*Migrations?|apply\w*Migrations?)$/;
 
 /** A module of the product, under a `src` folder: what it lists at run time is not a test's read. */
 const productSource = (path: string) =>
@@ -411,6 +437,293 @@ function ownTimeout(
   return null;
 }
 
+/**
+ * A test file of bun's: it imports `bun:test`, or takes `test` and the hooks from a module of this
+ * repository that does (a wrapper that re-exports them, such as one that runs them outside a scope).
+ */
+function bunTestFile(path: string, seen = new Set<string>()): boolean {
+  if (seen.has(path)) return false;
+  seen.add(path);
+  for (const statement of parse(path).statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier)
+    )
+      continue;
+    const from = statement.moduleSpecifier.text;
+    if (from === "bun:test") return true;
+    // Only a wrapper imported as the test's own API counts, never every module the file imports.
+    const bindings = statement.importClause?.namedBindings;
+    const takesHooksOrTests =
+      bindings &&
+      ts.isNamedImports(bindings) &&
+      bindings.elements.some((e) =>
+        /^(test|it|describe|beforeAll|beforeEach)$/.test(
+          (e.propertyName ?? e.name).text,
+        ),
+      );
+    const local = takesHooksOrTests ? resolveLocal(path, from) : undefined;
+    if (local && !productSource(local) && bunTestFile(local, seen)) return true;
+  }
+  return false;
+}
+
+/** A function the module declares at its top level, by name: its declaration or its `const`'s value. */
+function declaredFunction(
+  source: ts.SourceFile,
+  name: string,
+): ts.Node | undefined {
+  for (const statement of source.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name?.text === name)
+      return statement;
+    if (ts.isVariableStatement(statement))
+      for (const declaration of statement.declarationList.declarations)
+        if (
+          ts.isIdentifier(declaration.name) &&
+          declaration.name.text === name &&
+          declaration.initializer &&
+          (ts.isArrowFunction(declaration.initializer) ||
+            ts.isFunctionExpression(declaration.initializer))
+        )
+          return declaration.initializer;
+  }
+  return undefined;
+}
+
+/** Where a name a module uses comes from: its own declaration, or a local module's it imports. */
+function functionNamed(
+  path: string,
+  name: string,
+  depth = 0,
+): { path: string; node: ts.Node } | undefined {
+  if (depth > 6) return undefined;
+  const source = parse(path);
+  const own = declaredFunction(source, name);
+  if (own) return { path, node: own };
+  for (const statement of source.statements) {
+    const from =
+      (ts.isImportDeclaration(statement) ||
+        ts.isExportDeclaration(statement)) &&
+      statement.moduleSpecifier &&
+      ts.isStringLiteral(statement.moduleSpecifier)
+        ? statement.moduleSpecifier.text
+        : undefined;
+    if (!from) continue;
+    let imported: string | undefined;
+    if (ts.isImportDeclaration(statement)) {
+      const bindings = statement.importClause?.namedBindings;
+      if (bindings && ts.isNamedImports(bindings))
+        for (const element of bindings.elements)
+          if (element.name.text === name)
+            imported = (element.propertyName ?? element.name).text;
+    } else if (ts.isExportDeclaration(statement)) {
+      const clause = statement.exportClause;
+      if (!clause)
+        imported = name; // export * from "./x"
+      else if (ts.isNamedExports(clause))
+        for (const element of clause.elements)
+          if (element.name.text === name)
+            imported = (element.propertyName ?? element.name).text;
+    }
+    if (!imported) continue;
+    const local = resolveLocal(path, from);
+    // The product's own functions are what is under test, as with a tree read: not the setup's.
+    if (!local || productSource(local)) continue;
+    const found = functionNamed(local, imported, depth + 1);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** What a setup does, gathered over the hook and the functions of the test's own it calls. */
+interface Setup {
+  /** SQL that makes or drops a whole database. */
+  wholeDatabase: boolean;
+  /** A call that runs the migrations. */
+  migrates: boolean;
+  /** The most items it builds: `Array.from({ length })`, or a counted loop's bound. */
+  items: number;
+  /** The most turns of a loop of a known count (`i < 150`, `of [a, b]`) that awaits on each. */
+  awaitedTurns: number;
+  /**
+   * A loop of a count it can't read (`of people`, `while`), or an async callback of `.map` and the
+   * like over such a list, that awaits on each: as many round trips as whatever it is given.
+   */
+  awaitsOnEach: boolean;
+}
+
+/** How many turns a loop takes, where the file says: `i < 150`, or a list written out. */
+function turnsOf(loop: ts.Node, source: ts.SourceFile): number | undefined {
+  if (
+    ts.isForStatement(loop) &&
+    loop.condition &&
+    ts.isBinaryExpression(loop.condition) &&
+    (loop.condition.operatorToken.kind === ts.SyntaxKind.LessThanToken ||
+      loop.condition.operatorToken.kind === ts.SyntaxKind.LessThanEqualsToken)
+  )
+    return numberOf(loop.condition.right, source);
+  if (ts.isForOfStatement(loop) && ts.isArrayLiteralExpression(loop.expression))
+    return loop.expression.elements.length;
+  return undefined;
+}
+
+/** The count `Array.from({ length: n })` builds, where the file says it. */
+function lengthOf(
+  node: ts.Expression,
+  source: ts.SourceFile,
+): number | undefined {
+  if (
+    !ts.isCallExpression(node) ||
+    !ts.isPropertyAccessExpression(node.expression) ||
+    !ts.isIdentifier(node.expression.expression) ||
+    node.expression.expression.text !== "Array" ||
+    node.expression.name.text !== "from"
+  )
+    return undefined;
+  const [shape] = node.arguments;
+  const length =
+    shape && ts.isObjectLiteralExpression(shape)
+      ? shape.properties.find(
+          (p): p is ts.PropertyAssignment =>
+            ts.isPropertyAssignment(p) &&
+            ts.isIdentifier(p.name) &&
+            p.name.text === "length",
+        )
+      : undefined;
+  return length && numberOf(length.initializer, source);
+}
+
+/** A loop's or an item callback's body awaits something. */
+const awaitsIn = (body: ts.Node): boolean => {
+  let awaits = false;
+  const visit = (at: ts.Node): void => {
+    if (awaits) return;
+    if (
+      ts.isAwaitExpression(at) ||
+      (ts.isForOfStatement(at) && at.awaitModifier)
+    )
+      awaits = true;
+    else ts.forEachChild(at, visit);
+  };
+  visit(body);
+  return awaits;
+};
+
+const isLoop = (at: ts.Node) =>
+  ts.isForStatement(at) ||
+  ts.isForOfStatement(at) ||
+  ts.isForInStatement(at) ||
+  ts.isWhileStatement(at) ||
+  ts.isDoStatement(at);
+
+function setupOf(
+  path: string,
+  node: ts.Node,
+  seen = new Set<ts.Node>(),
+): Setup {
+  const setup: Setup = {
+    wholeDatabase: false,
+    migrates: false,
+    items: 0,
+    awaitedTurns: 0,
+    awaitsOnEach: false,
+  };
+  if (seen.has(node) || seen.size > 200) return setup;
+  seen.add(node);
+  const source = parse(path);
+  /** A loop or an item callback that awaits: that many round trips, one after another. */
+  const awaitsTurns = (turns: number | undefined) => {
+    if (turns === undefined) setup.awaitsOnEach = true;
+    else setup.awaitedTurns = Math.max(setup.awaitedTurns, turns);
+  };
+  const visit = (at: ts.Node): void => {
+    if (
+      (ts.isStringLiteral(at) ||
+        ts.isNoSubstitutionTemplateLiteral(at) ||
+        ts.isTemplateHead(at) ||
+        ts.isTemplateMiddle(at) ||
+        ts.isTemplateTail(at)) &&
+      WHOLE_DATABASE.test(at.text)
+    )
+      setup.wholeDatabase = true;
+    if (isLoop(at)) {
+      const turns = turnsOf(at, source);
+      setup.items = Math.max(setup.items, turns ?? 0);
+      if (
+        awaitsIn((at as ts.IterationStatement).statement) ||
+        (ts.isForOfStatement(at) && at.awaitModifier)
+      )
+        awaitsTurns(turns);
+    }
+    if (ts.isCallExpression(at)) {
+      const callee = at.expression;
+      const name = ts.isIdentifier(callee)
+        ? callee.text
+        : ts.isPropertyAccessExpression(callee)
+          ? callee.name.text
+          : undefined;
+      if (name && MIGRATES.test(name)) setup.migrates = true;
+      // Array.from({ length: 150 }, ...): a list of that many.
+      const built = lengthOf(at, source);
+      setup.items = Math.max(setup.items, built ?? 0);
+      // list.map(async (one) => { await ... }): a round trip for each, on a pool of a few.
+      if (name && /^(map|forEach|flatMap|from)$/.test(name))
+        for (const arg of at.arguments)
+          if (
+            (ts.isArrowFunction(arg) || ts.isFunctionExpression(arg)) &&
+            arg.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) &&
+            awaitsIn(arg.body)
+          )
+            awaitsTurns(
+              name === "from"
+                ? built
+                : ts.isPropertyAccessExpression(callee) &&
+                    ts.isArrayLiteralExpression(callee.expression)
+                  ? callee.expression.elements.length
+                  : ts.isPropertyAccessExpression(callee)
+                    ? lengthOf(callee.expression, source)
+                    : undefined,
+            );
+      // A function of this file's, or of a test helper it imports: its work is the hook's.
+      if (ts.isIdentifier(callee)) {
+        const called = functionNamed(path, callee.text);
+        if (called) {
+          const theirs = setupOf(called.path, called.node, seen);
+          setup.wholeDatabase ||= theirs.wholeDatabase;
+          setup.migrates ||= theirs.migrates;
+          setup.items = Math.max(setup.items, theirs.items);
+          setup.awaitedTurns = Math.max(
+            setup.awaitedTurns,
+            theirs.awaitedTurns,
+          );
+          setup.awaitsOnEach ||= theirs.awaitsOnEach;
+        }
+      }
+    }
+    ts.forEachChild(at, visit);
+  };
+  visit(node);
+  return setup;
+}
+
+/**
+ * What in a setup hook, or in the functions of the test's own it calls, does the database's heavy
+ * work, said as the rule's message says it: makes or drops a whole database, runs the migrations,
+ * or waits on many rows one at a time. Undefined when it does none of it. One statement that writes
+ * many rows at once is light, and is left alone.
+ */
+function heavySetup(path: string, node: ts.Node): string | undefined {
+  const setup = setupOf(path, node);
+  if (setup.wholeDatabase) return "makes or drops a whole database";
+  if (setup.migrates) return "runs the migrations";
+  if (setup.awaitedTurns >= MANY_ROWS)
+    return `waits on ${setup.awaitedTurns} writes one after another`;
+  // It builds many, and waits on a list of a count it can't read: the many, one after another.
+  if (setup.awaitsOnEach && setup.items >= MANY_ROWS)
+    return `builds ${setup.items} rows and waits on them one after another`;
+  return undefined;
+}
+
 /** Too short for a browser: a number under the floor. One that can't be read is let be. */
 const short = (ms: number) => !Number.isNaN(ms) && ms < BROWSER_TEST_MS;
 
@@ -418,15 +731,42 @@ const short = (ms: number) => !Number.isNaN(ms) && ms < BROWSER_TEST_MS;
 export function timeoutProblems(path: string): string[] {
   const source = parse(path);
   // bun's tests only: another runner's (vitest in a harness) has its own timeouts.
-  const bunTest = source.statements.some(
-    (s) =>
-      ts.isImportDeclaration(s) &&
-      ts.isStringLiteral(s.moduleSpecifier) &&
-      s.moduleSpecifier.text === "bun:test",
-  );
-  if (!bunTest) return [];
+  if (!bunTestFile(path)) return [];
   const starts = startsOf(path);
-  if (!starts.process && !starts.scans) return [];
+  // Setup hooks that do the database's heavy work, with no time of their own.
+  const heavyHooks: { line: number; hook: string; does: string }[] = [];
+  const findHooks = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      HOOK.test(node.expression.text)
+    ) {
+      const [fn, limit] = node.arguments;
+      const body =
+        fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))
+          ? { path, node: fn as ts.Node }
+          : fn && ts.isIdentifier(fn)
+            ? functionNamed(path, fn.text)
+            : undefined;
+      const does = body && heavySetup(body.path, body.node);
+      // Its own time: a number after its function, or `{ timeout }`.
+      const own =
+        limit &&
+        (ts.isObjectLiteralExpression(limit) ||
+          numberOf(limit, source) !== undefined ||
+          ts.isIdentifier(limit));
+      if (does && !own)
+        heavyHooks.push({
+          line: line(source, node),
+          hook: node.expression.text,
+          does,
+        });
+      return;
+    }
+    ts.forEachChild(node, findHooks);
+  };
+  findHooks(source);
+  if (!starts.process && !starts.scans && !heavyHooks.length) return [];
   const problems = [...starts.shortLaunches];
   const file = relative(ROOT, path);
   let fileDefault: number | null = null;
@@ -461,7 +801,7 @@ export function timeoutProblems(path: string): string[] {
   visit(source);
   const lines = (at: number[]) =>
     `line ${at.slice(0, 5).join(", ")}${at.length > 5 ? ", ..." : ""}`;
-  if (bare.length) {
+  if (bare.length && (starts.process || starts.scans)) {
     const ms = starts.browser ? "30_000" : "15_000";
     const does = starts.browser
       ? "starts a browser"
@@ -481,6 +821,11 @@ export function timeoutProblems(path: string): string[] {
     problems.push(
       `${file}: launches a browser, and ${tooShort.length} test(s) (${lines(tooShort)}) are given less than ${BROWSER_TEST_MS} ms, Playwright's own test default. Give each at least 30_000.`,
     );
+  if (fileDefault === null)
+    for (const { line: at, hook, does } of heavyHooks)
+      problems.push(
+        `${file}:${at}: its ${hook} ${does}, on bun's default of 5 seconds, which bun gives a hook as it gives a test. Import setDefaultTimeout from "bun:test", and add this line after the imports: setDefaultTimeout(60_000); (raise it to 5x its slowest setup). Or give the hook its own: ${hook}(fn, 60_000).`,
+      );
   return problems;
 }
 

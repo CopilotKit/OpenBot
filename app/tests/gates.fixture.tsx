@@ -2,7 +2,6 @@ import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -20,6 +19,7 @@ import { queryClient } from "@/query-client";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as SignRoute } from "@/routes/sign";
 import { Route as SupportEndedRoute } from "@/routes/support-ended";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * The pages before the app, as gates-browser.test.tsx loads them: the real sign-in page
@@ -40,19 +40,6 @@ const rootRoute = createRootRoute({
   ),
 });
 
-const authedRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "_authed",
-  beforeLoad: (args) => AuthedRoute.options.beforeLoad?.(args as never),
-  errorComponent: AuthedRoute.options.errorComponent,
-  // As `AuthedApp` wraps the page in it.
-  component: () => (
-    <OtherOrganizationGate>
-      <Outlet />
-    </OtherOrganizationGate>
-  ),
-});
-
 /** A page of the organization the app works in, told by its one routine. */
 function StandIn({ title }: { title: string }) {
   const routine = useQuery({
@@ -68,38 +55,31 @@ function StandIn({ title }: { title: string }) {
   );
 }
 
-const homeRoute = createRoute({
-  getParentRoute: () => authedRoute,
-  path: "/",
-  component: () => <StandIn title="Home" />,
-});
-
-const botsRoute = createRoute({
-  getParentRoute: () => authedRoute,
-  path: "/bots",
-  component: () => <StandIn title="Bots" />,
-});
-
-// The app's own pages before sign-in, at their own paths.
-const signRoute = SignRoute.update({
-  id: "/sign",
-  path: "/sign",
-  getParentRoute: () => rootRoute,
-} as never) as never;
-const supportEndedRoute = SupportEndedRoute.update({
-  id: "/support-ended",
-  path: "/support-ended",
-  getParentRoute: () => rootRoute,
-} as never) as never;
-
 const router = createRouter({
   history: createBrowserHistory(),
   context: { queryClient },
   defaultErrorComponent: ReportedErrorComponent,
-  routeTree: rootRoute.addChildren([
-    authedRoute.addChildren([homeRoute, botsRoute]),
-    signRoute,
-    supportEndedRoute,
+  routeTree: routeTreeWith(rootRoute, [
+    // The app's own gate, and `AuthedApp`'s wrapping of the page.
+    real(AuthedRoute, {
+      take: ["beforeLoad", "errorComponent"],
+      component: () => (
+        <OtherOrganizationGate>
+          <Outlet />
+        </OtherOrganizationGate>
+      ),
+    }),
+    under(AuthedRoute, {
+      path: "/",
+      component: () => <StandIn title="Home" />,
+    }),
+    under(AuthedRoute, {
+      path: "/bots",
+      component: () => <StandIn title="Bots" />,
+    }),
+    // The app's own pages before sign-in, at their own paths.
+    real(SignRoute, { take: "all" }),
+    real(SupportEndedRoute, { take: "all" }),
   ]),
 });
 (window as unknown as { openbotRouter: unknown }).openbotRouter = router;

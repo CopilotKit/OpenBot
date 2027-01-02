@@ -30,6 +30,7 @@ import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { Route as StartRoute } from "@/routes/_authed/_app/start.$startId";
 import { CONVERSATIONS_PATH } from "./conversations-api";
 import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 import { signedInForEachTest } from "./signed-in";
 
@@ -118,22 +119,15 @@ function renderAt(path: string, { home = false } = {}) {
   });
 
   const rootRoute = createRootRoute({ component: Outlet });
-  type TestFileRouteWiring = Parameters<typeof StartRoute.update>[0] & {
-    id: string;
-    path: string;
-    getParentRoute: () => typeof rootRoute;
-  };
-  const routeTree = rootRoute.addChildren([
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/",
-      component: home ? HomeRoute.options.component : () => <p>Home</p>,
-    }),
-    StartRoute.update({
-      id: "/start/$startId",
-      path: "/start/$startId",
-      getParentRoute: () => rootRoute,
-    } as TestFileRouteWiring),
+  const routeTree = routeTreeWith(rootRoute, [
+    home
+      ? real(HomeRoute)
+      : createRoute({
+          getParentRoute: () => rootRoute,
+          path: "/",
+          component: () => <p>Home</p>,
+        }),
+    real(StartRoute, { take: "all" }),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/channel/$channelId",
@@ -254,8 +248,8 @@ test("sent from home, left before it was made, and come back to: the conversatio
 });
 
 test("sent from a Bot's own box, its words are gone when the box is opened again", async () => {
-  // Drafts are kept per person; with nobody signed in nothing is kept, and there is nothing to test.
-  appQueryClient.setQueryData(authKeys.currentUser(), { id: "person-1" });
+  // Drafts are kept per person: the one signed in for every test (signedInForEachTest, above). Never
+  // a second person: one answered as signed in forgets the page (lib/auth/person-change.ts).
   const made: string[] = [];
   answer = async (url, init) => {
     if (url === CONVERSATIONS_PATH && init?.method === "POST") {

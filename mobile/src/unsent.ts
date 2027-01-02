@@ -1,7 +1,9 @@
 import { ApiError } from "./api/request";
 import {
   ANSWER_NOT_SENT,
+  NOT_DONE,
   NOT_SENT,
+  pressSentence,
   type Unsendable,
   unsentSentence,
 } from "./shared-copy/unsent-words";
@@ -54,4 +56,29 @@ function ownWords(failure: unknown, otherwise: string): string {
   return failure instanceof Error && failure.message
     ? failure.message
     : otherwise;
+}
+
+/**
+ * A PRESS OR A READ THAT FAILED, SAID AS THE WEB APP SAYS IT (`pressSentence`, shared/unsent-words.ts), on every
+ * button and screen of the phone: the server's sentence for a refusal it wrote one for (4xx, 503, or an outside
+ * service's refusal passed on as 502); the press's `own` sentence, else "Something went wrong.", for OpenBot failing
+ * itself (a 401, a 500, a 504), whatever text came with it; the connection, for a press nothing answered. Anything
+ * the app threw itself keeps its own words. mobile/tests/press-said.test.ts holds every screen to it.
+ */
+export function pressSaid(failure: unknown, own?: string): string {
+  if (failure instanceof ApiError)
+    return pressSentence(
+      {
+        reached: true,
+        status: failure.status,
+        ...(failure.said ? { said: failure.said } : {}),
+      },
+      "phone",
+      own,
+    );
+  if (failure instanceof TypeError)
+    return pressSentence({ reached: false }, "phone");
+  return failure instanceof Error && failure.message
+    ? failure.message
+    : (own ?? NOT_DONE);
 }

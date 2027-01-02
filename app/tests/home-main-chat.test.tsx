@@ -66,10 +66,21 @@ import {
   problem,
 } from "./conversations-api";
 import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
+import { real, routeTreeWith } from "./real-route-ids";
 import { signedInForEachTest } from "./signed-in";
 
-// Somebody signed in: what the page keeps of theirs is kept as theirs (tests/signed-in.ts).
-signedInForEachTest();
+/**
+ * The one person signed in, in every organization: what the page keeps of theirs is kept as theirs
+ * (tests/signed-in.ts). A switch of organization answers who is signed in again, as the same person; an
+ * answer naming someone else would be another person here, who forgets the page
+ * (lib/auth/person-change.ts).
+ */
+const ANN = {
+  id: "ann",
+  email: "ann@example.com",
+  name: "Ann",
+} as AuthenticatedUser;
+signedInForEachTest(ANN);
 
 await drawHomeWithoutSidebarToggle();
 
@@ -338,13 +349,8 @@ function renderHome(queryClient: QueryClient, entry = "/") {
       </OrganizationBoundary>
     ),
   });
-  const routeTree = rootRoute.addChildren([
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/",
-      validateSearch: HomeRoute.options.validateSearch,
-      component: HomeRoute.options.component,
-    }),
+  const routeTree = routeTreeWith(rootRoute, [
+    real(HomeRoute, { take: ["validateSearch", "component"] }),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/channel/$channelId",
@@ -383,11 +389,7 @@ const messages = (writes: Write[]) =>
 // singleton client hashes by the current organization and tells the box who owns its draft.
 function signedInHome(organization: string) {
   setCurrentOrganization(organization);
-  appClient.setQueryData(authKeys.currentUser(), {
-    id: "ann",
-    email: "ann@example.com",
-    name: "Ann",
-  } as AuthenticatedUser);
+  appClient.setQueryData(authKeys.currentUser(), ANN);
   seedHome(appClient, [GENERAL, WRITER]);
 }
 
@@ -902,18 +904,14 @@ function renderNewSubthread(client: QueryClient) {
     ),
   });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
+    routeTree: routeTreeWith(rootRoute, [
       createRoute({
         getParentRoute: () => rootRoute,
         path: "/",
         component: () => <NewSubthread botId="writer" />,
       }),
-      createRoute({
-        getParentRoute: () => rootRoute,
-        path: "/new-subthread",
-        validateSearch: NewSubthreadRoute.options.validateSearch,
-        component: NewSubthreadRoute.options.component,
-      }),
+      // The draft page under its id in the app (tests/real-route-ids.ts).
+      real(NewSubthreadRoute, { take: ["validateSearch", "component"] }),
       createRoute({
         getParentRoute: () => rootRoute,
         path: "/channel/$channelId",

@@ -12,7 +12,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -22,6 +21,7 @@ import userEvent from "@testing-library/user-event";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { identityKeys } from "@/lib/identity/queries";
 import { type CatalogueItem, pluginKeys } from "@/lib/plugins/queries";
+import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as ConnectionRoute } from "@/routes/_authed/_app/connections.$key";
 import { Route as ConnectionsRoute } from "@/routes/_authed/_app/connections.index";
 import { DEPLOYMENT_PATH } from "./admin-settings-api";
@@ -39,6 +39,7 @@ import {
   myConnectionPath,
   startResponse,
 } from "./connections-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => GlobalRegistrator.register());
@@ -211,43 +212,13 @@ function draw(
   });
 
   const root = createRootRoute({ component: Outlet });
-  const authed = createRoute({
-    id: "/_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-  });
-  const app = createRoute({
-    id: "/_app",
-    getParentRoute: () => authed,
-    component: Outlet,
-  });
-  const list = (
-    ConnectionsRoute as unknown as { update: (o: unknown) => unknown }
-  ).update({
-    id: "/connections/",
-    path: "/connections/",
-    getParentRoute: () => app,
-  });
-  const one = (
-    ConnectionRoute as unknown as { update: (o: unknown) => unknown }
-  ).update({
-    id: "/connections/$key",
-    path: "/connections/$key",
-    getParentRoute: () => app,
-  });
-  // Where a personal owner's recovery links go; drawn as nothing, it only has to exist.
-  const setup = createRoute({
-    path: "/settings/setup",
-    getParentRoute: () => authed,
-    component: () => null,
-  });
   const history = createMemoryHistory({ initialEntries: [at] });
   const router = createRouter({
-    routeTree: root.addChildren([
-      authed.addChildren([
-        app.addChildren([list as never, one as never]),
-        setup,
-      ]),
+    routeTree: routeTreeWith(root, [
+      real(ConnectionsRoute, { take: "all" }),
+      real(ConnectionRoute, { take: "all" }),
+      // Where a personal owner's recovery links go; drawn as nothing, it only has to exist.
+      under(AuthedRoute, { path: "/settings/setup", component: () => null }),
     ]),
     history,
   });

@@ -124,6 +124,7 @@ import {
 } from "@/components/tasks/job-report";
 import {
   reportsUnderTheirCards,
+  resultsWithAppCards,
   steerLines,
 } from "@/components/tasks/report-under-card";
 import { SteerLanded, TaskSteer } from "@/components/tasks/task-steer";
@@ -334,6 +335,7 @@ import { usePacedReveal } from "./paced-reveal";
 import { PartsNotLoadedNotice } from "./parts-not-loaded-notice";
 import { latestPlanPerTurn } from "./plan-turns";
 import { ProgressLine } from "./progress-line";
+import { settleEndedSteps } from "./ended-steps";
 import { recoveredSteps } from "./recovered-steps";
 import { ResearchResults } from "./research-results";
 import { ModelFallbackNotice, RunStatusLine } from "./run-status";
@@ -596,6 +598,8 @@ export type OlderMessages = {
   reading: boolean;
   /** The last page couldn't be read: said at the top, with a way to try again. */
   failed: boolean;
+  /** What the next older page is read before: another one each time a page comes in. */
+  before: string;
   /** Read the next older page. Does nothing while one is on its way or a turn is going. */
   load: () => void;
 };
@@ -2299,6 +2303,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   messageId,
   underItsCard = false,
   steerShown = false,
+  appCardsShown = false,
   refused = false,
 }: {
   mainChat: boolean;
@@ -2322,6 +2327,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
   underItsCard?: boolean;
   /** This is its task's latest steer, where "You told it" is drawn. See `latestSteers`. */
   steerShown?: boolean;
+  /** Its task's newest result, where the task's app cards are drawn. See `resultsWithAppCards`. */
+  appCardsShown?: boolean;
   /** The people and channels this conversation's Slack steps named, for mentions in the reply. */
   slackNames?: SlackNames;
   threadId?: string;
@@ -2512,6 +2519,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
              * job it is about and what the job made (`HandOffReport`).
              */
             <HandOffReport
+              appCards={appCardsShown}
               kind={report.kind}
               shape={shape}
               taskId={report.taskId}
@@ -2590,6 +2598,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                      * task they are about and the way into its thread. See `taskReportMessageId`.
                      */
                     <HandOffReport
+                      appCards={appCardsShown}
                       kind={report.kind}
                       taskId={report.taskId}
                       underCard={underItsCard}
@@ -3475,12 +3484,13 @@ function carriedOnAtEnd<
   atEnd = true,
 ): Step[] | null {
   /*
-   * And a step the person's take over cut (`heldSteps`), whatever its run left as its answer and
-   * wherever it sits: after Hand back the job carries it on, so it reads under way again, not held
-   * and never "interrupted". Any other cut-off step only at the conversation's end.
+   * Never a step the person's take over cut (`heldSteps`): it reads held for good, live, after a
+   * reload and after Hand back (`cutOffWordFor`). The turn the hand back queues answers it as cut
+   * off and the Bot takes its next step afresh, so it is not under way again. FOUND IN 1.5: after
+   * Hand back the step a take over cut read running beside the Bot's next step, then interrupted.
    */
   const cut = (step: Step) =>
-    (atEnd && cutOffStep(step.result)) || held.has(step.toolCall.id);
+    atEnd && !held.has(step.toolCall.id) && cutOffStep(step.result);
   if (!steps.some(cut)) return null;
   return steps.map((step) => {
     if (!cut(step)) return step;
@@ -3496,6 +3506,11 @@ type ToolRowProps = {
   /** The row's turn is still running. See `TurnInFlightContext`. */
   inFlight: boolean;
   latest: boolean;
+  /**
+   * The row is after the person's last message, even while a run there still winds down: where a
+   * take over cut the job, its steps read held (`cutOffWordFor`). Absent: `latest`.
+   */
+  sinceLastMessage?: boolean;
   /** The Bot said something after this row in its turn. See `ToolPlace`. */
   spokeAfter: boolean;
   expanded?: boolean;
@@ -3530,6 +3545,7 @@ export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
     a.active === b.active &&
     a.inFlight === b.inFlight &&
     a.latest === b.latest &&
+    a.sinceLastMessage === b.sinceLastMessage &&
     a.spokeAfter === b.spokeAfter &&
     a.expanded === b.expanded &&
     a.folds === b.folds &&
@@ -3597,6 +3613,7 @@ export const ToolRow = memo(function ToolRow({
   active,
   inFlight,
   latest,
+  sinceLastMessage,
   spokeAfter,
   expanded,
   folds,
@@ -3628,6 +3645,7 @@ export const ToolRow = memo(function ToolRow({
   const word = cutOffWordFor({
     stepIds: steps.map((step) => step.toolCall.id),
     latest,
+    ...(sinceLastMessage === undefined ? {} : { sinceLastMessage }),
     stoppedByYou,
     held,
   });
@@ -4405,24 +4423,17 @@ export function ChatTranscript({
   // One plan per turn, filling in where it first appeared and drawn done once the Bot has answered
   // (`latestPlanPerTurn`), and one card per artifact per turn, showing the newest version the turn
   // reached (`oneCardPerArtifact`).
-  const visible = latestPlanPerTurn(
+  const drawnSoFar = latestPlanPerTurn(
     oneCardPerArtifact(
       dropRepeatedAppCards(toVisibleChatItems(messages, isComponent)),
     ),
     busy || Boolean(stopped),
   );
-  const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
-  // A send that delivered nothing and that its reply then made good is drawn as work (`mendedSends`).
-  const mended = mendedSends(visible);
-  // A step that didn't work and that its finished turn got past is not counted as an issue (`recoveredSteps`).
-  const recovered = recoveredSteps(visible, busy);
-  // Task threads and conversations alike fold only steps: what the Bot writes stays in view.
   const queryClient = useContext(QueryClientContext);
-  const taskThread = isTaskThread(threadId, items, queryClient);
   // What waits on the person's approval, or they answered, stays out of the fold, its card with it.
   const approvalsWaiting = useWaitingToolCalls(queryClient, threadId);
   // The step the Bot's computer waits on the person for, drawn as a card under its line, and kept out of the fold with it.
-  const browserWait = useBrowserWait(visible);
+  const browserWait = useBrowserWait(drawnSoFar);
   const waiting = useMemo(
     () =>
       browserWait
@@ -4430,6 +4441,23 @@ export function ChatTranscript({
         : approvalsWaiting,
     [approvalsWaiting, browserWait],
   );
+  /*
+   * NOTHING IN A TURN THAT HAS ENDED IS DRAWN UNDER WAY (`settleEndedSteps`): a step it left with no
+   * answer is cut off, said with what ended it, live and after a reload. Not what waits on the person,
+   * nor what the server carries on.
+   */
+  const visible = settleEndedSteps(drawnSoFar, {
+    live: busy || carriesOn,
+    ended: Boolean(stopped),
+    keepOpen: carriedCalls.length ? [...waiting, ...carriedCalls] : waiting,
+  });
+  const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
+  // A send that delivered nothing and that its reply then made good is drawn as work (`mendedSends`).
+  const mended = mendedSends(visible);
+  // A step that didn't work and that its finished turn got past is not counted as an issue (`recoveredSteps`).
+  const recovered = recoveredSteps(visible, busy);
+  // Task threads and conversations alike fold only steps: what the Bot writes stays in view.
+  const taskThread = isTaskThread(threadId, items, queryClient);
   /*
    * A turn that failed has no answer: what the Bot said is the work it got to, folded under its last
    * line as a turn still going is. A turn that was stopped keeps what it had said and done in view,
@@ -4442,6 +4470,13 @@ export function ChatTranscript({
   // The job at work carries on the step its conversation ends on: its turn reads as working.
   const endsOn = items.at(-1);
   const heldSteps = useContext(JobHeldSteps).steps;
+  /*
+   * The person's Stop ended the latest turn, a conversation's as a job's: a step it cut off there says
+   * "stopped", never "interrupted" (`cutOffWordFor`).
+   */
+  const stoppedByPerson =
+    useContext(JobStoppedByYou) ||
+    (Boolean(stopped) && (stopped as TurnEnding).ending === "stopped");
   const carriedAtEnd =
     carriesOn &&
     (endsOn?.kind === "tools" || endsOn?.kind === "tool") &&
@@ -4456,6 +4491,8 @@ export function ChatTranscript({
         busy || unanswered || carriedAtEnd,
         waiting,
         "conversation",
+        // A failed turn folds as one still going does, but nothing of it is under way (`settleEndedSteps`).
+        busy || carriedAtEnd,
       );
   // What the task read and made, for its Details pane beside the thread (`thread-work.ts`).
   useEffect(() => {
@@ -4817,6 +4854,7 @@ export function ChatTranscript({
   /* The tasks' results drawn directly under their own card, which says which task each is about. */
   const underTheirCards = reportsUnderTheirCards(items);
   const steersShown = steerLines(items);
+  const withAppCards = resultsWithAppCards(items);
 
   /*
    * Decided once, from the rows present when the scroller mounts, and forgotten while restoring so
@@ -4865,6 +4903,7 @@ export function ChatTranscript({
   const loadOlderRef = useRef(older?.load);
   loadOlderRef.current = older?.load;
   const olderToRead = older !== undefined && !olderReading && !olderFailed;
+  const olderBefore = older?.before;
   const drawEarlierNearTop = useCallback(
     (from: number) => {
       const element = viewportRef.current;
@@ -4890,14 +4929,19 @@ export function ChatTranscript({
    * which past about fifty pages is more nested updates than React allows. A frame later the
    * position is the restored one, and a page is only drawn if the reader really is still near the
    * top. Each extra page lands above the fold and is held in place, so the wait is never seen.
+   *
+   * And after every older page read, by what the next one is read before (`olderBefore`). A page
+   * answered before React drew "reading" changed nothing else here, and a reader resting at the top
+   * got no more until they scrolled.
    */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `olderBefore` says a page came in, which is when to check again.
   useLayoutEffect(() => {
     if (restoring) return;
     const frame = window.requestAnimationFrame(() =>
       drawEarlierNearTop(pagesFrom),
     );
     return () => window.cancelAnimationFrame(frame);
-  }, [pagesFrom, restoring, drawEarlierNearTop]);
+  }, [pagesFrom, restoring, drawEarlierNearTop, olderBefore]);
 
   /* Activities that may be waiting on their renderers; see `LateRenderersWatch`. */
   const [renderersVersion, setRenderersVersion] = useState(0);
@@ -5400,6 +5444,7 @@ export function ChatTranscript({
                 drawn.some((step) => carriedCalls.includes(step.toolCall.id))))
           }
           latest={index >= latestIndex}
+          sinceLastMessage={index >= turnStart}
           spokeAfter={lastBotWords > index}
           steps={steps}
           recovered={recovered}
@@ -5448,6 +5493,7 @@ export function ChatTranscript({
         slackNames={slackNames}
         underItsCard={underTheirCards.has(item.id)}
         steerShown={steersShown.has(item.id)}
+        appCardsShown={withAppCards.has(item.id)}
         refused={refusedUnder.has(item.id)}
         streaming={
           busy && item.role === "assistant" && index === items.length - 1
@@ -5745,7 +5791,23 @@ export function ChatTranscript({
                       // The intro arrives with the earliest row so it counts as part of that prepend.
                       intro={pages.from === 0 && !older ? intro : null}
                       aria-busy={busy}
-                      className={cn("py-6", column)}
+                      /*
+                       * ITS END INCLUDES THE ROOM UNDER THE MESSAGE BOX (`--underlap`, use-underlap.ts),
+                       * as padding, the one part of the content the scroller measures. So everything
+                       * the scroller works out from where the conversation ends counts the box: the
+                       * room it makes below a turn it lifts ends above the box, so an answer streaming
+                       * in fills it above the box and, once it is used up, the scroller follows the
+                       * answer down with its last line above the box; and it reads the view as at the
+                       * end only once the last line is above the box. Held as a spacer after the
+                       * content instead, it was invisible to the scroller: the room ran on under the
+                       * box, an answer streaming in ended under the glass with room still to fill, and
+                       * nothing followed it or offered the way down (found on staging, with the
+                       * notifications banner above; the same in Chrome and Safari at every width).
+                       */
+                      className={cn(
+                        "pt-6 pb-[calc(1.5rem+var(--underlap,0px))]",
+                        column,
+                      )}
                       {...(reportScroller
                         ? { "data-phone-transcript-content": "" }
                         : {})}
@@ -5960,12 +6022,16 @@ export function ChatTranscript({
       </BrowserWaitContext.Provider>
     </ArrivalsLive>
   );
-  const withModels = replyModels ? (
-    <ReplyModels.Provider value={replyModels}>
-      {transcript}
-    </ReplyModels.Provider>
-  ) : (
-    transcript
+  const withModels = (
+    <JobStoppedByYou.Provider value={stoppedByPerson}>
+      {replyModels ? (
+        <ReplyModels.Provider value={replyModels}>
+          {transcript}
+        </ReplyModels.Provider>
+      ) : (
+        transcript
+      )}
+    </JobStoppedByYou.Provider>
   );
   // Previews without the app's query client draw the same transcript without reading reactions.
   if (!queryClient) return withModels;

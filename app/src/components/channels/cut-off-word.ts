@@ -39,16 +39,25 @@ export const NOT_HELD: JobHeld = { now: false, steps: new Set() };
 
 export const JobHeldSteps = createContext<JobHeld>(NOT_HELD);
 
-/** The word for a row's cut-off steps, from the job's state: the one rule every row reads. */
+/**
+ * The word for a row's cut-off steps, from the job's state: the one rule every row reads.
+ *
+ * `sinceLastMessage`: the row is after the last message of the person's, whether or not a run still
+ * winds down there. A take over cuts the run under way, and its stream can still be ending, so the
+ * conversation reads busy and no row is its latest (`latestFrom`); the step the take over cut is
+ * held all the same. FOUND IN 1.5: live, during the take over, the cut command read
+ * "interrupted", and "held" only after a reload.
+ */
 export function cutOffWordFor(input: {
   stepIds: readonly string[];
   latest: boolean;
+  sinceLastMessage?: boolean;
   stoppedByYou: boolean;
   held: JobHeld;
 }): CutOffWord {
   if (input.stepIds.some((id) => input.held.steps.has(id))) return "held";
   if (input.stoppedByYou && input.latest) return "stopped";
-  if (input.held.now && input.latest) return "held";
+  if (input.held.now && (input.sinceLastMessage ?? input.latest)) return "held";
   return "interrupted";
 }
 

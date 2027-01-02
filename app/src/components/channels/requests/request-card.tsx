@@ -29,6 +29,7 @@ import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import { noteAnsweredHere, requestNames } from "@/lib/requests/answered-here";
 import { handedOn } from "@/lib/requests/asker";
+import { dockRoom } from "@/lib/requests/dock-room";
 import {
   type LiveCard,
   liveCardKey,
@@ -43,6 +44,7 @@ import {
 } from "@/lib/requests/mutations";
 import { type BotRequest, requestQueryOptions } from "@/lib/requests/queries";
 import { choiceLabel, useWhichJob } from "@/lib/requests/which-job";
+import { leadOf, plainMarkdown } from "@/lib/plain-markdown";
 import { pausedRunArgs } from "@/lib/tasks-list/paused-run";
 import { queryClient } from "@/query-client";
 
@@ -260,6 +262,8 @@ function RequestCardDrawn({
   const severalParts = request.kind === "question" && (parts?.length ?? 0) > 1;
   /** What the Bot says about it: its own words, not an error's. */
   const asked = request.message;
+  /** The subject, split where the heading ends (`leadOf`). */
+  const said = leadOf(request.subject);
   /*
    * A RUN PAUSED AT ITS LIMIT IS ANSWERED ON THE "KEEP GOING?" CARD, the one its conversation and
    * the Tasks list draw (`RunLimitDecision`): how far it got, the progress check's verdict and
@@ -274,10 +278,12 @@ function RequestCardDrawn({
 
   return (
     <article
-      aria-label={request.subject}
+      aria-label={plainMarkdown(request.subject)}
       className="rd-card"
       data-request-id={request.id}
       id={`pending-${request.id}`}
+      // Only what it says gives way to the dock's room; its controls stay whole (dock-room.ts).
+      ref={dockRoom}
       {...finish}
     >
       {/* Who asks, as its state: the Bot asking, and the Bot it came through where that is another. */}
@@ -306,12 +312,24 @@ function RequestCardDrawn({
           /* What the card says, in a box of its own: taller than the dock's room, it scrolls there and
              the answers below it stay in view (request-dock.css). */
           <div className="rd-said" ref={edgeFades}>
-            <h3 id={titleId} tabIndex={-1}>
-              {request.subject}
-            </h3>
-            {/* What the Bot wrote, drawn as the chat draws its reply: its line breaks, lists and bold. */}
+            {/* What the Bot wrote, drawn as the chat draws its reply: its line breaks, lists and bold.
+                A question comes whole as the subject; its first paragraph heads the card, and what
+                follows it (a list of the choices, say) is said in the body above the Bot's reason. */}
+            {/* biome-ignore lint/a11y/useSemanticElements: the heading holds the Bot's paragraph as markdown draws it, which an <h3> may not hold. */}
+            <div
+              aria-level={3}
+              className="rd-title"
+              id={titleId}
+              role="heading"
+              tabIndex={-1}
+            >
+              <GalleryMarkdown className="card-words">
+                {said.lead}
+              </GalleryMarkdown>
+            </div>
             <GalleryMarkdown className="card-words rd-message">
-              {asked ?? undefined}
+              {[said.rest, asked?.trim()].filter(Boolean).join("\n\n") ||
+                undefined}
             </GalleryMarkdown>
             {whichJob?.words ? (
               <figure className="rd-words">

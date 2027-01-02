@@ -2,6 +2,7 @@ import { Button } from "heroui-native/button";
 import { memo, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useAppLogos } from "../app-logos";
+import { plainMarkdown } from "../plain-markdown";
 import {
   IconAlertTriangle,
   IconChevronDown,
@@ -29,6 +30,7 @@ import {
 import { listWords } from "../shared-copy/inbox-words";
 import { useRedesign } from "../use-redesign";
 import { AppLogo } from "./app-logo";
+import { BotMarkdown } from "./bot-markdown";
 import { cn } from "./cn";
 import { Icon } from "./icon";
 import { statusInk } from "./status-tint";
@@ -355,10 +357,11 @@ export function ComputerWaitCard({
       <View className="flex-row items-start gap-4 px-4 pt-3 pb-2">
         <View className="min-w-0 flex-1">
           <Text className="font-medium text-sm leading-5">{title}</Text>
+          {/* What the Bot needs, in its words: drawn as the chat draws its reply, a list a list. */}
           {reason ? (
-            <Text tone="muted" className="mt-0.5 text-xs leading-4">
-              {reason}
-            </Text>
+            <View className="mt-0.5">
+              <BotMarkdown size="card-muted" text={reason} />
+            </View>
           ) : null}
         </View>
         <View className="h-5 justify-center">
@@ -457,7 +460,7 @@ export function ComputerWaitEnded({
         <Text className="font-medium text-sm leading-5">{title}</Text>
         <Text tone="muted" className="text-xs leading-4">
           {reason
-            ? `The Bot asked: “${reason}”`
+            ? `The Bot asked: “${plainMarkdown(reason)}”`
             : "The Bot asked you to take over its browser."}
         </Text>
       </View>

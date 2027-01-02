@@ -6,6 +6,7 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useParams,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { OrganizationBoundary } from "@/components/organizations/organization-boundary";
@@ -17,6 +18,7 @@ import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as OnboardingRoute } from "@/routes/_authed/onboarding";
 import { Route as TermsRoute } from "@/routes/_authed/terms";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * The signed-in gate, the terms and onboarding, for first-visit-browser.test.tsx to bundle and load
@@ -32,67 +34,32 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: () => <Outlet />,
 });
 
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  beforeLoad: async (options) => {
-    await (
-      AuthedRoute.options.beforeLoad as unknown as (
-        given: typeof options,
-      ) => Promise<void>
-    )(options);
-  },
-  component: () => (
-    <OrganizationBoundary>
-      <RedesignRoot />
-      <Outlet />
-    </OrganizationBoundary>
-  ),
-});
-
-const onboardingRoute = (
-  OnboardingRoute as unknown as {
-    update: (options: unknown) => typeof OnboardingRoute;
-  }
-).update({
-  id: "/onboarding",
-  path: "/onboarding",
-  getParentRoute: () => authedRoute,
-});
-
-const termsRoute = (
-  TermsRoute as unknown as {
-    update: (options: unknown) => typeof TermsRoute;
-  }
-).update({
-  id: "/terms",
-  path: "/terms",
-  getParentRoute: () => authedRoute,
-});
-
-const appRoute = createRoute({
-  getParentRoute: () => authedRoute,
-  path: "/connections/$key",
-  component: function AppPage() {
-    const { key } = appRoute.useParams();
-    return <h1 data-app-connect={key}>{key}</h1>;
-  },
-});
-
 const router = createRouter({
   history: createBrowserHistory(),
   context: { queryClient },
-  routeTree: rootRoute.addChildren([
-    authedRoute.addChildren([
-      onboardingRoute as never,
-      termsRoute as never,
-      appRoute,
-      createRoute({
-        getParentRoute: () => authedRoute,
-        path: "/",
-        component: () => <h1 data-app-home="">Home</h1>,
-      }),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    real(AuthedRoute, {
+      take: ["beforeLoad"],
+      component: () => (
+        <OrganizationBoundary>
+          <RedesignRoot />
+          <Outlet />
+        </OrganizationBoundary>
+      ),
+    }),
+    real(OnboardingRoute, { take: "all" }),
+    real(TermsRoute, { take: "all" }),
+    under(AuthedRoute, {
+      path: "/connections/$key",
+      component: function AppPage() {
+        const { key } = useParams({ strict: false }) as { key?: string };
+        return <h1 data-app-connect={key}>{key}</h1>;
+      },
+    }),
+    under(AuthedRoute, {
+      path: "/",
+      component: () => <h1 data-app-home="">Home</h1>,
+    }),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/sign",

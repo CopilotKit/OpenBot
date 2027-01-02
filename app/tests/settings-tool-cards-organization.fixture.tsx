@@ -43,6 +43,7 @@ import { credentialListQueryOptions } from "@/lib/credentials/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as ComponentsRoute } from "@/routes/_authed/admin/components/index";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { personBody } from "./accounts-api";
 import {
   APPS_SETTING_PATH,
@@ -59,6 +60,7 @@ import {
   appAccessRequestBody,
 } from "./bot-grants-api";
 import { OrganizationsServed } from "./organizations-served";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import {
   ORG_CALLS,
   type OrgCall,
@@ -477,9 +479,8 @@ function AdminTeamDetail() {
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
-const adminRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "admin-frame",
+// Admin's pages under Admin's own id, in its sidebar and inset panel.
+const adminFrame = real(AdminRoute, {
   component: () => (
     <SidebarShell className="h-svh overflow-hidden">
       <AdminSidebar />
@@ -490,7 +491,7 @@ const adminRoute = createRoute({
   ),
 });
 const admin = (path: string, page: () => ReactNode) =>
-  createRoute({ getParentRoute: () => adminRoute, path, component: page });
+  under(AdminRoute, { path, component: page });
 
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -509,41 +510,37 @@ const app = (path: string, page: () => ReactNode) =>
 
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    adminRoute.addChildren([
-      admin("/admin/plugins", () => (
-        <PageShell title="Apps">
-          <AccessRequestsSection />
-        </PageShell>
-      )),
-      admin("/admin/plugins/composio-gmail", () => (
-        <PageShell title="Gmail">
-          <PageSection>
-            <PageRows className="mt-0">
-              <OrganizationAppSwitch appId="composio-gmail" title="Gmail" />
-            </PageRows>
-          </PageSection>
-        </PageShell>
-      )),
-      admin(
-        "/admin/components",
-        ComponentsRoute.options.component as () => ReactNode,
-      ),
-      admin("/admin/providers", () => (
-        <PageShell title="AI providers">
-          <PageSection title="Connected AI">
-            <AiConnectionRows
-              list={CONNECTIONS}
-              organizationWide={false}
-              scope="organization"
-            />
-          </PageSection>
-        </PageShell>
-      )),
-      admin("/admin/credentials", CredentialsPage),
-      admin("/admin/computers", () => <ComputersPage />),
-      admin("/admin/teams/$teamId", AdminTeamDetail),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    adminFrame,
+    admin("/plugins", () => (
+      <PageShell title="Apps">
+        <AccessRequestsSection />
+      </PageShell>
+    )),
+    admin("/plugins/composio-gmail", () => (
+      <PageShell title="Gmail">
+        <PageSection>
+          <PageRows className="mt-0">
+            <OrganizationAppSwitch appId="composio-gmail" title="Gmail" />
+          </PageRows>
+        </PageSection>
+      </PageShell>
+    )),
+    real(ComponentsRoute),
+    admin("/providers", () => (
+      <PageShell title="AI providers">
+        <PageSection title="Connected AI">
+          <AiConnectionRows
+            list={CONNECTIONS}
+            organizationWide={false}
+            scope="organization"
+          />
+        </PageSection>
+      </PageShell>
+    )),
+    admin("/credentials", CredentialsPage),
+    admin("/computers", () => <ComputersPage />),
+    admin("/teams/$teamId", AdminTeamDetail),
     appRoute.addChildren([
       app("/conversation/$scene", Conversation),
       app("/settings/organization", OrganizationSettingsPage),

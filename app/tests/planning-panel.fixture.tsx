@@ -17,6 +17,7 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as InboxFileRoute } from "@/routes/_authed/_app/inbox";
 import { OrganizationsServed } from "./organizations-served";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * A Bot's plan in the side panel, for planning-panel.test.tsx to bundle and load in a real browser:
@@ -636,7 +637,7 @@ function Chat() {
 
 /** Inbox, as its route draws it: its own address handling (`validateSearch`, what it keeps). */
 function Inbox() {
-  const { tab } = inboxRoute.useSearch();
+  const { tab } = InboxFileRoute.useSearch();
   return <InboxPage tab={tab ?? "review"} />;
 }
 
@@ -646,22 +647,19 @@ const chatRoute = createRoute({
   path: "/channel/$channelId",
   component: Chat,
 });
-const inboxRoute = createRoute({
-  getParentRoute: () => frameRoot,
-  path: "/inbox",
-  validateSearch: InboxFileRoute.options.validateSearch,
-  search: InboxFileRoute.options.search,
-  component: Inbox,
-});
 const frameRouter = createRouter({
-  routeTree: frameRoot.addChildren([
+  routeTree: routeTreeWith(frameRoot, [
     createRoute({
       getParentRoute: () => frameRoot,
       path: "/",
       component: Page,
     }),
     chatRoute,
-    inboxRoute,
+    // Inbox at its real id, with its own address handling.
+    real(InboxFileRoute, {
+      take: ["validateSearch", "search"],
+      component: Inbox,
+    }),
   ]),
 });
 

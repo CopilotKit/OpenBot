@@ -29,6 +29,7 @@ import {
 } from "./approval-words";
 import { Text } from "./components";
 import { BotMarkdown } from "./components/bot-markdown";
+import { leadOf, plainMarkdown } from "./plain-markdown";
 import {
   isPauseVerdict,
   PAUSE_ANSWERS,
@@ -80,11 +81,8 @@ export function useAnswering({
       await decideApproval(ORGANIZATION_ID, ME, id, { decision });
       await refreshApprovals();
     } catch (failure) {
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Could not save your decision.",
-      );
+      // An answer to a Bot's request, said as every answer says it (src/unsent.ts).
+      setError(answerSaid(failure));
     } finally {
       setBusy("");
     }
@@ -123,11 +121,8 @@ export function useAnswering({
       });
       await refreshApprovals();
     } catch (failure) {
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Could not send your answer.",
-      );
+      // An answer to a Bot's question, said as every answer says it (src/unsent.ts).
+      setError(answerSaid(failure));
     } finally {
       setBusy("");
     }
@@ -266,6 +261,9 @@ export function QuestionCard({
   showTitle?: boolean;
 }) {
   const { busy, answers, answer, respond } = answering;
+  // The Bot's words may hold a list and bold: the first paragraph heads the card in plain words, and
+  // the rest (a list of the choices, say) is drawn as the chat draws its reply.
+  const said = leadOf(question.question);
   return (
     <>
       {showTitle ? (
@@ -273,9 +271,10 @@ export function QuestionCard({
           <Text variant="caption" tone="muted">
             {botName ?? "A Bot"} asks
           </Text>
-          <Text variant="label">{question.question}</Text>
+          <Text variant="label">{plainMarkdown(said.lead)}</Text>
         </>
       ) : null}
+      {said.rest ? <BotMarkdown size="card" text={said.rest} /> : null}
       {/* Why it asks, in the Bot's own words: drawn as the chat draws its reply. */}
       {question.why ? (
         <BotMarkdown size="card-muted" text={question.why} />

@@ -11,15 +11,62 @@
  * start it.
  *
  * What the server allows decides what is drawn (shared/conversation-actions.ts, updateConversation,
- * deleteConversation): Rename and Delete only for the person who started it (`canRename`), Leave in its place for
- * anybody else; Move to… only where the server changes a conversation's Bot and the rule there allows it, and never
- * while a Bot drives it (the design's `human(c)`); Archive only where the server keeps the person's own order.
+ * deleteConversation): Rename only for its owner; Delete and Leave by the one rule every menu of every app asks
+ * (`conversationEndings`, through `endingsOf`): never on a main chat, Delete for its owner, Leave for anybody else,
+ * and the owner of a shared conversation both; Move to… only where the server changes a conversation's Bot and the
+ * rule there allows it, and never while a Bot drives it (the design's `human(c)`); Archive only where the server
+ * keeps the person's own order.
  */
 import type { MenuAction } from "@expo/ui/community/menu";
 import {
+  type ConversationEndings,
+  conversationEndings,
   DELETE_BY_KIND,
   mayMoveConversation,
 } from "../shared-copy/conversation-actions";
+
+/**
+ * What the one Delete and Leave rule reads of a conversation (`conversationEndings`, shared/conversation-actions.ts),
+ * which the web app's menus ask too. Every key is required, undefined where unknown, so no menu of the phone's can
+ * leave one out and decide on its own (tests/conversation-endings.test.ts holds the phone's menus to the rule for every
+ * kind of conversation the web app's guard holds its own to).
+ */
+export type EndingFields = {
+  /** A Bot's main chat (`main`). */
+  main: boolean | undefined;
+  /** Other people are in it (`shared`). */
+  shared: boolean | undefined;
+  /** The person owns it (`owner`, else `canRename`); undefined while unknown. */
+  owner: boolean | undefined;
+};
+
+/** The rule's fields of a conversation as the server gives them: `owner`, else `canRename` (the owner until the first handover). */
+export function endingFieldsOf(conversation: {
+  main?: boolean;
+  shared?: boolean;
+  owner?: boolean;
+  canRename?: boolean;
+}): EndingFields {
+  return {
+    main: conversation.main,
+    shared: conversation.shared,
+    owner: conversation.owner ?? conversation.canRename,
+  };
+}
+
+/** Delete and Leave, by the one rule. */
+export function endingsOf(fields: EndingFields): ConversationEndings {
+  return conversationEndings({
+    main: fields.main,
+    shared: fields.shared,
+    owner: fields.owner,
+  });
+}
+
+const LEAVE_ROW = {
+  title: "Leave group",
+  image: "rectangle.portrait.and.arrow.right",
+} as const;
 
 /** The SF Symbols these menus draw. */
 export type MenuImage =
@@ -65,14 +112,15 @@ export type RowMenuId =
   | "down"
   | "options"
   | "archive"
+  | "leave"
   | "remove";
 
-/** What a row's menu needs to know of it. */
-export type RowMenuInput = {
+/** What a row's menu needs to know of it: whose it is (Rename for its owner; Delete and Leave by the one rule), and more. */
+export type RowMenuInput = EndingFields & {
   pinned: boolean;
   archived: boolean;
-  /** The person started it (`canRename`): Rename and Delete are theirs. */
-  owner: boolean;
+  /** Which of Rename, Delete and Leave the screen carries out; each, unless it says no. */
+  does?: { rename?: boolean; remove?: boolean; leave?: boolean };
   /** Pinned and sortable: two or more pins are shown. */
   sortable: boolean;
   /** Its place among the pins shown, and how many are shown. */
@@ -84,6 +132,8 @@ export type RowMenuInput = {
 
 /** The design's row menu (`rowMenu`), for the options button, a long press and its preview. */
 export function rowMenu(input: RowMenuInput): MenuItem<RowMenuId>[] {
+  const ends = endingsOf(input);
+  const does = input.does ?? {};
   const items: (MenuItem<RowMenuId> | false)[] = [
     { id: "open", title: "Open subthread", image: "arrow.up.right" },
     {
@@ -91,7 +141,12 @@ export function rowMenu(input: RowMenuInput): MenuItem<RowMenuId>[] {
       title: input.pinned ? "Unpin" : "Pin",
       image: input.pinned ? "pin.slash" : "pin",
     },
-    input.owner && { id: "rename", title: "Rename", image: "pencil" },
+    input.owner === true &&
+      does.rename !== false && {
+        id: "rename",
+        title: "Rename",
+        image: "pencil",
+      },
     input.sortable &&
       input.index > 0 && { id: "up", title: "Move up", image: "arrow.up" },
     input.sortable &&
@@ -107,13 +162,21 @@ export function rowMenu(input: RowMenuInput): MenuItem<RowMenuId>[] {
       image: input.archived ? "tray.and.arrow.up" : "archivebox",
       group: 1,
     },
-    input.owner && {
-      id: "remove",
-      title: "Delete",
-      image: "trash",
-      destructive: true,
-      group: 1,
-    },
+    ends.leave &&
+      does.leave !== false && {
+        id: "leave",
+        ...LEAVE_ROW,
+        destructive: true,
+        group: 1,
+      },
+    ends.delete &&
+      does.remove !== false && {
+        id: "remove",
+        title: "Delete",
+        image: "trash",
+        destructive: true,
+        group: 1,
+      },
   ];
   return items.filter((item): item is MenuItem<RowMenuId> => item !== false);
 }
@@ -127,10 +190,11 @@ export type SubthreadMenuId =
   | "leave"
   | "remove";
 
-/** What an open subthread's bar menu needs to know of it. */
-export type SubthreadMenuInput = {
-  /** The person started it (`canRename`); undefined when no list the phone holds says, which offers it. */
-  owner: boolean | undefined;
+/**
+ * What an open conversation's bar menu needs to know of it: whose it is (`owner` undefined when no list the phone holds
+ * says, which offers Rename and Delete; the server refuses anybody it must), and more.
+ */
+export type SubthreadMenuInput = EndingFields & {
   /** Pinned, and archived, as the list the phone holds says; undefined when none says, so neither is offered. */
   pinned: boolean | undefined;
   archived: boolean | undefined;
@@ -157,14 +221,14 @@ export function subthreadMenu(
   input: SubthreadMenuInput,
 ): MenuItem<SubthreadMenuId>[] {
   const starter = input.owner !== false;
+  const ends = endingsOf(input);
   const movable =
     mayMoveConversation({
       offered: input.botChange,
       botCount: input.botCount,
       startedByYou: input.owner,
       task: input.task,
-      // A subthread is never a Bot's main chat.
-      main: false,
+      main: input.main,
     }) &&
     !input.botDrives &&
     input.group !== true;
@@ -195,23 +259,20 @@ export function subthreadMenu(
         image: input.archived ? "tray.and.arrow.up" : "archivebox",
         group: 2,
       },
-    starter
-      ? {
-          id: "remove",
-          // What is deleted, as the question it opens names it (deleteKindOf: shared, or several Bots, is a group).
-          title:
-            DELETE_BY_KIND[input.group === true ? "group" : "subthread"].menu,
-          image: "trash",
-          destructive: true,
-          group: 2,
-        }
-      : {
-          id: "leave",
-          title: "Leave group",
-          image: "rectangle.portrait.and.arrow.right",
-          destructive: true,
-          group: 2,
-        },
+    ends.leave && {
+      id: "leave",
+      ...LEAVE_ROW,
+      destructive: true,
+      group: 2,
+    },
+    ends.delete && {
+      id: "remove",
+      // What is deleted, as the question it opens names it (deleteKindOf: shared, or several Bots, is a group).
+      title: DELETE_BY_KIND[input.group === true ? "group" : "subthread"].menu,
+      image: "trash",
+      destructive: true,
+      group: 2,
+    },
   ];
   return items.filter(
     (item): item is MenuItem<SubthreadMenuId> => item !== false,

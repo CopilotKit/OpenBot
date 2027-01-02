@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
+import { useBotPickerKind } from "@/components/filters/choices";
 import { IconSparkles } from "@/components/icons";
 import {
   PageCard,
@@ -21,19 +22,14 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group";
-import { useBotPickerKind } from "@/components/filters/choices";
 import {
   ActionChips,
   type WhatIfPickers,
 } from "@/components/what-if/action-chips";
 import { ActionRows } from "@/components/what-if/action-rows";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
+import { WhatIfResultView } from "@/components/what-if/what-if-result";
 import { useBotNames } from "@/lib/agents/bot-names";
 import { useExampleBot } from "@/lib/agents/example-bot";
-import { useCurrentOrganizationId } from "@/lib/organizations/current";
-import { organizationMembersNamedQueryOptions } from "@/lib/organizations/queries";
-import { type Known, knownFrom, merged, withKnown } from "@/lib/what-if/known";
-import { WhatIfResultView } from "@/components/what-if/what-if-result";
 import { isComposing } from "@/lib/composing";
 import {
   type Failure,
@@ -41,6 +37,9 @@ import {
   failureSaid,
   loadFailure,
 } from "@/lib/load-failure";
+import { useCurrentOrganizationId } from "@/lib/organizations/current";
+import { organizationMembersNamedQueryOptions } from "@/lib/organizations/queries";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { searchText } from "@/lib/search-text";
 import {
   askWhatIf,
@@ -48,6 +47,7 @@ import {
   type WhatIfChecked,
 } from "@/lib/what-if/check";
 import { handedOver, handedOverLabels } from "@/lib/what-if/handover";
+import { type Known, knownFrom, merged, withKnown } from "@/lib/what-if/known";
 import {
   whatIfVocabularyBotPagesQueryOptions,
   whatIfVocabularyBotQueryOptions,
@@ -171,7 +171,7 @@ function WhatIfPage() {
         setAction(reading.action);
       }
     } catch (thrown) {
-      setAskProblem(failureOf(thrown, String(thrown)));
+      setAskProblem(failureOf(thrown, "Couldn't ask. Try again."));
     } finally {
       setAsking(false);
     }
@@ -243,7 +243,7 @@ function WhatIfPage() {
       learn(answer.action, answer.labels);
       setChecked(answer);
     } catch (thrown) {
-      setCheckProblem(failureOf(thrown, String(thrown)));
+      setCheckProblem(failureOf(thrown, "Couldn't run the check. Try again."));
     } finally {
       setChecking(false);
     }

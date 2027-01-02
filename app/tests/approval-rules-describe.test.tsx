@@ -30,6 +30,7 @@ import type { ApprovalRuleTranslation } from "@/lib/approval-rules/translate";
 import type { ApprovalRuleInput } from "@/lib/approvals";
 import { Route as DescribeRoute } from "@/routes/_authed/admin/approvals_.describe";
 import { answerBotsList } from "./bots-api";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * Team approval rules described in English, on Admin → Approvals → Describe it in words: the model's
@@ -197,15 +198,11 @@ function open() {
     getParentRoute: () => root,
     component: () => null,
   });
-  const describe = (
-    DescribeRoute as unknown as { update: (options: unknown) => never }
-  ).update({
-    id: "/admin/approvals_/describe",
-    path: "/admin/approvals/describe",
-    getParentRoute: () => root,
-  });
   const router = createRouter({
-    routeTree: root.addChildren([approvals, describe]),
+    routeTree: routeTreeWith(root, [
+      approvals,
+      real(DescribeRoute, { take: "all" }),
+    ]),
     history: createMemoryHistory({
       initialEntries: ["/admin/approvals/describe"],
     }),

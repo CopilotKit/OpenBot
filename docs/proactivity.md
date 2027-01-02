@@ -67,8 +67,8 @@ has:
   own agent, even with no connector OpenBot can see.
 - **When it looks**: its **Schedule** (its own, or the schedule of your checks across Bots for a Bot
   that reports to them), and the connector events that wake it between looks, such as "A new email
-  arrives in Gmail · only if it's a customer complaint". **Add event** picks the connector and the
-  event, takes a condition in your words, and **Test** tries it on the last few real events of that
+  arrives in Gmail · only if it's a customer complaint". **Add event** picks the **Event source** (the
+  connector) and the **Event**, takes a condition in your words, and **Test** tries it on the last few real events of that
   kind, saying which would have woken it and why, before you save it. When none has reached OpenBot
   yet, Test reads a few recent items from your own account (your latest mail, Slack messages, calendar
   events, issues and pull requests) and changes nothing there. A plain webhook has no past events to
@@ -289,7 +289,8 @@ limit has **Continue** to its conversation, where your reply carries it on. A ta
 again has only **Mark done**. Each is what the task's own buttons do in its conversation.
 
 **What else a row says.** In progress, a row says what its Bot is waiting on (**Waiting on a
-connector**, **Waiting on another Bot**) in place of the time. One that hit a passing problem, such as
+connector**, **Waiting on another Bot**) in place of the time, or **You took over** for work you've
+taken over from its Bot and not yet handed back. One that hit a passing problem, such as
 a service limiting requests, says **Trying again at** the time it will try again by itself. Opened, a row says what it asks of you
 where its button doesn't (a **Decision**, an **Action**, **For information**), the service it came
 from, the Bots it came from when another Bot raised it, and **Open** the page it was read from, in a

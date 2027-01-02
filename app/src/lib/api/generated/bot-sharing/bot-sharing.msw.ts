@@ -87,7 +87,11 @@ export const getJoinSharedConversationResponseMock =
   });
 
 export const getSetConversationAudienceResponseMock =
-  (): ConversationAudience => ({ private: true, shareable: true });
+  (): ConversationAudience => ({
+    private: true,
+    shareable: true,
+    sharedBy: [],
+  });
 
 export const getGetBotSharingMockHandler = (
   overrideResponse?:
