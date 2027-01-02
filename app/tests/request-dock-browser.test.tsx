@@ -30,7 +30,8 @@ setDefaultTimeout(60_000);
  * (listRequests, answerRequest, deferRequest), with the app's stylesheet:
  *
  * - exactly the waiting requests show, and no answerable card repeats in the conversation;
- * - an answer goes by id with its version and an Idempotency-Key; "yes" typed in the box is a message;
+ * - an answer goes by id with its version and an Idempotency-Key. A bare "yes" stays in the box.
+ *   A longer message sends without answering either request.
  * - a reply is kept apart from the conversation's draft, and a reply to a request that closed is
  *   offered to copy or discard, never sent;
  * - the dock stays put while the conversation scrolls, keeps its selection across a reload, folds
@@ -588,12 +589,25 @@ describe.skipIf(!asked)("the decision dock", () => {
       await shoot(page, shots, `dock-list-${engine}-light-${LAPTOP.width}`);
       await dock(page).locator('[data-select-request="invite"]').click();
 
-      // Typing "yes" in the message box is a message, never an answer.
+      // After choosing a request from the list, a bare "yes" still needs the dock's decision.
       await box(page).click();
       await page.keyboard.insertText("yes");
       await sendable(page);
       await page.keyboard.press("Enter");
-      await expectSettled(() => server.scene().runs.length).toBe(1);
+      await expectSettled(() =>
+        page.locator('[role="status"][aria-atomic="true"]').textContent(),
+      ).toContain("Send the invite to Sam");
+      expect((await typed(page)).trim()).toBe("yes");
+      expect(server.scene().runs).toEqual([]);
+      expect(api.answers).toEqual([]);
+
+      // Keep typing in the same box. The complete message sends once and decides neither request.
+      await page.keyboard.insertText(", but check the date first");
+      await sendable(page);
+      await page.keyboard.press("Enter");
+      await expectSettled(() => server.scene().runs).toEqual([
+        "yes, but check the date first",
+      ]);
       expect(api.answers).toEqual([]);
 
       // Allowed in the dock: by id, at its version, once.
