@@ -20,10 +20,8 @@ import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { useState } from "react";
 import { openBotSettings } from "@/components/bot-settings/bot-settings-panel";
-import {
-  BotSettingsFromAddress,
-  botSettingsAddress,
-} from "@/components/bot-settings/from-address";
+import { BotSettingsFromAddress } from "@/components/bot-settings/from-address";
+import { botSettingsAddress } from "@/components/bot-settings/panel-address";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
 import {
   SidePanelHost,

@@ -8,7 +8,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { BotProfileRoutePage } from "@/components/bot-profile/page";
-import { botSettingsAddress } from "@/components/bot-settings/from-address";
+import { botSettingsAddress } from "@/components/bot-settings/panel-address";
 import { openInBotAdmin } from "@/lib/bot-admin/redirect";
 import { useRedesign } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
