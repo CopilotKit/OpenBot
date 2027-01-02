@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { botAdminSummaryQueryOptions } from "@/lib/bot-admin/queries";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { ownOrganizationsQueryOptions } from "@/lib/organizations/queries";
 import { mayOpenSetup, setupChecklistQueryOptions } from "@/lib/setup/queries";
@@ -14,10 +16,35 @@ import type { SectionFacts } from "./places";
 export function useSectionFacts(): SectionFacts {
   const user = useQuery(currentUserQueryOptions()).data;
   const organizations = useQuery(ownOrganizationsQueryOptions()).data;
+  const admin = isOrganizationAdmin(user?.role);
+  const personal =
+    organizations?.organizations.find(
+      (one) => one.id === organizations.currentId,
+    )?.personal === true;
+  const botAdmin = useOpensBotAdmin(admin, personal);
   return {
-    admin: isOrganizationAdmin(user?.role),
+    admin,
     inOrganization: (organizations?.organizations.length ?? 0) > 0,
+    botAdmin,
   };
+}
+
+/**
+ * Whether Bot admin opens for this person here (`SectionFacts.botAdmin`). Never in their Personal
+ * organization: it has nobody else to share a Bot with or look after one for. An admin of the
+ * organization, yes. Anybody else only when the server lists a Bot they look
+ * after (getBotAdminSummary: the Bots they may change, the same verdict as `administers`), so a
+ * member with none never sees a way to a page of nothing. Closed while any answer is on its way,
+ * and on any failure.
+ */
+function useOpensBotAdmin(admin: boolean, personal: boolean): boolean {
+  const offered = useBotAdmin() && !personal;
+  const looksAfter = useQuery({
+    ...botAdminSummaryQueryOptions(),
+    enabled: offered && !admin,
+  }).data?.totals.bots;
+  if (!offered) return false;
+  return admin || (looksAfter ?? 0) > 0;
 }
 
 /**

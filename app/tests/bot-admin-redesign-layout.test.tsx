@@ -13,7 +13,7 @@ import { test } from "./renderer-crash";
 
 /**
  * Bot admin in the new design holds the design's measures, light and dark, at 1440 and at a phone's
- * 390, for an organization admin (in Settings' frame, under Admin settings) and for somebody who
+ * 390, for an organization admin (in Settings' frame, Bot admin current) and for somebody who
  * looks after Bots without being one (the folder tree in the second column).
  *
  * The design has no Bot admin of its own, so each page follows the scene it is built from:
@@ -406,13 +406,13 @@ describe.skipIf(!asked)("Bot admin in the new design", () => {
                 });
                 expect({ name, starts }).toEqual({ name, starts: [] });
 
-                // The second column: Settings' navigation with Admin settings current for an
-                // admin; the folder tree, its rows as the navigation's, for anybody else.
+                // The second column: Settings' navigation with Bot admin current for an admin;
+                // the folder tree, its rows as the navigation's, for anybody else.
                 if (!phone && who === "admin")
                   await expectSettled(() =>
                     page
                       .locator(
-                        ".settings-nav [aria-current=page][data-section=admin]",
+                        ".settings-nav [aria-current=page][data-section=bot-admin]",
                       )
                       .count(),
                   ).toBe(1);

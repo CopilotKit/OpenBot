@@ -4,6 +4,7 @@ import {
   IconAdjustments,
   IconAnalytics,
   IconBell,
+  IconBolt,
   IconCreditCard,
   IconOrganization,
   IconPlug,
@@ -31,12 +32,15 @@ const ICONS: Record<SettingsSection["id"], Icon> = {
   billing: IconCreditCard,
   usage: IconAnalytics,
   admin: IconShield,
+  // The same glyph as Admin settings' Bots row, which opens the same page.
+  "bot-admin": IconBolt,
 };
 
 /**
  * SETTINGS' NAVIGATION, in the new design's second column: "Settings", then what is yours (General,
  * Notifications, Every Bot, Connectors), then, under the organization's name, what is the
- * organization's (Organization, Billing, Usage, and Admin settings for an admin). A section with no
+ * organization's (Organization, Billing, Usage, Admin settings for an admin, and Bot admin for an
+ * admin and anybody who looks after a Bot). A section with no
  * page in this app yet is left out, and so is one whose page would send this person back
  * (`sectionShown`: no organization in the personal edition, no Usage without token counts). Each is
  * a link, so the browser's history and a new tab work as

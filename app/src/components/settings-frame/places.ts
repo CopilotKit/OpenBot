@@ -18,7 +18,8 @@ export type SettingsSection = {
     | "organization"
     | "billing"
     | "usage"
-    | "admin";
+    | "admin"
+    | "bot-admin";
   title: string;
   /** The addresses, best first. */
   to: readonly string[];
@@ -26,6 +27,8 @@ export type SettingsSection = {
   organization?: boolean;
   /** Only for an admin of the organization. */
   admin?: boolean;
+  /** Only for somebody who may open Bot admin (`SectionFacts.botAdmin`). */
+  botAdmin?: boolean;
   /**
    * What the section's page needs, or it sends you back to General (`sectionShown`): an organization
    * the person is in (none in the personal edition).
@@ -38,19 +41,28 @@ export type SectionFacts = {
   admin: boolean;
   /** The person is in at least one organization OpenBot lists (never in the personal edition). */
   inOrganization: boolean;
+  /**
+   * The person may open Bot admin here: the organization has it (getDeployment's `botAdmin`), it
+   * isn't their Personal organization, and they are an admin of it or look after a Bot in it (its
+   * owner or one of its Bot admins, the server's list in getBotAdminSummary), the same people Bot
+   * admin's own pages open for (`administers`).
+   */
+  botAdmin: boolean;
 };
 
 /**
  * Whether the navigation and General's list show a section: only where its page would open rather
  * than send the person back to General. Organization and Billing need an organization, Admin settings
- * an admin: the same checks as those pages' own. Usage is everywhere, as every OpenBot counts runs;
- * only its Tokens page needs the server's token counts, and its row says so.
+ * an admin, Bot admin somebody it opens for: the same checks as those pages' own. Usage is
+ * everywhere, as every OpenBot counts runs; only its Tokens page needs the server's token counts, and
+ * its row says so.
  */
 export function sectionShown(
   section: SettingsSection,
   facts: SectionFacts,
 ): boolean {
   if (section.admin && !facts.admin) return false;
+  if (section.botAdmin && !facts.botAdmin) return false;
   if (section.needs === "organization") return facts.inOrganization;
   return true;
 }
@@ -91,14 +103,22 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     id: "admin",
     title: "Admin settings",
-    /*
-     * Bot admin is opened from its Bots row, so its pages are Admin settings' in the navigation. It
-     * isn't a parent for Bot admin's Back: somebody who looks after Bots without being an admin opens
-     * it too, and a Bot's page closes with its X.
-     */
-    to: ["/admin", "/bot-admin"],
+    to: ["/admin"],
     organization: true,
     admin: true,
+  },
+  /*
+   * Bot admin, the design's "Settings → Bot Admin": its own section, for an admin and for anybody
+   * who looks after a Bot without being one (a Bot's owner, or one of its Bot admins), who has no
+   * Admin settings to open it from and was left only its address to type. Admin settings' Bots row
+   * opens it too. It isn't a parent for Bot admin's Back: a Bot's page closes with its X.
+   */
+  {
+    id: "bot-admin",
+    title: "Bot admin",
+    to: ["/bot-admin"],
+    organization: true,
+    botAdmin: true,
   },
 ];
 
@@ -115,7 +135,7 @@ export function sectionAddress(
  * the page's parents up to a section). A section's own address is that section. Any other page is
  * its parent's section (below), so Invoices, at /settings/organization/invoices but opened from
  * Billing, lights Billing. A page with no parent listed is the section whose address is the longest
- * prefix of its own, so a Bot admin page is Admin settings'. General's /settings is a prefix of
+ * prefix of its own, so a Bot in Bot admin is Bot admin's. General's /settings is a prefix of
  * every Settings page, so it counts only for itself.
  */
 export function sectionOf(
@@ -290,7 +310,7 @@ export function settingsOwnParent(pathname: string): Back | undefined {
 /**
  * Every place Settings claims: each section's addresses and each page this file gives a parent.
  * One list, so a page outside /settings that Settings lists (the connector pages at /connections,
- * Bot admin under Admin settings) is in Settings by the same entry that puts it in the navigation
+ * Bot admin) is in Settings by the same entry that puts it in the navigation
  * or gives it its Back, and is never added to a second list by hand.
  */
 const SETTINGS_PLACES: readonly string[] = [

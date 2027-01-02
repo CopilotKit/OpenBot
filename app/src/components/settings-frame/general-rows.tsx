@@ -8,6 +8,7 @@ import {
   IconAnalytics,
   IconArrowsExchange,
   IconBell,
+  IconBolt,
   IconCanvas,
   IconChevronRight,
   IconCreditCard,
@@ -75,6 +76,7 @@ const SECTION_ICONS: Record<SettingsSection["id"], Icon> = {
   billing: IconCreditCard,
   usage: IconAnalytics,
   admin: IconShield,
+  "bot-admin": IconBolt,
 };
 
 const fromSection = (id: SettingsSection["id"]): Row => {
@@ -179,6 +181,7 @@ export function GeneralRows() {
     fromSection("billing"),
     fromSection("usage"),
     fromSection("admin"),
+    fromSection("bot-admin"),
     {
       key: "explore",
       title: "Explore Bots",

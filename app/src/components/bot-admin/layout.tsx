@@ -14,9 +14,9 @@ import { BotAdminSidebar, useBotAdminNavigation } from "./bot-admin-sidebar";
  * sits on the Bot admin home page. Delegated Bot admins have the tree beside their pages.
  *
  * IN THE NEW DESIGN the same two frames, in the new design's parts: an organization admin's Bot
- * admin sits in Settings' frame, under Admin settings (its Bots row opens it); anybody else who
- * looks after Bots has the folder tree in the frame's second column, where Settings has its
- * navigation. `data-bot-admin` marks the pages for their danger colour and their own look
+ * admin sits in Settings' frame, as its Bot admin section (Admin settings' Bots row opens it too);
+ * anybody else who looks after Bots opens it from Settings' Bot admin and has the folder tree in the
+ * frame's second column, where Settings has its navigation. `data-bot-admin` marks the pages for their danger colour and their own look
  * (bot-admin.css); it draws nothing.
  */
 export function BotAdminFrame() {

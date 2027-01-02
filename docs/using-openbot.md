@@ -3254,9 +3254,12 @@ Bot can make it.
 ## Look after your organization's Bots (Bot admin)
 
 Bot admin comes with OpenBot's new design, for every organization (the personal edition doesn't have
-it). Where your organization has it, **Bot
-admin** in the sidebar lists every Bot you look after: as an admin, every Bot in the organization;
-otherwise, the Bots you can change. Over the last 30 days, it shows how many Bots there are and how
+it, and nor does your Personal organization). Where your organization has it, open **Settings** and
+choose **Bot admin**, under your organization's name (on a phone, it is a row in the Settings
+list). It is there for the organization's admins, who can also press **Bots** in **Admin
+settings**, and for anybody who looks after a Bot: its owner or one of its Bot admins. A member who
+looks after no Bot doesn't see it. Bot admin lists every Bot you look after: as an admin, every Bot
+in the organization; otherwise, the Bots you can change. Over the last 30 days, it shows how many Bots there are and how
 many are active, how many conversations they ran in against the 30 days before, and how many people
 used them. An admin sees the organization's **Usage** instead, with its estimated spend (see "See how
 a Bot is used, in Bot Admin" below), and each Bot's spend in the list. Under the figures,
@@ -3268,8 +3271,8 @@ Bot is listed for an admin but doesn't open.
 
 ### Bot admin's sidebar and folders
 
-Bot admin's folders sit in the column beside the list; an organization admin, who reaches Bot
-admin from **Admin settings**, finds them in the **Folders** section of Bot admin's page, and so
+Bot admin's folders sit in the column beside the list; an organization admin, whose Bot admin sits
+in Settings beside its other sections, finds them in the **Folders** section of Bot admin's page, and so
 does everybody on a phone. As in Settings, the search button at the top right of each Bot admin page
 opens **Search**. The folders have **Home**, then the **Org library** (the Bots admins curate
 for everyone), your own **My bots** (private until you share one) and **Shared with me**. Folders
