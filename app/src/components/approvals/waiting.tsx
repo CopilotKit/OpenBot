@@ -204,7 +204,7 @@ function ApprovalWords({
     return (
       <div className={cn("space-y-2", className)}>
         {/* Which message an edit changes, by its first line, as the card in the conversation says. */}
-        <ShareItem target={action.target} />
+        <ShareItem lines={approvalDetails(approvalItemOf(action.target))} />
         <ShareDetails action={action} />
       </div>
     );

@@ -201,14 +201,4 @@ function PictureLine({ picture, said }: { picture: Picture; said: string }) {
  * The rows of what an action sends without the ones that only name its pictures: the card draws the
  * picture, and "Attachment ID screenshot-1f0c…" under it is the Bot's handle for it.
  */
-export function withoutPictureNames<Line extends { value: string }>(
-  lines: readonly Line[],
-  pictures: readonly Pick<Picture, "id">[] | undefined,
-): Line[] {
-  if (!pictures?.length) return [...lines];
-  return lines.filter((line) => {
-    let left = line.value;
-    for (const { id } of pictures) left = left.replaceAll(id, "");
-    return left === line.value || /[\p{L}\p{N}]/u.test(left);
-  });
-}
+export { withoutPictureNames } from "@openbot/shared/approval-body";

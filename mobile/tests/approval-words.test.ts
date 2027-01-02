@@ -35,9 +35,7 @@ import {
   approvalAsk,
   approvalCaption,
   approvalCard,
-  approvalChange,
   approvalChoices,
-  approvalDetails,
   approvalShareText,
   approvalTitle,
   decisionDescription,
@@ -144,21 +142,31 @@ test("an organization change reads as the web card says it, with the Bot by name
   );
 });
 
+/** What an approval's card shows under its question, as every phone card draws it. */
+const bodyOf = (action: ApprovalActionWords) => approvalCard(action).body;
+
 test("its change shows before and after in the screens' words, and who it reaches", () => {
-  expect(approvalChange(organizationChange.target)).toEqual({
-    summary: "Daily limit: Up to 22 check-ins a day per Bot for each person",
-    rows: [
-      {
-        label: "Daily limit",
-        before: "Up to 81 check-ins a day per Bot for each person",
-        after: "Up to 22 check-ins a day per Bot for each person",
-      },
-    ],
-    affected: {
-      summary: "Everyone in OpenBot (2 people)",
-      people: ["Priya Raman", "Marcus Bell"],
-      more: 0,
+  const body = bodyOf(organizationChange);
+  expect(body.kind).toBe("change");
+  if (body.kind !== "change") return;
+  expect(body.change.summary).toBe(
+    "Daily limit: Up to 22 check-ins a day per Bot for each person",
+  );
+  expect(body.rows).toEqual([
+    {
+      label: "Daily limit",
+      before: "Up to 81 check-ins a day per Bot for each person",
+      after: "Up to 22 check-ins a day per Bot for each person",
     },
+  ]);
+  expect(body.values).toBe(false);
+  expect(body.change.affected).toEqual({
+    summary: "Everyone in OpenBot (2 people)",
+    count: 2,
+    people: [
+      { name: "Priya Raman", email: "priya@northwind.test" },
+      { name: "Marcus Bell", email: "marcus@northwind.test" },
+    ],
   });
 });
 
@@ -177,20 +185,29 @@ test("a change the organization set to ask every time offers only Allow once and
 });
 
 test("a change with no rows lists the values that differ", () => {
-  expect(
-    approvalChange({
+  const settings = (target: unknown): ApprovalActionWords => ({
+    botId: "scout",
+    toolRef: "openbot-settings/update_my_settings",
+    scope: "openbot-settings",
+    target,
+  });
+  const body = bodyOf(
+    settings({
       change: {
         summary: "Narration on",
         before: { narration: false, skin: "classic" },
         after: { narration: true, skin: "classic" },
       },
     }),
-  ).toEqual({
-    summary: "Narration on",
-    rows: [{ label: "Narration", before: "Off", after: "On" }],
-  });
-  expect(approvalChange({ url: "https://example.test" })).toBeNull();
-  expect(approvalChange(undefined)).toBeNull();
+  );
+  expect(body.kind === "change" && body.change.summary).toBe("Narration on");
+  expect(body.kind === "change" && body.rows).toEqual([
+    { label: "Narration", before: "Off", after: "On" },
+  ]);
+  expect(bodyOf(settings({ url: "https://example.test" })).kind).not.toBe(
+    "change",
+  );
+  expect(bodyOf(settings(undefined)).kind).not.toBe("change");
 });
 
 test("every settings tool reads exactly as the web names it", () => {
@@ -470,25 +487,22 @@ test("a routine's Run now says what the run does and where it posts, as values, 
   expect(approvalTitle(runNow, "Scout")).toBe(
     "Scout wants to run “Morning brief” now",
   );
-  expect(approvalChange(runNow.target, runNow.toolRef)).toEqual({
-    summary:
-      'Run "Morning brief" now, for real. Scout does the work and can post and take actions.',
-    rows: [
-      {
-        label: "What it does",
-        before: null,
-        after:
-          "Summarize my unread mail and the meetings on my calendar today.",
-      },
-      { label: "Where it posts", before: null, after: "Morning briefings" },
-    ],
-    values: true,
-  });
+  const body = bodyOf(runNow);
+  expect(body.kind === "change" && body.change.summary).toBe(
+    'Run "Morning brief" now, for real. Scout does the work and can post and take actions.',
+  );
+  expect(body.kind === "change" && body.rows).toEqual([
+    {
+      label: "What it does",
+      before: null,
+      after: "Summarize my unread mail and the meetings on my calendar today.",
+    },
+    { label: "Where it posts", before: null, after: "Morning briefings" },
+  ]);
+  expect(body.kind === "change" && body.values).toBe(true);
   // A settings change keeps its before and after.
-  expect(
-    approvalChange(organizationChange.target, organizationChange.toolRef)
-      ?.values,
-  ).toBeUndefined();
+  const settings = bodyOf(organizationChange);
+  expect(settings.kind === "change" && settings.values).toBe(false);
 });
 
 /*
@@ -500,39 +514,32 @@ test("a routine's Run now says what the run does and where it posts, as values, 
 test("the chat's Run now card keeps 'now, for real' under why it asks, each label over its value", () => {
   const summary =
     'Run "Morning brief" now, for real. Scout does the work and can post and take actions.';
-  const lines = [
-    {
-      label: "What it does",
-      value: "Summarize my unread mail and the meetings on my calendar today.",
-    },
-    { label: "Where it posts", value: "Morning briefings" },
-  ];
   const why = "You asked to review changes before they happen.";
-  expect(
-    approvalCard({
-      ...runNow,
-      policy: { behaviour: "ask", source: "default", reason: why },
-    }),
-  ).toEqual({ caption: why, lead: summary, lines, stacked: true });
-  // With nothing to say why, the summary is the caption, and isn't said twice.
-  expect(approvalCard(runNow)).toEqual({
-    caption: summary,
-    lines,
-    stacked: true,
+  const asked = approvalCard({
+    ...runNow,
+    policy: { behaviour: "ask", source: "default", reason: why },
   });
-  // A settings change says its summary and no lines; anything else lists what it sends, side by side.
-  expect(approvalCard(organizationChange)).toEqual({
-    caption: "Changes to your organization ask you every time.",
-    lines: [],
-  });
+  expect(asked.caption).toBe(why);
+  expect(asked.body.kind === "change" && asked.body.change.summary).toBe(
+    summary,
+  );
+  // With nothing to say why, the summary is said once, in the body.
+  expect(approvalCard(runNow).caption).toBeUndefined();
+  // FOUND IN THE PHONE PARITY LIST (2 Jan 2027): a settings change with a reason showed neither its summary nor its
+  // rows in the chat and the dock. It shows both under the reason, as the web's card does.
+  const change = approvalCard(organizationChange);
+  expect(change.caption).toBe(
+    "Changes to your organization ask you every time.",
+  );
+  expect(change.body.kind === "change" && change.body.rows.length).toBe(1);
   expect(
     approvalCard({
       botId: "scout",
       toolRef: "gmail/send_email",
       scope: "gmail",
       args: { to: "sam@example.test" },
-    }).stacked,
-  ).toBeUndefined();
+    }).body.kind,
+  ).toBe("action");
 });
 
 test("every Routines screen tool reads exactly as the web names it", () => {
@@ -723,8 +730,17 @@ test("another action's arguments read as labelled lines, as on the web", () => {
       ],
     },
   ];
-  for (const each of args)
-    expect(approvalDetails(each)).toEqual(webApprovalDetails(each));
+  for (const each of args) {
+    const body = bodyOf({
+      botId: "scout",
+      toolRef: "computer_click",
+      scope: "workspace",
+      args: each,
+    });
+    expect(body.kind === "details" ? body.lines : []).toEqual(
+      webApprovalDetails(each),
+    );
+  }
 });
 
 /*
@@ -742,12 +758,13 @@ test("an action on something named by its id shows what the server says it is, b
       item: { to: "sam@example.test", subject: "Q4 numbers" },
     },
   });
-  expect(card.lines.map((line) => line.value)).toEqual([
+  const lines = card.body.kind === "action" ? card.body.lines : [];
+  expect(lines.map((line) => line.value)).toEqual([
     "sam@example.test",
     "Q4 numbers",
     "r-3635166802825465024",
   ]);
-  expect(card.lines.map((line) => line.label)).toEqual([
+  expect(lines.map((line) => line.label)).toEqual([
     ...webApprovalDetails({ to: "a", subject: "b" }).map((line) => line.label),
     ...webApprovalDetails({ draft_id: "x" }).map((line) => line.label),
   ]);
@@ -771,10 +788,13 @@ test("a card that draws the screenshots it sends never lists the Bot's handle fo
     target: {},
     pictures,
   });
-  expect(card.lines.map((line) => line.value)).toEqual([
-    "#ops",
-    `Two of the status page (${pictures[1]?.id}).`,
-  ]);
+  expect(card.body.kind).toBe("action");
+  if (card.body.kind !== "action") return;
+  expect(card.body.lines.map((line) => line.value)).toEqual(["#ops"]);
+  // Its words are kept whole, as the web's card quotes them.
+  expect(card.body.message).toBe(`Two of the status page (${pictures[1]?.id}).`);
+  // The screenshots themselves are drawn first.
+  expect(card.pictures).toEqual(pictures);
 });
 
 /*
@@ -813,9 +833,13 @@ test("a share with another person's Bot reads as the web card does: who reads it
   expect(card.caption).toBe(webShareWords(chiefOfStaffShare)?.caption);
   expect(card.caption).toBeTruthy();
   // The instructions for the other Bot are kept whole, shown only when asked, never as rows.
-  expect(card.text).toBe(LOOK_TEXT);
-  expect(card.forBot).toBe(true);
-  expect(card.lines).toEqual([]);
+  expect(card.body).toEqual({
+    kind: "share",
+    item: [],
+    text: LOOK_TEXT,
+    forBot: true,
+    files: [],
+  });
   // The same on the Notifications screen, which draws its rows from these.
   expect(approvalCaption(chiefOfStaffShare)).toBe(card.caption);
   expect(approvalShareText(chiefOfStaffShare)).toBe(LOOK_TEXT);
@@ -841,8 +865,9 @@ test("a share with another person's Bot reads as the web card does: who reads it
     args: { audience: "Launch planning", recipients: 3, preview: "Hi all" },
     target: { kind: "group", id: "g-1" },
   };
-  expect(approvalCard(group).forBot).toBeUndefined();
-  expect(approvalCard(group).text).toBe("Hi all");
+  const groupBody = bodyOf(group);
+  expect(groupBody.kind === "share" && groupBody.forBot).toBe(false);
+  expect(groupBody.kind === "share" && groupBody.text).toBe("Hi all");
 });
 
 /*
@@ -961,10 +986,8 @@ test("an approval's summary never says its title again, for every kind", () => {
   for (const [action, added] of adds) {
     const title = approvalTitle(action, "Launch Lead");
     expect(title).toContain(approvalAsk(action));
-    expect(approvalChange(action.target, action.toolRef, action)?.summary).toBe(
-      added,
-    );
-    // With nothing saying why, the chat card's caption is the summary: never the title again.
-    expect(approvalCard(action).caption).toBe(added);
+    // Every phone card draws the summary from its body: never the title again.
+    const body = bodyOf(action);
+    expect(body.kind === "change" && body.change.summary).toBe(added);
   }
 });

@@ -37,7 +37,10 @@
  *   approval asks to do, and `shareWords`, what a request to share something private says under it, so the phone's
  *   card title and body are the web's. The phone named the rest from a copy of its own, which read a share to
  *   another person's Bot as "share private information on handoff:1Mt7…" over "Audience", "Recipients" and
- *   "Preview" (dogfooding, 18 Dec 2026).
+ *   "Preview" (dogfooding, 18 Dec 2026); and `approvalBodyOf` (shared/approval-body.ts), everything an approval
+ *   shows under its question (a change's rows, a share's words and files, a command, an app's action), so every
+ *   phone card shows what the web's does. The phone drew its card from a copy of its own, and the files a share
+ *   sends, added to the web's card later, never reached it (2 Jan 2027).
  * - ai-providers.ts and ai-provider-brands.ts: shared/ai-providers.ts and shared/ai-provider-brands.ts, word for
  *   word under a header. Both import nothing, so they are copied rather than bundled, and the phone lists the
  *   same rows first, presets, AWS Regions, names and marks as the web app and OpenBot Desktop.
@@ -167,7 +170,7 @@ const root = join(import.meta.dir, "..");
 const out = join(root, "mobile", "src", "shared-copy");
 
 const TOOL_NAME_HEADER = `/**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/orchestration.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts and shared/desktop-step.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/orchestration.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts, shared/desktop-step.ts, shared/approval-body.ts and shared/file-words.ts. Do not edit: change shared/ and run
  * \`bun run mobile:shared\`.
  */
 `;
@@ -330,6 +333,7 @@ const TOOL_NAME_ENTRY = [
   'export { formatDate, formatDateTime, formatTime, unbreakable } from "../../../shared/time-text";',
   'export { botLookingBadge, botLookingState } from "../../../shared/bot-looking";',
   'export { activityLookRun, lookRunning, lookWaitsOnYou } from "../../../shared/paused-look";',
+  'export { AFFECTED_EFFECTS, approvalBodyOf } from "../../../shared/approval-body";',
   "",
 ];
 

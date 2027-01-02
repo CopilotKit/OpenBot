@@ -12,20 +12,13 @@ import {
 import type { TaskListEntry } from "./api/generated/model";
 import { answerPausedRun } from "./api/generated/tasks/tasks";
 import { ApiError } from "./api/request";
-import { ChangeRows } from "./approval-change-rows";
-import { ShareText } from "./approval-lines";
-import { ApprovalPictures } from "./approval-pictures";
+import { ApprovalLines } from "./approval-lines";
 import {
-  actionDetails,
-  approvalCaption,
-  approvalChange,
+  approvalCard,
   approvalChoices,
-  approvalShareText,
   approvalTitle,
   decisionLabel,
-  isShare,
   type PhoneDecision,
-  shareForBot,
 } from "./approval-words";
 import { Text } from "./components";
 import { BotMarkdown } from "./components/bot-markdown";
@@ -159,22 +152,8 @@ export function ApprovalCard({
   showTitle?: boolean;
 }) {
   const { busy, decide } = answering;
-  // Under the title (this card's, or the Inbox row's over it), never the title said again.
-  const change = approvalChange(
-    request.action.target,
-    request.action.toolRef,
-    request.action,
-  );
-  // A share says what, with whom and why in its caption, and its text on request, never its fields.
-  const shared = approvalShareText(request.action);
-  const details =
-    change || isShare(request.action)
-      ? []
-      : actionDetails(
-          request.action.target,
-          request.action.args,
-          request.action.pictures,
-        );
+  // Why it asks, the screenshots and the body every approval card draws (the web's rule, ./approval-lines.tsx).
+  const card = approvalCard(request.action);
   // Exactly the answers the server takes on it, where it says (`allowedDecisions`).
   const choices = approvalChoices(request.action, request.allowedDecisions);
   // Allow once and Deny side by side (I did it myself and Don't do it for a hand-off); the standing answers,
@@ -188,31 +167,12 @@ export function ApprovalCard({
       {showTitle ? (
         <Text variant="label">{approvalTitle(request.action, botName)}</Text>
       ) : null}
-      {approvalCaption(request.action) ? (
+      {card.caption ? (
         <Text tone="muted" className="text-sm leading-5">
-          {approvalCaption(request.action)}
+          {card.caption}
         </Text>
       ) : null}
-      {change ? <ChangeRows change={change} /> : null}
-      <ApprovalPictures
-        approvalId={request.id}
-        pictures={request.action.pictures}
-      />
-      {shared ? (
-        <ShareText text={shared} forBot={shareForBot(request.action)} />
-      ) : null}
-      {details.length > 0 ? (
-        <View className="mt-1 gap-1.5">
-          {details.map((line) => (
-            <View key={line.label} className="flex-row gap-3">
-              <Text tone="muted" className="w-20 text-sm leading-5">
-                {line.label}
-              </Text>
-              <Text className="flex-1 text-sm leading-5">{line.value}</Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
+      <ApprovalLines card={card} approvalId={request.id} />
       {/* Only the answers the server takes: no "Always allow" where it always asks. */}
       <View className="mt-2 flex-row gap-2">
         {main.map((choice) => (

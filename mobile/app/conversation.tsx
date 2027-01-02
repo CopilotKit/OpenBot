@@ -60,7 +60,6 @@ import {
 import type { Approval, Task } from "../src/api/generated/model";
 import { appPromptOf } from "../src/app-access";
 import { ApprovalLines } from "../src/approval-lines";
-import { ApprovalPictures } from "../src/approval-pictures";
 import {
   approvalCard,
   approvalChoices,
@@ -2771,13 +2770,7 @@ const ApprovalHere = memo(function ApprovalHere({
       )}
       onSubmit={(choice) => void onDecide(request.id, choice as PhoneDecision)}
     >
-      <View className="gap-2">
-        <ApprovalPictures
-          approvalId={request.id}
-          pictures={request.action.pictures}
-        />
-        <ApprovalLines card={card} />
-      </View>
+      <ApprovalLines card={card} approvalId={request.id} />
     </DecisionCard>
   );
 });

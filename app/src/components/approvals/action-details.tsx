@@ -1,27 +1,11 @@
-import {
-  actionSummary,
-  approvalDetails,
-  approvalItemOf,
-} from "@openbot/shared/tool-name";
-import { withoutPictureNames } from "@/components/approvals/approval-pictures";
+import type { ApprovalLine } from "@openbot/shared/approval-body";
 import { ShareText } from "@/components/approvals/share-details";
-import type { ApprovalRequest } from "@/lib/approvals";
 
 /**
  * The command a computer's action would run, on the Bot's own computer or in a folder on the
- * person's: null for any other action.
+ * person's: null for any other action. The one rule every app's approval reads (shared/approval-body.ts).
  */
-export function commandOf(action: {
-  toolRef: string;
-  args?: unknown;
-}): string | null {
-  if (!/^(computer_|host[/_])/.test(action.toolRef)) return null;
-  const command =
-    action.args && typeof action.args === "object"
-      ? (action.args as { command?: unknown }).command
-      : undefined;
-  return typeof command === "string" && command.trim() ? command : null;
-}
+export { commandOf } from "@openbot/shared/approval-body";
 
 /**
  * The command itself, whole, on the card that asks about it: what will happen, as Claude Code's
@@ -53,35 +37,20 @@ export function CommandPreview({ command }: { command: string }) {
  * its id, the server describes it as the app does (`item`, from `approvalItemOf`): who it goes to, its
  * subject or name, when it is, and a preview. Those come first, read by the same names; the
  * arguments, the id among them, follow.
+ *
+ * The lines, the words and which is a preview are read by the one rule every app's approval reads
+ * (shared/approval-body.ts `approvalBodyOf`), so OpenBot Mobile's card shows the same.
  */
 export function ActionDetails({
-  args,
-  item,
-  pictures,
+  lines,
+  message,
+  preview,
 }: {
-  args: unknown;
-  item?: Record<string, unknown>;
-  /** The screenshots it sends, drawn beside this (`ApprovalPictures`). */
-  pictures?: ApprovalRequest["action"]["pictures"];
+  lines: readonly ApprovalLine[];
+  message: string | undefined;
+  /** The words are a preview of the thing an id names, not what the action sends. */
+  preview: boolean;
 }) {
-  const described = actionSummary(item);
-  const called = actionSummary(args);
-  const lines = withoutPictureNames(
-    [
-      ...described.where,
-      ...described.title,
-      ...described.rest,
-      ...called.where,
-      ...called.title,
-      ...called.rest,
-    ],
-    pictures,
-  ).filter(
-    // A row the item and the arguments both give (a subject) is shown once, as the app has it.
-    (line, index, all) =>
-      all.findIndex((other) => other.label === line.label) === index,
-  );
-  const message = called.message ?? described.message;
   if (lines.length === 0 && !message) return null;
   return (
     <div className="space-y-2" data-slot="action-details">
@@ -91,10 +60,7 @@ export function ActionDetails({
         </div>
       ) : null}
       {message ? (
-        <ShareText
-          label={called.message ? undefined : "Preview"}
-          text={message}
-        />
+        <ShareText label={preview ? "Preview" : undefined} text={message} />
       ) : null}
     </div>
   );
@@ -127,6 +93,6 @@ export function DetailRows({
  * Slack edit's card showed its raw fields ("channel: … / ts: … / markdown text: …") and no word of
  * which message it changes.
  */
-export function ShareItem({ target }: { target: unknown }) {
-  return <DetailRows lines={approvalDetails(approvalItemOf(target))} />;
+export function ShareItem({ lines }: { lines: readonly ApprovalLine[] }) {
+  return <DetailRows lines={lines} />;
 }

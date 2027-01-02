@@ -1,5 +1,10 @@
-import { withoutTitle } from "@openbot/shared/title-once";
-import { approvalPhrase } from "@openbot/shared/tool-name";
+import {
+  AFFECTED_EFFECTS,
+  changeRows,
+  type SettingsAffected,
+  type SettingsAffectedEffect,
+  type SettingsChange,
+} from "@openbot/shared/approval-body";
 import type { ReactNode } from "react";
 import { Badge, type Tone } from "@/components/gallery/frame";
 import {
@@ -21,84 +26,30 @@ import { ScreenLink, type SettingsScreenLink } from "./screen-link";
  * chat column: before sits over after, never beside it, so a long value wraps instead of squeezing.
  */
 
-/** One row of a change, as the server words it. */
-export type SettingsChangeRow = {
-  /** The setting's name on its screen, e.g. "Standing instructions". */
-  label: string;
-  /** The value before, in words. Null when it wasn't set. */
-  before: string | null;
-  /** The value after, in words. Null when it's cleared. */
-  after: string | null;
-};
-
-/**
- * A change, as a write's output and the approval card carry it. `changes` is the change in words;
- * without it the card lists the top-level values of `before` and `after` that differ.
+/*
+ * A change and the rows it draws are read by the one rule every app's approval reads (shared/approval-body.ts), so
+ * OpenBot Mobile shows the same before, after and who it reaches.
  */
-export type SettingsChange = {
-  summary: string;
-  before?: unknown;
-  after?: unknown;
-  changes?: SettingsChangeRow[];
-  affected?: string | SettingsAffected;
-  /**
-   * Which way a change to a security control moves protection, and why, for the tool's own approval
-   * body to lead with (the governance tools). Carried as the server sent it.
-   */
-  protection?: unknown;
-};
+export type {
+  SettingsAffected,
+  SettingsAffectedEffect,
+  SettingsChange,
+  SettingsChangeRow,
+} from "@openbot/shared/approval-body";
+export {
+  approvalChangeOf,
+  changeRows,
+  settingsChangeOf,
+} from "@openbot/shared/approval-body";
 
-/** How one person is affected by a change. */
-export type SettingsAffectedEffect =
-  | "gains"
-  | "loses"
-  | "changes"
-  | "joins"
-  | "leaves";
-
-/** Who a change reaches: a sentence, how many in all, and up to 12 of them by name. */
-export type SettingsAffected = {
-  summary: string;
-  count: number;
-  people: { name: string; email: string; effect?: SettingsAffectedEffect }[];
-};
-
+/** The tone of each effect's badge, beside the word every app says for it. */
 const EFFECT: Record<SettingsAffectedEffect, { label: string; tone: Tone }> = {
-  gains: { label: "Gains", tone: "positive" },
-  loses: { label: "Loses", tone: "negative" },
-  changes: { label: "Changes", tone: "caution" },
-  joins: { label: "Joins", tone: "positive" },
-  leaves: { label: "Leaves", tone: "negative" },
+  gains: { label: AFFECTED_EFFECTS.gains, tone: "positive" },
+  loses: { label: AFFECTED_EFFECTS.loses, tone: "negative" },
+  changes: { label: AFFECTED_EFFECTS.changes, tone: "caution" },
+  joins: { label: AFFECTED_EFFECTS.joins, tone: "positive" },
+  leaves: { label: AFFECTED_EFFECTS.leaves, tone: "negative" },
 };
-
-/** Who a change reaches, as the server sent it, or undefined. */
-function affectedOf(value: unknown): string | SettingsAffected | undefined {
-  if (typeof value === "string") return value;
-  if (!value || typeof value !== "object") return undefined;
-  const { summary, count, people } = value as Record<string, unknown>;
-  if (typeof summary !== "string") return undefined;
-  const listed = Array.isArray(people)
-    ? people.flatMap((person): SettingsAffected["people"] => {
-        if (!person || typeof person !== "object") return [];
-        const { name, email, effect } = person as Record<string, unknown>;
-        if (typeof name !== "string") return [];
-        return [
-          {
-            name,
-            email: typeof email === "string" ? email : "",
-            ...(typeof effect === "string" && effect in EFFECT
-              ? { effect: effect as SettingsAffectedEffect }
-              : {}),
-          },
-        ];
-      })
-    : [];
-  return {
-    summary,
-    count: typeof count === "number" ? count : listed.length,
-    people: listed,
-  };
-}
 
 /** Where a change is, as the badge says it. */
 export type SettingsChangeState =
@@ -125,103 +76,6 @@ export const STATE_BADGES: Record<
   failed: { label: "Didn't work", tone: "negative" },
   stopped: { label: "Stopped", tone: "neutral" },
 };
-
-/** A change as the server sent it, or null when it isn't one. */
-export function settingsChangeOf(value: unknown): SettingsChange | null {
-  if (!value || typeof value !== "object") return null;
-  const change = value as Record<string, unknown>;
-  if (typeof change.summary !== "string") return null;
-  const rows = Array.isArray(change.changes)
-    ? change.changes.flatMap((row): SettingsChangeRow[] => {
-        if (!row || typeof row !== "object") return [];
-        const { label, before, after } = row as Record<string, unknown>;
-        if (typeof label !== "string") return [];
-        return [
-          {
-            label,
-            before: typeof before === "string" ? before : null,
-            after: typeof after === "string" ? after : null,
-          },
-        ];
-      })
-    : undefined;
-  const affected = affectedOf(change.affected);
-  return {
-    summary: change.summary,
-    before: change.before,
-    after: change.after,
-    ...(rows ? { changes: rows } : {}),
-    ...(affected ? { affected } : {}),
-    ...(change.protection !== undefined
-      ? { protection: change.protection }
-      : {}),
-  };
-}
-
-/**
- * The change an approval would make, as every approval body draws it (the conversation's card, the
- * decision dock, Inbox): its summary never opens by saying the card's title again
- * (shared/title-once.ts). The stop-all card read "Stop 2 jobs in this conversation" over "Stop 2 jobs
- * in this conversation. What each finished stays done". Null when the approval makes no change.
- */
-export function approvalChangeOf(action: {
-  toolRef: string;
-  scope: string;
-  args?: unknown;
-  target?: unknown;
-}): SettingsChange | null {
-  const change = settingsChangeOf(
-    action.target && typeof action.target === "object"
-      ? (action.target as { change?: unknown }).change
-      : undefined,
-  );
-  if (!change) return null;
-  return {
-    ...change,
-    summary: withoutTitle(approvalPhrase(action), change.summary),
-  };
-}
-
-/** A key as a label: `standingInstructions` reads "Standing instructions". */
-function labelOf(key: string): string {
-  const words = key
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/[_-]+/g, " ")
-    .trim()
-    .toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-/** A value in words. */
-function inWords(value: unknown): string | null {
-  if (value === null || value === undefined || value === "") return null;
-  if (typeof value === "boolean") return value ? "On" : "Off";
-  if (typeof value === "string" || typeof value === "number")
-    return String(value);
-  if (Array.isArray(value))
-    return value.length === 0 ? null : value.map(inWords).join(", ");
-  return JSON.stringify(value);
-}
-
-/** The rows to draw: the server's words, or the top-level values that differ. */
-export function changeRows(change: SettingsChange): SettingsChangeRow[] {
-  if (change.changes && change.changes.length > 0) return change.changes;
-  const before =
-    change.before && typeof change.before === "object"
-      ? (change.before as Record<string, unknown>)
-      : {};
-  const after =
-    change.after && typeof change.after === "object"
-      ? (change.after as Record<string, unknown>)
-      : {};
-  return [...new Set([...Object.keys(before), ...Object.keys(after)])]
-    .filter((key) => inWords(before[key]) !== inWords(after[key]))
-    .map((key) => ({
-      label: labelOf(key),
-      before: inWords(before[key]),
-      after: inWords(after[key]),
-    }));
-}
 
 /**
  * The before and after, row by row, and who it reaches. For the approval card and the result card.

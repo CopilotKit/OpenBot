@@ -1,8 +1,4 @@
-import {
-  acceptedFileTypeOf,
-  attachmentUrl,
-  classifyAttachment,
-} from "@openbot/shared/attachments";
+import { attachmentUrl } from "@openbot/shared/attachments";
 
 /**
  * A file a Bot sent from its computer into the conversation, as its tool call's answer carries it.
@@ -67,34 +63,5 @@ export function sentFromPath(args: string | undefined): string | null {
   return typeof place === "string" && place.trim() ? place.trim() : null;
 }
 
-/** A size as a person reads it: 820 bytes, 14 KB, 2.3 MB. */
-export function fileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
-  const kilobytes = bytes / 1024;
-  if (kilobytes < 1024) return `${Math.round(kilobytes)} KB`;
-  const megabytes = kilobytes / 1024;
-  return `${megabytes < 10 ? megabytes.toFixed(1) : Math.round(megabytes)} MB`;
-}
-
-/**
- * What the card calls a file's kind, from the type the server found and the names in the one list
- * of files OpenBot reads (`ACCEPTED_FILE_TYPES`): "PNG image", "PDF", "CSV", "Diff". Plain text and
- * a file OpenBot doesn't read have no better name than their extension, so they read as "LOG file",
- * "ZIP file". With no extension (or none the server would read as one), the type decides: "Text
- * file" for text, "File" for anything else, so a binary file with no extension is never called text. A name a list keeps in lower case
- * ("diff", "shell script") starts a label with a capital.
- */
-export function kindLabel(mimeType: string, name: string): string {
-  const type = acceptedFileTypeOf(mimeType);
-  if (type?.kind === "image") return `${type.name} image`;
-  if (type && type.mimeType !== "text/plain")
-    return type.name.charAt(0).toUpperCase() + type.name.slice(1);
-  // A real extension only, as the server reads one (`typeOfExtension`, `claimedTypeOf`): not the
-  // empty end of `notes.`, nor the `2 final` of `Report v1.2 final`. A name that is only a dot and
-  // an extension (`.env`) is read by it, as the server reads it.
-  const dot = name.lastIndexOf(".");
-  const extension = dot === -1 ? "" : name.slice(dot + 1);
-  if (/^[A-Za-z0-9+_-]{1,32}$/.test(extension))
-    return `${extension.toUpperCase()} file`;
-  return classifyAttachment(mimeType) === "text" ? "Text file" : "File";
-}
+// A file's size and kind in words, as every app's file card says them (OpenBot Mobile's among them).
+export { fileSize, kindLabel } from "@openbot/shared/file-words";

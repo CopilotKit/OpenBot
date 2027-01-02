@@ -1,8 +1,7 @@
-import { approvalItemOf, isAppToolAction } from "@openbot/shared/tool-name";
+import { approvalBodyOf } from "@openbot/shared/approval-body";
 import {
   ActionDetails,
   CommandPreview,
-  commandOf,
   ShareItem,
 } from "@/components/approvals/action-details";
 import {
@@ -10,15 +9,12 @@ import {
   type PicturesLayout,
   WithApprovalPictures,
 } from "@/components/approvals/approval-pictures";
-import { ShareText, shareOf } from "@/components/approvals/share-details";
+import { ShareText, sentFilesOf } from "@/components/approvals/share-details";
 import { commentApprovalBodyFor } from "@/components/artifacts/comments/comment-approval-body";
 import { hasSettingsApprovalBody } from "@/components/settings-tools/carded-names";
 import { ProposedChange } from "@/components/settings-tools/change-tense";
 import { LazyOwnApprovalBody } from "@/components/settings-tools/lazy-cards";
-import {
-  approvalChangeOf,
-  SettingsChangeRows,
-} from "@/components/settings-tools/settings-change-card";
+import { SettingsChangeRows } from "@/components/settings-tools/settings-change-card";
 import type { ApprovalRequest } from "@/lib/approvals";
 
 /** An approval's action, as much as its body reads: the classic inbox's and the requests API's alike. */
@@ -57,16 +53,21 @@ export function ApprovalBody({
 
 /**
  * A settings tool, or a comment a Bot would write, draws its own body; a settings change without one
- * draws the shared rows; a share shows who reads it and what it would send; a command shows the
- * command; an app's action shows what it is called with. Anything else has no body.
+ * draws the shared rows; a share shows what it would send; a command shows the command; an app's
+ * action shows what it is called with. Anything else has no body here.
+ *
+ * Which of these an approval is, and every line each shows, is the one rule OpenBot Mobile's cards
+ * read too (shared/approval-body.ts `approvalBodyOf`): the phone's share card left out the files a
+ * share sends while this one drew them, because each app kept its own.
  */
 function ToolBody({ action }: { action: ApprovalBodyAction }) {
+  const body = approvalBodyOf(action);
   /*
    * A change to OpenBot's settings shows its before, after and who it reaches while it waits, under
    * a summary that never says the card's title again (`approvalChangeOf`): every tool's own body reads
    * this one change. A summary that said nothing else is empty, and its line isn't drawn.
    */
-  const change = approvalChangeOf(action);
+  const change = body.kind === "change" ? body.change : null;
   // A settings tool's own body loads with the cards (lazy-cards.tsx); its name says it has one.
   const settingsBody = hasSettingsApprovalBody(action.toolRef);
   const ownBody = settingsBody ? null : commentApprovalBodyFor(action.toolRef);
@@ -95,26 +96,24 @@ function ToolBody({ action }: { action: ApprovalBodyAction }) {
         <SettingsChangeRows change={change} state="waiting" />
       </div>
     );
-  const share = shareOf(action);
-  if (share && (share.text || share.files.length))
+  if (body.kind === "share")
     return (
       <div className="space-y-2">
-        <ShareItem target={action.target} />
+        <ShareItem lines={body.item} />
         <ShareText
-          files={share.files}
-          forBot={share.forBot}
-          text={share.text}
+          files={sentFilesOf(body.files)}
+          forBot={body.forBot}
+          text={body.text}
         />
       </div>
     );
-  const command = commandOf(action);
-  if (command) return <CommandPreview command={command} />;
-  if (isAppToolAction(action))
+  if (body.kind === "command") return <CommandPreview command={body.command} />;
+  if (body.kind === "action")
     return (
       <ActionDetails
-        args={action.args}
-        item={approvalItemOf(action.target)}
-        pictures={action.pictures}
+        lines={body.lines}
+        message={body.message}
+        preview={body.preview}
       />
     );
   return null;

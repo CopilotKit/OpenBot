@@ -8,7 +8,7 @@
  * shared/proactivity-look-words.ts, shared/scheduled-time.ts and shared/person-time-zone.ts, and of
  * `withoutOpenBotNotes` in shared/openbot-notes.ts, and of `desktopStepEnding` in shared/desktop-step.ts with
  * `ownToolAttempt` and `ownToolFailedLabel`, and of `settingsAsk`, `routinesAsk`, `approvalPhrase` and `shareWords` in
- * shared/tool-name.ts (scripts/generate-mobile-shared.ts).
+ * shared/tool-name.ts, and of `approvalBodyOf` in shared/approval-body.ts (scripts/generate-mobile-shared.ts).
  */
 
 /** A tool call's name in words. */
@@ -362,3 +362,89 @@ export function lookRunning(run: LookRun | null | undefined): boolean;
 export function activityLookRun(look: {
   outcome: { state: string; pausedRunId?: string | null };
 }): LookRun;
+
+/** A labelled line of an approval's body: "To: sam@example.test" (shared/approval-body.ts). */
+export type ApprovalLine = { label: string; value: string };
+
+/** One row of a change: the setting's name, and its value before and after in words (null when not set). */
+export type SettingsChangeRow = {
+  label: string;
+  before: string | null;
+  after: string | null;
+};
+
+/** How one person is affected by a change, each with the word its badge says ("Gains", "Loses"…). */
+export const AFFECTED_EFFECTS: {
+  readonly gains: "Gains";
+  readonly loses: "Loses";
+  readonly changes: "Changes";
+  readonly joins: "Joins";
+  readonly leaves: "Leaves";
+};
+
+/** Who a change reaches: a sentence, how many in all, and up to 12 of them by name. */
+export type SettingsAffected = {
+  summary: string;
+  count: number;
+  people: {
+    name: string;
+    email: string;
+    effect?: keyof typeof AFFECTED_EFFECTS;
+  }[];
+};
+
+/** A change to OpenBot's settings, as an approval carries it, its summary never the title again. */
+export type SettingsChange = {
+  summary: string;
+  before?: unknown;
+  after?: unknown;
+  changes?: SettingsChangeRow[];
+  affected?: string | SettingsAffected;
+  protection?: unknown;
+};
+
+/** A file a share would send, with what its card says under its name ("CSV · 96 bytes"). */
+export type ApprovalFile = {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  said: string;
+};
+
+/** What an approval shows under its question, by kind (shared/approval-body.ts `ApprovalBodyShape`). */
+export type ApprovalBodyShape =
+  | {
+      kind: "change";
+      change: SettingsChange;
+      rows: SettingsChangeRow[];
+      values: boolean;
+    }
+  | {
+      kind: "share";
+      item: ApprovalLine[];
+      text: string | undefined;
+      forBot: boolean;
+      files: ApprovalFile[];
+    }
+  | { kind: "command"; command: string }
+  | {
+      kind: "action";
+      lines: ApprovalLine[];
+      message: string | undefined;
+      preview: boolean;
+    }
+  | { kind: "details"; lines: ApprovalLine[] }
+  | { kind: "none" };
+
+/**
+ * What an approval shows under its question, in every app (shared/approval-body.ts): a change's before and after, a
+ * share's words and files, a command, an app's action, or anything else's arguments.
+ */
+export function approvalBodyOf(action: {
+  toolRef: string;
+  scope: string;
+  args?: unknown;
+  target?: unknown;
+  pictures?: readonly { id: string }[];
+}): ApprovalBodyShape;

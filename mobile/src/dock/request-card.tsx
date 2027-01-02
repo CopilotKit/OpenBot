@@ -20,11 +20,7 @@ import {
 import { useCSSVariable } from "uniwind";
 import type { BotRequest } from "../api/generated/model";
 import { ApprovalLines } from "../approval-lines";
-import {
-  type ApprovalActionWords,
-  approvalCaption,
-  approvalCard,
-} from "../approval-words";
+import { approvalCard } from "../approval-words";
 import { BotMarkdown } from "../components/bot-markdown";
 import { cn } from "../components/cn";
 import { Icon } from "../components/icon";
@@ -501,11 +497,10 @@ export function RequestCard({
     request.answeredIn !== "conversation" &&
     request.canAnswer &&
     trouble?.kind !== "lost";
-  const action = request.approval?.action as ApprovalActionWords | undefined;
-  const card =
-    request.kind === "approval" && action ? approvalCard(action) : null;
-  const reason =
-    request.kind === "approval" && action ? approvalCaption(action) : undefined;
+  const approval = request.kind === "approval" ? request.approval : undefined;
+  // Everything the web's dock shows under an approval (the screenshots, then its body), by the web's own rule.
+  const card = approval ? approvalCard(approval.action) : null;
+  const reason = card?.caption;
   const decisions =
     request.kind === "approval" ? approvalDecisions(request) : { more: [] };
   const parts = request.question?.parts;
@@ -590,9 +585,9 @@ export function RequestCard({
             <BotMarkdown size="card-muted" text={pausedLine} />
           </View>
         ) : null}
-        {card ? (
+        {card && approval ? (
           <View className="mt-2">
-            <ApprovalLines card={card} />
+            <ApprovalLines card={card} approvalId={approval.id} />
           </View>
         ) : null}
         {/* Why it asks, as the design's `.decisionReason`: 13px on a 1.5 line, muted, 7px over and 4px under. */}

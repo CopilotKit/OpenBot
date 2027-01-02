@@ -1,3 +1,7 @@
+import {
+  type ApprovalFile,
+  shareFilesOf,
+} from "@openbot/shared/approval-body";
 import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import { shareWords } from "@openbot/shared/tool-name";
 import { useState } from "react";
@@ -36,40 +40,21 @@ export function shareOf(action: ShareAction): {
   // The sentence and the text are every card's, OpenBot Mobile's included (shared/tool-name.ts).
   const words = shareWords(action);
   if (!words) return null;
-  return {
-    ...words,
-    files: filesOf((action.args as { files?: unknown } | undefined)?.files),
-  };
+  return { ...words, files: sentFilesOf(shareFilesOf(action.args)) };
 }
 
 /**
- * The files a held reply carries, as the server names them on its request (`args.files`): what a
- * Bot sent from its computer with a reply in a group, shown with the words so the person sees the
- * files they would share. Anything not shaped like one is left out.
+ * The files a held reply carries (`args.files`, read by the rule every app's approval reads,
+ * shared/approval-body.ts), as the file cards draw them: each at its stored address.
  */
-function filesOf(value: unknown): SentFile[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((file) => {
-    const { id, name, mimeType, sizeBytes } = (file ?? {}) as Record<
-      string,
-      unknown
-    >;
-    return typeof id === "string" &&
-      id &&
-      typeof name === "string" &&
-      typeof mimeType === "string" &&
-      typeof sizeBytes === "number"
-      ? [
-          {
-            attachmentId: id,
-            name,
-            mimeType,
-            sizeBytes,
-            url: storedAttachmentUrl(id),
-          },
-        ]
-      : [];
-  });
+export function sentFilesOf(files: readonly ApprovalFile[]): SentFile[] {
+  return files.map(({ id, name, mimeType, sizeBytes }) => ({
+    attachmentId: id,
+    name,
+    mimeType,
+    sizeBytes,
+    url: storedAttachmentUrl(id),
+  }));
 }
 
 /**

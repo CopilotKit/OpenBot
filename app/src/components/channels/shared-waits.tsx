@@ -5,11 +5,7 @@ import {
 import { sharedChoices } from "@openbot/shared/standing-rule";
 import { approvalPhrase } from "@openbot/shared/tool-name";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  CommandPreview,
-  commandOf,
-} from "@/components/approvals/action-details";
-import { ApprovalPictures } from "@/components/approvals/approval-pictures";
+import { ApprovalBody } from "@/components/approvals/approval-body";
 import { DecisionCard } from "@/components/decisions/decision-card";
 import { useAppTitleOf } from "@/lib/apps/app-titles";
 import {
@@ -125,7 +121,6 @@ function MyApproval({
   const options = choices.map((choice) => ({ ...SHARED_OPTION[choice] }));
   const allows = choices.includes("allow_once");
   const title = approvalPhrase(approval.action, whose, titleOf);
-  const command = commandOf(approval.action);
   return (
     <section aria-label="Waiting for your approval">
       <DecisionCard
@@ -145,11 +140,10 @@ function MyApproval({
         submitting={decide.isPending}
         title={title.charAt(0).toUpperCase() + title.slice(1)}
       >
-        {command ? (
-          <CommandPreview command={command} />
-        ) : approval.action.pictures?.length ? (
-          <ApprovalPictures request={approval} />
-        ) : null}
+        {/* Everything a chat's approval card shows: the screenshots, a change, a share's words and files, a
+            command, what an app's action sends (shared/approval-body.ts). This card drew only a command
+            or the screenshots, so a share's files and an app's message went unseen here. */}
+        <ApprovalBody approval={approval} />
       </DecisionCard>
     </section>
   );
