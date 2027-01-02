@@ -174,12 +174,23 @@ export function useFindingTask(
  */
 export function useFindingHead(
   channelId: string,
-  messages: readonly { activityType?: string; content?: unknown }[],
+  messages: readonly TranscriptLine[],
   subthread: boolean,
   historyLoading: boolean,
 ): {
   head: ReactNode;
+  /**
+   * The finding's Couldn't finish, where its work failed. ONE FAILURE, ONE NOTICE: while this is
+   * drawn it is the failure's only notice, and the transcript draws none of its own for the
+   * finding's ask (`asks`) or its turn's end (`withOneFailureNotice`).
+   */
   failure: ReactNode;
+  /** Whether a Couldn't finish is drawn, here or in `head`: then it is the failure's only notice. */
+  failed: boolean;
+  /** The lines that asked the Bot to work on the finding (`shared/turn-origin.ts`, kind `item`). */
+  asks: ReadonlySet<string>;
+  /** Whether the latest turn is the finding's: nothing the person sent since its last ask. */
+  lastAsked: boolean;
   /**
    * Work on it once more, where the item's own turn failed and the item is back on the lists:
    * what the failed turn's row offers as Try again (`onSendUnsent`), in place of a new conversation.
@@ -196,23 +207,42 @@ export function useFindingHead(
     enabled: ready && itemId !== null && !task,
   }).data;
   const work = useMutation(resolveSuggestionMutationOptions(queryClient));
-  if (!ready) return { head: null, failure: null, tryAgain: null };
+  const said = findingAsks(messages);
+  const none = {
+    head: null,
+    failure: null,
+    failed: false,
+    ...said,
+    tryAgain: null,
+  };
+  if (!ready) return none;
   if (task)
     return named
       ? {
           head: null,
           failure: <FindingFailure className="mb-2" task={task} />,
+          failed: findingFailed(task),
+          ...said,
           tryAgain: null,
         }
-      : { head: <FindingHead task={task} />, failure: null, tryAgain: null };
+      : {
+          // Its Couldn't finish is drawn in the head (`FindingHead`).
+          head: <FindingHead task={task} />,
+          failure: null,
+          failed: findingFailed(task),
+          ...said,
+          tryAgain: null,
+        };
   const failed =
     item?.status === "open" && item.workFailure?.conversationId === channelId
       ? item.workFailure
       : null;
-  if (!item || !failed) return { head: null, failure: null, tryAgain: null };
+  if (!item || !failed) return none;
   const run = () => work.mutate({ id: item.id, action: "start" });
   return {
     head: null,
+    failed: true,
+    ...said,
     failure: (
       <ItemWorkFailure
         className="mb-2"
@@ -223,6 +253,66 @@ export function useFindingHead(
     tryAgain: run,
   };
 }
+
+/**
+ * ONE FAILURE, ONE NOTICE. People met this: a finding's work refused by its provider
+ * showed its Couldn't finish with Try again over the box, and the transcript's own notice under the
+ * ask as well, with New conversation: two notices for one failure, offering two ways on. Where the
+ * finding says Couldn't finish (`failed`), that is the failure's only notice: the transcript draws
+ * none under the finding's asks, nor for the turn's end while that turn is the finding's
+ * (`lastAsked`). Anything the person sent after it that fails keeps its own notice, as Claude and
+ * ChatGPT keep one error per failed reply.
+ */
+export function withOneFailureNotice<E>(
+  finding: { failed: boolean; asks: ReadonlySet<string>; lastAsked: boolean },
+  ending: E | null,
+  refusals: ReadonlyMap<string, string>,
+): { ending: E | null; refusals: ReadonlyMap<string, string> } {
+  if (!finding.failed) return { ending, refusals };
+  const endingDrawn = finding.lastAsked ? null : ending;
+  if (![...refusals.keys()].some((id) => finding.asks.has(id)))
+    return { ending: endingDrawn, refusals };
+  return {
+    ending: endingDrawn,
+    refusals: new Map([...refusals].filter(([id]) => !finding.asks.has(id))),
+  };
+}
+
+/** Whether a finding's task shows Couldn't finish: as `FindingFailure` decides it. */
+function findingFailed(task: BotTask): boolean {
+  return task.status === "failed" && !stoppedByYou(task);
+}
+
+/**
+ * The ids of the lines that asked the Bot to work on a finding (kind `item`), and whether the latest
+ * turn is one of them: nothing the person sent since, so the transcript's ending is the finding's.
+ */
+function findingAsks(messages: readonly TranscriptLine[]): {
+  asks: ReadonlySet<string>;
+  lastAsked: boolean;
+} {
+  const asks = new Set<string>();
+  let lastAsked = false;
+  for (const message of messages) {
+    if (
+      message.id !== undefined &&
+      message.activityType === TURN_ORIGIN_ACTIVITY &&
+      readTurnOrigin(message.content)?.kind === "item"
+    ) {
+      asks.add(message.id);
+      lastAsked = true;
+    } else if (message.role === "user") lastAsked = false;
+  }
+  return { asks, lastAsked };
+}
+
+/** A transcript's line, as much of it as the finding reads. */
+type TranscriptLine = {
+  id?: string;
+  role?: string;
+  activityType?: string;
+  content?: unknown;
+};
 
 /** The item a transcript's line names (`shared/turn-origin.ts`, kind `item`), or null. */
 function findingItemId(
@@ -271,7 +361,7 @@ export function FindingFailure({
   className?: string;
 }) {
   const retry = useMutation(tryTaskAgainMutationOptions(queryClient));
-  if (task.status !== "failed" || stoppedByYou(task)) return null;
+  if (!findingFailed(task)) return null;
   return (
     <WorkFailure
       className={className}

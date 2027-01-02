@@ -7,15 +7,26 @@ import { ORGANIZATION_ID } from "../api";
 import { openMainConversation } from "../api/generated/conversations/conversations";
 import type { BotGroup, BotOrder } from "../api/generated/model";
 import { authClient } from "../auth";
-import { EmptyState, Notice, Screen } from "../components";
+import { EmptyState, LoadMore, Notice, Screen } from "../components";
+import { searchable, searchText } from "../conversation-search";
+import { FoundRow } from "../found-row";
 import { useTabRoot } from "../header";
-import { IconFolderPlus, IconPlus, IconRobot } from "../icons";
+import { IconFolderPlus, IconPlus, IconRobot, IconSearch } from "../icons";
 import { openConversationWith } from "../open-conversation";
 import { queries } from "../queries";
 import type { RedesignOffer } from "../redesign";
+import {
+  botsFound,
+  foundDetail,
+  foundLines,
+  foundTitle,
+} from "../search-found";
+import { SEARCH_GROUPS, SEARCH_HINTS } from "../shared-copy/search-covers";
+import { SectionHeading } from "../subthreads/parts";
 import { openBotSubthreads } from "../subthreads/use-scope";
-import { useListedBots } from "../use-listed-bots";
+import { useListedBots, useListedConversation } from "../use-listed-bots";
 import { useLoad } from "../use-load";
+import { useLoadPages } from "../use-load-pages";
 import { usePull } from "../use-pull";
 import type { RowBot } from "./bot-row";
 import { BotsList } from "./bots-list";
@@ -45,7 +56,9 @@ import { useOrderActions } from "./use-order-actions";
  * groups and pins, each row opening the Bot and its chat button its chat. Where the server keeps the person's own
  * order (getDeployment `personalOrder`) the rows reorder by their grips and their menus, and groups are made from the
  * header's folder; on an older server the same rows show today's order, with nothing to move. A search in the header
- * lists the Bots whose name matches, in order, without groups.
+ * covers what every search covers (../search-found.ts, shared/search-covers.ts): the Bots whose name holds the words,
+ * in order, without groups, under Bots; then every conversation the server found, a Bot's main chat and a subthread
+ * alike, under Conversations.
  */
 export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
   const { data: session } = authClient.useSession();
@@ -59,13 +72,19 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
   // The Bots the person hid, folded away at the foot of the list, each with Show.
   const hidden = useHiddenBots(signedIn, offer.on);
   const [showError, setShowError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  // The conversations a search finds, under its Bots (below).
+  const search = useLoadPages(
+    queries.conversationSearch(query),
+    signedIn && searchable(query),
+  );
   const pull = usePull(
     bots.refresh,
     hidden.refresh,
     ...(offer.personalOrder ? [own.refresh] : []),
     ...(offer.requests ? [open.refresh] : []),
+    ...(searchable(query) ? [search.refresh] : []),
   );
-  const [query, setQuery] = useState("");
   const [sheet, setSheet] = useState<GroupSheetFor | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
 
@@ -92,11 +111,14 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
         order,
         listed.map((bot) => bot.id),
       );
-    const words = query.trim().toLowerCase();
     // A search lists the matching Bots in order, every one at the top level, so none hides in a folded group.
-    const matches = arranged(order).filter((id) =>
-      byId.get(id)?.name.toLowerCase().includes(words),
-    );
+    const matches = botsFound(
+      arranged(order).flatMap((id) => {
+        const bot = byId.get(id);
+        return bot ? [bot] : [];
+      }),
+      query,
+    ).map((bot) => bot.id);
     const flat: BotOrder = {
       entries: matches.map((botId) => ({
         kind: "bot",
@@ -105,6 +127,22 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
     };
     return orderRows(flat, matches);
   }, [order, listed, searching, query, byId]);
+
+  /*
+   * AND THE CONVERSATIONS IT FINDS, under the Bots: the server's search of every conversation, a Bot's main chat as
+   * well as a subthread, by the rule every search keeps (../search-found.ts). A main chat whose Bot is listed above
+   * opens from that Bot's row, so it is listed once.
+   */
+  const { shows } = useListedConversation(offer.on, signedIn);
+  const foundConversations = useMemo(() => {
+    if (!searching || !search.data || !shows) return undefined;
+    const matched = rows.flatMap((row) =>
+      row.kind === "bot" ? (byId.get(row.botId) ?? []) : [],
+    );
+    return foundLines(matched, search.data.filter(shows)).flatMap((line) =>
+      line.kind === "main" || line.kind === "subthread" ? [line] : [],
+    );
+  }, [searching, search.data, shows, rows, byId]);
 
   const nameOf = useCallback(
     (botId: string) => byId.get(botId)?.name ?? "Bot",
@@ -223,7 +261,12 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
   const unitIndex = (groupId: string) =>
     units.findIndex((unit) => unit.kind === "group" && unit.id === groupId);
   const notice =
-    bots.error ?? own.error ?? actions.refusal ?? chatError ?? showError;
+    bots.error ??
+    own.error ??
+    actions.refusal ??
+    chatError ??
+    showError ??
+    (searching ? search.error : undefined);
   const hiddenCount = hidden.bots?.length ?? 0;
   // Home, the tab's title, New group where groups can be made, New Bot.
   const header = useTabRoot("(bots)", [
@@ -252,7 +295,7 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
           headerShown: true,
           // Search is the bar's own search button on iOS 26, the toolbar's search icon on Android.
           headerSearchBarOptions: {
-            placeholder: "Search bots",
+            placeholder: SEARCH_HINTS.bots,
             headerIconColor: foreground,
             textColor: foreground,
             hintTextColor: muted,
@@ -293,15 +336,40 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
           )
         }
         header={
-          notice ? (
-            <View className="px-4 pt-2 pb-2">
-              <Notice message={notice} />
+          notice || (searching && rows.length > 0) ? (
+            <View>
+              {notice ? (
+                <View className="px-4 pt-2 pb-2">
+                  <Notice message={notice} />
+                </View>
+              ) : null}
+              {/* A search's first group, as the design's search heads it: the Bots it found. */}
+              {searching && rows.length > 0 ? (
+                <View className="px-2">
+                  <SectionHeading title={SEARCH_GROUPS.bots} />
+                </View>
+              ) : null}
             </View>
           ) : undefined
         }
         empty={
-          // Waits for the hidden Bots too, so it never says "No Bots yet" to someone who hid theirs.
-          shown && hidden.bots && !searching ? (
+          searching ? (
+            // Nothing found of either kind, once the server has answered for the conversations.
+            !searchable(query) ? (
+              <EmptyState
+                icon={IconSearch}
+                title="Keep typing"
+                description="Type at least 2 characters to search your Bots and all your chats."
+              />
+            ) : foundConversations?.length === 0 ? (
+              <EmptyState
+                icon={IconSearch}
+                title="No matches"
+                description={`No Bot or chat has “${searchText(query)}” in its name or recent messages.`}
+              />
+            ) : undefined
+          ) : // Waits for the hidden Bots too, so it never says "No Bots yet" to someone who hid theirs.
+          shown && hidden.bots ? (
             hiddenCount ? (
               <EmptyState
                 icon={IconRobot}
@@ -318,7 +386,41 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
           ) : undefined
         }
         footer={
-          searching ? undefined : (
+          searching ? (
+            foundConversations?.length ? (
+              <View className="px-2">
+                <View className={rows.length ? "mt-2.5" : undefined}>
+                  <SectionHeading title={SEARCH_GROUPS.conversations} />
+                </View>
+                {foundConversations.map(({ conversation }) => {
+                  const bot = byId.get(conversation.botIds[0] ?? "");
+                  return (
+                    <FoundRow
+                      key={conversation.id}
+                      title={foundTitle(conversation, bot?.name)}
+                      detail={foundDetail(conversation, bot?.name)}
+                      bot={
+                        conversation.main === true
+                          ? (bot ?? { name: "" })
+                          : undefined
+                      }
+                      onPress={() =>
+                        router.push({
+                          pathname: "/conversation",
+                          params: { channelId: conversation.id },
+                        })
+                      }
+                    />
+                  );
+                })}
+                <LoadMore
+                  more={search.more}
+                  loading={search.loadingMore}
+                  onPress={() => void search.loadMore()}
+                />
+              </View>
+            ) : undefined
+          ) : (
             <HiddenBots
               bots={hidden.bots ?? []}
               onOpen={(botId) => {

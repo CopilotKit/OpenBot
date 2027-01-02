@@ -79,6 +79,7 @@ import {
 } from "@/lib/tasks-list/paused-run";
 import { answeredOnItsRow, entryPlace } from "@/lib/tasks-list/place";
 import { tasksListKeys, tasksListQueryOptions } from "@/lib/tasks-list/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { ProactivityOffNotice } from "./off-notice";
 import {
@@ -161,7 +162,16 @@ export function ChiefOfStaffTasks({
           )}
         </p>
       ) : null}
-      {list.isPending || list.error ? null : nothing ? (
+      {list.isPending || list.error ? (
+        <NotReadYet
+          className="mb-6"
+          loading="Loading what needs you"
+          read={list}
+          rows={3}
+          said="Couldn't load what needs you. Try again in a moment."
+          saidElsewhere
+        />
+      ) : nothing ? (
         page.off ? null : (
           <TasksEmpty
             chief={page.chiefOfStaff}

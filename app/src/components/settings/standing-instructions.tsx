@@ -28,6 +28,7 @@ import {
   INSTRUCTIONS_LIMIT,
   instructionsQueryOptions,
 } from "@/lib/settings/queries";
+import { NotReadYet, valueUnknown } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /**
@@ -59,12 +60,16 @@ export function StandingInstructionsRow() {
         <ItemContent>
           <ItemTitle>Standing instructions</ItemTitle>
           <ItemDescription>
-            {stored.error
+            {/* Offline or asked again is no answer either: never "None yet" before it is read. */}
+            {stored.error || valueUnknown(stored)
               ? loadFailure(
-                  stored.error,
+                  stored.error ?? stored.failureReason,
                   "Couldn't load your instructions. Try again in a moment.",
                 )
-              : written || "None yet. Tell every Bot how you want things done."}
+              : stored.isPending
+                ? null
+                : written ||
+                  "None yet. Tell every Bot how you want things done."}
           </ItemDescription>
         </ItemContent>
         <ItemActions>
@@ -158,7 +163,13 @@ function StandingInstructionsEditor() {
 
   return (
     <>
-      {stored.isPending ? null : stored.error ? (
+      {stored.isPending ? (
+        <NotReadYet
+          loading="Loading your instructions"
+          read={stored}
+          said="Couldn't load your instructions. Try again in a moment."
+        />
+      ) : stored.error ? (
         <p className="text-destructive text-sm" role="alert">
           {failureSaid(stored.error)}
         </p>

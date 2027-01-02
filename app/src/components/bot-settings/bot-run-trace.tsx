@@ -25,6 +25,7 @@ import {
 } from "@/lib/bot-audit/words";
 import { loadFailureText } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
+import { NotReadYet } from "@/lib/value-unknown";
 import { ButtonRow } from "./rows";
 
 /*
@@ -74,7 +75,16 @@ export function BotRunTracePage({
 }) {
   const trace = useQuery(botRunTraceQueryOptions(botId, runId));
   const panel = useSidePanel();
-  if (trace.isPending) return null;
+  if (trace.isPending)
+    return (
+      <NotReadYet
+        className="bot-settings-refused"
+        loading="Loading this run's trace"
+        read={trace}
+        rows={3}
+        said="Couldn't load this run's trace. Try again in a moment."
+      />
+    );
   if (trace.error)
     return (
       <div className="px-2.5 py-1">
