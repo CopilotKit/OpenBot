@@ -126,6 +126,78 @@ test("a question of one decision is answered as one question, with its options",
   await waitFor(() => expect(sent).toEqual(["Time zone: Europe/London"]));
 });
 
+test("a typed answer keeps explicit form association so FormData includes it in Firefox", async () => {
+  const sent: string[] = [];
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <QuestionNotice
+        avatarSeed="assistant"
+        botName="Personal Assistant"
+        onAnswered={async (answer) => {
+          sent.push(answer);
+        }}
+        question={{
+          ...question,
+          question: "Which contact email should be used?",
+          parts: [
+            {
+              header: "Contact email",
+              question: "Which contact email should be used?",
+            },
+          ],
+        }}
+      />
+    </QueryClientProvider>,
+  );
+
+  const form = view.container.querySelector("form");
+  const input = view.getByRole("textbox", {
+    name: "Contact email, in your own words",
+  }) as HTMLInputElement;
+  if (!form) throw new Error("expected form");
+  expect(form.id).toBeTruthy();
+  // Never form="": removing form="" in Firefox leaves input.form === null and drops typed answers.
+  expect(input.getAttribute("form")).toBe(form.id);
+  expect(input.form).toBe(form);
+  expect(input.hasAttribute("name")).toBe(false);
+
+  await userEvent.type(input, "ops@example.com");
+  expect(input.getAttribute("form")).toBe(form.id);
+  expect(input.getAttribute("name")).toBe("part-0");
+
+  fireEvent.click(view.getByRole("button", { name: "Send answer" }));
+  await waitFor(() => expect(sent).toEqual(["Contact email: ops@example.com"]));
+});
+
+test("picking an option after typing sends only the chosen option", async () => {
+  const sent: string[] = [];
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <QuestionNotice
+        avatarSeed="assistant"
+        botName="Personal Assistant"
+        onAnswered={async (answer) => {
+          sent.push(answer);
+        }}
+        question={{
+          ...question,
+          question: "Which time zone should the event use?",
+          parts: [timeZone],
+        }}
+      />
+    </QueryClientProvider>,
+  );
+
+  const input = view.getByRole("textbox", {
+    name: "Time zone, in your own words",
+  });
+  await userEvent.type(input, "Asia/Tokyo");
+  fireEvent.click(view.getByRole("radio", { name: /Europe\/London/ }));
+  fireEvent.click(view.getByRole("button", { name: "Send answer" }));
+
+  await waitFor(() => expect(sent).toEqual(["Time zone: Europe/London"]));
+});
+
 type Renderer = ComponentType<Record<string, unknown>>;
 
 /** The `ask_person` step as the transcript draws it, through the SDK's own registry. */
