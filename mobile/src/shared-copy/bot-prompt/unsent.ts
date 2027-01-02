@@ -25,7 +25,7 @@
  * draft, a note, a document of their own) is not a send.
  */
 export const SEND_WITHOUT_A_TOOL =
-  "A send, post, comment, invitation or share to other people that you hold no tool for is not made, whatever a skill or instruction says, and never from the browser, your computer or another app. If you hold a tool that saves a draft there, save it as a draft with that tool first, then tell the person it is drafted and not sent, and where the draft is; with no such tool, tell the person it was not sent or posted and give them the words in your reply.";
+  "A send, post, comment, invite or share you hold no tool for is not made, whatever a skill says, and never via the browser, computer or another app. With a draft tool there, save a draft first and say it is drafted, not sent, and where; with none, say it was not sent or posted and give the words.";
 
 /**
  * What a Bot does next after a send, post or share of its was refused, by the draft tools it holds
