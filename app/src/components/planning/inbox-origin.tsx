@@ -3,6 +3,7 @@ import { Link, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { IconArrowLeft } from "@/components/icons";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { useNamedBots } from "@/lib/chief-of-staff/coordinator";
 import { useBackTo } from "@/lib/history-trail";
 import { pressedKey } from "@/lib/hotkeys/hotkeys";
 import { isPlainClick } from "@/lib/link-clicks";
@@ -24,7 +25,8 @@ export function InboxOrigin() {
   const chat = search.fromChat;
   const botId = search.fromBot;
   const bots = useQuery({ ...agentListQueryOptions(), enabled: !!botId });
-  const bot = bots.data?.find((one) => one.id === botId);
+  // Named by the one rule: the coordinator's Bot is the checks across Bots in the new design.
+  const bot = useNamedBots(bots.data)?.find((one) => one.id === botId);
   const plan = usePlanPanel();
   const link = useRef<HTMLAnchorElement>(null);
   const to = chat
