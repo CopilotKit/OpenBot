@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { WhatIfAction } from "@openbot/shared/what-if";
 import type { Page, Request } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
 import {
   asked,
   engines,
@@ -11,9 +12,9 @@ import {
   stop,
   style,
 } from "./organization-notices-browser";
+import type { ServedOrganization } from "./organizations-served";
 import { test } from "./renderer-crash";
 import answers from "./what-if.fixture.json";
-import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * "Try a change" on Admin → Activity's "Why?" opens What would happen started from the action it was
@@ -133,6 +134,13 @@ const BOTS = [
 class ActivityServer extends FakeServer {
   checked: unknown[] = [];
   missed: string[] = [];
+  /** The admin's organization, the one the fixture works in ("default"), as the server lists it. */
+  override active = "default";
+  override organizations(): ServedOrganization[] {
+    return [
+      { id: "default", slug: "default", name: "Northwind", role: "admin" },
+    ];
+  }
 
   override answer(request: Request) {
     const url = new URL(request.url());

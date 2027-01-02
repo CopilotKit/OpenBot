@@ -1,10 +1,12 @@
 import type { Message } from "@ag-ui/core";
 import {
+  botRaisedInterrupts,
   expired,
   type HeldInterrupt,
   type InterruptAnswer,
 } from "@/lib/copilot/bot-raised-interrupts";
 import { isWaitingForPerson } from "./approval-context";
+import { UNANSWERED } from "./repair-history";
 import { serverOwnedInterrupt } from "./server-owned-interrupts";
 
 /**
@@ -33,9 +35,14 @@ function textOf(message: Extract<Message, { role: "tool" }>): string {
         .join("");
 }
 
-/** Whether a tool message is a real answer: not the SDK's stand-in, nor a step still held for the person. */
+/**
+ * Whether a tool message is a real answer: not the SDK's stand-in, nor a step still held for the
+ * person, nor the repair's "no result came back" (`UNANSWERED`). The repair writes that for every call
+ * with no answer before a run goes out; it is what the model reads, never anyone's answer to a wait.
+ */
 function isAnswer(content: string): boolean {
   if (content.trim() === "Forwarded to client") return false;
+  if (content === UNANSWERED) return false;
   try {
     const parsed: unknown = JSON.parse(content);
     return parsed !== "Forwarded to client" && !isWaitingForPerson(parsed);
@@ -78,9 +85,34 @@ export function resumeForAnsweredCalls(
 }
 
 /**
+ * The waits the Bot raised itself that nothing in the conversation answers, leaving out the call
+ * `except` names (the one the caller is about to answer).
+ *
+ * THE PERSON'S TO DECIDE, NEVER THIS APP'S. AG-UI takes no partial resume: a run must name every wait
+ * the agent holds, and `cancelled` means the person gave up on it (docs.ag-ui.com/concepts/interrupts).
+ * So a run that answers one call while the Bot still asks something else of the person is not
+ * started: the Bot's question stays open on its own card, and the person answers it first.
+ */
+export function unansweredBotWaits(
+  agent: {
+    pendingInterrupts?: HeldInterrupt[];
+    messages: readonly Message[];
+  },
+  except?: string,
+): HeldInterrupt[] {
+  return botRaisedInterrupts(agent.pendingInterrupts ?? []).filter(
+    (interrupt) => {
+      const call = interrupt.toolCallId ?? interrupt.id;
+      return call !== except && answerIn(agent.messages, call) === undefined;
+    },
+  );
+}
+
+/**
  * What a run that answers calls in `messages` starts with: the `resume` naming each wait those
  * answers address. Any other wait the server owns is let go of on the agent first, as before the
- * person's own message (`releaseServerOwnedInterrupts`): the server carries those on itself.
+ * person's own message (`releaseServerOwnedInterrupts`): the server carries those on itself. A wait
+ * the Bot raised that nothing answers is never named here; see `unansweredBotWaits`.
  */
 export function answeringRunInput(agent: {
   pendingInterrupts?: HeldInterrupt[];

@@ -452,6 +452,13 @@ describe("the artifacts kit", () => {
     expect(code).toContain('"check"');
     for (const other of ['"trash"', '"brand-github"', '"layout-dashboard"'])
       expect(`${other}: ${code.includes(other)}`).toBe(`${other}: false`);
+    // Every icon the page carries, by name: the one it draws and no other. Anything at the top of
+    // the icons module that the page's bundler can't leave out (a spread, a property read, a
+    // component named there) keeps the icons around it, and shows here by name.
+    const iconsMade = [
+      ...code.matchAll(/\b(?:defineIcon|drawIcon)\(\s*"([\w-]+)"/g),
+    ].map((match) => match[1]);
+    expect(iconsMade).toEqual(["check"]);
   });
 
   /*

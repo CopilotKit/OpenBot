@@ -793,6 +793,13 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   nothing else: your other work and other Bots carry on. Stop in your chat with the Bot ends only the
   answer it's writing there; each piece of work it handed out keeps going until you stop it on its
   own.
+- **When the work has ended.** A Bot drives its subthread only while the work there is under way.
+  Once the work has ended (it's done, you stopped it, or it couldn't finish, for example because it
+  waited for you in the Bot's browser and that request ended before anyone answered it), nothing
+  says the Bot **is driving**, and there's no **Take over** or **Stop**: the message box is yours.
+  Where the work stands shows on its line in your chat. A step your **Stop** cut off says
+  **Stopped**; a step cut off for any other reason says **interrupted**. Work you stopped isn't
+  listed in Inbox for review. Use **Try again** on work that couldn't finish.
 - **Review.** When the Bot is waiting on you in a subthread it's driving, the line that says it
   **is driving** names what it waits for instead: **Review approval** for an action it needs you to
   allow, **Review pause** for work that stopped at its limit, and **Review request** for something
@@ -807,7 +814,8 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   on finishes, and carries on with them, and your chat shows what you told it. The close button beside the title turns the box
   back to the chat and keeps your draft. **Later** saves that request for later, as the list's own
   **Later** does. **Take over** takes the work's subthread over and opens it, where its Bot drives
-  it. **Open subthread** opens it. **Stop** stops the work, its helpers included, at any stage: also
+  it; once the work has ended, the menu no longer offers it. **Open subthread**
+  opens it. **Stop** stops the work, its helpers included, at any stage: also
   while it waits for your approval, which then closes as stopped and never runs. The line's own
   **Stop** button (named for the work) does the same in one press. What the work waits on shows
   once, in the list above the message box, never again as a line in the chat.
@@ -2343,6 +2351,16 @@ If it was sent to another email address, the page says so and offers **Switch ac
 signs you out and brings you back to the same link to sign in as that address, and **Your
 invitations**. A link missing part of the invitation offers **Your invitations**.
 
+### Confirm it's you
+
+On OpenBot Cloud, a change an admin makes to the organization (inviting somebody, changing a role,
+renaming it) may ask you to **Confirm it's you to continue**. You're still signed in, and the page
+stays where it is, with what you typed. Press **Continue**: your CopilotKit sign-in opens in a small
+window of its own. If you're still signed in there, it closes by itself; otherwise sign in, and it
+closes. Your change then goes through on its own, and the page shows it, for example **Invitation
+sent**. Close the notice instead and nothing changes. If your browser blocks the window, the page
+goes to the sign-in and comes back, and your change goes through then.
+
 ## Report a bug
 
 Press your picture at the bottom of the sidebar, open **Help**, and choose **Report a bug**. Under
@@ -3161,6 +3179,16 @@ see its **Input** and **Output**: the model, tokens and timings, with "hidden" w
 content. **Export** on a trace downloads it as **JSON**, as **OpenTelemetry** (marked experimental,
 because the standard for AI traces is still a draft), or as a **Readable transcript**.
 
+The Audit log lists each conversation once, at the run that started it, but every run of the
+conversation has a trace. A trace of a conversation with more than one run says which it is ("Run 2
+of 5"): **Previous** and **Next** open the runs before and after it. Under each model call, a card
+shows what the prompt cache did: **Cache read**, **Cache write**, **Input** (neither read nor
+written) and **Output**, with the share read from the cache, and, after the conversation's first
+call, why the cache held or started over: **Prompt kept, only added to**, **Tools changed**, **System
+prompt changed**, **Model changed**, **Call settings changed**, or **Earlier messages changed, as
+when compacted**. A Bot someone connected that calls its model itself shows the tokens it reported
+for the run, without a reason.
+
 **Export** above the Audit log downloads the Bot's **Compliance file**: its audit entries, its runs,
 what it learned from each person (their personal memories it formed), and what the Bot itself
 learned: the skills in its `learned/` folder as they reach it now, and every skill somebody edited or
@@ -3187,7 +3215,8 @@ that run's **Agent trace**, with **Back** to Activity.
   the rest. **Show all** lists every entry, **View trace** on a conversation opens its **Agent trace**
   as a page of Bot settings (press **Back** to return), and **Export compliance file** downloads the
   compliance file. A trace's **Export as JSON**, **Export as OpenTelemetry** and **Export as readable
-  transcript** are at the bottom of the trace.
+  transcript** are at the bottom of the trace. **Previous** and **Next** on a trace open the
+  conversation's other runs, each as a page of its own, and each model call shows its cache card.
 - **Usage**, under Changes, opens how the Bot was used: choose the last 7, 30 or 90 days at the top,
   then a bar for each day's conversations, each number beside the days before, and **Most active**.
   Its owner, its Bot admins and your organization's admins see it.

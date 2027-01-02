@@ -401,6 +401,8 @@ export const getGetBotRunTraceUrl = (
  *
  * Each step's input and output say what went in and came out without the content itself: a model call's tokens, a tool's name and call id, never a prompt, an answer, or a tool's arguments or results (OpenTelemetry's GenAI conventions record no content unless opted in). toolSteps says whether the run's tool steps could be read: unavailable where the conversation store couldn't say, and the trace then holds the run's model calls alone.
  *
+ * Each model call after the first of its conversation says where its prompt first changed against the previous call (prefixChange), beside its cache reads and writes. conversationRun names the runs before and after this one in its conversation, so every run of a conversation has its trace, not only the one that started it.
+ *
  * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization. A run that isn't this Bot's is not found.
  * @summary Read a run's trace
  */
@@ -513,6 +515,8 @@ export type GetBotRunTraceQueryError =
  *
  * Each step's input and output say what went in and came out without the content itself: a model call's tokens, a tool's name and call id, never a prompt, an answer, or a tool's arguments or results (OpenTelemetry's GenAI conventions record no content unless opted in). toolSteps says whether the run's tool steps could be read: unavailable where the conversation store couldn't say, and the trace then holds the run's model calls alone.
  *
+ * Each model call after the first of its conversation says where its prompt first changed against the previous call (prefixChange), beside its cache reads and writes. conversationRun names the runs before and after this one in its conversation, so every run of a conversation has its trace, not only the one that started it.
+ *
  * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization. A run that isn't this Bot's is not found.
  * @summary Read a run's trace
  */
@@ -556,6 +560,8 @@ export function useGetBotRunTrace<
  * Return the trace of one run of the Bot: who or what started it, when, how long it took and how it ended, its totals (tokens, estimated spend, tool calls, skills, code runs), and a timeline of its steps, oldest first: the message or routine that started it, each model call with its model, tokens and time to first token, each tool call, skill and code run with its tool and how it ended, and the reply.
  *
  * Each step's input and output say what went in and came out without the content itself: a model call's tokens, a tool's name and call id, never a prompt, an answer, or a tool's arguments or results (OpenTelemetry's GenAI conventions record no content unless opted in). toolSteps says whether the run's tool steps could be read: unavailable where the conversation store couldn't say, and the trace then holds the run's model calls alone.
+ *
+ * Each model call after the first of its conversation says where its prompt first changed against the previous call (prefixChange), beside its cache reads and writes. conversationRun names the runs before and after this one in its conversation, so every run of a conversation has its trace, not only the one that started it.
  *
  * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization. A run that isn't this Bot's is not found.
  * @summary Read a run's trace
@@ -601,6 +607,8 @@ export function useGetBotRunTrace<
  *
  * Each step's input and output say what went in and came out without the content itself: a model call's tokens, a tool's name and call id, never a prompt, an answer, or a tool's arguments or results (OpenTelemetry's GenAI conventions record no content unless opted in). toolSteps says whether the run's tool steps could be read: unavailable where the conversation store couldn't say, and the trace then holds the run's model calls alone.
  *
+ * Each model call after the first of its conversation says where its prompt first changed against the previous call (prefixChange), beside its cache reads and writes. conversationRun names the runs before and after this one in its conversation, so every run of a conversation has its trace, not only the one that started it.
+ *
  * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization. A run that isn't this Bot's is not found.
  * @summary Read a run's trace
  */
@@ -636,6 +644,8 @@ export function useGetBotRunTrace<
  * Return the trace of one run of the Bot: who or what started it, when, how long it took and how it ended, its totals (tokens, estimated spend, tool calls, skills, code runs), and a timeline of its steps, oldest first: the message or routine that started it, each model call with its model, tokens and time to first token, each tool call, skill and code run with its tool and how it ended, and the reply.
  *
  * Each step's input and output say what went in and came out without the content itself: a model call's tokens, a tool's name and call id, never a prompt, an answer, or a tool's arguments or results (OpenTelemetry's GenAI conventions record no content unless opted in). toolSteps says whether the run's tool steps could be read: unavailable where the conversation store couldn't say, and the trace then holds the run's model calls alone.
+ *
+ * Each model call after the first of its conversation says where its prompt first changed against the previous call (prefixChange), beside its cache reads and writes. conversationRun names the runs before and after this one in its conversation, so every run of a conversation has its trace, not only the one that started it.
  *
  * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization. A run that isn't this Bot's is not found.
  * @summary Read a run's trace

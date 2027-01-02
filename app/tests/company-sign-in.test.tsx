@@ -28,7 +28,6 @@ import { CompanySignInSection } from "@/components/settings/company-sign-in";
 import type { CompanySignIn, Problem } from "@/lib/api/generated/model";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { GetCompanySignInResponse } from "@/lib/api/generated/people/people.zod";
 import { HELD_OUT_NOW, releaseHold, SUSPENDED_NOW } from "@/lib/auth/held-out";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
@@ -40,6 +39,7 @@ import {
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
+import { OrganizationsServed } from "./organizations-served";
 import { nativeFetch, pageFetch } from "./page-fetch";
 import { settleReactWork } from "./settle-react-work";
 
@@ -95,6 +95,15 @@ const refused: Problem = {
   traceId: "trace_test",
 };
 
+/** Ines's organizations, as the server lists them (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(
+  () => [
+    { ...HARBOR, role: "member" },
+    ...(ownToo ? [{ ...OWN, role: "owner", personal: true }] : []),
+  ],
+  { canCreate: true, active: () => active },
+);
+
 async function answer(request: Request): Promise<Response> {
   const response = await respond(request);
   if (response.status >= 400)
@@ -108,6 +117,7 @@ async function respond(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
   requests.push(`${request.method} ${path}`);
+  const listed = ORGANIZATIONS.answer(request);
   // As the personal edition's server answers a route it doesn't have: a 404 with no body
   // (`edition-routes.ts` in the server).
   if (edition === "personal" && path.endsWith("/people/me/company-sign-in"))
@@ -138,31 +148,7 @@ async function respond(request: Request): Promise<Response> {
         hostedSignIn: false,
       }),
     );
-  if (path === "/api/v2/people/me/organizations")
-    return json(
-      ListOrganizationsResponse.parse({
-        organizations: [
-          {
-            ...HARBOR,
-            role: "member",
-            active: active === HARBOR.id,
-            personal: false,
-          },
-          ...(ownToo
-            ? [
-                {
-                  ...OWN,
-                  role: "owner",
-                  active: active === OWN.id,
-                  personal: true,
-                },
-              ]
-            : []),
-        ],
-        canCreate: true,
-        nextCursor: null,
-      }),
-    );
+  if (listed) return json(listed);
   if (
     path === "/api/auth/organization/set-active" &&
     request.method === "POST"

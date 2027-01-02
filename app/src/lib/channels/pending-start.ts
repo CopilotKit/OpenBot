@@ -1,8 +1,8 @@
 import type { ComposerDraft } from "@/components/channels/composer";
-import { personalKey } from "@/components/channels/composer/saved-draft";
 import type { Failure } from "@/lib/load-failure";
 import type { FirstTaskRun } from "@/lib/onboarding/first-task";
 import { keptByThePage } from "@/lib/page-memory";
+import { personalKey, personalMemory } from "@/lib/personal-memory";
 
 /**
  * A conversation that has been asked for and does not exist yet.
@@ -22,7 +22,7 @@ export type PendingStart = {
   agentId: string | null;
 };
 
-const pendingStarts = new Map<string, PendingStart>();
+const pendingStarts = personalMemory<PendingStart>("openbot:pending-start:");
 
 export function beginPendingStart(id: string, start: PendingStart): void {
   pendingStarts.set(id, start);
@@ -49,7 +49,7 @@ export function endPendingStart(id: string): void {
  * Kept apart from `pendingStarts` and never deleted with it: the start forgets itself when it is
  * done, a beat before the placeholder is replaced, and the Bot must not go blank in that beat.
  */
-const pickedBots = new Map<string, string>();
+const pickedBots = personalMemory<string>("openbot:picked-bot:");
 const pickListeners = new Set<() => void>();
 
 export function notePendingStartBot(id: string, agentId: string): void {
@@ -94,7 +94,7 @@ export function pendingStartPath(id: string): string {
  * Kept for the life of the tab, like the pending starts: one id and one channel id per message
  * sent from home.
  */
-const startedChannels = new Map<string, string>();
+const startedChannels = personalMemory<string>("openbot:started-channel:");
 
 export function settlePendingStart(id: string, channelId: string): void {
   startedChannels.set(id, channelId);
@@ -179,12 +179,10 @@ export function takeFailedStart(): FailedStart | null {
 /*
  * WHAT A START LEFT IN THIS PAGE IS THE PERSON'S, AND GOES WITH THEM. The message a placeholder
  * shows, the Bot picked for it, the conversation it became and a start that failed all hold their
- * words or where they went: forgotten with everything else the page keeps (`keptByThePage`), as a
- * sign-out forgets it, so the next person on this tab never opens them from the browser's history.
+ * words or where they went: kept as theirs (`personalMemory`, and the failed start's owner), and
+ * forgotten with everything else the page keeps, as a sign-out forgets it, so the next person on this
+ * tab never opens them from the browser's history.
  */
 keptByThePage(() => {
-  pendingStarts.clear();
-  pickedBots.clear();
-  startedChannels.clear();
   failedStart = null;
 });

@@ -21,6 +21,7 @@ import {
   readBrief,
   readReportShape,
   readTaskReport,
+  supersededAcknowledgements,
 } from "@openbot/shared/orchestration";
 import { READ_ATTACHMENT_TOOL } from "@openbot/shared/read-attachment";
 import { type ReplyAnchors, replyAnchors } from "@openbot/shared/reply-model";
@@ -63,6 +64,12 @@ import {
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { useOpenArtifact } from "@/components/artifacts/artifact-tool-cards";
 import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
+import {
+  CutOffWordContext,
+  cutOffSentence,
+  JobStoppedByYou,
+  useCutOffWord,
+} from "@/components/channels/cut-off-word";
 import {
   BrowserWaitContext,
   BrowserWaitFor,
@@ -238,7 +245,6 @@ import {
 } from "@/lib/plugins/research-results";
 import {
   asText,
-  CUT_OFF_SENTENCE,
   cutOffStep,
   desktopStepEnding,
   forDisplay,
@@ -3514,55 +3520,67 @@ export const ToolRow = memo(function ToolRow({
     args: step.toolCall.function.arguments,
     result: step.result,
   }));
+  /*
+   * A step cut off in the latest turn of a conversation whose job the person stopped was cut off by
+   * their Stop: it says "Stopped", the job's word. Any other cut-off nobody chose, "interrupted".
+   */
+  const stoppedByYou = useContext(JobStoppedByYou) && latest;
   return (
-    <TurnInFlightContext.Provider value={inFlight}>
-      <ToolRenderBoundary
-        fallback={<PlainToolLines steps={plain} />}
-        final={plain.every((step) => toolCallFinal(step.args, step.result))}
-        name={only ? toolCallName(only.toolCall.function.name) : ""}
-        resetKey={plain
-          .map(
-            (step) =>
-              `${step.id}\u0001${toolCallInput(step.args, step.result)}`,
-          )
-          .join("\u0002")}
-      >
-        <Arriving>
-          {only &&
-          !workAlone &&
-          !drawnAsSteps(steps, isDrawn, {
-            folds: Boolean(folds),
-            openAmongRows: Boolean(expanded && folds),
-          }) ? (
-            <ArgumentsArrivingContext.Provider value={active}>
-              <LineWaiting.Provider value={thinking}>
-                <ToolCallBody
-                  args={only.toolCall.function.arguments}
-                  latest={latest}
-                  name={only.toolCall.function.name}
-                  result={only.result}
-                  spokeAfter={spokeAfter}
-                  toolCallId={only.toolCall.id}
-                />
-              </LineWaiting.Provider>
-              {/* A computer step with a card of its own (a command) that the computer stopped for the person. */}
-              <BrowserWaitFor steps={steps} />
-            </ArgumentsArrivingContext.Provider>
-          ) : !expanded && steps.every(isSubtaskCall) ? (
-            // Subtasks are rows of their own, each opened to its steps (`SubtaskRows`).
-            <SubtaskRows active={active} group={{ kind: "tools", id, steps }} />
-          ) : (
-            <ToolActivity
-              active={active}
-              expanded={expanded}
-              group={{ kind: "tools", id, steps }}
-              recovered={recovered}
-              {...(thinking ? { thinking } : {})}
-            />
-          )}
-        </Arriving>
-      </ToolRenderBoundary>
-    </TurnInFlightContext.Provider>
+    <CutOffWordContext.Provider
+      value={stoppedByYou ? "stopped" : "interrupted"}
+    >
+      <TurnInFlightContext.Provider value={inFlight}>
+        <ToolRenderBoundary
+          fallback={<PlainToolLines steps={plain} />}
+          final={plain.every((step) => toolCallFinal(step.args, step.result))}
+          name={only ? toolCallName(only.toolCall.function.name) : ""}
+          resetKey={plain
+            .map(
+              (step) =>
+                `${step.id}\u0001${toolCallInput(step.args, step.result)}`,
+            )
+            .join("\u0002")}
+        >
+          <Arriving>
+            {only &&
+            !workAlone &&
+            !drawnAsSteps(steps, isDrawn, {
+              folds: Boolean(folds),
+              openAmongRows: Boolean(expanded && folds),
+            }) ? (
+              <ArgumentsArrivingContext.Provider value={active}>
+                <LineWaiting.Provider value={thinking}>
+                  <ToolCallBody
+                    args={only.toolCall.function.arguments}
+                    latest={latest}
+                    name={only.toolCall.function.name}
+                    result={only.result}
+                    spokeAfter={spokeAfter}
+                    toolCallId={only.toolCall.id}
+                  />
+                </LineWaiting.Provider>
+                {/* A computer step with a card of its own (a command) that the computer stopped for the person. */}
+                <BrowserWaitFor steps={steps} />
+              </ArgumentsArrivingContext.Provider>
+            ) : !expanded && steps.every(isSubtaskCall) ? (
+              // Subtasks are rows of their own, each opened to its steps (`SubtaskRows`).
+              <SubtaskRows
+                active={active}
+                group={{ kind: "tools", id, steps }}
+              />
+            ) : (
+              <ToolActivity
+                active={active}
+                expanded={expanded}
+                group={{ kind: "tools", id, steps }}
+                recovered={recovered}
+                {...(thinking ? { thinking } : {})}
+              />
+            )}
+          </Arriving>
+        </ToolRenderBoundary>
+      </TurnInFlightContext.Provider>
+    </CutOffWordContext.Provider>
   );
 }, sameToolRow);
 
@@ -3627,6 +3645,8 @@ export function ServerToolLine({
   const running = result === undefined;
   // Answered, and the Bot is working out its next move: this line says so (`LineWaiting`).
   const waiting = useContext(LineWaiting);
+  // Cut off by the person's Stop, or by nothing anyone chose (`CutOffWordContext`).
+  const cutOffWord = useCutOffWord();
   // A Windows step that didn't happen, waits for its computer, or ended unknown (`desktopStepEnding`).
   const desktop = desktopStepEnding(name, result);
   // Cut off with its outcome unknown: named as it is while under way, since nobody knows it was done.
@@ -3730,7 +3750,7 @@ export function ServerToolLine({
       ? undefined
       : interrupted
         ? // What the Bot was told is for the Bot. The person is told what happened.
-          CUT_OFF_SENTENCE
+          cutOffSentence(cutOffWord)
         : held
           ? HELD_FOR_CHECK_SENTENCE
           : unoffered
@@ -4235,7 +4255,11 @@ export function ChatTranscript({
   // Where the dock draws what a task waits for, its "needs you" line draws nothing (`drawn-once.ts`).
   const dockOwnsQuestions = useDockOwnsQuestions();
   const messages = withoutDockQuestions(
-    withoutHidden(allMessages, hiddenMessages),
+    withoutHidden(
+      withoutHidden(allMessages, hiddenMessages),
+      // A Stop is one message: its receipt gives way to its outcome (`supersededAcknowledgements`).
+      supersededAcknowledgements(allMessages.map((message) => message.id)),
+    ),
     dockOwnsQuestions,
   );
   const isDrawn = useDrawnTool();

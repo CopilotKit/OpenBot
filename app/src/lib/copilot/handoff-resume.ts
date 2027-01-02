@@ -6,7 +6,7 @@ import {
   type PendingHandoff,
 } from "@/lib/computers/handoff";
 import { newId } from "@/lib/new-id";
-import { answeringRunInput } from "./answered-interrupts";
+import { answeringRunInput, unansweredBotWaits } from "./answered-interrupts";
 import type { HeldInterrupt, InterruptAnswer } from "./bot-raised-interrupts";
 import { repairUnansweredToolCalls } from "./repair-history";
 
@@ -83,6 +83,18 @@ export function findPendingTool(
 }
 
 /**
+ * Refuses, before anything changes, while the Bot still waits on the person for something other
+ * than this call (`unansweredBotWaits`): the run would have to answer it too, and only the person can.
+ * The conversation is left as it was, the take-over still there to resume once they have answered.
+ */
+function askedElsewhere(agent: HandoffAgent, pending: PendingHandoff) {
+  if (unansweredBotWaits(agent, pending.toolCallId).length > 0)
+    throw new Error(
+      "Your Bot is waiting for your answer to something else. Answer it, then resume the task.",
+    );
+}
+
+/**
  * Resume the restored call on its original channel agent; never add a new user task.
  *
  * The run that carries it on names the wait the agent holds for the call in its `resume`
@@ -112,6 +124,7 @@ export async function resumeHandoffTask(
   }
   if (agent.isRunning || hasActiveHandoff(botId, pending.requestId))
     throw new Error("This task is already running.");
+  askedElsewhere(agent, pending);
   const result = await awaitHandoff(botId, pending.requestId, signal);
   if (signal?.aborted) return;
   if (result.reconnecting || result.snapshotRequired)
@@ -122,6 +135,7 @@ export async function resumeHandoffTask(
     );
   // Another handler/tab may have supplied the result while we waited. Keep accepted work accepted.
   if (!findPendingTool(agent.messages, pending)) return;
+  askedElsewhere(agent, pending);
   const messages = agent.messages.filter(
     (m) =>
       !(
