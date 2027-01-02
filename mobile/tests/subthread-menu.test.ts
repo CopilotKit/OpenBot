@@ -304,7 +304,9 @@ test("the phone's Delete names a group or a subthread by the web app's rule, fro
   for (const others of [true, false, undefined])
     for (const botCount of [1, 2, 3]) {
       const kind = copied.deleteKindOf({ botCount, shared: others });
-      expect(kind).toBe(others === true || botCount > 1 ? "group" : "subthread");
+      expect(kind).toBe(
+        others === true || botCount > 1 ? "group" : "subthread",
+      );
       expect(kind).toBe(shared.deleteKindOf({ botCount, shared: others }));
     }
   expect(copied.DELETE_BY_KIND).toEqual(shared.DELETE_BY_KIND);
@@ -315,7 +317,9 @@ test("the phone's Delete names a group or a subthread by the web app's rule, fro
     read("src", "subthreads", "list.tsx"),
     read("src", "subthreads", "use-subthread-menu.ts"),
   ])
-    expect(caller).toMatch(/confirmDelete\(\{[\s\S]{0,200}kind: deleteKindOf\(/);
+    expect(caller).toMatch(
+      /confirmDelete\(\{[\s\S]{0,200}kind: deleteKindOf\(/,
+    );
 });
 
 test("the phone asks what the web app asks, and offers Move to… by the web app's rule", () => {
