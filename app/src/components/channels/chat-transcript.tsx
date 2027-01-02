@@ -557,6 +557,11 @@ type ChatTranscriptProps = {
    */
   closing?: React.ReactNode;
   /**
+   * Lines drawn above a message, by its id: each line a job ended on stays in the history where it
+   * was said, above what came after it (`transcriptClosing`).
+   */
+  linesAbove?: ReadonlyMap<string, React.ReactNode>;
+  /**
    * The Bot is waiting to ask its model again (`useReconnecting`): a rate limit, an overloaded
    * provider, a dropped connection. While `busy`, the turn's live line counts the wait down in place
    * of "Thinking", "Retrying in 8s · attempt 2/10" (`retryingLine`), under whatever the Bot said
@@ -4300,6 +4305,7 @@ export function ChatTranscript({
   onDismissStopped,
   working,
   closing,
+  linesAbove,
   reconnecting = null,
   modelFallbacks = NO_FALLBACKS,
   partsNotLoaded = NO_PARTS_NOT_LOADED,
@@ -5257,6 +5263,20 @@ export function ChatTranscript({
   const fallbackAbove = placedAbove(items, modelFallbacks);
   // Where each run's note of parts that didn't load is said: the same way, above what came next.
   const partsAbove = placedAbove(items, partsNotLoaded);
+  /*
+   * Where each line a job ended on is drawn (`linesAbove`): above the first row of the message that
+   * came after it, by the row's own id or its message's. Each once.
+   */
+  const endingAbove = new Map<string, React.ReactNode>();
+  if (linesAbove && linesAbove.size > 0) {
+    const drawn = new Set<React.ReactNode>();
+    for (const item of items) {
+      const node = linesAbove.get(item.id) ?? linesAbove.get(turnOf(item));
+      if (node === undefined || drawn.has(node)) continue;
+      drawn.add(node);
+      endingAbove.set(item.id, node);
+    }
+  }
 
   const rowContent = (
     item: TranscriptItem,
@@ -5265,9 +5285,13 @@ export function ChatTranscript({
   ) => {
     const fallback = fallbackAbove.get(item.id);
     const parts = partsAbove.get(item.id);
+    const ending = endingAbove.get(item.id);
     const body = rowBody(item, index, expanded);
-    return fallback || parts ? (
-      <div className="flex w-full flex-col gap-3">
+    return fallback || parts || ending ? (
+      <div
+        className={cn("flex w-full flex-col", ending ? "gap-4" : "gap-3")}
+      >
+        {ending}
         {parts ? <PartsNotLoadedNotice parts={parts} /> : null}
         {fallback ? <ModelFallbackNotice fallback={fallback} /> : null}
         {body}
