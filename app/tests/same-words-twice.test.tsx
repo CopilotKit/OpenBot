@@ -39,24 +39,27 @@ setDefaultTimeout(30_000);
 /**
  * TWO PRESSES OF SEND ARE TWO MESSAGES, WHATEVER THEIR WORDS.
  *
- * Found on staging: in a conversation just started, the person sent a message and then the same
- * words again at once. The second left the box and never showed, with nothing said; the Bot had read
- * both and answered once. Sent a couple of seconds apart, the second waited as Queued and went as
- * its own turn. ChatGPT, Claude and Gemini each show every message a person sends, the same words
- * twice included, and Claude Code shows a message typed while it works in the transcript where it
- * was taken in.
+ * Seen in real use: a person sent the same words twice at once and the second vanished. It left the
+ * box and never showed, with nothing said; the Bot had read both and answered once. ChatGPT, Claude
+ * and Gemini each show every message a person sends, the same words twice included, and Claude Code
+ * shows a message typed while it works in the transcript where it was taken in.
  *
  * The second press lands while the first is still leaving, so it is handed to the Bot for its next
- * step (lib/channels/mid-turn.ts). The server says a step read it, and, as on staging, the run this
- * tab heard never carried it. Everything else is real: the conversation screen, its box and queue,
- * the first message handed on by the screen that made the conversation (`stashFirstMessage`), the
- * hand-off, the take-back and the run requests.
+ * step (lib/channels/mid-turn.ts). The server says a step read it, and the run this tab heard never
+ * carried it. It is drawn where it was read, so what is said after it stays after it, and never at
+ * the bottom of the conversation opened again. Everything else is real: the conversation screen, its
+ * box and queue, the first message handed on by the screen that made the conversation
+ * (`stashFirstMessage`), the hand-off, the take-back, the run requests and the history reads.
  */
 
 const NativeResponse = globalThis.Response;
 const BOT = "samewords-bot";
 const WORDS =
   "Start the signup review of this week's PRs. Ask me whether drafts count before going on.";
+/** What the person says next, once the Bot has answered. */
+const NEXT = "Drafts count too.";
+/** What the Bot answers every run. */
+const REPLY = "The signup review is under way.";
 
 const channel: AgentChannel = {
   id: "samewords-channel",
@@ -73,6 +76,10 @@ let runs: { id: string; words: string }[][] = [];
 let handed: { id: string; text: string }[] = [];
 /** What the server answers a take-back: whether a step of the Bot's read the message. */
 let takenBack: "read" | "returned" = "read";
+/** The conversation's stored history, as a read of it answers: its newest page. */
+let stored: Message[] = [];
+/** How many times the conversation's history was read. */
+let historyReads = 0;
 /** Let the first run answer; until then it is still on its way. */
 let releaseFirst: () => void = () => {};
 let originalFetch: typeof fetch;
@@ -134,8 +141,10 @@ beforeAll(() => {
           telemetryDisabled: true,
         });
       if (url.pathname.endsWith("/connect")) return sse([]);
-      if (/\/threads\/[^/]+\/messages$/.test(url.pathname))
-        return NativeResponse.json({ messages: [] });
+      if (/\/threads\/[^/]+\/messages$/.test(url.pathname)) {
+        historyReads += 1;
+        return NativeResponse.json({ messages: stored });
+      }
       if (
         method === "POST" &&
         url.pathname === conversationPath(channel.id, "/mid-turn-messages")
@@ -182,7 +191,7 @@ beforeAll(() => {
           {
             type: "TEXT_MESSAGE_CONTENT",
             messageId: `reply-${body.runId}`,
-            delta: "The signup review is under way.",
+            delta: REPLY,
           },
           { type: "TEXT_MESSAGE_END", messageId: `reply-${body.runId}` },
           { type: "RUN_FINISHED", threadId: body.threadId, runId: body.runId },
@@ -230,6 +239,8 @@ afterEach(async () => {
   forgetAgents();
   runs = [];
   handed = [];
+  stored = [];
+  historyReads = 0;
   takenBack = "read";
   releaseFirst = () => {};
 });
@@ -243,6 +254,11 @@ afterAll(async () => {
 /** The conversation just made by a Send on the screen before it, its first message handed on. */
 function openJustStarted() {
   stashFirstMessage(channel.id, WORDS);
+  return open();
+}
+
+/** The conversation opened, in this tab. */
+function open() {
   return render(
     <QueryClientProvider client={queryClient}>
       <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
@@ -252,16 +268,22 @@ function openJustStarted() {
   );
 }
 
+/** Whether `later` is drawn after `earlier`. */
+function follows(earlier: Node, later: Node): boolean {
+  return (
+    (earlier.compareDocumentPosition(later) &
+      Node.DOCUMENT_POSITION_FOLLOWING) !==
+    0
+  );
+}
+
 /** How many times the words are drawn as a sent message, the box and the queue not counted. */
 function sentOnScreen(container: HTMLElement): number {
-  const transcript = container.querySelector(
-    "[data-slot='conversation-transcript']",
-  ) as HTMLElement | null;
-  if (!transcript) return 0;
-  const queued = transcript.querySelectorAll(
+  // The box is empty once it has sent, so every match is a message drawn: sent, or still queued.
+  const queued = container.querySelectorAll(
     "[aria-label^='Remove queued message']",
   ).length;
-  return within(transcript).queryAllByText(WORDS).length - queued;
+  return within(container).queryAllByText(WORDS).length - queued;
 }
 
 /** The first message leaves, and the same words are sent again while its run is still on its way. */
@@ -292,6 +314,66 @@ test("the same words sent again while the first is still leaving are a second me
   expect(sentOnScreen(view.container)).toBe(2);
   // And the one the Bot read is never sent again.
   expect(runs).toHaveLength(1);
+  // The conversation is read again for it, which brings it in its true place.
+  const readsBefore = historyReads;
+  await waitFor(() => expect(historyReads).toBeGreaterThan(readsBefore), {
+    timeout: 10_000,
+  });
+});
+
+test("what is said after the message the Bot read stays after it", async () => {
+  const view = await sendTwice();
+  takenBack = "read";
+  releaseFirst();
+  await waitFor(() => expect(sentOnScreen(view.container)).toBe(2), {
+    timeout: 10_000,
+  });
+  // The next message, and its answer.
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.type(view.getByRole("textbox", { name: "Message" }), NEXT);
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(runs).toHaveLength(2), { timeout: 10_000 });
+  await waitFor(
+    () => expect(view.getAllByText(REPLY).length).toBeGreaterThanOrEqual(2),
+    { timeout: 10_000 },
+  );
+  await settleReactWork();
+  // In the order they were said: the two presses, then the next message, then its answer.
+  const [, read] = view.getAllByText(WORDS);
+  const next = view.getByText(NEXT);
+  const answer = view.getAllByText(REPLY).at(-1);
+  expect(read).toBeDefined();
+  expect(answer).toBeDefined();
+  expect(follows(read as HTMLElement, next)).toBe(true);
+  expect(follows(next, answer as HTMLElement)).toBe(true);
+});
+
+test("opened again on a page that doesn't hold the message the Bot read, it is not drawn at the bottom", async () => {
+  const view = await sendTwice();
+  takenBack = "read";
+  releaseFirst();
+  await waitFor(() => expect(sentOnScreen(view.container)).toBe(2), {
+    timeout: 10_000,
+  });
+  const first = runs[0]?.at(-1);
+  expect(first).toBeDefined();
+  view.unmount();
+  await settleReactWork();
+  // Its newest page: the first message and its answer, the message the Bot read not on it.
+  stored = [
+    { id: first?.id ?? "", role: "user", content: WORDS },
+    { id: "reply-stored", role: "assistant", content: REPLY },
+  ];
+  const readsBefore = historyReads;
+  const again = open();
+  await waitFor(() => expect(historyReads).toBeGreaterThan(readsBefore), {
+    timeout: 10_000,
+  });
+  await waitFor(() => expect(again.queryAllByText(REPLY).length).toBe(1), {
+    timeout: 10_000,
+  });
+  await settleReactWork();
+  expect(sentOnScreen(again.container)).toBe(1);
 });
 
 test("the same words the Bot never read go as the next turn, once", async () => {

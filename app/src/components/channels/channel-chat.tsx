@@ -2692,6 +2692,10 @@ export function ChannelChat({
    * later than what this page last knew, the history is read for what's new.
    */
   useCatchUp(channel.id, () => pullHistoryRef.current?.());
+  /** The conversation read again for what's new (`pull`): for a message the Bot read unseen here. */
+  const readAgainForNews = useCallback(() => {
+    pullHistoryRef.current?.();
+  }, []);
 
   /*
    * A RUN OF A TURN GOING ON IN A CHAT THAT CLOSED, JOINED HERE AS IT STARTS. The join above carries a run only if one
@@ -6507,6 +6511,8 @@ export function ChannelChat({
               holdsForRequest={holdsForRequest}
               // And kept by the conversation, so it outlives a switch to another one and a reload.
               queueKey={conversationQueueKey(channel.id)}
+              // A message the Bot read that no run here carried: read for, as any news is.
+              onReadAgain={readAgainForNews}
               // Where the server takes one, a queued message also reaches the Bot at its next step.
               midTurnMessages={midTurnMessages}
               // Not while what was kept from last time is up: that is a transcript, drawn as one.
