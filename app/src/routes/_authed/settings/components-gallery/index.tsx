@@ -13,6 +13,7 @@ import { componentListQueryOptions } from "@/lib/components/queries";
 import { galleryComponent } from "@/lib/copilot/gallery-registry";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 
 /**
  * What a Bot can draw, for the person it draws for.
@@ -62,7 +63,14 @@ function RouteComponent() {
 
   return (
     <PageShell description={words.intro} title="Components gallery">
-      {components.isPending ? null : components.error ? (
+      {components.isPending ? (
+        <NotReadYet
+          className="mt-12"
+          loading="Loading components"
+          read={components}
+          said="Couldn't load components. Try again in a moment."
+        />
+      ) : components.error ? (
         <p className="mt-12 text-destructive text-sm" role="alert">
           {loadFailure(
             components.error,

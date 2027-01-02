@@ -34,9 +34,13 @@ import {
   chiefOfStaffCoverageQueryOptions,
 } from "@/lib/chief-of-staff/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { useCoordinator } from "./coordinator";
 import { BACK_TO_CHECKS, Hint } from "./parts";
+
+const COVERAGE_UNREAD =
+  "Couldn't load the Bots you use. Try again in a moment.";
 
 /**
  * What a Bot's row says under its name, from the value its switch shows: left out; paused (after 14
@@ -84,12 +88,16 @@ export function BotsToIncludePage() {
       title="Bots to include"
     >
       <PageSection>
-        {coverage.isPending ? null : coverage.error ? (
+        {coverage.isPending ? (
+          <NotReadYet
+            loading="Loading the Bots you use"
+            read={coverage}
+            rows={3}
+            said={COVERAGE_UNREAD}
+          />
+        ) : coverage.error ? (
           <p className="text-destructive text-sm" role="alert">
-            {loadFailure(
-              coverage.error,
-              "Couldn't load the Bots you use. Try again in a moment.",
-            )}
+            {loadFailure(coverage.error, COVERAGE_UNREAD)}
           </p>
         ) : bots.length === 0 ? (
           <PageEmpty icon={IconInbox} title="No Bots yet">

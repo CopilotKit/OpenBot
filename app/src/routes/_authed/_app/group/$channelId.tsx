@@ -35,18 +35,16 @@ import {
   detailFitsBeside,
 } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
+import { HeadFold, useHeadFold } from "@/components/main-chat/head-fold";
 import {
   BACK,
   BackFace,
   SubthreadHeading,
 } from "@/components/main-chat/main-chat-heading";
-import { HeadFold, useHeadFold } from "@/components/main-chat/head-fold";
 import { HeadSearchButton } from "@/components/navigation/head-search-button";
-import { leadBotOf } from "@/components/redesign-shell/shell-state";
 import { useInNewFrame } from "@/components/redesign-shell/side-panel/side-panel";
 import { GroupOptions } from "@/components/shared-conversation/group-options";
 import { PeopleLineOpener } from "@/components/shared-conversation/people-line-opener";
-import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { ConversationAudience } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
@@ -56,6 +54,7 @@ import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
 import { useTitledChannel } from "@/lib/channels/use-titled-channel";
+import { BACK_HOME, useWayBack } from "@/lib/channels/way-back";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { ClientError } from "@/lib/client";
 import { useRedesign, useSharedConversations } from "@/lib/deployment/queries";
@@ -380,9 +379,10 @@ function useRoundsBackIn(out: boolean): number {
 /**
  * The top of a group or a shared conversation in the new design, as the design heads a group
  * subthread: Back to its lead Bot (the person's own main chat with it, as the prototype's Back goes to
- * `rails[bot].main`), an arrow, then the conversation's title. Its lead is the Bot whose list it
- * opens in (`leadBotOf`): the one it was started with, or where the person can't use that one
- * (somebody else's private Bot), the first of its Bots they can. None theirs, no Back.
+ * `rails[bot].main`), an arrow, then the conversation's title. Back goes by the one rule
+ * (`useWayBack`): the Bot it was started with, or where the person can't use that one (somebody
+ * else's private Bot), the first of its Bots they can. None theirs, Back to Home: every conversation
+ * a person can open gives them a way back, and it never names a Bot they can't use.
  */
 function GroupHeading({
   channel: read,
@@ -391,12 +391,9 @@ function GroupHeading({
 }) {
   // Named as the list names it, or by the read itself on a direct visit (`useTitledChannel`).
   const channel = useTitledChannel(read);
-  const bots = useQuery(agentListQueryOptions()).data;
-  const leadId = leadBotOf(
-    channel?.agentIds ?? [],
-    bots?.map((bot) => bot.id),
-  );
-  const profile = bots?.find((bot) => bot.id === leadId);
+  // Where its Back goes for this reader (`useWayBack`, the one rule the options read too).
+  const back = useWayBack(channel?.agentIds);
+  const profile = back?.kind === "bot" ? back.bot : undefined;
   // Named by the one rule every screen names a Bot by (`Listed.shown`), once that rule is known.
   const listed = useListedBot();
   const lead =
@@ -440,6 +437,20 @@ function GroupHeading({
           >
             <BackFace bot={lead} />
           </button>
+        ) : back?.kind === "came-from" ? (
+          // None of its Bots is theirs: back where its list is, never a Bot they can't open.
+          <Link
+            aria-label={BACK_HOME.label}
+            className={BACK}
+            data-phone-back=""
+            title={BACK_HOME.label}
+            to={BACK_HOME.to}
+          >
+            <IconArrowLeft
+              aria-hidden
+              className="size-4 text-muted-foreground phone:size-5"
+            />
+          </Link>
         ) : null
       }
       title={subthreadTitle(channel)}

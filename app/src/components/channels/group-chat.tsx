@@ -564,8 +564,9 @@ function GroupChatHere({
   const drivenTurn = newLook ? turnDrivenByOther(read, me?.id) : undefined;
   /*
    * WHO DRIVES IT, in the new design: the member the server names (`driverPersonId`), its owner until
-   * somebody takes it over. Another person driving is said above the box, with Take over for anyone
-   * who can post. Taken over from another tab or by another person, the live event moves it at once.
+   * somebody takes it over, and nobody before anything is said in it. Another person driving is said
+   * above the box, with Take over for anyone who can post. Taken over from another tab or by another
+   * person, or named by its first message, the live event moves it at once.
    */
   const conversation = useQuery({
     ...channelQueryOptions(channelId),

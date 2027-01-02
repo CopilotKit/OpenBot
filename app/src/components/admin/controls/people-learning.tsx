@@ -45,6 +45,11 @@ import {
   sharingRequestsQueryOptions,
 } from "@/lib/learning/queries";
 import { failureSaid } from "@/lib/load-failure";
+import {
+  NotReadYet,
+  type SettingRead,
+  valueUnknown,
+} from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 const CHOICES: {
@@ -66,12 +71,39 @@ const CHOICES: {
   },
 ];
 
+const SETTINGS_UNREAD =
+  "Couldn't load Learning settings. Try again in a moment.";
+
 /** What a section says when the settings it depends on did not load. */
 function SettingsError({ message }: { message?: ReactNode }) {
   return (
     <p className="mt-4 text-destructive text-sm" role="alert">
-      {message ?? "Couldn't load Learning settings. Try again in a moment."}
+      {message ?? SETTINGS_UNREAD}
     </p>
+  );
+}
+
+/**
+ * A section shown only for some settings, while they aren't read: nothing while the first read is on
+ * its way (the section may not be shown at all), and the settings' own line when they can't be read.
+ */
+function SettingsUnread({
+  settings,
+  title,
+}: {
+  settings: SettingRead;
+  title: string;
+}) {
+  if (!valueUnknown(settings)) return null;
+  return (
+    <PageSection title={title}>
+      <NotReadYet
+        className="mt-4"
+        loading="Loading Learning settings"
+        read={settings}
+        said={SETTINGS_UNREAD}
+      />
+    </PageSection>
   );
 }
 
@@ -81,7 +113,17 @@ const LABEL = "Who approves skills learned from people's recordings";
 export function WhoApprovesSection() {
   const [open, setOpen] = useState(false);
   const settings = useQuery(learningSettingsQueryOptions());
-  if (settings.isPending) return null;
+  if (settings.isPending)
+    return (
+      <PageSection title="Approval">
+        <NotReadYet
+          className="mt-4"
+          loading="Loading Learning settings"
+          read={settings}
+          said={SETTINGS_UNREAD}
+        />
+      </PageSection>
+    );
   if (settings.error || !settings.data)
     return (
       <PageSection title="Approval">
@@ -212,7 +254,10 @@ export function PeopleProposalsSection() {
     containerId: string;
     proposalId: string;
   } | null>(null);
-  if (settings.isPending) return null;
+  if (settings.isPending)
+    return (
+      <SettingsUnread settings={settings} title="From people's recordings" />
+    );
   if (settings.error)
     return (
       <PageSection title="From people's recordings">
@@ -233,7 +278,15 @@ export function PeopleProposalsSection() {
       title="From people's recordings"
       description="Approve a skill to publish it to the Bots of the person who taught it."
     >
-      {people.isPending ? null : people.error ? (
+      {people.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading the skills from people's recordings"
+          read={people}
+          rows={2}
+          said="Couldn't load the skills from people's recordings. Try again in a moment."
+        />
+      ) : people.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {failureSaid(people.error)}
         </p>
@@ -336,7 +389,8 @@ export function SharingRequestsSection() {
   });
   const rows = requests.data ?? [];
   const people = settings.data?.personalReview === "people";
-  if (settings.isPending) return null;
+  if (settings.isPending)
+    return <SettingsUnread settings={settings} title="Sharing requests" />;
   if (!people && rows.length === 0 && !requests.error && !settings.error)
     return null;
   // After a refused decision the list is read again; its request and stamp, not the ones from opening, are current.
@@ -362,7 +416,15 @@ export function SharingRequestsSection() {
       {settings.error ? (
         <SettingsError message={failureSaid(settings.error)} />
       ) : null}
-      {requests.isPending ? null : requests.error ? (
+      {requests.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading sharing requests"
+          read={requests}
+          rows={2}
+          said="Couldn't load sharing requests. Try again in a moment."
+        />
+      ) : requests.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {failureSaid(requests.error)}
         </p>

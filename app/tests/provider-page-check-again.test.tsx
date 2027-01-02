@@ -25,7 +25,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {
   AiConnection,
@@ -241,6 +241,9 @@ test("Check again: still broken says so, a failed check says why, and once it wo
   await view.findByText("Working again. Your next message runs on it.");
   // Wait for the gateway’s catalogue to report no image model.
   await view.findByText(connectionImagesWords({ kind: "none" }));
+  // No notice, judged once the page's reads have settled, a retry's wait included: a read that
+  // fails draws its notice only after its retry, so an earlier look proves nothing.
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
   expect(view.queryByRole("alert")).toBeNull();
   expect(view.queryByRole("button", { name: "Check again" })).toBeNull();
   expect(checked).toBe(3);

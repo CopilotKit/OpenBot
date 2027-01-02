@@ -1258,14 +1258,14 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
           page.getByLabel("Back to General Assistant", { exact: true }).count(),
         ).toBe(0);
         // The list beside it is Sales's, with the subthread in it: never the added Bot's.
-        await page.getByRole("button", { name: "Chat with Sales" }).waitFor();
+        await page.getByRole("link", { name: "Chat with Sales" }).waitFor();
         await page
           .locator("#topicList")
           .getByText("Plan the offsite")
           .waitFor();
         await expectSettled(() =>
           page
-            .getByRole("button", { name: "Chat with General Assistant" })
+            .getByRole("link", { name: "Chat with General Assistant" })
             .count(),
         ).toBe(0);
         await shoot(

@@ -1,11 +1,10 @@
-import { stopIfReadOnly } from "@/lib/licence/read-only";
-import { IconShieldLock } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { GuidanceBacktestField } from "@/components/approvals/guidance-backtest";
 import { ReadingStatus } from "@/components/boundaries/rule-reading";
 import { TeamPage, YourOwnApprovals } from "@/components/edition/for-a-team";
+import { IconShieldLock } from "@/components/icons";
 import {
   PageCard,
   PageSection,
@@ -27,6 +26,8 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
+import { stopIfReadOnly } from "@/lib/licence/read-only";
+import { failureSaid } from "@/lib/load-failure";
 import {
   backtestReviewerGuidance,
   checkReviewerGuidance,
@@ -41,8 +42,8 @@ import {
   guidanceBacktestPreviewQueryOptions,
   reviewerGuidanceQueryOptions,
 } from "@/lib/reviewer-guidance/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
-import { failureSaid } from "@/lib/load-failure";
 
 export const Route = createFileRoute("/_authed/admin/approvals_/guidance")({
   component: ReviewerGuidancePageInEveryEdition,
@@ -103,7 +104,14 @@ function ReviewerGuidancePage() {
       description="Tell the reviewer what your organization needs a person for, or what is routine. It reads your guidance with every action it checks. Nothing changes until you save."
       title="Guidance for auto-review"
     >
-      {saved.isPending ? null : saved.error ? (
+      {saved.isPending ? (
+        <NotReadYet
+          loading="Loading the guidance"
+          read={saved}
+          rows={2}
+          said="Couldn't load the guidance. Try again in a moment."
+        />
+      ) : saved.error ? (
         <p className="text-destructive text-sm" role="alert">
           {failureSaid(saved.error)}
         </p>

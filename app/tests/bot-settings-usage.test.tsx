@@ -48,6 +48,7 @@ import {
   TEAM_BOTS_PATH,
 } from "./bots-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { panelViewsLoaded } from "./panel-views";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -292,8 +293,12 @@ function draw() {
   );
 }
 
-/** Open Bot settings, then its Activity page. */
+/**
+ * Open Bot settings, then its Activity page, once the panel views the frame warms have loaded, as a
+ * person would (./panel-views.ts).
+ */
 async function openActivity(view: ReturnType<typeof render>) {
+  await panelViewsLoaded();
   fireEvent.click(
     await view.findByRole("button", { name: "Open Bot settings" }),
   );

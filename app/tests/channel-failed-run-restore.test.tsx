@@ -45,6 +45,7 @@ import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList, botPath } from "./bots-api";
 import { botComponentsPath, botComponentsResponse } from "./components-api";
+import { whenReady } from "./stop-when-ready";
 
 /**
  * A conversation whose last run failed still says so after a reload.
@@ -1207,7 +1208,9 @@ test("a run the person stopped is said once as stopped, never as a failure, live
   const live = open();
   const user = await send(live, "Summarise my inbox");
   await live.findByText("Reading your inbox");
-  await user.click(await live.findByRole("button", { name: "Stop the Bot" }));
+  await user.click(
+    await whenReady(live.findByRole("button", { name: "Stop the Bot" })),
+  );
   await waitFor(() => expect(stopRequests).toEqual([channel.threadId]));
   await waitFor(() =>
     expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
