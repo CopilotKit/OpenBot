@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { appsSettingQueryOptions } from "@/lib/enterprise/queries";
+import { readFailed, readSettled } from "@/lib/settled-read";
 
 /**
  * Whether apps are open here: anybody in the organization adds and connects an app the organization
@@ -18,10 +19,10 @@ export function useAppsOpen(): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   const personal = capabilities.data?.edition === "personal";
   // A capabilities read that failed is read as the team edition, as every screen reads it.
-  const team = capabilities.data ? !personal : capabilities.isError;
+  const team = capabilities.data ? !personal : readFailed(capabilities);
   const setting = useQuery({ ...appsSettingQueryOptions(), enabled: team });
   if (personal) return true;
-  if (capabilities.isPending) return undefined;
-  if (setting.isPending) return undefined;
+  if (!readSettled(capabilities)) return undefined;
+  if (!readSettled(setting)) return undefined;
   return setting.data?.lockedDown === false;
 }

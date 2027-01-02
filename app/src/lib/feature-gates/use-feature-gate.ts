@@ -3,6 +3,7 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
+import { readSettled } from "@/lib/settled-read";
 import { mayOpenSetup } from "@/lib/setup/queries";
 import {
   GATES,
@@ -39,7 +40,7 @@ export function useFeatureGate(
     ...myCapabilitiesQueryOptions(),
     enabled: switchId !== null,
   });
-  if (deployment.isPending || (switchId !== null && mine.isPending)) {
+  if (!readSettled(deployment) || (switchId !== null && !readSettled(mine))) {
     return { pending: true };
   }
   const state = gateState(id, {
