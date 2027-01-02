@@ -797,9 +797,15 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   Once the work has ended (it's done, you stopped it, or it couldn't finish, for example because it
   waited for you in the Bot's browser and that request ended before anyone answered it), nothing
   says the Bot **is driving**, and there's no **Take over** or **Stop**: the message box is yours.
-  Where the work stands shows on its line in your chat. A step your **Stop** cut off says
-  **Stopped**; a step cut off for any other reason says **interrupted**. Work you stopped isn't
-  listed in Inbox for review. Use **Try again** on work that couldn't finish.
+  The subthread ends the same way however the work ended: the Bot's last line (for example
+  "Stopped, as you asked"), then a line with the Bot and where the work stands: **Done**,
+  **Stopped** or **Couldn't finish**, in the subthread, after a reload and on a phone alike. Where
+  the work stands also shows on its line in your chat. A step your **Stop** cut off says
+  **Stopped**, and so does a question or a request for you that it cut off, which then has nothing
+  to answer; a step cut off for any other reason, that nothing carries on, says **interrupted**.
+  After you hand the subthread back, a step that waited for you reads as under way until the Bot
+  has done it. Work you stopped isn't listed for review, in Inbox or under **For review**. Use
+  **Try again** on work that couldn't finish.
 - **Review.** When the Bot is waiting on you in a subthread it's driving, the line that says it
   **is driving** names what it waits for instead: **Review approval** for an action it needs you to
   allow, **Review pause** for work that stopped at its limit, and **Review request** for something
@@ -821,7 +827,8 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   once, in the list above the message box, never again as a line in the chat.
 - **Follow a piece of work.** The line under the Bot's reply shows both Bots' pictures and the
   work's title, with three dots while it's working; point at it to see who's on it and where it
-  stands. Work you stopped reads **Stopped**. Where the Bot said what the work should achieve when it
+  stands. Work that has ended says how beside its title: **Done**, **Stopped** or **Couldn't
+  finish**. Where the Bot said what the work should achieve when it
   handed it out, a line starting **Goal:** says it. Work OpenBot holds to a limit shows it beside its
   title, and on that line: **Draft only** work may read and draft, but never sends, shares,
   publishes or pays, and **Read only** work changes nothing. Press the title to open its subthread.
@@ -834,7 +841,8 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   of work) and it shows one card with every piece of work in this chat it will stop, each with
   where it stands now. **Allow** stops them all at once; you're asked once, for the whole set. What
   each had already done stays done. Work that finished while the card waited is left as it is.
-  Afterwards the card in your chat lists each piece of work as **Stopped** (or **Already
+  Afterwards the card in your chat lists each piece of work where it stands now, read from the
+  work itself: still working until the stop reaches it, then **Stopped** (or **Already
   finished**), and each opens its subthread. Only this chat's work is stopped: work the Bot starts
   later, other Bots' work, and routines aren't touched.
 - **Answer a Bot that's driving.** In a subthread the Bot drives, the message box is locked, but you
