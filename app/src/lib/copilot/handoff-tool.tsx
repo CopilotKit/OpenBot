@@ -53,6 +53,11 @@ export function HandoffTool() {
       const line = (
         <ToolLine
           label={asked ? `Asked ${asked}` : "Asked another Bot"}
+          /*
+           * A refused hand-off was never asked, so it says what was tried, as every refused step
+           * does through the same line: "Blocked: Ask Ledger", never "Blocked: Asked Ledger".
+           */
+          attempted={asked ? `Ask ${asked}` : "Ask another Bot"}
           detail={given?.task}
           running={running}
           refused={!running && refused(result)}

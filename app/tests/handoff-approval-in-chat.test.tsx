@@ -103,12 +103,12 @@ const handedOff: Message[] = [
   },
 ];
 
-function draw() {
+function draw(messages: Message[] = handedOff) {
   return render(
     <QueryClientProvider client={queryClient}>
       <CopilotKitProvider>
         <HandoffTool />
-        <ChatTranscript busy={false} messages={handedOff} restoring={false} />
+        <ChatTranscript busy={false} messages={messages} restoring={false} />
       </CopilotKitProvider>
     </QueryClientProvider>,
   );
@@ -241,6 +241,24 @@ test("a hand-off the person asks before draws its card in the conversation", asy
   expect(card.getByText("Ask Pipeline Bot")).toBeTruthy();
   expect(card.getByRole("radio", { name: "Allow once" })).toBeTruthy();
   expect(card.getByRole("radio", { name: "Deny" })).toBeTruthy();
+});
+
+/*
+ * Seen in real use: a refused hand-off read "Blocked: Asked Ledger", as if it had been asked. Like
+ * every refused step, it says what was tried.
+ */
+test("a refused hand-off says what was tried, as every refused step does", async () => {
+  const view = draw([
+    ...handedOff,
+    {
+      id: "t1",
+      role: "tool",
+      toolCallId: CALL,
+      content: "Refused: Pipeline Bot isn't one of the Bots you can ask.",
+    },
+  ]);
+  expect(await view.findByText("Blocked: Ask Pipeline Bot")).toBeTruthy();
+  expect(view.queryByText("Blocked: Asked Pipeline Bot")).toBeNull();
 });
 
 test("with nothing waiting, the hand-off is the line it always was", async () => {
