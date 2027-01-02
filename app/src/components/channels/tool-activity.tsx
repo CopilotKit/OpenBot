@@ -2369,6 +2369,7 @@ export function ToolActivity({
         detail={asides.length ? asides.join(" · ") : undefined}
         running={running || thinking !== undefined}
         announce={thinking !== undefined}
+        cutOff={!running && steps.some((step) => step.interrupted)}
       >
         {list}
       </ToolLine>

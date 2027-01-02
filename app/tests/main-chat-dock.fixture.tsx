@@ -20,6 +20,7 @@ import {
   type ChannelPage,
   channelKeys,
 } from "@/lib/channels/queries";
+import { EscalationTool } from "@/lib/copilot/escalation-tool";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import {
   TranscriptScrollerReport,
@@ -149,6 +150,8 @@ if (root)
   createRoot(root).render(
     <QueryClientProvider client={queryClient}>
       <CopilotKitProvider credentials="include" runtimeUrl="/api/copilotkit">
+        {/* The app's renderer for a Bot's question, which the app mounts in its provider. */}
+        <EscalationTool />
         <TooltipProvider>
           <RouterProvider router={router as never} />
         </TooltipProvider>
