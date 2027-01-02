@@ -112,6 +112,11 @@ type Scene = {
   opening: Opening | null;
   /** Whether the next run finishes, rather than ending in `ending`. */
   finishes: boolean;
+  /**
+   * Whether the run ends as soon as it begins, before it does anything: in `ending`, or, where it
+   * `finishes`, with the Bot's one-line answer (`ANSWERED`).
+   */
+  atOnce: boolean;
 };
 /** A conversation opened while its Bot works: what was asked, Stop, and its history, held back. */
 type Opening = {
@@ -139,8 +144,12 @@ const fresh = (over: Partial<Scene> = {}): Scene => ({
   last: null,
   opening: null,
   finishes: false,
+  atOnce: false,
   ...over,
 });
+
+/** The Bot's answer to a run that `finishes` `atOnce`. */
+const ANSWERED = "You're free 10:00-10:30 and 13:00-13:30 tomorrow.";
 
 const json = (body: unknown, status = 200) =>
   Response.json(body, {
@@ -211,6 +220,40 @@ function run(
 ): Response {
   scene.runs += 1;
   const { threadId, runId } = input;
+  if (scene.atOnce) {
+    // The runtime keeps a message once by its id (`persistedInputMessages`), whatever the run comes to.
+    const seen = new Set(
+      scene.stored.map((message) => (message as { id: string }).id),
+    );
+    const asked = input.messages.filter(
+      (message) => message.role === "user" && !seen.has(message.id),
+    );
+    const reply = `answer-${runId}`;
+    const events = [
+      { type: "RUN_STARTED", threadId, runId },
+      ...(scene.finishes
+        ? [
+            { type: "TEXT_MESSAGE_START", messageId: reply, role: "assistant" },
+            { type: "TEXT_MESSAGE_CONTENT", messageId: reply, delta: ANSWERED },
+            { type: "TEXT_MESSAGE_END", messageId: reply },
+            { type: "RUN_FINISHED", threadId, runId },
+          ]
+        : [{ type: "RUN_ERROR", message: scene.ending }]),
+    ];
+    scene.recorded.push(...events);
+    scene.last = {
+      id: runId,
+      outcome: scene.finishes ? "succeeded" : "failed",
+    };
+    scene.stored = [
+      ...scene.stored,
+      ...asked,
+      ...(scene.finishes
+        ? [{ id: reply, role: "assistant", content: ANSWERED }]
+        : []),
+    ];
+    return stream(events, events.length, 0);
+  }
   const opening = `opening-${runId}`;
   const promise = `promise-${runId}`;
   const step = `step-${runId}`;
@@ -687,6 +730,64 @@ describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
             await stop();
           }
         }, 120_000);
+
+  /*
+   * FOUND ON STAGING (1 JAN 2027). A run began, then failed before it did anything (a read it could
+   * have gone without), and the words went back in the box; sent again, the turn held the message
+   * twice. The message stays once, the box stays empty, and the notice's Try again runs the same
+   * message again, as ChatGPT's Regenerate does.
+   */
+  const PROVIDER_FAILED =
+    "The model's provider had a problem, so the Bot stopped.";
+  for (const engine of engines)
+    for (const window of [
+      { width: 390, height: 844 },
+      { width: 1280, height: 800 },
+    ])
+      test(`a turn that failed before it did anything keeps its message once with the box empty, and Try again runs it again, in ${engine}, ${window.width}px`, async () => {
+        const { origin, scene, stop } = stage({
+          atOnce: true,
+          ending: PROVIDER_FAILED,
+        });
+        const browser = browsers.get(engine);
+        if (!browser) throw new Error(`no ${engine}`);
+        const page = await browser.newPage({
+          viewport: window,
+          colorScheme: "light",
+          reducedMotion: "reduce",
+        });
+        page.on("pageerror", (error) => console.error(error));
+        const name = (step: string) =>
+          `failed-at-once-${step}-${engine}-${window.width}`;
+        try {
+          await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
+          await send(page, ASKED);
+          const stopped = page.getByTestId("transcript-stopped");
+          await stopped.waitFor({ timeout: 15_000 });
+          const box = await composer(page);
+          await shoot(page, name("1-failed"));
+          expect((await box.innerText()).trim()).toBe("");
+          expect(await page.getByText(ASKED).count()).toBe(1);
+          const again = stopped.getByRole("button", { name: "Try again" });
+          expect(await again.count()).toBe(1);
+
+          scene.finishes = true;
+          await again.click();
+          await page.getByText(ANSWERED).first().waitFor({ timeout: 15_000 });
+          await composer(page);
+          await shoot(page, name("2-tried-again"));
+          expect(await page.getByText(ASKED).count()).toBe(1);
+          expect(await page.getByTestId("transcript-stopped").count()).toBe(0);
+          expect(
+            scene.stored.filter(
+              (message) => (message as { role: string }).role === "user",
+            ),
+          ).toHaveLength(1);
+        } finally {
+          await page.close();
+          await stop();
+        }
+      }, 120_000);
 
   /** A page for the checks below, which hold at any size: phone width, light. */
   async function phone(engine: string, theme: "light" | "dark" = "light") {

@@ -4315,17 +4315,17 @@ export function ChannelChat({
      * draws the Stop button must come down before this throws. Throwing from inside would leave
      * `runsInFlight` high for a run that has already ended.
      *
-     * WHAT THE THROW REACHES, so it is clear this is a message and not a crash. The composer's
-     * `catch` puts the words and the chips back; `conversation-view.tsx` puts a drained queue back
-     * as retryable entries carrying their files. Nothing here reports the failure — `runError` was
-     * already set from the same `fail` that set this, and the transcript already draws it — so this
-     * adds a retry, not a second sentence.
+     * WHAT THE THROW REACHES, so it is clear this is a message and not a crash. It is thrown only for
+     * a turn whose run never began (below). The composer's `catch` puts the words and the chips back;
+     * `conversation-view.tsx` puts a drained queue back as retryable entries carrying their files.
+     * Nothing here reports the failure — `runError` was already set from the same `fail` that set
+     * this, and the transcript already draws it — so this adds a retry, not a second sentence.
      *
      * THE MESSAGE STAYS ON SCREEN. `deliver` added it above and nothing takes it away: it is what
      * the failed turn WAS, it is what the notice under it is about, and removing it would delete a
-     * partial answer that a mid-stream failure had already produced. The restored draft beside it
-     * is the retry, the same way a failed composer send has always put its words back while the
-     * transcript kept the turn.
+     * partial answer that a mid-stream failure had already produced. The retry is the notice's Try
+     * again: for a run that never began, the words back in the box (`sendUnsentAgain`); for one that
+     * began and did nothing, the same message run again under its own id (`tryTurnAgain`).
      */
     /*
      * EXCEPT A TURN THAT HAD ALREADY DONE SOMETHING. Its message was sent and acted on, so it is
@@ -4349,7 +4349,8 @@ export function ChannelChat({
      * send again (`forgetUnsent` ran as it began). FOUND ON STAGING (1 Jan 2027): a run began, then
      * ended in a RUN_ERROR before it did anything, and its words went back in the box; sent again,
      * the conversation held the message twice. Claude and ChatGPT keep a message they accepted in the
-     * conversation when its answer fails, with the box empty, and offer a retry under it.
+     * conversation when its answer fails, with the box empty, and offer a retry under it: here the
+     * notice's Try again runs the same message again, once (`tryTurnAgain`).
      */
     if (
       turnFailure.current !== null &&
@@ -4554,6 +4555,22 @@ export function ChannelChat({
         target.setMessages(target.messages.filter(({ id }) => id !== failed));
     }
     setUnsentTurn(null);
+  };
+
+  /**
+   * TRY AGAIN ON A TURN THE SERVER BEGAN AND THAT FAILED BEFORE IT DID ANYTHING: the same message run
+   * again, as itself (`sendAgain`: its id, words, skill and files), with no second message. The
+   * server keeps a message once by its id (the runtime stores only the ids its thread does not have),
+   * so the conversation and the Bot both have it once, as ChatGPT's Regenerate runs a failed answer
+   * again under the same message. A run that never began this time is said as not sent, its words in
+   * the box, as any send that never left is.
+   */
+  const tryTurnAgain = (message: Message) => {
+    void sendAgain(message).catch((error: unknown) =>
+      sayUnsaid(error, {
+        noBox: { text: wordsOf(message), attachments: attachmentsOf(message) },
+      }),
+    );
   };
 
   /**
@@ -5688,6 +5705,36 @@ export function ChannelChat({
         }
       : next;
   /*
+   * THE TURN THE NOTICE'S TRY AGAIN RUNS AGAIN (`tryTurnAgain`): one the server began and that failed
+   * before it did anything, so the person's message is the last thing in the conversation. Read off
+   * the screen, so it is offered after a reload as well. Not a turn whose words are back in the box
+   * (`unsentTurn`, which Try again sends from there), one the person stopped, one cut off or left
+   * after a decision (Continue), one that goes on by itself at a usage limit's reset, one refused for
+   * the person (said under its message, and refused again if sent again), one whose failure says
+   * sending again can't go until somebody changes something (`sendsAgain`), nor OpenBot holding off.
+   * A turn that did something has the Bot's work after the message, and is never run again.
+   */
+  const lastShown = transcript.at(-1);
+  const failedTurn =
+    shownEnding !== null &&
+    turnsInFlight === 0 &&
+    unsentTurn === null &&
+    !(shownEnding instanceof Error) &&
+    shownEnding !== stoppedAsSuch &&
+    shownEnding !== leftEnding &&
+    shownEnding.message !== NOT_SENT &&
+    shownEnding.message !== TURN_STOPPED &&
+    shownEnding.message !== STOP_FAILED &&
+    shownEnding.resumesAt === undefined &&
+    !carriesOn(shownEnding.message) &&
+    sendsAgain(shownEnding) &&
+    lastShown !== undefined &&
+    lastShown.role === "user" &&
+    lastShown.id === ask &&
+    !shownRefusals.has(lastShown.id)
+      ? lastShown
+      : null;
+  /*
    * Said under the turn, so not under its step as well: the step's own line gives way while the
    * turn's notice is up (`LeftSaidUnderTurn`).
    */
@@ -6459,12 +6506,16 @@ export function ChannelChat({
                * backend out of reach, the runtime refusing it, a connected Bot that couldn't be
                * reached. Not one whose failure says sending again can't go until somebody changes
                * something: decided by its code and `retryable`, never its words (`sendsAgain`).
+               * A TURN THE SERVER BEGAN AND THAT FAILED BEFORE IT DID ANYTHING (`failedTurn`) is run
+               * again as itself, with no second message and nothing in the box (`tryTurnAgain`).
                */
               {...(shownEnding !== null &&
               (shownEnding.message === NOT_SENT ||
                 (unsentTurn !== null && sendsAgain(shownEnding)))
                 ? { onSendUnsent: sendUnsentAgain }
-                : {})}
+                : failedTurn !== null
+                  ? { onSendUnsent: () => tryTurnAgain(failedTurn) }
+                  : {})}
               carryOn={
                 shownEnding !== null &&
                 // Nor one that goes on by itself at a usage limit's reset: there is nothing to press.
