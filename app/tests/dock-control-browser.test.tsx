@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect } from "bun:test";
+import { isBareAffirmation } from "@openbot/shared/affirmation-words";
 import type { Browser, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
@@ -32,8 +33,9 @@ setDefaultTimeout(60_000);
  *   goes back to the message box (R48);
  * - a read of the requests that fails keeps what was known, says some may be missing and offers Retry;
  *   with nothing known it still says so, never an all-clear (R49);
- * - "yes" sent in the message box is a message; the approval still waiting comes forward, undecided
- *   (R50);
+ * - "yes" sent in the message box while a request waits is held by the server, never sent: the
+ *   request comes forward, undecided, the words stay in the box and it is heard; a longer message
+ *   still sends (R50);
  * - a draft in the box and a reply to a request are kept apart; Escape closes the reply and the box's
  *   own draft comes back; the reply belongs to that request at that version only (T2);
  * - a question answered in the Inbox is closed in the Bot's dock too, by the same id, and the next
@@ -110,6 +112,8 @@ const api = {
   /** The list read fails (a 503), until set back. */
   listFails: false,
   listReads: 0,
+  /** Runs held for a request (REQUEST_WAITING): never started. */
+  held: 0,
 };
 
 const json = (body: unknown, status = 200) =>
@@ -183,6 +187,41 @@ async function answered(
 ): Promise<Response | undefined> {
   const url = new URL(incoming.url);
   const path = url.pathname;
+  /*
+   * A run that only agrees, from an app that names request-held, while a request waits: held, as the
+   * server's gate holds it (REQUEST_WAITING, naming the newest request waiting here).
+   */
+  if (path.endsWith("/run") && incoming.method === "POST") {
+    const run = (await incoming.json()) as {
+      messages?: { role?: string; content?: unknown }[];
+    };
+    const last = run.messages?.at(-1);
+    const waiting = open()[0];
+    if (
+      waiting &&
+      last?.role === "user" &&
+      isBareAffirmation(String(last.content ?? "")) &&
+      (incoming.headers.get("OpenBot-Capabilities") ?? "")
+        .split(" ")
+        .includes("request-held")
+    ) {
+      api.held += 1;
+      return json(
+        {
+          type: "https://open.bot/errors/request-waiting",
+          title: "A request waits on you here.",
+          status: 422,
+          detail: "Your Bot is waiting on you. Answer on its card.",
+          code: "REQUEST_WAITING",
+          category: "conflict",
+          retryable: false,
+          heldFor: { requestId: waiting.id, kind: waiting.kind },
+        },
+        422,
+      );
+    }
+    return undefined;
+  }
   if (path === `${ORG}/deployment`)
     return json({
       generativeUi: true,
@@ -268,6 +307,7 @@ beforeEach(() => {
   api.answers = [];
   api.listFails = false;
   api.listReads = 0;
+  api.held = 0;
 });
 
 async function opened(
@@ -418,32 +458,50 @@ describe.skipIf(!asked)("the dock's control", () => {
       await expectSettled(() => dock(page).getByRole("alert").count()).toBe(0);
     }, 120_000);
 
-    test(`"yes" in the box is a message: the approval comes forward undecided, and the keyboard stays in the box, in ${engine}`, async () => {
+    test(`"yes" in the box is held, never sent: the request it waits on comes forward undecided, the words and the keyboard stay in the box, and it is heard, in ${engine}`, async () => {
       api.requests = [
-        approval("invite", "Send the invite to Sam"),
         request({ id: "drafts", subject: "Include drafts?" }),
+        approval("invite", "Send the invite to Sam"),
       ];
       const page = await opened(engine);
       await dock(page).waitFor({ timeout: 20_000 });
-      // The question is the one shown; the approval waits behind it.
+      // The approval is the one shown: it is the newest.
       await expectSettled(() => heading(page).textContent()).toBe(
-        "Include drafts?",
+        "Send the invite to Sam",
       );
       await box(page).click();
       await page.keyboard.insertText("yes");
       await sendable(page);
       await page.keyboard.press("Enter");
-      await expectSettled(() => server.scene().runs.length).toBe(1);
-      // Sent as a message, and nothing granted.
-      expect(server.scene().runs[0]).toBe("yes");
-      // The approval is where the decision is made: forward, with its own Allow.
-      await expectSettled(() => heading(page).textContent()).toBe(
-        "Send the invite to Sam",
-      );
-      await dock(page).getByRole("button", { name: "Allow once" }).waitFor();
+      // Held by the server: no run started, nothing posted, nothing granted.
+      await expectSettled(() => api.held).toBe(1);
+      expect(server.scene().runs).toEqual([]);
       expect(api.answers).toEqual([]);
+      // The approval is where the decision is made: forward, with its own Allow.
+      await dock(page).getByRole("button", { name: "Allow once" }).waitFor();
+      // The words stay in the box, which keeps the keyboard, and nothing says it failed.
+      await expectSettled(async () => (await typed(page)).trim()).toBe("yes");
       expect(await keyboardIn(page)).toBe("box");
-      await shoot(page, shots, `dock-yes-brings-approval-${engine}`);
+      await expectSettled(() => page.getByText("wasn't sent").count()).toBe(0);
+      // A screen reader hears that it still waits, in the dock's polite live region.
+      await expectSettled(
+        async () =>
+          (
+            (await page
+              .locator('[role="status"][aria-atomic="true"]')
+              .textContent()) ?? ""
+          ).trim().length > 0,
+      ).toBe(true);
+      await shoot(page, shots, `dock-yes-held-${engine}`);
+
+      // A longer message still sends, as any message does.
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.insertText("yes, but use EMEA");
+      await sendable(page);
+      await page.keyboard.press("Enter");
+      await expectSettled(() => server.scene().runs.length).toBe(1);
+      expect(server.scene().runs[0]).toBe("yes, but use EMEA");
+      expect(api.answers).toEqual([]);
     }, 120_000);
 
     test(`T2: a reply is kept apart from the box's draft; Escape brings the draft back; the reply is that version's alone, in ${engine}`, async () => {

@@ -12,6 +12,7 @@ import { useComputerControl } from "@/lib/computers/use-control";
 import {
   findPendingTool,
   type HandoffAgent,
+  type HandoffRunInput,
   resumeHandoffTask,
 } from "@/lib/copilot/handoff-resume";
 import { useNoBotComputers } from "@/lib/deployment/queries";
@@ -27,7 +28,8 @@ export function HandoffResumeNotice({
   botId: string;
   agent: HandoffAgent;
   ready: boolean;
-  run: () => Promise<unknown>;
+  /** Carries the task on: a run of the conversation's agent, with the `resume` it is given. */
+  run: (input: HandoffRunInput) => Promise<unknown>;
 }) {
   const [pending, setPending] = useState<PendingHandoff | null>(null);
   const [busy, setBusy] = useState(false);

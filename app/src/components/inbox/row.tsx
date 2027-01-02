@@ -29,6 +29,8 @@ import {
   rowNote,
   rowWhen,
 } from "@/lib/inbox/model";
+import { useRoutineSkips } from "@/lib/inbox/routine-skips";
+import { skippedRunsWords } from "@/lib/planning/records";
 import { handedOn, useRosterNames } from "@/lib/requests/asker";
 import { entryPlace } from "@/lib/tasks-list/place";
 import { InboxAnswer } from "./answer";
@@ -133,7 +135,13 @@ export function InboxRow({
     entry.state === "dismissed" && entry.dismissedAt
       ? { doneAt: entry.dismissedAt, updatedAt: entry.updatedAt }
       : entry;
-  const meta = [from, rowNote(entry, day) || rowWhen(when, day)]
+  // A routine's run that waits here holds the routine's times: "Bot · 10:51 AM · 2 runs skipped".
+  const skipped = useRoutineSkips(entry);
+  const meta = [
+    from,
+    rowNote(entry, day) || rowWhen(when, day),
+    skipped > 0 ? skippedRunsWords(skipped) : "",
+  ]
     .filter(Boolean)
     .join(" · ");
   const findingHref =
@@ -278,6 +286,7 @@ export function InboxRow({
       data-entry-kind={entry.kind}
       data-expanded={expanded ? "" : undefined}
       data-dismissable={onDismiss ? "" : undefined}
+      data-routine-skipped={skipped > 0 ? skipped : undefined}
       data-speed={entry.speed}
       data-state={entry.state}
       data-closed={closed ? "" : undefined}

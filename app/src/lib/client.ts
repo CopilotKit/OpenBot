@@ -19,6 +19,7 @@ import {
   CONVERSATION_WORK_TURN,
   capabilitiesValue,
   DATA_CHANGED,
+  REQUEST_HELD,
   SHARED_CONVERSATIONS,
 } from "@openbot/shared/client-capabilities";
 import { CLIENT_HEADER, clientToken } from "@openbot/shared/client-version";
@@ -32,6 +33,7 @@ import {
   renewalRequired,
   renewHostedSignIn,
   SIGN_IN_HEADER,
+  waitForRenewal,
 } from "@/lib/auth/renewal";
 import {
   givenUpRequest,
@@ -78,6 +80,9 @@ export const CLIENT_NAME = clientToken("web");
  *   (lib/live/apply-hints.ts) instead of on a timer. No REST answer reads it.
  * - `shared-conversations`: shared conversations are listed and opened, on the group screen whatever
  *   their number of Bots (lib/channels/kind.ts), and the conversation events socket tells about them.
+ * - `request-held`: a message that only agrees, sent while a request waits on the person, is held for
+ *   it and never sent; the request comes forward in the dock and the words stay in the box
+ *   (lib/requests/held-for.ts).
  */
 export const PAGE_CAPABILITIES: readonly string[] = [
   COMPUTER_STEP_TAKEN,
@@ -85,6 +90,7 @@ export const PAGE_CAPABILITIES: readonly string[] = [
   ARTIFACT_ACTIVITY,
   DATA_CHANGED,
   SHARED_CONVERSATIONS,
+  REQUEST_HELD,
 ];
 
 /** {@link PAGE_CAPABILITIES} as the header and the conversation events socket carry it. */
@@ -207,7 +213,8 @@ function answeredByAPage(response: Response): boolean {
  * The most requests this page has in flight to its OpenBot at once. One more waits its turn here,
  * in the order it was asked, rather than going out.
  *
- * WHY. OpenBot answers a person's requests only so many at once on each server (24 by default), and
+ * WHY. OpenBot answers a person's requests only so many at once on each server (12 on OpenBot
+ * Cloud, 24 on a server of your own unless set), and
  * refuses one more with a 429. A screen that asks one request per item it shows (every Bot's
  * skills on the home page, every team on a list) used to send them all together: in an organization
  * of 50 Bots the home page had 50 in flight and was refused (2026-12-09). Browsers used to hold a
@@ -215,16 +222,24 @@ function answeredByAPage(response: Response): boolean {
  * hundred streams at once, and nothing did. This holds every request the app sends through this
  * file, so no screen, today's or one written later, can burst past the server's limit.
  *
- * WHY 12. Half the server's 24: one page alone is never refused, and a second tab or OpenBot
- * Desktop beside it still fits. Not the browsers' old 6: a conversation opening asks for more than
- * 6 things at once, and at 6 the rest waited a whole round trip before going out.
+ * WHY 4. A third of the fewest a server takes from one person at once: OpenBot Cloud takes 12 (a
+ * server of your own, 24 unless set), so two tabs together hold 8, well inside it, and a third tab
+ * or OpenBot Desktop beside them still fits. Below the browsers' own number over HTTP/1.1 (Chrome
+ * queues a request while "there are already six TCP connections open for this origin": its
+ * DevTools network reference). A safety net only: a screen keeps its load small by asking each
+ * thing once (`SAME_SCREEN_MS`, query-client.ts), so few wait their turn.
+ *
+ * FOUND ON STAGING (builds 332 to 340, 1 Jan 2027): at 12 (half of 24) one tab alone had as many in
+ * flight as OpenBot Cloud takes, and with two tabs a Bot's chat and its computer page were refused
+ * on reads at random ("Try again in a second"): 30 in flight at once across the two. At 6, two tabs
+ * would meet the 12 exactly.
  *
  * WHAT IT COUNTS. A request from the moment it is sent until its answer's status and headers
  * arrive: the moment the server gives its place back too, since a streamed answer holds none while
  * it streams (an artifact's page asking its model). The conversation's runtime and the sockets do
  * not come through here, and the server does not count them either.
  */
-export const REQUESTS_AT_ONCE = 12;
+export const REQUESTS_AT_ONCE = 4;
 
 let inFlight = pLimit(REQUESTS_AT_ONCE);
 
@@ -578,8 +593,8 @@ async function refusal(
    */
   if (error.code === PLAN_REQUIRED) showCardNeeded(error.body ?? {});
   /*
-   * A hosted OpenBot's sign-in needing renewal, which is never being signed out: renewed in the
-   * background, and the write it interrupted is sent again once the page is back.
+   * A hosted OpenBot's sign-in needing renewal, which is never being signed out: offered in place,
+   * and the write it interrupted is kept, to be sent again once renewed (lib/auth/renewal.ts).
    */
   if (renew !== false && renewalRequired(error))
     renewHostedSignIn(
@@ -609,13 +624,26 @@ export async function clientRequest(
   // A 304 is an answer only to a request that named the copy it holds (`If-None-Match`).
   if (response.status === 304 && new Headers(init.headers).has("If-None-Match"))
     return response;
-  if (!response.ok)
-    throw await refusal(
+  if (!response.ok) {
+    const error = await refusal(
       response,
       fallback,
       renew === false ? undefined : { path, init },
       renew,
     );
+    /*
+     * A write refused for renewal waits where it was made while the person confirms it's them in the
+     * renewal's own window, and is then sent again, once, with its own Idempotency-Key, so its screen
+     * shows the answer (an invitation sent) rather than a sign-in page (lib/auth/renewal.ts).
+     */
+    const renewal =
+      renew !== false && renewalRequired(error)
+        ? waitForRenewal(init.method)
+        : null;
+    if (renewal && (await renewal))
+      return clientRequest(path, init, fallback, renew, onUploadProgress);
+    throw error;
+  }
   return response;
 }
 
@@ -646,11 +674,17 @@ export async function client<T>(
 
   const response = await send(path, options);
 
-  if (!response.ok)
-    throw await refusal(response, options.fallback, {
-      path,
-      init: initOf(options),
-    });
+  if (!response.ok) {
+    const init = initOf(options);
+    const error = await refusal(response, options.fallback, { path, init });
+    // A write refused for renewal waits for it, then is sent again, as in `clientRequest`.
+    const renewal = renewalRequired(error) ? waitForRenewal(init.method) : null;
+    if (renewal && (await renewal))
+      return typeof keyOrOptions === "string"
+        ? client<T>(path, keyOrOptions, maybeOptions)
+        : client(path, keyOrOptions);
+    throw error;
+  }
 
   if (key === undefined) return response;
 

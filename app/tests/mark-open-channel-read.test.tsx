@@ -3,7 +3,12 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { act } from "react";
-import { runEndedIn, useMarkOpenChannelRead } from "@/lib/channels/mark-read";
+import {
+  MARK_SETTLE_MS,
+  readThrough,
+  runEndedIn,
+  useMarkOpenChannelRead,
+} from "@/lib/channels/mark-read";
 import {
   CONVERSATIONS_PATH,
   conversationPage,
@@ -59,8 +64,11 @@ const row = (id: string, lastReadAt: string | null) => ({
 });
 
 const writes: string[] = [];
+/** What each write said, as JSON, or null for none. */
+const bodies: unknown[] = [];
 function serving(readAt: string | null, rows = ["group-1"]) {
   writes.length = 0;
+  bodies.length = 0;
   // What the server holds: a mark-read moves it, as the real one does.
   let lastReadAt = readAt;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -68,6 +76,9 @@ function serving(readAt: string | null, rows = ["group-1"]) {
     const path = String(input).split("?")[0];
     if (method !== "GET") {
       writes.push(`${method} ${String(input)}`);
+      bodies.push(
+        typeof init?.body === "string" ? JSON.parse(init.body) : null,
+      );
       if (!path.endsWith("/mark-read")) return problem(404, "Not found.");
       lastReadAt = "2026-10-09T11:00:00.000Z";
       return noContent();
@@ -174,6 +185,24 @@ test("a run that ends in a conversation the list does not hold is read when the 
   );
   await settled();
   expect(writes).toHaveLength(1);
+});
+
+test("a turn's end, its newest message and its line arriving moments apart mark the conversation once, through the newest message", async () => {
+  serving(null, []);
+  draw("task-thread");
+  await waitFor(() => expect(writes).toHaveLength(1));
+  writes.length = 0;
+  // The run ends, then its newest message is drawn, then another run ends, each a moment apart.
+  act(() => runEndedIn("task-thread"));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  act(() => readThrough("task-thread", "message-9"));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  act(() => runEndedIn("task-thread"));
+  await new Promise((resolve) => setTimeout(resolve, MARK_SETTLE_MS + 300));
+  expect(writes).toEqual([
+    "POST /api/v2/organizations/default/conversations/task-thread/mark-read",
+  ]);
+  expect(bodies.at(-1)).toEqual({ messageId: "message-9" });
 });
 
 test("a run that ends while the person is away is read once they come back, not before", async () => {

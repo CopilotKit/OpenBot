@@ -111,32 +111,37 @@ export function sectionAddress(
 }
 
 /**
- * The section a page belongs to, by its address: the one whose address is the longest prefix, so
- * an Admin settings page is Admin settings' and /admin/usage is Usage's. General's /settings is a
- * prefix of every Settings page, so it counts only for itself and for the pages opened from it
- * (Your profile, Help, Import, Account access: their parent, below).
+ * The section a page belongs to, as the design lights it (`activeSection` in its prototype: follow
+ * the page's parents up to a section). A section's own address is that section. Any other page is
+ * its parent's section (below), so Invoices, at /settings/organization/invoices but opened from
+ * Billing, lights Billing. A page with no parent listed is the section whose address is the longest
+ * prefix of its own, so a Bot admin page is Admin settings'. General's /settings is a prefix of
+ * every Settings page, so it counts only for itself.
  */
 export function sectionOf(
   pathname: string,
   exists: (path: string) => boolean,
 ): SettingsSection | undefined {
+  const path =
+    pathname.length > 1 && pathname.endsWith("/")
+      ? pathname.slice(0, -1)
+      : pathname;
+  const own = SETTINGS_SECTIONS.find((section) =>
+    section.to.some((to) => to === path && exists(to)),
+  );
+  if (own) return own;
+  const parent = settingsParent(path)?.linkProps.to;
+  if (typeof parent === "string" && parent !== path)
+    return sectionOf(parent, exists);
   let best: { section: SettingsSection; length: number } | undefined;
   for (const section of SETTINGS_SECTIONS) {
     for (const to of section.to) {
-      if (!exists(to)) continue;
-      const inside =
-        to === "/settings"
-          ? pathname === "/settings" || pathname === "/settings/"
-          : pathname === to || pathname.startsWith(`${to}/`);
-      if (inside && (!best || to.length > best.length))
+      if (to === "/settings" || !exists(to)) continue;
+      if (path.startsWith(`${to}/`) && (!best || to.length > best.length))
         best = { section, length: to.length };
     }
   }
-  if (best) return best.section;
-  const parent = settingsParent(pathname)?.linkProps.to;
-  return typeof parent === "string" && parent !== pathname
-    ? sectionOf(parent, exists)
-    : undefined;
+  return best?.section;
 }
 
 /**
@@ -145,6 +150,11 @@ export function sectionOf(
  * page has none: its Back leaves Settings ("‹ Home").
  */
 const PARENTS: readonly { under: string; back: Back }[] = [
+  // One Bot's spend limit, opened from Monthly spend (the design's `setBudget` under `limits`).
+  {
+    under: "/admin/spend/",
+    back: { label: "Monthly spend", linkProps: { to: "/admin/spend" } },
+  },
   {
     under: "/admin/",
     back: { label: "Admin settings", linkProps: { to: "/admin" } },
@@ -249,11 +259,32 @@ function each(unders: readonly string[], back: Back) {
 type Back = { label: string; linkProps: LinkOptions };
 
 export function settingsParent(pathname: string): Back | undefined {
+  return parentEntry(pathname)?.back;
+}
+
+/** The first entry the page sits under, and whether it names the page itself rather than a group. */
+function parentEntry(
+  pathname: string,
+): { under: string; back: Back } | undefined {
   return PARENTS.find(({ under }) =>
     under.endsWith("/")
       ? pathname.startsWith(under)
       : pathname === under || pathname.startsWith(`${under}/`),
-  )?.back;
+  );
+}
+
+/**
+ * The parent Settings names for this page itself (an entry that is the page's own address, not a
+ * group's `/…/`), which wins over the Back a page gives of its own: that one was written for today's
+ * design, where the page may sit elsewhere (Invoices goes back to Organization there, to Billing in
+ * Settings, as the design has it). A page under a group entry keeps its own Back, which may name
+ * something nearer (a connector, a Bot) than the group.
+ */
+export function settingsOwnParent(pathname: string): Back | undefined {
+  const entry = parentEntry(pathname);
+  return entry && !entry.under.endsWith("/") && entry.under === pathname
+    ? entry.back
+    : undefined;
 }
 
 /**

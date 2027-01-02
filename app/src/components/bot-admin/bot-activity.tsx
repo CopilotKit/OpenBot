@@ -83,6 +83,7 @@ export function BotActivity({
       <BotRunTraceView
         botId={botId}
         onBack={() => openTrace(null)}
+        onOpenRun={openTrace}
         runId={trace}
       />
     );

@@ -1,5 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { keptByThePage } from "@/lib/page-memory";
+import { personalMemory } from "@/lib/personal-memory";
 
 /**
  * A MESSAGE THE SERVER HAS NOT CONFIRMED YET, BY CONVERSATION (R14).
@@ -13,7 +14,8 @@ import { keptByThePage } from "@/lib/page-memory";
  */
 export type Unconfirmed = { id: string; words: string };
 
-const held = new Map<string, Unconfirmed>();
+/** The person's own words (`personalMemory`), so the next person in this tab never sees them. */
+const held = personalMemory<Unconfirmed>("openbot:unconfirmed:");
 const listeners = new Map<string, Set<() => void>>();
 
 function tell(conversationId: string) {
@@ -60,8 +62,7 @@ export function useUnconfirmedIn(
 
 /** Nothing unconfirmed anywhere, as in a tab just opened. */
 export function forgetUnconfirmed(): void {
-  const keys = [...held.keys()];
   held.clear();
-  for (const key of keys) tell(key);
+  for (const key of [...listeners.keys()]) tell(key);
 }
 keptByThePage(forgetUnconfirmed);

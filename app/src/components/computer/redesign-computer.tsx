@@ -26,7 +26,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { agentQueryOptions } from "@/lib/agents/queries";
-import { currentRequestId } from "@/lib/computers/browser-wait";
+import { currentRequestId, pointsAtPanel } from "@/lib/computers/browser-wait";
 import { waitingReason } from "@/lib/computers/control";
 import {
   type PanelView,
@@ -225,8 +225,12 @@ function hostOf(url: string | undefined): string | null {
  * needs, a picture of its screen with View the computer, and Control computer with Cancel request (or, once the
  * person holds the wheel, Open computer with Hand back).
  *
- * With this Bot's computer already open in the side panel, the card is one line that points at the panel, where the
- * same request is answered.
+ * With this Bot's computer already open in the side panel, a request still waiting for the person is one line that
+ * points at the panel, where the same request is answered. Not once they hold the wheel: the Bot waits on them then,
+ * and the conversation says so with Hand back, in the Bot's own conversation and a job's alike. FOUND ON STAGING
+ * (1 Jan 2027): with the panel open, a job's step that waited for the person read only "You have control", so nothing
+ * in the chat said the Bot was waiting, or how to let it go on. ChatGPT's agent says in the chat that it waits for the
+ * person to take back control (help.openai.com/en/articles/11752874).
  */
 export function ComputerRequestCard({
   botId,
@@ -260,7 +264,7 @@ export function ComputerRequestCard({
     if (holding || !panel) watchComputer(botId);
   };
 
-  if (inPanel)
+  if (pointsAtPanel(inPanel, holding))
     return (
       <button
         className="computer-aside-link"
@@ -270,9 +274,7 @@ export function ComputerRequestCard({
         {...finish}
       >
         <IconDeviceDesktop aria-hidden />
-        <span>
-          {holding ? COMPUTER_STATE_WORDS.held : COMPUTER_STATE_WORDS.waiting}
-        </span>
+        <span>{COMPUTER_STATE_WORDS.waiting}</span>
         <IconChevronRight aria-hidden />
       </button>
     );

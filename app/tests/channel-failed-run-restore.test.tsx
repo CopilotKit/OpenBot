@@ -804,9 +804,10 @@ function open(selected = channel) {
 async function send(view: ReturnType<typeof open>, text: string) {
   const user = userEvent.setup({ document: view.container.ownerDocument });
   const box = await view.findByRole("textbox", { name: "Message" });
-  await user.clear(box);
+  // Cleared only when it holds words, as a person would: a box a sent turn already emptied is typed in.
+  if ((box.textContent ?? "") !== "") await user.clear(box);
   await user.type(box, text);
-  await user.click(view.getByRole("button", { name: "Send message" }));
+  await user.click(await view.findByRole("button", { name: "Send message" }));
   return user;
 }
 /** Settled: the history is in and the composer is open again. */
@@ -1025,6 +1026,7 @@ test("a failure that a later run answered is not shown after a reload", async ()
   const live = open();
   await send(live, "Summarise my inbox");
   await live.findByTestId("transcript-stopped");
+  await settled(live, "Summarise my inbox");
   await send(live, "Try again");
   await live.findByText("Here is your inbox summary.");
   expect(live.queryByTestId("transcript-stopped")).toBeNull();
@@ -1566,8 +1568,38 @@ test("a conversation whose last turn the engine refused shows the notice once af
   ).toContain(ASKED);
 });
 
-test("a turn that failed before it did anything hands the words back to send again", async () => {
+/*
+ * FOUND ON STAGING (1 Jan 2027). A run began (the server stored the message), then ended in a
+ * RUN_ERROR before it did anything: a read the run could have gone without failed. The words went
+ * back in the box as if the message had never gone; the person sent them again, and the turn held the
+ * message twice. A send the server accepted keeps its message where it was sent, once, with the box
+ * empty and nothing kept to send again, live and after a reload.
+ */
+test("a turn the server began and then failed before it did anything keeps its message sent once, and the box stays empty", async () => {
   plans = [{ kind: "fails", message: REJECTED }];
+  const live = open();
+  await send(live, "Summarise my inbox");
+  await live.findByTestId("transcript-stopped");
+  await waitFor(() =>
+    expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+  );
+  expect(typed(live)).toBe("");
+  expect(live.getAllByText("Summarise my inbox")).toHaveLength(1);
+  // Not offered as unsent: no Try again that would send it a second time.
+  expect(live.queryByRole("button", { name: "Try again" })).toBeNull();
+
+  // Reloaded: nothing was kept to put back, and the message is there once.
+  cleanup();
+  queryClient.clear();
+  const back = open();
+  await settled(back, "Summarise my inbox");
+  await back.findByTestId("transcript-stopped");
+  expect(typed(back)).toBe("");
+  expect(back.getAllByText("Summarise my inbox")).toHaveLength(1);
+});
+
+test("a turn whose run never began hands the words back to send again", async () => {
+  plans = [{ kind: "breaks" }];
   const live = open();
   await send(live, "Summarise my inbox");
   await live.findByTestId("transcript-stopped");

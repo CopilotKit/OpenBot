@@ -2,7 +2,10 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
-import { FindingFailure } from "@/components/channels/finding-origin";
+import {
+  FindingFailure,
+  ItemWorkFailure,
+} from "@/components/channels/finding-origin";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import { IconArrowLeft, IconSettings } from "@/components/icons";
 import {
@@ -226,6 +229,35 @@ export function FindingPage({ itemId }: { itemId: string }) {
         <FindingSource item={item} />
         {isOpen ? (
           <>
+            {/*
+             * Back for review because its work couldn't finish (the turn Work on it started in its own
+             * conversation failed): why, Try again (Work on it once more, in that conversation), and
+             * the way there. Never "done" (staging, E2E 302).
+             */}
+            {item.workFailure ? (
+              <div className="inbox-finding-work" data-finding-work="failed">
+                <ItemWorkFailure
+                  failure={item.workFailure}
+                  tryAgain={{
+                    pending:
+                      work.isPending && work.variables.action === "start",
+                    error: null,
+                    run: () => work.mutate({ id: item.id, action: "start" }),
+                  }}
+                />
+                {item.workFailure.conversationId ? (
+                  <div className="inbox-finding-buttons">
+                    <Link
+                      className="inbox-act"
+                      params={{ channelId: item.workFailure.conversationId }}
+                      to="/channel/$channelId"
+                    >
+                      Open conversation
+                    </Link>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
             <ReplyPiece
               botName={botName}
               choices={item.nextSteps}
@@ -234,20 +266,23 @@ export function FindingPage({ itemId }: { itemId: string }) {
               onSend={send}
             />
             <div className="inbox-finding-buttons">
-              <button
-                className="inbox-act"
-                data-primary=""
-                disabled={busy}
-                onClick={() => {
-                  if (stopIfNeedsCard()) return;
-                  work.mutate({ id: item.id, action: "start" });
-                }}
-                type="button"
-              >
-                {work.isPending && work.variables.action === "start"
-                  ? "Starting…"
-                  : "Work on it"}
-              </button>
+              {/* Where its work couldn't finish, Try again above is Work on it: offered once. */}
+              {item.workFailure ? null : (
+                <button
+                  className="inbox-act"
+                  data-primary=""
+                  disabled={busy}
+                  onClick={() => {
+                    if (stopIfNeedsCard()) return;
+                    work.mutate({ id: item.id, action: "start" });
+                  }}
+                  type="button"
+                >
+                  {work.isPending && work.variables.action === "start"
+                    ? "Starting…"
+                    : "Work on it"}
+                </button>
+              )}
               <button
                 className="inbox-act"
                 disabled={busy}

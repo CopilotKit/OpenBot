@@ -32,7 +32,6 @@ import {
 } from "@/lib/requests/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
-import "./file-request.css";
 
 /*
  * A BOT'S REQUEST FOR A FILE, AND THE PRIVATE PICKER IT OPENS.

@@ -49,6 +49,7 @@ import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList, botPath } from "./bots-api";
 import { botComponentsPath, botComponentsResponse } from "./components-api";
 import { settleReactWork } from "./settle-react-work";
+import { signedInForEachTest } from "./signed-in";
 
 /**
  * A TURN THE SERVER CARRIES ON ENDS HERE WHEN IT ENDS THERE, WHATEVER THE SOCKET SAID.
@@ -368,6 +369,9 @@ beforeEach(() => {
     pageParams: [""],
   });
 });
+// Somebody signed in, after the cache is cleared: what the page keeps of theirs is kept as theirs
+// (tests/signed-in.ts).
+signedInForEachTest();
 afterEach(() => {
   quietRunPeriod.ms = period;
   Object.assign(askTimes, times);

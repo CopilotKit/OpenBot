@@ -1,3 +1,4 @@
+import { personalMemory } from "@/lib/personal-memory";
 import { plainWords } from "@/lib/shared-conversations/mention-parts";
 
 /**
@@ -11,7 +12,8 @@ import { plainWords } from "@/lib/shared-conversations/mention-parts";
  *
  * Only this page's own starts, in memory: a reload reads the server's lines, which by then have them.
  */
-const openings = new Map<string, string>();
+// The person's words: theirs alone (`personalMemory`), and forgotten with the page when they sign out.
+const openings = personalMemory<string>("openbot:started-opening:");
 
 /**
  * Note the words a conversation was started with, a Bot picked by id as "@Name", as the server's

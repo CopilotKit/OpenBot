@@ -94,6 +94,7 @@ export const CARDED_SETTINGS_TOOLS: readonly string[] = [
   "manage_bot_spend_limit",
   "get_bot_audit_log",
   "manage_support_access",
+  "stop_jobs",
 ];
 
 /** Every Routines tool drawn as a card, by name (settings-tool-cards-routines.tsx). */
@@ -161,6 +162,7 @@ export const SETTINGS_TOOLS_WITH_APPROVAL_BODIES: readonly string[] = [
   "approve_bot_app_request",
   "decline_bot_app_request",
   "manage_support_access",
+  "stop_jobs",
 ];
 
 /** The Routines tools whose approval card draws a body of their own, by name. */
