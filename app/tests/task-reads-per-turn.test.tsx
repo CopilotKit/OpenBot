@@ -388,17 +388,13 @@ test("three short turns with the General Assistant read each task once, and the 
   // The conversation opens: each task it handed out is read once, however many parts draw it.
   expect([readsOf("t1"), readsOf("t2"), readsOf("t3")]).toEqual([1, 1, 1]);
   /*
-   * The socket's first opening reads again, once and after a random moment, whatever the socket keeps
-   * current that was asked before it was live (lib/live/resync.ts): the cards were read as the page
-   * drew, before the socket opened, so what changed between their answer and the opening was never
-   * told. The sidebar reads the task list, so the list is read again and lays every card; no card is
-   * read on its own for it.
+   * The socket's first opening reads again only the conversations and their lists asked before it was
+   * live (lib/live/resync.ts): never the task list, nor a card.
    */
-  expect(readAgain).toHaveLength(1);
   const listReadsBefore = listReads;
   for (const run of readAgain.splice(0)) act(() => run());
   await landed();
-  expect(listReads).toBe(listReadsBefore + 1);
+  expect(listReads).toBe(listReadsBefore);
   expect([readsOf("t1"), readsOf("t2"), readsOf("t3")]).toEqual([1, 1, 1]);
 
   await shortTurn("What's 17 times 23?", "391.");

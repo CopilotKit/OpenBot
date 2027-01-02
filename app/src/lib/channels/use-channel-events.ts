@@ -1160,9 +1160,9 @@ export function useChannelEvents() {
         forgetHeardBusy();
         /*
          * Recover events missed while the socket was not live, after a random moment, since a deploy
-         * brings every tab back. On the first opening, only if something was read before it: a page
-         * whose reads start once the socket is live reads nothing again. An artifact open on screen
-         * reads again as it always has.
+         * brings every tab back. On the first opening, only the conversations and their lists, and
+         * only if one was read before it: a page whose reads start once the socket is live reads
+         * nothing again. An artifact open on screen reads again as it always has.
          */
         if (wasOpen) readAgainSoon({ missed: true });
         else {

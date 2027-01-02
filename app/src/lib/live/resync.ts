@@ -50,9 +50,13 @@ import { fedBy, tellHint } from "./hinted";
  * a deploy brings every tab back at once.
  *
  * FOUND IN REVIEW (1 Jan 2027): the socket's first opening is a window too. A read answered before the
- * socket was live, or under way as it opened, may hold what changed before it and was never told. So
- * the first opening reads again, the same way, only what was asked before the socket was live
- * (`askedBefore`); on a page whose reads start once the socket is live, nothing.
+ * socket was live, or under way as it opened, may hold what changed before it and was never told. The
+ * first opening reads again, the same way, only what was asked before the socket was live
+ * (`askedBefore`), and of that only the conversations and their lists (`FIRST_OPENING`), as it always
+ * has: on a cold load every list the socket keeps current was read moments before, and reading them
+ * all again cost more reads than a whole load is allowed. The rest of that window (the request dock's
+ * lists, the task lists and cards, the hint-fed reads) closes by opening the socket before the page's
+ * first reads, built apart.
  */
 
 /** Marks a read asked for by a resync: it goes out after what the screen asks for itself. */
@@ -143,10 +147,24 @@ function askedBefore(query: Query, live: number): boolean {
   return holds && (startedAt.get(query) ?? 0) <= live;
 }
 
-/** The roster itself, or anything else the socket keeps current, read before the socket was live. */
+/**
+ * What the first opening reads again besides the roster's first page: each conversation read by its
+ * id, the Bots' lists and the lists of subthreads. Nothing more.
+ */
+const FIRST_OPENING = [
+  channelKeys.details(),
+  channelKeys.byBots(),
+  channelKeys.subthreadLists(),
+];
+
+function readOnFirstOpening(query: Pick<Query, "queryKey">): boolean {
+  return FIRST_OPENING.some((key) => partialMatchKey(query.queryKey, key));
+}
+
+/** The roster itself, or what else the first opening reads again, read before the socket was live. */
 function staleSince(live: number) {
   return (query: Query) =>
-    (isRoster(query) || keptBySocket(query)) && askedBefore(query, live);
+    (isRoster(query) || readOnFirstOpening(query)) && askedBefore(query, live);
 }
 
 function isRoster(query: Pick<Query, "queryKey">): boolean {
@@ -154,7 +172,7 @@ function isRoster(query: Pick<Query, "queryKey">): boolean {
   return partialMatchKey(key, ROSTER) && key.length === ROSTER.length;
 }
 
-/** Whether anything the socket keeps current was read before it was live (`live`). */
+/** Whether anything the first opening reads again was read before the socket was live (`live`). */
 export function readBeforeLive(
   queryClient: QueryClient,
   live: number,
@@ -173,8 +191,9 @@ export function readBeforeLive(
  * What is on screen is read once, in the background lane; the rest is marked stale and read when it
  * is next shown. A read still under way, asked before, is read again once it is answered, as its
  * answer may be as old as its asking. The roster reads its first page alone, settling the rows it
- * said were busy. After a reconnect (`missed`), whatever listens for hints is told every kind was
- * missed.
+ * said were busy. After a reconnect or the server's resync (`missed`), whatever listens for hints is
+ * told every kind was missed. On the first opening (not `missed`), only the roster and what
+ * `FIRST_OPENING` names are read again.
  *
  * A task's cards are read as a word that some task moved reads them (lib/tasks/live.ts): where the
  * task list is on screen, it is read again and every card is laid from its answer, and the cards are
@@ -191,10 +210,11 @@ export function resync(
     meta: RESYNC_READ,
   } as RefetchOptions;
   const cache = queryClient.getQueryCache();
-  const laid = listFeedsCards(queryClient);
+  const kept = missed ? keptBySocket : readOnFirstOpening;
+  const laid = missed && listFeedsCards(queryClient);
   /** Read itself: everything stale but a card the list lays. */
   const readsItself = (query: Query) =>
-    keptBySocket(query) && !(laid && isTaskCard(query));
+    kept(query) && !(laid && isTaskCard(query));
   // A card the list lays that may be old: the list is read again for it, however fresh it is itself.
   const cardsOld =
     laid &&

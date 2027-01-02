@@ -43,8 +43,9 @@ import { settleReactWork } from "./settle-react-work";
  * of requests at once.
  *
  * The first opening is a window too: a list answered before the socket was live, or still being
- * answered as it opened, may hold what changed before it. So it is read again after the first opening
- * as well; a page whose reads start once the socket is live reads nothing again.
+ * answered as it opened, may hold what changed before it. The first opening reads again the
+ * conversations and their lists among them, and nothing else the socket keeps current, as it always
+ * has; a page whose reads start once the socket is live reads nothing again.
  *
  * Driven through the real socket hook, the real list reads, the page's real query client (its lanes)
  * and the page's real request limiter, with only the socket and the server stood in. The hook's waits
@@ -112,8 +113,7 @@ const row = (one: Subthread) => ({
   archivedAt: one.archived ? "2026-12-31T09:00:00.000Z" : null,
 });
 
-/** A task sa handed out, as the API answers it: whether the person has reviewed it yet. */
-let taskStatus = "working";
+/** A task sa handed out, as the API answers it, still being worked on. */
 const wireTask = () => ({
   id: "t1",
   botId: LEDGER,
@@ -126,7 +126,7 @@ const wireTask = () => ({
   sourceApp: null,
   sourceLink: null,
   originConversationId: MAIN,
-  status: taskStatus,
+  status: "working",
   failure: null,
   failedAt: null,
   next: null,
@@ -306,7 +306,7 @@ function Lists() {
       </ul>
       <ul aria-label="Subthreads">
         {subthreads?.map((one) => (
-          <li aria-label={one.id} key={one.id} />
+          <li aria-label={one.id} data-driver={one.driver} key={one.id} />
         ))}
       </ul>
       {withTasks ? <Tasks /> : null}
@@ -361,10 +361,8 @@ function openTab(): OpenTab {
   return { view, client };
 }
 
-const driverOf = (tab: OpenTab, id: string) =>
-  within(
-    within(tab.view.container).getByRole("list", { name: "Waiting on you" }),
-  )
+const driverOf = (tab: OpenTab, id: string, list = "Waiting on you") =>
+  within(within(tab.view.container).getByRole("list", { name: list }))
     .getByRole("listitem", { name: id })
     .getAttribute("data-driver");
 const cardStateOf = (tab: OpenTab) =>
@@ -382,7 +380,6 @@ const subthreadsOf = (tab: OpenTab) =>
  */
 function seed({ shown, tasks = false }: { shown: boolean; tasks?: boolean }) {
   withTasks = tasks;
-  taskStatus = "working";
   server = new Map(
     ["sa", "sb", "sc"].map((id) => [
       id,
@@ -455,12 +452,12 @@ test("two tabs whose sockets dropped show a take over and an archive made meanwh
   expect(tooMany).toBe(0);
 });
 
-test("a take over and a task's end made after the chat was read but before the socket first opened show once it has", async () => {
+test("a take over made after the chat was read but before the socket first opened shows once it has, the conversation lists alone read again", async () => {
   // The page's lists and the task's card are read as it loads, before its socket is live.
   seed({ shown: true, tasks: true });
   const tab = openTab();
   await settle();
-  expect(driverOf(tab, "sa")).toBe("bot");
+  expect(driverOf(tab, "sa", "Subthreads")).toBe("bot");
   expect(cardStateOf(tab)).toBe("working");
   const load = listReads.length;
   expect(listReads.map((read) => read.list).sort()).toEqual([
@@ -470,10 +467,8 @@ test("a take over and a task's end made after the chat was read but before the s
     "waiting",
   ]);
 
-  // Between those answers and the socket opening, sa is taken over and the task finishes: the
-  // socket never tells either.
+  // Between those answers and the socket opening, sa is taken over: the socket never tells it.
   takeOver("sa");
-  taskStatus = "ready_for_review";
   (ServerSocket.opened[0] as ServerSocket).open();
   await settle();
   expect(listReads).toHaveLength(load);
@@ -483,16 +478,11 @@ test("a take over and a task's end made after the chat was read but before the s
   expect(waits[0]?.ms).toBeLessThanOrEqual(RESYNC_SPREAD_MS);
 
   await runHeld("readAgain");
-  expect(driverOf(tab, "sa")).toBe("person");
-  expect(cardStateOf(tab)).toBe("ready_for_review");
-  // Each list read again once, in the background lane. The card is laid from the task list's answer,
-  // as a word that some task moved lays it (lib/tasks/live.ts), never read on its own.
+  expect(driverOf(tab, "sa", "Subthreads")).toBe("person");
+  // The list of subthreads alone, once, in the background lane: the first opening reads again the
+  // conversations and their lists, never the dock's list, the task list or a card.
   const again = listReads.slice(load);
-  expect(again.map((read) => read.list).sort()).toEqual([
-    "subthreads",
-    "tasks",
-    "waiting",
-  ]);
+  expect(again.map((read) => read.list)).toEqual(["subthreads"]);
   expect(again.every((read) => read.low)).toBe(true);
 });
 
