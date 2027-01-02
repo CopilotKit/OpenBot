@@ -91,6 +91,7 @@ import {
 } from "@/lib/sidebar-layout/subthread-sections";
 import { delegatingConversationsQueryOptions } from "@/lib/tasks/queries";
 import { queryClient } from "@/query-client";
+import { BotChatLink } from "../bot-link";
 import { FROM_HOME, type ShellScope, useShell } from "../shell-state";
 import { useSidePanel } from "../side-panel/side-panel";
 import { BotChoices, useBotsInRailOrder } from "./bot-choices";
@@ -107,6 +108,7 @@ import {
 import {
   type Group,
   type RowActions,
+  type RowAddress,
   type RowOption,
   type RowPreview,
   rowOptions,
@@ -492,7 +494,7 @@ export function ScopedList({
       const button = (id: string | undefined) =>
         id
           ? root.querySelector<HTMLElement>(
-              `button[data-topic][data-ref="${CSS.escape(id)}"]`,
+              `[data-topic][data-ref="${CSS.escape(id)}"]`,
             )
           : null;
       const target =
@@ -546,25 +548,24 @@ export function ScopedList({
   const deleted = (row: ListRow) =>
     shell.announce(DELETE_BY_KIND[kindOf(row)].deleted);
 
+  const address = (row: ListRow): RowAddress => ({
+    to: opensAsGroup(row.channel) ? "/group/$channelId" : "/channel/$channelId",
+    params: { channelId: row.id },
+    /*
+     * Opened from Home's list, a subthread keeps Home's list and Home chosen in the rail, as the
+     * design's `enter` keeps the global list; a Bot's main chat is its Bot's, and opens there.
+     */
+    ...(scope.kind === "home" && !row.channel.main ? { state: FROM_HOME } : {}),
+  });
   const open = (row: ListRow) => {
-    void navigate({
-      to: opensAsGroup(row.channel)
-        ? "/group/$channelId"
-        : "/channel/$channelId",
-      params: { channelId: row.id },
-      /*
-       * Opened from Home's list, a subthread keeps Home's list and Home chosen in the rail, as the
-       * design's `enter` keeps the global list; a Bot's main chat is its Bot's, and opens there.
-       */
-      ...(scope.kind === "home" && !row.channel.main
-        ? { state: FROM_HOME }
-        : {}),
-    });
+    void navigate(address(row));
     leave();
   };
 
   const actions: RowActions = {
+    address,
     open,
+    followed: leave,
     // "All subthread options" opens the subthread with its own menu open there, which holds the rest.
     options: (row) => {
       askForOptions(row.id);
@@ -1034,12 +1035,12 @@ function BotHeader({
     shown?.name === BOT_SETTINGS_PANEL && shown.bot === botId;
   return (
     <div className="returnRow" id="returnRow" {...rowFinish(seed, finish)}>
-      <button
+      <BotChatLink
         aria-current={current ? "page" : undefined}
+        botId={botId}
         className="botChat"
         id="botConversation"
-        onClick={openMain}
-        type="button"
+        onOpen={openMain}
       >
         <span aria-hidden="true" className="orbSlot" id="currentOrb">
           <BotOrb finish={finish} name={name} seed={seed} size={24} />
@@ -1049,7 +1050,7 @@ function BotHeader({
           <bdi id="conversationName">{name}</bdi>
         </span>
         <ListIcon.chat aria-hidden="true" />
-      </button>
+      </BotChatLink>
       <button
         aria-expanded={settingsOpen}
         aria-label={`${name} settings`}
@@ -1093,12 +1094,12 @@ function PhoneBotTools({
   return (
     <div className="chatSpot" data-nav-bot={botId} {...rowFinish(seed, finish)}>
       <div className="botHeader">
-        <button
+        <BotChatLink
           aria-current={current ? "page" : undefined}
+          botId={botId}
           className="botChat"
           data-bot-chat=""
-          onClick={openMain}
-          type="button"
+          onOpen={openMain}
         >
           <span aria-hidden="true" className="orbSlot">
             <BotOrb finish={finish} name={name} seed={seed} size={24} />
@@ -1107,7 +1108,7 @@ function PhoneBotTools({
             <span className="chatWith">Chat with </span>
             <bdi>{name}</bdi>
           </span>
-        </button>
+        </BotChatLink>
         <button
           aria-label={`${name} settings`}
           className="botConfig"

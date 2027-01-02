@@ -1400,7 +1400,7 @@ describe.skipIf(!asked)("the Inbox", () => {
               name: "Filter subthreads",
             });
             const task = page.locator(
-              `button[data-topic][data-ref="${WORK_TASK.conversationId}"]`,
+              `a[data-topic][data-ref="${WORK_TASK.conversationId}"]`,
             );
             await expectSettled(() =>
               filter.getAttribute("data-driver-filter"),

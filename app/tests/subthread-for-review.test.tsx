@@ -297,20 +297,16 @@ function view() {
 /** The subthreads For review lists, top to bottom, and the mark each draws. */
 const forReview = (root: HTMLElement) =>
   Array.from(
-    root.querySelectorAll<HTMLElement>(
-      '[data-group="review"] button[data-topic]',
-    ),
-  ).map((button) => `${button.dataset.ref} ${button.dataset.stateKey}`);
+    root.querySelectorAll<HTMLElement>('[data-group="review"] a[data-topic]'),
+  ).map((row) => `${row.dataset.ref} ${row.dataset.stateKey}`);
 
 const rowButton = (root: HTMLElement, id: string) =>
-  root.querySelector<HTMLButtonElement>(`button[data-topic][data-ref="${id}"]`);
+  root.querySelector<HTMLAnchorElement>(`a[data-topic][data-ref="${id}"]`);
 
 const theRest = (root: HTMLElement) =>
   Array.from(
-    root.querySelectorAll<HTMLElement>(
-      '[data-group="rest"] button[data-topic]',
-    ),
-  ).map((button) => button.dataset.ref);
+    root.querySelectorAll<HTMLElement>('[data-group="rest"] a[data-topic]'),
+  ).map((row) => row.dataset.ref);
 
 test("For review fills from what waits on the person, approval first, then a reply, an error and a paused run; a find and Later stay out", async () => {
   const root = view();
@@ -376,7 +372,7 @@ test("Dismiss from review takes a row out for the person, Undo puts it back, Res
       writes.filter((one) => one === "dismiss question:signup"),
     ).toHaveLength(2),
   );
-  const row = rowButton(root, "conv_signup") as HTMLButtonElement;
+  const row = rowButton(root, "conv_signup") as HTMLAnchorElement;
   act(() => {
     fireEvent.contextMenu(row);
   });

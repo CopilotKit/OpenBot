@@ -288,8 +288,8 @@ async function secondTab(at = "/") {
 
 /** The rows the list draws, by the conversation each opens. */
 const shown = (root: HTMLElement) =>
-  Array.from(root.querySelectorAll<HTMLElement>("button[data-topic]")).map(
-    (button) => button.dataset.ref,
+  Array.from(root.querySelectorAll<HTMLElement>("a[data-topic]")).map(
+    (row) => row.dataset.ref,
   );
 
 /** A conversation's row in the roster this tab holds. */

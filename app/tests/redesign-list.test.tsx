@@ -92,7 +92,7 @@ async function open(
   path: string,
   theme: Theme = "light",
   width = 1440,
-  ready = "#topicList button[data-topic]",
+  ready = "#topicList a[data-topic]",
 ): Promise<Page> {
   const playwright = await import("playwright-core");
   let browser = launched.get(engine);
@@ -162,7 +162,7 @@ const rowsOf = (page: Page, bucket: string) =>
     bucket,
   );
 const pinnedButton = (page: Page, id: string) =>
-  page.locator(`#topicList [data-bucket="pinned"] button[data-ref="${id}"]`);
+  page.locator(`#topicList [data-bucket="pinned"] a[data-ref="${id}"]`);
 
 /**
  * On a phone the rails open over the page. The frame's own button for that is still to come on this
@@ -234,7 +234,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
             expect(fills.named).toBeTruthy();
             expect(fills.drawn).toBe(fills.finish);
             expect(fills.drawn).not.toBe(fills.plain);
-            const row = await box(page, "#topicList button[data-topic]");
+            const row = await box(page, "#topicList a[data-topic]");
             // A finger's 44px target in the phone layout (the design's `tap`), 36px elsewhere.
             expect(row.height).toBe(width < 768 ? 44 : 36);
             // The drawn-on-demand rows sit one under the next, 2px apart, whatever their height.
@@ -242,7 +242,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
             const steps = await page.evaluate(() => {
               const tops = [
                 ...document.querySelectorAll<HTMLElement>(
-                  '#topicList [data-bucket="recent"] button[data-topic]',
+                  '#topicList [data-bucket="recent"] a[data-topic]',
                 ),
               ]
                 .slice(0, 4)
@@ -342,7 +342,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
             ...new Set(
               [
                 ...document.querySelectorAll<HTMLElement>(
-                  '#topicList [data-bucket="recent"] button[data-topic]',
+                  '#topicList [data-bucket="recent"] a[data-topic]',
                 ),
               ].map((row) => row.dataset.driver),
             ),
@@ -377,7 +377,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
           ),
         ).toBe(true);
         await page.reload({ waitUntil: "domcontentloaded" });
-        await page.locator("#topicList button[data-topic]").first().waitFor();
+        await page.locator("#topicList a[data-topic]").first().waitFor();
         await expectSettled(() =>
           page
             .locator('#topicList [data-section="pinned"] [data-toggle-section]')
@@ -418,7 +418,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
                   ...new Set(
                     [
                       ...document.querySelectorAll<HTMLElement>(
-                        "#topicList button[data-topic]",
+                        "#topicList a[data-topic]",
                       ),
                     ].map((row) => row.dataset.ref?.split("_c")[0]),
                   ),
@@ -514,7 +514,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
         const request = await row.locator(".row-flag").getAttribute("title");
         expect(detail).toBe(`Atlas · ${request}`);
         await review
-          .getByRole("button", { name: `${title}, ${detail}`, exact: true })
+          .getByRole("link", { name: `${title}, ${detail}`, exact: true })
           .waitFor();
       } finally {
         await page.close();
@@ -542,12 +542,12 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
             name: "For review",
             exact: true,
           });
-          const topics = review.locator("button[data-topic]");
-          await pins.locator("button[data-topic]").last().waitFor();
+          const topics = review.locator("a[data-topic]");
+          await pins.locator("a[data-topic]").last().waitFor();
           await still(page);
-          await expectSettled(() =>
-            pins.locator("button[data-topic]").count(),
-          ).toBe(50);
+          await expectSettled(() => pins.locator("a[data-topic]").count()).toBe(
+            50,
+          );
           // Twenty server pages. Each scroll to the end has to reach the next page, even when the
           // first is all pins and every subsequent page contains requests for review.
           const held = review.locator('[data-ref="bot_atlas_c75"]');
@@ -579,7 +579,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
               ).toEqual(["bot_atlas_c75", "76", "-1"]);
             }
           }
-          const last = review.getByRole("button", {
+          const last = review.getByRole("link", {
             name: /^Atlas subthread 999(,|$)/,
           });
           await last.waitFor();
@@ -611,7 +611,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
           await review
             .getByRole("listitem")
             .and(page.locator('[aria-posinset="950"][aria-setsize="950"]'))
-            .getByRole("button", { name: /^Atlas subthread 999(,|$)/ })
+            .getByRole("link", { name: /^Atlas subthread 999(,|$)/ })
             .waitFor();
           await last.focus();
           await list.evaluate((el) => {
@@ -641,7 +641,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
             first.evaluate((el) => el === document.activeElement),
           ).toBe(true);
           await expectSettled(() =>
-            pins.locator("button[data-topic]").nth(1).getAttribute("data-ref"),
+            pins.locator("a[data-topic]").nth(1).getAttribute("data-ref"),
           ).toBe("bot_atlas_c0");
 
           // Move that pin across several screens while the long review is still present.
@@ -663,7 +663,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
           await page.mouse.move(x, target.y + target.height / 2, { steps: 6 });
           await page.mouse.up();
           await expectSettled(() =>
-            pins.locator("button[data-topic]").nth(40).getAttribute("data-ref"),
+            pins.locator("a[data-topic]").nth(40).getAttribute("data-ref"),
           ).toBe("bot_atlas_c0");
           expect(
             (await writes(page))
@@ -674,9 +674,9 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
           // A pinned question returns below all 50 approvals. Follow it beyond the visible rows.
           await pins.locator('[data-ref="bot_atlas_c19"]').press("Shift+F10");
           await page.locator('[data-action="pin"]').press("Enter");
-          await expectSettled(() =>
-            pins.locator("button[data-topic]").count(),
-          ).toBe(49);
+          await expectSettled(() => pins.locator("a[data-topic]").count()).toBe(
+            49,
+          );
           await still(page);
           await review
             .getByRole("listitem")
@@ -907,13 +907,13 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
         ).toBe("3");
         // The exact count is spoken once. The visible 99+ pill must not run into the title.
         await page
-          .getByRole("button", { name: /^Juno subthread 2, .*120 mentions/ })
+          .getByRole("link", { name: /^Juno subthread 2, .*120 mentions/ })
           .waitFor();
         const labels = await page
-          .locator("#topicList button[data-topic] .mention-count")
+          .locator("#topicList a[data-topic] .mention-count")
           .evaluateAll((badges) =>
             badges.map((badge) => {
-              const row = badge.closest("button");
+              const row = badge.closest("a");
               return {
                 titleOnly:
                   row?.textContent ===
@@ -928,7 +928,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
         ]);
 
         // Opened, it is read: the server is told, and its count goes; the other's stays.
-        await page.locator('#topicList button[data-ref="bot_juno_c0"]').click();
+        await page.locator('#topicList a[data-ref="bot_juno_c0"]').click();
         await page.waitForURL(`${ORIGIN}/channel/bot_juno_c0`);
         await expectSettled(() =>
           writes(page).then((all) => all.map((write) => write.path)),
@@ -941,7 +941,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
         ).toBe("120");
 
         // Read, not only open: it stays clear once another is open.
-        await page.locator('#topicList button[data-ref="bot_juno_c2"]').click();
+        await page.locator('#topicList a[data-ref="bot_juno_c2"]').click();
         await page.waitForURL(`${ORIGIN}/channel/bot_juno_c2`);
         await still(page);
         await expectSettled(() => count("bot_juno_c0").count()).toBe(0);
@@ -1112,11 +1112,11 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
         const before = await moves();
         const top = await box(
           page,
-          `#topicList [data-bucket="pinned"] button[data-ref="${b}"]`,
+          `#topicList [data-bucket="pinned"] a[data-ref="${b}"]`,
         );
         const bottom = await box(
           page,
-          `#topicList [data-bucket="pinned"] button[data-ref="${c}"]`,
+          `#topicList [data-bucket="pinned"] a[data-ref="${c}"]`,
         );
         await page.mouse.move(top.x + 60, top.y + 18);
         await page.mouse.down();
@@ -1157,10 +1157,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
       try {
         await page.locator("#open-subthreads").click();
         const panel = page.locator("#side-panel");
-        await panel
-          .locator("#phoneTopics button[data-topic]")
-          .first()
-          .waitFor();
+        await panel.locator("#phoneTopics a[data-topic]").first().waitFor();
         await style(page);
         await still(page);
         const title = panel.locator("[data-choose-scope]");
@@ -1207,7 +1204,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
           "[data-bot-chat]",
           "[data-bot-settings]",
           "#phoneTopics [data-new-subthread]",
-          "#phoneTopics button[data-topic]",
+          "#phoneTopics a[data-topic]",
         ])
           expect((await box(page, `#side-panel ${tool}`)).height).toBe(44);
 
@@ -1237,11 +1234,11 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
         // Found on Dec 31: the drag only took rows that were the section's own children.
         const top = await box(
           page,
-          `#phoneTopics [data-bucket="pinned"] button[data-ref="${b}"]`,
+          `#phoneTopics [data-bucket="pinned"] a[data-ref="${b}"]`,
         );
         const bottom = await box(
           page,
-          `#phoneTopics [data-bucket="pinned"] button[data-ref="${c}"]`,
+          `#phoneTopics [data-bucket="pinned"] a[data-ref="${c}"]`,
         );
         await page.mouse.move(top.x + 60, top.y + 22);
         await page.mouse.down();
@@ -1286,10 +1283,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
       try {
         await page.locator("#open-phone-rows").click();
         const panel = page.locator("#side-panel");
-        await panel
-          .locator("#phoneTopics button[data-topic]")
-          .first()
-          .waitFor();
+        await panel.locator("#phoneTopics a[data-topic]").first().waitFor();
         await style(page);
         await still(page);
         await panel.locator("[data-choose-scope]").click();
@@ -1300,7 +1294,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
         await atlas.click();
         const [a, b] = PINS;
         const row = (id: string | undefined) =>
-          panel.locator(`#phoneTopics button[data-topic][data-ref="${id}"]`);
+          panel.locator(`#phoneTopics a[data-topic][data-ref="${id}"]`);
         await row(a).waitFor();
         await style(page);
         await still(page);
@@ -1388,7 +1382,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
               await page.locator("#open-phone-rows").click();
               const panel = page.locator("#side-panel");
               await panel
-                .locator("#phoneTopics button[data-topic]")
+                .locator("#phoneTopics a[data-topic]")
                 .first()
                 .waitFor();
               await style(page);
@@ -1401,7 +1395,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
               await atlas.click();
               id = PINS[0];
               const row = panel.locator(
-                `#phoneTopics button[data-topic][data-ref="${id}"]`,
+                `#phoneTopics a[data-topic][data-ref="${id}"]`,
               );
               await row.waitFor();
               await row.focus();
