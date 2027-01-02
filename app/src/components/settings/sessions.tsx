@@ -37,6 +37,7 @@ import {
   type SignInSession,
   sessionListQueryOptions,
 } from "@/lib/sessions/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 const day = dateTimeFormat({ dateStyle: "medium" });
@@ -92,7 +93,13 @@ export function SessionsPage() {
     >
       {/* One section, so it carries no heading: the page title already names it. */}
       <PageSection>
-        {list.isPending ? null : list.error ? (
+        {list.isPending ? (
+          <NotReadYet
+            loading="Loading where you're signed in"
+            read={list}
+            said="Couldn't load where you're signed in. Try again in a moment."
+          />
+        ) : list.error ? (
           <p className="text-destructive text-sm" role="alert">
             {loadFailure(
               list.error,
