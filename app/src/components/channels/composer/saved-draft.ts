@@ -609,6 +609,23 @@ function isStoredFile(value: unknown): value is StoredFile {
   );
 }
 
+/**
+ * Forget every held file kept under a key `mine` says is one person's: on this device and in this
+ * visit's memory (lib/auth/device-copies.ts, when another person is here).
+ */
+export async function forgetHeldFilesWhere(
+  mine: (key: string) => boolean,
+): Promise<void> {
+  for (const key of [...heldInMemory.keys()])
+    if (mine(key)) heldInMemory.delete(key);
+  const keys = await inStore<IDBValidKey[]>("readonly", (store) =>
+    store.getAllKeys(),
+  );
+  for (const key of keys ?? [])
+    if (typeof key === "string" && mine(key))
+      await inStore("readwrite", (store) => store.delete(key));
+}
+
 /** For a test: forget this visit's memory, as a reload would. */
 export function forgetHeldFilesInMemory() {
   heldInMemory.clear();

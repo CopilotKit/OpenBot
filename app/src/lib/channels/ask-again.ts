@@ -21,9 +21,11 @@ export function wordsOf(message: Message): string {
  * - `continue`: the turn did something first. Sent again it would repeat what already ran, writes
  *   included, so the Bot is asked to carry on, with all it did in front of it.
  *
- * Undefined where neither is right: a turn that failed before it did anything has already put its
- * words back in the message box, ready to send; a message this tab doesn't hold whole may have had
- * files (`refusedMessageKept`); a routine's or a task's turn isn't the person's to send.
+ * Undefined where neither is right: a turn that failed before it did anything is sent again from
+ * its own notice's Try again (one that never began, from the words back in the message box; one the
+ * server began, as the same message run again, `tryTurnAgain` in channel-chat.tsx); a message this
+ * tab doesn't hold whole may have had files (`refusedMessageKept`); a routine's or a task's turn
+ * isn't the person's to send.
  */
 export type AskAgain = {
   kind: "send" | "continue";
