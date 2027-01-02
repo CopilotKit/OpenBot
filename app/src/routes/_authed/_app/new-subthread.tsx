@@ -13,6 +13,7 @@ import {
   type ComposerDraft,
   toAgentOptions,
 } from "@/components/channels/composer";
+import { keepInRoomLeft } from "@/components/channels/composer/kept-first-message";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import {
   forgetSavedDraft,
@@ -236,6 +237,8 @@ function NewSubthread() {
     const { signal } = press;
     const keepLater = returnFollowUpTo(DRAFT_KEY);
     if (!offBox) signal.addEventListener("abort", keepLater, { once: true });
+    /** The subthread whose own screen sends this message, once it is made. */
+    let opened: string | undefined;
     try {
       const model = await draftModel.atSend({ botId: bot.id });
       signal.throwIfAborted();
@@ -298,9 +301,11 @@ function NewSubthread() {
           replace: true,
           state: keepHomeList,
         });
+        opened = subthread.id;
       }
       if (!signal.aborted && !offBox) {
         forgetSavedDraft(DRAFT_KEY);
+        if (opened) keepInRoomLeft(opened);
         keepLater();
       }
     } catch (caught) {
