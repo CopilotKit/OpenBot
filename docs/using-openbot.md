@@ -228,7 +228,8 @@ the group can take others out, and anyone else can leave. The person who started
 others are in it.
 
 Where your OpenBot shows its new look, a group or a shared conversation is headed by its title, with
-**Back to** its first Bot before it. Press the line at the top of the conversation saying who is in
+**Back to** its first Bot you can use before it, or **Back to Home** when none of its Bots is yours:
+every conversation you can open has a way back, and it only ever goes somewhere you can open. Press the line at the top of the conversation saying who is in
 it ("3 people · 2 Bots") to open **People in this conversation** beside it: the same list for a
 group and a shared conversation, with **Add someone**, **Leave** on your own row and, in a group,
 **Start a shared conversation** with everyone in it. **Leave** asks first, naming the conversation.
@@ -352,8 +353,9 @@ the list to continue from the first new row.
   owner in **People in this conversation** first.
 - Inside the conversation, **Conversation options** (the **...** at the end of its top bar) opens
   **Subthread options**: **Back to** its Bot (the first Bot it was started with, or the first of its
-  Bots you can use when that one isn't yours), **People in this group**, **Pin**, **Bot settings**,
-  **Global settings** and **Archive**. If you own it you also get **Rename** and **Delete subthread**,
+  Bots you can use when that one isn't yours, or **Back to Home** when none of its Bots is yours),
+  **People in this group**, **Pin**, **Bot settings** (only for a Bot you can use), **Global
+  settings** and **Archive**. If you own it you also get **Rename** and **Delete subthread**,
   which takes it off your list only, as Delete does. If someone else owns it you get **Leave group**
   instead, which asks first, as Leave conversation does. It works the same on a phone.
 
