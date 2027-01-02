@@ -28,6 +28,8 @@ import { queryClient } from "@/query-client";
 import { Route as BoundariesRoute } from "@/routes/_authed/admin/boundaries";
 import { Route as HistorySyncRoute } from "@/routes/_authed/admin/history-sync";
 import { Route as InstructionsRoute } from "@/routes/_authed/admin/instructions";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * Admin settings' pages in the new design, for admin-pages-layout.test.tsx to load in a browser:
@@ -87,36 +89,31 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   return Response.json({ detail: "Not found." }, { status: 404 });
 }) as typeof fetch;
 
-const drawn = (route: { options: { component?: unknown } }) =>
-  route.options.component as () => ReactNode;
-
 /** Settings' frame, as routes/_authed/admin/route.tsx draws it. */
 function AdminFrame() {
   return <SettingsFrame />;
 }
 
 const rootRoute = createRootRoute({ component: Outlet });
-const frame = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "admin",
-  component: AdminFrame,
-});
 const page = (path: string, component: () => ReactNode) =>
-  createRoute({ getParentRoute: () => frame, path, component });
+  under(AdminRoute, { path, component });
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    frame.addChildren([
-      page("/admin", () => null),
-      page("/admin/instructions", drawn(InstructionsRoute)),
-      page("/admin/history-sync", drawn(HistorySyncRoute)),
-      page("/admin/boundaries", drawn(BoundariesRoute)),
-      page("/admin/artifacts", ArtifactPolicyPage),
-      page("/admin/artifacts/turn-off/public-links", () => (
-        <ArtifactTurnOffPage setting="publicLinks" />
-      )),
-      page("/settings", () => null),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    real(AdminRoute, { component: AdminFrame }),
+    page("/", () => null),
+    real(InstructionsRoute),
+    real(HistorySyncRoute),
+    real(BoundariesRoute),
+    page("/artifacts", ArtifactPolicyPage),
+    page("/artifacts/turn-off/public-links", () => (
+      <ArtifactTurnOffPage setting="publicLinks" />
+    )),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/settings",
+      component: () => null,
+    }),
   ]),
 });
 

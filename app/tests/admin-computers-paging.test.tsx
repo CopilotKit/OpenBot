@@ -16,7 +16,6 @@ import {
 } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactElement } from "react";
 import { Route as AdminComputersRoute } from "@/routes/_authed/admin/computers";
 import { ME_PATH, meResponse } from "./accounts-api";
 import {
@@ -24,6 +23,7 @@ import {
   deploymentResponse,
   overviewResponse,
 } from "./admin-settings-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -147,13 +147,14 @@ function serve() {
   return { listed, stopped };
 }
 
-function draw(ui: ReactElement) {
+/** Admin's Computers, the real page at its real address. */
+function draw() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const router = createRouter({
-    history: createMemoryHistory({ initialEntries: ["/"] }),
-    routeTree: createRootRoute({ component: () => ui }),
+    history: createMemoryHistory({ initialEntries: ["/admin/computers"] }),
+    routeTree: routeTreeWith(createRootRoute(), [real(AdminComputersRoute)]),
   });
   return {
     view: render(
@@ -165,9 +166,6 @@ function draw(ui: ReactElement) {
   };
 }
 
-const AdminComputers = AdminComputersRoute.options
-  .component as () => ReactElement;
-
 /** The computers' rows, by the name each is shown as. */
 const rows = (view: ReturnType<typeof render>) =>
   view.getAllByRole("button", { name: /Stop browser|Working…/ }).length;
@@ -175,7 +173,7 @@ const rows = (view: ReturnType<typeof render>) =>
 describe("Admin's Computers, a page at a time", () => {
   test("shows the first page, and Show more reads the next until the server says there are no more", async () => {
     const server = serve();
-    const { view, user } = draw(<AdminComputers />);
+    const { view, user } = draw();
 
     expect(await view.findByText("Person 000's computer")).toBeTruthy();
     expect(rows(view)).toBe(50);
@@ -194,7 +192,7 @@ describe("Admin's Computers, a page at a time", () => {
 
   test("the search asks the server, so a computer far past the first page is found", async () => {
     const server = serve();
-    const { view, user } = draw(<AdminComputers />);
+    const { view, user } = draw();
 
     const box = await view.findByRole("searchbox", {
       name: "Search computers",
@@ -212,7 +210,7 @@ describe("Admin's Computers, a page at a time", () => {
 
   test("a search that finds nothing says so, and clearing it shows them all again", async () => {
     serve();
-    const { view, user } = draw(<AdminComputers />);
+    const { view, user } = draw();
 
     const box = await view.findByRole("searchbox", {
       name: "Search computers",
@@ -244,7 +242,7 @@ describe("Admin's Computers, a page at a time", () => {
           });
         return original(input, init);
       }) as typeof fetch)(globalThis.fetch);
-    const { view } = draw(<AdminComputers />);
+    const { view } = draw();
 
     expect(await view.findByText("No computers yet")).toBeTruthy();
     expect(
@@ -255,7 +253,7 @@ describe("Admin's Computers, a page at a time", () => {
 
   test("stopping a computer on the second page stops that one, and the pages already shown are read again", async () => {
     const server = serve();
-    const { view, user } = draw(<AdminComputers />);
+    const { view, user } = draw();
 
     await view.findByText("Person 000's computer");
     await user.click(view.getByRole("button", { name: "Show more" }));

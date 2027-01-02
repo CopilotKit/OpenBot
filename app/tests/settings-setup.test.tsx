@@ -21,6 +21,7 @@ import { SettingsSidebar } from "@/components/settings/settings-sidebar";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
+import { Route as GeneralRoute } from "@/routes/_authed/settings/index";
 import { Route as SetupRoute } from "@/routes/_authed/settings/setup";
 import { ME_PATH, meResponse } from "./accounts-api";
 import {
@@ -28,6 +29,7 @@ import {
   DEPLOYMENT_PATH,
   SETUP_CHECKLIST_PATH,
 } from "./admin-settings-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -124,33 +126,16 @@ function open(path: string) {
   const rootRoute = createRootRouteWithContext<RouterContext>()({
     component: Outlet,
   });
-  const settingsRoute = createRoute({
-    path: "/settings",
-    getParentRoute: () => rootRoute,
-    component: Outlet,
-  });
-  const generalRoute = createRoute({
-    path: "/",
-    getParentRoute: () => settingsRoute,
-    component: () => <p>General settings</p>,
-  });
   const credentialsRoute = createRoute({
     path: "/admin/credentials",
     getParentRoute: () => rootRoute,
     component: () => <p>Credentials page</p>,
   });
-  const setupRoute = (
-    SetupRoute as unknown as {
-      update: (options: unknown) => typeof SetupRoute;
-    }
-  ).update({
-    id: "/setup",
-    path: "/setup",
-    getParentRoute: () => settingsRoute,
-  });
+  // Setup, whole, and a stand-in General, under their real ids (tests/real-route-ids.ts).
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      settingsRoute.addChildren([generalRoute, setupRoute as never]),
+    routeTree: routeTreeWith(rootRoute, [
+      real(GeneralRoute, { component: () => <p>General settings</p> }),
+      real(SetupRoute, { take: "all" }),
       credentialsRoute,
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),

@@ -13,7 +13,9 @@ import { AccessRequestsSection } from "@/components/plugins/access-requests";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as BotAppsRoute } from "@/routes/_authed/_app/bots.$agentId.apps";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * The two screens where an app is given to a Bot, as pages of their own for
@@ -25,21 +27,6 @@ setCurrentOrganization("default");
 queryClient.setDefaultOptions({ queries: { retry: false } });
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
-const authedRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "_authed",
-});
-
-/** A Bot's pages scroll in the window's own panel, as the app's frame gives them. */
-const appRoute = createRoute({
-  getParentRoute: () => authedRoute,
-  id: "_app",
-  component: () => (
-    <div className="h-svh overflow-auto bg-background text-foreground">
-      <Outlet />
-    </div>
-  ),
-});
 
 const requestsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -54,33 +41,31 @@ const requestsRoute = createRoute({
 });
 
 /** A page these screens link to and never open. */
-const elsewhere = (parent: () => unknown, path: string) =>
+const elsewhere = (path: string) =>
   createRoute({
-    getParentRoute: parent as () => typeof appRoute,
+    getParentRoute: () => rootRoute,
     path,
     component: () => null,
   });
 
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
+  routeTree: routeTreeWith(rootRoute, [
     requestsRoute,
-    elsewhere(() => rootRoute, "/admin/plugins/$key/bots/$agentId"),
-    elsewhere(() => rootRoute, "/connections"),
-    elsewhere(() => rootRoute, "/connections/$key"),
-    authedRoute.addChildren([
-      appRoute.addChildren([
-        (
-          BotAppsRoute as unknown as { update: (options: unknown) => never }
-        ).update({
-          id: "/bots/$agentId/apps",
-          path: "/bots/$agentId/apps",
-          getParentRoute: () => appRoute,
-        }),
-        elsewhere(() => appRoute, "/bots/$agentId"),
-        elsewhere(() => appRoute, "/bots"),
-      ]),
-    ]),
+    elsewhere("/admin/plugins/$key/bots/$agentId"),
+    elsewhere("/connections"),
+    elsewhere("/connections/$key"),
+    /** A Bot's pages scroll in the window's own panel, as the app's frame gives them. */
+    real(AppRoute, {
+      component: () => (
+        <div className="h-svh overflow-auto bg-background text-foreground">
+          <Outlet />
+        </div>
+      ),
+    }),
+    real(BotAppsRoute, { take: "all" }),
+    under(AppRoute, { path: "/bots/$agentId", component: () => null }),
+    under(AppRoute, { path: "/bots", component: () => null }),
   ]),
 });
 

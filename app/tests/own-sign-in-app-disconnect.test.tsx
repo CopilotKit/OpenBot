@@ -35,6 +35,7 @@ import {
   disconnectionResponse,
   type TodayConnection,
 } from "./connections-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -142,34 +143,17 @@ function draw(email = MEMBER) {
     role: "member",
   } as never);
   const root = createRootRoute({ component: Outlet });
-  const authed = createRoute({
-    id: "/_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-  });
-  const shell = createRoute({
-    id: "/_app",
-    getParentRoute: () => authed,
-    component: Outlet,
-  });
-  const list = createRoute({
-    path: "/connections",
-    getParentRoute: () => shell,
-    component: () => <p data-testid="connections">Connections</p>,
-  });
-  const page = (
-    ConnectionRoute as unknown as { update: (o: unknown) => unknown }
-  ).update({
-    id: "/connections/$key",
-    path: "/connections/$key",
-    getParentRoute: () => shell,
-  });
   const history = createMemoryHistory({
     initialEntries: ["/connections/stream"],
   });
   const router = createRouter({
-    routeTree: root.addChildren([
-      authed.addChildren([shell.addChildren([list, page as never])]),
+    routeTree: routeTreeWith(root, [
+      createRoute({
+        path: "/connections",
+        getParentRoute: () => root,
+        component: () => <p data-testid="connections">Connections</p>,
+      }),
+      real(ConnectionRoute, { take: "all" }),
     ]),
     history,
   });

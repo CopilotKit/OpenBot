@@ -399,7 +399,11 @@ You can also see all of these yourself, on their own pages in OpenBot.
 
 Where your OpenBot offers Bot admin (with the new design, every organization; not the personal
 edition), a Bot you manage (yours, one you're a Bot admin of, or any Bot
-if you're an admin) has a **Sharing** section on its page, with two cards. Both start off.
+if you're an admin) has a **Sharing** section on its page, with two cards. Both start off. In the new
+design they are on the **Sharing** page of the Bot's Bot settings instead, beside its chat: **Share
+conversations** is a switch there, with **Who can see conversations** and, for everyone with access,
+**They can**, or a level beside each person or team. **Share learning** and each person's learning
+aren't on that page: ask any Bot to change them.
 
 - **Share conversations.** Turn it on and the shared conversations people start with this Bot from
   then on reach everyone it's shared with, at their level. One-to-one chats are always private, and
@@ -420,8 +424,10 @@ if you're an admin) has a **Sharing** section on its page, with two cards. Both 
   post. **People in this conversation** tags you **Read only**. If your level is lowered while it's
   open, the box turns into that line at once.
 - **Private.** A conversation no Bot shares shows a lock and **Private** beside its name. A shared
-  conversation its Bot shares says **Shared with people who use** and the Bot's name. The person who
-  started one presses **Keep private** to keep it to the people in it, or **Share again** to undo that.
+  conversation a Bot shares says **Shared with people who use** and the name of each Bot that shares
+  it, past two as a count (**Shared with people who use Atlas, Courier or 2 other Bots**). It names
+  only the Bots that share it, not every Bot in it. The person who started one presses **Keep
+  private** to keep it to the people in it, or **Share again** to undo that.
 - **Asking a Bot to do it.** Any Bot can read or change a Bot's sharing for you, list the
   conversations a Bot shares with you, join one, or keep one you started private. Each shows a card.
   A change to who can see conversations waits on its card until you approve it, and a change that

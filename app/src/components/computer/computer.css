@@ -352,6 +352,14 @@
   text-wrap: pretty;
 }
 
+/* What the Bot asked, drawn as the chat draws it: its lists and bold keep the paragraph's ink and size. */
+:root[data-redesign] .computer-request .computer-request-asked {
+  color: var(--muted-foreground);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 :root[data-redesign] .computer-request .computer-request-choices {
   max-width: 62%;
   margin-top: 18px;

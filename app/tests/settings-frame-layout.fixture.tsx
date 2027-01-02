@@ -67,7 +67,9 @@ import {
 import { usageSearch } from "@/lib/token-usage/view";
 import { queryClient } from "@/query-client";
 import { Route as Help } from "@/routes/_authed/settings/help";
+import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
 import { OrganizationsServed } from "./organizations-served";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * Settings in the new design, for settings-frame-layout.test.tsx to load in a browser: the app's
@@ -375,9 +377,6 @@ function NoticeFirst() {
   );
 }
 
-/** Help as the app draws it. */
-const HelpPage = Help.options.component as () => React.ReactNode;
-
 /**
  * Notifications' head in the new design: A5/S4's rows, the ones its page draws first. (The page's
  * own file reaches code only Vite builds, so its head is drawn here in the page's frame.)
@@ -440,6 +439,8 @@ function Root() {
 }
 
 const rootRoute = createRootRoute({ component: Root });
+// Settings' own pages sit in the settings layout under its real id, drawn as the frame; the rest
+// sit in the same frame of the fixture's own.
 const frame = createRoute({
   getParentRoute: () => rootRoute,
   id: "frame",
@@ -448,39 +449,45 @@ const frame = createRoute({
 // A page with nothing of its own to show draws just its title (its address), so it can be opened.
 const page = (path: string, component: () => React.ReactNode = Titled(path)) =>
   createRoute({ getParentRoute: () => frame, path, component });
+/** A page under Settings, at `path` beneath /settings. */
+const setting = (
+  path: string,
+  component: () => React.ReactNode = Titled(`/settings${path}`),
+) => under(SettingsRoute, { path, component });
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
+  routeTree: routeTreeWith(rootRoute, [
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/",
       component: Home,
     }),
+    real(SettingsRoute, { component: SettingsFrame }),
+    setting("/", General),
+    setting("/every-bot", SectionFirst),
+    setting("/notifications", NotificationsPage),
+    setting("/import", NoticeFirst),
+    under(SettingsRoute, {
+      path: "/profile",
+      // A lazy page can resolve after the address has changed and the old page has painted.
+      loader: async () => {
+        if (sessionStorage.getItem("delay-profile"))
+          await fetch("/profile-ready");
+      },
+      component: Titled("Your profile"),
+    }),
+    // Help as the app draws it.
+    real(Help),
+    setting("/vault"),
+    setting("/organization"),
+    setting("/organizations", SwitchOrganizationPage),
+    setting("/usage"),
+    setting("/usage/tokens", UsageWithAction),
+    setting("/billing"),
+    setting("/setup"),
+    setting("/components-gallery"),
     frame.addChildren([
-      page("/settings", General),
       page("/admin", Admin),
-      page("/settings/every-bot", SectionFirst),
-      page("/settings/notifications", NotificationsPage),
-      page("/settings/import", NoticeFirst),
-      createRoute({
-        getParentRoute: () => frame,
-        path: "/settings/profile",
-        // A lazy page can resolve after the address has changed and the old page has painted.
-        loader: async () => {
-          if (sessionStorage.getItem("delay-profile"))
-            await fetch("/profile-ready");
-        },
-        component: Titled("Your profile"),
-      }),
-      page("/settings/help", HelpPage),
-      page("/settings/vault"),
-      page("/settings/organization"),
-      page("/settings/organizations", SwitchOrganizationPage),
-      page("/settings/usage"),
-      page("/settings/usage/tokens", UsageWithAction),
-      page("/settings/billing"),
-      page("/settings/setup"),
-      page("/settings/components-gallery"),
       page("/admin/usage"),
       page("/admin/plugins"),
       page("/admin/people"),

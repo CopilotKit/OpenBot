@@ -1,10 +1,8 @@
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
-  type AnyRoute,
   createBrowserHistory,
   createRootRouteWithContext,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -16,6 +14,7 @@ import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as AppRoute } from "@/routes/_authed/_app";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * The app's frame as a returning person first sees it, for app-frame-skeleton-still.test.tsx to
@@ -30,40 +29,24 @@ import { Route as AppRoute } from "@/routes/_authed/_app";
 setCurrentOrganization("default");
 
 const root = createRootRouteWithContext<RouterContext>()({ component: Outlet });
-const gate = AuthedRoute.options as unknown as Record<string, unknown>;
-const authed = createRoute({
-  id: "_authed",
-  getParentRoute: () => root,
-  component: Outlet,
-  ...{
-    beforeLoad: gate.beforeLoad,
-    pendingComponent: gate.pendingComponent,
-    pendingMs: gate.pendingMs,
-    pendingMinMs: gate.pendingMinMs,
-  },
-} as never) as unknown as AnyRoute;
-const app = createRoute({
-  id: "_app",
-  getParentRoute: () => authed,
-  component: AppRoute.options.component,
-} as never) as unknown as AnyRoute;
-const page = createRoute({
-  getParentRoute: () => app,
-  path: "/",
-  component: () => <p data-stub-page="">The page</p>,
-} as never) as unknown as AnyRoute;
-
-// Any other address the test opens (a section with no panel, such as /routines) is the same stub page.
-const other = createRoute({
-  getParentRoute: () => app,
-  path: "$",
-  component: () => <p data-stub-page="">The page</p>,
-} as never) as unknown as AnyRoute;
 
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: root.addChildren([
-    authed.addChildren([app.addChildren([page, other])]),
+  routeTree: routeTreeWith(root, [
+    real(AuthedRoute, {
+      take: ["beforeLoad", "pendingComponent", "pendingMs", "pendingMinMs"],
+      component: Outlet,
+    }),
+    real(AppRoute),
+    under(AppRoute, {
+      path: "/",
+      component: () => <p data-stub-page="">The page</p>,
+    }),
+    // Any other address the test opens (a section with no panel, such as /routines) is the same stub page.
+    under(AppRoute, {
+      path: "$",
+      component: () => <p data-stub-page="">The page</p>,
+    }),
   ]),
   context: { queryClient },
 });

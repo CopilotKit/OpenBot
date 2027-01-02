@@ -1225,6 +1225,7 @@ export * from "./conversationRunNotFoundResponse";
 export * from "./conversationRunNumber";
 export * from "./conversationRunResponse";
 export * from "./conversationRunStatus";
+export * from "./conversationSharingBot";
 export * from "./conversationSkipApprovals";
 export * from "./conversationState";
 export * from "./conversationStep";

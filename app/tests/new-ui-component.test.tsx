@@ -12,7 +12,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -32,7 +31,9 @@ import { queryClient } from "@/query-client";
 import { Route as ComponentsRoute } from "@/routes/_authed/admin/components/index";
 import { Route as NewComponentRoute } from "@/routes/_authed/admin/components/new";
 import { Route as PlaygroundRoute } from "@/routes/_authed/admin/playground";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { COMPONENTS_PATH, componentsResponse } from "./components-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -109,22 +110,16 @@ async function open(address: string) {
       </SidebarProvider>
     ),
   });
-  const at = (path: string, options: object) =>
-    createRoute({
-      getParentRoute: () => root,
-      path,
-      ...options,
-    } as never) as never;
   const router = createRouter({
-    routeTree: root.addChildren([
-      at("/admin/components", { component: ComponentsRoute.options.component }),
-      at("/admin/components/new", {
-        component: NewComponentRoute.options.component,
+    routeTree: routeTreeWith(root, [
+      real(ComponentsRoute),
+      real(NewComponentRoute),
+      under(AdminRoute, {
+        path: "/components/$name",
+        component: () => <h1>A component</h1>,
       }),
-      at("/admin/components/$name", { component: () => <h1>A component</h1> }),
-      at("/admin/playground", {
-        beforeLoad: PlaygroundRoute.options.beforeLoad,
-      }),
+      // The old address, with only its own redirect.
+      real(PlaygroundRoute, { take: ["beforeLoad"] }),
     ]),
     history: createMemoryHistory({ initialEntries: [address] }),
   });

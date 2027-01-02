@@ -47,6 +47,7 @@ import {
   catalogueView,
   modelChoiceConversation,
 } from "./models-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 import { signedInForEachTest } from "./signed-in";
 
@@ -290,19 +291,9 @@ function renderAt(path: string) {
     getParentRoute: () => rootRoute,
     component: ChannelScreen,
   });
-  const routeTree = rootRoute.addChildren([
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/",
-      validateSearch: HomeRoute.options.validateSearch,
-      component: HomeRoute.options.component,
-    }),
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/channel/new",
-      validateSearch: ChannelNewRoute.options.validateSearch,
-      component: ChannelNewRoute.options.component,
-    }),
+  const routeTree = routeTreeWith(rootRoute, [
+    real(HomeRoute, { take: ["validateSearch", "component"] }),
+    real(ChannelNewRoute, { take: ["validateSearch", "component"] }),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/start/$startId",

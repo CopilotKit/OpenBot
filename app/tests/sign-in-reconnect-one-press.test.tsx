@@ -11,7 +11,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -44,6 +43,7 @@ import {
   startResponse,
   type TodayConnection,
 } from "./connections-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -193,28 +193,6 @@ afterEach(() => {
   delete (window.location as unknown as Record<string, unknown>).href;
 });
 
-/*
- * `.update()` merges into the exported route objects, which every other file in this bun process
- * shares, so each is captured and put back (as `connection-page-arrival.test.tsx` does).
- */
-function captureRouteState(route: object): Record<string, unknown> {
-  return { ...route, options: { ...(route as { options: object }).options } };
-}
-function restoreRouteState(route: object, snapshot: Record<string, unknown>) {
-  for (const key of Object.keys(route)) {
-    if (!(key in snapshot)) delete (route as Record<string, unknown>)[key];
-  }
-  Object.assign(route, snapshot);
-}
-const pristine = [
-  [AppPageRoute, captureRouteState(AppPageRoute)],
-  [ConnectionsRoute, captureRouteState(ConnectionsRoute)],
-] as const;
-afterEach(() => {
-  for (const [route, snapshot] of pristine)
-    restoreRouteState(route, captureRouteState(snapshot));
-});
-
 function client(): QueryClient {
   const queries = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -246,36 +224,12 @@ function client(): QueryClient {
  */
 function drawConnections(at: string, state?: typeof CONNECT_PRESSED) {
   const root = createRootRoute({ component: Outlet });
-  const authed = createRoute({
-    id: "/_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-  });
-  const app = createRoute({
-    id: "/_app",
-    getParentRoute: () => authed,
-    component: Outlet,
-  });
-  const connections = createRoute({
-    path: "/connections",
-    getParentRoute: () => app,
-    component: Outlet,
-  });
-  const list = (
-    ConnectionsRoute as unknown as { update: (o: unknown) => unknown }
-  ).update({ id: "/", path: "/", getParentRoute: () => connections });
-  const page = (
-    AppPageRoute as unknown as { update: (o: unknown) => unknown }
-  ).update({ id: "/$key", path: "/$key", getParentRoute: () => connections });
   const history = createMemoryHistory({ initialEntries: [at] });
   if (state) history.replace(at, state);
   const router = createRouter({
-    routeTree: root.addChildren([
-      authed.addChildren([
-        app.addChildren([
-          connections.addChildren([list as never, page as never]),
-        ]),
-      ]),
+    routeTree: routeTreeWith(root, [
+      real(ConnectionsRoute, { take: "all" }),
+      real(AppPageRoute, { take: "all" }),
     ]),
     history,
   });

@@ -8,7 +8,7 @@ import type { AppErrorSurface } from "./appErrorSurface";
  * An error the app hit and did not handle, as the app saw it. OpenBot scrubs and bounds it again before it is sent anywhere. Where it happened is said only by the route's pattern, the page's and browser's languages and the browser's and operating system's names and major versions, never by an address, an ID or anything on the page.
  */
 export interface AppError {
-  /** How the app caught it. error_boundary when its error screen was shown, window_error for an error the page threw, and unhandled_rejection for a promise nobody handled. */
+  /** How the app caught it. error_boundary when its error screen was shown, window_error for an error the page threw, unhandled_rejection for a promise nobody handled, and message_not_sent for a person's message the app said was not sent without its request reaching OpenBot, its type MessageNotSent and its message the reason by name (never the message's words). */
   source: AppErrorSource;
   /**
    * The error's name, such as TypeError.

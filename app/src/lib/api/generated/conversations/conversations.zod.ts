@@ -423,6 +423,8 @@ export const listConversationsResponseConversationsItemOthersNamesMax = 5;
 
 export const listConversationsResponseConversationsItemOthersMoreMin = 0;
 
+export const listConversationsResponseConversationsItemAudienceSharedByMax = 100;
+
 export const listConversationsResponseConversationsItemRunMin = 0;
 
 export const listConversationsResponseConversationsItemMatchedMessageIdMax = 500;
@@ -674,6 +676,28 @@ export const ListConversationsResponse = zod.object({
               .describe(
                 "Whether its starter may share it with its Bots' audience (setConversationAudience): only one started while one of its Bots shared its conversations.",
               ),
+            sharedBy: zod
+              .array(
+                zod
+                  .object({
+                    id: zod.string().describe("The Bot's id."),
+                    name: zod
+                      .string()
+                      .describe(
+                        "The Bot's name, as the conversation's members read it.",
+                      ),
+                  })
+                  .describe(
+                    "A Bot whose audience a shared conversation reaches.",
+                  ),
+              )
+              .max(
+                listConversationsResponseConversationsItemAudienceSharedByMax,
+              )
+              .optional()
+              .describe(
+                "The Bots that share it with their audience right now, so the app names the Bots whose people can read it: each one the conversation was started with while its Share conversations was on, and whose Share conversations is still on. Empty when none does, private or not. Absent from an older server: the app then names no Bot, and never guesses one from the conversation's members.",
+              ),
           })
           .optional()
           .describe(
@@ -893,6 +917,8 @@ export const createConversationResponseConversationOthersNamesMax = 5;
 
 export const createConversationResponseConversationOthersMoreMin = 0;
 
+export const createConversationResponseConversationAudienceSharedByMax = 100;
+
 export const createConversationResponseConversationRunMin = 0;
 
 export const createConversationResponseRunStatusMin = 100;
@@ -1063,6 +1089,26 @@ export const CreateConversationResponse = zod.object({
             .boolean()
             .describe(
               "Whether its starter may share it with its Bots' audience (setConversationAudience): only one started while one of its Bots shared its conversations.",
+            ),
+          sharedBy: zod
+            .array(
+              zod
+                .object({
+                  id: zod.string().describe("The Bot's id."),
+                  name: zod
+                    .string()
+                    .describe(
+                      "The Bot's name, as the conversation's members read it.",
+                    ),
+                })
+                .describe(
+                  "A Bot whose audience a shared conversation reaches.",
+                ),
+            )
+            .max(createConversationResponseConversationAudienceSharedByMax)
+            .optional()
+            .describe(
+              "The Bots that share it with their audience right now, so the app names the Bots whose people can read it: each one the conversation was started with while its Share conversations was on, and whose Share conversations is still on. Empty when none does, private or not. Absent from an older server: the app then names no Bot, and never guesses one from the conversation's members.",
             ),
         })
         .optional()
@@ -1262,6 +1308,8 @@ export const getConversationResponseConversationOthersNamesMax = 5;
 
 export const getConversationResponseConversationOthersMoreMin = 0;
 
+export const getConversationResponseConversationAudienceSharedByMax = 100;
+
 export const getConversationResponseConversationRunMin = 0;
 
 export const GetConversationResponse = zod.object({
@@ -1427,6 +1475,26 @@ export const GetConversationResponse = zod.object({
             .boolean()
             .describe(
               "Whether its starter may share it with its Bots' audience (setConversationAudience): only one started while one of its Bots shared its conversations.",
+            ),
+          sharedBy: zod
+            .array(
+              zod
+                .object({
+                  id: zod.string().describe("The Bot's id."),
+                  name: zod
+                    .string()
+                    .describe(
+                      "The Bot's name, as the conversation's members read it.",
+                    ),
+                })
+                .describe(
+                  "A Bot whose audience a shared conversation reaches.",
+                ),
+            )
+            .max(getConversationResponseConversationAudienceSharedByMax)
+            .optional()
+            .describe(
+              "The Bots that share it with their audience right now, so the app names the Bots whose people can read it: each one the conversation was started with while its Share conversations was on, and whose Share conversations is still on. Empty when none does, private or not. Absent from an older server: the app then names no Bot, and never guesses one from the conversation's members.",
             ),
         })
         .optional()
@@ -1768,6 +1836,8 @@ export const openMainConversationResponseConversationOthersNamesMax = 5;
 
 export const openMainConversationResponseConversationOthersMoreMin = 0;
 
+export const openMainConversationResponseConversationAudienceSharedByMax = 100;
+
 export const openMainConversationResponseConversationRunMin = 0;
 
 export const OpenMainConversationResponse = zod.object({
@@ -1936,6 +2006,26 @@ export const OpenMainConversationResponse = zod.object({
             .describe(
               "Whether its starter may share it with its Bots' audience (setConversationAudience): only one started while one of its Bots shared its conversations.",
             ),
+          sharedBy: zod
+            .array(
+              zod
+                .object({
+                  id: zod.string().describe("The Bot's id."),
+                  name: zod
+                    .string()
+                    .describe(
+                      "The Bot's name, as the conversation's members read it.",
+                    ),
+                })
+                .describe(
+                  "A Bot whose audience a shared conversation reaches.",
+                ),
+            )
+            .max(openMainConversationResponseConversationAudienceSharedByMax)
+            .optional()
+            .describe(
+              "The Bots that share it with their audience right now, so the app names the Bots whose people can read it: each one the conversation was started with while its Share conversations was on, and whose Share conversations is still on. Empty when none does, private or not. Absent from an older server: the app then names no Bot, and never guesses one from the conversation's members.",
+            ),
         })
         .optional()
         .describe(
@@ -2082,6 +2172,8 @@ export const createSubthreadResponseConversationImportedFromSourceNameMin = 1;
 export const createSubthreadResponseConversationOthersNamesMax = 5;
 
 export const createSubthreadResponseConversationOthersMoreMin = 0;
+
+export const createSubthreadResponseConversationAudienceSharedByMax = 100;
 
 export const createSubthreadResponseConversationRunMin = 0;
 
@@ -2248,6 +2340,26 @@ export const CreateSubthreadResponse = zod.object({
             .boolean()
             .describe(
               "Whether its starter may share it with its Bots' audience (setConversationAudience): only one started while one of its Bots shared its conversations.",
+            ),
+          sharedBy: zod
+            .array(
+              zod
+                .object({
+                  id: zod.string().describe("The Bot's id."),
+                  name: zod
+                    .string()
+                    .describe(
+                      "The Bot's name, as the conversation's members read it.",
+                    ),
+                })
+                .describe(
+                  "A Bot whose audience a shared conversation reaches.",
+                ),
+            )
+            .max(createSubthreadResponseConversationAudienceSharedByMax)
+            .optional()
+            .describe(
+              "The Bots that share it with their audience right now, so the app names the Bots whose people can read it: each one the conversation was started with while its Share conversations was on, and whose Share conversations is still on. Empty when none does, private or not. Absent from an older server: the app then names no Bot, and never guesses one from the conversation's members.",
             ),
         })
         .optional()

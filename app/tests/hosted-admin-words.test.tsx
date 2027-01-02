@@ -15,7 +15,6 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, within } from "@testing-library/react";
-import type { ComponentType } from "react";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { enterpriseKeys } from "@/lib/enterprise/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -27,6 +26,7 @@ import {
 } from "@/lib/plugins/provider-vocabulary";
 import { queryClient as appQueryClient } from "@/query-client";
 import { Route as IdentityProvidersRoute } from "@/routes/_authed/admin/identity-providers";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -107,10 +107,11 @@ function identityProviders(hostedSignIn: boolean) {
     canCreate: true,
     currentId: HARBOR.id,
   });
-  const Page = IdentityProvidersRoute.options.component as ComponentType;
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => <Page /> }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: routeTreeWith(createRootRoute(), [real(IdentityProvidersRoute)]),
+    history: createMemoryHistory({
+      initialEntries: ["/admin/identity-providers"],
+    }),
   });
   return render(
     <QueryClientProvider client={client}>
