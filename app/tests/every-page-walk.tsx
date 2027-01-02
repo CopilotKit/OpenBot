@@ -1,5 +1,5 @@
 import { expect } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -60,13 +60,38 @@ function oldAddressIds(): Set<string> {
 }
 
 /**
- * Every page behind sign-in, as the generated route tree lists them, at an address that opens it,
- * and whether the screen guide calls it an old address (one that only sends the visit on).
+ * The routes only the new design opens, by the id each route file gives its route: each sends today's
+ * design to its page for the same setting through `onlyWithRedesign` (-checks-gate.ts). Read from the
+ * route files, as old addresses are from the screen guide, so a page added behind that gate tomorrow
+ * is named with what sends it on without anybody adding it here.
  */
-export function pagesBehindSignIn(): { page: string; oldAddress: boolean }[] {
+function newDesignOnlyIds(): Set<string> {
+  const routes = join(import.meta.dir, "..", "src", "routes");
+  const ids = new Set<string>();
+  for (const file of readdirSync(routes, { recursive: true })) {
+    if (typeof file !== "string" || !/\.tsx?$/.test(file)) continue;
+    const source = readFileSync(join(routes, file), "utf8");
+    if (!/\bonlyWithRedesign\(/.test(source)) continue;
+    const id = /createFileRoute\(\s*["']([^"']+)["']/.exec(source)?.[1];
+    if (id) ids.add(id);
+  }
+  return ids;
+}
+
+/**
+ * Every page behind sign-in, as the generated route tree lists them, at an address that opens it,
+ * whether the screen guide calls it an old address (one that only sends the visit on), and whether
+ * only the new design opens it (`onlyWithRedesign`).
+ */
+export function pagesBehindSignIn(): {
+  page: string;
+  oldAddress: boolean;
+  newDesignOnly: boolean;
+}[] {
   const router = createRouter({ routeTree, context: {} as never });
   const routes = Object.values(router.routesById) as AnyRoute[];
   const old = oldAddressIds();
+  const newOnly = newDesignOnlyIds();
   const leaves = routes.filter(
     (route) =>
       route.id.startsWith("/_authed/") &&
@@ -74,15 +99,25 @@ export function pagesBehindSignIn(): { page: string; oldAddress: boolean }[] {
       route.id !== "/_authed/_app/$" &&
       !routes.some((other) => other.parentRoute === route),
   );
-  const byPage = new Map<string, boolean>();
+  const byPage = new Map<
+    string,
+    { oldAddress: boolean; newDesignOnly: boolean }
+  >();
   for (const route of leaves) {
     const page =
       route.fullPath.replace(/\$[A-Za-z]*\b/g, "x").replace(/\/$/, "") || "/";
-    // An address two routes share is old only if both are.
-    byPage.set(page, (byPage.get(page) ?? true) && old.has(route.id));
+    // An address two routes share is old, or the new design's only, only if both are.
+    const before = byPage.get(page) ?? {
+      oldAddress: true,
+      newDesignOnly: true,
+    };
+    byPage.set(page, {
+      oldAddress: before.oldAddress && old.has(route.id),
+      newDesignOnly: before.newDesignOnly && newOnly.has(route.id),
+    });
   }
   return [...byPage]
-    .map(([page, oldAddress]) => ({ page, oldAddress }))
+    .map(([page, kind]) => ({ page, ...kind }))
     .sort((a, b) => a.page.localeCompare(b.page));
 }
 
@@ -94,7 +129,8 @@ export function each(pages: string[], cause: string): Record<string, string> {
  * The pages that aren't old addresses but that one design sends on, whatever the world: the pages
  * only the other design has, and today's pages the new design holds elsewhere, each with what sends
  * it. A walk adds what its own world sends on (an edition, a setting that's off, a record the fake has
- * none of).
+ * none of). The new design's pages behind `onlyWithRedesign` aren't listed: their route files name
+ * them (`newDesignOnlyIds`).
  */
 export const SENT_ON_BY_DESIGN: Record<Design, Record<string, string>> = {
   today: each(
@@ -108,13 +144,6 @@ export const SENT_ON_BY_DESIGN: Record<Design, Record<string, string>> = {
       "/settings/billing",
       "/settings/billing/estimate",
       "/settings/every-bot",
-      "/settings/notifications/brief",
-      "/settings/notifications/checks",
-      "/settings/notifications/checks/activity",
-      "/settings/notifications/checks/bots",
-      "/settings/notifications/checks/connections",
-      "/settings/notifications/checks/frequency",
-      "/settings/notifications/checks/instructions",
       "/settings/notifications/x",
       "/settings/organization/cancel-plan",
       "/settings/organization/invite",
@@ -319,7 +348,7 @@ export async function walkEveryPage({
   const missing: string[] = [];
   const sentOn: string[] = [];
   const stuck: string[] = [];
-  for (const { page, oldAddress } of pages) {
+  for (const { page, oldAddress, newDesignOnly } of pages) {
     /*
      * Each address is opened in place, as a bookmark, a link from an email or a reload opens it. A
      * push is a press inside the app, which the new design takes over for some addresses and opens
@@ -346,8 +375,9 @@ export async function walkEveryPage({
       timeout: 5_000,
     }).catch(() => missing.push(`${page} (at ${landed}): ${barSays(bar)}`));
     await closeDialogs();
-    // Opened, not sent elsewhere: every page but an old address and those named.
-    if (landed !== page && !oldAddress && !(page in named))
+    // Opened, not sent elsewhere: every page but an old address, the new design's own in today's, and those named.
+    const sentByGate = design === "today" && newDesignOnly;
+    if (landed !== page && !oldAddress && !sentByGate && !(page in named))
       sentOn.push(`${page} -> ${landed}`);
   }
   expect(stuck).toEqual([]);
