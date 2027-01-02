@@ -1,9 +1,9 @@
 /**
  * A dock card's answers stay in view (src/dock/request-card.tsx): what a card says scrolls in the room the dock gives
  * it, and every button that answers sits below that scrolling body, never in it. Every kind of card, driven through the
- * real card: a question with quick replies, one asked in parts (its send pinned, its fields scrolling), an approval, a
- * run paused at its limit, and one answered in its conversation. A send inside the body scrolled out of sight on a
- * phone as soon as the words ran long.
+ * real card: a question with quick replies, one asked in parts (its choices, Other, its field and its send), an
+ * approval, a run paused at its limit, and one answered in its conversation. A send inside the body scrolled out of
+ * sight on a phone as soon as the words ran long, and a field inside it sat half under the body's fade.
  *
  *   cd mobile && bun test ./tests/with-packages/dock-answers-pinned.check.ts
  *
@@ -57,7 +57,26 @@ const children = (props: { children?: ReactNode }) =>
 
 mock.module("react-native", () => ({
   View: children,
-  TextInput: nothing,
+  // A field notes where it is and its name, as a button does.
+  TextInput: (props: { accessibilityLabel?: string }) => {
+    const inScroll = useContext(InScroll);
+    const control = useRef<Control>({
+      role: "textbox",
+      label: "",
+      words: [],
+      inScroll,
+      disabled: false,
+    }).current;
+    Object.assign(control, {
+      label: props.accessibilityLabel ?? "",
+      inScroll,
+    });
+    useEffect(() => {
+      controls.push(control);
+      return () => without(controls, control);
+    }, [control]);
+    return null;
+  },
   ScrollView: (props: { children?: ReactNode }) =>
     createElement(InScroll.Provider, { value: true }, props.children),
   Pressable: (props: {
@@ -189,6 +208,9 @@ async function draw(request: Request) {
           source: "Pipeline impact",
           paint,
           replyBegun: false,
+          // An iPhone SE's room and window.
+          room: 236,
+          windowHeight: 667,
           onReply: () => {},
           onOpenConversation: () => {},
           write: async (_client, _request, given) => {
@@ -264,11 +286,41 @@ for (const [kind, request, answers] of CARDS)
     expect(buttons.filter((button) => button.inScroll).map(named)).toEqual([]);
   });
 
-test("a question asked in parts keeps its fields in the scrolling body", async () => {
+/*
+ * Seen on an iPhone SE: the own-words field of a question asked in parts scrolled with the card's words and sat half
+ * under their fade. Only what a card says scrolls: every choice, Other and the field it opens are drawn outside it, as
+ * Claude Code's questions offer free text (a choice that opens a field).
+ */
+test("a question asked in parts draws its choices, Other and its field outside the scrolling body", async () => {
   await draw(PARTS);
   const picks = controls.filter((control) => control.role === "radio");
-  expect(picks.length).toBeGreaterThan(0);
-  expect(picks.every((pick) => pick.inScroll)).toBe(true);
+  expect(picks.map(named)).toEqual(["Yes", "No"]);
+  expect(picks.filter((pick) => pick.inScroll).map(named)).toEqual([]);
+  // The field is drawn once asked for.
+  expect(controls.some((control) => control.role === "textbox")).toBe(false);
+  expect(button("Other")?.inScroll).toBe(false);
+  await press("Other");
+  const fields = controls.filter((control) => control.role === "textbox");
+  expect(fields.map((field) => [field.label, field.inScroll])).toEqual([
+    ["Renewals, in your own words", false],
+  ]);
+  expect(button("Other")).toBeUndefined();
+});
+
+test("a part with no options is its field, outside the scrolling body", async () => {
+  await draw({
+    ...PARTS,
+    question: {
+      parts: [
+        { header: "Accounts", question: "Which accounts should I leave out?" },
+        { header: "Regions", question: "Which regions?", options: ["EMEA"] },
+      ],
+    },
+  } as unknown as Request);
+  const fields = controls.filter((control) => control.role === "textbox");
+  expect(fields.map((field) => [field.label, field.inScroll])).toEqual([
+    ["Accounts, in your own words", false],
+  ]);
 });
 
 /*

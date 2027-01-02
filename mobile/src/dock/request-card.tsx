@@ -546,17 +546,18 @@ export function RequestCard({
       style={{ maxHeight }}
       onLayout={(event) => setCardHeight(event.nativeEvent.layout.height)}
     >
+      {/* Where it comes from stays put above what it says, as the web app's dock keeps its source line. */}
+      <View className="mb-[9px] flex-row items-center gap-1.5">
+        <AccentIcon icon={requestMark(request)} color={paint.accent} />
+        <Text
+          numberOfLines={2}
+          tone="muted"
+          className="flex-1 font-medium text-[12.5px] leading-4"
+        >
+          {source}
+        </Text>
+      </View>
       <FadingBody onSizes={setBody}>
-        <View className="mb-[9px] flex-row items-center gap-1.5">
-          <AccentIcon icon={requestMark(request)} color={paint.accent} />
-          <Text
-            numberOfLines={2}
-            tone="muted"
-            className="flex-1 font-medium text-[12.5px] leading-4"
-          >
-            {source}
-          </Text>
-        </View>
         <Text
           accessibilityRole="header"
           className="font-semibold text-[15px] leading-[21px]"
