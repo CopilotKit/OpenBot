@@ -531,6 +531,57 @@ test("a request answered somewhere else leaves the dock with its receipt: who, w
   within(dock).getByRole("heading", { name: "Which quarter?" });
 });
 
+/*
+ * A REQUEST OPENBOT CLOSED SAYS WHY, NEVER "DISMISSED · OUTCOME UNKNOWN". People taking over a job
+ * saw its question leave the dock as "Dismissed", a put-down they never made, with "Outcome unknown"
+ * under it, though nobody answered it. Each reason OpenBot closes a request for has its own words,
+ * and one nobody answered has no outcome line.
+ */
+test("a request OpenBot closed leaves the dock saying why, with no outcome line", async () => {
+  const reasons = {
+    taken_over: "Closed when you took over",
+    run_ended: "Closed when its work ended",
+    changed: "Closed when you changed its work",
+  } as const;
+  const asked = Object.keys(reasons).map((reason) =>
+    request({ id: `q-${reason}`, subject: `Which stage for ${reason}?` }),
+  );
+  const waiting = request({ id: "q-waiting", subject: "Which quarter?" });
+  open = [waiting, ...asked];
+  const view = drawAt(() => <Dock />);
+  const dock = await view.findByRole("region", { name: "Pending requests" });
+  await within(dock).findByRole("heading", { name: "Which quarter?" });
+
+  open = [waiting];
+  closed = asked.map((one, index) =>
+    closedCopy(
+      one,
+      {
+        closedAt: `2026-12-31T10:2${index}:00.000Z`,
+        answeredBy: null,
+        via: null,
+        version: null,
+        reason: Object.keys(reasons)[index] as keyof typeof reasons,
+        outcome: "unknown",
+        message: null,
+      },
+      "withdrawn",
+    ),
+  );
+  act(() => applyHint(queryClient, { changed: ["requests"] }));
+
+  for (const [reason, words] of Object.entries(reasons)) {
+    const shown = await waitFor(() => receiptIn(dock, `q-${reason}`));
+    expect({
+      state: shown.getAttribute("data-state"),
+      via: shown.getAttribute("data-via"),
+      name: shown.getAttribute("aria-label"),
+    }).toEqual({ state: "withdrawn", via: "none", name: words });
+    expect(shown.textContent).not.toContain("Outcome unknown");
+    expect(shown.textContent).not.toContain("Dismissed");
+  }
+});
+
 test("a request answered in this dock folds away without a receipt of its own", async () => {
   open = [
     request({ id: "q-mine", subject: "Include drafts?" }),

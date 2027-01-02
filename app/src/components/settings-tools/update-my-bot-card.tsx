@@ -54,9 +54,12 @@ export function UpdateMyBotCard({
     .filter(([field]) => args[field] !== undefined)
     .map(([, label]) => label);
   const change = settingsChangeOf(output);
-  // A refused or failed call changed nothing: no orbs for a finish it never got.
+  // A call that changed nothing: no orbs for a finish it never got.
   const finish =
-    state === "refused" || state === "failed" || state === "stopped"
+    state === "unchanged" ||
+    state === "refused" ||
+    state === "failed" ||
+    state === "stopped"
       ? null
       : finishChangeOf(
           change,
