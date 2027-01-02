@@ -2,7 +2,13 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { CopilotKitProvider, useCopilotKit } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentType } from "react";
 import {
@@ -111,13 +117,17 @@ test("Other opens a decision's own-words field, and what is typed there is its a
   expect(
     view.queryByRole("textbox", { name: "Tier name, in your own words" }),
   ).toBeNull();
-  fireEvent.click(view.getByRole("button", { name: "Other" }));
+  await act(async () =>
+    fireEvent.click(view.getByRole("button", { name: "Other" })),
+  );
   const field = await view.findByRole("textbox", {
     name: "Tier name, in your own words",
   });
   expect(document.activeElement).toBe(field);
   await userEvent.type(field, "Team");
-  fireEvent.click(view.getByRole("button", { name: "Next" }));
+  await act(async () =>
+    fireEvent.click(view.getByRole("button", { name: "Next" })),
+  );
 
   await view.findByText("Question 2 of 2");
   await userEvent.type(
