@@ -1,4 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { keptByThePage } from "@/lib/page-memory";
 
 /**
  * STOP IS REACHABLE FROM EVERY SURFACE THAT COVERS THE MESSAGE BOX WHILE A RUN IS LIVE.
@@ -29,6 +30,13 @@ function told() {
   version += 1;
   for (const listener of listeners) listener();
 }
+
+// Ids and the box's own Stop, no words; a page forgotten (a sign-out, a test's page) offers no Stop it had.
+keptByThePage(() => {
+  if (live.size === 0) return;
+  live.clear();
+  told();
+});
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);

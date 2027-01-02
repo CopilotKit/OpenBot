@@ -47,6 +47,8 @@ const NOT_A_PERSONS_OWN: Record<string, string> = {
     "which conversations this tab holds busy: ids, no words",
   "app/src/lib/channels/pending-start.ts":
     "its starts are in personalMemory; the failed start is kept with its owner's key (personalKey)",
+  "app/src/lib/computers/live-stop.ts":
+    "which conversations have a live run, the Bot whose computer it works on, and the box's own Stop: ids and a function, no words",
   "app/src/lib/copilot/first-run.ts":
     "its answers are in personalMemory; this forgets the differences found, for tests",
   "app/src/lib/copilot/kept-agents.ts":

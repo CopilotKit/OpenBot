@@ -218,12 +218,12 @@ import {
 } from "../src/shared-copy/message-box-words";
 import { readLiveCheckIn, TOLD_IT } from "../src/shared-copy/tool-name";
 import { transcriptHead } from "../src/shared-copy/transcript-head";
+import { wordsBackAhead } from "../src/shared-copy/unsent-words";
 import { isSteerLine, shownMessages } from "../src/shown-messages";
 import { useSkipApprovals } from "../src/skip-approvals";
 import { StepCard } from "../src/step-card";
 import { useToolNames } from "../src/tool-names";
 import { originLine, sentFrom } from "../src/turn-origin-line";
-import { wordsBackAhead } from "../src/shared-copy/unsent-words";
 import { answerSaid, unsentSaid } from "../src/unsent";
 import { useBrowserWaits } from "../src/use-browser-wait";
 import { useListedConversation } from "../src/use-listed-bots";
