@@ -63,10 +63,7 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { loadFailure } from "@/lib/load-failure";
-import {
-  checkInPause,
-  proactiveSettingsQueryOptions,
-} from "@/lib/proactive";
+import { checkInPause, proactiveSettingsQueryOptions } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 import { scheduleWords } from "@/lib/routines/words";

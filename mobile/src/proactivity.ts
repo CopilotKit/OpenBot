@@ -388,7 +388,9 @@ export function checksPause<Pause>(
   checks: readonly { botId: string; pause?: Pause | null }[],
   botId: string,
 ): Pause | null {
-  return checks.find((check) => check.botId === botId && check.pause)?.pause ?? null;
+  return (
+    checks.find((check) => check.botId === botId && check.pause)?.pause ?? null
+  );
 }
 
 /** What a check watches, as its row says it: its subject, or everything the Bot reads. */
