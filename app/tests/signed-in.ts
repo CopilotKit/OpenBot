@@ -11,6 +11,10 @@ import { queryClient } from "@/query-client";
  * person is always known there; a test that draws one without the gate says who is signed in here.
  * Set on the app's query client, where `signedInPersonId` reads it, before each test (the preload
  * clears it first).
+ *
+ * A test that answers who is signed in again (an organization switch, a renewal) answers this same
+ * person: pass them here. An answer naming anyone else is another person arriving, and the page forgets
+ * everything the last one had (lib/auth/person-change.ts), the test's own seeded answers included.
  */
 export const SIGNED_IN: AuthenticatedUser = {
   id: "person-signed-in",

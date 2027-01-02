@@ -5,6 +5,7 @@ import {
 } from "@openbot/shared/bot-settings-addresses";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
+import type { ProactivitySubpage } from "@/components/bot-proactivity/in-panel";
 import { useBot } from "@/components/bot-profile/use-bot-reads";
 import { openAdminRoutines } from "@/components/plan-admin/admin-routines";
 import { usePlanPanel } from "@/components/planning/openers";
@@ -45,6 +46,25 @@ const EVERY_PAGE_HAS_AN_ADDRESS: [Unaddressed] extends [never] ? true : never =
   true;
 void EVERY_PAGE_HAS_AN_ADDRESS;
 
+/**
+ * The pages a Bot's Proactivity opens, as Bot settings' addresses name them, and as the plan panel
+ * does (components/bot-proactivity/in-panel.tsx). A focus's page has no address here: today's
+ * `/routines/check-ins/<id>` is its address (bots-address.tsx).
+ */
+const PROACTIVITY_PAGE_OF = {
+  proactivityReportsTo: "reportsTo",
+  proactivitySchedule: "schedule",
+  proactivityAddFocus: "addFocus",
+  proactivityAddEvent: "addEvent",
+  proactivityLearned: "learned",
+} as const satisfies Partial<Record<BotSettingsPage, ProactivitySubpage>>;
+
+function isProactivityPage(
+  page: BotSettingsPage,
+): page is keyof typeof PROACTIVITY_PAGE_OF {
+  return Object.hasOwn(PROACTIVITY_PAGE_OF, page);
+}
+
 /** Opens the Bot settings page its address names, its parents first, in the side panel. */
 export const BotSettingsFromAddress: PanelRestorer = ({
   address,
@@ -80,10 +100,12 @@ function OpenBotSettingsAt({
 }) {
   const panel = useSidePanel();
   const plan = usePlanPanel();
-  // Routines and Proactivity are the plan panel's, titled with the Bot's name; so is Bot Admin's
-  // Routines & triggers, opened under Routines.
+  // Routines and Proactivity are the plan panel's, titled with the Bot's name; so are Bot Admin's
+  // Routines & triggers, opened under Routines, and the pages Proactivity opens.
   const needsName =
-    page === "routines" || page === "proactivity" || page === "adminRoutines";
+    page === "routines" ||
+    page === "adminRoutines" ||
+    botSettingsTrail(page).includes("proactivity");
   const bot = useBot(at.botId);
   const name = bot.data?.name;
   const skillFile =
@@ -131,6 +153,12 @@ function OpenBotSettingsAt({
         } else if (step === "adminRoutines") {
           if (name === undefined) break;
           openAdminRoutines(panel, { id: at.botId, name }, { chat: at.chatId });
+        } else if (isProactivityPage(step)) {
+          // A page Proactivity opens, over it (opened the step before).
+          if (name === undefined) break;
+          plan.openProactivityPage(at.botId, PROACTIVITY_PAGE_OF[step], {
+            chat: at.chatId,
+          });
         } else openBotPage(panel, at, step);
       }
       // A skill or file the Bot no longer has opens its page all the same, which says so.

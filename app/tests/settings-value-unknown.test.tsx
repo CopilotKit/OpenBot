@@ -18,12 +18,16 @@ import {
 import { cleanup, render, waitFor } from "@testing-library/react";
 import type * as React from "react";
 import { ArtifactCollaborationSection } from "@/components/admin/controls/artifact-collaboration-section";
+import { AllowlistPreview } from "@/components/admin/controls/network-describe";
+import { BotKeyPage } from "@/components/bot-profile/key-page";
 import { ModelGatewayRow } from "@/components/bot-profile/model-gateway-row";
 import { BotSectionPage } from "@/components/bot-settings/bot-pages";
 import { BotsToIncludePage } from "@/components/checks-across-bots/bots-page";
 import { NotificationsChecksRows } from "@/components/checks-across-bots/notifications-rows";
+import { ClosedSection } from "@/components/chief-of-staff/closed-section";
 import { AppsSection } from "@/components/chief-of-staff/sees-more";
 import { CheckInsSection } from "@/components/settings/check-ins";
+import { NativeDevices } from "@/components/settings/devices";
 import { ConversationListRows } from "@/components/settings/message-list-preference";
 import { SessionsPage } from "@/components/settings/sessions";
 import { UpdateKindChannels } from "@/components/settings/update-routing";
@@ -283,6 +287,40 @@ const SECTIONS: readonly {
     node: () => <SessionsPage />,
     said: /Couldn't load where you're signed in/,
     loading: "Loading where you're signed in",
+  },
+  {
+    name: "Admin, Network: what a policy would stop on recent page visits",
+    node: () => (
+      <AllowlistPreview
+        candidate={{
+          scopeKind: "organization",
+          scopeId: "org-1",
+          mode: "allow_all",
+          rules: [],
+          locked: false,
+        }}
+      />
+    ),
+    said: /Couldn't check recent page visits/,
+    loading: "Checking recent page visits",
+  },
+  {
+    name: "A Bot's page: its key",
+    node: () => <BotKeyPage agentId={BOT.id} />,
+    said: /Couldn't open this Bot/,
+    loading: "Opening this Bot",
+  },
+  {
+    name: "Chief of Staff: what it closed",
+    node: () => <ClosedSection enabled />,
+    said: /Couldn't load what it closed/,
+    loading: "Loading what it closed",
+  },
+  {
+    name: "Settings, Notifications: your devices",
+    node: () => <NativeDevices />,
+    said: /Couldn't load your devices/,
+    loading: "Loading your devices",
   },
 ];
 

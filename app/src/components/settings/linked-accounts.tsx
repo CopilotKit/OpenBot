@@ -45,6 +45,7 @@ import {
   linkedAccountsQueryOptions,
 } from "@/lib/identity/queries";
 import { failureSaid, isHeld, loadFailure } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 export function linkedAccountDescription(account: LinkedAccount): string {
@@ -199,7 +200,17 @@ export function LinkedAccountSection({
     queryClient.invalidateQueries({ queryKey: identityKeys.links() });
   };
   // Wait for the list so people with links never see the empty state while /providers answers first.
-  if (links.isPending) return null;
+  if (links.isPending)
+    return (
+      <PageSection title="Your account">
+        <NotReadYet
+          className="mt-2"
+          loading="Loading your account"
+          read={links}
+          said="Couldn't load your account. Try again in a moment."
+        />
+      </PageSection>
+    );
   const state = linkedAccountsSectionState({
     data: links.data,
     error: links.error,

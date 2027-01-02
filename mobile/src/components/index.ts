@@ -77,5 +77,6 @@ export {
   RefusalNotice,
   RunGuardNotice,
   StepsLine,
+  TurnStoppedNotice,
 } from "./transcript";
 export { UndoBar } from "./undo-bar";

@@ -50,6 +50,7 @@ import {
   type Tile,
 } from "@/lib/bot-usage/words";
 import { loadFailure, loadFailureText } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import type { BotPageScreen } from "./bot-pages";
 import { openRunTrace } from "./bot-run-trace";
 import { ButtonRow } from "./rows";
@@ -138,7 +139,15 @@ function AuditChanges({ bot }: { bot: AgentProfile }) {
           value={kind}
         />
       </div>
-      {log.isPending ? null : log.error && !first ? (
+      {log.isPending ? (
+        <NotReadYet
+          className="bot-settings-refused"
+          loading="Loading this Bot's audit log"
+          read={log}
+          rows={3}
+          said="Couldn't load this Bot's audit log. Try again in a moment."
+        />
+      ) : log.error && !first ? (
         <div className="px-2.5 py-1">
           <UsageFailure
             error={log.error}
@@ -321,7 +330,15 @@ function UsageBody({
           value={String(days) as `${UsageDays}`}
         />
       </div>
-      {usage.isPending ? null : usage.error ? (
+      {usage.isPending ? (
+        <NotReadYet
+          className="pt-3 text-sm"
+          loading="Loading how this Bot is used"
+          read={usage}
+          rows={2}
+          said="Couldn't load how this Bot is used. Try again in a moment."
+        />
+      ) : usage.error ? (
         <div className="pt-3">
           <UsageFailure
             error={usage.error}
