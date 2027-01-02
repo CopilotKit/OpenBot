@@ -55,10 +55,7 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
   const bots = useLoad(queries.bots(), signedIn);
   const own = useLoad(orderQueries.botOrder(), signedIn && offer.personalOrder);
   const open = useLoad(orderQueries.openRequests(), signedIn && offer.requests);
-  const asks = useMemo(
-    () => asksByBot(open.data?.requests ?? []),
-    [open.data],
-  );
+  const asks = useMemo(() => asksByBot(open.data?.requests ?? []), [open.data]);
   // The Bots the person hid, folded away at the foot of the list, each with Show.
   const hidden = useHiddenBots(signedIn, offer.on);
   const [showError, setShowError] = useState<string | null>(null);
