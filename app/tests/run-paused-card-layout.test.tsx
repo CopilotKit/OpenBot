@@ -96,7 +96,7 @@ async function open(
   });
   await page.goto(`${ORIGIN}/?width=${width}`);
   await page.locator('[data-row="arriving"]').waitFor();
-  await page.getByRole("button", { name: "Look at it" }).waitFor();
+  await page.getByRole("link", { name: "Look at it" }).waitFor();
   // The app's stylesheet: the button's and the badge's every variant too, as a press or hover draws them.
   await style(page);
   return page;

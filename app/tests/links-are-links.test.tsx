@@ -82,7 +82,9 @@ async function walkSettings(size: Viewport) {
     await settled(app);
     const pages = pagesBehindSignIn()
       .map(({ page }) => page)
-      .filter((page) => SETTINGS.some((top) => page === top || page.startsWith(`${top}/`)));
+      .filter((page) =>
+        SETTINGS.some((top) => page === top || page.startsWith(`${top}/`)),
+      );
     // The walk reaches the screen the report was about, and enough others to mean something.
     expect(pages).toContain("/settings/notifications");
     const found: string[] = [];
@@ -117,8 +119,14 @@ async function walkSettings(size: Viewport) {
 }
 
 describe("every settings screen, in the new design", () => {
-  test("on a phone, no control with an address says it is a button", () =>
-    walkSettings(PHONE), 600_000);
-  test("on a desktop, no control with an address says it is a button", () =>
-    walkSettings(DESKTOP), 600_000);
+  test(
+    "on a phone, no control with an address says it is a button",
+    () => walkSettings(PHONE),
+    600_000,
+  );
+  test(
+    "on a desktop, no control with an address says it is a button",
+    () => walkSettings(DESKTOP),
+    600_000,
+  );
 });
