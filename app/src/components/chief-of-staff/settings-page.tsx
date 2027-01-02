@@ -54,8 +54,15 @@ import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { useCheckInPause } from "@/lib/proactive";
 import { usePersonClock } from "@/lib/schedule-clock";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { ClosedSection } from "./closed-section";
+
+const COVERAGE_UNREAD =
+  "Couldn't load the Bots you use. Try again in a moment.";
+const USAGE_UNREAD =
+  "Couldn't load how many looks were used. Try again in a moment.";
+
 import {
   coverageLine,
   NEW_BOTS_JOIN,
@@ -154,6 +161,18 @@ export function ChiefOfStaffSettingsPage() {
       title="Chief of Staff settings"
     >
       <ProactivityOffNotice off={off} />
+      {/*
+       * Its Chief of Staff not read yet: every section below waits on it (Pause, Which Bot, What it
+       * watches draw nothing without it), so the page says it is loading, or that it couldn't load,
+       * rather than leave them missing without a word.
+       */}
+      <NotReadYet
+        className="mt-4"
+        loading="Loading your Chief of Staff"
+        read={state}
+        rows={3}
+        said="Couldn't load your Chief of Staff. Try again in a moment."
+      />
       <BotsSection enabled={chief !== null} off={off} />
       <ActivitySection enabled={chief !== null} />
       <ClosedSection enabled={chief !== null} />
@@ -281,12 +300,17 @@ function BotsSection({
       description={NEW_BOTS_JOIN}
       title="Bots"
     >
-      {!enabled || coverage.isPending ? null : coverage.error ? (
+      {!enabled ? null : coverage.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading the Bots you use"
+          read={coverage}
+          rows={3}
+          said={COVERAGE_UNREAD}
+        />
+      ) : coverage.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {loadFailure(
-            coverage.error,
-            "Couldn't load the Bots you use. Try again in a moment.",
-          )}
+          {loadFailure(coverage.error, COVERAGE_UNREAD)}
         </p>
       ) : bots.length === 0 ? (
         <PageEmpty icon={IconInbox} title="No Bots yet">
@@ -512,12 +536,17 @@ function UsageSection({ enabled }: { enabled: boolean }) {
       }
       title="Usage"
     >
-      {!enabled || usage.isPending ? null : usage.error ? (
+      {!enabled ? null : usage.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading how many looks were used"
+          read={usage}
+          rows={2}
+          said={USAGE_UNREAD}
+        />
+      ) : usage.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {loadFailure(
-            usage.error,
-            "Couldn't load how many looks were used. Try again in a moment.",
-          )}
+          {loadFailure(usage.error, USAGE_UNREAD)}
         </p>
       ) : data ? (
         <PageRows>

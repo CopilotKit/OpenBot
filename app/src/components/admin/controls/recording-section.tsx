@@ -13,6 +13,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { actionRecordsQueryOptions } from "@/lib/enterprise/queries";
 import { loadFailure } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import { ControlsSection } from "./controls-section";
 
 /** Admin, Audit: Action Recording, its recent commands, and the OpenTelemetry export. */
@@ -71,7 +72,16 @@ export function RecordingSection() {
 
 function RecordedActions() {
   const actions = useQuery(actionRecordsQueryOptions());
-  if (actions.isPending) return null;
+  if (actions.isPending)
+    return (
+      <NotReadYet
+        className="mt-4"
+        loading="Loading recorded actions"
+        read={actions}
+        rows={3}
+        said="Couldn't load recorded actions. Try again in a moment."
+      />
+    );
   if (actions.error)
     return (
       <p className="mt-4 text-destructive text-sm" role="alert">

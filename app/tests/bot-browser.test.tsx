@@ -36,6 +36,7 @@ import {
 } from "./accounts-api";
 import { installChrome } from "./browser-narration.fixture";
 import { settleReactWork } from "./settle-react-work";
+import { whenReady } from "./stop-when-ready";
 
 /**
  * A Bot's screen, opened full size, against the server's routes for a Bot's browser as `shared/bot-browser.ts` defines
@@ -806,7 +807,10 @@ test("a phrase cut off as the wheel goes back is not still reported as lost when
   );
   await dialog.findByText(/The recording ended when control went back/);
 
-  await user.click(dialog.getByRole("button", { name: "Take control" }));
+  // Take control came from the press on Hand back: it takes one of its own once that double click is over.
+  await user.click(
+    await whenReady(dialog.getByRole("button", { name: "Take control" })),
+  );
   await waitFor(() =>
     expect(dialog.getByRole("button", { name: "Hand back" })).toBeTruthy(),
   );
@@ -976,7 +980,9 @@ test("the wheel's line never echoes the person's own take as a reason, and says 
     source: "manual",
   });
   expect(dialog.queryByText(/I want to take control/)).toBeNull();
-  await user.click(dialog.getByRole("button", { name: "Hand back" }));
+  await user.click(
+    await whenReady(dialog.getByRole("button", { name: "Hand back" })),
+  );
 
   // The Bot asks for the person, as the computer records a Bot's request, and they take the wheel for it: what the
   // Bot asked for is worth repeating.
@@ -994,7 +1000,10 @@ test("the wheel's line never echoes the person's own take as a reason, and says 
     () => expect(dialog.getByText("The Bot needs you.")).toBeTruthy(),
     { timeout: 3000 },
   );
-  await user.click(dialog.getByRole("button", { name: "Take control" }));
+  // Take control is what the hand back just turned the wheel into: it takes a press once that second is over.
+  await user.click(
+    await whenReady(dialog.getByRole("button", { name: "Take control" })),
+  );
   await waitFor(() =>
     expect(
       dialog.getByText("Sign in to the bank, then hand back."),

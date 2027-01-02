@@ -103,6 +103,29 @@ const toasts = () =>
     (toast) => toast.textContent,
   );
 
+test("a sign-out refused 429 is sent again after Retry-After, and the person reaches the sign-in screen", async () => {
+  let asked = 0;
+  answer = () =>
+    ++asked === 1
+      ? Response.json(
+          {
+            code: "RATE_LIMITED",
+            message:
+              "You're sending more requests than OpenBot can take at once. Try again in a second.",
+          },
+          { status: 429, headers: { "retry-after": "1" } },
+        )
+      : Response.json({ success: true });
+  const { view, router } = draw();
+  await userEvent.click(await view.findByRole("button", { name: "Sign out" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sign"), {
+    timeout: 4_000,
+  });
+  expect(asked).toBe(2);
+  // Never told it did not finish: it did.
+  expect(toasts()).toEqual([]);
+});
+
 for (const [who, body] of [
   ["Better Auth", { code: "SERVICE_UNAVAILABLE", message: UNFINISHED }],
   ["the organization's sign-in", { error: UNFINISHED }],

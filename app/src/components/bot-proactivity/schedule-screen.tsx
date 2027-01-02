@@ -21,6 +21,7 @@ import {
 import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import { failureSaid } from "@/lib/load-failure";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /**
@@ -34,7 +35,16 @@ export function ScheduleScreen({ agent }: { agent: AgentProfile }) {
   const settings = useQuery(proactiveSettingsQueryOptions());
   const change = useMutation(setScheduleMutationOptions(queryClient));
   const words = useCoordinatorWords();
-  if (settings.isPending) return null;
+  if (settings.isPending)
+    return (
+      <NotReadYet
+        className="mt-6"
+        loading="Loading how often it looks"
+        read={settings}
+        rows={2}
+        said="Couldn't load how often it looks. Try again in a moment."
+      />
+    );
   if (settings.error)
     return (
       <p className="mt-6 text-destructive text-sm" role="alert">

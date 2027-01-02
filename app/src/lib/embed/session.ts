@@ -5,7 +5,9 @@
  * an assertion; OpenBot checks it and starts a session cookie. When that session runs out the page
  * asks the host for a fresh assertion and trades it in again, without asking the person anything.
  */
-import { withClientName } from "../client";
+import { ClientError, retryAfterOf, withClientName } from "../client";
+import { waitAfterFailure, waitOut } from "../failure-wait";
+import { BUSY, TOO_MANY_REQUESTS } from "../load-failure";
 import { holdSends, pagePerson } from "../page-person";
 import {
   apiUrl,
@@ -28,6 +30,11 @@ const UNAVAILABLE: EmbedRefusal = {
   code: "EMBED_UNAVAILABLE",
   message: "Couldn't reach OpenBot. Try again in a moment.",
 };
+
+/** The refusal's code for a trade refused 429 for longer than a renewal waits (`NOT_NOW_WITHIN_MS`). */
+export const EMBED_BUSY = "EMBED_BUSY";
+
+const BUSY_REFUSAL: EmbedRefusal = { code: EMBED_BUSY, message: BUSY };
 
 /** The refusal's code for a person who signed out here: the page says so and offers nothing to retry. */
 export const EMBED_SIGNED_OUT = "EMBED_SIGNED_OUT";
@@ -61,6 +68,10 @@ export const embedSessionDeps = {
   },
   /** The first wait between tries; each one after waits about twice as long. */
   retryDelayMs: 250,
+  /** The wait after the first trade refused "not now" (`renew`); each one in a row doubles it. */
+  notNowFirstMs: 1_000,
+  /** The longest a renewal waits out trades refused "not now" before it says the refusal. */
+  notNowWithinMs: 15_000,
 };
 
 /** The refusal's code for a session renewed as another person than the page's (`ANOTHER_PERSON`). */
@@ -122,6 +133,7 @@ async function discard(): Promise<boolean> {
 const REFUSAL_SENTENCES: Record<string, string> = {
   [EMBED_SIGNED_OUT]: EMBED_SIGNED_OUT_MESSAGE,
   EMBED_UNAVAILABLE: UNAVAILABLE.message,
+  [EMBED_BUSY]: BUSY_REFUSAL.message,
   EMBED_ORIGIN: "This page isn't allowed to sign people in to OpenBot.",
   EMBED_REPLAYED: "That sign-in was already used. Try again.",
   EMBED_KEYS_UNAVAILABLE:
@@ -176,30 +188,56 @@ async function renew(): Promise<"ok" | EmbedRefusal> {
   const startedUnder = embedConfigGeneration();
   /** The host configured the app afresh since this began: what it asked for is not for the new one. */
   const stale = () => embedConfigGeneration() !== startedUnder;
-  let assertion: string;
-  try {
-    assertion = await config.getAssertion();
-  } catch {
-    return noAssertion;
-  }
-  // Signed out while the host was asked: nothing is traded in.
-  if (embeddedSignedOut()) return SIGNED_OUT;
-  if (stale()) return UNAVAILABLE;
+  const startedAt = Date.now();
   /*
-   * From the trade until whose the new session is known, nothing else is sent: a request sent then
-   * would carry the new session, whoever's it is (lib/page-person.ts). What waited is sent once it is
-   * the same person, and dropped otherwise.
+   * A TRADE REFUSED "NOT NOW" IS WAITED OUT ON THE APP'S ONE RULE (lib/failure-wait.ts), as every
+   * read is: a 429, a 5xx or no answer at all waits (doubled, jittered, never sooner than
+   * Retry-After) and the host is asked for a fresh assertion, since each is good for one use. Only
+   * past `notNowWithinMs` is the refusal said. FOUND IN AN AUDIT OF REFUSED REQUESTS (Jan 2027): one
+   * 429 here sent the person to the refusal page, told that OpenBot couldn't confirm who they are.
    */
-  const release = holdSends();
-  let waited: "send" | "drop" = "send";
-  try {
-    return await trade(assertion, was, stale, () => {
-      waited = "drop";
-    });
-  } finally {
-    release(waited);
+  for (let failures = 1; ; failures++) {
+    let assertion: string;
+    try {
+      assertion = await config.getAssertion();
+    } catch {
+      return noAssertion;
+    }
+    // Signed out while the host was asked: nothing is traded in.
+    if (embeddedSignedOut()) return SIGNED_OUT;
+    if (stale()) return UNAVAILABLE;
+    /*
+     * From the trade until whose the new session is known, nothing else is sent: a request sent then
+     * would carry the new session, whoever's it is (lib/page-person.ts). What waited is sent once it
+     * is the same person, and dropped otherwise.
+     */
+    const release = holdSends();
+    let waited: "send" | "drop" = "send";
+    let answer: "ok" | EmbedRefusal | NotNow;
+    try {
+      answer = await trade(assertion, was, stale, () => {
+        waited = "drop";
+      });
+    } finally {
+      release(waited);
+    }
+    if (answer === "ok" || !("notNow" in answer)) return answer;
+    const wait = waitAfterFailure(
+      answer.notNow,
+      failures,
+      embedSessionDeps.notNowFirstMs,
+    );
+    if (
+      wait === null ||
+      Date.now() + wait > startedAt + embedSessionDeps.notNowWithinMs
+    )
+      return answer.refusal;
+    await waitOut(wait);
   }
 }
+
+/** A trade refused "not now": why, for the wait, and the refusal said if it is not waited out. */
+type NotNow = { notNow: unknown; refusal: EmbedRefusal };
 
 /** Trade the host's assertion for a session, and find out whose it is (`renew`). */
 async function trade(
@@ -207,7 +245,7 @@ async function trade(
   was: string | undefined,
   stale: () => boolean,
   dropWaiting: () => void,
-): Promise<"ok" | EmbedRefusal> {
+): Promise<"ok" | EmbedRefusal | NotNow> {
   let response: Response;
   try {
     response = await fetch(apiUrl(EMBED_SESSION_PATH), {
@@ -216,8 +254,8 @@ async function trade(
       headers: withClientName({ "content-type": "application/json" }),
       body: JSON.stringify({ assertion }),
     });
-  } catch {
-    return UNAVAILABLE;
+  } catch (error) {
+    return { notNow: error, refusal: UNAVAILABLE };
   }
   if (response.ok) {
     /*
@@ -254,14 +292,29 @@ async function trade(
     }
     return "ok";
   }
+  const status = response.status;
+  let refusal: EmbedRefusal =
+    status === TOO_MANY_REQUESTS ? BUSY_REFUSAL : UNAVAILABLE;
   try {
     const body = (await response.json()) as Partial<EmbedRefusal> | null;
     if (typeof body?.code === "string" && typeof body.message === "string")
-      return { code: body.code, message: body.message };
+      refusal = { code: body.code, message: body.message };
   } catch {
     // Not JSON, such as a gateway's error page: it is the same as not being reachable.
   }
-  return UNAVAILABLE;
+  // Asking again later can change these ("not now"): `renew` waits them out.
+  if (status === 408 || status === TOO_MANY_REQUESTS || status >= 500)
+    return {
+      notNow: new ClientError(
+        refusal.message,
+        status,
+        refusal.code,
+        undefined,
+        retryAfterOf(response),
+      ),
+      refusal,
+    };
+  return refusal;
 }
 
 /**

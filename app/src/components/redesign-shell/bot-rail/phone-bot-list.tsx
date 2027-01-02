@@ -32,6 +32,7 @@ import { botOrderKeys } from "@/lib/sidebar-layout/queries";
 import { railSignalLabel, topUnits } from "@/lib/sidebar-layout/rail-order";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
+import { BotChatLink } from "../bot-link";
 import { useSidePanel } from "../side-panel/side-panel";
 import { GroupHeading } from "./bot-rail";
 import { useOpenBot, useRailArrange } from "./rail-arrange";
@@ -280,17 +281,17 @@ function PhoneBotRow({
           <ListIcon.grip aria-hidden />
         </button>
       ) : null}
-      <button
+      <BotChatLink
         aria-current={current ? "page" : undefined}
         aria-description={
           [detail, pinned ? "Pinned" : ""].filter(Boolean).join(", ") ||
           undefined
         }
         aria-label={name}
+        botId={botId}
         className="flex min-h-[42px] w-full min-w-0 flex-1 items-center justify-start gap-3 rounded-md py-[11px] ps-0 pe-1.5 text-left text-15 text-foreground leading-[1.42] phone:min-h-[70px] phone:gap-3.5"
         data-bot-press=""
-        onClick={() => onOpen(botId)}
-        type="button"
+        onOpen={() => onOpen(botId)}
       >
         <RailOrb
           watch={watchOrb}
@@ -325,7 +326,7 @@ function PhoneBotRow({
             data-pin-mark=""
           />
         ) : null}
-      </button>
+      </BotChatLink>
       <button
         aria-label={`Subthreads for ${name}`}
         className="phone-bot-subthreads inline-flex h-11 min-w-11 flex-none items-center justify-center rounded-md text-muted-foreground [&_svg]:size-5"
@@ -360,10 +361,10 @@ export function HiddenBots({ onOpen }: { onOpen: (botId: string) => void }) {
       </summary>
       {hidden.map((bot) => (
         <div className="flex items-center gap-1.5" key={bot.id}>
-          <button
+          <BotChatLink
+            botId={bot.id}
             className="flex min-h-[42px] min-w-0 flex-1 items-center justify-start gap-3 rounded-md px-2.5 py-[11px] text-left text-13.5 text-foreground phone:min-h-12 phone:text-15"
-            onClick={() => onOpen(bot.id)}
-            type="button"
+            onOpen={() => onOpen(bot.id)}
             {...finishAttributes(bot.avatarSeed, bot.finish)}
           >
             <span aria-hidden="true" className="flex-none leading-none">
@@ -380,7 +381,7 @@ export function HiddenBots({ onOpen }: { onOpen: (botId: string) => void }) {
             >
               {bot.name}
             </b>
-          </button>
+          </BotChatLink>
           <button
             aria-label={HIDDEN_BOTS_WORDS.showBot(bot.name)}
             className={cn(

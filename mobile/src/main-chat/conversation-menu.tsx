@@ -15,6 +15,7 @@ import { queries } from "../queries";
 import { opensAs, useSharedOffered } from "../shared-conversation/offered";
 import { useSubthreadMenu } from "../subthreads/use-subthread-menu";
 import { useLoad } from "../use-load";
+import { backBotOf } from "./back-bot";
 import { barMenuKind } from "./chat-menu";
 import { ChatMenu } from "./heading";
 import { backToBot, runChatRow } from "./run-chat-row";
@@ -49,10 +50,12 @@ export function ConversationMenu({
   const bots = useLoad(queries.bots(), signedIn).data;
   const kind = barMenuKind(conversation);
   const leadId = conversation.botIds[0] ?? "";
+  // Where Back goes for this person (the one rule): a Bot of theirs, or none, never somebody else's.
+  const back = backBotOf(conversation, bots);
   // Left or deleted, it is gone from under the person: a subthread goes back to its Bot, anything else to the list.
   const leave = () =>
-    kind === "subthread"
-      ? backToBot(conversation, leadId)
+    kind === "subthread" && back
+      ? backToBot(conversation, back.id)
       : router.dismissTo("/");
   const own = useSubthreadMenu({
     conversation,
@@ -64,7 +67,7 @@ export function ConversationMenu({
   return (
     <ChatMenu
       kind={kind}
-      botName={bots?.find((bot) => bot.id === leadId)?.name ?? "the Bot"}
+      botName={back?.name ?? null}
       addPeople={addPeople && opens === "one"}
       files={deployment?.conversationFiles === true}
       group={opens !== "one"}
@@ -73,7 +76,7 @@ export function ConversationMenu({
       onPress={(row) =>
         runChatRow(row, {
           conversation,
-          leadId,
+          leadId: back?.id ?? leadId,
           runOwn: own.run,
           appUrl: deployment?.appUrl,
           organizationId,

@@ -236,16 +236,14 @@ function view() {
 }
 
 const rows = (root: HTMLElement) =>
-  Array.from(root.querySelectorAll<HTMLElement>("button[data-topic]")).map(
-    (button) => button.dataset.ref,
+  Array.from(root.querySelectorAll<HTMLElement>("a[data-topic]")).map(
+    (row) => row.dataset.ref,
   );
 
 const forReview = (root: HTMLElement) =>
   Array.from(
-    root.querySelectorAll<HTMLElement>(
-      '[data-group="review"] button[data-topic]',
-    ),
-  ).map((button) => `${button.dataset.ref} ${button.dataset.stateKey}`);
+    root.querySelectorAll<HTMLElement>('[data-group="review"] a[data-topic]'),
+  ).map((row) => `${row.dataset.ref} ${row.dataset.stateKey}`);
 
 /** A line the Bot said in a conversation, as the conversation-events socket brings it. */
 function botSaid(channelId: string, text: string) {
