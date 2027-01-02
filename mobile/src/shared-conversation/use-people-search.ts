@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { pressSaid } from "../unsent";
 import { peopleSearchQuery } from "./people";
 import { peopleSearchText, SEARCH_DEBOUNCE_MS } from "./people-rules";
 
@@ -32,9 +33,10 @@ export function usePeopleSearch(
       (beforeTyping || peopleSearchText(typed) !== ""),
     error:
       asked && found.error
-        ? found.error instanceof Error
-          ? found.error.message
-          : "Couldn't search people. Try again in a moment."
+        ? pressSaid(
+            found.error,
+            "Couldn't search people. Try again in a moment.",
+          )
         : undefined,
   };
 }

@@ -1,3 +1,4 @@
+import { PEOPLE_IN_GROUP } from "@openbot/shared/people-actions";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import { PeopleContextLine } from "./people-context-line";
 import { SharedPeoplePanel } from "./people-panel";
@@ -6,8 +7,8 @@ import { SharedPeoplePanel } from "./people-panel";
 export const PEOPLE_PANEL = "shared-people";
 
 /**
- * Opens People in this conversation in the side panel: the one way in, from the people line and from
- * the conversation's options (People in this group). Leaving closes it.
+ * Opens People in this group in the side panel: the one way in, from the people line and from the
+ * conversation's options, whose row has the panel's title (PEOPLE_IN_GROUP). Leaving closes it.
  */
 export function openPeoplePanel(
   panel: ReturnType<typeof useSidePanel>,
@@ -16,7 +17,7 @@ export function openPeoplePanel(
 ): void {
   panel.open(
     { name: PEOPLE_PANEL, chat: channelId, bot: null },
-    "People in this conversation",
+    PEOPLE_IN_GROUP,
     <SharedPeoplePanel
       channelId={channelId}
       onLeft={() => panel.close({ focus: false })}
@@ -27,7 +28,7 @@ export function openPeoplePanel(
 
 /**
  * "3 people · 2 Bots" at the top of a shared conversation or a group, in the new design's frame:
- * pressing it opens People in this conversation in the side panel, beside the conversation on a wide
+ * pressing it opens People in this group in the side panel, beside the conversation on a wide
  * window and over it on a narrow one, with the side panel's own Back and Close. Leaving closes the
  * panel; the conversation then says the person no longer has access, as it does when someone takes
  * them out.

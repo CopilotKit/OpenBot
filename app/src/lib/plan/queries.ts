@@ -18,6 +18,7 @@ import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { type PaymentStanding, paymentStanding } from "@/lib/licence/billing";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
+import { readFailed, readSettled } from "@/lib/settled-read";
 import { queryClient } from "@/query-client";
 import { showCardNeeded } from "./card-needed";
 
@@ -162,8 +163,8 @@ function useReadSeatPrice(
 ): SeatPrice | null | undefined {
   const read = useQuery({ ...planPriceQueryOptions(), enabled });
   if (!enabled) return null;
-  if (read.isPending || (now && read.isFetching)) return undefined;
-  return read.isError ? null : read.data;
+  if (!readSettled(read) || (now && read.isFetching)) return undefined;
+  return readFailed(read) ? null : read.data;
 }
 
 /**

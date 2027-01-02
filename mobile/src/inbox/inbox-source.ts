@@ -14,7 +14,7 @@
  * Every key is under `needsYou`, so the socket's word that what waits on the person changed reads them all again.
  */
 import type { QueryFunctionContext } from "@tanstack/react-query";
-import { ApiError, ME, ORGANIZATION_ID } from "../api";
+import { ME, ORGANIZATION_ID } from "../api";
 import { dismissCheckInItem } from "../api/generated/check-ins/check-ins";
 import type {
   BotRequest,
@@ -40,6 +40,7 @@ import {
   type OpenRequestList,
   readOpenRequestsFor,
 } from "../queries";
+import { pressSaid } from "../unsent";
 import type { InboxEntry } from "./inbox-model";
 import { hiddenItemEntry, oldEntries, resolvedTaskEntry } from "./old-list";
 
@@ -196,6 +197,5 @@ export async function bringBack(request: Pick<BotRequest, "id">) {
 
 /** A failure in the server's words where it gave some. */
 export function failureText(error: unknown, fallback: string): string {
-  if (error instanceof ApiError && error.message) return error.message;
-  return error instanceof Error && error.message ? error.message : fallback;
+  return pressSaid(error, fallback);
 }

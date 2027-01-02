@@ -451,7 +451,8 @@ test("new conversation model save failure discards the claim and lets the starte
   );
   await waitFor(() => expect(deletes).toBe(1));
   expect(runs).toHaveLength(0);
-  await view.findByText("Model save failed. Try again.");
+  // A server error may pass if asked again: the failure is said with its own Try again.
+  await view.findByRole("button", { name: "Try again" });
   const retry = await view.findByRole("button", {
     name: STARTER_SUGGESTIONS[0].title,
   });

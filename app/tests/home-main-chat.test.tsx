@@ -910,6 +910,7 @@ function renderNewSubthread(client: QueryClient) {
         path: "/",
         component: () => <NewSubthread botId="writer" />,
       }),
+      // The draft page under its id in the app (tests/real-route-ids.ts).
       real(NewSubthreadRoute, { take: ["validateSearch", "component"] }),
       createRoute({
         getParentRoute: () => rootRoute,

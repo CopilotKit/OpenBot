@@ -8,7 +8,6 @@ import {
   putWordsInBox,
 } from "@/components/channels/composer/saved-draft";
 import { sendOnOpen } from "@/components/channels/composer/send-on-open";
-import { authKeys } from "@/lib/auth/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { forgetThePage } from "@/lib/page-memory";
 import { queryClient } from "@/query-client";
@@ -168,7 +167,8 @@ test("Home's files go with its words: on the strip first, and the message once t
 });
 
 test("a box holding a draft keeps it: the task goes ahead of it, unsent", async () => {
-  queryClient.setQueryData(authKeys.currentUser(), { id: "person-1" });
+  // The draft is the signed-in person's (signedInForEachTest, above). Never a second person: one
+  // answered as signed in forgets the page (lib/auth/person-change.ts).
   putWordsInBox(conversationDraftKey(CONVERSATION), "and the footer copy");
   const sent: string[] = [];
   sendOnOpen(CONVERSATION, "Draft the Q3 renewal plan");
