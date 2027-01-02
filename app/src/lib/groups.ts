@@ -1320,7 +1320,7 @@ export class TurnNotStartedError extends Error {
  * `botId`). Asked for afresh for every connection: a token opens one socket. Asked for only once the
  * Bot's thread has a run (getConversationRunStatus with `botId`, shared/live-join.ts): a first
  * turn's line is running a moment before its run begins, and a token asked for then was refused
- * (409) and the turn never followed live (FOUND ON STAGING, 1.5, 351 and 358). `waits` between reads
+ * (409) and the turn never followed live (SEEN IN REAL USE). `waits` between reads
  * of the status, short in a test.
  */
 export function joinSharedTurnMutationOptions(

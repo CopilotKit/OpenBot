@@ -1,12 +1,12 @@
 /**
  * When to ask for a join token, said once for every app: the web app's shared conversations
  * (app/src/lib/groups.ts) and OpenBot Mobile's one-Bot and shared conversations (its copy,
- * mobile/src/shared-copy/live-join.ts, written by scripts/generate-mobile-shared.ts). It imports
- * nothing, so the phone's copy is this file word for word.
+ * mobile/src/shared-copy/live-join.ts, written by scripts/generate-mobile-shared.ts). It imports only
+ * ./retry-wait, which is copied beside it, so the phone's copy is this file word for word.
  *
  * NOTHING TO JOIN YET IS NOT AN ERROR. A join token (createConversationJoinToken) exists only for a
  * thread a Bot has run in. Asked for before that, it is refused with 409 CONVERSATION_NOT_STARTED,
- * and the browser logs the refusal as an error. FOUND ON STAGING (1.5, 351 and 358): the first
+ * and the browser logs the refusal as an error. SEEN IN REAL USE: the first
  * message in a shared conversation asked for its Bot's token before the Bot's first run had begun,
  * and every first turn logged a 409 and was then never followed live. The phone asked on opening
  * every conversation nobody had written in yet.
@@ -17,7 +17,14 @@
  * reply: the AI SDK asks whether a stream is going, and "none" is a plain answer (204), not a
  * failure. An older server that doesn't serve the read (404 or 405, without the conversation's own
  * not-found code) is asked for the token as before.
+ *
+ * WAITING FOR THE RUN IS A POLL OF OUR OWN SERVER, NOT A RETRY. "No run yet" is asked again a few
+ * times, under ceilings that double and are drawn at random (shared/retry-wait.ts), then given up on.
+ * A refusal of the read is never asked again: that is the one retry policy's to decide
+ * (shared/model-retry.ts), and it isn't a model, tool or Bot call. The first version waited a fixed
+ * table of its own, the same for every page and phone, in a loop the retry scan flagged.
  */
+import { equalJitter } from "./retry-wait";
 
 /** What a run-status read says, as far as joining needs it. */
 export type RunStatusForJoin = {
@@ -44,14 +51,39 @@ export function runStatusUnserved(
   return (status === 404 || status === 405) && code !== NOT_FOUND;
 }
 
+/** The first wait's ceiling while a Bot's first run hasn't begun, doubling after each read. */
+const FIRST_RUN_FIRST_MS = 300;
+/** The longest a wait's ceiling grows to. */
+const FIRST_RUN_LONGEST_MS = 4_000;
+/** How many waits there are, at most, before the turn is given up on. */
+const FIRST_RUN_READS = 6;
+
 /**
- * How long to wait before reading the status again while a Bot's first run in a conversation has
- * not begun: it starts a moment after its message is taken. After the last, the turn is left to the
- * transcript's own reads.
+ * The ceiling of each wait before the status is read again while a Bot's first run in a conversation
+ * has not begun (it starts a moment after its message is taken): doubling from 300 ms, held at 4 s,
+ * six of them, so about ten seconds in all at most. Each wait is drawn under its ceiling
+ * ({@link firstRunWaitMs}), never waited as it stands. After the last, the turn is given up on and
+ * left to the transcript's own reads.
  */
-export const FIRST_RUN_WAITS_MS: readonly number[] = [
-  300, 600, 1_000, 1_500, 2_500, 4_000,
-];
+export const FIRST_RUN_WAITS_MS: readonly number[] = Array.from(
+  { length: FIRST_RUN_READS },
+  (_, at) => Math.min(FIRST_RUN_LONGEST_MS, FIRST_RUN_FIRST_MS * 2 ** at),
+);
+
+/**
+ * The wait after the status said "no run yet" for the `after`th time (from 0), drawn with equal
+ * jitter under its ceiling (shared/retry-wait.ts: a wait where none at all would be wrong, as asking
+ * again for what the server said isn't ready yet), so pages and phones that sent together don't ask
+ * together. Undefined once every wait has passed: give up.
+ */
+export function firstRunWaitMs(
+  after: number,
+  ceilings: readonly number[] = FIRST_RUN_WAITS_MS,
+  random: number = Math.random(),
+): number | undefined {
+  const ceiling = ceilings[after];
+  return ceiling === undefined ? undefined : equalJitter(ceiling, random);
+}
 
 /** A refusal's HTTP status and API code, from either app's client error (both carry them). */
 export function refusalOf(error: unknown): {
@@ -72,15 +104,17 @@ const pause = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * Whether a running line's Bot has a thread to join, read again over `waits` while its first run
+ * Whether a running line's Bot has a thread to join, read again under `ceilings` while its first run
  * hasn't begun: true once it has (or the server doesn't serve the read), false when every wait has
- * passed without it. Any other refusal of the read is thrown, as the join's own would have been.
+ * passed without it. A refusal of the read is never asked again: it is thrown, as the join's own
+ * would have been.
  */
 export async function threadReady(
   read: () => Promise<RunStatusForJoin>,
-  waits: readonly number[] = FIRST_RUN_WAITS_MS,
+  ceilings: readonly number[] = FIRST_RUN_WAITS_MS,
 ): Promise<boolean> {
-  for (let tries = 0; ; tries++) {
+  // retry-policy: polls our own server's run status until the run begins; refusals are never asked again
+  for (let after = 0; ; after++) {
     try {
       if (threadToJoin(await read())) return true;
     } catch (error) {
@@ -88,7 +122,7 @@ export async function threadReady(
       if (runStatusUnserved(status, code)) return true;
       throw error;
     }
-    const wait = waits[tries];
+    const wait = firstRunWaitMs(after, ceilings);
     if (wait === undefined) return false;
     await pause(wait);
   }

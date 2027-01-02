@@ -326,7 +326,7 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
       }, 120_000);
 
   /*
-   * FOUND ON STAGING (1.5, build 358), in the main chat: a job the person took over read "Stopped",
+   * SEEN IN REAL USE, in the main chat: a job the person took over read "Stopped",
    * its take-over word sat in a Stop's receipt, and a finished job's link, gone, left an empty item
    * between the rows (a blank gap of two of the transcript's 24px gaps). Held is no Stop, and an item
    * that draws nothing takes no room.

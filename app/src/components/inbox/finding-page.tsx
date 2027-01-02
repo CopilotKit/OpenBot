@@ -80,7 +80,7 @@ export function FindingPage({ itemId }: { itemId: string }) {
   /*
    * The task Work on it made of it, where the item doesn't name one (`task`: a server from before
    * names none): the person's own task list, by the task's link to its finding, as its subthread
-   * finds it (`useFindingTask`). Staging, E2E 309-310: the finding said "This is done." while the
+   * finds it (`useFindingTask`). Seen in real use: the finding said "This is done." while the
    * Bot worked on it in a subthread the page never led to.
    */
   const unnamed = item?.status === "started" && !item.task;
@@ -246,7 +246,7 @@ export function FindingPage({ itemId }: { itemId: string }) {
             {/*
              * Back for review because its work couldn't finish (the turn Work on it started in its own
              * conversation failed): why, Try again (Work on it once more, in that conversation), and
-             * the way there. Never "done" (staging, E2E 302).
+             * the way there. Never "done" (seen in real use).
              */}
             {item.workFailure ? (
               <div className="inbox-finding-work" data-finding-work="failed">
@@ -350,7 +350,7 @@ const STARTED_WORDS = "You started work on this.";
  * A STARTED FINDING, AS ITS TASK STANDS: read from the task itself (getTask), kept live while it
  * works, with the way to the conversation where the work goes on. "Done" only once the task is; one
  * that couldn't finish says so, why, and Try again, the same alert its conversation shows
- * (`FindingFailure`). Never "This is done." for work still going or failed (staging, E2E 297).
+ * (`FindingFailure`). Never "This is done." for work still going or failed (seen in real use).
  */
 function FindingWork({
   task: link,

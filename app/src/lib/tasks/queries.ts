@@ -1,17 +1,9 @@
+import { jobEnded } from "@openbot/shared/job-end";
 import {
   JOB_COULD_NOT_FINISH_WORD,
   JOB_DONE_WORD,
   JOB_STOPPED_WORD,
 } from "@openbot/shared/job-end-words";
-import {
-  JOB_HELD_WORD,
-  JOB_STATES,
-  type JobStanding,
-  jobStanding,
-  jobStateOf,
-  type KnownJobState,
-  jobHeld as sharedJobHeld,
-} from "@openbot/shared/job-standing";
 import { queryOptions } from "@tanstack/react-query";
 import type {
   Reaction,
@@ -142,6 +134,12 @@ export type BotTask = {
    * messages never hold, so its subthread shows it (`TaskEnding`). Null or absent otherwise.
    */
   ending?: TaskEnding | null;
+  /**
+   * Every line its job ended on, oldest first, kept for good: each stays in its conversation's
+   * history at its moment, after the person writes there again too (`jobEndings`). Absent from a
+   * server that keeps only the last one (`ending`).
+   */
+  endings?: TaskEnding[];
   /**
    * The steps a take over by the person cut, by their call ids: they read "held" for good, and
    * under way again once the job carries on, never "interrupted". Absent from a server that doesn't say.
@@ -407,15 +405,6 @@ export function taskStateLabel(task: {
     : taskStatusLabel(task.status);
 }
 
-/**
- * Whether OpenBot stopped this task's turn before its Bot finished: at the step limit of a run
- * nobody watches, or because its Bot kept repeating itself. Not the person's own stop
- * (`stoppedByYou`), and not a failure: a reply in its conversation carries it on.
- */
-export function stoppedByOpenBot(task: { status?: TaskStatus }): boolean {
-  return task.status === "stopped";
-}
-
 /** A status in a word or two, or nothing for one a newer server sends that this app doesn't know. */
 export function taskStatusLabel(status: TaskStatus): string | null {
   const known: Partial<Record<string, string>> = TASK_STATUS_LABEL;
@@ -456,149 +445,38 @@ export function canTryAgain(task: {
   return task.status === "failed" && task.canTryAgain !== false;
 }
 
-/**
- * The job states this app knows (`TaskJobState`), where a job stands by them (`jobStanding`), and the
- * job's state as its server says it (`jobStateOf`): one rule, shared with the phone
- * (shared/job-standing.ts).
+/*
+ * THE JOB RULE ITSELF lives once in shared/job-end.ts, which the phone reads a copy of: where a job
+ * stands, whether it is under way, at work or ended and how, and whether its end is still where its
+ * conversation stands. Re-exported here so every screen of the web app reads it from one place.
  */
-export { JOB_STATES, jobStanding, jobStateOf };
-export type { JobStanding, KnownJobState };
-
-/**
- * WHETHER THE PERSON HOLDS THE JOB: they took its subthread over while it was under way, and haven't
- * handed it back. Never an ending and never a Stop: nothing says it stopped, and the step the take over
- * cut reads held, then under way again once it is handed back. FOUND ON STAGING (1.5, build 358): a
- * job taken over read "Stopped", with the Stop mark, and the cut step "interrupted" after it finished.
- */
-export const jobHeld = sharedJobHeld;
+export {
+  endedAt,
+  endingPlaces,
+  JOB_STATES,
+  type JobEnd,
+  type JobEnding,
+  type JobStanding,
+  jobAtWork,
+  jobEnded,
+  jobEndings,
+  jobEndStands,
+  jobHeld,
+  jobKeepsItsBotDriving,
+  jobStanding,
+  jobStateOf,
+  jobUnderWay,
+  type KnownJobState,
+  notedOnArrival,
+  type SaidLine,
+  type SeenOnArrival,
+  stoppedByOpenBot,
+  stoppedByYou,
+  subthreadJob,
+} from "@openbot/shared/job-end";
 
 /** A held job, in a word or two, wherever it is listed: the person's own doing, never a stop. */
-export const JOB_HELD_LABEL = JOB_HELD_WORD;
-
-/**
- * Whether the person stopped this task. A server that says the job's state says it: `stopped`,
- * where OpenBot didn't stop it (`stoppedByOpenBot`). An older one keeps the status `failed` either
- * way, and only a stop sets `stoppedAt`. A stop is the person's own choice, so nothing that lists
- * the task calls it a failure.
- */
-export function stoppedByYou(
-  task:
-    | { status?: TaskStatus; stoppedAt?: string | null; jobState?: string }
-    | undefined,
-): boolean {
-  const job = jobStateOf(task);
-  if (job) return job === "stopped" && !stoppedByOpenBot(task ?? {});
-  return task?.status === "failed" && Boolean(task.stoppedAt);
-}
-
-/**
- * WHETHER A JOB IS UNDER WAY: handed out, at work, or waiting on the person. Only then is its Bot
- * driving it and only then is there anything to stop, so every place that says "{Bot} is driving",
- * offers Take over or offers the job's Stop reads this one rule: the subthread's bar and the work
- * item's menu.
- * Read by the job's state where the server says one this app knows, else by its status, as an older
- * server says it.
- */
-export function jobUnderWay(
-  task:
-    | { status?: TaskStatus; stoppedAt?: string | null; jobState?: string }
-    | undefined,
-): boolean {
-  switch (jobStateOf(task)) {
-    case "accepted":
-    case "at_work":
-    case "waiting_for_you":
-    // Taken over by the person: theirs until they hand it back, and then it carries on.
-    case "held":
-      return true;
-    case undefined:
-      return task?.status === "working" || task?.status === "needs_input";
-    default:
-      return false;
-  }
-}
-
-/**
- * WHETHER A JOB IS AT WORK: accepted or working, not waiting on the person and not ended. A step cut
- * off at the end of its conversation is then being carried on (after Hand back, an answer or an
- * approval), and reads as under way, never "interrupted" (`carriedOnAtEnd` in chat-transcript.tsx).
- * From an older server that says no job state, its status says the same.
- */
-export function jobAtWork(
-  task:
-    | { status?: TaskStatus; stoppedAt?: string | null; jobState?: string }
-    | undefined,
-): boolean {
-  switch (jobStateOf(task)) {
-    case "accepted":
-    case "at_work":
-      return true;
-    case undefined:
-      return task?.status === "working";
-    default:
-      return false;
-  }
-}
-
-/**
- * WHETHER A JOB'S BOT STILL DRIVES THE CONVERSATION IT WORKS IN: only while the job is under way
- * (`jobUnderWay`). Once it has ended, however it ended (done, couldn't finish, stopped by the person
- * or by OpenBot), nothing runs or waits there, so nothing says its Bot is driving, and nothing offers
- * to take it over or stop it: there is no driver bar at all, and the job's row and card say where it
- * stands. The design's stopped job is over ("the old attempt is terminal"), and a work item's menu
- * is offered only while the work is open. With no job known (none read yet, or none there) the
- * conversation's own driver decides, as before.
- */
-export function jobKeepsItsBotDriving(
-  task:
-    | { status?: TaskStatus; stoppedAt?: string | null; jobState?: string }
-    | null
-    | undefined,
-): boolean {
-  return !task || jobUnderWay(task);
-}
-
-/**
- * HOW A JOB ENDED, BY THE ONE RULE EVERY PLACE THAT SHOWS A JOB READS: done, stopped by the person,
- * stopped by OpenBot (a reply carries it on), or couldn't finish. Null while it is under way
- * (`jobUnderWay`), and for no job. Read by the job's state where the server says one this app
- * knows, else by its status, as an older server says it. The job's subthread, its row under the
- * reply that handed it out, its card, and the sidebar's For review all read this, so no place says
- * a job is still going that another says has ended (staging 1.5, build 347: a job the person stopped
- * said nothing in its subthread, nothing beside its row in the main chat, and sat in For review).
- */
-export type JobEnd = "done" | "stopped" | "stopped_short" | "failed";
-
-export function jobEnded(
-  task:
-    | {
-        status?: TaskStatus;
-        stoppedAt?: string | null;
-        jobState?: string;
-      }
-    | null
-    | undefined,
-): JobEnd | null {
-  if (!task || jobUnderWay(task)) return null;
-  switch (jobStateOf(task)) {
-    case "succeeded":
-      return "done";
-    case "failed":
-      return "failed";
-    case "stopped":
-      return stoppedByYou(task) ? "stopped" : "stopped_short";
-    case undefined:
-      break;
-    default:
-      return null;
-  }
-  if (task.status === "failed")
-    return stoppedByYou(task) ? "stopped" : "failed";
-  if (task.status === "ready_for_review" || task.status === "resolved")
-    return "done";
-  if (stoppedByOpenBot(task)) return "stopped_short";
-  return null;
-}
+export { JOB_HELD_LABEL } from "@openbot/shared/job-end-words";
 
 /**
  * How a job ended, in a word or two, as every place that shows an ended job says it: Done, Stopped,

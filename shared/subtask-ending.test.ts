@@ -337,7 +337,7 @@ test("no answer a real producer gives falls through to unrecognised", () => {
 });
 
 /*
- * NOT STARTED IS NEVER BLOCKED. FOUND IN CANDIDATE 3 (EBNX14, 12 Dec 2026): helpers OpenBot's own
+ * NOT STARTED IS NEVER BLOCKED. SEEN IN REAL USE (EBNX14, 12 Dec 2026): helpers OpenBot's own
  * one-round rule declined were drawn as a red "Blocked". Only the person's or an admin's rule saying
  * no (`blocked`) is a block; every other code, no code (a server before them), and a code this app
  * doesn't know are not started, and a code it knows is handed on for the row's words.

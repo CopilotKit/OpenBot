@@ -14,7 +14,7 @@
  * WHY THIS TEST. D-3 changed the artifacts section and artifact_create's description, but the canvas
  * target's description still said "Every data analysis goes here" and the native UI guidance still
  * sent "an analysis or dashboard with several views" there. Both travel to every Bot over AG-UI (the
- * guide in the run's context, and the `target` parameter of `render_ui`), so on staging candidate 5
+ * guide in the run's context, and the `target` parameter of `render_ui`), so in real use
  * PX-53 ("what's behind on the roadmap?") went to a canvas nobody asked for, on GPT and on Claude, and
  * drawing it took about four of the Claude run's seven minutes. One section was fixed and a sibling
  * text kept the old rule. This reads every text the model is given about where an answer goes, and

@@ -1,5 +1,8 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { HttpAgent } from "@ag-ui/client";
+import { NOT_SENT, unsentSentence } from "@openbot/shared/unsent-words";
+import { answerLine, unsentNotice, unsentSaid } from "@/lib/channels/unsent";
+import { ClientError, NoAnswerError } from "@/lib/client";
 import {
   BOT_CANNOT_RUN_MESSAGE_NOT_SENT,
   BOT_NOT_SHARED_MESSAGE_NOT_SENT,
@@ -14,6 +17,7 @@ import {
   TURN_CUT_OFF,
   TURN_REFUSED,
 } from "@/lib/copilot/stopped-turn";
+import { failureOf } from "@/lib/load-failure";
 
 setDefaultTimeout(30_000);
 
@@ -95,6 +99,19 @@ const INTERNAL_500 = JSON.stringify({
   detail: "Unexpected server error.",
   code: "INTERNAL_SERVER_ERROR",
 });
+/**
+ * A server error of OpenBot's own type with its own words, under any code but the unexpected one:
+ * still nothing the person can act on. FOUND ON THE FUSE: a 500 problem "Couldn't start the run."
+ * was said in place of the not-sent sentence (desktop-problems.test.ts).
+ */
+const openBotServerError = (status: number) =>
+  JSON.stringify({
+    type: "https://open.bot/errors/internal",
+    title: "Internal error",
+    status,
+    detail: "Couldn't start the run.",
+    requestId: "req_run500",
+  });
 const PROBLEM_403 = JSON.stringify({
   type: "https://open.bot/errors/model-not-allowed",
   title: "Forbidden.",
@@ -104,7 +121,7 @@ const PROBLEM_403 = JSON.stringify({
 
 describe("a first run the runtime refused", () => {
   /*
-   * FOUND ON STAGING E2E (build 328): a Bot's main chat whose run the server refused 503 with its own
+   * SEEN IN REAL USE: a Bot's main chat whose run the server refused 503 with its own
    * sentence said "OpenBot's backend couldn't start this turn..." in its place, while a group and Home
    * said the sentence. Now every send says it (`unsentSaid`, lib/channels/unsent.ts).
    */
@@ -131,6 +148,9 @@ describe("a first run the runtime refused", () => {
       [502, '{"error":{"code":"RUNNER_UNAVAILABLE"}}'],
       [503, PLAIN_PROBLEM_503],
       [500, INTERNAL_500],
+      [500, openBotServerError(500)],
+      [502, openBotServerError(502)],
+      [504, openBotServerError(504)],
     ] as const) {
       const refused = await refusedOverHttp(status, body);
       const said = stoppedReason(refused);
@@ -192,6 +212,175 @@ describe("a first run the runtime refused", () => {
     ]) {
       const said = stoppedReason(new TypeError(words));
       expect([words, said]).toEqual([words, RUN_UNREACHED]);
+    }
+  });
+});
+
+/*
+ * A group, Home, a subthread, a reply in the dock and the phone say a send that failed through the
+ * same rule (`unsentSaid`, shared/unsent-words.ts). FOUND ON THE FUSE: the main chat said a 500
+ * problem's "Couldn't start the run." for a message never sent, and the shared rule would have said
+ * it too on every other send.
+ */
+describe("every other send, through the one rule", () => {
+  const refused = (status: number, detail: string) =>
+    new ClientError(detail, status, undefined, {
+      type: "https://open.bot/errors/internal",
+      status,
+      detail,
+    });
+
+  test("OpenBot failing itself (a server error or a gateway's) says the message wasn't sent, never its own words", () => {
+    for (const status of [500, 502, 504]) {
+      expect([
+        status,
+        unsentSaid(refused(status, "Couldn't start the run.")).ending.message,
+      ]).toEqual([status, NOT_SENT]);
+    }
+  });
+
+  test("a refusal for now, or of the request, says the server's sentence", () => {
+    for (const status of [503, 403, 409]) {
+      expect([
+        status,
+        unsentSaid(refused(status, "Sending is paused for a moment.")).ending
+          .message,
+      ]).toEqual([status, "Sending is paused for a moment."]);
+    }
+  });
+});
+
+/*
+ * A SCREEN'S NOTICE AND AN ANSWER'S LINE SAY A FAILURE BY THE RULE, NEVER THE ERROR'S OWN TEXT.
+ * FOUND ON STAGING: a send from Home the server refused 500 said its problem's
+ * "Couldn't start the run." with Try again, while a Bot's chat and a group said "Your message wasn't
+ * sent. Try again.". Home's notice (`useUnsentNotice`, New conversation's and New subthread's too)
+ * took the screen's words, built from the error itself (`failureOf`), for every failure but an
+ * unreached one and a refusal for good. Each answer box drew `failureSaid(answer.error)` the same way.
+ */
+describe("a screen's notice and an answer's line, through the one rule", () => {
+  const problem = (status: number, detail: string, extra = {}) =>
+    new ClientError(detail, status, undefined, {
+      type: "https://open.bot/errors/internal",
+      status,
+      detail,
+      ...extra,
+    });
+  /** What Home passes for a send of the box that failed (routes/_authed/_app/index.tsx). */
+  const homeSaid = (caught: unknown) =>
+    unsentNotice(
+      caught,
+      failureOf(caught, "Couldn't send your message. Try again."),
+    );
+
+  test("OpenBot failing itself says not sent, with Try again, on Home as in a chat", () => {
+    for (const status of [500, 502, 504]) {
+      const said = homeSaid(problem(status, "Couldn't start the run."));
+      expect([status, said.reason.message, said.sendsAgain]).toEqual([
+        status,
+        NOT_SENT,
+        true,
+      ]);
+    }
+  });
+
+  test("a refusal for now or of the request says the server's sentence; nothing answering says the connection", () => {
+    expect(homeSaid(problem(503, "Sending is paused.")).reason.message).toBe(
+      "Sending is paused.",
+    );
+    expect(homeSaid(problem(409, "That Bot is busy.")).reason.message).toBe(
+      "That Bot is busy.",
+    );
+    expect(
+      homeSaid(new NoAnswerError(new TypeError("Failed to fetch"))).reason
+        .message,
+    ).toBe(
+      "Couldn't reach OpenBot, so your message wasn't sent. Check your connection and try again.",
+    );
+  });
+
+  test("a failure that never was OpenBot's answer keeps the screen's words", () => {
+    const own = new Error("'notes.txt' couldn't be read. Attach it again.");
+    expect(homeSaid(own).reason.message).toBe(own.message);
+  });
+
+  test("an answer to a Bot's request or question: not its error's text for a server failure", () => {
+    for (const status of [500, 502, 504, 401])
+      expect([
+        status,
+        answerLine(problem(status, "Couldn't start the run.")).message,
+      ]).toEqual([status, "Your answer wasn't sent. Try again."]);
+    expect(answerLine(problem(409, "This was answered already.")).message).toBe(
+      "This was answered already.",
+    );
+    expect(
+      answerLine(new NoAnswerError(new TypeError("Failed to fetch"))).message,
+    ).toBe("Your answer wasn't sent. Try again.");
+    const own = new Error("That file is too large.");
+    expect(answerLine(own)).toBe(own);
+  });
+});
+
+/*
+ * A SEND NOTHING ANSWERED SAYS WHAT THE PERSON CAN DO WHERE THEY ARE. FOUND ON STAGING:
+ * a browser tab said "Try again, or quit and reopen OpenBot.", where there is nothing to
+ * quit. ChatGPT ("A network error occurred.") and Claude name the connection for a send that went
+ * nowhere, with a retry, and never ask a web user to restart anything. OpenBot Desktop, whose own
+ * OpenBot may be what stopped, keeps quit and reopen.
+ */
+describe("a send nothing answered, where the person is", () => {
+  const IN_A_BROWSER =
+    "Couldn't reach OpenBot, so your message wasn't sent. Check your connection and try again.";
+  const IN_DESKTOP =
+    "Couldn't reach OpenBot, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
+  const OPENING_IN_A_BROWSER =
+    "Couldn't reach OpenBot. Check your connection and try again.";
+  const OPENING_IN_DESKTOP =
+    "Couldn't reach OpenBot. Try again, or quit and reopen OpenBot.";
+
+  /** Every way this page says a send nothing answered: a group's or Home's, a run's, a run's opening. */
+  const saidHere = () => [
+    unsentSaid(new NoAnswerError(new TypeError("Failed to fetch"))).ending
+      .message,
+    stoppedReason(new TypeError("Failed to fetch")),
+    stoppedReason(new Error("REST run request failed: Failed to fetch")),
+    stoppedReason(new Error("REST connect request failed: Failed to fetch")),
+  ];
+
+  test("the shared rule: a browser tab and OpenBot Mobile say check your connection, OpenBot Desktop says quit and reopen", () => {
+    expect(unsentSentence({ reached: false }, "browser")).toBe(IN_A_BROWSER);
+    expect(unsentSentence({ reached: false }, "phone")).toBe(IN_A_BROWSER);
+    expect(unsentSentence({ reached: false }, "desktop")).toBe(IN_DESKTOP);
+  });
+
+  test("in a browser tab, every send and opening says to check the connection, never to quit", () => {
+    expect(saidHere()).toEqual([
+      IN_A_BROWSER,
+      IN_A_BROWSER,
+      IN_A_BROWSER,
+      OPENING_IN_A_BROWSER,
+    ]);
+  });
+
+  test("in OpenBot Desktop's window, the same failures say quit and reopen OpenBot", () => {
+    // The window OpenBot Desktop loads the page in: Tauri's injected IPC is how the page knows it
+    // is there (lib/desktop/shell.ts). No DOM here, so the window is only that.
+    const scope = globalThis as Record<string, unknown>;
+    scope.window = {
+      __TAURI_INTERNALS__: {
+        invoke: async () => null,
+        transformCallback: () => 0,
+      },
+    };
+    try {
+      expect(saidHere()).toEqual([
+        IN_DESKTOP,
+        IN_DESKTOP,
+        IN_DESKTOP,
+        OPENING_IN_DESKTOP,
+      ]);
+    } finally {
+      delete scope.window;
     }
   });
 });

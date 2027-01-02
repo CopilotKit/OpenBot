@@ -683,7 +683,7 @@ test("a refusal arrives as ApiError with the server's sentence, status and code"
 });
 
 /*
- * FOUND ON STAGING E2E (build 328): a Bot's main chat in the web app said a generic line for a send the server refused
+ * SEEN IN REAL USE: a Bot's main chat in the web app said a generic line for a send the server refused
  * 503 with its own sentence, and Home and a chat said nothing answering in two different sentences. Every send on the
  * phone says it through the same rule as the web app (src/unsent.ts, shared/unsent-words.ts): the server's sentence,
  * one sentence for nothing answering, and never the platform's words or a status.
@@ -693,9 +693,7 @@ test("a message that wasn't sent says the server's sentence, one sentence for no
     "../src/api/generated/conversations/conversations"
   );
   const { unsentSaid } = await import("../src/unsent");
-  const { NOT_SENT, UNREACHED_NOT_SENT } = await import(
-    "../src/shared-copy/unsent-words"
-  );
+  const { NOT_SENT } = await import("../src/shared-copy/unsent-words");
   const sent = () =>
     sendConversationMessage(ORGANIZATION_ID, "refused-send", {
       id: "m1",
@@ -727,7 +725,11 @@ test("a message that wasn't sent says the server's sentence, one sentence for no
     throw new TypeError("Network request failed");
   }) as unknown as typeof fetch;
   try {
-    expect(await sent()).toBe(UNREACHED_NOT_SENT);
+    // OpenBot Mobile has nothing to quit: the connection is the thing to check. FOUND ON STAGING:
+    // every send said "Try again, or quit and reopen OpenBot.", Desktop's words.
+    expect(await sent()).toBe(
+      "Couldn't reach OpenBot, so your message wasn't sent. Check your connection and try again.",
+    );
   } finally {
     globalThis.fetch = original;
   }

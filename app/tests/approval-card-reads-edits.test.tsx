@@ -18,7 +18,7 @@ import { test } from "./renderer-crash";
  * terms: in a real browser, in the app's stylesheet, light and dark, at a laptop's width and a
  * phone's.
  *
- * Found in the parity runs on staging (2026-12-04, build staging-20261205-79):
+ * Found in the parity runs (2026-12-04):
  *  - PX-22: two Google Docs "Update existing document" cards showed "fontSize … spaceAbove …
  *    pageBreakBefore", the raw edit, and "Version: 20261125_00".
  *  - PX-28: a Google Sheets "Mutate conditional format rules" card showed a column of bare numbers.

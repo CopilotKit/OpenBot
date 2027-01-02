@@ -20,7 +20,6 @@ import { z } from "zod";
 import { ToolLine } from "@/components/channels/tool-line";
 import { DelegateNotes, FollowUpNotes } from "@/components/tasks/hand-notes";
 import { HandOff, HandOffLinks } from "@/components/tasks/hand-row";
-import { TaskSteer } from "@/components/tasks/task-steer";
 import { WhichJobCard } from "@/components/tasks/which-job-card";
 import { asText, refusalOf } from "@/lib/plugins/tool-result";
 import { taskKeys } from "@/lib/tasks/queries";
@@ -157,8 +156,7 @@ export function OrchestrationTools() {
           />
           {/* Started already by this message, or checking an earlier result again. */}
           <DelegateNotes started={started} />
-          {/* What the person has told the task in its thread since, under its card. */}
-          {started ? <TaskSteer taskId={started.taskId} /> : null}
+          {/* What the person told the task since is drawn where they said it (`latestSteers`). */}
         </>
       );
     },

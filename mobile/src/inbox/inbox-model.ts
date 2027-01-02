@@ -20,7 +20,8 @@ import type {
   TaskListEntry,
 } from "../api/generated/model";
 import { INBOX_WORDS } from "../shared-copy/inbox-words";
-import { JOB_HELD_WORD, jobHeld } from "../shared-copy/job-standing";
+import { jobHeld } from "../shared-copy/job-end";
+import { JOB_HELD_LABEL } from "../shared-copy/job-end-words";
 import { formatDate, formatTime } from "../shared-copy/tool-name";
 
 /** What of an entry the Inbox reads. Every enum is open: a value it doesn't know reads as the nearest it does. */
@@ -289,7 +290,7 @@ export function rowMeta(
     entry.raisedAt;
   let when = "";
   // Taken over by the person, as its job's state says: theirs, said in place of the time (`jobHeld`).
-  if (entry.state === "being_handled" && jobHeld(entry)) when = JOB_HELD_WORD;
+  if (entry.state === "being_handled" && jobHeld(entry)) when = JOB_HELD_LABEL;
   else if (entry.state === "being_handled" && entry.waitingOn) when = "";
   else if (at) {
     const on = entry.day ?? dayIn(at, day?.timeZone);

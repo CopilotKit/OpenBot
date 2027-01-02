@@ -22,7 +22,7 @@ setDefaultTimeout(30_000);
 /**
  * A SUBTHREAD WHOSE JOB HAS ENDED SAYS HOW IT ENDED, IN A REAL BROWSER, FROM THE REAL THREAD READ.
  *
- * FOUND ON STAGING (1.5, build 347). "List the home folder": the person stopped it while its computer
+ * SEEN IN REAL USE. "List the home folder": the person stopped it while its computer
  * step was held, and its subthread ended on "Run a command, stopped ls ~" with nothing after it. The
  * server's line ("Stopped, as you asked. It hadn't finished a step yet.") is a notice its thread
  * never holds, and nothing in the subthread said where the job stood. A second job, stopped while
@@ -223,6 +223,56 @@ const ENDINGS = [
   },
 ] as const;
 
+const AGAIN = "Try the desktop folder instead";
+const AGAIN_AT = "2027-01-01T23:16:02.114Z";
+/**
+ * The home folder job stopped, then the person writing in its subthread again and the Bot answering,
+ * as the history store answers it, each message with its time.
+ */
+const WROTE_AGAIN = [
+  { ...HOME_FOLDER[0], createdAt: "2027-01-01T23:00:00.000Z" },
+  { ...HOME_FOLDER[1], createdAt: "2027-01-01T23:00:03.000Z" },
+  { ...HOME_FOLDER[2], createdAt: STOPPED_AT },
+  { id: "again", role: "user", content: AGAIN, createdAt: AGAIN_AT },
+  {
+    id: "desktop",
+    role: "assistant",
+    content: "Your desktop has 3 items.",
+    createdAt: "2027-01-01T23:16:09.000Z",
+  },
+];
+/**
+ * The job as a server keeping its endings answers it once the person wrote again: the stop line is
+ * no longer the conversation's last line (`ending` is gone), and is kept (`endings`).
+ */
+const STOPPED_THEN_WROTE = {
+  ...STOPPED,
+  ending: null,
+  endings: [{ text: STOP_LINE, at: SAID_AT }],
+};
+
+/** Where the line the job ended on sits, as the page orders it: above the person's next message. */
+async function endingPlace(page: Page) {
+  return page.evaluate((again) => {
+    const line = document.querySelector('[data-slot="job-ending"]');
+    // The words themselves, never a row that may hold the line too.
+    const walker = document.createTreeWalker(
+      document.querySelector('[data-slot="conversation-transcript"]') ??
+        document.body,
+      NodeFilter.SHOW_TEXT,
+    );
+    let mine: Node | null = null;
+    while (!mine && walker.nextNode())
+      if (walker.currentNode.textContent?.includes(again))
+        mine = walker.currentNode;
+    if (!line) return "none";
+    if (!mine) return "no message";
+    return line.compareDocumentPosition(mine) & Node.DOCUMENT_POSITION_FOLLOWING
+      ? "above their message"
+      : "below their message";
+  }, AGAIN);
+}
+
 let jobsNow: unknown[] = [];
 let threadNow: readonly unknown[] = [];
 
@@ -322,7 +372,7 @@ async function open(
     .locator('[data-slot="driver-bar"]')
     .or(box(page))
     .first()
-    .waitFor({ timeout: 10_000 });
+    .waitFor();
   return page;
 }
 
@@ -356,11 +406,9 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
             jobsNow = [job(ending.job)];
             threadNow = ending.thread;
             const page = await open(engine, window, theme);
-            await page
-              .locator('[data-slot="message"]')
-              .first()
-              .waitFor({ timeout: 10_000 });
+            await page.locator('[data-slot="message"]').first().waitFor();
             // Shot first, so a build that says nothing of the end is seen as well as failed.
+            // clock: a look for something that may not come, so it stops looking after this long.
             await ended(page)
               .waitFor({ timeout: 4_000 })
               .catch(() => undefined);
@@ -401,7 +449,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
 
             // After a reload, the same, from the same reads.
             await page.reload();
-            await ended(page).waitFor({ timeout: 10_000 });
+            await ended(page).waitFor();
             await expectSettled(() => howItEnded(page)).toEqual({
               blocks: 1,
               end: ending.end,
@@ -412,7 +460,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
           });
 
     /*
-     * FOUND ON STAGING (1.5, build 348), a real Hand back: the step that had waited on the person
+     * SEEN IN REAL USE, a real Hand back: the step that had waited on the person
      * read "Run a command, interrupted pwd" for about five seconds after Hand back, until the carried
      * turn answered it ("Ran a command"). The server runs that step first in the carried turn, so
      * nothing was interrupted: with the job at work again and its Bot driving, and nothing after the
@@ -427,9 +475,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
           jobsNow = [job({ status: "working", jobState: "at_work" })];
           threadNow = HANDED_BACK;
           const page = await open(engine, window, theme);
-          await page
-            .locator('[data-slot="driver-bar"]')
-            .waitFor({ timeout: 10_000 });
+          await page.locator('[data-slot="driver-bar"]').waitFor();
           // The step itself, in its turn's line opened: under way, as the line is, never cut off.
           const step = page.locator(
             '[data-slot="worked-for"] details[open] > :not(summary) [data-running]',
@@ -455,7 +501,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
           await page
             .locator('[data-slot="worked-for"] summary')
             .first()
-            .waitFor({ timeout: 10_000 });
+            .waitFor();
           await reads();
           await styleConversation(page);
           await shoot(page, shots, `handed-back-${size}-${theme}-${engine}`);
@@ -465,9 +511,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
             running: true,
           });
           await page.reload();
-          await page
-            .locator('[data-slot="driver-bar"]')
-            .waitFor({ timeout: 10_000 });
+          await page.locator('[data-slot="driver-bar"]').waitFor();
           await expectSettled(reads).toEqual({
             ended: 0,
             cutOff: 0,
@@ -476,7 +520,68 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
         });
 
     /*
-     * FOUND ON STAGING (1.5, build 358): taking a job over was drawn as its Stop. While the person
+     * REPORTED ON 1.5: a job the person stopped kept "{Bot} · Stopped" under the new exchange after
+     * they wrote in its subthread again, and the stop line went from the history. Once the person
+     * writes there, that end no longer stands: the strip goes, and the line the job ended on stays in
+     * the history, above their message, for good. After a reload, from the same reads.
+     */
+    for (const theme of ["light", "dark"] as const)
+      for (const [size, window] of [
+        ["desktop", DESKTOP],
+        ["phone", PHONE],
+      ] as const)
+        test(`wrote again after the stop: the strip goes, the stop line stays above their message, on a ${size}, ${theme}, in ${engine}`, async () => {
+          jobsNow = [job(STOPPED_THEN_WROTE)];
+          threadNow = WROTE_AGAIN;
+          const page = await open(engine, window, theme);
+          await page.getByText("Your desktop has 3 items.").waitFor();
+          // clock: a look for the stop line that may not come, so a build without it is shot, then failed.
+          await page
+            .locator('[data-slot="job-ending"]')
+            .waitFor({ timeout: 4_000 })
+            .catch(() => undefined);
+          await styleConversation(page);
+          await shoot(page, shots, `wrote-again-${size}-${theme}-${engine}`);
+          const reads = async () => ({
+            strip: await page.locator('[data-slot="job-ended-strip"]').count(),
+            state: await page
+              .locator('[role="status"][data-slot="job-ended-state"]')
+              .count(),
+            lines: await page.locator('[data-slot="job-ending"]').count(),
+            place: await endingPlace(page),
+            driverBar: await page.locator('[data-slot="driver-bar"]').count(),
+          });
+          const expected = {
+            strip: 0,
+            state: 0,
+            lines: 1,
+            place: "above their message",
+            driverBar: 0,
+          };
+          await expectSettled(reads).toEqual(expected);
+          await page.reload();
+          await page.getByText("Your desktop has 3 items.").waitFor();
+          await expectSettled(reads).toEqual(expected);
+        });
+
+    test(`live: the person writes after the stop, and the strip goes at once while the line stays, in ${engine}`, async () => {
+      jobsNow = [job(STOPPED)];
+      threadNow = HOME_FOLDER;
+      const page = await open(engine, DESKTOP, "light");
+      await ended(page).locator('[data-slot="job-ended-strip"]').waitFor();
+      await box(page).click();
+      await page.keyboard.type(AGAIN);
+      await page.keyboard.press("Enter");
+      await page.getByText(AGAIN).first().waitFor();
+      await expectSettled(async () => ({
+        strip: await page.locator('[data-slot="job-ended-strip"]').count(),
+        lines: await page.locator('[data-slot="job-ending"]').count(),
+        place: await endingPlace(page),
+      })).toEqual({ strip: 0, lines: 1, place: "above their message" });
+    });
+
+    /*
+     * SEEN IN REAL USE: taking a job over was drawn as its Stop. While the person
      * held it, its cut command read "Stopped"; handed back and finished, it read "interrupted", though
      * nobody stopped it and nothing was lost. Held is neither: no end, no Stop, nothing interrupted,
      * live and after a reload, whether it ran a command or waited on the person.
@@ -496,10 +601,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
           ];
           threadNow = thread;
           const page = await open(engine, window, "light", "taken");
-          await page
-            .locator('[data-slot="message"]')
-            .first()
-            .waitFor({ timeout: 10_000 });
+          await page.locator('[data-slot="message"]').first().waitFor();
           const reads = async () => {
             // Its steps, folded under what its turn worked through, opened.
             const line = page
@@ -544,6 +646,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
               ))
                 if (fold instanceof HTMLDetailsElement) fold.open = true;
             });
+            // clock: a look for something that may not come, so it stops looking after this long.
             await page
               .locator('[data-slot="worked-for"] [data-cut-off]')
               .first()
@@ -560,10 +663,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
           );
           await expectSettled(reads).toEqual(whileHeld);
           await page.reload();
-          await page
-            .locator('[data-slot="message"]')
-            .first()
-            .waitFor({ timeout: 10_000 });
+          await page.locator('[data-slot="message"]').first().waitFor();
           await expectSettled(reads).toEqual(whileHeld);
 
           // Handed back, the job carried on and finished: it says done, and its cut step never
@@ -590,7 +690,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
           await page.evaluate(() =>
             document.documentElement.setAttribute("data-redesign", ""),
           );
-          await ended(page).waitFor({ timeout: 10_000 });
+          await ended(page).waitFor();
           const done = async () => ({
             ...(await reads()),
             end: await ended(page).first().getAttribute("data-job-ended"),
@@ -609,7 +709,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
             end: "done",
           });
           await page.reload();
-          await ended(page).waitFor({ timeout: 10_000 });
+          await ended(page).waitFor();
           await expectSettled(done).toEqual({
             ...whileHeld,
             ended: 1,
@@ -621,13 +721,11 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
       jobsNow = [job({})];
       threadNow = HOME_FOLDER;
       const page = await open(engine, DESKTOP, "light");
-      await page
-        .locator('[data-slot="driver-bar"]')
-        .waitFor({ timeout: 10_000 });
+      await page.locator('[data-slot="driver-bar"]').waitFor();
       await expectSettled(() => ended(page).count()).toBe(0);
       // The Stop lands: the task list, read again while the job works, says it stopped.
       jobsNow = [job(STOPPED)];
-      await ended(page).waitFor({ timeout: 10_000 });
+      await ended(page).waitFor();
       await expectSettled(() => howItEnded(page)).toEqual({
         blocks: 1,
         end: "stopped",

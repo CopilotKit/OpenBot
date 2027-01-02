@@ -1,5 +1,6 @@
 import { INBOX_WORDS } from "@openbot/shared/inbox-words";
-import { JOB_HELD_WORD, jobHeld } from "@openbot/shared/job-standing";
+import { jobHeld } from "@openbot/shared/job-end";
+import { JOB_HELD_LABEL } from "@openbot/shared/job-end-words";
 import type { TaskListEntry } from "@/lib/api/generated/model";
 import { groupTasksList } from "@/lib/tasks-list/groups";
 import { pausedEntry } from "@/lib/tasks-list/paused-run";
@@ -123,7 +124,7 @@ export function rowStatus(entry: TaskListEntry): string {
   }
   if (entry.state === "being_handled") {
     // Taken over by the person, as its job's state says (`jobHeld`): theirs, never "Working".
-    if (jobHeld(entry)) return JOB_HELD_WORD;
+    if (jobHeld(entry)) return JOB_HELD_LABEL;
     return (
       (entry.waitingOn ? WAITING[entry.waitingOn] : undefined) ?? "Working"
     );

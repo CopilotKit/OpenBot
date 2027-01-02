@@ -4,7 +4,8 @@
  */
 import { expect, test } from "bun:test";
 import type { ConversationMessage } from "../src/api/generated/model";
-import { shownMessages } from "../src/shown-messages";
+import { TOLD_IT } from "../src/shared-copy/tool-name";
+import { isSteerLine, shownMessages } from "../src/shown-messages";
 
 const message = (
   id: string,
@@ -81,4 +82,44 @@ test("a Stop's receipt gives way to its outcome, newest first as the API answers
     ...waiting,
   ];
   expect(shownMessages(said).map((shown) => shown.id)).toEqual([outcome, "m0"]);
+});
+
+/*
+ * FOUND ON STAGING (1.5): after a take over, what the person then told the job in its thread ("Carry on.") is said
+ * back in the chat that asked. It must read as theirs, where they said it: after the take-over's notice, before the
+ * result that came of it, and once per job, at the latest thing they told it. The phone drew it as the Bot saying
+ * "Carry on.", and every earlier one too.
+ */
+test("what the person told a job reads as theirs, where they said it, once per job", () => {
+  const notice = "task-report:failed:task-a:stop-9c8b7a6f5e4d3c2b1a0f9e8d";
+  const firstSteer = "task-report:steer:task-a:1a2b3c4d";
+  const result = "task-report:result:task-a:5e6f7a8b";
+  const latestSteer = "task-report:steer:task-a:9c0d1e2f";
+  const otherJob = "task-report:steer:task-b:3a4b5c6d";
+  // Newest first, as the API answers.
+  const messages = [
+    message(latestSteer, "bot", "Check Friday too."),
+    message(otherJob, "bot", "Only the ones downtown."),
+    message(result, "bot", "Three museums are open today."),
+    message(firstSteer, "bot", "Carry on."),
+    message(
+      notice,
+      "bot",
+      "You took over, so I stopped working on this. Hand it back and I'll carry on.",
+    ),
+    message("m0", "person", "Find today's museum hours"),
+  ];
+  const shown = shownMessages(messages);
+  expect(shown.map((line) => line.id)).toEqual([
+    latestSteer,
+    otherJob,
+    result,
+    notice,
+    "m0",
+  ]);
+  expect(shown.map(isSteerLine)).toEqual([true, true, false, false, false]);
+  // Before the later one was said, the first sits after the notice and before nothing else of the job.
+  const before = shownMessages(messages.slice(3)).map((line) => line.id);
+  expect(before).toEqual([firstSteer, notice, "m0"]);
+  expect(TOLD_IT).toBe("You told it:");
 });

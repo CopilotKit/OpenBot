@@ -22,7 +22,7 @@ setDefaultTimeout(90_000);
 /**
  * A TASK THAT FINISHES WHILE ITS CHAT IS OPEN BRINGS EVERYTHING ITS RESULT CARRIES, THERE AND THEN.
  *
- * FOUND IN THE END-TO-END RUN on staging (1.5 candidate 258): the main chat's task row turned Done
+ * SEEN IN REAL USE: the main chat's task row turned Done
  * as the task finished, but the task's result, and the card of the document it made, showed only
  * once the chat was opened again. The row reads its task as it works; the result is a message the
  * server says in the chat that asked, read from the conversation's history, and nothing read that

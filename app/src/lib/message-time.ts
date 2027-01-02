@@ -112,7 +112,7 @@ export type Arrivals = {
  * newest one already held is an older page read in, and stays untimed: no day is guessed for it.
  * `arrivals` is null when the transcript opens: every row it holds then is history.
  *
- * FOUND ON STAGING (1.5, candidate 237): no "Today" over anything, even in a new one-Bot chat. A
+ * SEEN IN REAL USE: no "Today" over anything, even in a new one-Bot chat. A
  * message that lands while the conversation is open carries no time until the store is read again,
  * so the first row of a new conversation had none and `dayStarts` started no day. Its hover time
  * already used the moment it drew (chat-transcript.tsx `useWrittenAt`); the day label did not ask.

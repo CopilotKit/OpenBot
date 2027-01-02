@@ -735,7 +735,7 @@ describe.skipIf(!asked)("the Inbox", () => {
       for (const theme of ["light", "dark"] as const) {
         const key = `${view}-${theme}`;
 
-        // Every row has a mark where the design draws its Bot's orb (staging, 1.5 builds 351 and 355:
+        // Every row has a mark where the design draws its Bot's orb (seen in real use:
         // the checks' rows had a blank, then no slot at all, their titles out of line).
         test(`a finding from Checks across Bots leads with their mark at the orb's place, its title in line with a Bot's row, ${key}, in ${engine}`, async () => {
           const { page } = await open(engine, "/inbox", {
@@ -1369,7 +1369,44 @@ describe.skipIf(!asked)("the Inbox", () => {
     }, 120_000);
 
     /*
-     * FOUND ON STAGING (1.5, E2E 297): with task threads on, Work on it answers the task, and the page
+     * SEEN IN REAL USE: a subthread the checks across Bots worked a finding in opened
+     * in their Bot's own list, headed "Chat with Checks across Bots", a chat the new design has
+     * nowhere. Their Bot leads no list: the subthread opens in Home's, with no Bot's head over it.
+     */
+    test(`a subthread the checks across Bots work in opens in Home's list, never a list of their own${suffix}`, async () => {
+      const { page } = await open(
+        engine,
+        `/channel/${WORK_TASK.conversationId}`,
+        {
+          view: "desktop",
+          theme: "light",
+          world: {
+            ...WORLD,
+            acrossBots: true,
+            checksWork: true,
+            work: "working",
+            worked: true,
+          },
+          // The list is drawn: its New Subthread is there.
+          ready: "#newTopic",
+        },
+      );
+      // The conversation is read, and whose it is known: its message box, or the line in its
+      // place, names the checks across Bots. The list it opens in is decided by then.
+      await page
+        .locator(
+          '[placeholder*="Checks across Bots"], :text-matches("checks across Bots", "i")',
+        )
+        .first()
+        .waitFor();
+      await expectSettled(() => page.locator("#botConversation").count()).toBe(
+        0,
+      );
+      await expectSettled(() => page.locator("#railDetails").count()).toBe(0);
+    }, 120_000);
+
+    /*
+     * SEEN IN REAL USE: with task threads on, Work on it answers the task, and the page
      * stayed on the finding saying "This is done." with no way to the Bot's work, and said so again
      * once the run failed. Work on it opens the task's subthread, listed under its Bot; the finding
      * then says where its work stands, read from the task, and leads there.
@@ -1378,7 +1415,7 @@ describe.skipIf(!asked)("the Inbox", () => {
       for (const theme of ["light", "dark"] as const) {
         const name = `${view}-${theme}${suffix}`;
         test(`Work on it from the Inbox opens the task's subthread, and the finding leads there, ${name}`, async () => {
-          // As staging's server answers (E2E 310): the started item names no task; the task list does.
+          // As the server answered in real use: the started item names no task; the task list does.
           const { page, asked: requests } = await open(engine, "/inbox", {
             view,
             theme,
@@ -1465,7 +1502,7 @@ describe.skipIf(!asked)("the Inbox", () => {
           ).toBe(0);
           await still(page);
           /*
-           * FOUND ON STAGING (1.5, E2E 309): the shell's rails toggle sat over the finding's Back, so
+           * SEEN IN REAL USE: the shell's rails toggle sat over the finding's Back, so
            * the page had no way back, and its bar had no Search. Back and Search are what a press at
            * their middle reaches, Search ends the bar and the gear the heading, as the design's
            * finding page draws them.
@@ -1546,7 +1583,7 @@ describe.skipIf(!asked)("the Inbox", () => {
         }, 120_000);
 
         /*
-         * FOUND ON STAGING (1.5, E2E 302), where the item becomes no task: its turn failed, and the
+         * SEEN IN REAL USE, where the item becomes no task: its turn failed, and the
          * finding said "This is done.", gone from For review. Back for review, from its row in the
          * Inbox: Couldn't finish, why, the way to its conversation, and Try again, which is Work on
          * it once more and opens that conversation.

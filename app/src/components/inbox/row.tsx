@@ -1,4 +1,4 @@
-import { jobHeld } from "@openbot/shared/job-standing";
+import { jobHeld } from "@openbot/shared/job-end";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useId } from "react";
 import { RequestReceipt } from "@/components/channels/requests/request-receipt";

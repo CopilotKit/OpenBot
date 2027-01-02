@@ -82,7 +82,7 @@ export const IMAGE_TOKENS = 1_600;
  * view with a short note pointing to the first (the toolkit's `already-shown.ts`), as Claude Code
  * answers a skill invoked again with identical content with "a short note that the skill is already
  * loaded rather than a second copy" (code.claude.com/docs/en/skills, Skill content lifecycle, read
- * 12 Dec 2026). FOUND ON CANDIDATE 4 (PX-53): `read_guide` gave the artifacts and documents guides
+ * 12 Dec 2026). SEEN IN REAL USE (PX-53): `read_guide` gave the artifacts and documents guides
  * twice at full length in one conversation.
  */
 export const GUIDE_READS: readonly string[] = [
@@ -103,7 +103,7 @@ export const NEVER_CLEARED: readonly string[] = [
   "ask_person",
   /*
    * And the guides a Bot reads to know how to do the job in front of it: how to draw an interface,
-   * a skill's instructions. Cleared, they are read again, step after step. FOUND ON CANDIDATE 3
+   * a skill's instructions. Cleared, they are read again, step after step. SEEN IN REAL USE
    * (PX-53): the drawing guide read back 8 times once cleared. Claude Code keeps a skill's
    * instructions in its context once invoked, and Anthropic's own clearing leaves a tool's results
    * alone when `exclude_tools` names it (platform.claude.com/docs/en/build-with-claude/context-editing,
@@ -116,7 +116,7 @@ export const NEVER_CLEARED: readonly string[] = [
  * Answers the room clears last, only once nothing else is left to clear (as Anthropic's
  * `exclude_tools` keeps a tool's results out of its own clearing): what costs a whole run or the
  * person's own time to get again, a helper's answer (`run_subagent`), another Bot's
- * (`message_bot`) and the person's (`ask_person`). FOUND ON CANDIDATE 1 (PX-52): a Bot read two long
+ * (`message_bot`) and the person's (`ask_person`). SEEN IN REAL USE (PX-52): a Bot read two long
  * results part by part, the room cleared its two helpers' answers to make room for those parts, and
  * the Bot, refused a second read-back of each, looped until the repeat stop.
  */
@@ -143,7 +143,7 @@ export function readBackOf(entry: {
 
 /**
  * Whether a result is cleared last ({@link KEPT_WHOLE}): an answer that costs a run to get again, or
- * a read-back of one, which takes its source's place. FOUND ON CANDIDATE 2 (DB56): a helper's answer,
+ * a read-back of one, which takes its source's place. SEEN IN REAL USE (DB56): a helper's answer,
  * cleared as a last resort and read back, was cleared again as an ordinary result by the next long
  * transcripts, the same turn's limit on rereads refused a second read-back, and the Bot drafted two
  * replies quoting a speaker who doesn't exist.
@@ -539,7 +539,7 @@ export function roomRule(
     ),
     /*
      * A whole band, from the trigger down to the low mark, as Anthropic's own clearing is told
-     * (`nativeClearAtLeast`), so between two clearings the history only grows. FOUND ON CANDIDATE 2
+     * (`nativeClearAtLeast`), so between two clearings the history only grows. SEEN IN REAL USE
      * (12 Dec 2026): 215 of 446 ChatGPT-plan calls rewrote earlier history, 212 of them mid-run. A Bot
      * whose instructions and tools came to 50,000-60,000 tokens sat at the 60,000 low mark of a
      * 100,000 trigger, so each clearing stopped just under the trigger and the next step or two
@@ -662,7 +662,7 @@ function keptNoteOf(text: string): string | undefined {
 /**
  * A CALL THAT FAILED STAYS FAILED, WHATEVER IS CLEARED.
  *
- * FOUND ON CANDIDATE 2 (NX-11, 12 Dec 2026): a Bot guessed a Gmail thread id, Gmail answered 404 "not
+ * SEEN IN REAL USE (NX-11, 12 Dec 2026): a Bot guessed a Gmail thread id, Gmail answered 404 "not
  * found" at 02:15:18, the answer was cleared to make room, and six minutes later the Bot cited that id
  * in a handoff page as "the setup email". Its call, with the id, was still in the conversation; what
  * it came to was not. A note that keeps only a result's first characters keeps a failure only by
@@ -1103,7 +1103,7 @@ export function planRoom(
   const latestCalls = new Set(latest?.calls ?? []);
   /*
    * THE LATEST TWO STEPS' RESULTS STAY WHOLE, BY COUNT, BESIDE THE NEWEST KEPT BY SIZE. FOUND
-   * REPLAYING PX-57'S RECORDED SHAPE (candidate 3): kept by size alone, a clearing down to the low mark
+   * REPLAYING PX-57'S RECORDED SHAPE (seen in real use): kept by size alone, a clearing down to the low mark
    * took results the Bot had read a step before and still needed, and it read them back ten times
    * where it had read back once, each read-back a whole model step. As Anthropic's own clearing keeps
    * the newest tool uses by count (`keep`, three by default: platform.claude.com/docs/en/
@@ -1206,7 +1206,7 @@ export function planRoom(
   }
   /*
    * First what reads again at no cost (a result kept whole behind a `res_` handle, or a read of one),
-   * wherever it is, then the oldest after the boundary. FOUND ON CANDIDATE 1 (PX-57): a long result
+   * wherever it is, then the oldest after the boundary. SEEN IN REAL USE (PX-57): a long result
    * read part by part pushed out what could not be read again, while the parts, each behind its
    * handle, stayed whole.
    */
@@ -1274,7 +1274,7 @@ export function planRoom(
    * 2. Still over, and old steps' calls and notes alone fill the room, or clearing results alone
    * frees less than a band: the oldest steps left out whole, in the same batch, down to the low mark.
    *
-   * FOUND ON CANDIDATE 3 (PX-51, 12 Dec 2026, a ChatGPT-plan Bot reading six Slack and Fireflies
+   * SEEN IN REAL USE (PX-51, 12 Dec 2026, a ChatGPT-plan Bot reading six Slack and Fireflies
    * results a step): what the room never clears, the instructions and tools (about 46,000 tokens),
    * the newest results it keeps whole (up to 20,000), the latest step's six results (15,000-20,000)
    * and old steps' calls and notes (kept until they pass 25,000), came to about the ceiling. So the
@@ -1373,7 +1373,7 @@ export function planRoom(
    *
    * FOUND BY THE RUN-SHAPE BUDGETS (PX-52 helper 1): never cleared at all, helpers' and other Bots'
    * answers grew a thread past its step ceiling (151,000 on the built-in Bot, 205,000 on a stock
-   * agent, against 150,000). FOUND ON CANDIDATE 3 (EA56, 12 Dec 2026): cleared before the newest raw
+   * agent, against 150,000). SEEN IN REAL USE (EA56, 12 Dec 2026): cleared before the newest raw
    * results past the ceiling, two helpers' answers (8,000 and 4,000 tokens) went within four minutes
    * of being read, and the Bot wrote 27 drafts from memory, with speakers and timestamps no answer
    * held. The leaders keep such answers out of clearing: Anthropic's `exclude_tools` keeps a tool's
@@ -1444,7 +1444,7 @@ export type RoomChangeKind = (typeof ROOM_CHANGES)[number];
 /**
  * ONE LINE EVERY TIME A CONVERSATION'S HISTORY CHANGES, THE SAME SHAPE EVERYWHERE: the server's room
  * in front of every Bot, the built-in agent's room, and the model gateway's compaction each say it
- * where they change what the provider is sent. FOUND IN THE RE-READ DIAGNOSIS (candidate 4, 12 Dec
+ * where they change what the provider is sent. FOUND IN THE RE-READ DIAGNOSIS (12 Dec
  * 2026): the one line there was (`context-room-floor-clearing`) fired only on a clearing short of a
  * band in the built-in room, the room the live runs went through logged no clearing at all, and the
  * clearings had to be inferred from the gateway's request sizes. Each change is printed (JSON, one

@@ -865,7 +865,7 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
     }, 120_000);
 
     /*
-     * STAGING, BUILD 258: after a Bot drew, the canvas opened by itself in one run in three; its card's
+     * SEEN IN REAL USE: after a Bot drew, the canvas opened by itself in one run in three; its card's
      * Open still worked. A real stream hands the page several events in one read, and a stored turn
      * comes back whole and finished, so the moment "drawing, with something to show" that opening
      * waited for was often never seen. Opening follows what the turn drew, not the order or pace its
@@ -952,7 +952,7 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
     }, 120_000);
 
     /*
-     * STAGING, BUILD 282: opening a conversation whose history holds a drawing, on a first load in a
+     * SEEN IN REAL USE: opening a conversation whose history holds a drawing, on a first load in a
      * new browser or on coming back to it, opened its hours-old canvas (over the whole screen on a
      * phone). The screen counted a run going (a question the Bot asked still waiting), so the old
      * drawing read on opening passed for this turn's. The canvas opens only for what answers a

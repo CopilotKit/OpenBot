@@ -434,7 +434,7 @@ describe("a job's report in the new design", () => {
   );
 
   /*
-   * FOUND ON STAGING (1.5, build 358): a job the person took over was drawn in the main chat as their
+   * SEEN IN REAL USE: a job the person took over was drawn in the main chat as their
    * Stop: its link read "Stopped" and its take-over word sat in a Stop's receipt. A take over holds the
    * job; it ends nothing. Its word is a reply of its own (shape `held`), no Stop receipt, and its link
    * says the person holds it, neither stopped nor at work, live and on a reload.

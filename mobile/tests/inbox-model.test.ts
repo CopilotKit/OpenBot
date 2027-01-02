@@ -4,6 +4,7 @@
  * search for it ends, days read in the person's zone, never the phone's, and a job the person took over read held.
  */
 import { describe, expect, test } from "bun:test";
+import { taskLabel } from "../src/bot-activity";
 import { GALLERY_ENTRIES } from "../src/inbox/gallery-samples";
 import {
   bySpeed,
@@ -22,8 +23,7 @@ import {
   tabLines,
   tabTotal,
 } from "../src/inbox/inbox-model";
-import { taskLabel } from "../src/bot-activity";
-import { JOB_HELD_WORD } from "../src/shared-copy/job-standing";
+import { JOB_HELD_LABEL } from "../src/shared-copy/job-end-words";
 import { unbreakable } from "../src/shared-copy/tool-name";
 
 const entry = (over: Partial<InboxEntry> & { id: string }): InboxEntry => ({
@@ -218,7 +218,7 @@ describe("days and times, in the person's zone", () => {
  * A JOB THE PERSON TOOK OVER, AS THE SERVER LISTS IT IN PROGRESS: state, ask and waitingOn as for any
  * job at work, for the apps already released, and its job's state beside them (`jobState`). FOUND IN
  * 1.5: the phone read it as a Bot at work while its subthread said the person had it. One rule with
- * the web app (shared/job-standing.ts).
+ * the web app (shared/job-end.ts).
  */
 describe("a job the person took over", () => {
   const held = (jobState?: string) =>
@@ -233,7 +233,7 @@ describe("a job the person took over", () => {
     });
   test("reads held in place of the time, and is still In progress", () => {
     expect(placeOf(held("held"))).toBe("progress");
-    expect(rowMeta(held("held"), null)).toBe(`Ada · ${JOB_HELD_WORD}`);
+    expect(rowMeta(held("held"), null)).toBe(`Ada · ${JOB_HELD_LABEL}`);
   });
   test("from a server that says no job state, or one at work, reads as it always has", () => {
     expect(rowMeta(held(), null)).toBe("Ada");
@@ -246,7 +246,7 @@ describe("a job the person took over", () => {
       stopReason: null,
     };
     expect(taskLabel({ ...task, jobState: "held" }, "working")).toBe(
-      JOB_HELD_WORD,
+      JOB_HELD_LABEL,
     );
     expect(taskLabel(task, "working")).toBe("Working");
   });

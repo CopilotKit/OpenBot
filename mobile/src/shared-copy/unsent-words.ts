@@ -9,15 +9,17 @@
  * dock, OpenBot Mobile's chats) says a send that failed through this one rule, so the same failure
  * reads the same wherever it happened:
  *
- * - nothing answered (no connection, or OpenBot not there): {@link UNREACHED_NOT_SENT};
- * - OpenBot answered and refused with a sentence of its own for the person (a problem's `detail`):
- *   that sentence, never a status;
- * - OpenBot answered with nothing to say: {@link NOT_SENT}.
+ * - nothing answered (no connection, or OpenBot not there): {@link UNREACHED_NOT_SENT}, or in
+ *   OpenBot Desktop {@link UNREACHED_NOT_SENT_DESKTOP};
+ * - OpenBot answered and refused with a sentence of its own for the person (a problem's `detail` on
+ *   a refusal of the request, or on one for now, 503): that sentence, never a status;
+ * - OpenBot answered with nothing to say, or failed itself (a server error, 500, or a gateway's, 502
+ *   and 504, whatever words came with it): {@link NOT_SENT}.
  *
  * A refusal for good (one the same words can only meet again) and a hold (too many requests, said
  * calmly with its wait) are each app's own to draw around this; the sentence is still the server's.
  *
- * FOUND ON STAGING E2E (build 328): a Bot's main chat said "OpenBot's backend couldn't start this
+ * SEEN IN REAL USE: a Bot's main chat said "OpenBot's backend couldn't start this
  * turn..." for a run the server refused 503 with its own sentence, while a group and Home said the
  * sentence. And Home said "Couldn't reach OpenBot. Check your connection and try again." where a
  * chat said "OpenBot couldn't reach its backend, so your message wasn't sent..." for the same
@@ -32,9 +34,37 @@
 /** Said when OpenBot answered a send and said nothing the person can use. */
 export const NOT_SENT = "Your message wasn't sent. Try again.";
 
-/** Said when nothing answered a send at all: the connection, or OpenBot not there. */
+/**
+ * Where the person is sending from: OpenBot Desktop's window, a browser tab (the web app, on a
+ * computer or a phone), or OpenBot Mobile. Only what the person can do about a send nothing answered
+ * differs between them.
+ */
+export type SendSurface = "desktop" | "browser" | "phone";
+
+/**
+ * Said when nothing answered a send at all, in a browser or on OpenBot Mobile: the connection is the
+ * one thing there to check. As ChatGPT ("A network error occurred.") and Claude name the connection
+ * for a send that went nowhere, with a retry, and never ask a web user to restart anything.
+ *
+ * FOUND ON STAGING: a browser tab said "Try again, or quit and reopen OpenBot.", where
+ * there is nothing to quit.
+ */
 export const UNREACHED_NOT_SENT =
+  "Couldn't reach OpenBot, so your message wasn't sent. Check your connection and try again.";
+
+/**
+ * Said when nothing answered a send in OpenBot Desktop, whose OpenBot may be the one that stopped:
+ * quitting and reopening the app starts it again.
+ */
+export const UNREACHED_NOT_SENT_DESKTOP =
   "Couldn't reach OpenBot, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
+
+/** The sentence for a send nothing answered, where the person is. */
+export function unreachedNotSent(surface: SendSurface): string {
+  return surface === "desktop"
+    ? UNREACHED_NOT_SENT_DESKTOP
+    : UNREACHED_NOT_SENT;
+}
 
 /** A send that failed, as far as the rule needs to know it. */
 export type UnsentFailure = {
@@ -47,11 +77,28 @@ export type UnsentFailure = {
 };
 
 /**
- * The sentence a send that failed says. Never a sign-in's refusal in its words (401), which has its
- * own way on.
+ * Whether an answer with this status carries the server's sentence for the person: a refusal of the
+ * request (4xx) or a refusal for now (503). Never a sign-in's refusal (401), which has its own way
+ * on, and never a server error or a gateway's (any other 5xx): those are OpenBot failing, and their
+ * words ("Couldn't start the run.") say nothing of the message, which wasn't sent.
+ *
+ * FOUND ON THE FUSE (desktop-problems.test.ts): a Bot's first run refused 500 with a problem reading
+ * "Couldn't start the run." said that in place of the message not being sent.
  */
-export function unsentSentence(failure: UnsentFailure): string {
-  if (!failure.reached) return UNREACHED_NOT_SENT;
+export function saysServerSentence(status: number | undefined): boolean {
+  if (status === 401) return false;
+  return status === undefined || status < 500 || status === 503;
+}
+
+/**
+ * The sentence a send that failed says. Where the person is has no default: every send names it, so
+ * no screen can say Desktop's words in a browser, or a browser's in Desktop.
+ */
+export function unsentSentence(
+  failure: UnsentFailure,
+  surface: SendSurface,
+): string {
+  if (!failure.reached) return unreachedNotSent(surface);
   const said = failure.said?.trim();
-  return said && failure.status !== 401 ? said : NOT_SENT;
+  return said && saysServerSentence(failure.status) ? said : NOT_SENT;
 }
