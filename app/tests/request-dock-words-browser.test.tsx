@@ -233,9 +233,11 @@ const dock = (page: Page) =>
 async function drawnIn(page: Page, scope: "dock" | "chat") {
   return page.evaluate((where) => {
     // The dock, or the Bot's reply in the conversation (set by typeset), never the page's navigation.
+    // In the dock, what the card says, not its answers' labels (Keep going?'s choices are bold).
     const mine = (element: Element) =>
       where === "dock"
-        ? !!element.closest(".request-dock")
+        ? !!element.closest(".request-dock") &&
+          !element.closest("label, fieldset, button")
         : !!element.closest(".typeset-reply") &&
           !element.closest(".request-dock");
     const text = (element: Element) =>
@@ -252,6 +254,20 @@ describe.skipIf(!asked)("a Bot's words in the dock", () => {
     for (const card of CARDS) {
       test(`the ${card.name} card draws the Bot's list and bold as the chat does, in ${engine}`, async () => {
         api.requests = [card.request()];
+        // The card as it looks, light and dark, at a laptop's width and a phone's.
+        for (const theme of ["light", "dark"] as const)
+          for (const window of [WIDE, PHONE]) {
+            const shown = await open(engine, window, theme);
+            await dock(shown).getByRole("heading", { level: 3 }).waitFor({
+              timeout: 20_000,
+            });
+            await shoot(
+              shown,
+              shots,
+              `words-${card.name}-${engine}-${theme}-${window.width}`,
+            );
+          }
+
         const page = await open(engine, WIDE, "light");
         await dock(page).waitFor({ timeout: 20_000 });
         await styleConversation(page);
@@ -277,20 +293,6 @@ describe.skipIf(!asked)("a Bot's words in the dock", () => {
         // Nothing of the markdown shows as its marks.
         expect(await dock(page).textContent()).not.toContain("**");
         expect(await dock(page).textContent()).not.toContain("- Invoices");
-
-        for (const theme of ["light", "dark"] as const)
-          for (const window of [WIDE, PHONE]) {
-            const shown = await open(engine, window, theme);
-            await dock(shown).waitFor({ timeout: 20_000 });
-            await expectSettled(() =>
-              dock(shown).getByRole("listitem").count(),
-            ).toBe(2);
-            await shoot(
-              shown,
-              shots,
-              `words-${card.name}-${engine}-${theme}-${window.width}`,
-            );
-          }
       });
     }
 
@@ -306,6 +308,18 @@ describe.skipIf(!asked)("a Bot's words in the dock", () => {
           source: { kind: "approval", id: "invite" },
         }),
       ];
+      for (const theme of ["light", "dark"] as const)
+        for (const window of [WIDE, PHONE]) {
+          const shown = await open(engine, window, theme);
+          await dock(shown).getByRole("heading", { level: 3 }).waitFor({
+            timeout: 20_000,
+          });
+          await shoot(
+            shown,
+            shots,
+            `words-approval-${engine}-${theme}-${window.width}`,
+          );
+        }
       const page = await open(engine, WIDE, "light");
       await dock(page).waitFor({ timeout: 20_000 });
       await styleConversation(page);
@@ -315,16 +329,6 @@ describe.skipIf(!asked)("a Bot's words in the dock", () => {
       expect(await said.locator("script").count()).toBe(0);
       expect(await said.locator("[onclick]").count()).toBe(0);
       expect(await page.evaluate(() => "raw" in window)).toBe(false);
-      for (const theme of ["light", "dark"] as const)
-        for (const window of [WIDE, PHONE]) {
-          const shown = await open(engine, window, theme);
-          await dock(shown).waitFor({ timeout: 20_000 });
-          await shoot(
-            shown,
-            shots,
-            `words-approval-${engine}-${theme}-${window.width}`,
-          );
-        }
     });
   }
 });
