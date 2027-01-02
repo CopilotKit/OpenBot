@@ -41,7 +41,12 @@
   --list-face: var(--background);
 }
 
-:is(#chatListRail, #phoneSubthreads) button {
+/*
+ * A row that opens a page is a link (a subthread, the Bot's main chat), drawn as the buttons are.
+ * `:where` keeps this rule as specific as it was for buttons alone.
+ */
+:is(#chatListRail, #phoneSubthreads)
+  :is(button, :where(a[data-topic], a.botChat)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -53,10 +58,12 @@
   color: inherit;
   font: inherit;
   letter-spacing: inherit;
+  text-decoration: none;
   cursor: pointer;
 }
 
-:is(#chatListRail, #phoneSubthreads) button:focus-visible {
+:is(#chatListRail, #phoneSubthreads)
+  :is(button, :where(a[data-topic], a.botChat)):focus-visible {
   outline: 2px solid var(--list-focus);
   outline-offset: -2px;
 }
@@ -464,6 +471,8 @@
   line-height: 1.5;
   letter-spacing: -0.012em;
   text-align: start;
+  /* A link: holding it on a phone shows the row's own preview, never the browser's link menu. */
+  -webkit-touch-callout: none;
 }
 
 :is(#topicList, #phoneTopics)
@@ -482,20 +491,21 @@
 
 /*
  * The phone's All Bots row: the title over its Bot's name (prototype .recentText, 3862-3866), each
- * one line, the second 13px muted, 2px under the first.
+ * one line, the second 13px muted, 2px under the first. Home on a wider screen draws the same row
+ * when the person chose Detailed for the Conversation list (row.tsx `drawsBotLine`).
  */
-#phoneTopics .topic-text {
+:is(#topicList, #phoneTopics) .topic-text {
   display: block;
   flex: 1;
   min-width: 0;
 }
 
-#phoneTopics .topic-text > :is(.topic-title, .topic-bot) {
+:is(#topicList, #phoneTopics) .topic-text > :is(.topic-title, .topic-bot) {
   display: block;
   line-height: 1.46;
 }
 
-#phoneTopics .topic-bot {
+:is(#topicList, #phoneTopics) .topic-bot {
   overflow: hidden;
   margin-top: 2px;
   color: var(--muted-foreground);
@@ -503,6 +513,22 @@
   font-weight: 450;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/*
+ * Message list emphasis on the Bot's name: the two lines trade places in weight, never in order, so
+ * the Bot's line takes the title's ink and size and the title recedes as the Bot's line does.
+ */
+:is(#topicList, #phoneTopics) [data-emphasis="agent"] .topic-bot {
+  color: color-mix(in srgb, var(--foreground) 87%, var(--list-face));
+  font-size: var(--text-body);
+  font-weight: 525;
+}
+
+:is(#topicList, #phoneTopics) [data-emphasis="agent"] .topic-title {
+  color: var(--muted-foreground);
+  font-size: var(--text-13);
+  font-weight: 450;
 }
 
 :is(#topicList, #phoneTopics) .is-unread .topic-title {

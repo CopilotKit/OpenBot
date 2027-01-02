@@ -59,6 +59,12 @@ export function agentSyncQueryOptions() {
     queryKey: agentSyncKeys.all,
     // no request: OpenBot Desktop's own state, asked of the app, not of a server.
     queryFn: (): Promise<AgentSync> => invokeDesktop("agent_sync"),
+    /*
+     * Answered on this computer, so it never waits for the network, as every other desktop command's
+     * read (the `desktop` keys, lib/desktop/connection-lost.ts). It waited: offline, or with OpenBot
+     * out of reach, Coding agents went missing from Settings without a word.
+     */
+    networkMode: "always",
     enabled: desktopShell() !== null,
     retry: false,
     refetchInterval: (query) =>

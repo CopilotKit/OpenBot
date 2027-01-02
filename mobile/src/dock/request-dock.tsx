@@ -165,6 +165,8 @@ type Orphan = {
   request: BotRequest;
   draftKey: string;
   why: "closed" | "changed";
+  /** OpenBot's own sentence for the refusal, said in place of the dock's (as the web app's dock). */
+  said?: string;
 };
 
 const openConversation = (request: BotRequest) => {
@@ -441,6 +443,7 @@ export function RequestDockShown({
               request: outcome.request ?? request,
               draftKey,
               why: outcome.code === "REQUEST_CHANGED" ? "changed" : "closed",
+              ...(outcome.said ? { said: outcome.said } : {}),
             });
           else if (outcome.kind === "lost")
             setProblem(
@@ -744,9 +747,10 @@ export function RequestDockShown({
         {orphan ? (
           <>
             <Text className="mt-2 mb-px text-[14px] leading-5">
-              {orphan.why === "changed"
-                ? "The Bot changed this request. Your reply wasn't sent."
-                : "This request was answered or closed. Your reply wasn't sent."}
+              {orphan.said ??
+                (orphan.why === "changed"
+                  ? "The Bot changed this request. Your answer wasn't sent."
+                  : "This request was answered or closed. Your answer wasn't sent.")}
             </Text>
             <View className="flex-row gap-[7px]">
               <ChoiceButton

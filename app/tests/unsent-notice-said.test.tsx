@@ -1,5 +1,6 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { NOT_SENT } from "@openbot/shared/unsent-words";
 
 GlobalRegistrator.register({ url: "http://localhost/" });
 
@@ -70,7 +71,8 @@ test("a send from Home the server refused 500 says the message wasn't sent, with
       status,
       false,
     ]);
-    expect(words).toContain("Your message wasn't sent. Try again.");
+    // The one sentence every screen says for it, a Bot's main chat's too (shared/unsent-words.ts).
+    expect(words).toContain(NOT_SENT);
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     cleanup();
   }

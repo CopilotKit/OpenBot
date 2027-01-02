@@ -6,6 +6,7 @@ import { useSignOut } from "@/components/app-sidebar/use-sign-out";
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import { openTeamFeatures } from "@/components/edition/team-features-dialog";
 import {
+  IconArrowsExchange,
   IconBuilding,
   IconChevronRight,
   IconLogout,
@@ -23,6 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
+import { useConnectElsewhereOffered } from "@/lib/desktop/queries";
 import { embedConfig } from "@/lib/embed/config";
 import { formatHotkey } from "@/lib/hotkeys/hotkeys";
 import { useNavigationItems } from "@/lib/navigation";
@@ -31,13 +33,14 @@ import {
   useOrganizationChoices,
   useWaitingInvitationCount,
 } from "@/lib/organizations/queries";
+import { COMPUTER_SECTION } from "@/lib/settings/computer-sections";
 import { BillingEntry, BillingHint } from "../settings-openers";
 import { RailHint } from "./rail-hint";
 
 /**
  * THE RAIL'S FOOT, pinned under the list however long it grows: usage, Settings, and the person's
  * account, whose menu opens beside the rail (profile, organization, account access, Settings, Sign
- * out). Each keeps its place when names are shown, the words appearing beside the same icons.
+ * out, or in OpenBot Desktop with nobody signed in, Connect to an OpenBot). Each keeps its place when names are shown, the words appearing beside the same icons.
  */
 export function RailFooter() {
   const pathname = useRouterState({
@@ -90,6 +93,7 @@ function RailAccount() {
   const invitationsWaiting = useWaitingInvitationCount();
   const signOut = useSignOut();
   const signOutOffered = useSignOutOffered();
+  const connectElsewhere = useConnectElsewhereOffered(signOutOffered);
   const [open, setOpen] = useState(false);
   const [triedSwitch, setTriedSwitch] = useState(false);
   const departure = useSwitchDepartureRefusal();
@@ -236,6 +240,27 @@ function RailAccount() {
             >
               <IconLogout aria-hidden="true" />
               Sign out
+            </DropdownMenuItem>
+          </>
+        ) : connectElsewhere ? (
+          /*
+           * OpenBot Desktop with the OpenBot on this computer: the way to one that runs elsewhere,
+           * OpenBot Cloud or a company's own, in Sign out's place, since nobody signed in here. It
+           * opens Settings, This computer, at Connection, whose rows say what each choice does.
+           */
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              data-row="connect-elsewhere"
+              render={
+                <Link
+                  hash={COMPUTER_SECTION.connection}
+                  to="/settings/computer"
+                />
+              }
+            >
+              <IconArrowsExchange aria-hidden="true" />
+              Connect to an OpenBot
             </DropdownMenuItem>
           </>
         ) : null}

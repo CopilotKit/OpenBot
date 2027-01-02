@@ -1620,11 +1620,15 @@ export function ChannelChat({
     /*
      * A MESSAGE WAITING TO GO ENDS THE REPLAY THEN, NOT AT THE DEADLINE. The store's copy of the
      * history is what a join cut short is followed by anyway (the read below), and a message waiting
-     * was held for the rest of the replay for nothing: on staging every send from Home waited the
-     * whole `JOIN_DEADLINE_MS` behind a long main chat's replay, then the read, before its run left
-     * (1.8 s in Chromium, 2 s in WebKit). Only the wait ends sooner: a join carrying a turn the Bot
+     * was held for the rest of the replay for nothing: every send from Home waited the whole
+     * `JOIN_DEADLINE_MS` behind a long main chat's replay, then the read, before its run left (1.8 s
+     * in Chromium, 2 s in WebKit, measured). Only the wait ends sooner: a join carrying a turn the Bot
      * is still writing is kept exactly as at the deadline (`answering`), and the message waits as
-     * queued behind it. See `deliver`.
+     * queued behind it. A turn this page hasn't heard of yet (a page just loaded, opened from a link,
+     * a run started on another device) is not waited for: the server refuses the message's run as
+     * busy (`lockRefused`), the turn is followed here to its end (`followRefusingRun`), and the
+     * message waits as queued and goes once the Bot is free, after its reply
+     * (send-into-unseen-turn.test.tsx). See `deliver`.
      */
     const sendWaiting = new Promise<void>((resolve) => {
       cutJoinForSend.current = resolve;
@@ -3600,6 +3604,48 @@ export function ChannelChat({
   const stoppedSince = (stops: number) => () =>
     stopEpoch.current !== stops || !onScreen.current;
 
+  /**
+   * The follow of the run a message was refused for (`followRefusingRun`), while it goes: the
+   * conversation is free for the next message only once it is over (`freeToSend`).
+   */
+  const followingRefused = useRef<Promise<void> | null>(null);
+
+  /**
+   * A RUN REFUSED BECAUSE ANOTHER WAS GOING IS FOLLOWED TO ITS END HERE, AND ITS REPLY READ IN, BEFORE
+   * THE MESSAGE GOES AGAIN. A refusal is the server saying a turn is going that this page hasn't
+   * heard: a page just loaded or opened from a link, whose join was let go before it heard the run
+   * (`sendWaiting`), or a run started on another device. The message waited as queued and went once
+   * the server was free, but nothing here followed the turn it waited for: its reply never reached
+   * the screen, and the message went to the Bot without it, as if the Bot had never answered. So the
+   * run going is joined as a run the server carries on is (`followServerTurn`), streaming its reply
+   * in, and the stored thread is read back after it for anything the stream did not bring. Claude
+   * and ChatGPT, opened on a reply still being written, stream the rest of it in the same way.
+   */
+  const followRefusingRun = (target: typeof agent) => {
+    if (followingRefused.current) return;
+    const stops = stopEpoch.current;
+    const before = new Set(target.messages.map((message) => message.id));
+    const left = () => stoppedSince(stops)() || agentRef.current !== target;
+    const follow = (async () => {
+      try {
+        await followServerTurn({
+          agent: target,
+          conversationId: channel.id,
+          heard: null,
+          join: joinThread(target),
+          quietMs: quietRunPeriod.ms,
+          stopped: left,
+        });
+        if (!left()) await readBackFromThread(target, before);
+      } catch {
+        // Nothing followed or read is no reason to hold the message: the server is asked as before.
+      } finally {
+        followingRefused.current = null;
+      }
+    })();
+    followingRefused.current = follow;
+  };
+
   /** The reply a read-back put right, for the roster, as a run's end would have told it. */
   const reportReadBack = (target: typeof agent) => {
     const reply = runReply(
@@ -4418,6 +4464,8 @@ export function ChannelChat({
       target.setMessages(
         target.messages.filter((message) => existingMessageIds.has(message.id)),
       );
+      // The turn it was refused for is followed here, its reply read in (`followRefusingRun`).
+      followRefusingRun(target);
       throw new StillWorkingError();
     }
     if (!started && turnFailure.current === null && awaitingReply.current) {
@@ -4505,8 +4553,12 @@ export function ChannelChat({
    * Whether the conversation is free for the next message: at once, unless a Stop or a refused run
    * left a run that may still be going on the server, when the server is asked (`askFreeFirst`).
    * A server that can't be asked counts as free, so a message is never held for want of an answer.
+   * And not while the run a message was refused for is still followed here, its reply not yet in
+   * (`followRefusingRun`): the message waits as queued behind it.
    */
   const freeToSend = (): boolean | Promise<boolean> => {
+    const following = followingRefused.current;
+    if (following) return following.then(freeToSend);
     if (!askFreeFirst.current) return true;
     return askRunGoing(channel.id).then((going) => {
       if (going.liveness === "live") return false;

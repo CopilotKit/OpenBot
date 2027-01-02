@@ -34,6 +34,8 @@ import { WhereDoIChangeCard } from "@/components/settings-tools/where-do-i-chang
 import type { AgentProfile } from "@/lib/agents/queries";
 import { getGetBotRunTraceResponseMock } from "@/lib/api/generated/bot-admin-audit/bot-admin-audit.msw";
 import { getGetBotDeterminedResponseMock } from "@/lib/api/generated/bot-instructions-and-skills/bot-instructions-and-skills.msw";
+import { getListCheckInsResponseMock } from "@/lib/api/generated/check-ins/check-ins.msw";
+import type { CheckIn } from "@/lib/api/generated/model";
 import { ReportedErrorComponent } from "@/lib/error-reporting";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -46,6 +48,7 @@ import {
   type World,
   writesIn,
 } from "./inbox-scene";
+import { panelViewsLoaded } from "./panel-views";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -122,6 +125,15 @@ let holdMainChat: boolean;
 let botAdminOn: boolean;
 /** Each reset asked of the server: whether it was only to count (`validateOnly`). */
 let resetsAsked: boolean[] = [];
+/** The person's proactive checks, as listCheckIns answers them; none but where a test gives some. */
+let checkIns: CheckIn[] = [];
+
+/** One focus of the Bot: a proactive check on its renewals, in the spec's example's shape. */
+const FOCUS: CheckIn = (() => {
+  const [example] = getListCheckInsResponseMock().checkIns;
+  if (!example) throw new Error("the spec's example has a check-in");
+  return { ...example, id: "chk_renewal", botId: BOT };
+})();
 const held: ((answer: Response) => void)[] = [];
 
 /** Answers every held opening of the main chat, as a server that has gone away. */
@@ -163,6 +175,13 @@ async function answer(
       input instanceof Request ? await input.clone().text() : init?.body;
     resetsAsked.push(JSON.parse(String(body ?? "{}")).validateOnly === true);
   }
+  // The person's proactive checks, where a test gives the Bot some.
+  if (
+    checkIns.length > 0 &&
+    url.pathname === `${ORGANIZATION}/check-ins` &&
+    method === "GET"
+  )
+    return Response.json({ checkIns, allowed: true, nextCursor: null });
   if (
     url.pathname === `${botPath(BOT)}/main-conversation` &&
     method === "POST"
@@ -207,6 +226,7 @@ beforeEach(() => {
   holdMainChat = false;
   botAdminOn = false;
   resetsAsked = [];
+  checkIns = [];
   queryClient.clear();
   setCurrentOrganization("default");
   globalThis.fetch = Object.assign(answer, {
@@ -293,6 +313,8 @@ test("a page's address opens the Bot's chat with Bot settings on that page, Back
       );
       expect(where(router).search.botSettings).toBeUndefined();
     }, LONG);
+    // Back may open another panel view: every view loaded first, as on a person's page.
+    await panelViewsLoaded();
     for (const next of backTo) {
       fireEvent.click(within(panel).getByRole("button", { name: "Back" }));
       panel = await panelTitled(view, next);
@@ -345,10 +367,77 @@ test("Routines and Proactivity open the Bot's plan in the panel from their addre
         ),
       LONG,
     );
+    // Back opens Bot settings, another panel view: every view loaded first, as on a person's page.
+    await panelViewsLoaded();
     fireEvent.click(within(plan).getByRole("button", { name: "Back" }));
     await panelTitled(view, "Bot settings");
     cleanup();
     queryClient.clear();
+  }
+}, 60_000);
+
+/*
+ * FOUND RESTORING 1.5's DROPPED FEATURES: every page Proactivity opens had its address given to
+ * Proactivity itself, so each row on it led back to the Proactivity it was on, and `/routines/
+ * check-ins/<id>` opened Proactivity too. Each is a page of its own again, over Proactivity.
+ */
+test("each page a Bot's Proactivity opens has its own address, and opens over Proactivity, Back to it", async () => {
+  checkIns = [FOCUS];
+  for (const [from, title, panelView, panelItem] of [
+    [`/bots/${BOT}/proactivity/reports-to`, "Reports to", "reportsTo"],
+    [botSettingsPath(BOT, "proactivitySchedule"), "Schedule", "schedule"],
+    [`/bots/${BOT}/proactivity/focuses/new`, "Add focus", "addFocus"],
+    [`/bots/${BOT}/proactivity/events/new`, "Add event", "addEvent"],
+    [`/bots/${BOT}/proactivity/learned`, "What it has learned", "learned"],
+    [`/routines/check-ins/${FOCUS.id}`, "Proactive check", "focus", FOCUS.id],
+  ] as const) {
+    const { view, router } = openApp(from);
+    const panel = await panelTitled(view, title);
+    await waitFor(
+      () =>
+        expect(panelIn(router)).toEqual({
+          panel: "proactivity",
+          panelBot: BOT,
+          panelView,
+          panelItem,
+          panelTab: undefined,
+        }),
+      LONG,
+    );
+    if (panelView === "focus")
+      // The focus's own page: what it watches, then On, Run now, How often and Remove.
+      await within(panel).findByRole(
+        "heading",
+        { level: 2, name: FOCUS.subject },
+        LONG,
+      );
+    fireEvent.click(within(panel).getByRole("button", { name: "Back" }));
+    await panelTitled(view, "Proactivity");
+    cleanup();
+    queryClient.clear();
+  }
+}, 120_000);
+
+test("a row on a Bot's Proactivity opens its page in the panel, never the Proactivity it is on", async () => {
+  checkIns = [FOCUS];
+  const { view, router } = openApp(botSettingsPath(BOT, "proactivity"));
+  for (const [row, title] of [
+    ["learned", "What it has learned"],
+    ["schedule", "Schedule"],
+    ["focus", "Proactive check"],
+  ] as const) {
+    const proactivity = await panelTitled(view, "Proactivity");
+    const opens = await waitFor(() => {
+      const found = proactivity.querySelector<HTMLElement>(
+        `[data-opens-setting="${row}"]`,
+      );
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    }, LONG);
+    fireEvent.click(opens);
+    const page = await panelTitled(view, title);
+    expect(panelIn(router).panel).toBe("proactivity");
+    fireEvent.click(within(page).getByRole("button", { name: "Back" }));
   }
 }, 60_000);
 
@@ -466,6 +555,8 @@ test("a skill's file has an address: it opens the file, Back walks to its skill,
         ).not.toBeNull(),
       LONG,
     );
+    // Back may open another panel view: every view loaded first, as on a person's page.
+    await panelViewsLoaded();
     for (const next of [SKILL.title, "Setup", "Bot settings"]) {
       fireEvent.click(within(panel).getByRole("button", { name: "Back" }));
       panel = await panelTitled(view, next);
@@ -592,6 +683,8 @@ test("a link to one run's trace opens its Agent trace in Bot settings with the n
       expect(where(router).path).toBe(`/channel/${MAIN_CHAT}`);
       expect(panelIn(router)).toEqual(botSettingsAt("trace", RUN));
     }, LONG);
+    // Back may open another panel view: every view loaded first, as on a person's page.
+    await panelViewsLoaded();
     for (const next of ["Activity", "Bot settings"]) {
       fireEvent.click(within(panel).getByRole("button", { name: "Back" }));
       panel = await panelTitled(view, next);

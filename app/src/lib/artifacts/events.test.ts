@@ -87,7 +87,7 @@ const NOTHING_MORE_MS = 400;
 
 function watch(
   probeStatus: number | null,
-  options: { maxFailedHandshakes?: number } = {},
+  options: { maxFailedHandshakes?: number; retryAfterMs?: number } = {},
 ) {
   handshakes = [];
   made = 0;
@@ -100,7 +100,9 @@ function watch(
     probe: async () => {
       probes += 1;
       happened();
-      return probeStatus;
+      return probeStatus === null
+        ? null
+        : { status: probeStatus, retryAfterMs: options.retryAfterMs };
     },
     onOpen: () => {
       throw new Error("The socket never opens here.");
@@ -144,6 +146,16 @@ describe("an artifact's socket that can't be opened", () => {
       expect(watching.probes()).toBe(1);
       watching.stop();
     }
+  }, 15_000);
+
+  test("refused 429, it waits each Retry-After and never gives up on it", async () => {
+    // More handshakes than it may fail in a row, each refused 429 ("not now").
+    const watching = watch(429, { maxFailedHandshakes: 3, retryAfterMs: 100 });
+    await until(() => handshakes.length === 5);
+    // Never sooner than the 100 ms the refusal asked, though its own wait begins at 20 ms.
+    const gaps = handshakes.slice(1).map((at, i) => at - (handshakes[i] ?? 0));
+    for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(100);
+    watching.stop();
   }, 15_000);
 
   test("is asked again, from the start, when the artifact is opened again", async () => {

@@ -1,6 +1,11 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { HttpAgent } from "@ag-ui/client";
-import { NOT_SENT, unsentSentence } from "@openbot/shared/unsent-words";
+import {
+  ANSWER_NOT_SENT,
+  ANSWER_UNREACHED,
+  NOT_SENT,
+  unsentSentence,
+} from "@openbot/shared/unsent-words";
 import { answerLine, unsentNotice, unsentSaid } from "@/lib/channels/unsent";
 import { ClientError, NoAnswerError } from "@/lib/client";
 import {
@@ -309,13 +314,13 @@ describe("a screen's notice and an answer's line, through the one rule", () => {
       expect([
         status,
         answerLine(problem(status, "Couldn't start the run.")).message,
-      ]).toEqual([status, "Your answer wasn't sent. Try again."]);
+      ]).toEqual([status, ANSWER_NOT_SENT]);
     expect(answerLine(problem(409, "This was answered already.")).message).toBe(
       "This was answered already.",
     );
     expect(
       answerLine(new NoAnswerError(new TypeError("Failed to fetch"))).message,
-    ).toBe("Your answer wasn't sent. Try again.");
+    ).toBe(ANSWER_UNREACHED);
     const own = new Error("That file is too large.");
     expect(answerLine(own)).toBe(own);
   });
@@ -348,9 +353,15 @@ describe("a send nothing answered, where the person is", () => {
   ];
 
   test("the shared rule: a browser tab and OpenBot Mobile say check your connection, OpenBot Desktop says quit and reopen", () => {
-    expect(unsentSentence({ reached: false }, "browser")).toBe(IN_A_BROWSER);
-    expect(unsentSentence({ reached: false }, "phone")).toBe(IN_A_BROWSER);
-    expect(unsentSentence({ reached: false }, "desktop")).toBe(IN_DESKTOP);
+    expect(unsentSentence({ reached: false }, "browser", "message")).toBe(
+      IN_A_BROWSER,
+    );
+    expect(unsentSentence({ reached: false }, "phone", "message")).toBe(
+      IN_A_BROWSER,
+    );
+    expect(unsentSentence({ reached: false }, "desktop", "message")).toBe(
+      IN_DESKTOP,
+    );
   });
 
   test("in a browser tab, every send and opening says to check the connection, never to quit", () => {
