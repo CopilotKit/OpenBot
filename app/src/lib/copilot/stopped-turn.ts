@@ -496,7 +496,6 @@ function agentNotFound(reported: unknown): boolean {
   );
 }
 
-
 /**
  * A FIRST RUN THE SERVER REFUSED WITH A SENTENCE FOR THE PERSON, said as every other send says it
  * (`unsentSaid`, lib/channels/unsent.ts): the server's sentence, or its refusal for good by its code.

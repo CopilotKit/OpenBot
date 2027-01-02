@@ -233,7 +233,7 @@ describe("every other send, through the one rule", () => {
     for (const status of [500, 502, 504]) {
       expect([
         status,
-        unsentSaid(refused(status, "Couldn't start the run.")).ending,
+        unsentSaid(refused(status, "Couldn't start the run.")).ending.message,
       ]).toEqual([status, NOT_SENT]);
     }
   });
@@ -242,7 +242,8 @@ describe("every other send, through the one rule", () => {
     for (const status of [503, 403, 409]) {
       expect([
         status,
-        unsentSaid(refused(status, "Sending is paused for a moment.")).ending,
+        unsentSaid(refused(status, "Sending is paused for a moment.")).ending
+          .message,
       ]).toEqual([status, "Sending is paused for a moment."]);
     }
   });
