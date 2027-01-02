@@ -229,6 +229,33 @@ test("a Bot nobody used says so, and draws no numbers", async () => {
   expect(view.queryByRole("list", { name: "Most active" })).toBeNull();
 });
 
+// An organization's own or self-hosted models have no list price: their cost is their host's. A
+// spend of only those is "Not priced", never $0.00, and has nothing to compare with the days before.
+test("a Bot that ran only on models with no known price shows its spend as not priced, never $0.00", async () => {
+  server.use(
+    getGetBotUsageMockHandler({
+      ...getGetBotUsageResponseMock(),
+      spend: {
+        estimatedUsd: 0,
+        previousUsd: 4.2,
+        mostlyModel: "house-model-x",
+        unpricedRequests: 12,
+      },
+    }),
+  );
+  const view = draw(<BotActivity botId={BOT} days={7} />);
+  expect(await tile(view, "Estimated spend")).toEqual({
+    value: "Not priced",
+    lines: [],
+    trend: undefined,
+    failed: undefined,
+  });
+  expect(view.container.textContent).toContain(
+    "12 requests had no known price",
+  );
+  expect(view.container.textContent).not.toContain("$0.00");
+});
+
 test("a read that fails says so as a failure; a refusal says the server's sentence calmly", async () => {
   server.use(
     http.get("*/api/v2/organizations/:organizationId/bots/:botId/usage", () =>
