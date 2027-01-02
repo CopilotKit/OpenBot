@@ -55,6 +55,7 @@ import {
 import { COORDINATOR_WORDS } from "@/lib/inbox/design-words";
 import { failureToastType, failureWords } from "@/lib/load-failure";
 import { routinesQueryOptions } from "@/lib/routines/queries";
+import { readSettled } from "@/lib/settled-read";
 import { queryClient as appQueryClient } from "@/query-client";
 import { takeOptionsAsk } from "./conversation-options-request";
 import type { HeadFoldKey } from "./head-fold";
@@ -276,13 +277,22 @@ export function ConversationOptions({
   const movesBots = useChangesConversationBots();
   const hasCanvas = useHasCanvas(channel.threadId);
   const offersFiles = useOffersConversationFiles();
-  const { data: routine } = useQuery({
+  const [open, setOpen] = useState(false);
+  /*
+   * Whether this subthread is a routine's, for the menu's Edit routine or Schedule a routine: read
+   * once the menu opens, as the roster below is, never while the chat loads. SEEN IN THE COLD-LOAD
+   * COUNT: every subthread opened cold read the person's whole list of routines for a menu nobody had
+   * opened. The row waits for the answer, so it never says Schedule and then Edit.
+   */
+  const routineRead = useQuery({
     ...routinesQueryOptions(),
     select: (data) =>
       data.routines.find((one) => one.conversation.id === channel.id),
-    enabled: place?.kind === "subthread" && botOpens,
+    enabled: open && place?.kind === "subthread" && botOpens,
   });
-  const [open, setOpen] = useState(false);
+  const routine = routineRead.data;
+  // Known once answered, or failed: a failed read offers Schedule a routine, as before.
+  const routineKnown = readSettled(routineRead);
   // The sidebar omits main chats, and a conversation opened from a link may be in no list read yet.
   // As in ConversationActions, the first roster page holds every pin. Only ask for it when opening
   // the menu of a conversation the roster lists without a known row.
@@ -543,7 +553,7 @@ export function ConversationOptions({
               },
             ]
           : []),
-        ...(!botOpens
+        ...(!botOpens || !routineKnown
           ? []
           : routine
             ? [

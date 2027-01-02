@@ -5,6 +5,7 @@ import {
   sentByReference,
 } from "@openbot/shared/run-parts";
 import type { QueryClient } from "@tanstack/react-query";
+import { runLeaving } from "@/lib/channels/unsent-record";
 import { takeFirstRunAnswer } from "@/lib/copilot/first-run";
 import { afterCutResults, hasSettled } from "@/lib/copilot/live-window";
 import {
@@ -249,6 +250,14 @@ export function partsByReference(send: Fetch, queries: QueryClient): Fetch {
      * last one, and the server puts every stored message before it back in front, whole.
      */
     const asked = runOf(url, init);
+    // The run is built and its request going now: a send watched for a stall stands here.
+    if (
+      asked &&
+      typeof url === "string" &&
+      RUN_ONLY.test(pathOf(url)) &&
+      typeof asked.threadId === "string"
+    )
+      runLeaving(asked.threadId);
     /*
      * A CONVERSATION'S FIRST RUN, ALREADY STARTED WITH THE CONVERSATION (`first-run.ts`): answered
      * with what the server answered it, once, so the SDK joins the run going. A part the server

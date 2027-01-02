@@ -1360,11 +1360,12 @@ async function stopInTheGap() {
   await send(view, ASKED);
   await stepSays(view, /computer_write_file answered .*numbers\.txt/);
   view.rerender(app(CARRYING));
-  // No run is going, and the person can still stop the turn.
-  const stop = await view.findByRole(
-    "button",
-    { name: "Stop the Bot" },
-    { timeout: 15_000 },
+  /*
+   * No run is going, and the person can still stop the turn: once Stop takes a press, as Send only
+   * just turned into it and a press in the second after is ignored (lib/swap-press.ts).
+   */
+  const stop = await whenReady(
+    view.findByRole("button", { name: "Stop the Bot" }, { timeout: 15_000 }),
   );
   stops = [];
   const user = userEvent.setup({ document: view.container.ownerDocument });
