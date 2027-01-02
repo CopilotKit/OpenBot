@@ -446,10 +446,10 @@ describe.skipIf(!asked)(
                   '[data-slot="finding-turn-failed"]',
                 );
                 const failed = alerts[0] ?? null;
-                const box2 =
-                  [...document.querySelectorAll("textarea")]
-                    .filter((one) => one.getBoundingClientRect().height > 0)
-                    .pop() ?? null;
+                const box2 = document.querySelector(
+                  '[data-slot="composer-input"] [role="textbox"]',
+                );
+                if (!box2) throw new Error("Missing composer input");
                 return {
                   count: alerts.length,
                   said: failed?.textContent ?? "",
