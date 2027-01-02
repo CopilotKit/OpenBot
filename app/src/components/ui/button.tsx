@@ -1,5 +1,6 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { cva, type VariantProps } from "class-variance-authority";
+import { isValidElement, useCallback, useState } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -58,11 +59,28 @@ const buttonVariants = cva(
   },
 );
 
+/**
+ * A link a `Button` draws through `render`: an anchor with an address, as the browser and Base UI
+ * itself tell one (`isValidLinkElement` in Base UI's useButton).
+ */
+function isLink(element: Element): boolean {
+  return element instanceof HTMLAnchorElement && element.hasAttribute("href");
+}
+
+/** What a `render` element says before it is drawn: an anchor, or a router link with somewhere to go. */
+function looksLikeLink(render: ButtonPrimitive.Props["render"]): boolean {
+  if (!isValidElement<Record<string, unknown>>(render)) return false;
+  return render.type === "a" || "href" in render.props || "to" in render.props;
+}
+
 function Button({
   className,
   variant = "default",
   size = "default",
   render,
+  ref,
+  onKeyDown,
+  onKeyUp,
   /*
    * DIVERGES FROM UPSTREAM SHADCN. Base UI defaults `nativeButton` to `true`, which is right only
    * while the element really is a `<button>`. Six call sites here draw a router `Link` through
@@ -82,6 +100,59 @@ function Button({
   nativeButton = render === undefined,
   ...props
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+  /*
+   * A BUTTON THAT DRAWS A LINK IS A LINK. About a hundred call sites draw a router `Link` or an `<a>`
+   * through `render`: every Back, "New skill", a row's arrow, the empty states' way on. Base UI's
+   * Button gives whatever it draws `role="button"` and makes Space press it, so each of those
+   * anchors told a screen reader "button" while it went to another address. Links navigate and
+   * buttons act (WAI-ARIA APG, "Link" and "Button" patterns; MDN, ARIA button role): a link is
+   * announced as one, listed in a screen reader's links, opened in a new tab by a middle click, and
+   * Space scrolls the page rather than following it. Base UI's own docs say a link is not to be drawn
+   * through Button's `render`, and shadcn's draw one with `buttonVariants` on the anchor.
+   *
+   * So the look stays the Button's (its classes and data attributes), and what it is follows what
+   * was drawn. Whether it is a link is read from the element itself once it is in the page, because
+   * a `render` can be a function or a component of our own (`PlaceLink`, `ReportLink`) that only the
+   * element says is an anchor; an `<a>` or a router `Link` passed as an element is known before it is
+   * drawn. A link keeps no role of Base UI's and none of its key handling, only the caller's.
+   */
+  const [drawsLink, setDrawsLink] = useState(() => looksLikeLink(render));
+  const measured = useCallback(
+    // Typed as Base UI types it; what is drawn may be an anchor, which is what this asks.
+    (element: HTMLButtonElement | null) => {
+      if (!element) return;
+      setDrawsLink(isLink(element));
+      if (typeof ref === "function") {
+        const cleanup = ref(element);
+        if (typeof cleanup === "function") return cleanup;
+        return () => {
+          ref(null);
+        };
+      }
+      if (ref) {
+        ref.current = element;
+        return () => {
+          ref.current = null;
+        };
+      }
+    },
+    [ref],
+  );
+  const drawn: Pick<ButtonPrimitive.Props, "onKeyDown" | "onKeyUp" | "role"> =
+    drawsLink
+      ? {
+          // Said, rather than left out, so it takes the place of Base UI's `role="button"`.
+          role: undefined,
+          onKeyDown: (event) => {
+            onKeyDown?.(event);
+            event.preventBaseUIHandler();
+          },
+          onKeyUp: (event) => {
+            onKeyUp?.(event);
+            event.preventBaseUIHandler();
+          },
+        }
+      : { onKeyDown, onKeyUp };
   return (
     <ButtonPrimitive
       data-slot="button"
@@ -94,7 +165,9 @@ function Button({
       data-button-variant={variant ?? undefined}
       className={cn(buttonVariants({ variant, size, className }))}
       nativeButton={nativeButton}
+      ref={measured}
       render={render}
+      {...drawn}
       {...props}
     />
   );

@@ -163,7 +163,7 @@ describe("Admin, Apps, Add custom MCP", () => {
 
     const user = userEvent.setup({ document });
     await user.click(
-      view.getByRole("button", { name: "Add custom MCP connector" }),
+      view.getByRole("link", { name: "Add custom MCP connector" }),
     );
 
     // Connections' own form, with its way back named for Apps.
@@ -172,9 +172,9 @@ describe("Admin, Apps, Add custom MCP", () => {
       level: 1,
     });
     expect(router.state.location.pathname).toBe("/admin/plugins/new");
-    expect(view.getByRole("button", { name: "Connectors" })).toBeTruthy();
+    expect(view.getByRole("link", { name: "Connectors" })).toBeTruthy();
     expect(
-      view.getByRole("button", { name: "Cancel" }).getAttribute("href"),
+      view.getByRole("link", { name: "Cancel" }).getAttribute("href"),
     ).toBe("/admin/plugins");
 
     await user.type(view.getByLabelText("Name"), "Figma");
@@ -206,7 +206,7 @@ describe("Admin, Apps, Add custom MCP", () => {
   test("Cancel goes back to Apps", async () => {
     const { view, router } = draw("admin", "/admin/plugins/new");
     const user = userEvent.setup({ document });
-    await user.click(await view.findByRole("button", { name: "Cancel" }));
+    await user.click(await view.findByRole("link", { name: "Cancel" }));
     await view.findByRole("heading", { name: "Connected" });
     expect(router.state.location.pathname).toBe("/admin/plugins");
     expect(adds).toEqual([]);
@@ -216,7 +216,7 @@ describe("Admin, Apps, Add custom MCP", () => {
     const { view } = draw("member");
     await view.findByRole("heading", { name: "Connected" });
     expect(
-      view.queryByRole("button", { name: "Add custom MCP connector" }),
+      view.queryByRole("link", { name: "Add custom MCP connector" }),
     ).toBeNull();
     expect(view.queryByText("Add custom MCP connector")).toBeNull();
   });

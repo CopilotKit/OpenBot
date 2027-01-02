@@ -261,7 +261,7 @@ test("waiting for approval shows the code, the install's name, its page and when
   };
   const view = await draw(ManagementPage);
   expect(await view.findByText("WDJB-MJHT")).toBeTruthy();
-  const page = view.getByRole("button", { name: "Open the approval page" });
+  const page = view.getByRole("link", { name: "Open the approval page" });
   expect(page.getAttribute("href")).toBe(
     "https://enroll.bot.copilotkit.ai/connect?code=WDJB-MJHT",
   );
@@ -608,7 +608,7 @@ test("asked by itself, OpenBot shows the code to approve as the only step, with 
   expect(view.getByText(/with nothing to install/)).toBeTruthy();
   expect(
     view
-      .getByRole("button", { name: "Open the approval page" })
+      .getByRole("link", { name: "Open the approval page" })
       .getAttribute("href"),
   ).toBe("https://enroll.bot.copilotkit.ai/connect?code=WDJB-MJHT");
   expect(view.getByText("Acme production")).toBeTruthy();
