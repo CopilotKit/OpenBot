@@ -311,6 +311,9 @@ work your Bots are driving, open **Filter subthreads** and choose **Bots are dri
 down to see older work. When using the keyboard, press **Load older subthreads** at the end of
 the list to continue from the first new row.
 
+- The list holds every conversation you have besides your chats with your Bots: the subthreads,
+  the work your Bots handed out, older conversations from before chats with a Bot, and the chats
+  you imported from ChatGPT, Claude or Grok. Home lists them all; a Bot's list holds its own.
 - Pinned subthreads stay at the top of the list. Drag a pin to change its place among your pins.
 - **Archive** takes a subthread out of the list without deleting it. **Undo** brings it straight
   back. Find it later in Search, under **Archived**, and unarchive it there. A routine that posts to
@@ -999,6 +1002,13 @@ chat** on its card. This works the same for every Bot, yours or one you connecte
   subthread you started), **Pin** or **Unpin**, **Move to…**, **Schedule a routine** (or **Edit
   routine** when one posts there), **Bot settings**, **Global settings**, **Archive** and **Delete
   subthread**. **Archive** says "Subthread archived" with **Undo** for a moment, as the list does.
+- Every other conversation in your list has **Subthread options** too: an older conversation from
+  before chats with a Bot, and one you imported from ChatGPT, Claude or Grok. They have the same
+  rows, without **Back to** and **Participants**, since they didn't start from your chat with a
+  Bot. **All subthread options** on any row of the list opens the conversation with its options
+  open. If a conversation's Bot was deleted or is no longer shared with you, its options keep
+  **Pin**, **Rename**, **Move to…**, **Archive** and **Delete subthread**, and leave out what
+  would open that Bot.
 - **Participants** opens the Bots in the subthread beside it. In a subthread you're driving, each
   Bot's row says **Mention in this subthread**: press it and the Bot is put in your message box, to
   write to it. **Mention a Bot** at the bottom opens the box's @ list, to bring in another of your
@@ -1625,6 +1635,16 @@ Every Bot, the ones you connect included, picks one of three ways to answer:
 
 Every drawn answer has a **Make this an artifact** button under it. Press it to keep that answer as
 an artifact you can edit and share.
+
+### What a Bot read from your apps
+
+When a Bot reads your apps, the conversation shows what it read as a card of its own, whichever Bot
+asked and whichever model it runs on: a calendar's events by day and time, emails, chat messages,
+files and folders, pages, tasks and issues, or contacts. The card sits above the Bot's answer,
+under the app's name and logo, and each row opens the item in its app. A card made from a change
+(an event the Bot added, say) is marked **Updated**. The Bot's own words then give you the takeaway,
+without listing the same things again. The card is there again when you come back to the
+conversation. In Slack and Teams, where no card is shown, the Bot answers in words.
 
 ### Turn drawings off
 
