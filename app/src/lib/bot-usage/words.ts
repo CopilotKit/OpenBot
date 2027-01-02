@@ -62,6 +62,14 @@ export function notPriced(amount: number, unpricedRequests: number): boolean {
   return amount <= 0 && unpricedRequests > 0;
 }
 
+/**
+ * A spend as a row shows it: "$12.40", or {@link NOT_PRICED} where it is only requests with no known
+ * price. `unpricedRequests` is absent from a server older than the per-Bot count: read as none.
+ */
+export function spendWords(amount: number, unpricedRequests = 0): string {
+  return notPriced(amount, unpricedRequests) ? NOT_PRICED : usd(amount);
+}
+
 const COUNT = new Intl.NumberFormat("en-US");
 
 /** A count as a tile shows it: "1,204". */

@@ -12,7 +12,5 @@ export const stopJobsSettingsToolCards: SettingsToolCards = {
 
 /** Its own body for the approval card: the set, one job under another, as each stands now. */
 export const stopJobsSettingsApprovalBodies: SettingsApprovalBodies = {
-  stop_jobs: ({ args, change }) => (
-    <StopJobsApproval args={args} change={change} />
-  ),
+  stop_jobs: ({ change }) => <StopJobsApproval change={change} />,
 };

@@ -36,7 +36,10 @@ import {
   updateBotBodyRoleDescriptionMax,
 } from "@/lib/api/generated/bots/bots.zod";
 import type { UpdateBotRequest } from "@/lib/api/generated/model";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  deploymentKeys,
+} from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
 import {
   botSetupRoutes,
@@ -122,6 +125,7 @@ beforeAll(() => {
 });
 beforeEach(loadSetupDeployment);
 afterEach(() => {
+  server.resetHandlers();
   cleanup();
   queryClient.clear();
   stored = BOT;
@@ -265,7 +269,8 @@ test(
 );
 
 /**
- * What the server offers can't be read here (it answers every other path 404), so a save can't know
+ * What the server offers can't be read here (its deployment answers 404, and the answer loaded before
+ * each test is dropped), so a save can't know
  * whether it keeps the fields a change leaves out. It sends at once, never waiting out the read's
  * retry, with the body every server takes: the person's change over the four fields an older server
  * needs, as the Bot was last read. Nothing the person changed is dropped, and nothing is sent that
@@ -277,6 +282,13 @@ test(
 test(
   "Save pressed while what the server offers can't be read sends at once, the change over the Bot as last read",
   async () => {
+    server.use(
+      http.get(
+        "*/api/v2/organizations/:organizationId/deployment",
+        () => new HttpResponse(null, { status: 404 }),
+      ),
+    );
+    queryClient.removeQueries({ queryKey: deploymentKeys.all });
     const view = draw(BOT);
     await save(view, null, "Name", "Sales Desk");
 

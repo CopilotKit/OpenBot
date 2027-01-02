@@ -24,6 +24,7 @@ import { type AppAccess, botAppQueryOptions } from "@/lib/app-access/queries";
 import { SHARED_BOT_APPS } from "@/lib/app-access/restriction";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { useDeclaredBotId } from "@/lib/copilot/active-bot";
 import { type CardPlace, useCarryOn } from "@/lib/copilot/carry-on";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -126,7 +127,10 @@ function LiveAppAccessCard({
   const access = live.data ? asRefused(live.data, prompt) : null;
   const name = access?.displayName ?? prompt.title;
   // Only asked for by "Let Research Bot use your Gmail?", the one sentence that names the Bot.
-  const bot = useQuery(agentQueryOptions(agentId)).data?.name;
+  // Named by the one rule: the coordinator's Bot is the checks across Bots in the new design.
+  const listed = useListedBot();
+  const read = useQuery(agentQueryOptions(agentId)).data;
+  const bot = read ? listed.from(read.id, read.name) : undefined;
   const edition =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition ?? "team";
   // An admin is offered the step itself, so the sentence never tells them to ask one.

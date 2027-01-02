@@ -127,6 +127,7 @@ import { mentionableIds } from "../shared-copy/mentionable";
 import { readToolName } from "../shared-copy/tool-name";
 import { StepCard } from "../step-card";
 import { useToolNames } from "../tool-names";
+import { unsentSaid } from "../unsent";
 import { useShowsBot } from "../use-listed-bots";
 import { useLoad } from "../use-load";
 import { useRedesign } from "../use-redesign";
@@ -667,7 +668,12 @@ export function SharedConversation({
       noteSharedRefusal(failure);
       setText(text);
       setPicked(picked);
-      setError(said(failure, "Your message could not be sent."));
+      // Said as every send says it (../unsent.ts), a shared refusal by its code.
+      setError(
+        failure instanceof ApiError
+          ? sharedFailureSaid(failure.code, unsentSaid(failure))
+          : unsentSaid(failure),
+      );
     } finally {
       setSending(null);
       settle();

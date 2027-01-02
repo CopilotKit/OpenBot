@@ -162,7 +162,13 @@ function serving(
     reads?: string[];
   } = {},
 ) {
-  let current = { ...bot };
+  // An edited INSTRUCTIONS.md is what the Bot runs on, and the server says so on its own instructions.
+  let current: AgentProfile =
+    botAdmin &&
+    instructionsFile !== undefined &&
+    typeof bot.ownInstructions === "string"
+      ? { ...bot, ownInstructionsInUse: false }
+      : { ...bot };
   let teamBots = [...published];
   let sharing = {
     botId: bot.id,
@@ -265,16 +271,30 @@ function serving(
     }
     if (path === BOTS_PATH && sent.method === "GET")
       return Response.json({ bots: [current], nextCursor: null });
-    if (path === `${botPath(bot.id)}/determined` && instructionsFile)
+    /*
+     * getBotDetermined as the server answers it wherever Bot Admin is offered: every Bot that runs
+     * inside OpenBot has an INSTRUCTIONS.md (`supported`). Until somebody edits it, nothing is stored
+     * and it shows what the Bot runs on today (`edited` false); once edited, it is what the Bot runs
+     * on. Staging answered General Assistant so on 2 Jan 2027, with `ownInstructionsInUse` true.
+     */
+    if (path === `${botPath(bot.id)}/determined` && botAdmin)
       return Response.json({
         botId: bot.id,
         instructions: {
           path: "INSTRUCTIONS.md",
           supported: true,
-          text: instructionsFile,
-          edited: false,
-          editedBy: null,
-          editedAt: null,
+          text:
+            instructionsFile ??
+            current.ownInstructions ??
+            current.instructions ??
+            current.roleDescription,
+          edited: instructionsFile !== undefined,
+          editedBy:
+            instructionsFile === undefined
+              ? null
+              : { id: "maya", name: "Maya Chen" },
+          editedAt:
+            instructionsFile === undefined ? null : "2026-12-29T15:30:00Z",
           maxLength: 20000,
         },
         skills: [],
@@ -544,6 +564,46 @@ test("where INSTRUCTIONS.md has taken over, Edit setup has no second Instruction
   expect(
     within(page).queryByRole("textbox", { name: "Instructions" }),
   ).toBeNull();
+});
+
+/*
+ * Where Bot Admin is offered, every Bot that runs inside OpenBot has an INSTRUCTIONS.md, shown with
+ * what the Bot runs on until somebody edits it. Only an edited file takes over. Found on staging,
+ * 2 Jan 2027: Edit setup took any INSTRUCTIONS.md for one that had taken over, so General Assistant
+ * (its own instructions, in use) and a Bot running on What it does both had no Instructions field.
+ */
+test("under Bot Admin, a Bot whose INSTRUCTIONS.md nobody has edited keeps Instructions in Edit setup", async () => {
+  const writes: SentRequest[] = [];
+  serving(COPY, writes, { botAdmin: true });
+  let view = draw();
+  let page = await openEditSetup(view, tells("Compare equal periods."));
+  const field = (await within(page).findByRole("textbox", {
+    name: "Instructions",
+  })) as HTMLTextAreaElement;
+  expect(field.value).toBe("Compare equal periods.");
+  const user = userEvent.setup({ document });
+  await user.type(field, " Always.");
+  await user.click(within(page).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]?.body).toEqual({
+    ownInstructions: "Compare equal periods. Always.",
+  });
+  cleanup();
+  queryClient.clear();
+
+  // A Bot that runs on What it does, which the person may change: its Instructions start from it.
+  const plain: AgentProfile = { ...BOT, builtIn: false };
+  delete plain.instructions;
+  serving(plain, [], { botAdmin: true });
+  view = draw();
+  page = await openEditSetup(view, tells("Signups, activation and retention"));
+  expect(
+    (
+      (await within(page).findByRole("textbox", {
+        name: "Instructions",
+      })) as HTMLTextAreaElement
+    ).value,
+  ).toBe("Signups, activation and retention");
 });
 
 test("a Bot that keeps its instructions elsewhere refuses them, and the refusal is on the Instructions field", async () => {

@@ -1,5 +1,6 @@
 import type * as React from "react";
 import { useLayoutEffect, useRef } from "react";
+import { keepsPlace } from "@/lib/list-place";
 import { cn } from "@/lib/utils";
 import {
   Collapsible,
@@ -89,6 +90,7 @@ export function PageColumn({
           stableGutter && "[scrollbar-gutter:stable_both-edges]",
         )}
         ref={scroller}
+        {...keepsPlace("page")}
       >
         <div
           className={cn(

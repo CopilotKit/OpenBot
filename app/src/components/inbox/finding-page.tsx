@@ -141,7 +141,11 @@ export function FindingPage({ itemId }: { itemId: string }) {
         </p>
       </Frame>
     );
-  if (!item) return <Frame />;
+  // Nothing is named until the rule's answer and the Bot list are in, so no name shows for a moment
+  // before another replaces it: not the coordinator's stored name before "Checks across Bots" (its
+  // state is read after the page's first content), not "Your Bot" before the Bot's own. A read that
+  // fails counts as in.
+  if (!item || !listed.ready || roster.isPending) return <Frame />;
   // Started where it became no task: its conversation is the work itself, so it opens there.
   if (item.status === "started" && !link && item.conversationId)
     return (

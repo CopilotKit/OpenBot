@@ -7334,6 +7334,18 @@ function approvalPhrase(action, whose, titleOf) {
   return joiner ? `${words} ${joiner} ${place}` : `${words} ${place}`;
 }
 var SETTINGS_APP = "openbot-settings";
+function stopJobsCount(said) {
+  if (!said || typeof said !== "object")
+    return;
+  const held = said;
+  const change = held.change && typeof held.change === "object" ? held.change : said;
+  const { count, before } = change;
+  if (typeof count === "number" && Number.isInteger(count) && count >= 0)
+    return count;
+  if (before && typeof before === "object" && !Array.isArray(before))
+    return Object.keys(before).length;
+  return;
+}
 function settingsAsk(tool, args, target) {
   const asked = args && typeof args === "object" ? args.action : undefined;
   switch (tool) {
@@ -7563,9 +7575,7 @@ function settingsAsk(tool, args, target) {
         bring_back_request: "bring a request back from Later"
       }[String(asked)] ?? "change your Inbox";
     case "stop_jobs": {
-      const given = target && typeof target === "object" ? target.change?.count : undefined;
-      const named = args && typeof args === "object" ? args.tasks : undefined;
-      const count = typeof given === "number" && Number.isInteger(given) && given >= 0 ? given : Array.isArray(named) ? new Set(named.filter((id) => typeof id === "string" && id.trim())).size : 0;
+      const count = stopJobsCount(target) ?? 0;
       if (count === 1)
         return "stop a job in this conversation";
       return count > 1 ? `stop ${count} jobs in this conversation` : "stop jobs in this conversation";

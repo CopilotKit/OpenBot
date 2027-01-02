@@ -15,6 +15,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useNamedBot } from "@/lib/chief-of-staff/coordinator";
 import { failureSaid } from "@/lib/load-failure";
 import { botTaskGroups } from "@/lib/planning/bot-tasks";
 import { PLAN_TABS, type PlanTab, usePlanTab } from "@/lib/planning/plan-tab";
@@ -93,7 +94,9 @@ function HeadButton({
  * the list has something in it (an empty list offers it as its own row, `GiveTaskRow`), as the
  * design does.
  */
-export function PlanHeadActions({ bot }: { bot: PlanBot }) {
+export function PlanHeadActions({ bot: given }: { bot: PlanBot }) {
+  // Named by the one rule: the coordinator's Bot is the checks across Bots in the new design.
+  const bot = useNamedBot(given);
   const { tab } = usePlanTab(bot.id);
   const giveTask = useGiveTask(bot.id);
   const list = useQuery(tasksListQueryOptions());

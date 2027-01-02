@@ -84,12 +84,15 @@ export function useListedConversation(
    * `checks` for the coordinator's Bot in the new design. The driver bar, Back and Hand back read it.
    */
   shown: (botId: string, name: string) => ShownName;
+  /** Whether the coordinator's state is in: a screen names no Bot before it, so no name flashes and then changes. */
+  settled: boolean;
 } {
   const { settled, state } = useCoordinator(redesign, signedIn);
   return useMemo(() => {
     const bots = coordinatorBotIds(state);
     const id = coordinatorConversationId(state);
     return {
+      settled,
       shows: settled
         ? (conversation: ListedConversation) =>
             showsConversation(
