@@ -108,6 +108,11 @@ export interface Task {
   /** The line the task's job ended on, said in its own conversation as a notice, which that conversation's messages never hold. Null while nothing like that is its last line, and absent from a server that predates it. */
   ending?: TaskEnding | null;
   /**
+   * Every line the task's job ended on, oldest first, at most the latest 50. Each is kept after something else is said in the conversation, so an app shows it in that conversation's history at its own time. Absent from a server that predates it.
+   * @maxItems 50
+   */
+  endings?: TaskEnding[];
+  /**
    * When the person marked it done.
    * @nullable
    */

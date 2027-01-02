@@ -223,6 +223,57 @@ const ENDINGS = [
   },
 ] as const;
 
+const AGAIN = "Try the desktop folder instead";
+const AGAIN_AT = "2027-01-01T23:16:02.114Z";
+/**
+ * The home folder job stopped, then the person writing in its subthread again and the Bot answering,
+ * as the history store answers it, each message with its time.
+ */
+const WROTE_AGAIN = [
+  { ...HOME_FOLDER[0], createdAt: "2027-01-01T23:00:00.000Z" },
+  { ...HOME_FOLDER[1], createdAt: "2027-01-01T23:00:03.000Z" },
+  { ...HOME_FOLDER[2], createdAt: STOPPED_AT },
+  { id: "again", role: "user", content: AGAIN, createdAt: AGAIN_AT },
+  {
+    id: "desktop",
+    role: "assistant",
+    content: "Your desktop has 3 items.",
+    createdAt: "2027-01-01T23:16:09.000Z",
+  },
+];
+/**
+ * The job as a server keeping its endings answers it once the person wrote again: the stop line is
+ * no longer the conversation's last line (`ending` is gone), and is kept (`endings`).
+ */
+const STOPPED_THEN_WROTE = {
+  ...STOPPED,
+  ending: null,
+  endings: [{ text: STOP_LINE, at: SAID_AT }],
+};
+
+/** Where the line the job ended on sits, as the page orders it: above the person's next message. */
+async function endingPlace(page: Page) {
+  return page.evaluate((again) => {
+    const line = document.querySelector('[data-slot="job-ending"]');
+    // The words themselves, never a row that may hold the line too.
+    const walker = document.createTreeWalker(
+      document.querySelector('[data-slot="conversation-transcript"]') ??
+        document.body,
+      NodeFilter.SHOW_TEXT,
+    );
+    let mine: Node | null = null;
+    while (!mine && walker.nextNode())
+      if (walker.currentNode.textContent?.includes(again))
+        mine = walker.currentNode;
+    if (!line) return "none";
+    if (!mine) return "no message";
+    return line.compareDocumentPosition(mine) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+      ? "above their message"
+      : "below their message";
+  }, AGAIN);
+}
+
 let jobsNow: unknown[] = [];
 let threadNow: readonly unknown[] = [];
 
@@ -472,6 +523,72 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
             running: true,
           });
         });
+
+    /*
+     * REPORTED ON 1.5: a job the person stopped kept "{Bot} · Stopped" under the new exchange after
+     * they wrote in its subthread again, and the stop line went from the history. Once the person
+     * writes there, that end no longer stands: the strip goes, and the line the job ended on stays in
+     * the history, above their message, for good. After a reload, from the same reads.
+     */
+    for (const theme of ["light", "dark"] as const)
+      for (const [size, window] of [
+        ["desktop", DESKTOP],
+        ["phone", PHONE],
+      ] as const)
+        test(`wrote again after the stop: the strip goes, the stop line stays above their message, on a ${size}, ${theme}, in ${engine}`, async () => {
+          jobsNow = [job(STOPPED_THEN_WROTE)];
+          threadNow = WROTE_AGAIN;
+          const page = await open(engine, window, theme);
+          await page
+            .getByText("Your desktop has 3 items.")
+            .waitFor({ timeout: 10_000 });
+          await page
+            .locator('[data-slot="job-ending"]')
+            .waitFor({ timeout: 4_000 })
+            .catch(() => undefined);
+          await styleConversation(page);
+          await shoot(page, shots, `wrote-again-${size}-${theme}-${engine}`);
+          const reads = async () => ({
+            strip: await page.locator('[data-slot="job-ended-strip"]').count(),
+            state: await page
+              .locator('[role="status"][data-slot="job-ended-state"]')
+              .count(),
+            lines: await page.locator('[data-slot="job-ending"]').count(),
+            place: await endingPlace(page),
+            driverBar: await page.locator('[data-slot="driver-bar"]').count(),
+          });
+          const expected = {
+            strip: 0,
+            state: 0,
+            lines: 1,
+            place: "above their message",
+            driverBar: 0,
+          };
+          await expectSettled(reads).toEqual(expected);
+          await page.reload();
+          await page
+            .getByText("Your desktop has 3 items.")
+            .waitFor({ timeout: 10_000 });
+          await expectSettled(reads).toEqual(expected);
+        });
+
+    test(`live: the person writes after the stop, and the strip goes at once while the line stays, in ${engine}`, async () => {
+      jobsNow = [job(STOPPED)];
+      threadNow = HOME_FOLDER;
+      const page = await open(engine, DESKTOP, "light");
+      await ended(page)
+        .locator('[data-slot="job-ended-strip"]')
+        .waitFor({ timeout: 10_000 });
+      await box(page).click();
+      await page.keyboard.type(AGAIN);
+      await page.keyboard.press("Enter");
+      await page.getByText(AGAIN).first().waitFor({ timeout: 10_000 });
+      await expectSettled(async () => ({
+        strip: await page.locator('[data-slot="job-ended-strip"]').count(),
+        lines: await page.locator('[data-slot="job-ending"]').count(),
+        place: await endingPlace(page),
+      })).toEqual({ strip: 0, lines: 1, place: "above their message" });
+    });
 
     test(`live: a job at work says nothing of an end; stopped, it says so without a reload, in ${engine}`, async () => {
       jobsNow = [job({})];

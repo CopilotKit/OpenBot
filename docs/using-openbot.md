@@ -837,7 +837,10 @@ latest message**) above the message box to return to the newest reply.
   says the Bot **is driving**, and there's no **Take over** or **Stop**: the message box is yours.
   The subthread ends the same way however the work ended: the Bot's last line (for example
   "Stopped, as you asked"), then a line with the Bot and where the work stands: **Done**,
-  **Stopped** or **Couldn't finish**, in the subthread, after a reload and on a phone alike. Where
+  **Stopped** or **Couldn't finish**, in the subthread, after a reload and on a phone alike. When
+  you write in the subthread again, or the work carries on (you hand it back, answer what it asked,
+  or use **Try again**), that line about where the work stood goes, and the subthread shows the new
+  work as it goes. The Bot's last line stays where it was said, above what came after it. Where
   the work stands also shows on its line in your chat. A step your **Stop** cut off says
   **Stopped**, and so does a question or a request for you that it cut off, which then has nothing
   to answer; a step cut off for any other reason, that nothing carries on, says **interrupted**.

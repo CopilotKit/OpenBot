@@ -71,6 +71,8 @@ export const ListTasksQueryParams = zod.object({
 
 export const listTasksResponseTasksItemRunNumberMin = 1;
 
+export const listTasksResponseTasksItemEndingsMax = 50;
+
 export const listTasksResponseNextCursorMax = 4096;
 
 export const listTasksResponseNextCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -253,6 +255,28 @@ export const ListTasksResponse = zod.object({
           .describe(
             "The line the task's job ended on, said in its own conversation as a notice, which that conversation's messages never hold. Null while nothing like that is its last line, and absent from a server that predates it.",
           ),
+        endings: zod
+          .array(
+            zod
+              .object({
+                text: zod
+                  .string()
+                  .describe(
+                    "The line, on one line and cut short when it runs long.",
+                  ),
+                at: zod.iso
+                  .datetime({ offset: true })
+                  .describe("When it was said."),
+              })
+              .describe(
+                "The line a task's job ended on, as OpenBot said it in the task's own conversation: the person's Stop and how far the job got, why it couldn't finish, or that its Bot is no longer shared with the person. An app shows it at the end of that conversation, as the Bot's last words there.",
+              ),
+          )
+          .max(listTasksResponseTasksItemEndingsMax)
+          .optional()
+          .describe(
+            "Every line the task's job ended on, oldest first, at most the latest 50. Each is kept after something else is said in the conversation, so an app shows it in that conversation's history at its own time. Absent from a server that predates it.",
+          ),
         resolvedAt: zod.iso
           .datetime({ offset: true })
           .nullable()
@@ -349,6 +373,8 @@ export const GetTaskParams = zod.object({
 });
 
 export const getTaskResponseTaskRunNumberMin = 1;
+
+export const getTaskResponseTaskEndingsMax = 50;
 
 export const GetTaskResponse = zod.object({
   task: zod
@@ -526,6 +552,28 @@ export const GetTaskResponse = zod.object({
         .optional()
         .describe(
           "The line the task's job ended on, said in its own conversation as a notice, which that conversation's messages never hold. Null while nothing like that is its last line, and absent from a server that predates it.",
+        ),
+      endings: zod
+        .array(
+          zod
+            .object({
+              text: zod
+                .string()
+                .describe(
+                  "The line, on one line and cut short when it runs long.",
+                ),
+              at: zod.iso
+                .datetime({ offset: true })
+                .describe("When it was said."),
+            })
+            .describe(
+              "The line a task's job ended on, as OpenBot said it in the task's own conversation: the person's Stop and how far the job got, why it couldn't finish, or that its Bot is no longer shared with the person. An app shows it at the end of that conversation, as the Bot's last words there.",
+            ),
+        )
+        .max(getTaskResponseTaskEndingsMax)
+        .optional()
+        .describe(
+          "Every line the task's job ended on, oldest first, at most the latest 50. Each is kept after something else is said in the conversation, so an app shows it in that conversation's history at its own time. Absent from a server that predates it.",
         ),
       resolvedAt: zod.iso
         .datetime({ offset: true })
@@ -739,6 +787,8 @@ export const ResolveTaskHeader = zod.object({
 
 export const resolveTaskResponseTaskRunNumberMin = 1;
 
+export const resolveTaskResponseTaskEndingsMax = 50;
+
 export const ResolveTaskResponse = zod.object({
   task: zod
     .object({
@@ -916,6 +966,28 @@ export const ResolveTaskResponse = zod.object({
         .describe(
           "The line the task's job ended on, said in its own conversation as a notice, which that conversation's messages never hold. Null while nothing like that is its last line, and absent from a server that predates it.",
         ),
+      endings: zod
+        .array(
+          zod
+            .object({
+              text: zod
+                .string()
+                .describe(
+                  "The line, on one line and cut short when it runs long.",
+                ),
+              at: zod.iso
+                .datetime({ offset: true })
+                .describe("When it was said."),
+            })
+            .describe(
+              "The line a task's job ended on, as OpenBot said it in the task's own conversation: the person's Stop and how far the job got, why it couldn't finish, or that its Bot is no longer shared with the person. An app shows it at the end of that conversation, as the Bot's last words there.",
+            ),
+        )
+        .max(resolveTaskResponseTaskEndingsMax)
+        .optional()
+        .describe(
+          "Every line the task's job ended on, oldest first, at most the latest 50. Each is kept after something else is said in the conversation, so an app shows it in that conversation's history at its own time. Absent from a server that predates it.",
+        ),
       resolvedAt: zod.iso
         .datetime({ offset: true })
         .nullable()
@@ -1016,6 +1088,8 @@ export const ReopenTaskHeader = zod.object({
 });
 
 export const reopenTaskResponseTaskRunNumberMin = 1;
+
+export const reopenTaskResponseTaskEndingsMax = 50;
 
 export const ReopenTaskResponse = zod.object({
   task: zod
@@ -1194,6 +1268,28 @@ export const ReopenTaskResponse = zod.object({
         .describe(
           "The line the task's job ended on, said in its own conversation as a notice, which that conversation's messages never hold. Null while nothing like that is its last line, and absent from a server that predates it.",
         ),
+      endings: zod
+        .array(
+          zod
+            .object({
+              text: zod
+                .string()
+                .describe(
+                  "The line, on one line and cut short when it runs long.",
+                ),
+              at: zod.iso
+                .datetime({ offset: true })
+                .describe("When it was said."),
+            })
+            .describe(
+              "The line a task's job ended on, as OpenBot said it in the task's own conversation: the person's Stop and how far the job got, why it couldn't finish, or that its Bot is no longer shared with the person. An app shows it at the end of that conversation, as the Bot's last words there.",
+            ),
+        )
+        .max(reopenTaskResponseTaskEndingsMax)
+        .optional()
+        .describe(
+          "Every line the task's job ended on, oldest first, at most the latest 50. Each is kept after something else is said in the conversation, so an app shows it in that conversation's history at its own time. Absent from a server that predates it.",
+        ),
       resolvedAt: zod.iso
         .datetime({ offset: true })
         .nullable()
@@ -1294,6 +1390,8 @@ export const RetryTaskHeader = zod.object({
 });
 
 export const retryTaskResponseTaskRunNumberMin = 1;
+
+export const retryTaskResponseTaskEndingsMax = 50;
 
 export const RetryTaskResponse = zod.object({
   task: zod
@@ -1472,6 +1570,28 @@ export const RetryTaskResponse = zod.object({
         .describe(
           "The line the task's job ended on, said in its own conversation as a notice, which that conversation's messages never hold. Null while nothing like that is its last line, and absent from a server that predates it.",
         ),
+      endings: zod
+        .array(
+          zod
+            .object({
+              text: zod
+                .string()
+                .describe(
+                  "The line, on one line and cut short when it runs long.",
+                ),
+              at: zod.iso
+                .datetime({ offset: true })
+                .describe("When it was said."),
+            })
+            .describe(
+              "The line a task's job ended on, as OpenBot said it in the task's own conversation: the person's Stop and how far the job got, why it couldn't finish, or that its Bot is no longer shared with the person. An app shows it at the end of that conversation, as the Bot's last words there.",
+            ),
+        )
+        .max(retryTaskResponseTaskEndingsMax)
+        .optional()
+        .describe(
+          "Every line the task's job ended on, oldest first, at most the latest 50. Each is kept after something else is said in the conversation, so an app shows it in that conversation's history at its own time. Absent from a server that predates it.",
+        ),
       resolvedAt: zod.iso
         .datetime({ offset: true })
         .nullable()
@@ -1572,6 +1692,8 @@ export const StopTaskHeader = zod.object({
 });
 
 export const stopTaskResponseTaskRunNumberMin = 1;
+
+export const stopTaskResponseTaskEndingsMax = 50;
 
 export const StopTaskResponse = zod.object({
   task: zod
@@ -1750,6 +1872,28 @@ export const StopTaskResponse = zod.object({
         .describe(
           "The line the task's job ended on, said in its own conversation as a notice, which that conversation's messages never hold. Null while nothing like that is its last line, and absent from a server that predates it.",
         ),
+      endings: zod
+        .array(
+          zod
+            .object({
+              text: zod
+                .string()
+                .describe(
+                  "The line, on one line and cut short when it runs long.",
+                ),
+              at: zod.iso
+                .datetime({ offset: true })
+                .describe("When it was said."),
+            })
+            .describe(
+              "The line a task's job ended on, as OpenBot said it in the task's own conversation: the person's Stop and how far the job got, why it couldn't finish, or that its Bot is no longer shared with the person. An app shows it at the end of that conversation, as the Bot's last words there.",
+            ),
+        )
+        .max(stopTaskResponseTaskEndingsMax)
+        .optional()
+        .describe(
+          "Every line the task's job ended on, oldest first, at most the latest 50. Each is kept after something else is said in the conversation, so an app shows it in that conversation's history at its own time. Absent from a server that predates it.",
+        ),
       resolvedAt: zod.iso
         .datetime({ offset: true })
         .nullable()
@@ -1864,6 +2008,8 @@ export const RedirectTaskBody = zod.object({
 });
 
 export const redirectTaskResponseTaskRunNumberMin = 1;
+
+export const redirectTaskResponseTaskEndingsMax = 50;
 
 export const RedirectTaskResponse = zod.object({
   task: zod
@@ -2041,6 +2187,28 @@ export const RedirectTaskResponse = zod.object({
         .optional()
         .describe(
           "The line the task's job ended on, said in its own conversation as a notice, which that conversation's messages never hold. Null while nothing like that is its last line, and absent from a server that predates it.",
+        ),
+      endings: zod
+        .array(
+          zod
+            .object({
+              text: zod
+                .string()
+                .describe(
+                  "The line, on one line and cut short when it runs long.",
+                ),
+              at: zod.iso
+                .datetime({ offset: true })
+                .describe("When it was said."),
+            })
+            .describe(
+              "The line a task's job ended on, as OpenBot said it in the task's own conversation: the person's Stop and how far the job got, why it couldn't finish, or that its Bot is no longer shared with the person. An app shows it at the end of that conversation, as the Bot's last words there.",
+            ),
+        )
+        .max(redirectTaskResponseTaskEndingsMax)
+        .optional()
+        .describe(
+          "Every line the task's job ended on, oldest first, at most the latest 50. Each is kept after something else is said in the conversation, so an app shows it in that conversation's history at its own time. Absent from a server that predates it.",
         ),
       resolvedAt: zod.iso
         .datetime({ offset: true })

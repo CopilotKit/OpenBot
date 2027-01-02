@@ -31,6 +31,16 @@ import type {
 } from "../components/composer";
 import { CHECKS_SAID, type ShownName } from "../coordinator";
 import { queries } from "../queries";
+import {
+  endingPlaces,
+  jobEndStands,
+  jobEnded,
+  jobEndings,
+  jobKeepsItsBotDriving,
+  type SaidLine,
+  stoppedByYou,
+  subthreadJob,
+} from "../shared-copy/job-end";
 import { opensAs } from "../shared-conversation/offered";
 import { useSubthreadMenu } from "../subthreads/use-subthread-menu";
 import { useLoad } from "../use-load";
@@ -39,6 +49,7 @@ import type { ChatMenuRowId } from "./chat-menu";
 import { canHandBack, composerLocked, type Waiting } from "./driver";
 import { DriverBar } from "./driver-bar";
 import { BackToBot, ChatMenu, MainChatTitle, SubthreadTitle } from "./heading";
+import { jobEndWord, type SubthreadJob } from "./job-ended";
 import { type ChatPaint, useChatPaint } from "./paint";
 import { chatPlaceOf, drivenChat } from "./place";
 import { backToBot as backToBotOf, runChatRow } from "./run-chat-row";
@@ -127,6 +138,8 @@ export type MainChat = {
   inPlace?: ReactNode;
   /** A Take over the server refused, in its words. */
   notice?: string;
+  /** In a subthread, its job: whether its Bot still drives, how it ended, and where each line it ended on sits. */
+  job?: SubthreadJob;
   /** The middle of the bar heading the screen. */
   title?: ReactNode;
   /** The start of the bar, in a subthread: Back to its Bot. */
@@ -221,6 +234,65 @@ export function useMainChat(input: MainChatInput): MainChat {
     () => hiddenIds(shownWork(entries, ALWAYS_OPEN, NEVER)),
     [entries],
   );
+
+  /*
+   * THE JOB THE BOT DOES IN THIS SUBTHREAD, by the web app's rule (../shared-copy/job-end.ts): the one under way, else
+   * the newest. Once it has ended its Bot no longer drives here, so there is no driver bar and the message box is the
+   * person's; the subthread says how it ended, with the line OpenBot said as it ended and the strip under it
+   * ("{Bot} · Stopped"), until the person writes there again. Each line it ended on stays in the history, at its
+   * moment. FOUND ON 1.5: the phone never read the job, so a job the person stopped kept "{Bot} is driving" with Take
+   * over, and its subthread ended on its last step with nothing saying how it ended.
+   */
+  const inSubthread = place?.kind === "subthread";
+  const tasks = useLoad(
+    queries.tasks(),
+    inSubthread && Boolean(session),
+  ).data;
+  const jobs = useMemo(
+    () =>
+      subthreadJob(
+        (tasks ?? []).filter(
+          (task) => task.conversationId === input.channelId,
+        ),
+      ),
+    [tasks, input.channelId],
+  );
+  // Oldest first, as the rules read them: everything said here, and when.
+  const said = useMemo<SaidLine[]>(
+    () =>
+      input.messages
+        .filter(
+          (message) =>
+            message.role === "person" ||
+            message.role === "bot" ||
+            message.role === "tool",
+        )
+        .map((message) => ({
+          id: message.id,
+          person: message.role === "person",
+          ...(message.createdAt ? { at: message.createdAt } : {}),
+        }))
+        .reverse(),
+    [input.messages],
+  );
+  const job = useMemo<SubthreadJob | undefined>(() => {
+    if (!inSubthread) return undefined;
+    const latest = jobs.latest;
+    const endings = jobEndings(latest);
+    const end = jobEndStands(latest, said) ? jobEnded(latest) : null;
+    return {
+      driving: jobKeepsItsBotDriving(latest),
+      stoppedByYou: stoppedByYou(latest ?? undefined),
+      end,
+      label: end ? jobEndWord(end, latest?.stopReason) : null,
+      botId: latest?.botId ?? place?.lead ?? "",
+      endings: endingPlaces(endings, said).map((before, at) => ({
+        text: endings[at]?.text ?? "",
+        at: endings[at]?.at ?? "",
+        before,
+      })),
+    };
+  }, [inSubthread, jobs, said, place?.lead]);
 
   // The unread line, in a main chat: placed once as it opens, moved only by what arrives while the person reads
   // further up, and gone once they send.
@@ -367,8 +439,11 @@ export function useMainChat(input: MainChatInput): MainChat {
         setTagged((held) => held.filter((id) => id !== botId)),
     },
     ...(scope ? { scopeLine: <ScopeLine scope={scope} bots={byId} /> } : {}),
-    ...(notice && composerLocked(chat) ? { notice } : {}),
-    ...(composerLocked(chat)
+    ...(job ? { job } : {}),
+    ...(notice && composerLocked(chat) && (job?.driving ?? true)
+      ? { notice }
+      : {}),
+    ...(composerLocked(chat) && (job?.driving ?? true)
       ? {
           inPlace: (
             <DriverBar

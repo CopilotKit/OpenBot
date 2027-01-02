@@ -76,6 +76,10 @@
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
  * - hand-back-words.ts: shared/hand-back-words.ts, word for word, so Hand back names the Bot and the work, and says
  *   what stays as it is, on the phone as on the web. Each app kept its own copy, and both named the Bot alone.
+ * - job-end.ts: shared/job-end.ts, word for word, so a subthread's job is read on the phone by the web app's rule:
+ *   whether it is under way (its Bot drives, with Stop), how it ended, whether that end still stands (the person
+ *   writing there again clears it), and where each line it ended on sits in the history. The phone never read the
+ *   job, so an ended one kept its Bot driving with no line saying how it ended.
  * - job-end-words.ts: shared/job-end-words.ts, word for word, so how a job ended (Done, Stopped, Couldn't finish)
  *   reads on the phone as in the web app, on its row and in its subthread.
  * - inbox-words.ts and old-design-words.ts: shared/inbox-words.ts and shared/old-design-words.ts, word for word, so
@@ -165,6 +169,7 @@ export const COPIED = [
   "feature-gates.ts",
   "hand-back-words.ts",
   "home-recipient.ts",
+  "job-end.ts",
   "job-end-words.ts",
   "inbox-words.ts",
   "membership-words.ts",
