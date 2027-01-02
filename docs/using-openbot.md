@@ -3741,7 +3741,13 @@ without sending, nothing is left behind. From the **Subthreads** tab, pick the B
 
 Hold a row in **Subthreads** for the same **Rename** and **Delete** on a subthread you started; **All subthread
 options** opens the subthread with its whole menu over it. In a group, **People in this group** on that menu opens
-the group's details: its Bots, and starting a shared conversation with them.
+the group's details: its Bots, and starting a shared conversation with them. In a shared conversation it opens its
+people, where you add someone, take someone out, make someone else the owner, or leave.
+
+Every other conversation has the same **...** at the end of its bar: a shared conversation, a group, an older chat
+and a task's own conversation, with **Pin**, **Rename**, **Archive** and **Delete** or **Leave group** as above. A
+shared conversation or a group has **People in this group** in place of **Add people**, and no **Move to…** or
+**Schedule a routine**. Only a subthread has **Back to** the Bot and **Participants**.
 
 ## Suspend a member, or sign them out of their devices
 
