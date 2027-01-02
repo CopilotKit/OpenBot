@@ -172,6 +172,75 @@ test("a task the person stopped reads Stopped by its job state", async () => {
   expect(drawn.said).toBe("Growth Analyst and Sales · Stopped");
 });
 
+/*
+ * FOUND ON STAGING (1.5, build 347): under the reply that handed them out, the rows of three jobs
+ * "Stop everything" had stopped went quiet, but said nothing in sight: "Draft the launch blog post
+ * Draft only", with no Stopped. Every ended job's row says how it ended beside its title, by the one
+ * rule (`jobEnded`), the way the design marks a step that ended ("Stopped" beside it in a computer's
+ * history); a job under way says nothing there.
+ */
+test("a row of a job that has ended says how it ended, in sight, beside its title; one under way says nothing there", async () => {
+  const ends = [
+    [
+      {
+        status: "failed",
+        failure: "you stopped it",
+        failedAt: AT,
+        stoppedAt: AT,
+        jobState: "stopped",
+      },
+      "stopped",
+      "Stopped",
+    ],
+    // From an older server that says no job state: the same.
+    [
+      {
+        status: "failed",
+        failure: "you stopped it",
+        failedAt: AT,
+        stoppedAt: AT,
+      },
+      "stopped",
+      "Stopped",
+    ],
+    [
+      {
+        status: "failed",
+        failure: "Gmail refused",
+        failedAt: AT,
+        jobState: "failed",
+      },
+      "failed",
+      "Couldn't finish",
+    ],
+    [{ status: "ready_for_review", jobState: "succeeded" }, "done", "Done"],
+    [{ status: "working", jobState: "at_work" }, null, null],
+  ] as const;
+  for (const [job, end, word] of ends) {
+    task = { ...OLDER_SERVER_TASK, ...job };
+    const view = draw(
+      <HandRow
+        channelId="c-renewals"
+        citation
+        taskId="task-renewals"
+        title="Renewals due this quarter"
+      />,
+    );
+    await view.findByRole("link", { name: /^Renewals due this quarter/ });
+    const slot = () => view.container.querySelector("[data-slot=hand-row]");
+    await waitFor(() =>
+      expect({
+        end: slot()?.getAttribute("data-job-ended") ?? null,
+        // The word is what's under test: it is the state, said in sight.
+        word:
+          slot()?.querySelector("[data-slot=hand-row-ended]")?.textContent ??
+          null,
+      }).toEqual({ end, word }),
+    );
+    cleanup();
+  }
+});
+
 test("a later run of the job reads as the job: the design draws no run number", async () => {
   task = { ...OLDER_SERVER_TASK, jobState: "succeeded", runNumber: 2 };
   const second = await row();

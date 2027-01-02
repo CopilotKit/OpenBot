@@ -200,6 +200,21 @@ test("at the limit the bar is red and says when the Bot can start again", async 
   expect(view.queryByRole("link")).toBeNull();
 });
 
+// An organization's own models have no list price and don't count toward the limit: a month of only
+// those is "Not priced" against the limit, never "$0.00 of $50.00".
+test("a month only on models with no known price reads as not priced, never $0.00", async () => {
+  limit = { ...base(), spentUsd: 0, unpricedRequests: 7, state: "under" };
+  const view = draw(
+    <PageRows>
+      <BotSpendRow botId={BOT} />
+    </PageRows>,
+  );
+  const bar = await view.findByRole("progressbar");
+  expect(bar.getAttribute("aria-valuetext")).toBe("Not priced · $50.00 limit");
+  expect(row(view)?.textContent).toContain("Not priced · $50.00 limit");
+  expect(row(view)?.textContent).not.toContain("$0.00");
+});
+
 test("somebody who isn't an admin reads the limit and is told who can change it", async () => {
   limit = { ...base(), canChange: false };
   const view = draw(<BotSpendLimitForm botId={BOT} />);

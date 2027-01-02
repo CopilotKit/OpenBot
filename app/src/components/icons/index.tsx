@@ -1069,6 +1069,8 @@ export const ChatIcon = {
   archive: ListArchive,
   unarchive: ListUnarchive,
   remove: ListRemove,
+  /** Leave group, in a group somebody else owns (the design's Logout01). */
+  leave: IconLogout,
   call: defineIcon("call-02", Call02Icon),
   computer: IconDeviceDesktop,
   canvas: IconCanvas,

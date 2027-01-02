@@ -8172,6 +8172,11 @@ components:
             - string
             - 'null'
           description: One line on what comes next.
+        ending:
+          oneOf:
+            - $ref: '#/components/schemas/TaskEnding'
+            - type: 'null'
+          description: The line the task's job ended on, said in its own conversation as a notice, which that conversation's messages never hold. Null while nothing like that is its last line, and absent from a server that predates it.
         resolvedAt:
           type:
             - string
@@ -8244,6 +8249,25 @@ components:
           description: The account or source the task works from, such as an inbox or a spreadsheet. Null when none was named.
         limit:
           $ref: '#/components/schemas/TaskSuccessLimit'
+    TaskEnding:
+      type: object
+      description: >-
+        The line a task's job ended on, as OpenBot said it in the task's own
+        conversation: the person's Stop and how far the job got, why it
+        couldn't finish, or that its Bot is no longer shared with the person.
+        An app shows it at the end of that conversation, as the Bot's last
+        words there.
+      required:
+        - text
+        - at
+      properties:
+        text:
+          type: string
+          description: The line, on one line and cut short when it runs long.
+        at:
+          type: string
+          format: date-time
+          description: When it was said.
     TaskSteer:
       type: object
       description: What the person told a task directly in its conversation, as its card says it in the conversation that started the task.

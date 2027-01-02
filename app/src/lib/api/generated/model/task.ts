@@ -3,6 +3,7 @@
  */
 import type { RunStopReason } from "./runStopReason";
 import type { TaskAgent } from "./taskAgent";
+import type { TaskEnding } from "./taskEnding";
 import type { TaskJobState } from "./taskJobState";
 import type { TaskOrigin } from "./taskOrigin";
 import type { TaskReconnect } from "./taskReconnect";
@@ -104,6 +105,8 @@ export interface Task {
    * @nullable
    */
   next: string | null;
+  /** The line the task's job ended on, said in its own conversation as a notice, which that conversation's messages never hold. Null while nothing like that is its last line, and absent from a server that predates it. */
+  ending?: TaskEnding | null;
   /**
    * When the person marked it done.
    * @nullable

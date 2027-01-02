@@ -377,6 +377,7 @@ export const getGetShortenedToolNamesResponseMock = (): ShortenedToolNames => ({
     "mcp__acme-wiki__search_pages_by_title_and_last_editor_i_a2c87460":
       "mcp__acme-wiki__search_pages_by_title_and_last_editor_in_a_shared_space",
   },
+  titles: { "mcp__acme-wiki__open_page": "Open a page" },
 });
 
 export const getListAppsMockHandler = (
