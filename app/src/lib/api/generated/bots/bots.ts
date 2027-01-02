@@ -23,6 +23,7 @@ import type {
   BotAssignedResponse,
   BotAttentionPage,
   BotCallbackToken,
+  BotChangeConflictResponse,
   BotCompletedActivityPage,
   BotConnectionTest,
   BotConnectionTestRequest,
@@ -740,7 +741,7 @@ export const getUpdateBotUrl = (organizationId: string, botId: string) => {
 };
 
 /**
- * Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a rename sends the name alone, and never writes back a title or description that changed since the app read it. An absent endpoint, key, isolated or default model leaves that setting as it is too, so an edit to a name never drops a key or moves a Bot between computers. A body with every field, as apps sent before, changes what it says. A server older than this needs name, title, roleDescription and visibility on every change, and says partialBotChanges in getDeployment once it doesn't. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses.
+ * Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a rename sends the name alone, and never writes back a title or description that changed since the app read it. An absent endpoint, key, isolated or default model leaves that setting as it is too, so an edit to a name never drops a key or moves a Bot between computers. A body with every field, as apps sent before, changes what it says. A server older than this needs name, title, roleDescription and visibility on every change, and says partialBotChanges in getDeployment once it doesn't. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses. ownInstructions changes what any Bot the caller may change is told, apart from what it does.
  * @summary Change a Bot
  */
 export const updateBot = async (
@@ -770,7 +771,7 @@ export const getUpdateBotMutationOptions = <
     | UnauthenticatedResponse
     | BotForbiddenResponse
     | BotNotFoundResponse
-    | IdempotencyConflictResponse
+    | BotChangeConflictResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
@@ -819,7 +820,7 @@ export type UpdateBotMutationError =
   | UnauthenticatedResponse
   | BotForbiddenResponse
   | BotNotFoundResponse
-  | IdempotencyConflictResponse
+  | BotChangeConflictResponse
   | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
@@ -831,7 +832,7 @@ export type UpdateBotMutationVariables = {
 };
 
 /**
- * Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a rename sends the name alone, and never writes back a title or description that changed since the app read it. An absent endpoint, key, isolated or default model leaves that setting as it is too, so an edit to a name never drops a key or moves a Bot between computers. A body with every field, as apps sent before, changes what it says. A server older than this needs name, title, roleDescription and visibility on every change, and says partialBotChanges in getDeployment once it doesn't. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses.
+ * Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a rename sends the name alone, and never writes back a title or description that changed since the app read it. An absent endpoint, key, isolated or default model leaves that setting as it is too, so an edit to a name never drops a key or moves a Bot between computers. A body with every field, as apps sent before, changes what it says. A server older than this needs name, title, roleDescription and visibility on every change, and says partialBotChanges in getDeployment once it doesn't. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses. ownInstructions changes what any Bot the caller may change is told, apart from what it does.
  * @summary Change a Bot
  */
 export const useUpdateBot = <
@@ -840,7 +841,7 @@ export const useUpdateBot = <
     | UnauthenticatedResponse
     | BotForbiddenResponse
     | BotNotFoundResponse
-    | IdempotencyConflictResponse
+    | BotChangeConflictResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
