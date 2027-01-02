@@ -787,7 +787,7 @@ test("New Bot opens over the page it is pressed on, and closing returns focus to
       cleanup();
       continue;
     }
-    const button = await view.findByRole("link", { name: "New Bot" });
+    const button = await view.findByRole("button", { name: "New Bot" });
     await user.click(button);
     await view.findByRole("dialog");
     expect(router.state.location.pathname).toBe("/planning");

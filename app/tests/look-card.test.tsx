@@ -273,7 +273,7 @@ test("a task whose Bot now waits on the person's answer stays under Needs you, o
   ) as HTMLElement;
   expect(renewal.getAttribute("data-current")).toBe("approval:a2");
   expect(
-    within(renewal).getByRole("button", { name: "Open" }).getAttribute("href"),
+    within(renewal).getByRole("link", { name: "Open" }).getAttribute("href"),
   ).toBe("/channel/conv_renewal");
   expect(within(card).queryByRole("region", { name: "Done" })).toBeNull();
 });

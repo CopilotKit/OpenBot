@@ -357,7 +357,9 @@ for (const engine of engines)
               ]),
             ])
               await page.getByText(text, { exact: true }).first().waitFor();
-            await page.getByRole("link", { name: "Templates" }).click();
+            await page
+              .getByRole("link", { name: "Templates", exact: true })
+              .click();
             await showing(page, ids(BOT_TEMPLATES));
           }
 
@@ -388,7 +390,9 @@ for (const engine of engines)
 
           // Back to the library, and a second template: Plan My Day, with its two skills.
           await page.goBack();
-          await page.getByRole("link", { name: "Templates" }).click();
+          await page
+            .getByRole("link", { name: "Templates", exact: true })
+            .click();
           await showing(page, ids(BOT_TEMPLATES));
           await page.getByTestId("template-plan-my-day").click();
           const second = await createFromTemplate(page, PLAN.id);
@@ -421,7 +425,11 @@ for (const engine of engines)
           await expectSettled(() =>
             page.getByText("Start from a template").count(),
           ).toBe(0);
-          await page.getByRole("button", { name: "Browse templates" }).click();
+          // New Bot's own, not the sidebar's entry of the same name.
+          await page
+            .getByRole("dialog")
+            .getByRole("link", { name: "Browse templates" })
+            .click();
           await page.waitForURL(`${ORIGIN}/bots/templates`);
           await showing(page, ids(BOT_TEMPLATES));
           await page.waitForFunction(
@@ -599,7 +607,8 @@ for (const engine of engines)
                 path: "/bots?new=true",
                 ready: (page) =>
                   page
-                    .getByRole("button", { name: "Browse templates" })
+                    .getByRole("dialog")
+                    .getByRole("link", { name: "Browse templates" })
                     .waitFor(),
               },
               {

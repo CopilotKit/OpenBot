@@ -381,7 +381,7 @@ test("a reply's report goes back to the reply: by Cancel, by Back, and once sent
 
   // The bar above the title goes back too, named for where it goes.
   await openFromReply();
-  await user.click(view.getByRole("button", { name: "Conversation" }));
+  await user.click(view.getByRole("link", { name: "Conversation" }));
   await backAtTheReply();
   expect(sent).toHaveLength(0);
 

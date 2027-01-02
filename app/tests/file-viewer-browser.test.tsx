@@ -507,7 +507,7 @@ describe.skipIf(!asked)("View and Download a file", () => {
         await styled(page);
         await expectSettled(() =>
           brief
-            .getByRole("button", { name: "Download Launch brief.docx" })
+            .getByRole("link", { name: "Download Launch brief.docx" })
             .isVisible(),
         ).toBe(true);
         await shoot(page, `phone-docx-dark-${name}`);

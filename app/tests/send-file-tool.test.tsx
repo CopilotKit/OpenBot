@@ -151,5 +151,6 @@ test("a file that was refused is one line with the server's reason, and no card"
   // The sentence names the file, so the line does not say the name twice.
   expect(view.getByText(reason)).toBeTruthy();
   expect(view.queryByRole("figure")).toBeNull();
-  expect(view.queryByRole("button", { name: /Download/ })).toBeNull();
+  // A sent file's Download is a link to the file.
+  expect(view.queryByRole("link", { name: /Download/ })).toBeNull();
 });

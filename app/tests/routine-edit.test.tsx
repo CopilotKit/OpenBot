@@ -370,7 +370,7 @@ test("Cancel goes back to the routine's page and sends nothing", async () => {
   const view = draw();
   const { user, page } = await openEdit(view);
   await replaceText(user, page.getByLabelText("Name"), "Evening leads");
-  await user.click(page.getByRole("button", { name: "Cancel" }));
+  await user.click(page.getByRole("link", { name: "Cancel" }));
   await backOnRoutine(view);
   expect(changes).toEqual([]);
   expect(

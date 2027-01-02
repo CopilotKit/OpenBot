@@ -294,12 +294,12 @@ describe.skipIf(!asked)("A Bot's spend limit in the new design", () => {
               await expectSettled(() =>
                 page.getByRole("button", { name: "Save" }).count(),
               ).toBe(1);
+              // Cancel goes back to Monthly spend, so it is a link; Remove limit acts, a button.
               await expectSettled(() =>
-                page
-                  .getByRole("button", {
-                    name: scene === "limit-none" ? "Cancel" : "Remove limit",
-                  })
-                  .count(),
+                (scene === "limit-none"
+                  ? page.getByRole("link", { name: "Cancel" })
+                  : page.getByRole("button", { name: "Remove limit" })
+                ).count(),
               ).toBe(1);
             } finally {
               await page.close();

@@ -1067,7 +1067,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         await page.getByRole("dialog", { name: "Connecting Gmail" }).waitFor();
         // Behind the step, which hides the page from the accessibility tree while it is up.
         await page
-          .getByRole("button", {
+          .getByRole("link", {
             name: "Connectors to reconnect",
             includeHidden: true,
           })
@@ -1606,7 +1606,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         await page.keyboard.press("Escape");
         await step.waitFor({ state: "detached" });
         await page
-          .getByRole("button", { name: "Connectors to reconnect" })
+          .getByRole("link", { name: "Connectors to reconnect" })
           .click();
         await page.waitForURL(`${ORIGIN}/reconnect`);
         await row(page, "slack")
@@ -1621,7 +1621,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
           .waitFor();
         expect(path(page)).toBe("/reconnect");
         await row(page, "linear")
-          .getByRole("button", { name: "Try again" })
+          .getByRole("link", { name: "Try again" })
           .waitFor();
         expect(server.added).toEqual(["directory:slack", "directory:linear"]);
         // An admin adds it themselves, so is never told who the admins are.
@@ -2064,7 +2064,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         await books.getByRole("link", { name: "Reconnect" }).click();
         await page.waitForURL(`${ORIGIN}/reconnect?notAdded=example-books`);
         await books.getByText(BOOKS_UNREACHABLE).waitFor();
-        await books.getByRole("button", { name: "Try again" }).waitFor();
+        await books.getByRole("link", { name: "Try again" }).waitFor();
         await books
           .getByRole("button", { name: "Dismiss Example Books" })
           .waitFor();
@@ -2092,7 +2092,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
 
         // It answers again: Try again adds it there, and it is done, marked on the list.
         server.unreachable.clear();
-        await books.getByRole("button", { name: "Try again" }).click();
+        await books.getByRole("link", { name: "Try again" }).click();
         await books.getByText("Reconnected").waitFor();
         expect(server.added).toEqual([
           "address:Example Books",

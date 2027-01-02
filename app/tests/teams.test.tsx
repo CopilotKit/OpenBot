@@ -700,6 +700,18 @@ function highlighted(dialog: HTMLElement): HTMLElement | null {
   return id ? dialog.ownerDocument.getElementById(id) : null;
 }
 
+/**
+ * The page's own Back, named for where it goes: a link, as it goes there. The sidebar may hold a link
+ * of the same name, so it is the one outside the sidebar.
+ */
+function backLink(view: ReturnType<typeof render>, name: string): HTMLElement {
+  const found = view
+    .getAllByRole("link", { name })
+    .find((link) => !link.closest('[data-slot="sidebar"]'));
+  if (!found) throw new Error(`no Back to ${name}`);
+  return found;
+}
+
 /** A row of the page, by the name it is titled with. */
 function row(view: ReturnType<typeof render>, title: string): HTMLElement {
   const found = view
@@ -772,7 +784,7 @@ test("an admin creates a team on its own screen and lands on the new team's page
   expect(row(view, "Parent team").textContent).toContain("Sales.");
 
   // Back on the list, it is there.
-  await person.click(view.getByRole("button", { name: "Teams" }));
+  await person.click(backLink(view, "Teams"));
   expect(await view.findByRole("link", { name: /Support/ })).toBeTruthy();
 });
 
@@ -945,7 +957,7 @@ test("a maintainer who isn't an admin renames their team, adds a person, makes t
   ]);
 
   // Back on the list, creating a team is still not theirs.
-  await person.click(view.getByRole("button", { name: "Teams" }));
+  await person.click(backLink(view, "Teams"));
   await view.findByRole("link", { name: /Sales Europe/ });
   expect(view.queryByRole("link", { name: "New team" })).toBeNull();
 });
@@ -1068,7 +1080,7 @@ test("an admin who opens Teams from Admin's sidebar stays in Admin through the l
   await person.click(sales);
   await view.findByRole("heading", { level: 1, name: "Sales" });
   inAdmin("/admin/teams/team_sales");
-  await person.click(view.getByRole("button", { name: "Teams" }));
+  await person.click(backLink(view, "Teams"));
   await view.findByRole("link", { name: /Finance/ });
   inAdmin("/admin/teams");
 
@@ -1076,7 +1088,7 @@ test("an admin who opens Teams from Admin's sidebar stays in Admin through the l
   await person.click(view.getByRole("link", { name: "New team" }));
   await view.findByRole("heading", { level: 1, name: "New team" });
   inAdmin("/admin/teams/new");
-  await person.click(view.getByRole("button", { name: "Cancel" }));
+  await person.click(view.getByRole("link", { name: "Cancel" }));
   await view.findByRole("link", { name: /Finance/ });
   inAdmin("/admin/teams");
   await person.click(view.getByRole("link", { name: "New team" }));

@@ -178,7 +178,8 @@ test("a sent file that is gone says so in its own name instead of offering a dow
 
   const note = await view.findByRole("note");
   expect(note.textContent).toContain("notes.md");
-  expect(view.queryByRole("button", { name: /Download/ })).toBeNull();
+  // A sent file's Download is a link to the file.
+  expect(view.queryByRole("link", { name: /Download/ })).toBeNull();
 });
 
 test("a file that could not be sent is one line with the reason, and no card", async () => {
@@ -190,5 +191,5 @@ test("a file that could not be sent is one line with the reason, and no card", a
   // The sentence names the file, so the line does not say the name twice.
   expect(view.getByText(reason)).toBeTruthy();
   expect(view.queryByRole("figure")).toBeNull();
-  expect(view.queryByRole("button", { name: /Download/ })).toBeNull();
+  expect(view.queryByRole("link", { name: /Download/ })).toBeNull();
 });

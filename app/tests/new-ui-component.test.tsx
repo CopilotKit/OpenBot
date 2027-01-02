@@ -155,7 +155,7 @@ test("the add button on UI components opens a new one from the keyboard, with UI
   ).toBeTruthy();
   expect(selected()).toEqual(["/admin/components"]);
 
-  await user.click(main.getByRole("button", { name: "UI components" }));
+  await user.click(main.getByRole("link", { name: "UI components" }));
   await waitFor(() =>
     expect(router.state.location.pathname).toBe("/admin/components"),
   );

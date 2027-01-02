@@ -1038,7 +1038,7 @@ test("Tasks, filled: one ranked list, Now first, Being handled, Done folded, and
   ).toBe("/channel/c-appr");
   expect(
     view
-      .getByRole("button", {
+      .getByRole("link", {
         name: "Answer: Which quarter should the forecast cover?",
       })
       .getAttribute("href"),

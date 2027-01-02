@@ -390,7 +390,7 @@ async function review(page: Page) {
   await style(page);
   await still(page);
   await sheet(page)
-    .getByRole("button", { name: `Review: ${ENTRY.title}` })
+    .getByRole("link", { name: `Review: ${ENTRY.title}` })
     .click();
 }
 

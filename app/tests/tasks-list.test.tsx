@@ -305,7 +305,7 @@ test("the morning brief's card says the day, what needs you with the step drafte
   const handled = within(parts.getByRole("region", { name: "Being handled" }));
   expect(handled.getByText("Refund the three duplicate charges")).toBeTruthy();
   expect(
-    parts.getByRole("button", { name: "Open Tasks" }).getAttribute("href"),
+    parts.getByRole("link", { name: "Open Tasks" }).getAttribute("href"),
   ).toBe("/chief-of-staff/tasks");
 });
 
