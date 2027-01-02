@@ -15,7 +15,13 @@ and `encryptedValue` this module's JSON:
   - anthropic: the step's content blocks in order: thinking `{type, thinking, signature}`,
     redacted_thinking `{type, data}`, text `{type, text}`, tool_use `{type, id, name, input: ""}`
     (a call's input is the thread's own, from its `toolCalls`).
-  - responses: the step's reasoning items `{type: "reasoning", id, summary, encrypted_content}`.
+  - responses: the step's reasoning items `{type: "reasoning", id, summary, encrypted_content}`, and
+    each message the model marked as about its work, as the Responses API's own item `{type:
+    "message", role: "assistant", content: [{type: "output_text", text, annotations: []}], phase:
+    "commentary"}`, in the order the step gave them. The line is said to the person as a progress
+    line, not as the step's words, so it goes back to the model here, as it wrote it: "If you replay
+    assistant history manually, preserve each original `phase` value"
+    (developers.openai.com/api/docs/guides/reasoning). As agent-langgraph-ts's `withWorkingLines`.
 A consumer stores it on the message and returns it unmodified; a message a snapshot restates carries
 it again. On read it goes back in the provider's native form only when its family is the run's (and,
 for responses, the model is the same): AG-UI says an encryptedValue "MUST NOT" go to anything other
@@ -48,6 +54,7 @@ from typing import Any, Iterable
 from urllib.parse import urlsplit
 
 from model_call_policy import family_of, route_for, route_policy
+from progress_update import WORKING_PHASE, is_working_phase
 
 REASONING_FORMAT = "openbot.reasoning/1"
 FAMILIES = ("anthropic", "responses")
@@ -204,18 +211,67 @@ def reasoning_item(item: Any) -> dict[str, Any] | None:
     }
 
 
+def commentary_item(text: str) -> dict[str, Any]:
+    """A line the model marked as about its work, as the Responses API's own message item."""
+    return {
+        "type": "message",
+        "role": "assistant",
+        "content": [{"type": "output_text", "text": text, "annotations": []}],
+        "phase": WORKING_PHASE,
+    }
+
+
+def commentary_text(part: Any) -> str:
+    """The words of a kept commentary item, or "" for any other part."""
+    if _get(part, "type") != "message" or not is_working_phase(_get(part, "phase")):
+        return ""
+    content = _get(part, "content")
+    return "".join(
+        text
+        for piece in (content if isinstance(content, list) else [])
+        if isinstance(text := _get(piece, "text"), str)
+    )
+
+
+def responses_parts(parts: Iterable[Any]) -> list[dict[str, Any]]:
+    """A Responses step's reasoning items and commentary messages, in its order.
+
+    A text block the model marked as commentary (langchain-openai keeps the mark as the block's
+    `phase`, and a mark holds for the text after it until the next) becomes its message item.
+    """
+    kept: list[dict[str, Any]] = []
+    phase = None
+    for part in parts:
+        if isinstance(part, dict) and "phase" in part:
+            phase = part.get("phase")
+        if _get(part, "type") == "message":
+            text = commentary_text(part)
+            if text:
+                kept.append(commentary_item(text))
+            continue
+        text = _get(part, "text")
+        if _get(part, "type") == "text" and is_working_phase(phase):
+            if isinstance(text, str) and text:
+                kept.append(commentary_item(text))
+            continue
+        item = reasoning_item(part)
+        if item is not None:
+            kept.append(item)
+    return kept
+
+
 def artefact(family: str | None, model: str, parts: Iterable[Any]) -> str | None:
     """The reasoning value of one step, or None where the step carries none.
 
     anthropic: the step's content in order, when it thought. responses: its reasoning items, each
-    with its encrypted content.
+    with its encrypted content, and its commentary messages, in order.
     """
     if family == "anthropic":
         kept = [p for p in (anthropic_part(b) for b in parts) if p is not None]
         if not any(p["type"] in ("thinking", "redacted_thinking") for p in kept):
             return None
     elif family == "responses":
-        kept = [p for p in (reasoning_item(i) for i in parts) if p is not None]
+        kept = responses_parts(parts)
         if not kept:
             return None
     else:
