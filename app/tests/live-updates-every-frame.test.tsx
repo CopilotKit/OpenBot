@@ -170,6 +170,12 @@ let world: World;
 let asked: Asked[];
 let questions = 0;
 let lastPingId: string | null = null;
+/*
+ * Who drives the shared conversation and its run, as the server holds them. Held rather than fixed:
+ * the app reads the conversation again on a driver event (`driverChanged`), and the real server answers
+ * that read with the driver the event named, never the one before it.
+ */
+let driving = { personId: MIRA.userId, run: 3 };
 
 const originalFetch = globalThis.fetch;
 const originalWebSocket = globalThis.WebSocket;
@@ -184,6 +190,7 @@ beforeEach(() => {
   asked = [];
   questions = 0;
   lastPingId = null;
+  driving = { personId: MIRA.userId, run: 3 };
   ServerSocket.made = [];
   queryClient.clear();
   hideCardNeeded();
@@ -217,7 +224,7 @@ beforeEach(() => {
           ],
           nextCursor: null,
         });
-      // The shared conversation Mira has open, driven by her, as the server names it.
+      // The shared conversation Mira has open, driven by whoever the server holds (Mira until taken).
       if (url.pathname === conversationPath(CHANNEL) && method === "GET")
         return Response.json({
           conversation: {
@@ -229,8 +236,8 @@ beforeEach(() => {
             lastMessageAt: "2026-12-31T09:00:00Z",
             shared: true,
             driver: "person",
-            driverPersonId: MIRA.userId,
-            run: 3,
+            driverPersonId: driving.personId,
+            run: driving.run,
           },
         });
       if (
@@ -361,7 +368,8 @@ test("in the new design's frame, somebody else taking the shared conversation ov
   // Mira drives it: nothing is said above the box.
   expect(drivingLine()).toBeNull();
 
-  // Ines takes it over in her own browser; the server tells everybody in it.
+  // Ines takes it over in her own browser: the server records it, then tells everybody in it.
+  driving = { personId: INES.userId, run: 4 };
   act(() =>
     socket.say({
       channelId: CHANNEL,
@@ -369,8 +377,8 @@ test("in the new design's frame, somebody else taking the shared conversation ov
       lastMessageAt: null,
       lastMessageAgentId: null,
       driver: "person",
-      driverPersonId: INES.userId,
-      run: 4,
+      driverPersonId: driving.personId,
+      run: driving.run,
     }),
   );
 
