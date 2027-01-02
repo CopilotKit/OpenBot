@@ -2,6 +2,7 @@ import {
   mutationOptions,
   type QueryClient,
   queryOptions,
+  useQuery,
 } from "@tanstack/react-query";
 import {
   createCheckIn,
@@ -34,6 +35,7 @@ import type {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { checkInItemKeys } from "@/lib/check-in-items/queries";
+import { chiefOfStaffKeys } from "@/lib/chief-of-staff/queries";
 import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
 import { everyPage } from "@/lib/routines/queries";
@@ -127,6 +129,34 @@ export const NOTE_MAX_CHARACTERS = 2000;
 
 /** A Bot's Proactivity, paused for the person because nothing it raised got an answer. */
 export type ProactivityPause = CheckInPause;
+
+/**
+ * The pause a check-in carries, or null. While its Bot is paused it doesn't run, and its `nextRunAt`
+ * is no time it will run, so every list that shows it says Paused, never a next time. A server from
+ * before `pause` sends none: null, and the Bot's own pause read (`proactivityPauseQueryOptions`)
+ * still says it where a screen asks.
+ */
+export function checkInPause(
+  checkIn: { pause?: ProactivityPause | null } | null | undefined,
+): ProactivityPause | null {
+  return checkIn?.pause ?? null;
+}
+
+/**
+ * The pause on one check-in, read from the person's check-ins, for a screen that knows it only by id
+ * (the Chief of Staff's own check-in): null while it isn't paused, or before the list is read.
+ */
+export function useCheckInPause(
+  checkInId: string | null | undefined,
+): ProactivityPause | null {
+  const settings = useQuery({
+    ...proactiveSettingsQueryOptions(),
+    enabled: Boolean(checkInId),
+  });
+  return checkInPause(
+    settings.data?.find((setting) => setting.id === checkInId),
+  );
+}
 
 /** Why an item wasn't useful, as the person picks it. The request's own words. */
 export type NotUsefulReason = NonNullable<
@@ -481,7 +511,11 @@ export const writeNoteMutationOptions = (queryClient: QueryClient) =>
     },
   });
 
-/** Turn a paused Bot's Proactivity back on: its check-ins run again, and the days count from now. */
+/**
+ * Turn a paused Bot's Proactivity back on: its check-ins run again, and the days count from now.
+ * Every list that shows its check-ins takes the answer at once (the pause is the Bot's, so each of
+ * them is back on), then reads again: the check-ins, and the Chief of Staff, whose next look moves.
+ */
 export const turnBackOnMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
     mutationFn: ({ botId }: { botId: string }) =>
@@ -490,7 +524,22 @@ export const turnBackOnMutationOptions = (queryClient: QueryClient) =>
       }),
     onSuccess: (_, { botId }) => {
       queryClient.setQueryData(proactiveKeys.pause(botId), null);
-      inBackground(settleProactive(queryClient)());
+      queryClient.setQueryData<ProactiveSettingsBody>(
+        proactiveKeys.settings,
+        (body) =>
+          body && {
+            ...body,
+            settings: body.settings.map((setting) =>
+              setting.botId === botId && setting.pause
+                ? { ...setting, pause: null }
+                : setting,
+            ),
+          },
+      );
+      inBackground(
+        settleProactive(queryClient)(),
+        queryClient.invalidateQueries({ queryKey: chiefOfStaffKeys.state }),
+      );
     },
   });
 

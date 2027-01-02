@@ -2,6 +2,11 @@ import { IconChevronLeft, IconChevronRight } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import type {
   BotRunTraceConversationRun,
   BotRunTraceStep,
@@ -11,6 +16,7 @@ import {
   cacheReadShare,
   cacheShareWords,
   conversationRunWords,
+  NOT_REPORTED,
   prefixChangeWords,
 } from "@/lib/bot-audit/words";
 
@@ -43,7 +49,9 @@ export function TraceCache({ step }: { step: BotRunTraceStep }) {
         {cacheFigures(tokens).map((figure) => (
           <div className="flex min-w-0 flex-col" key={figure.label}>
             <dt className="text-muted-foreground text-xs">{figure.label}</dt>
-            <dd className="font-medium text-sm tabular-nums">{figure.value}</dd>
+            <dd className="font-medium text-sm tabular-nums">
+              {figure.value ?? <NotReported />}
+            </dd>
           </div>
         ))}
       </dl>
@@ -65,6 +73,26 @@ export function TraceCache({ step }: { step: BotRunTraceStep }) {
         </Badge>
       ) : null}
     </div>
+  );
+}
+
+/** A count the provider left out: a dash to the eye, "Not reported" to a screen reader and on hover. */
+function NotReported() {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            aria-label={NOT_REPORTED}
+            className="text-muted-foreground"
+            role="img"
+          />
+        }
+      >
+        —
+      </TooltipTrigger>
+      <TooltipContent>{NOT_REPORTED}</TooltipContent>
+    </Tooltip>
   );
 }
 

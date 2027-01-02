@@ -37,13 +37,15 @@ setDefaultTimeout(15_000);
 const BOT = "deal-desk";
 const RUNS = ["run_8f2c", "run_9a41", "run_a7c3"] as const;
 const requests: string[] = [];
+/** Whether the first run's provider reported its cache write; an OpenAI-shaped answer may leave it out. */
+let firstWriteReported = true;
 
 function modelStep(
   id: string,
   tokens: {
     input: number;
     cacheRead: number;
-    cacheWrite: number;
+    cacheWrite: number | null;
     output: number;
   },
   prefixChange: string | null,
@@ -73,7 +75,12 @@ function traceOf(index: number): BotRunTrace {
   const steps = [
     modelStep(
       "model-1",
-      { input: 1_840, cacheRead: 0, cacheWrite: 6_000, output: 212 },
+      {
+        input: 1_840,
+        cacheRead: 0,
+        cacheWrite: firstWriteReported ? 6_000 : null,
+        output: 212,
+      },
       null,
     ),
     modelStep(
@@ -153,6 +160,7 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   requests.length = 0;
+  firstWriteReported = true;
 });
 afterAll(async () => {
   setCurrentOrganization(undefined);
@@ -179,7 +187,8 @@ function cacheCard(trace: HTMLElement) {
 const TIMELINE = (runId: string) =>
   `GET /api/v2/organizations/default/bots/${BOT}/runs/${runId}/timeline`;
 
-test("a trace shows each model call's cache, and Next and Previous reach every run of its conversation", async () => {
+/** Opens the first run's trace from the audit log, as an admin, once its cache card is drawn. */
+async function openFirstTrace() {
   queryClient.setQueryData(currentUserQueryOptions().queryKey, {
     id: "person-admin",
     email: "admin@example.com",
@@ -199,6 +208,23 @@ test("a trace shows each model call's cache, and Next and Previous reach every r
   await waitFor(() =>
     expect(trace.querySelector('[data-slot="trace-cache"]')).toBeTruthy(),
   );
+  return trace;
+}
+
+test("a count the provider left out is a dash named Not reported, never a 0", async () => {
+  firstWriteReported = false;
+  const trace = await openFirstTrace();
+  const card = trace.querySelector('[data-slot="trace-cache"]') as HTMLElement;
+  const [, write] = within(card).getAllByRole("definition");
+  const missing = within(write as HTMLElement).getByRole("img", {
+    name: "Not reported",
+  });
+  expect(missing.textContent).toBe("—");
+  expect(cacheCard(trace).figures).toEqual(["0", "—", "1,840", "212"]);
+});
+
+test("a trace shows each model call's cache, and Next and Previous reach every run of its conversation", async () => {
+  const trace = await openFirstTrace();
 
   // Run 1: its cache written, nothing earlier to compare with.
   expect(cacheCard(trace)).toEqual({

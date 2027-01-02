@@ -18,6 +18,7 @@ import { Separator } from "@/components/ui/separator";
 import { updateChiefOfStaffScheduleMutationOptions } from "@/lib/chief-of-staff/mutations";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
+import { useCheckInPause } from "@/lib/proactive";
 import { CHECK_IN_INTERVALS } from "@/lib/routines/merged";
 import { usePersonClock } from "@/lib/schedule-clock";
 import { queryClient } from "@/query-client";
@@ -39,8 +40,10 @@ export function CheckFrequencyPage() {
   const saved = coordinator?.intervalMinutes;
   const shown = update.isPending ? update.variables : saved;
   const last = coordinator?.lastRun?.startedAt;
+  // Its check-ins paused because nothing it raised got an answer for 14 days: no next check.
+  const checksPaused = useCheckInPause(coordinator?.checkInId) !== null;
   const next =
-    coordinator && !coordinator.paused && !off && !readOnly
+    coordinator && !coordinator.paused && !checksPaused && !off && !readOnly
       ? coordinator.nextSweepAt
       : null;
   return (
