@@ -301,7 +301,9 @@ const navEntry = () =>
     "nav[aria-label=Settings] a[data-section=bot-admin]",
   );
 const phoneRow = () =>
-  document.querySelector<HTMLAnchorElement>("a[data-slot=item][data-pref=bot-admin]");
+  document.querySelector<HTMLAnchorElement>(
+    "a[data-slot=item][data-pref=bot-admin]",
+  );
 
 /** Once the summary is answered and drawn: nothing shows after this that wasn't there. */
 async function settled(summaryPath: string | null) {
@@ -317,13 +319,17 @@ test("a Bot admin who isn't an admin opens Bot admin from Settings, and their Bo
   const { router, user } = drawSettings();
 
   // Settings' navigation on a computer, and General's list on a phone, each to Bot admin.
-  await waitFor(() => expect(navEntry()?.getAttribute("href")).toBe("/bot-admin"));
+  await waitFor(() =>
+    expect(navEntry()?.getAttribute("href")).toBe("/bot-admin"),
+  );
   expect(phoneRow()?.getAttribute("href")).toBe("/bot-admin");
 
   const entry = navEntry();
   if (!entry) throw new Error("no Bot admin entry");
   await user.click(entry);
-  await waitFor(() => expect(router.state.location.pathname).toBe("/bot-admin"));
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/bot-admin"),
+  );
 
   // Bot admin's home lists the Bot they look after, and it opens the Bot there.
   await waitFor(() =>
@@ -338,7 +344,9 @@ test("a Bot admin who isn't an admin opens Bot admin from Settings, and their Bo
 test("an admin of the organization has the entry too", async () => {
   signIn({ role: "admin", summary: LOOKS_AFTER_ONE });
   drawSettings();
-  await waitFor(() => expect(navEntry()?.getAttribute("href")).toBe("/bot-admin"));
+  await waitFor(() =>
+    expect(navEntry()?.getAttribute("href")).toBe("/bot-admin"),
+  );
   expect(phoneRow()?.getAttribute("href")).toBe("/bot-admin");
 });
 
