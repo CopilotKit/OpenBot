@@ -40,6 +40,8 @@ export function useUnsentNotice(sendAgainKey: string) {
   const notice = unsent ? (
     <div className="w-full px-3.5 pb-2">
       <TurnEndedNotice
+        // Said by a send from this screen: seen where it was sent.
+        bringIntoView
         reason={unsent.reason}
         onDismiss={clear}
         {...(unsent.sendsAgain

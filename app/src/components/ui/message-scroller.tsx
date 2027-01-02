@@ -266,6 +266,74 @@ function followRows(
   };
 }
 
+/**
+ * A ROW THAT DRAWS NOTHING TAKES NO ROOM, WHATEVER IT IS.
+ *
+ * The column spaces its rows with a gap (`gap-6`), and a flex gap sits between every two boxes,
+ * an empty one too: a row whose card drew nothing (a finished job's link, a note with nothing to
+ * say, an event nobody registered, a renderer that drew an empty fragment) left a blank gap of two
+ * of the column's gaps where one belongs. A rule that recognised one shape of empty row (its one
+ * wrapper, empty) missed every other shape: a row set in under a Bot's face, a card's wrapper around
+ * nothing. So the column measures: a row whose box has no height is drawn nothing, and it gives back
+ * the one gap it would add (a negative start margin of the column's own gap), so the rows around it
+ * sit exactly as they would without it. It stays in the page, still measured, so the moment it draws
+ * something it takes its place again. Read in a ResizeObserver, after layout and before paint, so no
+ * frame shows the gap. As a virtual list measures its rows rather than trusting what it was given
+ * (react-virtuoso, TanStack Virtual), the size decides, never the row's kind.
+ */
+export function collapseEmptyRows(content: HTMLElement): () => void {
+  if (typeof ResizeObserver === "undefined") return () => {};
+  const mark = (row: HTMLElement, height: number) => {
+    const empty = height === 0 && getComputedStyle(row).display !== "none";
+    if (!empty) {
+      if (row.hasAttribute("data-drew-nothing")) {
+        row.removeAttribute("data-drew-nothing");
+        row.style.marginBlockStart = "";
+      }
+      return;
+    }
+    const gap = Number.parseFloat(getComputedStyle(content).rowGap) || 0;
+    row.setAttribute("data-drew-nothing", "");
+    row.style.marginBlockStart = gap > 0 ? `${-gap}px` : "";
+  };
+  const sizes = new ResizeObserver((entries) => {
+    for (const entry of entries) {
+      if (!(entry.target instanceof HTMLElement)) continue;
+      const height =
+        entry.borderBoxSize?.[0]?.blockSize ??
+        entry.target.getBoundingClientRect().height;
+      mark(entry.target, height);
+    }
+  });
+  const watched = new Set<Element>();
+  const watch = () => {
+    const now = new Set<Element>();
+    for (const child of content.children)
+      if (
+        child instanceof HTMLElement &&
+        !child.hasAttribute("data-message-scroller-spacer")
+      )
+        now.add(child);
+    for (const row of watched)
+      if (!now.has(row)) {
+        sizes.unobserve(row);
+        watched.delete(row);
+      }
+    for (const row of now)
+      if (!watched.has(row)) {
+        sizes.observe(row);
+        watched.add(row);
+      }
+  };
+  const rows = new MutationObserver(watch);
+  rows.observe(content, { childList: true });
+  watch();
+  return () => {
+    sizes.disconnect();
+    rows.disconnect();
+  };
+}
+
 /** The newest row a turn can be lifted to: the scroller lifts the newest one it finds. */
 function lastAnchor(content: HTMLElement): Element | null {
   const anchors = content.querySelectorAll(
@@ -320,7 +388,14 @@ function MessageScrollerContent({
   const content = useCallback(
     (element: HTMLDivElement | null) => {
       release.current?.();
-      release.current = element ? holdTheRoom(element) : null;
+      if (element) {
+        const letGo = holdTheRoom(element);
+        const stopCollapsing = collapseEmptyRows(element);
+        release.current = () => {
+          letGo();
+          stopCollapsing();
+        };
+      } else release.current = null;
       if (typeof ref === "function") ref(element);
       else if (ref) ref.current = element;
     },
