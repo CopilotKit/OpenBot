@@ -13,7 +13,13 @@ import {
   IconShieldCheckFilled,
   type TablerIcon,
 } from "../icons";
-import { type MenuItem, menuActions, type RowMenuId, rowMenu } from "./menu";
+import {
+  endingFieldsOf,
+  type MenuItem,
+  menuActions,
+  type RowMenuId,
+  rowMenu,
+} from "./menu";
 import { type RowPaint, rowLook } from "./paint";
 import { PeekMenu } from "./peek-menu";
 import { ATTENTION_LABEL, type Attention, type ListRow } from "./sections";
@@ -33,9 +39,11 @@ export type RowActions = {
   archive?: (row: ListRow) => void;
   /** Move a pinned row up (-1) or down (1) among the pins shown. */
   shift: (row: ListRow, delta: -1 | 1) => void;
-  /** Rename and Delete, offered to the person who started it (`canRename`). */
+  /** Rename, offered to its owner. */
   rename?: (row: ListRow) => void;
+  /** Delete and Leave, offered by the one rule every menu asks (`endingsOf` in ./menu.ts). */
   remove?: (row: ListRow) => void;
+  leave?: (row: ListRow) => void;
 };
 
 /**
@@ -58,11 +66,14 @@ export function rowMenuFor({
   actions: RowActions;
 }): { items: MenuItem<RowMenuId>[]; pick: (id: string) => void } {
   const items = rowMenu({
+    ...endingFieldsOf(row.conversation),
+    does: {
+      rename: Boolean(actions.rename),
+      remove: Boolean(actions.remove),
+      leave: Boolean(actions.leave),
+    },
     pinned: row.pinned,
     archived: row.archived,
-    owner:
-      row.conversation.canRename === true &&
-      Boolean(actions.rename && actions.remove),
     sortable: group === "pinned" && canMove,
     index,
     pins,
@@ -77,6 +88,7 @@ export function rowMenuFor({
     else if (id === "options") actions.options(row);
     else if (id === "archive") actions.archive?.(row);
     else if (id === "remove") actions.remove?.(row);
+    else if (id === "leave") actions.leave?.(row);
   };
   return { items, pick };
 }

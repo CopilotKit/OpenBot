@@ -14,6 +14,7 @@ import {
 import { cleanup, render, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { queryClient } from "@/query-client";
+import { waitUntil } from "../../tests/support/wait-until";
 import { approvalInboxResponse } from "./approvals-api";
 import {
   CALLS,
@@ -126,8 +127,13 @@ const cardsOf = (container: HTMLElement) => [
 
 test("pinning asks with the Pinned switch before and after, then draws the switch as the Bot page does", async () => {
   const view = draw("manage");
+  // The file's first draw loads every card's code, which under load takes longer than Testing
+  // Library's one second: waited for with the shared wait and its standard limit.
   const waiting = within(
-    await view.findByRole("region", { name: "Waiting for your approval" }),
+    await waitUntil(
+      () => view.queryByRole("region", { name: "Waiting for your approval" }),
+      "the card waiting for approval",
+    ),
   );
   expect(waiting.getByText("Pin Scout to your Bots list")).toBeTruthy();
   expect(
@@ -513,9 +519,8 @@ test("turning a Bot's computer on waits with Off to Starting, then says where th
     await view.findByRole("region", { name: "Waiting for your approval" }),
   );
   expect(waiting.getByText("Turn on Scout's computer")).toBeTruthy();
-  expect(
-    waiting.getByText(/^Turn on Scout's computer\. It takes about a minute/),
-  ).toBeTruthy();
+  // The body goes on from the title, never saying it again (shared/title-once.ts).
+  expect(waiting.getByText(/^It takes about a minute/)).toBeTruthy();
   expect(waiting.getByText("Off")).toBeTruthy();
   expect(waiting.getByText("Starting")).toBeTruthy();
 
@@ -552,9 +557,8 @@ test("pausing and resuming a Bot's computer wait with what changes, then draw as
     await view.findByRole("region", { name: "Waiting for your approval" }),
   );
   expect(waiting.getByText("Pause Scout's computer for you")).toBeTruthy();
-  expect(
-    waiting.getByText(/^Pause Scout's computer for you\. Its browser closes/),
-  ).toBeTruthy();
+  // The body goes on from the title, never saying it again (shared/title-once.ts).
+  expect(waiting.getByText(/^Its browser closes/)).toBeTruthy();
   expect(
     waiting.getByText("Only yours. Other people's use of Scout carries on."),
   ).toBeTruthy();

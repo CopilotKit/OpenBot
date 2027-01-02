@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { toast } from "@/components/ui/toast";
 import { channelQueryOptions } from "@/lib/channels/queries";
-import { failureToastType, loadFailureText } from "@/lib/load-failure";
+import { failureToastType, failureWords } from "@/lib/load-failure";
 import { offersTakeOver } from "@/lib/main-chat/driver";
 import { useTakeOverWork } from "@/lib/main-chat/mutations";
 import { requestForWork, useWorkDock } from "@/lib/requests/drawn-once";
@@ -51,7 +51,7 @@ import { queryClient } from "@/query-client";
 function said(error: Error) {
   toast.add({
     type: failureToastType(error),
-    description: loadFailureText(error, error.message),
+    description: failureWords(error),
   });
 }
 

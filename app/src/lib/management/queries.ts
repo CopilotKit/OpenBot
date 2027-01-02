@@ -3,6 +3,7 @@ import { getManagementEnrollment } from "@/lib/api/generated/copilotkit-manageme
 import { DEPLOYMENT_ORGANIZATION, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { currentOrganizationId } from "@/lib/organizations/current";
+import { type GateRead, readSettled } from "@/lib/settled-read";
 
 /**
  * Where connecting this OpenBot to CopilotKit's management service stands.
@@ -107,14 +108,13 @@ export function managementWaiting(state: ManagementState | undefined) {
  * also when it couldn't be read: then the server's 404 says the same.
  */
 export function asksForManagement(
-  capabilities: {
-    isPending: boolean;
+  capabilities: GateRead & {
     data?: { edition: "team" | "personal"; hostedSignIn?: boolean };
   },
   organization: string | undefined = currentOrganizationId(),
 ): boolean {
   return (
-    !capabilities.isPending &&
+    readSettled(capabilities) &&
     capabilities.data?.edition !== "personal" &&
     capabilities.data?.hostedSignIn !== true &&
     organization === DEPLOYMENT_ORGANIZATION

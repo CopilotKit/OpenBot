@@ -283,7 +283,7 @@ export function LearningReview({
         await learnNow.mutateAsync(container);
         started = true;
       } catch (failure) {
-        error = failureOf(failure, String(failure));
+        error = failureOf(failure, "Couldn't start Learning. Try again.");
       }
     }
     setStarting((all) => ({

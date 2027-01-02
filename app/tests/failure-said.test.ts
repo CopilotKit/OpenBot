@@ -113,13 +113,34 @@ function bypasses(text: string): number[] {
     if (KEPT_MESSAGE.test(argument.replace(ISSUE, ""))) lines.push(line);
   for (const { line, argument } of calls(text, /\btoast\.add\(/g))
     if (
-      /\.message\b/.test(argument) &&
-      /type:\s*"error"/.test(argument) &&
-      !argument.includes("failureToastType")
+      (/\.message\b/.test(argument) &&
+        /type:\s*"error"/.test(argument) &&
+        !argument.includes("failureToastType")) ||
+      TOLD_IN_ITS_OWN_TEXT.test(argument)
     )
       lines.push(line);
+  for (const match of text.matchAll(OWN_FROM_ITS_TEXT))
+    lines.push(text.slice(0, match.index).split("\n").length);
   return [...new Set(lines)].sort((a, b) => a - b);
 }
+
+/**
+ * A PRESS'S FAILURE SAID IN THE SERVER'S TEXT FOR ITS OWN FAILURE. Every press says its failure by the
+ * rule sends and answers share (`pressWords`, lib/load-failure.tsx; `pressSentence`,
+ * shared/unsent-words.ts): the server's sentence for a refusal, never a 500's text. Found beside the
+ * sends' fix: a connector page's press failed 500 said the server's own error text, and eight toasts
+ * said `loadFailureText(error, error.message)`, the error's text as the screen's "own" words.
+ *
+ * - a toast whose title or description is an error's `.message` (`failureWords(error)` says it by the
+ *   rule);
+ * - `loadFailure(x, x.message)` or `loadFailureText(x, x.message)`: the error's text in the place of
+ *   the screen's own sentence;
+ * - `failureOf(thrown, String(thrown))`: the error's own text ("ClientError: ...") as the press's
+ *   sentence.
+ */
+const TOLD_IN_ITS_OWN_TEXT = /\b(?:title|description):\s*[\w$.?]+\.message\b/;
+const OWN_FROM_ITS_TEXT =
+  /\bloadFailure(?:Text)?\(\s*([\w$.?]+)\s*,\s*\1\??\.message\s*,?\s*\)|\bfailure(?:Of|Instead)\(\s*([\w$]+)\s*,\s*String\(\s*\2\s*\)/g;
 
 describe("an error's own words", () => {
   test("are drawn through failureSaid on every page, and kept whole until then", () => {
@@ -151,6 +172,12 @@ describe("an error's own words", () => {
       '          toast.add({\n            id: SWITCH_TOAST,\n            title: error.message,\n            type: "error",\n          }),',
       '        {createCredential.error ? (\n          <p className="mt-5 text-destructive text-sm" role="alert">\n            Couldn\'t save the credential. Try again.\n          </p>\n        ) : null}',
       '        {open.error && (\n          <ItemDescription\n            className="line-clamp-none text-destructive"\n            role="alert"\n          >\n            Couldn\'t open the log folder.\n          </ItemDescription>\n        )}',
+      // A toast in the error's own text, even asking its type: a 500's text told as the failure.
+      "          toast.add({\n            title: error.message,\n            type: failureToastType(error),\n          }),",
+      '  toast.add({\n    title: "Couldn\'t move it",\n    description: loadFailureText(error, error.message),\n  });',
+      "  {loadFailure(save.error, save.error.message)}",
+      // The error's own text as the press's sentence: "ClientError: ..." for a 500.
+      "      setProblem(failureOf(thrown, String(thrown)));",
     ])
       expect({ text, found: bypasses(text).length > 0 }).toEqual({
         text,
@@ -163,7 +190,7 @@ describe("an error's own words", () => {
       "      setNameError(parsed.error.issues[0]?.message);",
       '      setExportError(failureOf(error, "Couldn\'t export these events. Try again."));',
       "      setError(GROUP_TAKES_NO_FILES);",
-      "          toast.add({\n            title: error.message,\n            type: failureToastType(error),\n          }),",
+      "          toast.add({\n            title: failureWords(error),\n            type: failureToastType(error),\n          }),",
       '        {createCredential.error ? (\n          <p className="mt-5 text-destructive text-sm" role="alert">\n            {loadFailure(\n              createCredential.error,\n              "Couldn\'t save the credential. Try again.",\n            )}\n          </p>\n        ) : null}',
       '        {copy.error ? (\n          <p className="text-muted-foreground text-sm">Couldn\'t copy it.</p>\n        ) : null}',
     ])

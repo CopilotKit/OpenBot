@@ -786,10 +786,12 @@ test("a command the person declines shows as declined in their words, not in the
    * and said "Ran a command  rm -rf build ▸ It printed nothing." beside a pane saying it was declined.
    */
   const line = transcriptLines(view).find((text) =>
-    text.includes("Ran a command"),
+    text.includes("rm -rf build"),
   );
   expect(line).toContain("Declined");
   expect(line).toContain("You declined it.");
+  // Named by what was tried, never as if it ran.
+  expect(line).not.toContain("Ran a command");
   expect(view.container.textContent).not.toContain("It printed nothing.");
 });
 
