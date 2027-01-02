@@ -34,8 +34,8 @@ import {
   RowMenu,
 } from "@/components/needs-you/board-row";
 import {
+  approvalChangeOf,
   SettingsChangeRows,
-  settingsChangeOf,
 } from "@/components/settings-tools/settings-change-card";
 import { MetaLine } from "@/components/meta-line";
 import { Button } from "@/components/ui/button";
@@ -206,18 +206,15 @@ function ApprovalWords({
    * conversation does. FOUND IN THE END-TO-END TEST: a Bot adding a memory source was listed here by
    * its arguments, "Bot ID agent_…", "Action add_source", "Source composio-github/GITHUB_LIST_…".
    */
-  const change = settingsChangeOf(
-    action.target && typeof action.target === "object"
-      ? (action.target as { change?: unknown }).change
-      : undefined,
-  );
+  // Under its title, never the title again (`approvalChangeOf`, as every approval body reads it).
+  const change = approvalChangeOf(action);
   if (change)
     return (
       <section
         aria-label="What it would change"
         className={cn("flex flex-col gap-2", className)}
       >
-        <p className="text-sm">{change.summary}</p>
+        {change.summary ? <p className="text-sm">{change.summary}</p> : null}
         <SettingsChangeRows change={change} state="waiting" />
       </section>
     );
