@@ -91,8 +91,10 @@ to start a conversation with it. **All Bots** opens the Bots page, with the rest
 
 In the new design, Home is OpenBot's name and the message box, whose button at the bottom names the
 Bot it goes to (see **Send from Home** in [Your chat with a Bot, and its
-subthreads](#your-chat-with-a-bot-and-its-subthreads)). If you have no Bots yet, **Explore Bots**
-under the box opens the Bots page. The greeting and a Bot's starter tasks are in your chat with that
+subthreads](#your-chat-with-a-bot-and-its-subthreads)). Home shows no Bots under the box: to find
+one, press **Workspace** at the top right, then **Explore Bots** (see [Workspace, and Explore Bots
+from anywhere](#workspace-and-explore-bots-from-anywhere)). If you have no Bots yet, **Explore Bots**
+under the box opens it too. The greeting and a Bot's starter tasks are in your chat with that
 Bot while it is empty. **OpenBot for Business** is in your account menu, at the bottom of the left
 edge, and what is working now shows as a dot on the Bot's button at the left edge and in the Inbox.
 
