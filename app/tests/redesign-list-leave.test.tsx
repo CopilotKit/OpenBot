@@ -535,7 +535,11 @@ test("a shared conversation's owner deletes it with the one Delete: it leaves on
   expect(ui().queryByRole("menuitem", { name: /everyone/i })).toBeNull();
   press("remove");
 
-  const ask = await ui().findByRole("dialog", { name: "Delete subthread?" });
+  /*
+   * FOUND ON STAGING (1.5, 351): the question said "Delete subthread?" for a group. It names what is
+   * deleted, on the web and on the phone alike (shared/conversation-actions.ts, DELETE_BY_KIND).
+   */
+  const ask = await ui().findByRole("dialog", { name: "Delete group?" });
   expect(within(ask).queryByRole("button", { name: /everyone/i })).toBeNull();
   act(() => within(ask).getByRole("button", { name: "Delete" }).click());
   await waitFor(() =>
@@ -546,6 +550,11 @@ test("a shared conversation's owner deletes it with the one Delete: it leaves on
   await waitFor(() => expect(rowButton(first.container, OURS)).toBeNull(), {
     timeout: 3000,
   });
+  await waitFor(() =>
+    expect(
+      document.querySelector("[data-shell-announcer]")?.textContent?.trim(),
+    ).toBe("Group deleted."),
+  );
 
   // Read again from the server: the owner no longer has it.
   cleanup();

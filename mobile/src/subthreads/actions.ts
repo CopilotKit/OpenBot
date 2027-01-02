@@ -16,8 +16,9 @@ import type { Deployment } from "../api/generated/model";
 import { queries } from "../queries";
 import { queryClient } from "../query-client";
 import {
-  DELETE_SUBTHREAD,
-  deleteSubthreadOutcome,
+  DELETE_BY_KIND,
+  type DeleteKind,
+  deleteByKindOutcome,
   LEAVE_SUBTHREAD,
   leaveSubthreadOutcome,
 } from "../shared-copy/conversation-actions";
@@ -67,26 +68,29 @@ export function openSchedule(
 
 /**
  * Delete, asked first. `before` runs once the person says Delete and before the write, where the subthread is the one
- * on screen: the screen leaves it rather than show a conversation that is gone. `failed` says a refusal.
+ * on screen: the screen leaves it rather than show a conversation that is gone. `failed` says a refusal. `kind` names
+ * the question, as the web app's does (deleteKindOf).
  */
 export function confirmDelete({
   id,
   title,
+  kind,
   before,
   failed,
 }: {
   id: string;
   title: string;
+  kind: DeleteKind;
   before?: () => void;
   failed: (message: string) => void;
 }) {
   Alert.alert(
-    DELETE_SUBTHREAD.title,
-    deleteSubthreadOutcome(title, edition()),
+    DELETE_BY_KIND[kind].title,
+    deleteByKindOutcome(kind, title, edition()),
     [
       { text: "Cancel", style: "cancel" },
       {
-        text: DELETE_SUBTHREAD.confirm,
+        text: DELETE_BY_KIND.confirm,
         style: "destructive",
         onPress: () => {
           before?.();
@@ -95,7 +99,7 @@ export function confirmDelete({
               AccessibilityInfo.announceForAccessibility(`${title} deleted.`),
             )
             .catch((failure) =>
-              failed(said(failure, "Couldn't delete this subthread.")),
+              failed(said(failure, DELETE_BY_KIND[kind].failed)),
             );
         },
       },

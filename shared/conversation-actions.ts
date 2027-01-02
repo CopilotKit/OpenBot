@@ -147,27 +147,64 @@ export const MOVE_SUBTHREAD = {
   placeholder: "Search Bots",
 } as const;
 
-/** Delete, in the new design: the design's question and button. */
-export const DELETE_SUBTHREAD = {
-  title: "Delete subthread?",
+/**
+ * What the new design's Delete is deleting: a group, which other people or several Bots are in and which opens on the
+ * group screen, or a subthread of one Bot. A Bot's main chat is never deleted, so it has no kind here.
+ */
+export type DeleteKind = "group" | "subthread";
+
+/** The kind of a conversation, by the rule the web app's `opensAsGroup` and the phone's people rules both keep. */
+export function deleteKindOf({
+  botCount,
+  shared,
+}: {
+  /** How many Bots are in it. */
+  botCount: number;
+  /** Whether other people are in it. */
+  shared: boolean | undefined;
+}): DeleteKind {
+  return shared === true || botCount > 1 ? "group" : "subthread";
+}
+
+/**
+ * Delete, in the new design: its question, its button, what the list says once it's gone, and a refusal we word
+ * ourselves, by what is deleted. The design asks "Delete subthread?" (P:8324); a group is asked about as a group.
+ *
+ * FOUND ON STAGING (1.5, 351): deleting a group chat asked "Delete subthread?".
+ */
+export const DELETE_BY_KIND = {
   confirm: "Delete",
+  group: {
+    title: "Delete group?",
+    unnamed: "This group",
+    deleted: "Group deleted.",
+    failed: "Couldn't delete this group.",
+  },
+  subthread: {
+    title: "Delete subthread?",
+    unnamed: "This subthread",
+    deleted: "Subthread deleted.",
+    failed: "Couldn't delete this subthread.",
+  },
 } as const;
 
 /**
- * What deleting a subthread does, naming it as the design's question does, with what the server really does
+ * What deleting it does, naming it as the design's question does, with what the server really does
  * (deleteConversation): as `deleteConversationOutcome` says it for the old design.
  */
-export function deleteSubthreadOutcome(
+export function deleteByKindOutcome(
+  kind: DeleteKind,
   title: string,
   edition: "team" | "personal" | undefined,
 ): string {
   const trimmed = title.trim();
   const named = trimmed
     ? `“${trimmed.length > NAME_LIMIT ? `${openingOf(trimmed, NAME_LIMIT).trimEnd()}…` : trimmed}” and all its messages`
-    : "This subthread and all its messages";
+    : `${DELETE_BY_KIND[kind].unnamed} and all its messages`;
+  const bots = kind === "group" ? "Its Bots stay." : "The Bot stays.";
   return edition === "team"
-    ? `${named} will be deleted. If other people are in it, only you leave, and they keep it. The Bot stays. You can't undo this.`
-    : `${named} will be deleted. The Bot stays. You can't undo this.`;
+    ? `${named} will be deleted. If other people are in it, only you leave, and they keep it. ${bots} You can't undo this.`
+    : `${named} will be deleted. ${bots} You can't undo this.`;
 }
 
 /** Leave group, in the new design: the design's question, what it does, and its button. */
