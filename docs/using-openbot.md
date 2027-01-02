@@ -982,6 +982,10 @@ it has run, with **Show captions**, **Mute** and **End voice call**. Call waits 
 ("Finish dictation to call"), and the message box's microphone waits while you're on a call ("End
 the call to dictate a message").
 
+If OpenBot is busy when you call, the bar says so calmly, with **Try again** to call again; the call
+doesn't fail. A call starts even when your earlier calls in the conversation can't be read yet: it
+just starts without them.
+
 ### Dictate a message
 
 Press the microphone in the message box (**Dictate a message**) and talk. While you talk, the box
@@ -2169,6 +2173,10 @@ address OpenBot has no page for ("This page isn't available"), a conversation th
 a Bot that was deleted or isn't shared with you. The back link takes you to the page you came from,
 or to Home when you opened the link from outside OpenBot. Without the new design, an address
 OpenBot has no page for takes you to Home.
+
+A link to a conversation in another of your organizations opens it there. If OpenBot is busy while it
+looks, the page says so calmly, with **Try again**; it never says the conversation was deleted until
+every organization has answered. A file you open while OpenBot is busy says so the same way.
 
 When a page fails to show, the same place says so, with **Reload**, **Report a bug**, **Copy
 details** and, in OpenBot Desktop, **Open log folder**.

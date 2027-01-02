@@ -221,6 +221,23 @@ export async function loadVoiceArchive(
   return cachedVoiceArchive(channelId);
 }
 
+/**
+ * What a call starts from of the calls before it in this conversation: read, else what this page
+ * holds. A call is never ended, nor held, because the calls before it couldn't be read (OpenBot busy,
+ * or any other failure): it starts without them, as a message sent then does (channel-chat.tsx,
+ * `priorCalls`). Only the call's own refusal is the call's to say.
+ *
+ * FOUND IN REVIEW, 2 JAN 2027: the saved calls' read turns its retries off, and a read refused busy
+ * with nothing to show is no longer asked again by itself, so pressing Call while OpenBot was busy
+ * ended the call at once, over context it can do without.
+ */
+export async function earlierCallsContext(channelId: string): Promise<string> {
+  const calls = await loadVoiceArchive(channelId).catch(() =>
+    cachedVoiceArchive(channelId),
+  );
+  return voiceArchiveContext(calls).slice(-6000);
+}
+
 export function cachedVoiceArchive(channelId: string): VoiceChatEntry[] {
   const saved =
     queryClient.getQueryData<VoiceSessionRecord[]>(keys.saved(channelId)) ?? [];

@@ -49,7 +49,9 @@ import {
 } from "@/components/channels/conversation-files";
 import {
   ConversationGone,
+  ConversationHeld,
   type ConversationNotHere,
+  heldLooking,
   useConversationElsewhere,
 } from "@/components/channels/conversation-gone";
 import { useFilesSidePanel } from "@/components/channels/files-side-panel";
@@ -1110,6 +1112,7 @@ function ChannelBody({
   // Nothing while another organization of the person's is asked for it, or the app moves there.
   if (notHere === "looking") return null;
   if (notHere === "gone") return <ConversationGone />;
+  if (heldLooking(notHere)) return <ConversationHeld notHere={notHere} />;
   if (failure || !channel) {
     return (
       <p className="p-8 text-sm text-destructive" role="alert">
