@@ -2667,6 +2667,7 @@ export * from "./takeWindowsComputerControlHeaders";
 export * from "./task";
 export * from "./taskAgent";
 export * from "./taskConflictResponse";
+export * from "./taskEnding";
 export * from "./taskJobState";
 export * from "./taskListAsk";
 export * from "./taskListBot";
