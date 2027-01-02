@@ -544,8 +544,8 @@ instructions, else what it does. You can change them before you create the copy,
 included, and what you change goes to the copy alone, never to the Bot you copied. The copy is made
 once its instructions have loaded. It starts with none of your connectors: turn on the ones it needs in New Bot, then create it. A
 connector you connect after that goes to all your Bots, the copy included. The copy is yours and private, whoever the Bot is shared
-with. Duplicate Bot is there for a Bot you may change that runs on OpenBot; a Bot connected from
-outside OpenBot can't be copied this way.
+with. Duplicate Bot is there for every Bot you use, whoever may change it. A Bot connected from
+outside OpenBot is copied at once, as on its page in the earlier design, and the copy opens.
 
 **Setup** also shows what the Bot is told (its INSTRUCTIONS.md where it keeps one, as Bot Admin
 shows it, else its own instructions, else what it does), **Edit setup** for its name, title and

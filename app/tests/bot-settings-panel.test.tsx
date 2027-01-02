@@ -422,9 +422,15 @@ test("Setup opens in the panel, Back returns to Bot settings, and Duplicate Bot 
   expect(writes.filter((write) => write.method !== "GET")).toEqual([]);
 });
 
-test("a Bot the person may not change shows its orb with no picker, and Setup offers no Duplicate", async () => {
+/*
+ * DUPLICATE IS EVERYONE'S WHO USES THE BOT, as today's Bot page has it (Manage → Duplicate). 1.5 had
+ * kept it to whoever may change the Bot, and off for a connected agent: a copy is the person's own,
+ * and the server makes it for anyone who may use the Bot.
+ */
+test("a Bot the person may not change shows its orb with no picker, and Setup still offers Duplicate Bot, for a copy of their own", async () => {
   const theirs: AgentProfile = { ...BOT, canManage: false, mine: false };
-  serving(theirs, []);
+  const writes: SentRequest[] = [];
+  serving(theirs, writes);
   const view = draw(theirs.id, openDuplicateInMaker);
   const panel = await openPanel(view);
   expect(
@@ -437,29 +443,36 @@ test("a Bot the person may not change shows its orb with no picker, and Setup of
   fireEvent.click(within(panel).getByRole("button", { name: /Setup/ }));
   const setup = await view.findByRole("complementary", { name: "Setup" });
   expect(
-    within(setup).queryByRole("button", { name: /Duplicate Bot/ }),
-  ).toBeNull();
-  expect(
     within(setup).queryByRole("button", { name: /Edit setup/ }),
   ).toBeNull();
   expect(within(setup).queryByRole("switch")).toBeNull();
+  fireEvent.click(within(setup).getByRole("button", { name: /Duplicate Bot/ }));
+  const name = (await view.findByLabelText("Name")) as HTMLInputElement;
+  await waitFor(() => expect(name.value).toBe("Growth Analyst copy"));
+  expect(writes.filter((write) => write.method !== "GET")).toEqual([]);
 });
 
-test("a Bot connected from outside OpenBot offers no Duplicate", async () => {
+test("a Bot connected from outside OpenBot offers Duplicate Bot, which copies it through today's call", async () => {
   const connected: AgentProfile = {
     ...BOT,
     builtIn: false,
     endpoint: "https://agent.example/ag-ui",
     keyFromOpenBot: false,
   };
-  serving(connected, []);
+  const writes: SentRequest[] = [];
+  serving(connected, writes);
   const view = draw(connected.id, openDuplicateInMaker);
   const panel = await openPanel(view);
   fireEvent.click(within(panel).getByRole("button", { name: /Setup/ }));
   const setup = await view.findByRole("complementary", { name: "Setup" });
-  expect(
-    within(setup).queryByRole("button", { name: /Duplicate Bot/ }),
-  ).toBeNull();
+  // New Bot makes Bots that run on OpenBot: a connected agent is copied at once, as today's page does.
+  fireEvent.click(within(setup).getByRole("button", { name: /Duplicate Bot/ }));
+  await waitFor(() =>
+    expect(writes.map((write) => `${write.method} ${write.path}`)).toContain(
+      `POST ${botPath(connected.id)}/duplicate`,
+    ),
+  );
+  expect(view.queryByLabelText("Name")).toBeNull();
   fireEvent.click(
     within(setup).getByRole("button", { name: /Connected agent/ }),
   );
