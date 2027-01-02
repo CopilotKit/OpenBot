@@ -27,6 +27,12 @@
  *    `security.dialog_enable_delay`). The second counts from the turn, so a slow answer can't eat it. A press after
  *    that is meant, and does what the control says. A control that turned without a press of it (the Bot finished, a
  *    poll) takes a press at once: nothing was aimed at what it was.
+ *  - WHAT APPEARS UNDER A PRESS SETTLES TOO, whatever control was pressed. Seen in real use: a double click on Send in
+ *    a new subthread opened the subthread's own screen, whose box was drawn afresh, and its Stop the Bot appeared
+ *    under the pointer 0.4 s after the click, taking a press at once. A control drawn for the first time, or turned
+ *    into another action, within `SWAP_SETTLE_MS` of a press of any control on this rule (`swapPressNoted`) settles
+ *    for a second from then, as Chromium's guard counts from when the prompt shows, not from which button made it.
+ *    The second counts from the frame that shows it (`swapPainted`), so a press just under a second always misses.
  *
  * Imports nothing, so OpenBot Mobile's copy is this file word for word.
  */
@@ -46,15 +52,33 @@ export type SwapGate = {
   pressedAt: number | null;
 };
 
-/** A control just drawn: what it shows first is what the person saw, so it takes a press at once. */
-export function swapGate(action: string | undefined): SwapGate {
-  return { action, since: null, going: false, pressedAt: null };
+/**
+ * A control just drawn at `now`. What it shows first is what the person saw, so it takes a press at once, unless a
+ * press of any control on the rule went within the last second: then it appeared under that press, and settles.
+ */
+export function swapGate(action: string | undefined, now?: number): SwapGate {
+  const under = now !== undefined && swapPressedLately(now);
+  return { action, since: under ? now : null, going: false, pressedAt: null };
+}
+
+/** When a control on the rule was last pressed, wherever it is drawn; `null` before any press. */
+let lastPress: number | null = null;
+
+/** Notes a press of a control on the rule at `now`: what appears or turns in the next second settles. */
+export function swapPressNoted(now: number): void {
+  lastPress = now;
+}
+
+/** Whether a control on the rule was pressed within the second before `now`. */
+export function swapPressedLately(now: number): boolean {
+  return lastPress !== null && now - lastPress < SWAP_SETTLE_MS;
 }
 
 /**
  * The gate once the control shows `action` at `now`. The same action changes nothing. Another one settles when a press
  * turned it: one of this control still going, or one that went within the last second, or `elsewhere`, a press of
- * the same thing from another place that was going until now (the computer's one wheel, pressed from the panel).
+ * the same thing from another place that was going until now (the computer's one wheel, pressed from the panel), or a
+ * press of any other control on the rule within the last second.
  */
 export function swapShows(
   gate: SwapGate,
@@ -66,6 +90,7 @@ export function swapShows(
   const pressed =
     gate.going ||
     elsewhere ||
+    swapPressedLately(now) ||
     (gate.pressedAt !== null && now - gate.pressedAt < SWAP_SETTLE_MS);
   return { ...gate, action, since: pressed ? now : null };
 }
@@ -86,8 +111,20 @@ export function swapTurned(
   return { ...gate, since: at };
 }
 
-/** The gate once a press of the control went at `now`, and is going until its answer. */
+/**
+ * The gate once what the control settles into was painted `at`: its second counts from when the person could first
+ * see it, never from the render before that frame. Counted from the render, a press 999 ms after Take control
+ * appeared on screen still took control in WebKit, the render having come some 40 ms before the paint. Only moves the
+ * settle later; a control that isn't settling is left as it is.
+ */
+export function swapPainted(gate: SwapGate, at: number): SwapGate {
+  if (gate.since === null || gate.since >= at) return gate;
+  return { ...gate, since: at };
+}
+
+/** The gate once a press of the control went at `now`, and is going until its answer. Noted for every control. */
 export function swapPressed(gate: SwapGate, now: number): SwapGate {
+  swapPressNoted(now);
   return { ...gate, going: true, pressedAt: now };
 }
 
