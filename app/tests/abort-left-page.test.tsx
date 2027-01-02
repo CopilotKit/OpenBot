@@ -43,6 +43,11 @@ let asked: { path: string; signal: AbortSignal | null | undefined }[] = [];
 let reports: Record<string, unknown>[] = [];
 /** How a read the server holds ends when the page leaves: as WebKit ends it, or never. */
 let leavingFails = false;
+/**
+ * Whether nothing at all is answered, OpenBot's own check included: one read with no answer while
+ * others are answered is a failed read, not OpenBot away (lib/desktop/reachability.ts).
+ */
+let networkDown = false;
 let consoleError: Mock<typeof console.error>;
 const unhandled: unknown[] = [];
 const onUnhandled = (reason: unknown) => unhandled.push(reason);
@@ -58,6 +63,7 @@ beforeEach(() => {
   reports = [];
   unhandled.length = 0;
   leavingFails = false;
+  networkDown = false;
   forgetLeaving();
   resetAppErrorReports();
   installAppErrorReporting();
@@ -69,6 +75,9 @@ beforeEach(() => {
         reports.push(JSON.parse(String(init?.body ?? "{}")));
         return Promise.resolve(new Response(null, { status: 204 }));
       }
+      // The network down: OpenBot's own check (the deployment) gets no answer either.
+      if (networkDown && !READS.test(path))
+        return Promise.reject(new TypeError("Load failed"));
       if (!READS.test(path))
         return Promise.resolve(new Response(null, { status: 404 }));
       const signal = init?.signal;
@@ -177,8 +186,9 @@ test("a read the page's leaving stops is given up, not failed, and nothing is se
   expect(unhandled).toEqual([]);
 });
 
-test("a read that gets no answer while the page stays is still OpenBot not answering, and reported", async () => {
+test("a read that gets no answer while the page stays, with OpenBot's own check unanswered too, is still OpenBot not answering, and reported", async () => {
   leavingFails = true;
+  networkDown = true;
   const options = tasksListQueryOptions();
   // It waits for OpenBot to answer again (lib/desktop/connection-lost.ts), so it is not awaited.
   void queryClient.fetchQuery(options).catch(() => undefined);
