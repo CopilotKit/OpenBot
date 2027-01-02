@@ -65,7 +65,9 @@ test("a press that opens a view still loading, in act, is noted as dropped work,
   await settleReactWork();
 
   const dropped = takeDroppedSuspense();
-  expect(dropped.some((line) => line.includes("dropped-suspense.test.tsx"))).toBe(true);
+  expect(
+    dropped.some((line) => line.includes("dropped-suspense.test.tsx")),
+  ).toBe(true);
 });
 
 test("the view loaded before the press: nothing is dropped, and its body draws", async () => {

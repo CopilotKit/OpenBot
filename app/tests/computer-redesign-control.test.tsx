@@ -26,11 +26,11 @@ import {
 } from "@/components/redesign-shell/side-panel/side-panel";
 import { COMPUTER_STATE_WORDS } from "@/lib/computers/state-words";
 import { useComputerControl } from "@/lib/computers/use-control";
-import { INBOX_WORDS } from "@/lib/inbox/words";
 import {
   type DeploymentCapabilities,
   deploymentKeys,
 } from "@/lib/deployment/queries";
+import { INBOX_WORDS } from "@/lib/inbox/words";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";

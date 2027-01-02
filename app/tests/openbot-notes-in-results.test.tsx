@@ -11,7 +11,13 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
 import { toVisibleChatItems } from "@/components/channels/chat-messages";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { drewOnScreen } from "@/components/channels/drawn-answers";
@@ -1084,12 +1090,16 @@ test("a repeated how_do_i call draws its card done, with its steps, live and aft
     }),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
-  const view = render(
-    <QueryClientProvider client={queryClient}>
-      <CopilotKitProvider>
-        <RouterProvider router={router} />
-      </CopilotKitProvider>
-    </QueryClientProvider>,
+  // Inside an awaited async act: the cards load where they are drawn (lazy-cards.tsx), and a plain
+  // render's act would drop the render that waits on them (./dropped-suspense.ts).
+  const view = await act(async () =>
+    render(
+      <QueryClientProvider client={queryClient}>
+        <CopilotKitProvider>
+          <RouterProvider router={router} />
+        </CopilotKitProvider>
+      </QueryClientProvider>,
+    ),
   );
   expect(await view.findByText("Open Apps and press Add app.")).toBeTruthy();
   const drawn = () => [
