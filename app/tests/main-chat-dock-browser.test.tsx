@@ -836,7 +836,7 @@ describe.skipIf(!asked)(
  */
 const CUT_OFF =
   "Outcome unknown: this call was started, and the run was cut off before its result was recorded. Nobody knows whether it happened. If it only reads, make it again. If it changes something, do not make it again yet: read the app first to check whether the change is already there, and only make it if it is not.";
-/** The staging subthread's thread, in the history store's dialect: a step, the one Stop cut off, and the Bot's last words. */
+/** The staging subthread's thread, in the history store's dialect: a step, and the one Stop cut off. */
 const STOPPED_THREAD = [
   { id: "brief", role: "user", content: "Draft the pricing page." },
   {
@@ -879,11 +879,7 @@ const STOPPED_THREAD = [
     ],
   },
   { id: "r-fetch", role: "tool", toolCallId: "fetch", content: CUT_OFF },
-  {
-    id: "a-stopped",
-    role: "assistant",
-    content: "Stopped, as you asked. It hadn't finished a step yet.",
-  },
+  // No message of the Stop's: its line is a notice the thread never holds, served on the task.
 ];
 const JOB_STATES = [
   {
@@ -914,6 +910,10 @@ const JOB_STATES = [
       failure: "You stopped it.",
       failedAt: at,
       stoppedAt: at,
+      ending: {
+        text: "Stopped, as you asked. It hadn't finished a step yet.",
+        at,
+      },
     },
     words: null,
     buttons: [],
