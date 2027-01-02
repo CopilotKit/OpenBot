@@ -159,6 +159,7 @@ export function ConversationView({
   pending = false,
   autoFocus = false,
   stopped,
+  sends,
   refusals,
   stoppedNotice,
   carryOn,
@@ -338,6 +339,8 @@ export function ConversationView({
   autoFocus?: boolean;
   /** Why the last turn ended without an answer. Drawn at the end of the transcript, not here. */
   stopped?: Failure;
+  /** How many messages this screen has sent; see the transcript's `sends`. */
+  sends?: number;
   /** Turns the server refused, each under its own message; see the transcript's `refusals`. */
   refusals?: ReadonlyMap<string, string>;
   /** Drawn under `stopped`, or else the latest refusal (the transcript's `stoppedNotice`). */
@@ -1382,6 +1385,7 @@ export function ConversationView({
                   older={older}
                   {...(newer ? { newer } : {})}
                   {...(stopped ? { stopped } : {})}
+                  {...(sends !== undefined ? { sends } : {})}
                   {...(refusals ? { refusals } : {})}
                   {...((stopped || refusals) && stoppedNotice
                     ? { stoppedNotice }

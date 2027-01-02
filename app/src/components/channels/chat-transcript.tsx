@@ -422,6 +422,11 @@ type ChatTranscriptProps = {
   conversationId?: string;
   busy?: boolean;
   /**
+   * How many messages this screen has sent. An ending after one of them is brought into view; one
+   * read in with the conversation's history is not. See `Stopped`'s `bringIntoView`.
+   */
+  sends?: number;
+  /**
    * The `/` commands, as JSON from each command to its name: tells a skill chip from a leading
    * slash, and names the skill on its badge. See `skillLabels`.
    */
@@ -4363,6 +4368,7 @@ export function ChatTranscript({
   threadId,
   conversationId,
   busy = false,
+  sends = 0,
   commandLabels = "",
   intro,
   messages: allMessages,
@@ -4762,8 +4768,24 @@ export function ChatTranscript({
       ? (retryingWords ?? "Thinking")
       : undefined;
   const viewportRef = useRef<HTMLDivElement | null>(null);
-  // The ending this transcript opened on, which is not scrolled to (`Stopped`'s `bringIntoView`).
-  const openedOnEnding = useRef(stopped?.message);
+  /*
+   * WHETHER THE ENDING ON SCREEN FOLLOWS A SEND MADE HERE (`Stopped`'s `bringIntoView`): this screen
+   * sent a message since the last ending was drawn. An ending read in with the conversation's history
+   * (its last turn failed, a message an earlier page never saw leave) arrives a moment after the
+   * screen opens, and was taken for a new one and scrolled to, moving the page just opened.
+   *
+   * Told by the sends, not by the turn running: a send nothing answered fails before any run starts.
+   * Once an ending is drawn (after its row's own effect has brought it into view) the next one waits
+   * for the next send; a send clearing the last ending is counted after the clearing.
+   */
+  const sentSinceEnding = useRef(false);
+  // Each ending, once drawn, is the last one seen.
+  useEffect(() => {
+    if (stopped?.message !== undefined) sentSinceEnding.current = false;
+  }, [stopped?.message]);
+  useEffect(() => {
+    if (sends) sentSinceEnding.current = true;
+  }, [sends]);
   // The new design, on a touch screen: a tap on a message shows its tools (message-tools.tsx).
   useTapShowsTools(viewportRef, redesign);
   // A screen whose header steps aside while reading on a phone is told the scroller (`useConversationReading`).
@@ -5906,7 +5928,7 @@ export function ChatTranscript({
                               onDismiss={onDismissStopped}
                               reason={stopped}
                               bringIntoView={
-                                stopped.message !== openedOnEnding.current &&
+                                sentSinceEnding.current &&
                                 jumpTo === null &&
                                 !showing
                               }

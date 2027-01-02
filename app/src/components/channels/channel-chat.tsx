@@ -1440,6 +1440,8 @@ export function ChannelChat({
    * frame it is sent until `deliver` has put it on the agent, or let it go. See `say`.
    */
   const [outgoing, setOutgoing] = useState<Message | null>(null);
+  /** How many messages this screen has sent: an ending after one is brought into view (the transcript's `sends`). */
+  const [sends, setSends] = useState(0);
   /**
    * The stored history, read alongside the join and drawn while the join replays the thread.
    *
@@ -4649,6 +4651,7 @@ export function ChannelChat({
       role: "user" as const,
     };
     setOutgoing(message);
+    setSends((count) => count + 1);
     setUnsentTurn(null);
     // Kept in this browser until the server has it: a page gone before then never loses it.
     keepUnsent(
@@ -6875,6 +6878,7 @@ export function ChannelChat({
                * run before closing it; see the server.
                */
               stopped={shownStopped ?? undefined}
+              sends={sends}
               // Each turn the server refused, under its own message, kept as later turns are sent.
               refusals={refusalsDrawn}
               /*
