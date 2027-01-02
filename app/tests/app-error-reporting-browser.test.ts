@@ -3,6 +3,7 @@ import { basename, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { appPolicyMeta } from "./app-policy";
+import { NOT_INSTALLED } from "./not-installed";
 import { test } from "./renderer-crash";
 
 /**
@@ -92,6 +93,7 @@ async function bundle(fixture: string, name: string) {
   const built = await Bun.build({
     entrypoints: [join(import.meta.dir, fixture)],
     target: "browser",
+    external: NOT_INSTALLED,
     naming: { entry: `${name}.[ext]`, asset: "[name].[ext]" },
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [

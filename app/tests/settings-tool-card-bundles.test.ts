@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { basename, join } from "node:path";
+import { NOT_INSTALLED } from "./not-installed";
 
 /**
  * The settings tools' chat cards are drawn in every conversation, so whatever bundles a conversation
@@ -29,6 +30,7 @@ test("the settings cards bundle without the app build's brand marks", async () =
       ),
     ],
     target: "browser",
+    external: NOT_INSTALLED,
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     /*
      * Each chunk named after what it came from, not only its content's hash. FOUND IN CI: once the

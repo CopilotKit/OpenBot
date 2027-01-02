@@ -57,6 +57,8 @@ const NOT_A_PERSONS_OWN: Record<string, string> = {
     "hashes of the parts the server holds and the history they belong to: no words",
   "app/src/lib/notifications/reply-notice.ts":
     "replies the signed-in person's own stream announced, waiting on a timer; a sign-out forgets them",
+  "app/src/lib/plain-markdown.ts":
+    "the plain words of markdown, by the markdown itself: it gives back only words its caller already holds, and a sign-out clears it",
   "app/src/lib/requests/which-job.ts":
     "which requests were cancelled: ids, no words",
 };

@@ -2,9 +2,10 @@ import { afterAll, describe, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Frame, Page } from "playwright-core";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { NOT_INSTALLED } from "./not-installed";
+import { test } from "./renderer-crash";
 
 /**
  * An artifact's page opens a site only when the person asks, whatever its HTML does.
@@ -107,6 +108,7 @@ async function bundle(entry: string, format: "iife" | "esm"): Promise<string> {
   const built = await Bun.build({
     entrypoints: [entry],
     target: "browser",
+    external: NOT_INSTALLED,
     format,
     minify: format === "iife",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

@@ -1,14 +1,15 @@
 import { afterAll, describe, expect } from "bun:test";
 import { join } from "node:path";
 import type { Browser, Frame } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import {
   PAGE_FRAME_ALLOW,
   PAGE_FRAME_SANDBOX,
 } from "../src/components/artifacts/viewer/page-frame-policy";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { NOT_INSTALLED } from "./not-installed";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A Bot's deck, a page artifact, takes the whole screen when the person presses its Present, and
@@ -90,6 +91,7 @@ if (asked) {
       join(APP, "src", "lib", "artifacts", "bridge", "page-runtime.ts"),
     ],
     target: "browser",
+    external: NOT_INSTALLED,
     format: "iife",
     minify: true,
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

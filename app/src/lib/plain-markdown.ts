@@ -1,6 +1,7 @@
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
+import { keptByThePage } from "./page-memory";
 
 /**
  * What a Bot wrote in markdown, as the plain words a one-line place shows: a row, a title, a
@@ -80,10 +81,12 @@ const parser = unified().use(remarkParse).use(remarkGfm);
 
 /*
  * The same words are read on every render of every row that shows them; each text is parsed once.
- * Cleared whole when it grows large, which only a very long session reaches.
+ * Cleared whole when it grows large, which only a very long session reaches, and when the page is
+ * forgotten (a sign-out): it holds Bots' words, so the next person on the tab starts with none.
  */
 const cache = new Map<string, string>();
 const CACHE_SIZE = 1000;
+keptByThePage(() => cache.clear());
 
 /** The blocks whose words make one piece each. */
 const PIECES = new Set(["paragraph", "heading", "code", "tableRow"]);

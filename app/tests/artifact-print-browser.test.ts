@@ -11,6 +11,7 @@ import {
 } from "../src/artifact-print/contract";
 import { DASHBOARD, DECK, JOBS } from "./artifact-print.fixture";
 import { marksPlugin } from "./marks-plugin";
+import { NOT_INSTALLED } from "./not-installed";
 import { test } from "./renderer-crash";
 
 /**
@@ -115,6 +116,7 @@ async function openInApp(): Promise<Page> {
   const built = await Bun.build({
     entrypoints: [join(import.meta.dir, "artifact-print-compare.fixture.tsx")],
     target: "browser",
+    external: NOT_INSTALLED,
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [marksPlugin],
   });

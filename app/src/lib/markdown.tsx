@@ -541,7 +541,13 @@ export const markdownComponents = {
   // Streamdown's table, whose Copy and Download keep the table's links (`lib/markdown-table.tsx`).
   table: MarkdownTable,
   thead: MarkdownTableHead,
-  a: ({ href, children, ...rest }: ComponentProps<"a">) => {
+  a: ({
+    href,
+    children,
+    // The markdown's own tree node, which Streamdown hands every component: not an attribute.
+    node: _node,
+    ...rest
+  }: ComponentProps<"a"> & { node?: unknown }) => {
     const path = inAppPath(href);
     const file = path === null ? null : fileAddress(path);
     if (file !== null)

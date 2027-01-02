@@ -516,9 +516,15 @@ test("a connected Bot's own approval is answered from the dock with Allow, sent 
   const { dock } = await drawn(
     "a connected Bot's own approval, drawn on screen",
   );
-  within(dock).getByRole("heading", {
-    name: "May I send the weekly summary to team@example.com?",
-  });
+  /*
+   * The card's heading, by its words. Not by its accessible name: the heading draws the Bot's words as
+   * the chat does, so the address is a link, and happy-dom gives a link no display, which the
+   * accessible-name rules read as a block and set apart with a space ("team@example.com ?"). A
+   * browser gives a link `display: inline`, and names it as written.
+   */
+  expect(within(dock).getByRole("heading", { level: 3 }).textContent).toBe(
+    "May I send the weekly summary to team@example.com?",
+  );
   within(dock).getByRole("button", { name: "Don't allow" });
   await userEvent
     .setup({ document })

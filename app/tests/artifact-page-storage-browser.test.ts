@@ -2,8 +2,9 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserType, Frame, Page } from "playwright-core";
-import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { NOT_INSTALLED } from "./not-installed";
+import { test } from "./renderer-crash";
 
 /**
  * A page artifact that keeps its state the browser's ordinary way, in the viewer's sandbox, in
@@ -70,6 +71,7 @@ async function bundle(entry: string, format: "iife" | "esm"): Promise<string> {
   const built = await Bun.build({
     entrypoints: [entry],
     target: "browser",
+    external: NOT_INSTALLED,
     format,
     minify: format === "iife",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

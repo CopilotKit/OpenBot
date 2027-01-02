@@ -13,6 +13,7 @@ import {
 } from "./bot-page-focus-browser.data";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { NOT_INSTALLED } from "./not-installed";
 import { engines, style } from "./press-at-once.harness";
 import { test } from "./renderer-crash";
 
@@ -78,6 +79,7 @@ beforeAll(async () => {
       join(import.meta.dir, "../src/lib/artifacts/bridge/page-runtime.ts"),
     ],
     target: "browser",
+    external: NOT_INSTALLED,
     format: "iife",
     minify: true,
   });

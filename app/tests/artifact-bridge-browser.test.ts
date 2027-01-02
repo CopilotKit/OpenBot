@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Browser, Frame, Page } from "playwright-core";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { NOT_INSTALLED } from "./not-installed";
 import { test } from "./renderer-crash";
 
 /**
@@ -35,6 +36,7 @@ async function bundle(entry: string, format: "iife" | "esm"): Promise<string> {
   const built = await Bun.build({
     entrypoints: [entry],
     target: "browser",
+    external: NOT_INSTALLED,
     format,
     minify: format === "iife",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
