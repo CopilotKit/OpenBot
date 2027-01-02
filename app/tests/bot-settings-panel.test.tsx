@@ -53,6 +53,7 @@ import {
 import { OrganizationsServed } from "./organizations-served";
 import { panelViewsLoaded } from "./panel-views";
 import { settleReactWork } from "./settle-react-work";
+import { whenReady } from "./stop-when-ready";
 
 /**
  * Bot settings in the new design's side panel, through the real panel and the real Bots API calls:
@@ -1156,8 +1157,11 @@ test("Pause computer pauses the Bot's computer for the person, and Resume comput
     within(page).queryByRole("button", { name: /^Pause computer/ }),
   ).toBeNull();
 
+  // Resume in Pause's place takes a press once the rest of a double click has passed (lib/swap-press.ts).
   fireEvent.click(
-    within(page).getByRole("button", { name: /^Resume computer/ }),
+    await whenReady(
+      within(page).getByRole("button", { name: /^Resume computer/ }),
+    ),
   );
   await waitFor(() =>
     expect(
