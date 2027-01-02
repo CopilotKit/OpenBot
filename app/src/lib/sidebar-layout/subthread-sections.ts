@@ -31,11 +31,12 @@ export const DRIVER_FILTER_LABEL: Record<DriverFilter, string> = {
   all: "All subthreads",
 };
 
-/** What a list says when the filter leaves nothing. */
-export const DRIVER_FILTER_EMPTY: Record<DriverFilter, string> = {
-  you: "Subthreads you start or take over appear here.",
-  bot: "No Bot is driving a subthread here.",
-  all: "No subthreads yet.",
+const INTRO =
+  "Start a subthread to keep a new topic separate from your main chat.";
+const DRIVER_FILTER_EMPTY: Record<DriverFilter, string> = {
+  you: "Use a subthread to explore a topic without losing your place in the main chat.",
+  bot: "When a Bot drives a subthread, you can follow its work here.",
+  all: INTRO,
 };
 
 /** The server's `driver` value a filter asks for, or none for every subthread. */
@@ -178,63 +179,24 @@ export function pinMoveRequest(
     : { after: rest[to - 1] as string };
 }
 
-/**
- * What a list with nothing under its filter says, the same on a phone and a computer:
- *
- * - `none`: the list shows something (in any section), so no empty state.
- * - `empty`: nothing in the list at all, whoever drives it: the scope's empty list (`words`).
- * - `filtered`: the filter left nothing out of subthreads that are there: the design's words for the
- *   filter, and where the others are counted, a way to them (`show`: "Show 5 driven by Bots").
- *
- * `shown` is every row the list draws under the filter, Pinned and For review included: as the
- * design's list (chatGroups.render) says nothing while any row matches.
- */
+/** An empty list and a filter with no matches need different guidance. Count all sections. */
 export type ListEmptyState =
   | { kind: "none" }
-  | { kind: "empty"; words: string }
-  | {
-      kind: "filtered";
-      words: string;
-      show: { filter: DriverFilter; count: number; label: string } | null;
-    };
+  | { kind: "empty" | "filtered"; words: string };
 
 export function listEmptyState({
   shown,
   filter,
   counts,
-  home,
 }: {
   shown: number;
   filter: DriverFilter;
   /** The filter's counts, where known for certain, else null. */
   counts: Record<DriverFilter, number | null> | null;
-  /** Home's list of every Bot's subthreads, else one Bot's. */
-  home: boolean;
 }): ListEmptyState {
   if (shown > 0) return { kind: "none" };
-  if (counts?.all === 0)
-    return {
-      kind: "empty",
-      words: home ? DRIVER_FILTER_EMPTY.all : DRIVER_FILTER_EMPTY.you,
-    };
-  const other: DriverFilter | null =
-    filter === "you" ? "bot" : filter === "bot" ? "you" : null;
-  const count = other ? (counts?.[other] ?? null) : null;
-  return {
-    kind: "filtered",
-    words: DRIVER_FILTER_EMPTY[filter],
-    show:
-      other && count
-        ? {
-            filter: other,
-            count,
-            label:
-              other === "bot"
-                ? `Show ${count} driven by Bots`
-                : `Show ${count} you're driving`,
-          }
-        : null,
-  };
+  if (counts?.all === 0) return { kind: "empty", words: INTRO };
+  return { kind: "filtered", words: DRIVER_FILTER_EMPTY[filter] };
 }
 
 /** What a keyboard move of a pin announces. */

@@ -1,6 +1,8 @@
 import { localStore } from "@openbot/shared/browser-storage";
 import { useState } from "react";
 import { IconBell, IconX } from "@/components/icons";
+import { TopBanner } from "@/components/layout/top-banner";
+import { focusConversation } from "@/components/redesign-shell/skip-links";
 import { Button } from "@/components/ui/button";
 import { failureSaid } from "@/lib/load-failure";
 import { NOT_ALLOWED } from "@/lib/web-push/mutations";
@@ -43,17 +45,14 @@ export function markNotifyPromptAnswered() {
  * afterwards. On an iPhone or iPad, where a button can't work yet, it says what to do first, with
  * Dismiss beside it.
  */
-export function NotifyPrompt() {
+export function NotifyPrompt({ banner = false }: { banner?: boolean } = {}) {
   const { offer, turnOn, pending, error } = useNotificationsOffer();
   const [dismissed, setDismissed] = useState(notifyPromptAnswered);
   if (offer === null || dismissed) return null;
   // A prompt closed or refused is an answer, said by hiding the offer, not as a failure.
   const failed = error && error.message !== NOT_ALLOWED ? error : null;
-  return (
-    <div
-      className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 rounded-t-xl border-border border-b bg-muted/35 px-3 py-1.5"
-      data-notify-prompt=""
-    >
+  const contents = (
+    <>
       <IconBell aria-hidden className="size-4 text-muted-foreground" />
       <div className="min-w-0 text-sm">
         <p className="text-pretty text-muted-foreground leading-snug">
@@ -72,12 +71,23 @@ export function NotifyPrompt() {
           <Button
             aria-label="Enable notifications"
             disabled={pending}
-            onClick={() => {
+            onClick={(event) => {
               markNotifyPromptAnswered();
+              const button = event.currentTarget;
+              const keyboard = event.detail === 0;
               turnOn(({ failed }) => {
                 // A prompt closed without an answer leaves the browser at "default": hide it anyway.
-                if (!failed || failed.message === NOT_ALLOWED)
+                if (!failed || failed.message === NOT_ALLOWED) {
+                  if (
+                    banner &&
+                    keyboard &&
+                    button.isConnected &&
+                    (document.activeElement === button ||
+                      document.activeElement === document.body)
+                  )
+                    focusConversation();
                   setDismissed(true);
+                }
               });
             }}
             size="sm"
@@ -90,8 +100,9 @@ export function NotifyPrompt() {
         <Button
           aria-label="Dismiss notifications"
           className="text-muted-foreground"
-          onClick={() => {
+          onClick={(event) => {
             markNotifyPromptAnswered();
+            if (banner && event.detail === 0) focusConversation();
             setDismissed(true);
           }}
           size="icon-sm"
@@ -107,6 +118,22 @@ export function NotifyPrompt() {
           {failureSaid(failed)}
         </p>
       ) : null}
+    </>
+  );
+  return banner ? (
+    <TopBanner
+      aria-label="Notification preferences"
+      className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2"
+      data-notify-prompt=""
+    >
+      {contents}
+    </TopBanner>
+  ) : (
+    <div
+      className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 rounded-t-xl border-border border-b bg-muted/35 px-3 py-1.5"
+      data-notify-prompt=""
+    >
+      {contents}
     </div>
   );
 }

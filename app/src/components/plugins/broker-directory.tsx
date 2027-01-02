@@ -11,13 +11,13 @@ import {
   useAppsSearch,
 } from "@/components/connections/apps-toolbar";
 import { IconKey, IconPlug, IconSearch } from "@/components/icons";
+import { PageSearch } from "@/components/layout/page-search";
 import {
   PageEmpty,
   PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-import { PageSearch } from "@/components/layout/page-search";
 import type { ConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
 import { DirectoryMark } from "@/components/plugins/directory-mark";
 import { KeyVersionLine } from "@/components/plugins/key-version";
@@ -72,7 +72,7 @@ import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { CONNECT_PRESSED } from "@/lib/connections/connect-press";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
 import { loadFailure } from "@/lib/load-failure";
-import { useManagePaths } from "@/lib/manage-paths";
+import { type ManagePaths, useManagePaths } from "@/lib/manage-paths";
 import { sentTo } from "@/lib/organizations/admin-names";
 import { useOrganizationAdmins } from "@/lib/organizations/queries";
 import {
@@ -185,6 +185,24 @@ export function directoryPressMode(input: {
     : "request";
 }
 
+/** The directory's title and Back link are available even if setup cannot be read. */
+export function directoryHeading(
+  place: DirectoryPlace,
+  provider: PluginsProvider,
+  paths: ManagePaths,
+) {
+  if (place === "connections")
+    return {
+      backButton: { label: "Connectors", linkProps: { to: "/connections" } },
+      phoneTitle: "Add connector",
+      title: "Add connector",
+    } as const;
+  return {
+    backButton: { label: paths.pluginsLabel, linkProps: paths.plugins() },
+    title: providerVocabulary(provider).directoryLabel,
+  };
+}
+
 export function BrokerDirectory({
   provider,
   place = "admin",
@@ -193,7 +211,6 @@ export function BrokerDirectory({
   place?: DirectoryPlace;
 }) {
   const paths = useManagePaths();
-  const { directoryLabel } = providerVocabulary(provider);
   const [search, setSearch] = useAppsSearch();
   /*
    * Debounced, as on People, and for a stronger reason: every distinct term is a cache key of its
@@ -784,31 +801,22 @@ export function BrokerDirectory({
       {tab.consentStep}
     </>
   );
-  if (drawn)
+  if (discover && !drawn)
     return (
-      <PageShell
-        backButton={{ label: "Connectors", linkProps: { to: "/connections" } }}
-        phoneTitle="Add connector"
-        title="Add connector"
+      <PluginsPage
+        active="apps"
+        add={mode === "connect" ? <AddCustomMcpItem /> : undefined}
+        onSearch={setSearch}
+        search={search}
+        toolbarRef={toolbar}
       >
         {content}
-      </PageShell>
+      </PluginsPage>
     );
-  return discover ? (
-    <PluginsPage
-      active="apps"
-      add={mode === "connect" ? <AddCustomMcpItem /> : undefined}
-      onSearch={setSearch}
-      search={search}
-      toolbarRef={toolbar}
-    >
-      {content}
-    </PluginsPage>
-  ) : (
+  return (
     <PageShell
-      backButton={{ label: paths.pluginsLabel, linkProps: paths.plugins() }}
-      description={description.page}
-      title={directoryLabel}
+      {...directoryHeading(place, provider, paths)}
+      description={drawn ? undefined : description.page}
     >
       {content}
     </PageShell>

@@ -468,6 +468,313 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
           }
         }, 120_000);
 
+    for (const bucket of ["pinned", "review"] as const)
+      test(`a complete page of ${bucket} rows still reaches older subthreads, in ${engine}`, async () => {
+        const page = await open(engine, `${ATLAS}&served=1&pages=${bucket}`);
+        try {
+          expect(await rowsOf(page, bucket)).toHaveLength(50);
+          expect((await reads(page)).some((q) => q.cursor)).toBe(false);
+          await page.locator("#topicList").evaluate((list) => {
+            list.scrollTop = list.scrollHeight;
+          });
+          await expectSettled(() => rowsOf(page, "recent")).toContain(
+            "bot_atlas_c50",
+          );
+          expect(
+            (await reads(page)).filter((q) => q.cursor).map((q) => q.cursor),
+          ).toEqual(["50"]);
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+
+    test(`All Bots names the subthread, Bot and request shown on its two lines, in ${engine}`, async () => {
+      // The conversation itself asks for approval. Its Inbox entry is not loaded.
+      const page = await open(
+        engine,
+        "/?frame=phone&served=1&pages=review",
+        "dark",
+        390,
+        "#open-phone-rows",
+      );
+      try {
+        await page.locator("#open-phone-rows").click();
+        const review = page.locator('#phoneTopics [data-bucket="review"]');
+        const row = review.locator('[data-ref="bot_atlas_c0"]');
+        await row.waitFor();
+        await still(page);
+        const title = await row.locator(".topic-title").innerText();
+        const detail = await row.locator(".topic-bot").innerText();
+        // A speech command must find two separate words where the visual line breaks.
+        const spoken = await row.locator(".topic-text").textContent();
+        expect(spoken).toBe(`${title} ${detail}`);
+        await expectSettled(() => row.getAttribute("data-state-key")).toBe(
+          "approval",
+        );
+        const request = await row.locator(".row-flag").getAttribute("title");
+        expect(detail).toBe(`Atlas · ${request}`);
+        await review
+          .getByRole("button", { name: `${title}, ${detail}`, exact: true })
+          .waitFor();
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    for (const width of [1440, 390] as const)
+      test(`50 pins and 950 waiting subthreads stay reachable without drawing them all, ${width}px in ${engine}`, async () => {
+        const phone = width === 390;
+        const host = phone ? "#phoneTopics" : "#topicList";
+        const page = await open(
+          engine,
+          `${phone ? "/?frame=phone" : ATLAS}&served=1&pages=full`,
+          phone ? "dark" : "light",
+          width,
+          phone ? "#open-phone-rows" : undefined,
+        );
+        try {
+          if (phone) await page.locator("#open-phone-rows").click();
+          const list = page
+            .getByRole("navigation", { name: "Subthreads", exact: true })
+            .locator(host);
+          const pins = list.getByRole("group", { name: "Pinned", exact: true });
+          const review = list.getByRole("group", {
+            name: "For review",
+            exact: true,
+          });
+          const topics = review.locator("button[data-topic]");
+          await pins.locator("button[data-topic]").last().waitFor();
+          await still(page);
+          await expectSettled(() =>
+            pins.locator("button[data-topic]").count(),
+          ).toBe(50);
+          // Twenty server pages. Each scroll to the end has to reach the next page, even when the
+          // first is all pins and every subsequent page contains requests for review.
+          const held = review.locator('[data-ref="bot_atlas_c75"]');
+          for (let i = 1; i < 20; i++) {
+            // The next page sorts before this row. Keep its focus as a short review becomes long.
+            if (i === 2) {
+              await held.focus();
+              await still(page);
+            }
+            await list.evaluate((el) => {
+              el.scrollTop = el.scrollHeight;
+            });
+            // Measuring a new window can change the scroll height before the next page arrives.
+            await expectSettled(() =>
+              review.getByRole("listitem").last().getAttribute("aria-posinset"),
+            ).toBe(String(i * 50));
+            await still(page);
+            if (i === 2) {
+              await expectSettled(() =>
+                page.evaluate(() => {
+                  const active = document.activeElement;
+                  const item = active?.closest("li");
+                  return [
+                    active?.getAttribute("data-ref"),
+                    item?.getAttribute("aria-posinset"),
+                    item?.getAttribute("aria-setsize"),
+                  ];
+                }),
+              ).toEqual(["bot_atlas_c75", "76", "-1"]);
+            }
+          }
+          const last = review.getByRole("button", {
+            name: /^Atlas subthread 999(,|$)/,
+          });
+          await last.waitFor();
+          await list.evaluate((el) => {
+            el.scrollTop = el.scrollHeight;
+          });
+          await still(page);
+          expect(
+            (await reads(page))
+              .filter((q) => q.subthreads === "true" && q.cursor)
+              .map((q) => q.cursor),
+          ).toEqual(Array.from({ length: 19 }, (_, i) => String((i + 1) * 50)));
+          if (shots) {
+            mkdirSync(shots, { recursive: true });
+            await page.screenshot({
+              path: join(shots, `review-end-${width}-${engine}.png`),
+            });
+          }
+          await expectSettled(() => topics.count()).toBeLessThan(70);
+          expect(
+            await last.evaluate((el) => {
+              const box = el.getBoundingClientRect();
+              const list = el
+                .closest("[data-scroll-root]")
+                ?.getBoundingClientRect();
+              return list && box.top >= list.top && box.bottom <= list.bottom;
+            }),
+          ).toBe(true);
+          await review
+            .getByRole("listitem")
+            .and(page.locator('[aria-posinset="950"][aria-setsize="950"]'))
+            .getByRole("button", { name: /^Atlas subthread 999(,|$)/ })
+            .waitFor();
+          await last.focus();
+          await list.evaluate((el) => {
+            el.scrollTop = 0;
+          });
+          await still(page);
+          // The far end is still focused. Shift+Tab must reach its neighbour, not the visible page.
+          await page.keyboard.press(
+            engine === "webkit" ? "Shift+Alt+Tab" : "Shift+Tab",
+          );
+          await expectSettled(() =>
+            page.evaluate(() =>
+              document.activeElement
+                ?.closest("[data-chat-key]")
+                ?.getAttribute("data-chat-key"),
+            ),
+          ).toBe("bot_atlas_c998");
+          await expectSettled(() => topics.count()).toBeLessThan(70);
+
+          // The pin limit belongs to the whole organization. Keep its full order and shortcuts.
+          const first = pins.locator('[data-ref="bot_atlas_c0"]');
+          await first.press("Alt+ArrowDown");
+          await expectSettled(() => said(page)).toBe(
+            "Atlas subthread 0, pinned position 2 of 50",
+          );
+          await expectSettled(() =>
+            first.evaluate((el) => el === document.activeElement),
+          ).toBe(true);
+          await expectSettled(() =>
+            pins.locator("button[data-topic]").nth(1).getAttribute("data-ref"),
+          ).toBe("bot_atlas_c0");
+
+          // Move that pin across several screens while the long review is still present.
+          await first.evaluate((el) => el.scrollIntoView({ block: "center" }));
+          const grip = await box(
+            page,
+            `${host} [data-chat-key="bot_atlas_c0"] .pin-grip`,
+          );
+          const x = grip.x + grip.width / 2;
+          const y = grip.y + grip.height / 2;
+          await page.mouse.move(x, y);
+          await page.mouse.down();
+          await page.mouse.move(x, y + 14, { steps: 3 });
+          await pins.locator("[data-lifting]").waitFor();
+          await pins
+            .locator('[data-ref="bot_atlas_c40"]')
+            .evaluate((el) => el.scrollIntoView({ block: "center" }));
+          const target = await box(page, `${host} [data-ref="bot_atlas_c40"]`);
+          await page.mouse.move(x, target.y + target.height / 2, { steps: 6 });
+          await page.mouse.up();
+          await expectSettled(() =>
+            pins.locator("button[data-topic]").nth(40).getAttribute("data-ref"),
+          ).toBe("bot_atlas_c0");
+          expect(
+            (await writes(page))
+              .filter((write) => write.method === "PUT")
+              .map((write) => write.body),
+          ).toEqual([{ after: "bot_atlas_c1" }, { after: "bot_atlas_c40" }]);
+
+          // A pinned question returns below all 50 approvals. Follow it beyond the visible rows.
+          await pins.locator('[data-ref="bot_atlas_c19"]').press("Shift+F10");
+          await page.locator('[data-action="pin"]').press("Enter");
+          await expectSettled(() =>
+            pins.locator("button[data-topic]").count(),
+          ).toBe(49);
+          await still(page);
+          await review
+            .getByRole("listitem")
+            .and(page.locator('[aria-posinset="51"]'))
+            .locator('[data-ref="bot_atlas_c19"]:focus')
+            .waitFor();
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+
+    test(`two hidden pages leave the person in control of loading more, in ${engine}`, async () => {
+      const page = await open(
+        engine,
+        "/?pages=hidden",
+        "light",
+        1440,
+        "#topicList [data-driver-filter]",
+      );
+      try {
+        const cursors = async () =>
+          (await reads(page)).filter((q) => q.cursor).map((q) => q.cursor);
+        await expectSettled(cursors).toEqual(["50"]);
+        await still(page);
+        expect(await cursors()).toEqual(["50"]);
+        await page
+          .getByRole("button", { name: "Load older subthreads" })
+          .press("Enter");
+        await expectSettled(() => rowsOf(page, "recent")).toContain(
+          "bot_atlas_c100",
+        );
+        await page
+          .locator('#topicList [data-ref="bot_atlas_c100"]:focus')
+          .waitFor();
+        expect(await cursors()).toEqual(["50", "100"]);
+        await expectSettled(() =>
+          page
+            .locator("#topicList [data-driver-filter]")
+            .getAttribute("data-driver-filter"),
+        ).toBe("you");
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    test(`Tab at a slow page boundary continues at the next subthread when it arrives, in ${engine}`, async () => {
+      const page = await open(engine, `${ATLAS}&served=1&pages=held`);
+      try {
+        const list = page.locator("#topicList");
+        await list.evaluate((el) => {
+          el.scrollTop = el.scrollHeight;
+        });
+        const pager = list.locator('button[aria-busy="true"]');
+        await pager.waitFor();
+        await list
+          .locator('[data-chat-key="bot_atlas_c49"] [data-row-pin]')
+          .focus();
+        await page.keyboard.press(engine === "webkit" ? "Alt+Tab" : "Tab");
+        // The server is holding page two. Tab must land on the pager and stay in the list.
+        await expectSettled(() =>
+          pager.evaluate((button) => button === document.activeElement),
+        ).toBe(true);
+        await page.evaluate(() =>
+          (window as unknown as { releasePage: () => void }).releasePage(),
+        );
+        await list.locator('[data-ref="bot_atlas_c50"]:focus').waitFor();
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    for (const response of ["repeated", "error"] as const)
+      test(`the ${response} cursor response stops automatic paging, in ${engine}`, async () => {
+        const page = await open(engine, `${ATLAS}&served=1&pages=${response}`);
+        try {
+          await page.locator("#topicList").evaluate((list) => {
+            list.scrollTop = list.scrollHeight;
+          });
+          if (response === "error")
+            await page.locator('#topicList [role="alert"]').waitFor();
+          else
+            await expectSettled(() => rowsOf(page, "recent")).toEqual([
+              "bot_atlas_c50",
+            ]);
+          await still(page);
+          expect(await rowsOf(page, "pinned")).toHaveLength(50);
+          // The app's shared QueryClient retries a failed read once.
+          expect(
+            (await reads(page)).filter((q) => q.cursor).map((q) => q.cursor),
+          ).toEqual(response === "error" ? ["50", "50"] : ["50"]);
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Load older subthreads" }).count(),
+          ).toBe(0);
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+
     test(`Subthreads draws only the rows in sight and reads on as its end nears, in ${engine}`, async () => {
       const page = await open(engine, ATLAS);
       try {
@@ -562,9 +869,14 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
           window.appNavigate?.("/bot?agent=bot_juno"),
         );
         await expectSettled(() => agent(computer)).toBe("bot_juno");
-        await expectSettled(() => recentRows(computer, "#topicList")).not.toBe(
-          0,
-        );
+        // Require Juno's own rows, so a frame still showing Atlas cannot satisfy the check.
+        await expectSettled(() => rowsOf(computer, "review")).toEqual([
+          "bot_juno_c0",
+          "bot_juno_c2",
+        ]);
+        await expectSettled(() => rowsOf(computer, "recent")).toEqual([
+          "bot_juno_c4",
+        ]);
         const before = (await reads(computer)).length;
         await computer.evaluate(() =>
           window.appNavigate?.("/bot?agent=bot_atlas"),
@@ -593,10 +905,27 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
         await expectSettled(() =>
           count("bot_juno_c0").getAttribute("data-mentions"),
         ).toBe("3");
-        // The count is said as the pill says it: what's under test is the cap.
-        await expectSettled(() => count("bot_juno_c2").textContent()).toBe(
-          "99+",
-        );
+        // The exact count is spoken once. The visible 99+ pill must not run into the title.
+        await page
+          .getByRole("button", { name: /^Juno subthread 2, .*120 mentions/ })
+          .waitFor();
+        const labels = await page
+          .locator("#topicList button[data-topic] .mention-count")
+          .evaluateAll((badges) =>
+            badges.map((badge) => {
+              const row = badge.closest("button");
+              return {
+                titleOnly:
+                  row?.textContent ===
+                  row?.querySelector(".topic-title")?.textContent,
+                badge: getComputedStyle(badge, "::before").content,
+              };
+            }),
+          );
+        expect(labels).toEqual([
+          { titleOnly: true, badge: '"3"' },
+          { titleOnly: true, badge: '"99+"' },
+        ]);
 
         // Opened, it is read: the server is told, and its count goes; the other's stays.
         await page.locator('#topicList button[data-ref="bot_juno_c0"]').click();

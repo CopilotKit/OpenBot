@@ -166,3 +166,30 @@
   z-index: 40;
   box-shadow: var(--shadow-desk);
 }
+
+/* A slow first read gets two gentle pulses. Keep the reserved columns if it takes longer. */
+@keyframes frame-breathe {
+  0% {
+    opacity: 0;
+  }
+  5%,
+  50%,
+  100% {
+    opacity: 1;
+  }
+  25%,
+  75% {
+    opacity: 0.55;
+  }
+}
+
+[data-frame-placeholder] [data-slot="skeleton"] {
+  animation: none;
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-frame-placeholder] [data-slot="skeleton"] {
+    animation: frame-breathe 2800ms ease-in-out 160ms backwards;
+  }
+}

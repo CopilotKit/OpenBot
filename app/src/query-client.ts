@@ -508,8 +508,10 @@ function askWhetherStillMemberWhenRefused(
   error: unknown,
   queryKey: QueryKey | undefined,
 ): void {
-  if (!refusedInOrganization(error) || queryKey?.[0] === "organizations")
-    return;
+  if (!refusedInOrganization(error)) return;
+  // Members and sent invitations also start with "organizations". Either can be the first
+  // request refused after an admin removes the person working in Settings.
+  if (queryKey?.[0] === "organizations" && queryKey[1] === "mine") return;
   void askWhetherStillMember(queryClient);
 }
 

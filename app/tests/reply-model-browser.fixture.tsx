@@ -121,6 +121,7 @@ queryClient.setQueryData(agentListQueryOptions().queryKey, [
 document.documentElement.dataset.redesign = "";
 
 const before = new URLSearchParams(location.search).has("before");
+const subthread = new URLSearchParams(location.search).has("subthread");
 
 function Chat() {
   return (
@@ -136,6 +137,7 @@ function Chat() {
       >
         <ChatTranscript
           label="Messages"
+          mainChat={!subthread}
           messages={messages}
           restoring={false}
           threadId={THREAD}

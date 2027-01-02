@@ -13,9 +13,11 @@ import { GroupChat } from "@/components/channels/group-chat";
 import { FollowRunContext } from "@/components/channels/use-shared-turn-streams";
 import { GALLERY as CHARTS } from "@/components/gallery/charts";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { agentListQueryOptions } from "@/lib/agents/queries";
 import { ActiveBotProvider } from "@/lib/copilot/active-bot";
 import { GALLERY_COMPONENTS } from "@/lib/copilot/gallery-registry";
 import { GalleryTools } from "@/lib/copilot/gallery-tools";
+import { deploymentKeys } from "@/lib/deployment/queries";
 import type { AgUiFrameEvent } from "@/lib/live/run-reply";
 import type { followRun, RunEnd } from "@/lib/live/run-stream";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -38,6 +40,10 @@ setCurrentOrganization("default");
 GALLERY_COMPONENTS.push(...CHARTS);
 
 const screen = new URLSearchParams(location.search).get("screen") ?? "one";
+if (new URLSearchParams(location.search).has("redesign")) {
+  document.documentElement.dataset.redesign = "";
+  queryClient.setQueryData(deploymentKeys.redesign("default"), true);
+}
 
 declare global {
   interface Window {
@@ -45,11 +51,18 @@ declare global {
     endRun: (why: RunEnd) => void;
     /** Whether the page follows a run, so `say` reaches it. */
     following: boolean;
+    changeChartFinish: (finish: string) => void;
   }
 }
 window.say = () => {};
 window.endRun = () => {};
 window.following = false;
+// The updated Bot list the app receives after a finish is saved.
+window.changeChartFinish = (finish) => {
+  queryClient.setQueryData(agentListQueryOptions().queryKey, (bots) =>
+    bots?.map((bot) => (bot.id === "ada" ? { ...bot, finish } : bot)),
+  );
+};
 
 /** The run a running line follows: whatever the test says next. */
 const follow: typeof followRun = (input) => {
