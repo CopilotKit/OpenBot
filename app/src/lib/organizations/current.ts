@@ -12,8 +12,9 @@
  * before any screen draws (lib/auth/queries.ts, `signedInUser`).
  *
  * A module and not a query's data, because a cache key has to be written before a request is made,
- * and because the query client itself reads it. It imports nothing, so anything may import it.
+ * and because the query client itself reads it. No imports from the app, so anything may import it.
  */
+import { CancelledError } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
 type Listener = (
@@ -22,11 +23,21 @@ type Listener = (
 ) => void;
 
 let current: string | undefined;
+let visit = new AbortController();
 const listeners = new Set<Listener>();
 
 /** The organization the person is working in, or undefined until their organizations have been read. */
 export function currentOrganizationId(): string | undefined {
   return current;
+}
+
+/**
+ * Capture at the press, before awaiting anything. Leaving the organization retires the visit even
+ * on a trip straight back to it. Check it before a later step, cache write, notice or navigation.
+ * Giving up the reply cannot undo a write the server has already taken.
+ */
+export function organizationSignal(): AbortSignal {
+  return visit.signal;
 }
 
 /**
@@ -46,7 +57,10 @@ export function organizationId(): string {
 export function setCurrentOrganization(id: string | undefined): void {
   if (id === current) return;
   const previous = current;
+  const left = visit;
+  visit = new AbortController();
   current = id;
+  left.abort(new CancelledError({ silent: true }));
   for (const listener of [...listeners]) listener(id, previous);
 }
 

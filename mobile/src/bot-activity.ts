@@ -9,6 +9,7 @@
 import type { BotActivity, BotActivityItem, Task } from "./api/generated/model";
 import { stoppedLabel } from "./routines";
 import { INBOX_WORDS } from "./shared-copy/inbox-words";
+import { JOB_DONE_WORD, JOB_STOPPED_WORD } from "./shared-copy/job-end-words";
 
 export type ActivityGroupId =
   | "needs_you"
@@ -96,10 +97,10 @@ export function taskLabel(
   task: Pick<Task, "status" | "stoppedAt" | "stopReason">,
   group: ActivityGroupId,
 ): string | undefined {
-  if (stoppedByYou(task)) return "Stopped";
+  if (stoppedByYou(task)) return JOB_STOPPED_WORD;
   // OpenBot stopped it: why, in a few words.
   if (task.status === "stopped") return stoppedLabel(task.stopReason);
-  if (group === "done") return "Done";
+  if (group === "done") return JOB_DONE_WORD;
   return TASK_LABEL[task.status];
 }
 

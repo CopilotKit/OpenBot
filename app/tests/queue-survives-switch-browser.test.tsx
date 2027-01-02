@@ -534,6 +534,53 @@ describe.skipIf(!asked)("A message queued while the Bot works", () => {
         }
       }, 90_000);
 
+      for (const away of [false, true])
+        test(`waits through a page departure ${away ? "while away" : "while open"} and goes once when the page returns, in ${engine}, ${window.theme}, ${window.width}px`, async () => {
+          scene = fresh();
+          const page = await open();
+          try {
+            await queueWhileWorking(page);
+            if (away) await toResearch(page);
+            // Hold open the gap a reload races through, from beforeunload to the new page.
+            await page.evaluate(() =>
+              globalThis.dispatchEvent(new Event("beforeunload")),
+            );
+            const finished = page.waitForResponse(
+              (response) =>
+                response.url().endsWith(`/${LAUNCH}/signal-busy`) &&
+                response.request().postDataJSON().busy === false,
+            );
+            scene.finish?.();
+            await finished;
+            // This tab's queue is still the only owner, even when another chat is open.
+            const queued = await page.evaluate(() =>
+              Object.entries(sessionStorage)
+                .filter(([key]) => key.startsWith("openbot:queued:"))
+                .flatMap(([, value]) => JSON.parse(value))
+                .map((message) => message.text),
+            );
+            expect(queued).toEqual([FOLLOW]);
+            expect(followUps()).toHaveLength(0);
+            // A page restored from the back-forward cache resumes the same queue.
+            await page.evaluate(() =>
+              globalThis.dispatchEvent(new Event("pageshow")),
+            );
+            if (away) {
+              await waitUntil(
+                () => followUps().length > 0,
+                "the queued message sent from the restored page",
+                { every: 100 },
+              );
+              await go(page, `/channel/${LAUNCH}`);
+            }
+            await page.getByText(ANSWERED).waitFor({ timeout: 20_000 });
+            await queuedRow(page).waitFor({ state: "detached" });
+            expect(followUps()).toHaveLength(1);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
       test(`is still queued after a reload, and goes once the conversation is free, in ${engine}, ${window.theme}, ${window.width}px`, async () => {
         scene = fresh();
         const page = await open();

@@ -12,13 +12,26 @@ import {
   RouterProvider,
   useParams,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FirstGreeting } from "@/components/bots/first-greeting";
+import {
+  followUpDraftKey,
+  forgetHeldFilesInMemory,
+  hasUnsentDraft,
+} from "@/components/channels/composer/saved-draft";
 import { takeSendOnOpen } from "@/components/channels/composer/send-on-open";
 import { takeFirstMessage } from "@/components/channels/transcript-messages";
 import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
 import { useStartSubthread } from "@/components/main-chat/use-start-subthread";
+import { OrganizationBoundary } from "@/components/organizations/organization-boundary";
 import { RailFooter } from "@/components/redesign-shell/bot-rail/rail-footer";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
 import {
@@ -37,10 +50,21 @@ import {
   type DeploymentCapabilities,
   deploymentKeys,
 } from "@/lib/deployment/queries";
-import { currentOrganizationId } from "@/lib/organizations/current";
+import { mainChatKeys } from "@/lib/main-chat/queries";
+import {
+  currentOrganizationId,
+  setCurrentOrganization,
+} from "@/lib/organizations/current";
+import { cardNeededShown, hideCardNeeded } from "@/lib/plan/card-needed";
+import { queryClient as appClient } from "@/query-client";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { Route as NewSubthreadRoute } from "@/routes/_authed/_app/new-subthread";
-import { ORGANIZATION_PATH } from "./conversations-api";
+import {
+  delayedBody,
+  noContent,
+  ORGANIZATION_PATH,
+  problem,
+} from "./conversations-api";
 import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
 import { signedInForEachTest } from "./signed-in";
 
@@ -76,6 +100,10 @@ const originalFetch = global.fetch;
 afterEach(() => {
   global.fetch = originalFetch;
   cleanup();
+  appClient.clear();
+  forgetHeldFilesInMemory();
+  setCurrentOrganization("default");
+  hideCardNeeded();
   takeFailedStart();
   localStorage.clear();
 });
@@ -132,6 +160,14 @@ function clientWith(bots: AgentProfile[], mainChats = true) {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
     },
   });
+  return seedHome(queryClient, bots, mainChats);
+}
+
+function seedHome(
+  queryClient: QueryClient,
+  bots: AgentProfile[],
+  mainChats = true,
+) {
   queryClient.setQueryData(agentKeys.list(false), bots);
   queryClient.setQueryData(
     deploymentKeys.redesign(currentOrganizationId()),
@@ -161,7 +197,19 @@ type Write = {
  */
 function installServer(
   writes: Write[],
-  { loseFirstSubthread = false }: { loseFirstSubthread?: boolean } = {},
+  {
+    loseFirstSubthread = false,
+    holdMain,
+    holdSubthread,
+    holdMessage,
+    observe,
+  }: {
+    loseFirstSubthread?: boolean;
+    holdMain?: ReturnType<typeof delayedBody>["hold"];
+    holdSubthread?: ReturnType<typeof delayedBody>["hold"];
+    holdMessage?: ReturnType<typeof delayedBody>["hold"];
+    observe?: (path: string, method: string) => void;
+  } = {},
 ) {
   const mains = new Set<string>();
   let subthreads = 0;
@@ -179,6 +227,19 @@ function installServer(
   global.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = new URL(String(input), "http://localhost").pathname;
+      if (path === "/api/copilotkit/info")
+        return Response.json({
+          version: "fixture",
+          agents: {},
+          mode: "sse",
+          telemetryDisabled: true,
+        });
+      observe?.(path, init?.method ?? "GET");
+      if (
+        init?.method === "DELETE" &&
+        path === `${ORGANIZATION_PATH}/conversations/sub-1`
+      )
+        return noContent();
       const body = init?.body ? JSON.parse(String(init.body)) : {};
       const key = new Headers(init?.headers).get("Idempotency-Key");
       // Writes to the API; the chat runtime's own start-up probe is not one.
@@ -188,11 +249,14 @@ function installServer(
       if (main && init?.method === "POST") {
         const botId = main[1] ?? "";
         const created = !mains.has(botId);
-        mains.add(botId);
-        return Response.json({
+        const opened = Response.json({
           conversation: conversation(`main-${botId}`, [botId], { main: true }),
           created,
         });
+        const reply = holdMain ? await holdMain(opened, init.signal) : opened;
+        holdMain = undefined;
+        if (reply.ok) mains.add(botId);
+        return reply;
       }
       const sub = path.match(/\/conversations\/(main-([^/]+))\/subthreads$/);
       if (sub && init?.method === "POST") {
@@ -206,16 +270,21 @@ function installServer(
             { status: 503 },
           );
         }
-        return Response.json(
+        const created = Response.json(
           {
-            conversation: conversation(`sub-${number}`, [sub[2] ?? ""], {
-              name: "New subthread",
-              originConversationId: sub[1],
-              driver: "person",
-            }),
+            conversation: conversation(
+              `sub-${number}`,
+              [sub[2] ?? "", ...(body.botIds ?? [])],
+              {
+                name: "New subthread",
+                originConversationId: sub[1],
+                driver: "person",
+              },
+            ),
           },
           { status: 201 },
         );
+        return holdSubthread ? holdSubthread(created, init.signal) : created;
       }
       // Today's start: a new conversation for the message.
       if (
@@ -226,9 +295,14 @@ function installServer(
           { conversation: conversation("new-1", body.botIds ?? []) },
           { status: 201 },
         );
-      if (path.endsWith("/messages") && init?.method === "POST")
-        return Response.json({ id: body.id, queued: true }, { status: 202 });
-      if (path === `${ORGANIZATION_PATH}/people/me/chief-of-staff`)
+      if (path.endsWith("/messages") && init?.method === "POST") {
+        const reply = Response.json(
+          { id: body.id, queued: true },
+          { status: 202 },
+        );
+        return holdMessage ? holdMessage(reply, init.signal) : reply;
+      }
+      if (path.endsWith("/people/me/chief-of-staff"))
         return Response.json({
           chiefOfStaff: {
             botId: "chief",
@@ -257,7 +331,13 @@ function Opened() {
 }
 
 function renderHome(queryClient: QueryClient, entry = "/") {
-  const rootRoute = createRootRoute({ component: Outlet });
+  const rootRoute = createRootRoute({
+    component: () => (
+      <OrganizationBoundary>
+        <Outlet />
+      </OrganizationBoundary>
+    ),
+  });
   const routeTree = rootRoute.addChildren([
     createRoute({
       getParentRoute: () => rootRoute,
@@ -298,6 +378,189 @@ async function send(view: ReturnType<typeof renderHome>, text: string) {
 
 const messages = (writes: Write[]) =>
   writes.filter((write) => write.path.endsWith("/messages"));
+
+// Home is the real route. A switch remounts it through OrganizationBoundary, and the app's
+// singleton client hashes by the current organization and tells the box who owns its draft.
+function signedInHome(organization: string) {
+  setCurrentOrganization(organization);
+  appClient.setQueryData(authKeys.currentUser(), {
+    id: "ann",
+    email: "ann@example.com",
+    name: "Ann",
+  } as AuthenticatedUser);
+  seedHome(appClient, [GENERAL, WRITER]);
+}
+
+async function attach(view: ReturnType<typeof renderHome>, name: string) {
+  await view.findByRole("textbox", { name: "Message" });
+  const input = view.container.querySelector('input[type="file"]');
+  if (!input) throw new Error("No file picker");
+  fireEvent.change(input, {
+    target: { files: [new File(["notes"], name, { type: "text/plain" })] },
+  });
+  await view.findByRole("button", { name: `Remove ${name}` });
+}
+
+async function delayedHome({
+  file,
+  refuse,
+}: {
+  file?: string;
+  refuse?: boolean;
+} = {}) {
+  const first = delayedBody();
+  installServer([], {
+    holdMain: (opened, signal) =>
+      first.hold(
+        refuse ? problem(402, "A card is needed.", "PLAN_REQUIRED") : opened,
+        signal,
+      ),
+  });
+  signedInHome("default");
+  const view = renderHome(appClient);
+  if (file) await attach(view, file);
+  await send(view, "draft for my first visit");
+  const signal = await first.reading;
+  expect(hasUnsentDraft("home")).toBeTrue();
+  const read = async () =>
+    (await view.findByRole("textbox", { name: "Message" })).textContent;
+  const settle = () => act(async () => first.finish());
+  return { view, signal, read, settle };
+}
+
+test.each(["success", "refusal"])(
+  "Home still owns a delayed reply when the same organization is confirmed (%s)",
+  async (answer) => {
+    const { view, signal, read, settle } = await delayedHome({
+      refuse: answer === "refusal",
+    });
+    setCurrentOrganization("default");
+    expect(signal?.aborted).toBeFalse();
+    await settle();
+    if (answer === "refusal") {
+      expect(cardNeededShown()).toBeTrue();
+      expect(view.router.state.location.pathname).toBe("/");
+      expect(await read()).toBe("draft for my first visit");
+      expect(hasUnsentDraft("home")).toBeTrue();
+      expect(takeFirstMessage("main-general")).toBeNull();
+      return;
+    }
+    expect(view.router.state.location.pathname).toBe("/channel/main-general");
+    expect(appClient.getQueryData<string>(mainChatKeys.main(GENERAL.id))).toBe(
+      "main-general",
+    );
+    expect(
+      appClient.getQueryData(channelKeys.detail("main-general")),
+    ).toMatchObject({ id: "main-general" });
+    expect(takeFirstMessage("main-general")?.text).toBe(
+      "draft for my first visit",
+    );
+    expect(hasUnsentDraft("home")).toBeFalse();
+  },
+);
+
+test.each(["switch", "switch back", "late refusal", "open another chat"])(
+  "Home's delayed reply leaves the new page, its draft and its cache alone (%s)",
+  async (move) => {
+    const { view, signal, read, settle } = await delayedHome({
+      refuse: move === "late refusal",
+    });
+    const user = userEvent.setup({ document: view.container.ownerDocument });
+    await user.type(
+      view.getByRole("textbox", { name: "Message" }),
+      "extra notes",
+    );
+    expect(hasUnsentDraft(followUpDraftKey("home"))).toBeTrue();
+    if (move === "open another chat") {
+      await act(() =>
+        view.router.navigate({
+          to: "/channel/$channelId",
+          params: { channelId: "other" },
+        }),
+      );
+    } else {
+      await act(async () => signedInHome("other"));
+      await view.findByRole("combobox", {
+        name: "Send to General Assistant, choose a Bot",
+      });
+      expect(await read()).toBe("");
+      await user.type(
+        view.getByRole("textbox", { name: "Message" }),
+        "another organization",
+      );
+      expect(await read()).toBe("another organization");
+      expect(hasUnsentDraft("home")).toBeTrue();
+      if (move === "switch back") {
+        await act(async () => signedInHome("default"));
+        expect(await read()).toBe("draft for my first visit extra notes");
+        await user.type(
+          view.getByRole("textbox", { name: "Message" }),
+          " revised",
+        );
+      }
+    }
+    // Even an answer too late to cancel must never land in a different visit.
+    const abandoned = signal?.aborted;
+    await settle();
+    expect(cardNeededShown()).toBeFalse();
+    expect(view.router.state.location.pathname).toBe(
+      move === "open another chat" ? "/channel/other" : "/",
+    );
+    expect(
+      appClient.getQueryData(mainChatKeys.main(GENERAL.id)),
+    ).toBeUndefined();
+    expect(
+      appClient.getQueryData(channelKeys.detail("main-general")),
+    ).toBeUndefined();
+    expect(takeFirstMessage("main-general")).toBeNull();
+    expect(takeSendOnOpen("main-general")).toBeUndefined();
+    expect(hasUnsentDraft("home")).toBeTrue();
+    if (move === "open another chat")
+      await act(() => view.router.navigate({ to: "/" }));
+    if (move === "switch" || move === "late refusal") {
+      expect(await read()).toBe("another organization");
+      await act(async () => signedInHome("default"));
+    }
+    expect(await read()).toBe(
+      move === "switch back"
+        ? "draft for my first visit extra notes revised"
+        : "draft for my first visit extra notes",
+    );
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(abandoned).toBeTrue();
+  },
+);
+
+test("both files stay in the original organization when a Home send is interrupted", async () => {
+  const { view, settle } = await delayedHome({ file: "first.txt" });
+  await attach(view, "later.txt");
+  await act(async () => signedInHome("other"));
+  await settle();
+  expect(view.queryAllByRole("button", { name: /^Remove / })).toHaveLength(0);
+  await act(async () => signedInHome("default"));
+  await view.findByRole("button", { name: "Remove first.txt" });
+  await view.findByRole("button", { name: "Remove later.txt" });
+  expect(view.getAllByRole("button", { name: /^Remove / })).toHaveLength(2);
+});
+
+test("the main chat gets only what was sent, and later words stay unsent on Home", async () => {
+  const { view, read, settle } = await delayedHome();
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.type(
+    view.getByRole("textbox", { name: "Message" }),
+    "still writing",
+  );
+  expect(hasUnsentDraft(followUpDraftKey("home"))).toBeTrue();
+  await settle();
+  expect(view.router.state.location.pathname).toBe("/channel/main-general");
+  expect(takeFirstMessage("main-general")?.text).toBe(
+    "draft for my first visit",
+  );
+  expect(takeSendOnOpen("main-general")).toBeUndefined();
+  await act(() => view.router.navigate({ to: "/" }));
+  expect(await read()).toBe("still writing");
+  expect(hasUnsentDraft(followUpDraftKey("home"))).toBeFalse();
+});
 
 test("Home sends into the Bot's main chat, the same one every time, and opens it there", async () => {
   const writes: Write[] = [];
@@ -628,12 +891,14 @@ function renderNewSubthread(client: QueryClient) {
   // In the new design's side panel, as the frame has it, so the head's Computer opens there.
   const rootRoute = createRootRoute({
     component: () => (
-      <ShellProvider>
-        <SidePanelProvider>
-          <Outlet />
-          <SidePanelHost />
-        </SidePanelProvider>
-      </ShellProvider>
+      <OrganizationBoundary>
+        <ShellProvider>
+          <SidePanelProvider>
+            <Outlet />
+            <SidePanelHost />
+          </SidePanelProvider>
+        </ShellProvider>
+      </OrganizationBoundary>
     ),
   });
   const router = createRouter({
@@ -654,6 +919,11 @@ function renderNewSubthread(client: QueryClient) {
         path: "/channel/$channelId",
         component: () => <SubthreadScreen client={client} />,
       }),
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/group/$channelId",
+        component: Opened,
+      }),
     ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
@@ -669,6 +939,170 @@ function renderNewSubthread(client: QueryClient) {
     user: userEvent.setup({ document: view.container.ownerDocument }),
   });
 }
+
+async function beginSubthread(tagged: boolean) {
+  signedInHome("default");
+  const view = renderNewSubthread(appClient);
+  await view.user.click(
+    await view.findByRole("button", { name: "New Subthread" }),
+  );
+  const box = await view.findByRole("textbox", { name: "Message Writer" });
+  await view.user.click(box);
+  if (tagged) {
+    await view.user.keyboard("@Gener");
+    await view.user.click(
+      await view.findByRole("option", { name: /General Assistant/ }),
+    );
+  }
+  await view.user.keyboard("outline the launch");
+  await view.user.click(view.getByRole("button", { name: "Send message" }));
+  return view;
+}
+
+test.each([
+  ["tagged", "switch"],
+  ["untagged", "switch back"],
+  ["tagged", "switch back"],
+  ["untagged", "another page"],
+  ["tagged", "another page"],
+  ["tagged", "refusal"],
+])(
+  "New Subthread keeps its %s message out of a different visit (%s)",
+  async (kind, move) => {
+    const writes: Write[] = [];
+    const pending = delayedBody();
+    installServer(writes, {
+      holdSubthread: (reply, signal) =>
+        pending.hold(
+          move === "refusal"
+            ? problem(402, "Card needed.", "PLAN_REQUIRED")
+            : reply,
+          signal,
+        ),
+    });
+    const view = await beginSubthread(kind === "tagged");
+    const signal = await pending.reading;
+    const editor = () => view.findByRole("textbox", { name: "Message Writer" });
+    await view.user.type(await editor(), "extra notes");
+    expect(hasUnsentDraft(followUpDraftKey("new-subthread"))).toBeTrue();
+    if (move === "another page") {
+      await act(() => view.router.navigate({ to: "/" }));
+    } else {
+      await act(async () => signedInHome("other"));
+      await view.user.type(await editor(), "draft in other");
+      if (move === "switch back")
+        await act(async () => signedInHome("default"));
+    }
+    await act(async () => pending.finish());
+    expect(messages(writes)).toEqual([]);
+    expect(takeFirstMessage("sub-1")).toBeNull();
+    expect(appClient.getQueryData(channelKeys.detail("sub-1"))).toBeUndefined();
+    expect(cardNeededShown()).toBeFalse();
+    expect(view.router.state.location.pathname).toBe(
+      move === "another page" ? "/" : "/new-subthread",
+    );
+    if (move === "another page")
+      await view.user.click(
+        await view.findByRole("button", { name: "New Subthread" }),
+      );
+    else if (move !== "switch back") {
+      expect((await editor()).textContent).toBe("draft in other");
+      expect(hasUnsentDraft("new-subthread")).toBeTrue();
+      await act(async () => signedInHome("default"));
+    }
+    expect((await editor()).textContent).toContain(
+      "outline the launch extra notes",
+    );
+    expect(signal?.aborted).toBeTrue();
+  },
+);
+
+test.each(["accepted", "refused"])(
+  "New Subthread's tagged message, %s after a switch back, does not check or discard anything in the next visit",
+  async (answer) => {
+    const requests: string[] = [];
+    const writes: Write[] = [];
+    const pending = delayedBody();
+    installServer(writes, {
+      holdMessage: (reply, signal) =>
+        pending.hold(
+          answer === "accepted"
+            ? reply
+            : problem(403, "You cannot post here.", "CONVERSATION_READ_ONLY"),
+          signal,
+        ),
+      observe: (path, method) => {
+        if (path.includes("/conversations/sub-1"))
+          requests.push(`${method} ${path}`);
+      },
+    });
+    const view = await beginSubthread(true);
+    const signal = await pending.reading;
+    expect(messages(writes)).toHaveLength(1);
+    await act(async () => signedInHome("other"));
+    await act(async () => signedInHome("default"));
+    await view.user.type(
+      await view.findByRole("textbox", { name: "Message Writer" }),
+      " still editing",
+    );
+    requests.length = 0;
+    await act(async () => pending.finish());
+    expect(requests).toEqual([]);
+    expect(view.router.state.location.pathname).toBe("/new-subthread");
+    expect(hasUnsentDraft("new-subthread")).toBeTrue();
+    expect(
+      view.getByRole("textbox", { name: "Message Writer" }).textContent,
+    ).toContain("still editing");
+    expect(signal?.aborted).toBeTrue();
+  },
+);
+
+test("New Subthread with a tagged Bot retries a lost create under its original key, and sends just once", async () => {
+  const writes: Write[] = [];
+  installServer(writes, { loseFirstSubthread: true });
+  const view = await beginSubthread(true);
+  await view.findByRole("alert");
+  await view.user.click(view.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(messages(writes)).toHaveLength(1));
+  const made = writes.filter((write) => write.path.endsWith("/subthreads"));
+  expect(made).toHaveLength(2);
+  expect(made[0]?.key).toBeTruthy();
+  expect(made[1]?.key).toBe(made[0]?.key);
+  expect(messages(writes)[0]?.body.botId).toBe("general");
+  await waitFor(() =>
+    expect(view.router.state.location.pathname).toBe("/group/sub-1"),
+  );
+  expect(hasUnsentDraft("new-subthread")).toBeFalse();
+});
+
+test("a tagged send after the server discarded its empty subthread starts a new one", async () => {
+  const writes: Write[] = [];
+  const discarded: string[] = [];
+  let denied = true;
+  installServer(writes, {
+    holdMessage: async (reply) =>
+      denied
+        ? problem(403, "You cannot post here.", "CONVERSATION_READ_ONLY")
+        : reply,
+    observe: (path, method) => {
+      if (method === "DELETE") discarded.push(path);
+    },
+  });
+  const view = await beginSubthread(true);
+  await view.findByRole("alert");
+  expect(discarded).toEqual([`${ORGANIZATION_PATH}/conversations/sub-1`]);
+  denied = false;
+  await view.user.click(view.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(messages(writes)).toHaveLength(2));
+  expect(messages(writes).map((write) => write.path)).toEqual(
+    ["sub-1", "sub-2"].map(
+      (id) => `${ORGANIZATION_PATH}/conversations/${id}/messages`,
+    ),
+  );
+  await waitFor(() =>
+    expect(view.router.state.location.pathname).toBe("/group/sub-2"),
+  );
+});
 
 test("New Subthread opens a draft that makes nothing; left untouched, nothing is left behind", async () => {
   const writes: Write[] = [];
@@ -759,9 +1193,15 @@ test("a draft's first send makes the subthread of the Bot's main chat, and its s
   await waitFor(() => expect(view.router.state.location.pathname).toBe("/"));
 });
 
-test("a draft's head has Call and Files and links: Files is empty until the first send, and Call makes the subthread under the draft's one key and opens it calling", async () => {
+test("a draft's head has Call and Files and links: Files is empty until the first send, and Call makes the subthread under the draft's one key and opens it calling", () =>
+  callFromDraft("stay"));
+test("leaving a draft while Call starts does not open a call over the destination the person chose", () =>
+  callFromDraft("leave"));
+
+async function callFromDraft(move: "stay" | "leave") {
   const writes: Write[] = [];
-  installServer(writes);
+  const pending = delayedBody();
+  installServer(writes, { holdSubthread: pending.hold });
   const client = clientWith([GENERAL, WRITER]);
   client.setQueryData(deploymentKeys.capabilities(), {
     ...client.getQueryData<DeploymentCapabilities>(
@@ -805,6 +1245,15 @@ test("a draft's head has Call and Files and links: Files is empty until the firs
     );
 
     await view.user.click(await view.findByRole("button", { name: "Call" }));
+    const signal = await pending.reading;
+    if (move === "leave") await act(() => view.router.navigate({ to: "/" }));
+    await act(async () => pending.finish());
+    if (move === "leave") {
+      expect(view.router.state.location.pathname).toBe("/");
+      expect(signal?.aborted).toBeTrue();
+      expect(client.getQueryData(channelKeys.detail("sub-1"))).toBeUndefined();
+      return;
+    }
     await waitFor(() =>
       expect(view.router.state.location.pathname).toBe("/channel/sub-1"),
     );
@@ -820,7 +1269,7 @@ test("a draft's head has Call and Files and links: Files is empty until the firs
     if (devices) Object.defineProperty(navigator, "mediaDevices", devices);
     else Reflect.deleteProperty(navigator, "mediaDevices");
   }
-});
+}
 
 test("the recipient rule and the picker's ranking, on the Bots people really have", () => {
   const hidden = agent({ id: "old", name: "Old Helper", hidden: true });

@@ -6,6 +6,26 @@ import { SharedPeoplePanel } from "./people-panel";
 export const PEOPLE_PANEL = "shared-people";
 
 /**
+ * Opens People in this conversation in the side panel: the one way in, from the people line and from
+ * the conversation's options (People in this group). Leaving closes it.
+ */
+export function openPeoplePanel(
+  panel: ReturnType<typeof useSidePanel>,
+  channelId: string,
+  shared: boolean,
+): void {
+  panel.open(
+    { name: PEOPLE_PANEL, chat: channelId, bot: null },
+    "People in this conversation",
+    <SharedPeoplePanel
+      channelId={channelId}
+      onLeft={() => panel.close({ focus: false })}
+      shared={shared}
+    />,
+  );
+}
+
+/**
  * "3 people · 2 Bots" at the top of a shared conversation or a group, in the new design's frame:
  * pressing it opens People in this conversation in the side panel, beside the conversation on a wide
  * window and over it on a narrow one, with the side panel's own Back and Close. Leaving closes the
@@ -27,17 +47,7 @@ export function PeopleLineOpener({
       channelId={channelId}
       expanded={open}
       onOpen={() =>
-        open
-          ? panel.close()
-          : panel.open(
-              { name: PEOPLE_PANEL, chat: channelId, bot: null },
-              "People in this conversation",
-              <SharedPeoplePanel
-                channelId={channelId}
-                onLeft={() => panel.close({ focus: false })}
-                shared={shared}
-              />,
-            )
+        open ? panel.close() : openPeoplePanel(panel, channelId, shared)
       }
     />
   );

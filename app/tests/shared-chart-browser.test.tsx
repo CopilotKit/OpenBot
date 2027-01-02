@@ -90,8 +90,13 @@ const botLine = (over: Partial<Line> = {}): Line => ({
   ],
   ...over,
 });
-const groupOf = (line: Line): GroupFixture => ({
-  bots: [{ id: "ada", name: "Ada" }],
+const groupOf = (line: Line, redesign = false): GroupFixture => ({
+  bots: [
+    ...(redesign
+      ? [{ id: "atlas", name: "Atlas", avatarSeed: "atlas", finish: "cobalt" }]
+      : []),
+    { id: "ada", name: "Ada", avatarSeed: "ada", finish: "ruby" },
+  ],
   people: [PRIYA, SAM],
   messages: [asking, line],
 });
@@ -167,7 +172,7 @@ async function answer(
       telemetryDisabled: true,
     });
   const bots = answerBotsList(url, init, {
-    visible: [{ id: "ada", name: "Ada", avatarSeed: "ada" }],
+    visible: [{ id: "ada", name: "Ada", avatarSeed: "ada", finish: "ruby" }],
   });
   if (bots) return bots;
   const read = answerGroupRead(url.href, init, CHANNEL, group);
@@ -209,6 +214,7 @@ type View = {
   width: number;
   screen: "one" | "shared" | "group";
   me?: Person;
+  redesign?: boolean;
   /** The line as the server holds it; changed by the test to play the turn ending. */
   line?: { now: Line };
 };
@@ -236,7 +242,7 @@ async function open(view: View): Promise<Page> {
             url,
             route.request().method(),
             view.me ?? PRIYA,
-            groupOf(view.line.now),
+            groupOf(view.line.now, view.redesign),
           )
         : undefined;
       if (!answered)
@@ -252,7 +258,9 @@ async function open(view: View): Promise<Page> {
       body: `<!doctype html><html lang="en" class="${view.theme}" style="color-scheme: ${view.theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>${css}</style></head><body class="bg-background text-foreground"><div id="root"></div><script type="module" src="/chart.js"></script></body></html>`,
     });
   });
-  await page.goto(`${ORIGIN}/?screen=${view.screen}`);
+  await page.goto(
+    `${ORIGIN}/?screen=${view.screen}${view.redesign ? "&redesign" : ""}`,
+  );
   await page.evaluate(() => document.fonts.ready);
   return page;
 }
@@ -306,9 +314,155 @@ const LOOKS: readonly (readonly [(typeof THEMES)[number], number])[] = shots
     ];
 
 describe.skipIf(!asked)("A Bot's chart in a shared conversation", () => {
+  for (const engine of engines) {
+    test(`a narrow chart keeps full axis labels and a distinct key for each series in ${engine}`, async () => {
+      const labels = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec"
+        .split(" ")
+        .map((month) => `${month} ’26`);
+      const series = ["Orders", "Sales", "Leads", "Trials", "Returns"].map(
+        (name, i) => ({
+          name,
+          values: labels.map((_, month) => 10 + month + i * 4),
+        }),
+      );
+      const page = await open({
+        engine,
+        theme: "dark",
+        width: 390,
+        screen: "group",
+        redesign: true,
+        line: {
+          now: botLine({
+            steps: [
+              {
+                name: "showLineChart",
+                id: CHART_CALL,
+                arguments: JSON.stringify({
+                  title: "Monthly totals",
+                  basis: "given",
+                  labels,
+                  series,
+                }),
+                result: "The line chart is now on screen for the person.",
+              },
+            ],
+          }),
+        },
+      });
+      try {
+        const chart = page.locator("figure[data-slot=gallery-frame]");
+        await chart.locator("polyline").first().waitFor();
+        const readLabels = () =>
+          chart.evaluate((figure, months) => {
+            const ticks = [...figure.querySelectorAll("span")].filter(
+              (el) =>
+                months.includes(el.textContent ?? "") &&
+                getComputedStyle(el).visibility === "visible" &&
+                el.clientWidth > 0,
+            );
+            return {
+              names: ticks.map((el) => el.textContent),
+              fit: ticks.every(
+                (el, i) =>
+                  el.scrollWidth <= el.clientWidth + 1 &&
+                  (!i ||
+                    el.getBoundingClientRect().left >
+                      ticks[i - 1]!.getBoundingClientRect().right),
+              ),
+            };
+          }, labels);
+        const narrow = await readLabels();
+        expect(narrow.names[0]).toBe(labels[0]);
+        expect(narrow.names.at(-1)).toBe(labels.at(-1));
+        expect(narrow.names.length).toBeGreaterThan(2);
+        expect(narrow.fit).toBe(true);
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await shot(page, `group-line-${engine}`);
+        await page.waitForFunction(
+          (months) =>
+            [...document.querySelectorAll("figure span")].filter(
+              (el) =>
+                months.includes(el.textContent ?? "") &&
+                getComputedStyle(el).visibility === "visible",
+            ).length === months.length,
+          labels,
+        );
+        expect((await readLabels()).fit).toBe(true);
+        await page.evaluate(() => window.changeChartFinish("lilac"));
+        await page.locator('[data-finish="lilac"] figure').waitFor();
+        const colours = await chart.evaluate((figure) => ({
+          lines: [...figure.querySelectorAll("polyline")].map(
+            (line) => getComputedStyle(line).stroke,
+          ),
+          key: [...figure.querySelectorAll("li > span:first-child")].map(
+            (dot) => getComputedStyle(dot).backgroundColor,
+          ),
+          // The fifth series would be lilac too. It takes the blue the first line freed.
+          blue: getComputedStyle(figure.closest("[data-finish]")!)
+            .getPropertyValue("--chart-1")
+            .trim(),
+          fifth: getComputedStyle(figure).getPropertyValue("--chart-5").trim(),
+        }));
+        expect(colours.lines).toEqual(colours.key);
+        expect(new Set(colours.lines).size).toBe(series.length);
+        expect(colours.fifth).toBe(colours.blue);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+  }
   for (const engine of engines)
     for (const [theme, width] of LOOKS) {
       const at = `${engine}-${theme}-${width}`;
+
+      test(`the chart follows its Bot's finish while the conversation stays open, in ${at}`, async () => {
+        const page = await open({
+          engine,
+          theme,
+          width,
+          screen: "shared",
+          redesign: true,
+          line: { now: botLine() },
+        });
+        try {
+          const chart = await drawnChart(page);
+          const bar = chart.locator("[data-bar]").first();
+          // The conversation belongs to Atlas. Ada drew this chart.
+          const paint = () =>
+            bar.evaluate((bar) => {
+              const probe = document.createElement("span");
+              probe.style.backgroundColor = "var(--bot)";
+              bar.append(probe);
+              const colour = getComputedStyle(probe).backgroundColor;
+              probe.remove();
+              return {
+                lead: bar
+                  .closest("[data-slot=conversation]")
+                  ?.getAttribute("data-finish"),
+                owner: bar
+                  .closest("[data-finish]")
+                  ?.getAttribute("data-finish"),
+                colour,
+                bar: getComputedStyle(bar).backgroundColor,
+              };
+            });
+          const before = await paint();
+          expect(before.lead).toBe("cobalt");
+          expect(before.owner).toBe("ruby");
+          expect(before.bar).toBe(before.colour);
+          await page.evaluate(() => window.changeChartFinish("mint"));
+          await page
+            .locator('[data-finish="mint"] figure [data-bar]')
+            .first()
+            .waitFor();
+          const after = await paint();
+          expect(after.owner).toBe("mint");
+          expect(after.bar).toBe(after.colour);
+          expect(after.bar).not.toBe(before.bar);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 
       test(`a conversation of one draws it, in ${at}`, async () => {
         const page = await open({ engine, theme, width, screen: "one" });

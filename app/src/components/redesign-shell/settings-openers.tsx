@@ -178,34 +178,38 @@ export function HiddenRailOpeners() {
   });
   if (shell.focusMode && !atHome)
     return (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Link
-              aria-keyshortcuts="Meta+, Control+,"
-              aria-label="Global settings"
-              className={cn(
-                buttonVariants({ size: "icon", variant: "ghost" }),
-                "shell-collapsed-gear",
-              )}
-              data-settings-opener="settings"
-              to="/settings"
-            >
-              <IconSettings aria-hidden="true" />
-            </Link>
-          }
-        />
-        <TooltipContent side="bottom">Global settings</TooltipContent>
-      </Tooltip>
+      <nav aria-label="Account">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Link
+                aria-keyshortcuts="Meta+, Control+,"
+                aria-label="Global settings"
+                className={cn(
+                  buttonVariants({ size: "icon", variant: "ghost" }),
+                  "shell-collapsed-gear",
+                )}
+                data-settings-opener="settings"
+                to="/settings"
+              >
+                <IconSettings aria-hidden="true" />
+              </Link>
+            }
+          />
+          <TooltipContent side="bottom">Global settings</TooltipContent>
+        </Tooltip>
+      </nav>
     );
   if (atHome && (shell.focusMode || shell.small))
     return (
-      <BillingEntry
-        className={cn(
-          buttonVariants({ size: "sm", variant: "ghost" }),
-          "shell-home-billing",
-        )}
-      />
+      <nav aria-label="Account">
+        <BillingEntry
+          className={cn(
+            buttonVariants({ size: "sm", variant: "ghost" }),
+            "shell-home-billing",
+          )}
+        />
+      </nav>
     );
   return null;
 }

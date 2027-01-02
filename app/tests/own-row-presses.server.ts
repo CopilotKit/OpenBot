@@ -6,7 +6,7 @@ import {
   ReplaceComponentDraftResponse,
   UnpublishComponentResponse,
 } from "@/lib/api/generated/components/components.zod";
-import type { Bot, BotLifecycle } from "@/lib/api/generated/model";
+import type { BotLifecycle } from "@/lib/api/generated/model";
 import { UpdateBotNotificationSettingsResponse } from "@/lib/api/generated/notification-settings/notification-settings.zod";
 import {
   ListOrganizationMembersResponse,
@@ -51,8 +51,8 @@ import {
 } from "./bot-grants-api";
 import {
   activityResponse,
+  answerBotsList,
   BOT_ATTENTION_PATH,
-  BOTS_PATH,
   botOperationPath,
   lifecycleOf,
   lifecycleResponse,
@@ -62,6 +62,7 @@ import { COMPONENTS_PATH, componentBody } from "./components-api";
 import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
 import { botNotificationSettingsPath } from "./notifications-api";
 import { OrganizationsServed } from "./organizations-served";
+import { EXPENSES } from "./own-row-presses.bot";
 import { HeldServer, ORGANIZATION } from "./press-at-once.harness";
 
 /** Dana's one organization, as the server lists it (organizations-served.ts). */
@@ -80,7 +81,7 @@ const ACME = new OrganizationsServed(
 
 export const MEMBERS_PATH = `${ORGANIZATION}/members`;
 export const SHARED_USE_PATH = `${ORGANIZATION}/shared-use-requests`;
-export const BOT_ID = "expenses";
+export const BOT_ID = EXPENSES.id;
 export const COMPONENT = "refund_card";
 
 type Role = "owner" | "admin" | "member";
@@ -367,9 +368,16 @@ export class OwnRowServer extends HeldServer {
     return this.artifact(method, url, body);
   }
 
-  read(url: URL): Response | undefined {
-    const answered = this.answerRead(url);
-    if (!answered) this.unanswered.push(`GET ${url.pathname}`);
+  read(url: URL, body?: unknown): Response | undefined {
+    // The pause banner looks up its Bot by id, even when the roster was never opened.
+    const method = body === undefined ? "GET" : "POST";
+    const answered =
+      answerBotsList(
+        url.href,
+        { method, body: JSON.stringify(body) },
+        { visible: [EXPENSES] },
+      ) ?? this.answerRead(url);
+    if (!answered) this.unanswered.push(`${method} ${url.pathname}`);
     return answered;
   }
 
@@ -464,8 +472,6 @@ export class OwnRowServer extends HeldServer {
     };
     const none = empty[path];
     if (none) return Response.json({ ...none, nextCursor: null });
-    if (path === BOTS_PATH)
-      return Response.json({ bots: [] as Bot[], nextCursor: null });
     if (path === COMPONENTS_PATH)
       return Response.json({
         components: [componentBody(this.component)],

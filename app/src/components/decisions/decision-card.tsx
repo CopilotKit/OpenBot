@@ -208,7 +208,8 @@ export function DecisionCard({
             className="flex h-5 shrink-0 items-center"
             exit={{ opacity: 0, scale: 0.9, filter: "blur(2px)" }}
             initial={{ opacity: 0, scale: 0.9, filter: "blur(2px)" }}
-            key={answer ? "answered" : "waiting"}
+            // A Bot can refuse the answer while the waiting badge is still leaving.
+            key={answer?.label ?? "waiting"}
             transition={fold}
           >
             {answer ? (

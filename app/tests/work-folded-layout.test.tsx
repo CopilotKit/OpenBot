@@ -3,9 +3,11 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
+import { waitUntil } from "../../tests/support/wait-until";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { drawnBox, style } from "./page-style";
+import { still } from "./page-still";
+import { drawnBox, style, stylesheet } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -89,7 +91,7 @@ async function open(
   engine: string,
   theme: "light" | "dark",
   window: Window,
-  state: "done" | "running",
+  state: "done" | "running" | "scroll",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -100,6 +102,7 @@ async function open(
     reducedMotion: state === "running" ? "no-preference" : "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
+  const early = state === "scroll" ? await stylesheet() : "";
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -111,13 +114,14 @@ async function open(
     if (path.startsWith("/api/")) return route.fulfill({ status: 404 });
     return route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/work.js"></script></body></html>`,
+      body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>${early}</style></head><body><div id="root"></div><script type="module" src="/work.js"></script></body></html>`,
     });
   });
   await page.goto(`${ORIGIN}/?state=${state}`);
   await page
     .getByRole("region", { name: "Conversation" })
     .waitFor({ timeout: 15_000 });
+  if (state === "scroll") return page;
   // The work's one line, and beside it the side rail's commands. What the line holds is drawn only
   // once it is opened (`useDrawnOnceOpened`, tool-line.tsx, #2782).
   await page
@@ -162,6 +166,98 @@ const WINDOWS: Window[] = [
 const WORK_LINE = "Worked through 7 steps";
 
 describe.skipIf(!asked)("a Bot's work in a conversation", () => {
+  for (const engine of engines)
+    for (const window of WINDOWS)
+      test(`reading the latest messages keeps an expanded step, the pending choice and the unsent form, in ${engine}, ${window.width}px`, async () => {
+        const page = await open(engine, "light", window, "scroll");
+        try {
+          const work = page.locator('[data-slot="worked-for"] summary').first();
+          const card = page.getByRole("region", {
+            name: "Waiting for your approval",
+          });
+          const choice = page.getByRole("radio", { name: "Deny" });
+          const field = page.getByRole("textbox", { name: "Project name" });
+          await work.click();
+          await card.locator("label", { has: choice }).click();
+          await field.fill("June workshop");
+          const formRow = await field.evaluate((el) =>
+            el.closest("[data-message-id]")?.getAttribute("data-message-id"),
+          );
+          if (!formRow) throw new Error("The form has no message");
+          await expectSettled(() => choice.isChecked()).toBe(true);
+          await page.keyboard.press("ControlOrMeta+a");
+          await expectSettled(() =>
+            field.evaluate(
+              (el) =>
+                el instanceof HTMLInputElement &&
+                el.selectionEnd === el.value.length &&
+                el.selectionStart === 0,
+            ),
+          ).toBe(true);
+          const rows = page.locator("[data-slot=message-scroller-item]");
+          await expectSettled(async () => (await rows.count()) < 100).toBe(
+            true,
+          );
+          const viewport = page.locator(
+            '[data-slot="message-scroller-viewport"]',
+          );
+          const last = page.locator('[data-message-id="later-199"]');
+          // On Linux WebKit a long wheel is split over frames. A size correction
+          // as rows come into view can stop it short. Keep scrolling as the reader
+          // would, then check the row is still visible after those measurements.
+          const readAt = async (edge: "start" | "end", row: typeof last) => {
+            await viewport.focus();
+            await viewport.hover();
+            await waitUntil(async () => {
+              const atEdge = await viewport.evaluate(
+                (el, edge) =>
+                  edge === "start"
+                    ? el.scrollTop <= 0
+                    : el.scrollHeight - el.clientHeight - el.scrollTop <= 1,
+                edge,
+              );
+              if (atEdge) return true;
+              await page.mouse.wheel(0, edge === "start" ? -2000 : 2000);
+              return false;
+            }, `the ${edge} of the conversation`);
+            await still(page, { heldReads: true });
+            await expectSettled(() =>
+              row.evaluate((el) => {
+                const rect = el.getBoundingClientRect();
+                const view = el
+                  .closest('[data-slot="message-scroller-viewport"]')
+                  ?.getBoundingClientRect();
+                return (
+                  !!view && rect.top >= view.top && rect.bottom <= view.bottom
+                );
+              }),
+            ).toBe(true);
+          };
+          await readAt("end", last);
+          await expectSettled(async () => (await rows.count()) < 100).toBe(
+            true,
+          );
+          await readAt("start", work);
+          await expectSettled(() =>
+            work.evaluate((el) => el.closest("details")?.open),
+          ).toBe(true);
+          await expectSettled(() => choice.isChecked()).toBe(true);
+          await expectSettled(() => field.inputValue()).toBe("June workshop");
+          await field.scrollIntoViewIfNeeded();
+          await shoot(page, `windowed-cards-${engine}-${window.width}`);
+          // A closed disclosure and a submitted form can leave the window again.
+          await work.click();
+          await page.getByRole("button", { name: "Submit answers" }).click();
+          await expectSettled(() => field.count()).toBe(0);
+          await readAt("end", last);
+          await expectSettled(() => work.count()).toBe(0);
+          await expectSettled(() =>
+            page.locator(`[data-message-id="${formRow}"]`).count(),
+          ).toBe(0);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)
       for (const window of WINDOWS) {

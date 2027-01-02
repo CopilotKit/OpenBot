@@ -17,6 +17,7 @@ import {
   approvalTitle,
   appToolName,
   connectorName,
+  knowToolTitles,
   readToolName,
   toolTitleOf,
 } from "@openbot/shared/tool-name";
@@ -145,6 +146,33 @@ describe("what an approval is headed by", () => {
         toolTitle: toolTitleOf(SPEC_WEATHER),
       }),
     ).toBe("Weather Information Provider");
+  });
+
+  test("a titled action's step line says its title, as its card does", () => {
+    /*
+     * FOUND AFTER THE FIRST FIX (1 Jan 2027): a step carries only the tool's name, so a titled tool read
+     * "Create issue" on its step and "Open new issue" on its card. The server says the titles with the
+     * shortened names (`getShortenedToolNames`), and the step reads them, for any Bot's call.
+     */
+    knowToolTitles({ "mcp__acme-tracker__create_issue": "Open new issue" });
+    const line = stepLine(
+      "mcp__acme-tracker__create_issue",
+      "acme-tracker",
+      "Acme Tracker",
+    );
+    expect(line).toBe("Open new issue on Acme Tracker");
+    expect(
+      approvalTitle({
+        toolRef: "acme-tracker/create_issue",
+        scope: "acme-tracker",
+        appTitle: "Acme Tracker",
+        toolTitle: "Open new issue",
+      }),
+    ).toBe(line);
+    // Its untitled neighbour still reads its name in words.
+    expect(readToolName("mcp__acme-tracker__close_issue").label).toBe(
+      "Close issue",
+    );
   });
 
   test("a Composio action by its display name, or by its slug in words without one", () => {

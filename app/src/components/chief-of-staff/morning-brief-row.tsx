@@ -22,10 +22,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  PausedWhy,
+  TurnBackOnButton,
+} from "@/components/suggestions/proactive-panel";
 import { Switch } from "@/components/ui/switch";
+import { PAUSED_LABEL } from "@/lib/bot-proactivity/looking";
+import { useCoordinator } from "@/lib/chief-of-staff/coordinator";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { NOT_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid } from "@/lib/load-failure";
+import { type ProactivityPause, useCheckInPause } from "@/lib/proactive";
 import { updateMorningBriefMutationOptions } from "@/lib/tasks-list/mutations";
 import { morningBriefSettingsQueryOptions } from "@/lib/tasks-list/queries";
 import { queryClient } from "@/query-client";
@@ -69,11 +76,30 @@ export function nextBrief(
 }
 
 /**
+ * The Chief of Staff's own pause, when nothing it raised got an answer for 14 days, or null. The
+ * brief is its first look of the workday, so while it is paused no brief comes, whatever the brief's
+ * own switch says. Read from the check-ins list (`pause` on its check-in), and the Chief of Staff only
+ * where it is known to be there (`useCoordinator`): reading it never sets one up.
+ */
+export function useBriefPause(): {
+  botId: string;
+  pause: ProactivityPause;
+} | null {
+  const { coordinator } = useCoordinator();
+  const pause = useCheckInPause(coordinator?.checkInId);
+  return coordinator && pause ? { botId: coordinator.botId, pause } : null;
+}
+
+/**
  * THE MORNING BRIEF, ON OR OFF, AND WHEN. The Chief of Staff's first look of the workday: it rebuilds
  * the Tasks list and posts one summary in its conversation, with a push, as Claude Duet's morning
  * brief does. On by default, at `CHIEF_OF_STAFF_DEFAULT`'s time and days in the person's own time
  * zone; the row says the time and days the server saved for them. The switch turns it
  * off or on; the time moves it. Each is saved as soon as it is changed, as every switch is.
+ *
+ * While the Chief of Staff is paused (`useBriefPause`), the row says Paused and never when the next
+ * brief comes, and a row under it says why with Turn back on, as the Chief of Staff's Schedule says
+ * its next look. The brief's own switch and time stay the person's to change.
  */
 export function MorningBriefRow({
   disabled = false,
@@ -90,6 +116,7 @@ export function MorningBriefRow({
   const readOnly = useReadOnly();
   const settings = useQuery(morningBriefSettingsQueryOptions());
   const update = useMutation(updateMorningBriefMutationOptions(queryClient));
+  const paused = useBriefPause();
   const saved = settings.data;
   if (!saved) {
     if (!settings.error) return null;
@@ -107,13 +134,19 @@ export function MorningBriefRow({
   // The change shows while it is saved, and what the server saved after.
   const shown = update.isPending ? { ...saved, ...update.variables } : saved;
   const times = TIMES.includes(shown.time) ? TIMES : [...TIMES, shown.time];
+  // On, but its Chief of Staff paused: no brief comes until it is turned back on.
+  const briefPaused = shown.enabled ? paused : null;
   return (
     <>
       {/*
        * Marked by an attribute of its own, never its `data-slot`: PageRows lays out its rows by
        * `data-slot="item"`, and a row renamed there was drawn indented from the rows around it.
        */}
-      <Item data-morning-brief-row="" size="sm">
+      <Item
+        data-morning-brief-row=""
+        data-paused={briefPaused ? "" : undefined}
+        size="sm"
+      >
         <ItemContent>
           <ItemTitle>
             <label htmlFor={`${id}-on`}>Morning brief</label>
@@ -124,11 +157,13 @@ export function MorningBriefRow({
               ? `At ${clockOf(shown.time)} ${zoneName(shown.timeZone)}, ${daysWords(
                   shown.weekdays as IsoWeekday[],
                 )}.${
-                  readOnly
-                    ? ` ${NOT_WHILE_READ_ONLY}.`
-                    : saved.nextAt
-                      ? ` Next: ${nextBrief(saved.nextAt, saved.timeZone, device)}.`
-                      : ""
+                  briefPaused
+                    ? ` ${PAUSED_LABEL}.`
+                    : readOnly
+                      ? ` ${NOT_WHILE_READ_ONLY}.`
+                      : saved.nextAt
+                        ? ` Next: ${nextBrief(saved.nextAt, saved.timeZone, device)}.`
+                        : ""
                 }`
               : offSaid}
           </ItemDescription>
@@ -172,6 +207,18 @@ export function MorningBriefRow({
           />
         </ItemActions>
       </Item>
+      {briefPaused ? (
+        // Nothing the Chief of Staff raised got an answer for 14 days: no brief until it is back on.
+        <Item data-next-brief="" data-paused="" size="sm">
+          <ItemContent>
+            <ItemTitle>Next brief</ItemTitle>
+            <PausedWhy botId={briefPaused.botId} pause={briefPaused.pause} />
+          </ItemContent>
+          <ItemActions>
+            <TurnBackOnButton botId={briefPaused.botId} />
+          </ItemActions>
+        </Item>
+      ) : null}
       <TimeZoneNotice
         device={device}
         disabled={update.isPending}

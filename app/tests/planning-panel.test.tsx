@@ -257,7 +257,16 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
             .fill("Compare the last two campaigns and draft a follow-up.");
           await give.getByRole("button", { name: "Start task" }).click();
           // The Bot's main chat opens, and its own box sends the words as the person's message.
-          await page.waitForURL(/\/channel\/main_growth$/);
+          // The Bot's plan stays beside its chat, addressed in the URL.
+          await page.waitForURL(
+            (url) => url.pathname === "/channel/main_growth",
+          );
+          await expectSettled(() =>
+            new URL(page.url()).searchParams.get("panelTab"),
+          ).toBe("tasks");
+          const destination = new URL(page.url());
+          expect(destination.searchParams.get("panel")).toBe("plan");
+          expect(destination.searchParams.get("panelBot")).toBe("growth");
           await sentOne(page, MAIN_OPENED);
           await sentOne(page, TASK_SENT);
           await still(page);
@@ -1036,7 +1045,10 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
           else await page.keyboard.press("Escape");
 
           // Back in the chat, with the Bot's Tasks open again and the words still in the box.
-          await page.waitForURL(/\/channel\/conv_home$/);
+          await page.waitForURL((url) => url.pathname === "/channel/conv_home");
+          await expectSettled(() =>
+            new URL(page.url()).searchParams.get("panelTab"),
+          ).toBe("tasks");
           await panel.waitFor();
           await expectSettled(() =>
             panel
@@ -1069,7 +1081,10 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
         await page
           .getByRole("link", { name: "Back to Growth Analyst tasks" })
           .click();
-        await page.waitForURL(/\/channel\/conv_home$/);
+        await page.waitForURL((url) => url.pathname === "/channel/conv_home");
+        await expectSettled(() =>
+          new URL(page.url()).searchParams.get("panelTab"),
+        ).toBe("tasks");
         await page
           .getByRole("complementary", { name: "Growth Analyst" })
           .getByRole("tab", { name: "Tasks" })

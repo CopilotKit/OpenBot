@@ -14,7 +14,7 @@ import { Separator } from "@/components/ui/separator";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { botSpendQueryOptions } from "@/lib/bot-spend/queries";
-import { spendLine, spendStateOf } from "@/lib/bot-spend/words";
+import { spendStateOf, spendSummary } from "@/lib/bot-spend/words";
 import { useRedesignAnswer } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
 
@@ -82,9 +82,11 @@ function SpendRows({ bots }: { bots: readonly AgentProfile[] }) {
           const spend = spends[index];
           const state = spend?.data ? spendStateOf(spend.data.state) : null;
           const said = spend?.data
-            ? spend.data.monthlyLimitUsd === null
-              ? `${spendLine(spend.data.spentUsd, null)} · No limit`
-              : spendLine(spend.data.spentUsd, spend.data.monthlyLimitUsd)
+            ? spendSummary(
+                spend.data.spentUsd,
+                spend.data.monthlyLimitUsd,
+                spend.data.unpricedRequests,
+              )
             : spend?.error
               ? "Couldn't load its spend."
               : null;

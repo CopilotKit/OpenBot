@@ -1,4 +1,7 @@
+import { CancelledError } from "@tanstack/react-query";
 import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
+import { anySignal } from "@/lib/older-browsers";
+import { organizationSignal } from "@/lib/organizations/current";
 import { forgetThePage, keptByThePage } from "@/lib/page-memory";
 import { organizationScopedHash, queryClient } from "@/query-client";
 
@@ -22,6 +25,30 @@ import { organizationScopedHash, queryClient } from "@/query-client";
  * again) forgets it, and so does an answer that says nobody is signed in.
  */
 let lastAnswered: string | undefined;
+let person = new AbortController();
+let visit: AbortSignal | undefined;
+
+/**
+ * Capture before starting work on a person's behalf. A late result belongs to neither another
+ * account on this tab nor a later visit to the same one. A fresh read of the same person, on the
+ * other hand, leaves their work alone. Share one signal per visit across all the screens using it.
+ */
+export function personalSignal(): AbortSignal {
+  if (!visit || visit.aborted) {
+    // The gate may have answered before this module loaded.
+    lastAnswered = signedInPersonId();
+    visit = anySignal([person.signal, organizationSignal()]);
+  }
+  return visit;
+}
+
+function answeredAs(id: string | undefined): void {
+  if (lastAnswered === id) return;
+  lastAnswered = id;
+  const left = person;
+  person = new AbortController();
+  left.abort(new CancelledError({ silent: true }));
+}
 
 /**
  * WHOSE THE PAGE'S MEMORY IS: the last person OpenBot answered as signed in here. Another person
@@ -52,11 +79,11 @@ queryClient.getQueryCache().subscribe((event) => {
       | AuthenticatedUser
       | null
       | undefined;
-    lastAnswered = answered?.id || undefined;
-    if (lastAnswered !== undefined) {
-      if (pageKeptFor !== undefined && pageKeptFor !== lastAnswered)
-        forgetThePage();
-      pageKeptFor = lastAnswered;
+    const id = answered?.id || undefined;
+    answeredAs(id);
+    if (id !== undefined) {
+      if (pageKeptFor !== undefined && pageKeptFor !== id) forgetThePage();
+      pageKeptFor = id;
     }
     return;
   }
@@ -65,7 +92,7 @@ queryClient.getQueryCache().subscribe((event) => {
     event.type === "removed" &&
     event.query.queryHash === organizationScopedHash(authKeys.currentUser())
   )
-    lastAnswered = undefined;
+    answeredAs(undefined);
 });
 
 /**

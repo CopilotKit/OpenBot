@@ -4,6 +4,25 @@ import { BotKeyPage } from "@/components/bot-profile/key-page";
 import { SetupSections } from "@/components/bot-profile/setup";
 import { BotSetupFieldPage } from "@/components/bot-profile/setup-fields";
 import { agentQueryOptions } from "@/lib/agents/queries";
+import {
+  getGetDeploymentMockHandler,
+  getGetDeploymentResponseMock,
+} from "@/lib/api/generated/organization-settings/organization-settings.msw";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { queryClient } from "@/query-client";
+
+/** Setup's Save checks which Bot fields the server requires before sending the change. */
+export function setupDeployment(format: "full" | "partial") {
+  return getGetDeploymentMockHandler({
+    ...getGetDeploymentResponseMock(),
+    partialBotChanges: format === "partial" ? true : undefined,
+  });
+}
+
+/** The app frame loads the deployment before opening Setup. These tests mount Setup directly. */
+export async function loadSetupDeployment() {
+  await queryClient.fetchQuery(deploymentCapabilitiesQueryOptions());
+}
 
 /**
  * A Bot's Setup and the screens under it, at the addresses the app's routes give them
