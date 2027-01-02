@@ -3,11 +3,13 @@
 // SDK and its native library stay out of the desktop app itself.
 //
 // The desktop decides everything: which site, which items to offer, when to ask the person, and
-// what to submit. This helper only answers three requests on stdin, one JSON line each, with one
+// what to submit. This helper only answers four requests on stdin, one JSON line each, with one
 // JSON line on stdout (protocol.go; examples in protocol.fixtures.json):
 //
 //   - hello: the protocol and SDK versions, without contacting 1Password;
 //   - list: the account's Login items, with only their ids, title, category and websites;
+//   - check: whether one Login has a password, read from 1Password every time; the answer is yes
+//     or no, never the password;
 //   - resolve: one Login's username and password, read from 1Password every time.
 //
 // An error answer names a kind and nothing else, never the SDK's message. The helper writes

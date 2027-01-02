@@ -77,10 +77,12 @@ const pick = (
     fill = FILL,
     passwordManager = true,
     rememberedEntry = false,
+    noneWithPassword = false,
   }: {
     fill?: number;
     passwordManager?: boolean;
     rememberedEntry?: boolean;
+    noneWithPassword?: boolean;
   } = {},
 ) => ({
   fill,
@@ -89,6 +91,7 @@ const pick = (
   offers: offers.map((offer) => ({ remembered: false, ...offer })),
   passwordManager,
   rememberedEntry,
+  noneWithPassword,
 });
 
 const CLOSED = { fill: FILL, step: "closed" };
@@ -149,6 +152,9 @@ function reported() {
 
 const choose = (title: string, host: string) => `Choose ${title} (${host})`;
 
+/** A refused Continue: only the desktop refuses one, so the sentence does not name 1Password. */
+const CONTINUE_FAILED = "Couldn't continue. Try again, or close this window.";
+
 test("the window is the setup page at its own fragment", () => {
   expect(ONEPASSWORD_PICK_HASH).toBe("#onepassword-pick");
   expect(isOnePasswordPickPage("#onepassword-pick")).toBe(true);
@@ -168,8 +174,7 @@ test("begin names the site and the OpenBot, and Continue sends the fill and rend
   expect(view.container.textContent).toContain(
     "Requested by the OpenBot on openbot.example.com",
   );
-  const field = view.getByLabelText("1Password account") as HTMLInputElement;
-  expect(field.value).toBe("my.1password.com");
+  expect(view.container.textContent).toContain("my.1password.com");
   await userEvent.click(view.getByRole("button", { name: "Continue" }));
   await view.findByText("GitHub");
   expect(view.container.textContent).toContain("github.com");
@@ -211,17 +216,19 @@ test("with no account on record, the person types one before Continue is enabled
   });
   const view = render(<OnePasswordPicker />);
   const field = (await view.findByLabelText(
-    "1Password account",
+    "Which 1Password account?",
   )) as HTMLInputElement;
   expect(field.value).toBe("");
+  expect(document.activeElement).toBe(field);
+  expect(
+    view.queryByRole("button", { name: "Use a different account" }),
+  ).toBeNull();
   expect(view.container.textContent).toContain(
-    "as 1Password's sidebar shows it, or the account's ID",
+    "The name at the top of 1Password's sidebar",
   );
   const next = view.getByRole("button", { name: "Continue" });
   expect((next as HTMLButtonElement).disabled).toBe(true);
-  await userEvent.type(field, "   ");
-  expect((next as HTMLButtonElement).disabled).toBe(true);
-  await userEvent.type(field, "{Backspace}{Backspace}{Backspace} Family ");
+  await userEvent.type(field, "Family");
   expect((next as HTMLButtonElement).disabled).toBe(false);
   await userEvent.click(next);
   await waitFor(() =>
@@ -229,6 +236,190 @@ test("with no account on record, the person types one before Continue is enabled
       { fill: FILL, account: "Family" },
     ]),
   );
+});
+
+// The desktop is the only judge of an account name: the page sends exactly what was typed, or
+// the account on record exactly as the desktop gave it, and shows the desktop's own sentence
+// when it refuses one.
+const TOO_LONG =
+  "That 1Password account name is too long. Use the name at the top of 1Password's sidebar.";
+
+test("Continue sends the account exactly as typed, white space and all: the desktop decides what it means", async () => {
+  for (const typed of [" Family ", "﻿Work", "\u0085", " \u0085 "]) {
+    invokeHandler = shell({
+      onepassword_session: begin(null),
+      onepassword_begin_answer: pick([]),
+    });
+    const view = render(<OnePasswordPicker />);
+    const field = (await view.findByLabelText(
+      "Which 1Password account?",
+    )) as HTMLInputElement;
+    await userEvent.type(field, typed);
+    expect(field.value).toBe(typed);
+    const next = view.getByRole("button", {
+      name: "Continue",
+    }) as HTMLButtonElement;
+    expect(next.disabled).toBe(false);
+    await userEvent.click(next);
+    await waitFor(() =>
+      expect(sent("onepassword_begin_answer")).toEqual([
+        { fill: FILL, account: typed },
+      ]),
+    );
+    cleanup();
+    invokeCalls.length = 0;
+  }
+});
+
+test("the account on record is sent exactly as the desktop gave it", async () => {
+  invokeHandler = shell({
+    onepassword_session: begin("﻿Work"),
+    onepassword_begin_answer: pick([]),
+  });
+  const view = render(<OnePasswordPicker />);
+  await userEvent.click(await view.findByRole("button", { name: "Continue" }));
+  await waitFor(() =>
+    expect(sent("onepassword_begin_answer")).toEqual([
+      { fill: FILL, account: "﻿Work" },
+    ]),
+  );
+});
+
+test("the field holds no limit of its own: a long account goes to the desktop, which holds the limit", async () => {
+  invokeHandler = shell({
+    onepassword_session: begin(null),
+    onepassword_begin_answer: pick([]),
+  });
+  const view = render(<OnePasswordPicker />);
+  const field = (await view.findByLabelText(
+    "Which 1Password account?",
+  )) as HTMLInputElement;
+  expect(field.hasAttribute("maxlength")).toBe(false);
+  await userEvent.type(field, "a".repeat(300));
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
+  await waitFor(() =>
+    expect(sent("onepassword_begin_answer")).toEqual([
+      { fill: FILL, account: "a".repeat(300) },
+    ]),
+  );
+});
+
+test("a refused Continue shows the desktop's own sentence when it gives one, and Continue sends again", async () => {
+  let answers = 0;
+  invokeHandler = async (command) => {
+    if (command === "page_error") return null;
+    if (command === "onepassword_session") return begin(null);
+    if (command === "onepassword_begin_answer") {
+      answers += 1;
+      if (answers === 1) throw { sentence: TOO_LONG };
+      return pick([]);
+    }
+    return null;
+  };
+  const view = render(<OnePasswordPicker />);
+  const field = await view.findByLabelText("Which 1Password account?");
+  await userEvent.type(field, "a".repeat(300));
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
+  expect((await view.findByRole("alert")).textContent).toBe(TOO_LONG);
+  expect(view.container.textContent).not.toContain(CONTINUE_FAILED);
+  const again = view.getByLabelText("Which 1Password account?");
+  expect((again as HTMLInputElement).value).toBe("a".repeat(300));
+  await userEvent.type(again, "Work", {
+    initialSelectionStart: 0,
+    initialSelectionEnd: 300,
+  });
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
+  await view.findByText(
+    "1Password has no login saved for https://login.github.com.",
+  );
+  expect(sent("onepassword_begin_answer")).toEqual([
+    { fill: FILL, account: "a".repeat(300) },
+    { fill: FILL, account: "Work" },
+  ]);
+});
+
+test("with an account on record, Continue is focused so Enter continues with it, and the account is not a field to retype", async () => {
+  invokeHandler = shell({
+    onepassword_session: begin("Family"),
+    onepassword_begin_answer: pick([
+      { key: "k1", title: "GitHub", host: "github.com" },
+    ]),
+  });
+  const view = render(<OnePasswordPicker />);
+  const next = await view.findByRole("button", { name: "Continue" });
+  expect(document.activeElement).toBe(next);
+  expect(view.queryByLabelText("Which 1Password account?")).toBeNull();
+  expect(view.container.textContent).toContain("Family");
+  await userEvent.setup({ document }).keyboard("{Enter}");
+  await waitFor(() =>
+    expect(sent("onepassword_begin_answer")).toEqual([
+      { fill: FILL, account: "Family" },
+    ]),
+  );
+});
+
+test("Use a different account clears the one on record and puts the cursor in the empty field", async () => {
+  invokeHandler = shell({
+    onepassword_session: begin("Family"),
+    onepassword_begin_answer: pick([]),
+  });
+  const view = render(<OnePasswordPicker />);
+  await userEvent.click(
+    await view.findByRole("button", { name: "Use a different account" }),
+  );
+  const field = view.getByLabelText(
+    "Which 1Password account?",
+  ) as HTMLInputElement;
+  expect(field.value).toBe("");
+  expect(document.activeElement).toBe(field);
+  const next = view.getByRole("button", { name: "Continue" });
+  expect((next as HTMLButtonElement).disabled).toBe(true);
+  expect(
+    view.queryByRole("button", { name: "Use a different account" }),
+  ).toBeNull();
+  await userEvent.type(field, "Work");
+  await userEvent.click(next);
+  await waitFor(() =>
+    expect(sent("onepassword_begin_answer")).toEqual([
+      { fill: FILL, account: "Work" },
+    ]),
+  );
+});
+
+test("the window never skips itself: an account on record still waits for the person's Continue", async () => {
+  invokeHandler = shell({ onepassword_session: begin("Family") });
+  const view = render(<OnePasswordPicker />);
+  await view.findByRole("button", { name: "Continue" });
+  // Long enough for an effect, a microtask or a short timer to have sent an answer on its own.
+  await new Promise((done) => setTimeout(done, 100));
+  expect(sent("onepassword_begin_answer")).toEqual([]);
+});
+
+test("an empty account on record is no account: the field shows, empty and focused", async () => {
+  for (const blank of [null, ""]) {
+    invokeHandler = shell({
+      onepassword_session: begin(blank),
+      onepassword_begin_answer: pick([]),
+    });
+    const view = render(<OnePasswordPicker />);
+    const field = (await view.findByLabelText(
+      "Which 1Password account?",
+    )) as HTMLInputElement;
+    expect(field.value).toBe("");
+    expect(document.activeElement).toBe(field);
+    expect(
+      view.queryByRole("button", { name: "Use a different account" }),
+    ).toBeNull();
+    await userEvent.type(field, "Family");
+    await userEvent.click(view.getByRole("button", { name: "Continue" }));
+    await waitFor(() =>
+      expect(sent("onepassword_begin_answer")).toEqual([
+        { fill: FILL, account: "Family" },
+      ]),
+    );
+    cleanup();
+    invokeCalls.length = 0;
+  }
 });
 
 test("an answer echoes the fill the window shows now, even when it changed", async () => {
@@ -369,6 +560,38 @@ test("with no offers it says so for the site and offers only Close", async () =>
   );
 });
 
+test("with no offers it points to Take over for a site that signs in another way", async () => {
+  invokeHandler = shell({ onepassword_session: pick([]) });
+  const view = render(<OnePasswordPicker />);
+  await view.findByText(
+    "1Password has no login saved for https://login.github.com.",
+  );
+  expect(view.container.textContent).toContain("Google");
+  expect(view.container.textContent).toContain("Take over");
+});
+
+test("with logins but none with a password it says so, not that none is saved, and points to Take over", async () => {
+  invokeHandler = shell({
+    onepassword_session: pick([], { noneWithPassword: true }),
+    onepassword_pick_answer: CLOSED,
+  });
+  const view = render(<OnePasswordPicker />);
+  await view.findByText(
+    "1Password has no login with a password for https://login.github.com.",
+  );
+  expect(view.container.textContent).not.toContain("no login saved");
+  expect(view.container.textContent).toContain("Google");
+  expect(view.container.textContent).toContain("Take over");
+  const buttons = view.getAllByRole("button");
+  expect(buttons.map((button) => button.textContent)).toEqual(["Close"]);
+  await userEvent.click(buttons[0] as HTMLElement);
+  await waitFor(() =>
+    expect(sent("onepassword_pick_answer")).toEqual([
+      { fill: FILL, key: null, remember: false },
+    ]),
+  );
+});
+
 test("an item's title is shown as text, never as markup", async () => {
   const title = "<img src=x onerror=alert(1)>";
   invokeHandler = shell({
@@ -408,8 +631,14 @@ test("buttons hold while the desktop waits on 1Password", async () => {
   };
   const view = render(<OnePasswordPicker />);
   await userEvent.click(await view.findByRole("button", { name: "Continue" }));
-  await view.findByText("Waiting for 1Password…");
-  for (const button of view.queryAllByRole("button"))
+  expect((await view.findByRole("status")).textContent).toBe(
+    "Waiting for 1Password…",
+  );
+  const buttons = view.queryAllByRole("button");
+  expect(buttons.map((button) => button.textContent)).toContain(
+    "Use a different account",
+  );
+  for (const button of buttons)
     expect((button as HTMLButtonElement).disabled).toBe(true);
   answer.give(pick([{ key: "k1", title: "GitHub", host: "github.com" }]));
   await view.findByText("GitHub");
@@ -504,7 +733,7 @@ test("a reply that is not a session says the fill ended, and goes to the Desktop
     [{ step: "closed" }, "closed step: fill is undefined"],
     [
       { fill: FILL, step: "pick", site: SITE },
-      "pick step: offers is undefined, passwordManager is undefined, rememberedEntry is undefined",
+      "pick step: offers is undefined, passwordManager is undefined, rememberedEntry is undefined, noneWithPassword is undefined",
     ],
   ];
   for (const [reply, said] of replies) {
@@ -820,10 +1049,17 @@ test("a refused Forget shows what the desktop shows now when that is no longer t
   const later = pick([{ key: "k9", title: "GitLab", host: "gitlab.com" }], {
     fill: FILL + 1,
   });
+  // The same fill, now at another site's pick: not the pick the Forget was for.
+  const otherSite = {
+    ...pick([{ key: "k9", title: "GitLab", host: "gitlab.com" }]),
+    site: "https://gitlab.com",
+  };
   // The desktop refuses with one of its two sentences; the page logs each once per load.
+  const logged = new Set<string>();
   for (const [now, refusal] of [
     [CLOSED, "The 1Password window no longer shows this fill."],
     [later, "The 1Password window does not show this site."],
+    [otherSite, "The 1Password window does not show this site."],
   ] as const) {
     let reads = 0;
     invokeHandler = async (command) => {
@@ -847,11 +1083,13 @@ test("a refused Forget shows what the desktop shows now when that is no longer t
     expect(view.container.textContent).not.toContain("Remembered");
     expect(view.queryByRole("alert")).toBeNull();
     expect(sent("onepassword_session")).toHaveLength(2);
-    await waitFor(() =>
-      expect(reported()).toContain(
-        `failed command: 1Password window: onepassword_forget was refused: ${refusal}`,
-      ),
-    );
+    if (!logged.has(refusal))
+      await waitFor(() =>
+        expect(reported()).toContain(
+          `failed command: 1Password window: onepassword_forget was refused: ${refusal}`,
+        ),
+      );
+    logged.add(refusal);
     cleanup();
     invokeCalls.length = 0;
   }
@@ -875,6 +1113,7 @@ test("a malformed reply goes to the Desktop log by its shape, never its titles, 
           { key: "k2", title: 3, host: "bank.example", remembered: false },
         ],
         passwordManager: true,
+        noneWithPassword: false,
       },
       "pick step (2 offers): offers[1].title is number, rememberedEntry is undefined",
     ],
@@ -887,6 +1126,34 @@ test("a malformed reply goes to the Desktop log by its shape, never its titles, 
         account: "me@x",
       },
       "begin step: requestedBy is number",
+    ],
+    [
+      {
+        fill: FILL,
+        step: "begin",
+        site: SITE,
+        requestedBy: "openbot.example.com",
+        account: 5,
+      },
+      "begin step: account is number",
+    ],
+    [
+      { fill: FILL, step: "refused", sentence: 3 },
+      "refused step: sentence is number",
+    ],
+    [
+      {
+        ...pick([]),
+        offers: [
+          {
+            key: "k1",
+            title: "Secret Bank",
+            host: "bank.example",
+            remembered: "yes",
+          },
+        ],
+      },
+      "pick step (1 offers): offers[0].remembered is string",
     ],
   ];
   for (const [reply, shape] of replies) {
@@ -903,4 +1170,355 @@ test("a malformed reply goes to the Desktop log by its shape, never its titles, 
     cleanup();
     invokeCalls.length = 0;
   }
+});
+
+test("a pick that says none has a password but still lists offers says the fill ended, and goes to the Desktop log", async () => {
+  invokeHandler = shell({
+    onepassword_session: pick(
+      [{ key: "k1", title: "Secret Bank", host: "bank.example" }],
+      { noneWithPassword: true },
+    ),
+  });
+  const view = render(<OnePasswordPicker />);
+  await view.findByText(ENDED, { exact: false });
+  expect(view.queryByText("Secret Bank")).toBeNull();
+  await waitFor(() =>
+    expect(reported()).toContain(
+      "failed command: 1Password window: onepassword_session answered with no session: pick step (1 offers): noneWithPassword is true with offers",
+    ),
+  );
+});
+
+test("a refused Continue after Use a different account keeps the account typed, says so, and Continue sends it again", async () => {
+  let reads = 0;
+  let answers = 0;
+  invokeHandler = async (command) => {
+    if (command === "page_error") return null;
+    if (command === "onepassword_session") {
+      reads += 1;
+      return begin("Family");
+    }
+    if (command === "onepassword_begin_answer") {
+      answers += 1;
+      if (answers === 1) throw "the different account step was refused";
+      return pick([]);
+    }
+    return null;
+  };
+  const view = render(<OnePasswordPicker />);
+  await userEvent.click(
+    await view.findByRole("button", { name: "Use a different account" }),
+  );
+  await userEvent.type(view.getByLabelText("Which 1Password account?"), "Work");
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
+  await waitFor(() => expect(reads).toBe(2));
+  expect((await view.findByRole("alert")).textContent).toBe(CONTINUE_FAILED);
+  const field = view.getByLabelText(
+    "Which 1Password account?",
+  ) as HTMLInputElement;
+  expect(field.value).toBe("Work");
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  expect(view.container.textContent).not.toContain("1Password account: Family");
+  await userEvent.setup({ document }).keyboard("{Enter}");
+  await waitFor(() =>
+    expect(sent("onepassword_begin_answer")).toEqual([
+      { fill: FILL, account: "Work" },
+      { fill: FILL, account: "Work" },
+    ]),
+  );
+  await view.findByText(
+    "1Password has no login saved for https://login.github.com.",
+  );
+  expect(view.queryByRole("alert")).toBeNull();
+});
+
+test("Use a different account after a refused Continue clears the alert", async () => {
+  let reads = 0;
+  invokeHandler = async (command) => {
+    if (command === "page_error") return null;
+    if (command === "onepassword_session") {
+      reads += 1;
+      return begin("Family");
+    }
+    throw "the account step was refused";
+  };
+  const view = render(<OnePasswordPicker />);
+  await userEvent.click(await view.findByRole("button", { name: "Continue" }));
+  await waitFor(() => expect(reads).toBe(2));
+  expect((await view.findByRole("alert")).textContent).toBe(CONTINUE_FAILED);
+  await userEvent.click(
+    await view.findByRole("button", { name: "Use a different account" }),
+  );
+  const field = view.getByLabelText(
+    "Which 1Password account?",
+  ) as HTMLInputElement;
+  expect(field.value).toBe("");
+  expect(view.queryByRole("alert")).toBeNull();
+  await userEvent.type(field, "Work");
+  expect(view.queryByRole("alert")).toBeNull();
+});
+
+test("typing another account after a refused Continue clears the alert, with no account on record", async () => {
+  let reads = 0;
+  invokeHandler = async (command) => {
+    if (command === "page_error") return null;
+    if (command === "onepassword_session") {
+      reads += 1;
+      return begin(null);
+    }
+    if (command === "onepassword_begin_answer") throw { sentence: TOO_LONG };
+    return null;
+  };
+  const view = render(<OnePasswordPicker />);
+  const field = (await view.findByLabelText(
+    "Which 1Password account?",
+  )) as HTMLInputElement;
+  await userEvent.type(field, "Wrok");
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
+  await waitFor(() => expect(reads).toBe(2));
+  expect((await view.findByRole("alert")).textContent).toBe(TOO_LONG);
+  // No "Use a different account" here: the field is the only way to change the account.
+  expect(
+    view.queryByRole("button", { name: "Use a different account" }),
+  ).toBeNull();
+  await userEvent.type(field, "{Backspace}");
+  expect(field.value).toBe("Wro");
+  expect(view.queryByRole("alert")).toBeNull();
+});
+
+test("a second Continue clears the last refusal while the desktop takes it", async () => {
+  let reads = 0;
+  let answers = 0;
+  const second = held();
+  invokeHandler = async (command) => {
+    if (command === "page_error") return null;
+    if (command === "onepassword_session") {
+      reads += 1;
+      return begin("Family");
+    }
+    if (command === "onepassword_begin_answer") {
+      answers += 1;
+      if (answers === 1) throw "the account step was refused";
+      return second.answer;
+    }
+    return null;
+  };
+  const view = render(<OnePasswordPicker />);
+  await userEvent.click(await view.findByRole("button", { name: "Continue" }));
+  await waitFor(() => expect(reads).toBe(2));
+  expect((await view.findByRole("alert")).textContent).toBe(CONTINUE_FAILED);
+  const next = view.getByRole("button", { name: "Continue" });
+  await waitFor(() => expect((next as HTMLButtonElement).disabled).toBe(false));
+  await userEvent.click(next);
+  await waitFor(() => expect(sent("onepassword_begin_answer")).toHaveLength(2));
+  await waitFor(() =>
+    expect(view.getByRole("status").textContent).toBe("Waiting for 1Password…"),
+  );
+  expect(view.queryByRole("alert")).toBeNull();
+  second.give(pick([]));
+  await view.findByText(
+    "1Password has no login saved for https://login.github.com.",
+  );
+});
+
+test("the account step's live region is there before the wait, and only its text changes", async () => {
+  let reads = 0;
+  const answer = held();
+  invokeHandler = async (command) => {
+    if (command === "page_error") return null;
+    if (command === "onepassword_session") {
+      reads += 1;
+      return begin("Family");
+    }
+    if (command === "onepassword_begin_answer") return answer.answer;
+    return null;
+  };
+  const view = render(<OnePasswordPicker />);
+  await view.findByRole("button", { name: "Continue" });
+  // A polite live region announces a change to its text, not one that arrives with it.
+  const status = view.getByRole("status");
+  expect(status.textContent).toBe("");
+  // Empty, with no text node: the stylesheet's `:empty` gives it no room.
+  expect(status.matches(":empty")).toBe(true);
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
+  await waitFor(() =>
+    expect(status.textContent).toBe("Waiting for 1Password…"),
+  );
+  expect(view.getByRole("status")).toBe(status);
+  answer.refuse("the account step was refused");
+  await waitFor(() => expect(reads).toBe(2));
+  await view.findByRole("alert");
+  await waitFor(() => expect(status.textContent).toBe(""));
+  expect(status.matches(":empty")).toBe(true);
+  expect(view.getByRole("status")).toBe(status);
+  expect(status.isConnected).toBe(true);
+});
+
+test("a refused Continue shows the next fill's account step when the desktop now shows that", async () => {
+  let reads = 0;
+  invokeHandler = async (command, args) => {
+    if (command === "page_error") return null;
+    if (command === "onepassword_session") {
+      reads += 1;
+      return reads === 1
+        ? begin("Family")
+        : { ...begin("Work"), fill: FILL + 1 };
+    }
+    if (command === "onepassword_begin_answer") {
+      if ((args as { fill: number }).fill === FILL)
+        throw "the account step was refused";
+      return CLOSED;
+    }
+    return null;
+  };
+  const view = render(<OnePasswordPicker />);
+  await userEvent.click(await view.findByRole("button", { name: "Continue" }));
+  await view.findByText("Work");
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(view.container.textContent).not.toContain("Family");
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
+  await waitFor(() =>
+    expect(sent("onepassword_begin_answer")).toEqual([
+      { fill: FILL, account: "Family" },
+      { fill: FILL + 1, account: "Work" },
+    ]),
+  );
+});
+
+test("a refused Cancel at the account step never says Continue failed", async () => {
+  let reads = 0;
+  invokeHandler = async (command) => {
+    if (command === "page_error") return null;
+    if (command === "onepassword_session") {
+      reads += 1;
+      return begin("Family");
+    }
+    throw "the account step was refused";
+  };
+  const view = render(<OnePasswordPicker />);
+  await userEvent.click(await view.findByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(reads).toBe(2));
+  await waitFor(() =>
+    expect(
+      (view.getByRole("button", { name: "Continue" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false),
+  );
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(sent("onepassword_begin_answer")).toEqual([
+    { fill: FILL, account: null },
+  ]);
+});
+
+// At the end of the file: its refusal goes to the Desktop log, which takes only so many reports a
+// load.
+test("after a refused Continue, the account step comes back with Continue focused", async () => {
+  let reads = 0;
+  invokeHandler = async (command) => {
+    if (command === "page_error") return null;
+    if (command === "onepassword_session") {
+      reads += 1;
+      return begin("Family");
+    }
+    throw "the account step was refused";
+  };
+  const view = render(<OnePasswordPicker />);
+  await userEvent.click(await view.findByRole("button", { name: "Continue" }));
+  await waitFor(() => expect(reads).toBe(2));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      view.getByRole("button", { name: "Continue" }),
+    ),
+  );
+});
+
+// Also last, for the same reason: each refusal below goes to the Desktop log too.
+const UNAVAILABLE = "This copy of OpenBot Desktop can't fill from 1Password.";
+
+test("a session the desktop refuses with its sentence shows that sentence, not that the fill ended", async () => {
+  invokeHandler = async (command) => {
+    if (command === "page_error") return null;
+    throw { sentence: UNAVAILABLE };
+  };
+  const view = render(<OnePasswordPicker />);
+  await view.findByText(UNAVAILABLE);
+  expect(view.container.textContent).not.toContain(ENDED);
+  expect(view.queryAllByRole("button")).toHaveLength(0);
+});
+
+test("a Continue refused because fills were turned off shows the desktop's sentence", async () => {
+  let off = false;
+  invokeHandler = async (command) => {
+    if (command === "page_error") return null;
+    if (off) throw { sentence: UNAVAILABLE };
+    if (command === "onepassword_begin_answer") {
+      off = true;
+      throw { sentence: UNAVAILABLE };
+    }
+    return begin("my.1password.com");
+  };
+  const view = render(<OnePasswordPicker />);
+  await userEvent.click(await view.findByRole("button", { name: "Continue" }));
+  await view.findByText(UNAVAILABLE);
+  expect(view.container.textContent).not.toContain(ENDED);
+  expect(view.queryAllByRole("button")).toHaveLength(0);
+});
+
+test("a Forget refused with the desktop's sentence keeps the pick and shows that sentence", async () => {
+  const session = pick(
+    [{ key: "k1", title: "GitHub", host: "github.com", remembered: true }],
+    { rememberedEntry: true },
+  );
+  const COULD_NOT = "OpenBot Desktop couldn't forget the login. Try again.";
+  invokeHandler = async (command) => {
+    if (command === "onepassword_forget") throw { sentence: COULD_NOT };
+    if (command === "onepassword_session") return session;
+    return null;
+  };
+  const view = render(<OnePasswordPicker />);
+  await userEvent.click(
+    await view.findByRole("button", {
+      name: `Forget the login remembered for ${SITE}`,
+    }),
+  );
+  expect((await view.findByRole("alert")).textContent).toBe(COULD_NOT);
+  expect(view.container.textContent).toContain("Remembered");
+});
+
+test("a Forget refused with the desktop's sentence is cleared once the person answers again", async () => {
+  const session = pick(
+    [{ key: "k1", title: "GitHub", host: "github.com", remembered: true }],
+    { rememberedEntry: true },
+  );
+  const COULD_NOT = "OpenBot Desktop couldn't forget the login. Try again.";
+  const again = held();
+  let forgets = 0;
+  invokeHandler = async (command) => {
+    if (command === "onepassword_forget") {
+      forgets += 1;
+      if (forgets === 1) throw { sentence: COULD_NOT };
+      return again.answer;
+    }
+    if (command === "onepassword_session") return session;
+    return null;
+  };
+  const view = render(<OnePasswordPicker />);
+  const forget = await view.findByRole("button", {
+    name: `Forget the login remembered for ${SITE}`,
+  });
+  await userEvent.click(forget);
+  expect((await view.findByRole("alert")).textContent).toBe(COULD_NOT);
+  await waitFor(() =>
+    expect((forget as HTMLButtonElement).disabled).toBe(false),
+  );
+  await userEvent.click(forget);
+  await waitFor(() => expect(sent("onepassword_forget")).toHaveLength(2));
+  expect(view.queryByRole("alert")).toBeNull();
+  again.give(pick([{ key: "k1", title: "GitHub", host: "github.com" }]));
+  // The pick the desktop shows now has nothing remembered. (A text check: a query by role and
+  // name over the whole list is slow enough here to run past the test's time.)
+  await waitFor(() =>
+    expect(view.container.textContent).not.toContain("Remembered"),
+  );
+  expect(view.queryByRole("alert")).toBeNull();
 });

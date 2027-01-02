@@ -8,16 +8,37 @@ So, here:
 - only one fill is open at a time;
 - a request that ended without a fill is refused afterwards with no window at all, under the page's
   id string and the server's own id for it;
-- after 3 such endings within 10 minutes, every fill is refused until the person chooses Allow
-  1Password Fills Again in the desktop's menu, or 60 minutes pass.
+- after 3 such endings past the account step, or 6 at the account step, within 10 minutes, every
+  fill is refused until the person chooses Allow 1Password Fills Again in the desktop's menu, or 60
+  minutes pass.
 
 Everything but "one fill open" is kept in `onepassword-gate.json`, so a restart the page can cause
 does not lift it. The file holds wall-clock times and the ids that ended unfilled. Each id is kept
 until its request's expiry (24 hours at most), and an expired id leaves the file at the next write.
 
-Only endings because of the person count: a cancel, a close, no match, a decline, or a wait on them
-that ran out while the window was open. A refusal from 1Password or the server, an expired request,
-and a window the desktop could not show do not.
+Every ending without a fill after 1Password listed the logins counts toward the pause of 3: closing
+the window while 1Password is asked for the logins (counted only when `list` then answers with them)
+or while they are checked, a check whose wait ran out, a check 1Password refused, closing or not
+answering the list of logins (with logins in it or none), and declining, closing or not answering
+the confirmation of the chosen login, whether it was the only one or picked from the list. These
+endings must all count the same way, and all reach the page as the same sentence. A page sees when
+it is told fills are paused, so if an ending with no login to offer counted differently from one
+with logins, the number of windows before the pause would tell the page whether the person has
+logins for its site. A check runs only when a login matches the site, which is why a refused check
+counts.
+
+An ending at the account step, before 1Password is asked anything, counts only toward the looser
+pause of 6: Cancel, a close, or a wait that ran out. The person may just not be ready, and a page
+learns nothing about 1Password from these. They end the request the same way, so it is not shown
+again. They are limited too because each new request id raises the window again and takes focus.
+The limit caps the rate, not the total: a page that spaces these endings out can keep raising the
+window, at most 5 times in any 10 minutes. A blank account is not an ending: the window refuses it
+and stays at the account step.
+
+Any other refusal from 1Password or the server (one of `list`, even after a close while it was
+asked, or of the chosen login's read), a wait on `list` that ran out, an expired request, a window
+or a confirmation the desktop could not show, and a window that continued with a blank account
+anyway are not the person's ending, and do not count toward either pause.
 */
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -31,9 +52,15 @@ use rand::Rng;
 use super::server::RequestId;
 use super::Refusal;
 
-/// How many endings without a fill, within `WINDOW`, pause every fill.
+/// How many endings past the account step, within `WINDOW`, pause every fill.
 const LOCKOUT_ENDINGS: usize = 3;
-/// The time in which `LOCKOUT_ENDINGS` endings pause every fill.
+/// How many endings at the account step, within `WINDOW`, pause every fill. Looser than
+/// `LOCKOUT_ENDINGS`, so a person who is not ready yet can leave the account step a few times
+/// without a pause; but a limit still, because each new request id raises the window again and
+/// takes focus. It limits the rate, not the total: a page that spaces these endings out gets at
+/// most `LOCKOUT_AT_ACCOUNT_STEP - 1` windows in any `WINDOW` without a pause.
+const LOCKOUT_AT_ACCOUNT_STEP: usize = 2 * LOCKOUT_ENDINGS;
+/// The time in which `LOCKOUT_ENDINGS` or `LOCKOUT_AT_ACCOUNT_STEP` endings pause every fill.
 const WINDOW: Duration = Duration::from_secs(10 * 60);
 /// How long a pause lasts when nobody lifts it.
 const PAUSE: Duration = Duration::from_secs(60 * 60);
@@ -62,7 +89,10 @@ struct GateState {
     /// Request ids (the page's string and the server's `request.id`) that ended unfilled, each
     /// until its request's expiry; an expired id is dropped.
     ended_unfilled: HashMap<String, SystemTime>,
+    /// When each ending past the account step happened, within `WINDOW`.
     recent_unfilled: VecDeque<SystemTime>,
+    /// When each ending at the account step happened, within `WINDOW`.
+    recent_at_account_step: VecDeque<SystemTime>,
     /// When the pause ends by itself: 60 minutes after it began. None when not paused.
     paused_until: Option<SystemTime>,
 }
@@ -81,11 +111,12 @@ impl GateState {
             .paused_until
             .map(|until| until.min(now + PAUSE))
             .filter(|until| *until > now);
-        for at in self.recent_unfilled.iter_mut() {
-            *at = (*at).min(now);
+        for recent in [&mut self.recent_unfilled, &mut self.recent_at_account_step] {
+            for at in recent.iter_mut() {
+                *at = (*at).min(now);
+            }
+            recent.retain(|at| now.duration_since(*at).is_ok_and(|ago| ago < WINDOW));
         }
-        self.recent_unfilled
-            .retain(|at| now.duration_since(*at).is_ok_and(|ago| ago < WINDOW));
     }
 
     fn is_paused(&self) -> bool {
@@ -94,13 +125,27 @@ impl GateState {
 }
 
 /// The state as `onepassword-gate.json` holds it: milliseconds since the Unix epoch. `busy` is
-/// never written.
+/// never written. A missing or null field reads as empty, so the fields that are there, a pause
+/// above all, still hold.
 #[derive(serde::Serialize, serde::Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 struct Saved {
     paused_until: Option<u64>,
+    #[serde(deserialize_with = "null_as_empty")]
     recent_unfilled: Vec<u64>,
+    #[serde(deserialize_with = "null_as_empty")]
+    recent_at_account_step: Vec<u64>,
+    #[serde(deserialize_with = "null_as_empty")]
     ended_unfilled: BTreeMap<String, u64>,
+}
+
+/// Reads a null field as its empty value.
+fn null_as_empty<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de> + Default,
+{
+    Ok(<Option<T> as serde::Deserialize>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 fn millis(at: SystemTime) -> u64 {
@@ -170,6 +215,11 @@ impl FillGate {
                 .map(|(id, until)| (id, from_millis(until)))
                 .collect(),
             recent_unfilled: saved.recent_unfilled.into_iter().map(from_millis).collect(),
+            recent_at_account_step: saved
+                .recent_at_account_step
+                .into_iter()
+                .map(from_millis)
+                .collect(),
             paused_until: saved.paused_until.map(from_millis),
         };
         state.tidy(at);
@@ -238,6 +288,7 @@ impl FillGate {
         }
         state.paused_until = None;
         state.recent_unfilled.clear();
+        state.recent_at_account_step.clear();
         self.save(&state);
     }
 
@@ -266,6 +317,12 @@ impl FillGate {
         let saved = Saved {
             paused_until: state.paused_until.map(millis),
             recent_unfilled: state.recent_unfilled.iter().copied().map(millis).collect(),
+            recent_at_account_step: state
+                .recent_at_account_step
+                .iter()
+                .copied()
+                .map(millis)
+                .collect(),
             ended_unfilled: state
                 .ended_unfilled
                 .iter()
@@ -382,11 +439,25 @@ impl Entered {
         Ok(())
     }
 
-    /// The fill ended without a fill because of the person: cancelled, closed, no match,
-    /// declined, or a wait on them ran out. Records the page's id and, once `also` has run, the
-    /// server's, and counts toward the pause: 3 within 10 minutes pause every fill.
+    /// The fill ended without a fill after 1Password listed the logins: the person closed the
+    /// window while the logins were checked, or while they were listed once `list` answered with
+    /// them, a check ran out of time or was refused, the person closed the list of logins (with
+    /// logins in it or none), declined or closed the confirmation of the chosen login (the only
+    /// one or one picked from the list), or left either unanswered until the fill's deadline.
+    /// Records the page's id and, once `also` has run, the server's, and counts toward the pause
+    /// of 3 within 10 minutes. Every such ending counts the same way, so the pause tells a page
+    /// nothing about the person's logins (see the module doc).
     pub fn ended_unfilled(self) {
-        self.record_unfilled();
+        self.record(Ending::AfterAccountStep);
+    }
+
+    /// The fill ended by the person at the account step, before 1Password was asked anything:
+    /// Cancel, a close, or a wait that ran out. Not a blank account: the window refuses it, and a
+    /// window that continues with one anyway records nothing. Records the page's id and, once
+    /// `also` has run, the server's, as `ended_unfilled` does, so the request is not shown again.
+    /// Counts toward the looser pause of 6 within 10 minutes.
+    pub fn ended_at_account_step(self) {
+        self.record(Ending::AtAccountStep);
     }
 
     /// The fill was sent. Nothing is recorded.
@@ -398,7 +469,7 @@ impl Entered {
     /// waiting thread cannot be started, which is logged). The fill does not also call
     /// `ended_unfilled`.
     pub fn hold_until_dialog_closes(self, closed: std::sync::mpsc::Receiver<()>) {
-        self.record_unfilled();
+        self.record(Ending::AfterAccountStep);
         let spawned = std::thread::Builder::new()
             .name("onepassword-dialog".into())
             .spawn(move || {
@@ -411,7 +482,7 @@ impl Entered {
         }
     }
 
-    fn record_unfilled(&self) {
+    fn record(&self, ending: Ending) {
         let now = (self.gate.now)();
         let mut state = self.gate.tidied_at(now);
         let until = self.expires.map_or(now + LONGEST_KEPT, |expires| {
@@ -421,13 +492,30 @@ impl Entered {
             state.ended_unfilled.insert(id.clone(), until);
         }
         state.ended_unfilled.retain(|_, kept| *kept > now);
-        state.recent_unfilled.push_back(now);
-        if !state.is_paused() && state.recent_unfilled.len() >= LOCKOUT_ENDINGS {
+        match ending {
+            Ending::AfterAccountStep => state.recent_unfilled.push_back(now),
+            Ending::AtAccountStep => state.recent_at_account_step.push_back(now),
+        }
+        if !state.is_paused()
+            && (state.recent_unfilled.len() >= LOCKOUT_ENDINGS
+                || state.recent_at_account_step.len() >= LOCKOUT_AT_ACCOUNT_STEP)
+        {
             state.paused_until = Some(now + PAUSE);
             state.recent_unfilled.clear();
+            state.recent_at_account_step.clear();
         }
         self.gate.save(&state);
     }
+}
+
+/// Which pause an ending without a fill counts toward.
+#[derive(Clone, Copy)]
+enum Ending {
+    /// Any ending by the person after the account step: `LOCKOUT_ENDINGS`.
+    AfterAccountStep,
+    /// An ending at the account step, before 1Password was asked anything:
+    /// `LOCKOUT_AT_ACCOUNT_STEP`.
+    AtAccountStep,
 }
 
 impl Drop for Entered {
@@ -505,7 +593,7 @@ mod tests {
         serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap()
     }
 
-    /// Ends one fill of `said` unfilled, as the person cancelling would.
+    /// Ends one fill of `said` unfilled, as the person declining an offered login would.
     fn end_unfilled(gate: &Arc<FillGate>, said: &str) {
         gate.enter(&id(said)).unwrap().ended_unfilled();
     }
@@ -536,6 +624,76 @@ mod tests {
             "Nothing was filled from 1Password."
         );
         assert!(gate.enter(&id("r2")).is_ok());
+    }
+
+    #[test]
+    fn an_ending_at_the_account_step_is_remembered_but_does_not_count_toward_the_pause_of_3() {
+        let clock = Clock::new();
+        let gate = gate(&clock);
+        for page_id in ["r1", "r2", "r3", "r4", "r5"] {
+            gate.enter(&id(page_id)).unwrap().ended_at_account_step();
+        }
+        assert!(!gate.is_paused());
+        assert_eq!(refusal(gate.enter(&id("r1"))), Some(Refusal::NotFilled));
+        assert_eq!(refusal(gate.enter(&id("r5"))), Some(Refusal::NotFilled));
+        // Endings past the account step still pause after 3, and those at it are not among them.
+        end_unfilled(&gate, "r6");
+        end_unfilled(&gate, "r7");
+        assert!(!gate.is_paused());
+        end_unfilled(&gate, "r8");
+        assert!(gate.is_paused());
+    }
+
+    #[test]
+    fn six_endings_at_the_account_step_within_ten_minutes_pause_every_fill() {
+        let clock = Clock::new();
+        let gate = gate(&clock);
+        for page_id in ["r1", "r2", "r3", "r4", "r5"] {
+            gate.enter(&id(page_id)).unwrap().ended_at_account_step();
+            clock.advance(MINUTE);
+        }
+        assert!(!gate.is_paused());
+        gate.enter(&id("r6")).unwrap().ended_at_account_step();
+        assert!(gate.is_paused());
+        assert_eq!(refusal(gate.enter(&id("r7"))), Some(Refusal::Paused));
+        gate.resume();
+        for page_id in ["r7", "r8", "r9", "r10", "r11"] {
+            gate.enter(&id(page_id)).unwrap().ended_at_account_step();
+        }
+        assert!(!gate.is_paused(), "the count started again after resume");
+    }
+
+    #[test]
+    fn six_endings_at_the_account_step_spread_over_more_than_ten_minutes_do_not_pause() {
+        let clock = Clock::new();
+        let gate = gate(&clock);
+        for page_id in ["r1", "r2", "r3", "r4", "r5", "r6"] {
+            gate.enter(&id(page_id)).unwrap().ended_at_account_step();
+            clock.advance(2 * MINUTE);
+        }
+        assert!(!gate.is_paused());
+    }
+
+    #[test]
+    fn endings_at_the_account_step_are_kept_across_a_restart() {
+        let file = gate_file("onepassword-gate-account-step");
+        let clock = Clock::new();
+        let first = Arc::new(FillGate::load(file.clone(), clock.reader()));
+        for page_id in ["r1", "r2", "r3", "r4", "r5"] {
+            first.enter(&id(page_id)).unwrap().ended_at_account_step();
+        }
+        assert_eq!(
+            saved(&file)["recentAtAccountStep"]
+                .as_array()
+                .unwrap()
+                .len(),
+            5
+        );
+        drop(first);
+        let again = Arc::new(FillGate::load(file, clock.reader()));
+        assert!(!again.is_paused());
+        again.enter(&id("r6")).unwrap().ended_at_account_step();
+        assert!(again.is_paused());
     }
 
     #[test]
@@ -1002,6 +1160,26 @@ mod tests {
         let gate = Arc::new(FillGate::load(file.clone(), clock.reader()));
         assert!(!gate.is_paused());
         assert!(gate.enter(&id("r1")).is_ok());
+    }
+
+    #[test]
+    fn a_null_list_in_the_file_reads_as_empty_and_the_pause_still_holds() {
+        for field in ["recentAtAccountStep", "recentUnfilled", "endedUnfilled"] {
+            let clock = Clock::new();
+            let file = gate_file("gate-null-list");
+            let paused_until = millis(clock.now() + 30 * MINUTE);
+            let mut written = serde_json::json!({ "pausedUntil": paused_until });
+            written[field] = serde_json::Value::Null;
+            std::fs::write(&file, written.to_string()).unwrap();
+            let gate = Arc::new(FillGate::load(file.clone(), clock.reader()));
+            assert!(gate.is_paused(), "{field}: null lifted the pause");
+            assert!(
+                !file.with_extension("json.corrupt").exists(),
+                "{field}: null set the file aside as corrupt"
+            );
+            gate.resume();
+            assert!(gate.enter(&id("r1")).is_ok(), "{field}");
+        }
     }
 
     #[test]

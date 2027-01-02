@@ -65,7 +65,7 @@ func run(t *testing.T, name string, args ...string) {
 }
 
 // hasKind reports whether err is non-nil and maps to kind. kindOf expects a non-nil error.
-func hasKind(err error, kind string) bool { return err != nil && kindOf(err) == kind }
+func hasKind(err error, kind string) bool { return err != nil && kindOf(err, "A") == kind }
 
 func statusOf(t *testing.T, err error) int32 {
 	t.Helper()

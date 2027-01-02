@@ -4,10 +4,11 @@ The bundled 1Password helper, run as a child process and asked one thing at a ti
 The helper is checked against its pin before every start, and started again when it is not running,
 when it has exited (it exits by itself 10 minutes after its last answer), when this side has not used
 it for 9 minutes (so a request is never written to a helper about to exit), when the account
-changes (a helper serves one account for its whole life), and when it has written a line no request
-asked for. A request is never sent twice: one the helper took and did not answer may have reached
-1Password. No request is written once its fill's `until` has passed, so no 1Password prompt opens
-for a fill that is already over.
+changes (a helper serves one account for its whole life), when it has written a line no request
+asked for, and after it answers `bad_request` or `session_expired` (its SDK client keeps its
+session for the helper's whole life). A request is never sent twice: one the helper took and did
+not answer may have reached 1Password. No request is written once its fill's `until` has passed,
+so no 1Password prompt opens for a fill that is already over.
 
 Every answer line is read into memory that is wiped when it is dropped, and no line the helper
 writes is ever logged: a `resolve` answer holds a password. The one exception is the protocol
@@ -251,6 +252,16 @@ impl HelperProcess {
                 );
                 Err(protocol::Kind::BadRequest.refusal())
             }
+            Ok(Err(protocol::Kind::SessionExpired)) => {
+                // The helper keeps its SDK client, and that client's session, for its whole life:
+                // the next request gets a new helper and a new client. This one is not sent again.
+                *running = None;
+                log::warn!(
+                    "[1password] 1Password ended the session during {}; starting the helper again next time",
+                    request.op()
+                );
+                Err(protocol::Kind::SessionExpired.refusal())
+            }
             Ok(Err(kind)) => Err(kind.refusal()),
             Err(protocol::NotAnAnswer) => {
                 *running = None;
@@ -329,12 +340,21 @@ impl HelperProcess {
             })?;
         let now = (self.now)();
         self.still_open(&Request::Hello, now, until)?;
-        // `hello` never reaches 1Password: a helper that does not answer it is not working.
+        // `hello` never reaches 1Password: a helper that does not answer it is not working. A wait
+        // that was all the time left until `until` is the fill running out, as for any request.
+        let wait = hello_wait(now, until);
+        let ran_to_until = wait == until.saturating_duration_since(now);
         let line = helper
-            .exchange(&Request::Hello, hello_wait(now, until))
-            .map_err(|no_answer| {
-                log::error!("[1password] hello got no answer: {}", no_answer.said());
-                Refusal::Unreachable
+            .exchange(&Request::Hello, wait)
+            .map_err(|no_answer| match no_answer {
+                NoAnswer::TimedOut if ran_to_until => {
+                    log::warn!("[1password] hello got no answer before its fill ran out");
+                    Refusal::NotFilled
+                }
+                other => {
+                    log::error!("[1password] hello got no answer: {}", other.said());
+                    Refusal::Unreachable
+                }
             })?;
         match protocol::answer::<protocol::Hello>(&line) {
             Ok(Ok(hello)) if hello.protocol == protocol::PROTOCOL => {}
@@ -398,6 +418,22 @@ impl OnePassword for HelperProcess {
             item_id,
         };
         self.ask(request, account, until)
+    }
+
+    fn has_password(
+        &self,
+        account: &str,
+        vault_id: &str,
+        item_id: &str,
+        until: Instant,
+    ) -> Result<bool, Refusal> {
+        let request = Request::Check {
+            account,
+            vault_id,
+            item_id,
+        };
+        self.ask::<protocol::Checked>(request, account, until)
+            .map(|checked| checked.has_password)
     }
 }
 
@@ -536,7 +572,10 @@ fn named<T>(answered: &Result<T, Refusal>) -> &'static str {
         Err(Refusal::Locked) => "locked",
         Err(Refusal::Denied) => "denied",
         Err(Refusal::NotFound) => "not_found",
+        Err(Refusal::AccountNotFound) => "account_not_found",
         Err(Refusal::Refused) => "refused",
+        Err(Refusal::SessionExpired) => "session_expired",
+        Err(Refusal::RateLimited) => "rate_limited",
         Err(Refusal::UntrustedLibrary) => "untrusted_library",
         Err(Refusal::Unreachable) => "unreachable",
         Err(_) => "refusal",
@@ -797,7 +836,7 @@ mod tests {
     }
 
     #[test]
-    fn list_and_resolve_round_trip_the_protocol_fixtures() {
+    fn list_resolve_and_check_round_trip_the_protocol_fixtures() {
         let fixtures: serde_json::Value = serde_json::from_str(include_str!(
             "../../../onepassword-helper/protocol.fixtures.json"
         ))
@@ -812,10 +851,11 @@ mod tests {
                     serde_json::from_str(case["request"].as_str().unwrap()).unwrap_or_default();
                 let op = request["op"].as_str().unwrap_or_default();
                 request["account"] == "My Family"
-                    && (op == "list" || (op == "resolve" && request.get("itemId").is_some()))
+                    && (op == "list"
+                        || ((op == "resolve" || op == "check") && request.get("itemId").is_some()))
             })
             .collect();
-        assert!(cases.len() >= 12, "only {} cases", cases.len());
+        assert!(cases.len() >= 26, "only {} cases", cases.len());
         let greeting = fixtures["cases"]
             .as_array()
             .unwrap()
@@ -823,8 +863,27 @@ mod tests {
             .find(|case| case["request"] == ASK_HELLO)
             .expect("the fixtures greet the helper");
         let hello = greeting["answer"].as_str().unwrap();
+        // After `session_expired` the next case goes to a new helper, greeted first.
+        let retires = |case: &serde_json::Value| {
+            case["answer"]
+                .as_str()
+                .unwrap()
+                .contains(r#""kind":"session_expired""#)
+        };
+        assert!(
+            cases.iter().any(|case| retires(case)),
+            "no session_expired case"
+        );
         let mut script = vec![hello];
-        script.extend(cases.iter().map(|case| case["answer"].as_str().unwrap()));
+        let mut sent = vec![ASK_HELLO.to_owned()];
+        for (index, case) in cases.iter().enumerate() {
+            if index > 0 && retires(cases[index - 1]) {
+                script.push(hello);
+                sent.push(ASK_HELLO.to_owned());
+            }
+            script.push(case["answer"].as_str().unwrap());
+            sent.push(case["request"].as_str().unwrap().to_owned());
+        }
         let fake = Fake::new("fixtures", &script);
         let helper = fake.helper(None);
         for case in &cases {
@@ -836,6 +895,15 @@ mod tests {
                 helper
                     .list("My Family", soon())
                     .map(|items| serde_json::json!({ "ok": { "items": items } }))
+            } else if request["op"] == "check" {
+                helper
+                    .has_password(
+                        "My Family",
+                        request["vaultId"].as_str().unwrap(),
+                        request["itemId"].as_str().unwrap(),
+                        soon(),
+                    )
+                    .map(|has| serde_json::json!({ "ok": { "hasPassword": has } }))
             } else {
                 helper
                     .resolve(
@@ -860,16 +928,10 @@ mod tests {
                 }
             }
         }
-        let mut sent = vec![ASK_HELLO.to_owned()];
-        sent.extend(
-            cases
-                .iter()
-                .map(|case| case["request"].as_str().unwrap().to_owned()),
-        );
         assert_eq!(
             fake.logged(),
             sent,
-            "one helper, greeted once, asked each case"
+            "each helper greeted once, each case asked once"
         );
     }
 
@@ -886,7 +948,22 @@ mod tests {
             ("locked", vec![error("locked")], Refusal::Locked),
             ("denied", vec![error("denied")], Refusal::Denied),
             ("not_found", vec![error("not_found")], Refusal::NotFound),
+            (
+                "account_not_found",
+                vec![error("account_not_found")],
+                Refusal::AccountNotFound,
+            ),
             ("refused", vec![error("refused")], Refusal::Refused),
+            (
+                "session_expired",
+                vec![error("session_expired")],
+                Refusal::SessionExpired,
+            ),
+            (
+                "rate_limited",
+                vec![error("rate_limited")],
+                Refusal::RateLimited,
+            ),
             (
                 "unreachable",
                 vec![error("unreachable")],
@@ -1067,6 +1144,56 @@ mod tests {
                 ASK_HELLO.to_owned(),
                 ask_resolve("A"),
             ]
+        );
+    }
+
+    #[test]
+    fn a_helper_whose_session_expired_is_replaced_and_one_rate_limited_is_kept() {
+        // Its SDK client is cached for the helper's life: "Try again" gets a new helper and with
+        // it a new client. The refused request is not sent again in the same call.
+        let expired = r#"{"error":{"kind":"session_expired"}}"#;
+        let fake = Fake::new("session-expired", &[HELLO, expired, HELLO, LOGIN]);
+        let helper = fake.helper(None);
+        assert_eq!(
+            helper.resolve("A", "v1", "i1", soon()).unwrap_err(),
+            Refusal::SessionExpired
+        );
+        assert!(helper.helper_exited(), "the helper was kept");
+        assert_eq!(
+            fake.logged(),
+            [ASK_HELLO.to_owned(), ask_resolve("A")],
+            "the request was sent again"
+        );
+        assert_eq!(
+            helper
+                .resolve("A", "v1", "i1", soon())
+                .unwrap()
+                .password
+                .expose(),
+            "correct horse"
+        );
+        assert_eq!(
+            fake.logged(),
+            [
+                ASK_HELLO.to_owned(),
+                ask_resolve("A"),
+                ASK_HELLO.to_owned(),
+                ask_resolve("A"),
+            ]
+        );
+        // A new client would be limited all the same: the same helper is asked next.
+        let limited = r#"{"error":{"kind":"rate_limited"}}"#;
+        let fake = Fake::new("rate-limited-kept", &[HELLO, limited, LOGIN]);
+        let helper = fake.helper(None);
+        assert_eq!(
+            helper.resolve("A", "v1", "i1", soon()).unwrap_err(),
+            Refusal::RateLimited
+        );
+        assert!(!helper.helper_exited());
+        helper.resolve("A", "v1", "i1", soon()).unwrap();
+        assert_eq!(
+            fake.logged(),
+            [ASK_HELLO.to_owned(), ask_resolve("A"), ask_resolve("A")]
         );
     }
 
@@ -1266,8 +1393,31 @@ mod tests {
         let helper = fake.helper(None);
         let started = Instant::now();
         let until = started + Duration::from_secs(1);
-        assert_eq!(helper.list("A", until).unwrap_err(), Refusal::Unreachable);
+        // The fill ran out, like any other wait that reaches `until`: not a helper that is broken.
+        assert_eq!(helper.list("A", until).unwrap_err(), Refusal::NotFilled);
         assert!(started.elapsed() < Duration::from_millis(1400));
+        assert_eq!(fake.logged(), [ASK_HELLO], "the list was never sent");
+        // During a check it ends like a check that ran out of time, not as 1Password unreachable.
+        let fake = Fake::new("hello-late-check", &["@sleep 1500", HELLO, ITEMS]);
+        let helper = fake.helper(None);
+        let until = Instant::now() + Duration::from_secs(1);
+        assert_eq!(
+            helper.has_password("A", "v1", "i1", until).unwrap_err(),
+            Refusal::NotFilled
+        );
+        assert_eq!(fake.logged(), [ASK_HELLO], "the check was never sent");
+    }
+
+    #[test]
+    fn a_helper_that_does_not_answer_hello_within_its_limit_is_unreachable() {
+        // `HELLO_LIMIT` is a constant, so this waits it out for real.
+        let fake = Fake::new("hello-limit", &["@sleep 120000", HELLO, ITEMS]);
+        let helper = fake.helper(None);
+        let started = Instant::now();
+        let until = started + HELLO_LIMIT * 15;
+        // The fill had time left: the helper is not working, not a fill that ran out.
+        assert_eq!(helper.list("A", until).unwrap_err(), Refusal::Unreachable);
+        assert!(started.elapsed() >= HELLO_LIMIT);
         assert_eq!(fake.logged(), [ASK_HELLO], "the list was never sent");
     }
 
@@ -1602,6 +1752,19 @@ mod tests {
         assert_eq!(helper.available(), super::available());
         assert!(!helper.started(), "available() started the helper");
         assert!(!fake.log.exists(), "available() greeted the helper");
+    }
+
+    #[test]
+    fn each_refusal_from_the_helper_is_logged_by_its_kind_name() {
+        let label = |refusal: Refusal| super::named::<()>(&Err(refusal));
+        assert_eq!(super::named(&Ok(())), "ok");
+        assert_eq!(label(Refusal::NotFound), "not_found");
+        assert_eq!(label(Refusal::AccountNotFound), "account_not_found");
+        assert_eq!(label(Refusal::Refused), "refused");
+        assert_eq!(label(Refusal::SessionExpired), "session_expired");
+        assert_eq!(label(Refusal::RateLimited), "rate_limited");
+        assert_eq!(label(Refusal::Locked), "locked");
+        assert_eq!(label(Refusal::Denied), "denied");
     }
 
     #[test]

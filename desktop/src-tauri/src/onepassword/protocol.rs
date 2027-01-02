@@ -15,8 +15,8 @@ use super::{Refusal, Secret};
 /// The protocol this desktop speaks. A helper that says another one is not used.
 pub const PROTOCOL: u32 = 1;
 
-/// What the desktop asks the helper. The helper serves one account for its whole life, so `list`
-/// and `resolve` name it every time and the desktop starts a new helper when it changes.
+/// What the desktop asks the helper. The helper serves one account for its whole life, so `list`,
+/// `resolve` and `check` name it every time and the desktop starts a new helper when it changes.
 #[derive(Serialize, Debug, PartialEq, Eq)]
 #[serde(tag = "op", rename_all = "lowercase", rename_all_fields = "camelCase")]
 pub enum Request<'a> {
@@ -25,6 +25,13 @@ pub enum Request<'a> {
         account: &'a str,
     },
     Resolve {
+        account: &'a str,
+        vault_id: &'a str,
+        item_id: &'a str,
+    },
+    /// Whether one Login has a password. The helper reads the item and answers yes or no, never
+    /// the password.
+    Check {
         account: &'a str,
         vault_id: &'a str,
         item_id: &'a str,
@@ -45,6 +52,7 @@ impl Request<'_> {
             Request::Hello => "hello",
             Request::List { .. } => "list",
             Request::Resolve { .. } => "resolve",
+            Request::Check { .. } => "check",
         }
     }
 }
@@ -65,6 +73,37 @@ pub struct Item {
     pub title: String,
     pub category: String,
     pub websites: Vec<String>,
+}
+
+/// The helper's answer to `check`: only `{"hasPassword": bool}`. A derived struct would also take
+/// an array (`[true]`), which the helper never writes, so it is read as an object only.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Checked {
+    pub has_password: bool,
+}
+
+impl<'de> Deserialize<'de> for Checked {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Fields {
+            has_password: bool,
+        }
+        struct ObjectOnly;
+        impl<'de> serde::de::Visitor<'de> for ObjectOnly {
+            type Value = Fields;
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("an object with hasPassword")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<Fields, A::Error> {
+                Fields::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+            }
+        }
+        let fields = deserializer.deserialize_map(ObjectOnly)?;
+        Ok(Checked {
+            has_password: fields.has_password,
+        })
+    }
 }
 
 #[derive(Deserialize, Debug)]
@@ -88,7 +127,13 @@ pub enum Kind {
     Locked,
     Denied,
     NotFound,
+    /// 1Password has no account of the name it was given.
+    AccountNotFound,
     Refused,
+    /// 1Password ended the desktop session, or no longer takes it as signed in.
+    SessionExpired,
+    /// 1Password is limiting requests.
+    RateLimited,
     Unreachable,
     UntrustedLibrary,
     BadRequest,
@@ -101,7 +146,10 @@ impl Kind {
             Kind::Locked => "locked",
             Kind::Denied => "denied",
             Kind::NotFound => "not_found",
+            Kind::AccountNotFound => "account_not_found",
             Kind::Refused => "refused",
+            Kind::SessionExpired => "session_expired",
+            Kind::RateLimited => "rate_limited",
             Kind::Unreachable => "unreachable",
             Kind::UntrustedLibrary => "untrusted_library",
             Kind::BadRequest => "bad_request",
@@ -117,7 +165,10 @@ impl Kind {
             Kind::Locked => Refusal::Locked,
             Kind::Denied => Refusal::Denied,
             Kind::NotFound => Refusal::NotFound,
+            Kind::AccountNotFound => Refusal::AccountNotFound,
             Kind::Refused => Refusal::Refused,
+            Kind::SessionExpired => Refusal::SessionExpired,
+            Kind::RateLimited => Refusal::RateLimited,
             Kind::Unreachable | Kind::BadRequest => Refusal::Unreachable,
             Kind::UntrustedLibrary => Refusal::UntrustedLibrary,
         }
@@ -193,6 +244,11 @@ mod tests {
                 vault_id: text("vaultId")?,
                 item_id: text("itemId")?,
             }),
+            ("check", 4) => Some(Request::Check {
+                account: text("account")?,
+                vault_id: text("vaultId")?,
+                item_id: text("itemId")?,
+            }),
             _ => None,
         }
     }
@@ -209,6 +265,10 @@ mod tests {
             },
             "list" => match answer::<Items>(line).unwrap() {
                 Ok(items) => json!({ "ok": { "items": items.items } }),
+                Err(problem) => kind(problem),
+            },
+            "check" => match answer::<Checked>(line).unwrap() {
+                Ok(checked) => json!({ "ok": { "hasPassword": checked.has_password } }),
                 Err(problem) => kind(problem),
             },
             "resolve" => match answer::<Login>(line).unwrap() {
@@ -238,7 +298,7 @@ mod tests {
         }
         assert_eq!(
             sent.into_iter().collect::<Vec<_>>(),
-            ["hello", "list", "resolve"],
+            ["check", "hello", "list", "resolve"],
             "the fixtures cover every request the desktop sends"
         );
     }
@@ -282,16 +342,33 @@ mod tests {
         assert_eq!(
             kinds.into_iter().collect::<Vec<_>>(),
             [
+                "account_not_found",
                 "bad_request",
                 "denied",
                 "locked",
                 "not_enabled",
                 "not_found",
+                "rate_limited",
                 "refused",
+                "session_expired",
                 "unreachable",
                 "untrusted_library"
             ]
         );
+    }
+
+    // The captured 1Password answer for an account name it does not know, as the helper writes it.
+    #[test]
+    fn an_account_1password_does_not_know_is_not_said_to_be_a_missing_login() {
+        let case = cases()
+            .into_iter()
+            .find(|case| case.name.starts_with("account_not_found"))
+            .expect("the fixtures hold the captured account-not-found answer");
+        let kind = answer::<Items>(&case.answer).unwrap().unwrap_err();
+        assert_eq!(kind.name(), "account_not_found");
+        let said = kind.refusal().said();
+        assert!(said.contains("account"), "{said}");
+        assert_ne!(said, Refusal::NotFound.said());
     }
 
     #[test]
@@ -331,5 +408,26 @@ mod tests {
         let read = answer::<Items>("{\"error\":{\"kind\":\"locked\",\"message\":\"hunter2\"}}");
         assert!(matches!(read, Ok(Err(Kind::Locked))));
         assert!(!format!("{read:?}").contains("hunter2"));
+    }
+
+    /// A check's answer is one shape, `{"hasPassword": bool}`: serde would also take a struct
+    /// written as an array, which the helper never writes.
+    #[test]
+    fn a_check_answer_is_only_an_object_with_a_bool() {
+        assert_eq!(
+            answer::<Checked>("{\"ok\":{\"hasPassword\":true}}"),
+            Ok(Ok(Checked { has_password: true }))
+        );
+        for line in [
+            "{\"ok\":[true]}",
+            "{\"ok\":[false]}",
+            "{\"ok\":{\"hasPassword\":1}}",
+            "{\"ok\":{\"hasPassword\":\"true\"}}",
+            "{\"ok\":{\"hasPassword\":[true]}}",
+            "{\"ok\":{}}",
+            "{\"ok\":true}",
+        ] {
+            assert_eq!(answer::<Checked>(line), Err(NotAnAnswer), "{line}");
+        }
     }
 }

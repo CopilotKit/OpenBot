@@ -42,8 +42,14 @@ export type PickStep =
       passwordManager: boolean;
       /** A login is remembered for this site, whatever the switch says: Forget can remove it. */
       rememberedEntry: boolean;
+      /** No offers, and a matching login was read and has no password (any other was gone). */
+      noneWithPassword: boolean;
     }
-  /** A 1Password refusal after Continue, as one of the desktop's fixed sentences. */
+  /**
+   * Why nothing was filled, in one of the desktop's fixed sentences: from the desktop, for a
+   * 1Password refusal while the account step was shown or a confirmation it could not show; or
+   * built by the page (`unreadSession`, fill 0) when the desktop refused to give the session.
+   */
   | { step: "refused"; sentence: string }
   | { step: "closed" };
 
@@ -140,6 +146,14 @@ function unreadable(reply: unknown): string | null {
         });
       need("passwordManager", isBoolean);
       need("rememberedEntry", isBoolean);
+      need("noneWithPassword", isBoolean);
+      // The desktop says none has a password only when it offers none: both at once is no session.
+      if (
+        said.noneWithPassword === true &&
+        Array.isArray(offers) &&
+        offers.length > 0
+      )
+        failed.push("noneWithPassword is true with offers");
       break;
     }
     case "refused":
@@ -173,7 +187,28 @@ function said(error: unknown): string {
   }
 }
 
-/** Asks the desktop `command`; resolves to the session it shows, or rejects with what to log. */
+/**
+ * Why a command failed: what to log, and the desktop's own sentence for the person when its
+ * refusal gives one (`{"sentence": …}`, as every picker command refuses for the person: an account,
+ * fills turned off, a Forget that could not be written), or "" for a fault the page only logs.
+ */
+type Refused = { problem: string; sentence: string };
+
+/** The sentence a desktop refusal gives for the person, or "" when it gives none. */
+function sentenceOf(error: unknown): string {
+  if (typeof error !== "object" || error === null) return "";
+  const { sentence } = error as Record<string, unknown>;
+  return isString(sentence) ? sentence : "";
+}
+
+/**
+ * What the page shows once the session cannot be read: the desktop's own sentence when its
+ * refusal gives one (fills turned off, say), so the window says why; otherwise that the fill ended.
+ */
+const unreadSession = (sentence: string): PickSession =>
+  sentence === "" ? CLOSED : { fill: 0, step: "refused", sentence };
+
+/** Asks the desktop `command`; resolves to the session it shows, or rejects with `Refused`. */
 async function ask(
   command: "onepassword_session" | keyof Answers,
   args?: Answers[keyof Answers],
@@ -182,10 +217,17 @@ async function ask(
   try {
     reply = await invoke<unknown>(command, args);
   } catch (error) {
-    throw `was refused: ${said(error)}`;
+    throw {
+      problem: `was refused: ${said(error)}`,
+      sentence: sentenceOf(error),
+    } satisfies Refused;
   }
   const problem = unreadable(reply);
-  if (problem !== null) throw `answered with no session: ${problem}`;
+  if (problem !== null)
+    throw {
+      problem: `answered with no session: ${problem}`,
+      sentence: "",
+    } satisfies Refused;
   return reply as PickSession;
 }
 
@@ -203,7 +245,12 @@ export function OnePasswordPicker() {
     shown: number;
   } | null>(null);
   const [waiting, setWaiting] = useState(false);
-  const [forgetFailed, setForgetFailed] = useState(false);
+  // The answer the desktop refused while it still shows the step answered: that step stays as the
+  // person left it, and says so, in the desktop's own sentence when it gave one.
+  const [refused, setRefused] = useState<{
+    what: "continue" | "forget";
+    sentence: string;
+  } | null>(null);
   // Set at once, before React draws `waiting`: an Enter or a click in between sends nothing more.
   const inFlight = useRef(false);
 
@@ -212,9 +259,9 @@ export function OnePasswordPicker() {
 
   // The session the desktop shows now; the fill has ended when even that cannot be read.
   const reread = () =>
-    ask("onepassword_session").then(show, (problem: string) => {
+    ask("onepassword_session").then(show, ({ problem, sentence }: Refused) => {
       report("onepassword_session", problem);
-      show(CLOSED);
+      show(unreadSession(sentence));
     });
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: asked once per load.
@@ -222,10 +269,10 @@ export function OnePasswordPicker() {
     let active = true;
     ask("onepassword_session").then(
       (session) => active && show(session),
-      (problem: string) => {
+      ({ problem, sentence }: Refused) => {
         if (!active) return;
         report("onepassword_session", problem);
-        show(CLOSED);
+        show(unreadSession(sentence));
       },
     );
     return () => {
@@ -237,24 +284,41 @@ export function OnePasswordPicker() {
     if (inFlight.current) return;
     inFlight.current = true;
     setWaiting(true);
-    setForgetFailed(false);
+    setRefused(null);
     ask(command, args)
-      .then(show, (problem: string) => {
+      .then(show, ({ problem, sentence }: Refused) => {
         report(command, problem);
-        if (command !== "onepassword_forget") return reread();
-        // The desktop refuses a Forget for a fill or site it no longer shows, without saying what it
-        // shows: ask. While it still shows this fill's pick for this site, the pick stays as it was
-        // (the person may pick, or try again) and says the Forget failed.
-        const { fill, site } = args as Answers["onepassword_forget"];
+        // A refused answer does not say what the desktop shows now: ask. While it still shows the
+        // step the person answered, that step stays as it was and says the answer failed. A Forget
+        // keeps this fill's pick for this site (the person may pick, or try again). A Continue keeps
+        // this fill's account step with the account the person typed, which a fresh step would
+        // replace with the one on record. Otherwise the page shows what the desktop shows now.
+        const stays =
+          command === "onepassword_forget"
+            ? (now: PickSession) => {
+                const { fill, site } = args as Answers["onepassword_forget"];
+                return (
+                  now.fill === fill && now.step === "pick" && now.site === site
+                );
+              }
+            : command === "onepassword_begin_answer" &&
+                (args as Answers["onepassword_begin_answer"]).account !== null
+              ? (now: PickSession) =>
+                  now.fill === args.fill && now.step === "begin"
+              : null;
+        if (stays === null) return reread();
         return ask("onepassword_session").then(
           (now) => {
-            if (now.fill === fill && now.step === "pick" && now.site === site)
-              setForgetFailed(true);
+            if (stays(now))
+              setRefused({
+                what: command === "onepassword_forget" ? "forget" : "continue",
+                sentence,
+              });
             else show(now);
           },
-          (again: string) => {
+          ({ problem: again, sentence: why }: Refused) => {
             report("onepassword_session", again);
-            show(CLOSED);
+            show(unreadSession(why));
           },
         );
       })
@@ -274,6 +338,10 @@ export function OnePasswordPicker() {
             key={view?.shown}
             session={session}
             waiting={waiting}
+            continueFailed={
+              refused?.what === "continue" ? refused.sentence : null
+            }
+            onChangeAccount={() => setRefused(null)}
             onAnswer={(account) =>
               answer("onepassword_begin_answer", {
                 fill: session.fill,
@@ -286,7 +354,7 @@ export function OnePasswordPicker() {
             key={view?.shown}
             session={session}
             waiting={waiting}
-            forgetFailed={forgetFailed}
+            forgetFailed={refused?.what === "forget" ? refused.sentence : null}
             onAnswer={(key, remember) =>
               answer("onepassword_pick_answer", {
                 fill: session.fill,
@@ -319,21 +387,48 @@ export function OnePasswordPicker() {
 function Begin({
   session,
   waiting,
+  continueFailed,
+  onChangeAccount,
   onAnswer,
 }: {
   session: Extract<PickSession, { step: "begin" }>;
   waiting: boolean;
+  /**
+   * The desktop refused the last Continue and still shows this step: its own sentence for the
+   * person, or "" when it gave none.
+   */
+  continueFailed: string | null;
+  /**
+   * The person chose to type another account, or edited the one typed: a refusal of the last one
+   * no longer applies.
+   */
+  onChangeAccount: () => void;
   onAnswer: (account: string | null) => void;
 }) {
   const id = useId();
-  const [account, setAccount] = useState(session.account ?? "");
-  const typed = account.trim();
+  // The desktop alone judges an account name (`desktop_onepassword.rs`): the account on record is
+  // shown and sent exactly as the desktop gives it, and a typed one exactly as typed.
+  const onRecord = session.account ?? "";
+  const [account, setAccount] = useState(onRecord);
+  // With an account on record the window shows it, with Continue focused, so Enter continues with
+  // that account. "Use a different account" clears it and shows the field. The window itself stays:
+  // it is the person's own click before 1Password is asked anything (D7).
+  const [changing, setChanging] = useState(onRecord === "");
+  const field = useRef<HTMLInputElement>(null);
+  const next = useRef<HTMLButtonElement>(null);
+  // Continue is disabled while the desktop waits, which drops the focus; it comes back once the
+  // wait ends, so a keyboard or screen-reader user keeps their place.
+  useEffect(() => {
+    if (!waiting) (changing ? field.current : next.current)?.focus();
+  }, [changing, waiting]);
   return (
     <form
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (typed) onAnswer(typed);
+        // Continue holds only for an empty field, which the desktop would refuse too: any other
+        // account goes as typed, and the desktop says when it will not take one.
+        if (account) onAnswer(account);
       }}
     >
       <p className="lede">
@@ -342,30 +437,66 @@ function Begin({
       <p className="footnote onepassword-requested-by">
         Requested by the OpenBot on {session.requestedBy}
       </p>
-      <div className="field">
-        <label htmlFor={`${id}-account`}>1Password account</label>
-        <input
-          id={`${id}-account`}
-          type="text"
-          autoComplete="off"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          value={account}
-          readOnly={waiting}
-          aria-describedby={`${id}-help`}
-          onChange={(event) => setAccount(event.target.value)}
-        />
-        <p id={`${id}-help`} className="footnote">
-          Type the account's name as 1Password's sidebar shows it, or the
-          account's ID.
+      {changing ? (
+        <div className="field">
+          <label htmlFor={`${id}-account`}>Which 1Password account?</label>
+          <input
+            ref={field}
+            id={`${id}-account`}
+            type="text"
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            value={account}
+            readOnly={waiting}
+            aria-describedby={`${id}-help`}
+            onChange={(event) => {
+              setAccount(event.target.value);
+              // A refusal was of the account as it was: once the person edits it, it no longer
+              // applies, with or without "Use a different account" on screen.
+              onChangeAccount();
+            }}
+          />
+          <p id={`${id}-help`} className="footnote">
+            The name at the top of 1Password's sidebar, like the one you sign in
+            to for work.
+          </p>
+        </div>
+      ) : (
+        <p className="onepassword-account">
+          1Password account: <strong>{account}</strong>
         </p>
-      </div>
-      {waiting && <p className="footnote">Waiting for 1Password…</p>}
+      )}
+      {continueFailed !== null && (
+        <p className="onepassword-error" role="alert">
+          {continueFailed ||
+            "Couldn't continue. Try again, or close this window."}
+        </p>
+      )}
+      {/* Always drawn, empty while nothing waits: a live region is announced when its text
+          changes, and often not when it arrives with its text. */}
+      <p className="footnote onepassword-waiting" role="status">
+        {waiting ? "Waiting for 1Password…" : ""}
+      </p>
       <div className="row">
-        <button type="submit" disabled={waiting || !typed}>
+        <button ref={next} type="submit" disabled={waiting || !account}>
           Continue
         </button>
+        {!changing && (
+          <button
+            type="button"
+            className="quiet"
+            disabled={waiting}
+            onClick={() => {
+              setAccount("");
+              setChanging(true);
+              onChangeAccount();
+            }}
+          >
+            Use a different account
+          </button>
+        )}
         <button
           type="button"
           className="quiet"
@@ -388,7 +519,11 @@ function Pick({
 }: {
   session: Extract<PickSession, { step: "pick" }>;
   waiting: boolean;
-  forgetFailed: boolean;
+  /**
+   * Null unless the desktop refused the last Forget and still shows this pick: then its own
+   * sentence for the person, or "" when its refusal gave none.
+   */
+  forgetFailed: string | null;
   /** `remember` is never true for Cancel or while the Password manager is off. */
   onAnswer: (key: string | null, remember: boolean) => void;
   onForget: () => void;
@@ -417,15 +552,25 @@ function Pick({
       {label}
     </button>
   );
-  const failed = forgetFailed && (
+  const failed = forgetFailed !== null && (
     <p className="onepassword-error" role="alert">
-      Couldn't forget the login for {session.site}.
+      {forgetFailed || `Couldn't forget the login for ${session.site}.`}
     </p>
   );
   if (session.offers.length === 0)
     return (
       <>
-        <p className="lede">1Password has no login saved for {session.site}.</p>
+        <p className="lede">
+          {session.noneWithPassword ? (
+            <>1Password has no login with a password for {session.site}.</>
+          ) : (
+            <>1Password has no login saved for {session.site}.</>
+          )}
+        </p>
+        <p className="footnote">
+          If you sign in to this site with Google or another provider, close
+          this and use Take over on the sign-in form instead.
+        </p>
         {failed}
         <div className="row">
           {forget}

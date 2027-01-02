@@ -58,6 +58,20 @@
       "answer": "{\"ok\":{\"username\":null,\"password\":\"admin\"}}"
     },
     {
+      "name": "check: a login with a password",
+      "request": "{\"op\":\"check\",\"account\":\"My Family\",\"vaultId\":\"v1\",\"itemId\":\"i1\"}",
+      "fake": {
+        "login": { "username": "octocat", "password": "correct horse" }
+      },
+      "answer": "{\"ok\":{\"hasPassword\":true}}"
+    },
+    {
+      "name": "check: a login with no password",
+      "request": "{\"op\":\"check\",\"account\":\"My Family\",\"vaultId\":\"v1\",\"itemId\":\"i4\"}",
+      "fake": { "login": { "username": "octocat", "password": "" } },
+      "answer": "{\"ok\":{\"hasPassword\":false}}"
+    },
+    {
       "name": "not_enabled",
       "request": "{\"op\":\"list\",\"account\":\"My Family\"}",
       "fake": {
@@ -100,12 +114,20 @@
       "answer": "{\"error\":{\"kind\":\"denied\"}}"
     },
     {
-      "name": "not_found: account not found (captured from 1Password 2026-11-30, macOS, SDK v0.4.1)",
+      "name": "account_not_found: account not found (captured from 1Password 2026-11-30, macOS, SDK v0.4.1)",
       "request": "{\"op\":\"list\",\"account\":\"My Family\"}",
       "fake": {
         "error": "error initializing client: An error occurred when processing SDK request: Error { msg: Account not found, inner: None }"
       },
-      "answer": "{\"error\":{\"kind\":\"not_found\"}}"
+      "answer": "{\"error\":{\"kind\":\"account_not_found\"}}"
+    },
+    {
+      "name": "account_not_found: the SDK's own text (SDK v0.4.1, internal/wasm/core.wasm)",
+      "request": "{\"op\":\"list\",\"account\":\"My Family\"}",
+      "fake": {
+        "error": "error initializing client: account couldn't be found"
+      },
+      "answer": "{\"error\":{\"kind\":\"account_not_found\"}}"
     },
     {
       "name": "unreachable",
@@ -114,6 +136,52 @@
         "error": "connection was unexpectedly dropped by the desktop app. Make sure the desktop app is running and Settings > Developer > Integrate with other apps is enabled, or contact 1Password support"
       },
       "answer": "{\"error\":{\"kind\":\"unreachable\"}}"
+    },
+    {
+      "name": "session_expired: the desktop session ended and the SDK's one retry failed (SDK v0.4.1, client_builder.go:99-122; text from internal/wasm/core.wasm)",
+      "request": "{\"op\":\"check\",\"account\":\"My Family\",\"vaultId\":\"v1\",\"itemId\":\"i1\"}",
+      "fake": {
+        "error": "{\"name\":\"DesktopSessionExpired\",\"message\":\"session expired\"}"
+      },
+      "answer": "{\"error\":{\"kind\":\"session_expired\"}}"
+    },
+    {
+      "name": "rate_limited: 1Password limits requests (SDK v0.4.1, internal/wasm/core.wasm)",
+      "request": "{\"op\":\"check\",\"account\":\"My Family\",\"vaultId\":\"v1\",\"itemId\":\"i1\"}",
+      "fake": { "error": "rate limit exceeded" },
+      "answer": "{\"error\":{\"kind\":\"rate_limited\"}}"
+    },
+    {
+      "name": "not_found: the SDK's own text for a missing item (SDK v0.4.1, internal/wasm/core.wasm)",
+      "request": "{\"op\":\"check\",\"account\":\"My Family\",\"vaultId\":\"v1\",\"itemId\":\"gone\"}",
+      "fake": { "error": "item couldn't be found" },
+      "answer": "{\"error\":{\"kind\":\"not_found\"}}"
+    },
+    {
+      "name": "not_found: something in the named account is missing, not the account",
+      "request": "{\"op\":\"resolve\",\"account\":\"My Family\",\"vaultId\":\"v1\",\"itemId\":\"i1\"}",
+      "fake": { "error": "account My Family: secret reference not found" },
+      "answer": "{\"error\":{\"kind\":\"not_found\"}}"
+    },
+    {
+      "name": "session_expired: the SDK's raw JSON with a name and no message (SDK v0.4.1, errors.go)",
+      "request": "{\"op\":\"check\",\"account\":\"My Family\",\"vaultId\":\"v1\",\"itemId\":\"i1\"}",
+      "fake": { "error": "{\"name\":\"DesktopSessionExpired\"}" },
+      "answer": "{\"error\":{\"kind\":\"session_expired\"}}"
+    },
+    {
+      "name": "unreachable: 1Password did not answer in time (SDK v0.4.1, internal/wasm/core.wasm)",
+      "request": "{\"op\":\"check\",\"account\":\"My Family\",\"vaultId\":\"v1\",\"itemId\":\"i1\"}",
+      "fake": { "error": "request timeout" },
+      "answer": "{\"error\":{\"kind\":\"unreachable\"}}"
+    },
+    {
+      "name": "denied: 1Password did not allow the request (SDK v0.4.1, internal/wasm/core.wasm)",
+      "request": "{\"op\":\"check\",\"account\":\"My Family\",\"vaultId\":\"v1\",\"itemId\":\"i1\"}",
+      "fake": {
+        "error": "you don't have the right permissions to access this resource"
+      },
+      "answer": "{\"error\":{\"kind\":\"denied\"}}"
     },
     {
       "name": "unreachable when 1Password's library is not installed",
@@ -148,8 +216,23 @@
       "answer": "{\"error\":{\"kind\":\"bad_request\"}}"
     },
     {
+      "name": "bad_request for check without an item",
+      "request": "{\"op\":\"check\",\"account\":\"My Family\",\"vaultId\":\"v1\"}",
+      "answer": "{\"error\":{\"kind\":\"bad_request\"}}"
+    },
+    {
+      "name": "bad_request for check without an account",
+      "request": "{\"op\":\"check\",\"vaultId\":\"v1\",\"itemId\":\"i1\"}",
+      "answer": "{\"error\":{\"kind\":\"bad_request\"}}"
+    },
+    {
       "name": "bad_request for a second account in the same process",
       "request": "{\"op\":\"list\",\"account\":\"Work\"}",
+      "answer": "{\"error\":{\"kind\":\"bad_request\"}}"
+    },
+    {
+      "name": "bad_request for check with a second account in the same process",
+      "request": "{\"op\":\"check\",\"account\":\"Work\",\"vaultId\":\"v1\",\"itemId\":\"i1\"}",
       "answer": "{\"error\":{\"kind\":\"bad_request\"}}"
     },
     {
@@ -157,6 +240,11 @@
       "request": "{\"op\":\"list\",\"account\":\"My Family\"}",
       "fake": { "items": [] },
       "answer": "{\"ok\":{\"items\":[]}}"
+    },
+    {
+      "name": "bad_request for check without a vault (last: the desktop starts a new helper after a bad_request)",
+      "request": "{\"op\":\"check\",\"account\":\"My Family\",\"vaultId\":\"\",\"itemId\":\"i1\"}",
+      "answer": "{\"error\":{\"kind\":\"bad_request\"}}"
     }
   ]
 }

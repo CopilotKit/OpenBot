@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"os"
 	"time"
 )
 
@@ -13,6 +15,9 @@ import (
 // every answer; the desktop's Rust tests read the same file, so the two sides cannot drift.
 
 const (
+	// The installer bundles the helper built from this source, and build.rs pins its digest, so
+	// the desktop and its helper always come from one build: a new op or error kind does not
+	// change the version.
 	protocolVersion = 1
 	sdkVersion      = "onepassword-sdk-go v0.4.1"
 
@@ -22,7 +27,7 @@ const (
 	idleLimit = 10 * time.Minute
 
 	// The desktop's requests are a few hundred bytes. A line of this many bytes or more (not
-	// counting its newline) is read to its end and thrown away without being parsed, and is
+	// counting its final \n) is read to its end and thrown away without being parsed, and is
 	// answered bad_request.
 	maxRequestBytes = 64 * 1024
 )
@@ -30,11 +35,17 @@ const (
 // The error kinds an answer may carry. An error answer carries the kind and nothing else: never
 // the SDK's message, which may quote what 1Password holds.
 const (
-	kindNotEnabled       = "not_enabled"
-	kindLocked           = "locked"
-	kindDenied           = "denied"
-	kindNotFound         = "not_found"
-	kindRefused          = "refused"
+	kindNotEnabled      = "not_enabled"
+	kindLocked          = "locked"
+	kindDenied          = "denied"
+	kindNotFound        = "not_found"
+	kindAccountNotFound = "account_not_found"
+	kindRefused         = "refused"
+	// 1Password ended the desktop session, or no longer takes it as signed in. About the session,
+	// not one item.
+	kindSessionExpired = "session_expired"
+	// 1Password is limiting requests. About the session, not one item.
+	kindRateLimited      = "rate_limited"
 	kindUnreachable      = "unreachable"
 	kindUntrustedLibrary = "untrusted_library"
 	kindBadRequest       = "bad_request"
@@ -74,6 +85,9 @@ type vault interface {
 	List(account string) ([]Item, error)
 	// Resolve reads one Login's username and password, from 1Password, every time.
 	Resolve(account, vaultID, itemID string) (Login, error)
+	// HasPassword reads one Login from 1Password, every time, and says whether it has a password.
+	// A check answers yes or no: unlike Resolve, it never puts the password on the wire.
+	HasPassword(account, vaultID, itemID string) (bool, error)
 }
 
 // clock gives serve its idle timer, so the tests can move time by hand. Now is for the tests.
@@ -95,7 +109,7 @@ type request struct {
 }
 
 // answer is one answer line. Exactly one of OK and Error is set: refuse builds every error, and
-// handle builds every success from hello, listed or Login.
+// handle builds every success from hello, listed, Login or checked.
 type answer struct {
 	OK    any      `json:"ok,omitempty"`
 	Error *refusal `json:"error,omitempty"`
@@ -112,6 +126,11 @@ type hello struct {
 
 type listed struct {
 	Items []Item `json:"items"`
+}
+
+// checked is the answer to check: whether the Login has a password, and nothing it holds.
+type checked struct {
+	HasPassword bool `json:"hasPassword"`
 }
 
 func refuse(kind string) answer { return answer{Error: &refusal{Kind: kind}} }
@@ -149,9 +168,8 @@ func serve(in io.Reader, out io.Writer, v vault, idle time.Duration, c clock) er
 }
 
 // readLines sends each line of in, without its newline, to lines. A line of maxRequestBytes or
-// more (not counting its newline) is read to its end and sent as nil, which is answered
-// bad_request. At the end of
-// in it closes lines and sends nil, or the read error, to readErr.
+// more (not counting its final \n) is read to its end and sent as nil, which is answered
+// bad_request. At the end of `in` it closes lines and sends nil, or the read error, to readErr.
 func readLines(in io.Reader, lines chan<- []byte, readErr chan<- error, done <-chan struct{}) {
 	r := bufio.NewReaderSize(in, maxRequestBytes)
 	for {
@@ -200,8 +218,8 @@ type session struct {
 	account string
 }
 
-// bind fixes the process's account on the first list or resolve. The SDK keeps the first account
-// it loads its library for and sends that name on every later request (SDK v0.4.1,
+// bind fixes the process's account on the first list, resolve or check. The SDK keeps the first
+// account it loads its library for and sends that name on every later request (SDK v0.4.1,
 // internal/shared_lib_core.go), so a second account in the same process is refused, before
 // anything reaches 1Password. The desktop starts a new helper when the account changes.
 func (s *session) bind(account string) bool {
@@ -214,8 +232,9 @@ func (s *session) bind(account string) bool {
 	return s.account == account
 }
 
-// handle answers one line. A panic while answering (in the SDK or its library) is refused, so the
-// desktop gets an answer and the helper goes on.
+// handle answers one line. A Go panic while answering (in this code or the SDK's Go code) is
+// refused, so the desktop gets an answer and the helper goes on. A crash inside 1Password's native
+// library is not a Go panic: it still ends the process.
 func (s *session) handle(line []byte) (a answer) {
 	defer func() {
 		if recover() != nil {
@@ -235,7 +254,7 @@ func (s *session) handle(line []byte) (a answer) {
 		}
 		items, err := s.v.List(r.Account)
 		if err != nil {
-			return refuse(kindOf(err))
+			return refuse(kindOf(err, r.Account))
 		}
 		return answer{OK: listed{Items: logins(items)}}
 	case "resolve":
@@ -244,18 +263,39 @@ func (s *session) handle(line []byte) (a answer) {
 		}
 		login, err := s.v.Resolve(r.Account, r.VaultID, r.ItemID)
 		if err != nil {
-			return refuse(kindOf(err))
+			return refuse(kindOf(err, r.Account))
 		}
 		return answer{OK: login}
+	case "check":
+		if r.VaultID == "" || r.ItemID == "" || !s.bind(r.Account) {
+			return refuse(kindBadRequest)
+		}
+		has, err := s.v.HasPassword(r.Account, r.VaultID, r.ItemID)
+		if err != nil {
+			return refuse(kindOf(err, r.Account))
+		}
+		return answer{OK: checked{HasPassword: has}}
 	}
 	return refuse(kindBadRequest)
 }
 
-// logins keeps only Login items, and gives each a websites list that is never null.
+// logins keeps only Login items, and gives each a websites list that is never null. An item with
+// no vault id or no item id is left out: check and resolve refuse both as bad requests, so it
+// could be offered but never filled. The log says how many, without their names.
 func logins(items []Item) []Item {
 	out := make([]Item, 0, len(items))
+	noID := 0
+	defer func() {
+		if noID > 0 {
+			fmt.Fprintln(os.Stderr, "openbot-1password: left out", noID, "listed items with no vault or item id")
+		}
+	}()
 	for _, it := range items {
 		if it.Category != "Login" {
+			continue
+		}
+		if it.VaultID == "" || it.ItemID == "" {
+			noID++
 			continue
 		}
 		if it.Websites == nil {
