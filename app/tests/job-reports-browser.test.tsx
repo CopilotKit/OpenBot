@@ -162,6 +162,44 @@ const report = (page: Page, task: string, shape?: string) =>
     `[data-slot=task-report][data-task-id="${task}"]${shape ? `[data-shape="${shape}"]` : ":not([data-shape])"}`,
   );
 
+/**
+ * How many of the transcript's drawn rows would move if every row that draws nothing (no height)
+ * were taken out: 0 when such rows take no room, whatever their shape. Read through `measure`, so a
+ * page opened again is styled again first (the test's sheet is put on the page, and a reload drops it).
+ */
+function roomTakenByEmptyRows(page: Page): Promise<number> {
+  return measure(
+    page.locator("[data-slot=message-scroller-content]"),
+    (content) => {
+      const rows = [...content.children].filter(
+        (row): row is HTMLElement =>
+          row instanceof HTMLElement &&
+          row.dataset.slot === "message-scroller-item" &&
+          getComputedStyle(row).display !== "none",
+      );
+      const empty = rows.filter(
+        (row) => row.getBoundingClientRect().height === 0,
+      );
+      const drawn = rows.filter((row) => !empty.includes(row));
+      // From the column's own top, so a scroll the change makes doesn't read as a move.
+      const tops = () => {
+        const from = content.getBoundingClientRect().top;
+        return drawn.map((row) =>
+          Math.round(row.getBoundingClientRect().top - from),
+        );
+      };
+      const before = tops();
+      const was = empty.map((row) => row.style.display);
+      for (const row of empty) row.style.display = "none";
+      const after = tops();
+      empty.forEach((row, index) => {
+        row.style.display = was[index] ?? "";
+      });
+      return before.filter((top, index) => top !== after[index]).length;
+    },
+  );
+}
+
 /** Until the tools' row is drawn at this opacity: shown ("1") or hidden ("0"). */
 async function opacityIs(tray: Locator, value: "0" | "1") {
   const row = await tray.elementHandle();
@@ -329,7 +367,7 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
    * SEEN IN REAL USE, in the main chat: a job the person took over read "Stopped",
    * its take-over word sat in a Stop's receipt, and a finished job's link, gone, left an empty item
    * between the rows (a blank gap of two of the transcript's 24px gaps). Held is no Stop, and an item
-   * that draws nothing takes no room.
+   * that draws nothing takes no room, whatever shape its emptiness has, when opened and after a reload.
    */
   for (const theme of THEMES)
     for (const window of WINDOWS)
@@ -360,16 +398,7 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
               )
               .count(),
             shape: await report(page, HELD.id, "held").count(),
-            emptyItems: await page
-              .locator("[data-slot=message-scroller-item]")
-              .evaluateAll(
-                (items) =>
-                  items.filter(
-                    (item) =>
-                      getComputedStyle(item).display !== "none" &&
-                      item.getBoundingClientRect().height === 0,
-                  ).length,
-              ),
+            roomTaken: await roomTakenByEmptyRows(page),
           });
           const held = {
             // The finished jobs' links are gone; the held one's state says the person holds it.
@@ -380,23 +409,14 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
             ],
             receipts: 0,
             shape: 1,
-            emptyItems: 0,
+            // The done and the partial job's calls, and the more passed on to the done job, draw
+            // nothing and take no room.
+            roomTaken: 0,
           };
           await expectSettled(reads).toEqual(held);
-          /*
-           * After a reload, the same: held, never Stopped. Not yet the gaps: after a reload the done
-           * and the partial job's call items draw nothing yet keep their room (a gap of their own,
-           * outside this test's held job), so the reload reads what holding the job draws.
-           */
+          // Opened again: the same, held and never Stopped, and no room kept for what draws nothing.
           await page.reload();
-          await expectSettled(async () => {
-            const { emptyItems: _gaps, ...read } = await reads();
-            return read;
-          }).toEqual({
-            rows: held.rows,
-            receipts: held.receipts,
-            shape: held.shape,
-          });
+          await expectSettled(reads).toEqual(held);
         } finally {
           await page.close();
         }
