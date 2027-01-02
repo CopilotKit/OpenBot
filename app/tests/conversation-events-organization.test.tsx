@@ -22,6 +22,7 @@ import {
   currentOrganizationId,
   setCurrentOrganization,
 } from "@/lib/organizations/current";
+import { ServerSocket, serveConversationSocket } from "./conversation-socket";
 import {
   CONVERSATIONS_PATH,
   conversationPage,
@@ -38,42 +39,6 @@ import { settleReactWork } from "./settle-react-work";
  *
  * Driven through the real hook and the real list query, with the server speaking on the socket.
  */
-
-/** The browser's socket, held so the test can speak as the server. */
-class ServerSocket extends EventTarget implements WebSocket {
-  static readonly CONNECTING = 0;
-  static readonly OPEN = 1;
-  static readonly CLOSING = 2;
-  static readonly CLOSED = 3;
-  static opened: ServerSocket[] = [];
-  readonly CONNECTING = 0;
-  readonly OPEN = 1;
-  readonly CLOSING = 2;
-  readonly CLOSED = 3;
-  binaryType: BinaryType = "blob";
-  bufferedAmount = 0;
-  extensions = "";
-  protocol = "";
-  readyState: WebSocket["readyState"] = 1;
-  onclose: WebSocket["onclose"] = null;
-  onerror: WebSocket["onerror"] = null;
-  onmessage: WebSocket["onmessage"] = null;
-  onopen: WebSocket["onopen"] = null;
-  readonly url: string;
-  constructor(url: string | URL) {
-    super();
-    this.url = String(url);
-    ServerSocket.opened.push(this);
-  }
-  close() {}
-  send() {}
-  /** One frame from the server, as the conversation events socket sends it. */
-  say(event: ChannelActivityEvent) {
-    this.onmessage?.(
-      new MessageEvent("message", { data: JSON.stringify(event) }),
-    );
-  }
-}
 
 /** The organization the person is working in: the one the conversations API is asked under here. */
 const HERE = ORGANIZATION_PATH.split("/").at(-1) as string;
@@ -101,10 +66,8 @@ function row(id: string) {
 let listReads = 0;
 const NativeResponse = globalThis.Response;
 const originalFetch = globalThis.fetch;
-let originalWebSocket: typeof WebSocket;
+let restoreSocket: () => void;
 let originalOrganization: string | undefined;
-type Globals = { WebSocket: typeof WebSocket };
-const globals = globalThis as unknown as Globals;
 
 const serve = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(String(input), "http://127.0.0.1:3010");
@@ -120,8 +83,7 @@ const serve = (async (input: RequestInfo | URL, init?: RequestInit) => {
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://127.0.0.1:3010" });
-  originalWebSocket = globals.WebSocket;
-  globals.WebSocket = ServerSocket;
+  restoreSocket = serveConversationSocket();
   globalThis.fetch = serve;
   originalOrganization = currentOrganizationId();
   setCurrentOrganization(HERE);
@@ -132,7 +94,7 @@ afterEach(() => {
 afterAll(async () => {
   await settleReactWork();
   globalThis.fetch = originalFetch;
-  globals.WebSocket = originalWebSocket;
+  restoreSocket();
   setCurrentOrganization(originalOrganization);
   GlobalRegistrator.unregister();
 });

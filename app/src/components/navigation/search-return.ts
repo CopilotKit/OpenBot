@@ -12,8 +12,10 @@ import type { SearchFilters } from "@/lib/search/queries";
 export type SavedSearch = {
   text: string;
   filters: SearchFilters;
-  /** The highlighted row, by its place in the results. */
-  active: number;
+  /** Which result was opened, even when reached by touch without moving the highlight. */
+  active: string;
+  /** How many conversations Show more had revealed. */
+  limit: number;
 };
 
 declare module "@tanstack/react-router" {

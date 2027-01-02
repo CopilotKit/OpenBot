@@ -56,6 +56,7 @@ import {
 import { finishAttributes } from "@/lib/finish";
 import { failureSaid } from "@/lib/load-failure";
 import { offersTakeOver } from "@/lib/main-chat/driver";
+import { organizationSignal } from "@/lib/organizations/current";
 import { noteAnsweredHere, requestNames } from "@/lib/requests/answered-here";
 import { askerWords, handedOn, useRosterNames } from "@/lib/requests/asker";
 import {
@@ -87,6 +88,15 @@ import { withdrawnSaid } from "@/lib/requests/which-job";
 import { queryClient } from "@/query-client";
 import { RequestCard, RequestMark } from "./request-card";
 import { RequestReceipt } from "./request-receipt";
+
+/** Keep a failed earlier reply available to copy, apart from whatever is being written now. */
+type EarlierReply = {
+  list: string;
+  visit: AbortSignal;
+  subject: string;
+  text: string;
+  reason: string;
+};
 
 /** How long after the phone's keyboard goes down the dock opens again, so it doesn't jump mid-gesture. */
 export const KEYBOARD_SETTLE_MS = 140;
@@ -183,6 +193,8 @@ export type RequestReply = {
   describedBy: string;
   /** False once the request was answered elsewhere or changed: the words can be copied, not sent. */
   sendable: boolean;
+  /** The request shows its own answer errors. It cannot be retried as a chat message. */
+  answersHere?: boolean;
   send: (text: string) => Promise<void>;
 };
 
@@ -352,12 +364,25 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
    * on, its job ended, its Bot removed, withdrawn), it leaves the open list and so the dock, all the same
    * way. How it closed is kept where its history is: Inbox, and its card in the conversation. The one
    * thing the dock keeps after a request ends is a reply the person was writing to it, to copy or
-   * discard (the orphan band below).
+   * discard (the orphan band below), and an earlier reply that failed to send (the earlier band).
    *
    * FOUND ON STAGING (build 345, 1 Jan 2027): the dock drew a receipt for every request that left its
    * list without this tab answering it, until the person put it away, so two questions closed when the
    * conversation went on stayed in it as "Outcome unknown" after the last open request was decided.
    */
+  const listKey = `${options.botId ?? ""}\u0000${options.allWork ? "" : conversationId}`;
+  const [earlierReplies, setEarlierReplies] = useState<EarlierReply[]>([]);
+  const earlier = earlierReplies.find(
+    (one) => one.list === listKey && !one.visit.aborted,
+  );
+  // Another list (another conversation or Bot): an earlier reply belongs to the one it was written in.
+  const shownList = useRef<string | null>(null);
+  useEffect(() => {
+    if (!on || !open.data) return;
+    const previous = shownList.current;
+    shownList.current = listKey;
+    if (previous !== null && previous !== listKey) setEarlierReplies([]);
+  }, [on, open.data, listKey]);
   const [news, setNews] = useState("");
   /*
    * Said again even when it is the same words: the region is emptied first and filled on the next
@@ -381,8 +406,12 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   );
   // Each Review lights the request again: counted, so the same one asked twice lights twice.
   const [spotlit, setSpotlit] = useState(0);
-  const replyRef = useRef<{ id: string; version: number } | null>(null);
-  const sentRef = useRef<string | null>(null);
+  // Every opening owns its send, including when a person returns to the same question.
+  const replyRef = useRef<{
+    id: string;
+    version: number;
+    sending: boolean;
+  } | null>(null);
   const dockRef = useRef<HTMLElement>(null);
   const focusNext = useRef(false);
   /*
@@ -509,11 +538,10 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     const reply = replyRef.current;
     if (reply) {
       const now = byId.get(reply.id);
-      const sent = sentRef.current === reply.id;
       if (!now || now.version !== reply.version) {
         // Answered elsewhere, or changed under the person: the words stay theirs, to copy or let go.
         const was = now ?? orphanSource.current;
-        if (!sent && was)
+        if (!reply.sending && was)
           setOrphan({
             request: was,
             draftKey: replyDraftKey(botId, reply.id, reply.version),
@@ -529,6 +557,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       items,
       remembered: memory?.id ?? null,
       rememberedSeen: memory?.seen ?? null,
+      rememberedOrder: memory?.order ?? null,
       short: shortNow(),
     });
   }, [on, reading, items, byId, botId, conversationId]);
@@ -571,6 +600,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       conversationId,
       state.selectedId,
       newestCounted(items, counted),
+      state.order,
     );
   }, [conversationId, state.selectedId, state.order, items]);
 
@@ -581,7 +611,12 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   const focusShown = () => {
     const dock = dockRef.current;
     if (!dock) return;
-    if (state.view === "focus" && state.selectedId) {
+    if (state.view === "reply") {
+      dock
+        .closest('[data-slot="composer-column"]')
+        ?.querySelector<HTMLElement>('[contenteditable="true"]')
+        ?.focus({ preventScroll: true });
+    } else if (state.view === "focus" && state.selectedId) {
       dock
         .querySelector<HTMLElement>(
           `#request-title-${CSS.escape(state.selectedId)}`,
@@ -658,7 +693,10 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     "requests",
     on &&
       options.active &&
-      (state.order.length > 0 || orphan !== null || loadFailed),
+      (state.order.length > 0 ||
+        orphan !== null ||
+        earlier !== undefined ||
+        loadFailed),
     () => {
       focusShown();
       // A reply being written has none of those: its first control, then.
@@ -775,8 +813,13 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     });
 
   const openReply = (request: BotRequest) => {
+    answer.reset();
     setOrphan(null);
-    replyRef.current = { id: request.id, version: request.version };
+    replyRef.current = {
+      id: request.id,
+      version: request.version,
+      sending: false,
+    };
     dispatch({ type: "reply", id: request.id });
   };
   const closeReply = () => {
@@ -836,8 +879,18 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
             label: `Reply to ${replying.subject}`,
             describedBy: "request-reply-context",
             sendable: true,
+            answersHere:
+              replying.answeredIn === "here" && replying.kind === "question",
             send: async (text: string) => {
-              sentRef.current = replying.id;
+              const owner = replyRef.current;
+              if (
+                owner?.id !== replying.id ||
+                owner.version !== replying.version ||
+                owner.sending
+              )
+                return;
+              const visit = organizationSignal();
+              owner.sending = true;
               try {
                 if (replying.answeredIn !== "here") {
                   // Answered from this tab, the card's way or by the conversation's next message.
@@ -854,13 +907,33 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
                   });
                 // Anything else: a message to its work's conversation, which decides nothing.
                 else await options.onReplyMessage(replying, text);
+                // The person may have opened another reply while the first was in flight.
+                if (visit.aborted || replyRef.current !== owner) return;
                 forgetSavedDraft(
                   replyDraftKey(botId, replying.id, replying.version),
                 );
                 replyRef.current = null;
                 dispatch({ type: "closeReply" });
               } catch (error) {
+                if (visit.aborted) return;
                 const conflict = conflictOf(error);
+                if (replyRef.current !== owner) {
+                  setEarlierReplies((current) => [
+                    ...current,
+                    {
+                      list: listKey,
+                      visit,
+                      subject: replying.subject,
+                      text,
+                      reason: conflict
+                        ? conflict.code === "REQUEST_CHANGED"
+                          ? "The Bot changed this request."
+                          : "This request is closed."
+                        : "Check the request before trying again.",
+                    },
+                  ]);
+                  return;
+                }
                 if (conflict)
                   setOrphan({
                     request: conflict.request ?? replying,
@@ -876,7 +949,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
                   });
                 throw error;
               } finally {
-                sentRef.current = null;
+                owner.sending = false;
               }
             },
           }
@@ -938,7 +1011,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   if (
     !on ||
     !options.active ||
-    (state.order.length === 0 && !orphan && !loadFailed)
+    (state.order.length === 0 && !orphan && !earlier && !loadFailed)
   )
     return {
       on,
@@ -1346,6 +1419,44 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
         ref={dockRef}
       >
         {loadProblem}
+        {earlier ? (
+          <div className="rd-receipts">
+            <div className="rd-receipts-list">
+              <p role="alert" className="rd-earlier">
+                Your reply to “<bdi>{earlier.subject}</bdi>” wasn't sent.{" "}
+                {earlier.reason}
+              </p>
+              <div className="rd-orphan">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (earlier.visit.aborted) return;
+                    try {
+                      await navigator.clipboard.writeText(earlier.text);
+                      if (!earlier.visit.aborted) setNews("Reply copied.");
+                    } catch {
+                      if (!earlier.visit.aborted)
+                        setNews("Couldn't copy your reply.");
+                    }
+                  }}
+                >
+                  Copy reply
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEarlierReplies((current) =>
+                      current.filter((one) => one !== earlier),
+                    );
+                    focusNext.current = true;
+                  }}
+                >
+                  Discard
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
         <div
           className="rd-contents"
           hidden={!writing && state.view === "folded"}
@@ -1367,6 +1478,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
             </fieldset>
           ) : selected ? (
             <RequestCard
+              canMessageTask={Boolean(options.allWork && selected.job?.taskId)}
               key={`${selected.id}@${selected.version}`}
               inThisConversation={
                 (selected.conversationId ?? conversationId) === conversationId

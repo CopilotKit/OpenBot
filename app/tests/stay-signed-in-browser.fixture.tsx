@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { SignedOutWatch } from "@/components/auth/signed-out-watch";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
+import { LiveUpdates } from "@/components/layout/live-updates";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { ThemeProvider } from "@/components/theme-provider";
 import { SidebarInset } from "@/components/ui/sidebar";
@@ -49,6 +50,7 @@ const authedRoute = createRoute({
   component: () => (
     <>
       <SignedOutWatch />
+      <LiveUpdates />
       <Outlet />
     </>
   ),

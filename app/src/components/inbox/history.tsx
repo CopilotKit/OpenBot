@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useId } from "react";
+import { Fragment, useId, useMemo } from "react";
 import { IconChevronDown } from "@/components/icons";
 import { dayOf } from "@/components/settings-tools/inbox-card-parts";
 import type { TaskListDay, TaskListEntry } from "@/lib/api/generated/model";
@@ -14,6 +14,7 @@ import { restoreEntryMutationOptions } from "@/lib/inbox/mutations";
 import { HISTORY_WORDS } from "@/lib/inbox/words";
 import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
+import { InboxRows } from "./inbox-rows";
 import { InboxRow } from "./row";
 import { TaskAct, taskAct } from "./row-acts";
 
@@ -53,8 +54,20 @@ export function InboxHistory({
   const restore = useMutation(restoreEntryMutationOptions(queryClient));
   const pages = read.data?.pages;
   const date = today?.date ?? pages?.[0]?.day.date;
-  const entries = historyEntries(view, pages, date);
   const title = TITLES[view];
+  // Keep one window across days. A history of two entries every day for a year is long too.
+  const { entries, days, headings } = useMemo(() => {
+    const entries = historyEntries(view, pages, date);
+    const days = new Map<string, string>();
+    const headings = new Set<string>();
+    for (const group of historyGroups(entries)) {
+      const words = dayOf(group.day, date ?? null).words || title;
+      const first = group.entries[0];
+      if (first) headings.add(first.id);
+      for (const item of group.entries) days.set(item.id, words);
+    }
+    return { entries, days, headings };
+  }, [view, pages, date, title]);
 
   const toggle = () =>
     void navigate({
@@ -119,31 +132,28 @@ export function InboxHistory({
           {pages && entries.length === 0 ? (
             <p className="inbox-empty">{NOTHING[view]}</p>
           ) : null}
-          {historyGroups(entries).map((group) => (
-            <section
-              aria-label={dayOf(group.day, date ?? null).words || title}
-              className="inbox-history-day"
-              key={group.day}
-            >
-              <h3 className="inbox-subhead inbox-day-head">
-                {dayOf(group.day, date ?? null).words}
-              </h3>
-              {group.entries.map((entry) => {
-                const lane = act(entry);
-                return (
+          <InboxRows entries={entries} descriptions={days}>
+            {(entry) => {
+              const lane = act(entry);
+              return (
+                <Fragment key={entry.id}>
+                  {headings.has(entry.id) ? (
+                    <h3 className="inbox-subhead inbox-day-head">
+                      {days.get(entry.id)}
+                    </h3>
+                  ) : null}
                   <InboxRow
                     day={today}
                     entry={entry}
                     expanded={false}
-                    key={entry.id}
                     onCollapse={() => undefined}
                     onToggle={() => undefined}
                     {...(lane ? { act: lane } : {})}
                   />
-                );
-              })}
-            </section>
-          ))}
+                </Fragment>
+              );
+            }}
+          </InboxRows>
           {read.hasNextPage ? (
             <button
               className="inbox-act inbox-history-more"

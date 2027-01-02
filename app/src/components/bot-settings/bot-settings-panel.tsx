@@ -36,7 +36,6 @@ import {
   IconMessage,
   IconMinus,
   IconPencil,
-  IconPin02,
   IconPlug,
   IconPlus,
   IconRefresh,
@@ -56,7 +55,6 @@ import { botChange } from "@/lib/agents/form";
 import {
   setAgentFinishMutationOptions,
   setAgentHiddenMutationOptions,
-  setAgentPinnedMutationOptions,
   updateAgentMutationOptions,
 } from "@/lib/agents/mutations";
 import {
@@ -153,29 +151,6 @@ export function BotPage({
       open={(next) => openBotPage(panel, at, next)}
       screen={screen}
     />
-  );
-}
-
-/** Pin Bot / Unpin Bot, in the panel's header beside Close: the person's own list only. */
-export function BotPinToggle({ botId }: { botId: string }) {
-  const bot = useBot(botId).data;
-  const pin = useMutation(setAgentPinnedMutationOptions(queryClient));
-  if (!bot) return null;
-  // An administrator put it in this person's list: it stays pinned.
-  const pinned = bot.pinned || bot.assignedToMe;
-  const label = pinned ? "Unpin Bot" : "Pin Bot";
-  return (
-    <button
-      aria-label={label}
-      aria-pressed={pinned}
-      className="bot-settings-pin"
-      disabled={bot.assignedToMe || pin.isPending}
-      onClick={() => pin.mutate({ agentId: bot.id, pinned: !pinned })}
-      title={label}
-      type="button"
-    >
-      <IconPin02 aria-hidden />
-    </button>
   );
 }
 

@@ -1,5 +1,6 @@
 import type { Attachment, AttachmentsConfig } from "@copilotkit/react-core/v2";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
+import { mayPass } from "@/lib/api/may-pass";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import {
   ACCEPTED_IMAGE_MIME,
@@ -8,7 +9,6 @@ import {
   classifyAttachment,
   largestAttachmentBytes,
 } from "@/lib/channels/attachments";
-import { mayPass } from "@/lib/api/may-pass";
 import { uploadAttachment } from "@/lib/channels/upload";
 import { wasCancelled } from "@/lib/channels/upload-progress";
 import { ClientError } from "@/lib/client";
@@ -566,6 +566,7 @@ export async function uploadHeldFiles(
   attachments: readonly Attachment[],
 ): Promise<Attachment[]> {
   // One group for one message: the set the server's per-message cap counts.
+  const organization = organizationId();
   const upload = uploadToChannel(channelId, newId(), "send");
   const created: string[] = [];
   const settled = await Promise.allSettled(
@@ -586,7 +587,7 @@ export async function uploadHeldFiles(
       : [];
   });
   if (failed.length > 0) {
-    await Promise.all(created.map(discardStagedAttachment));
+    await Promise.all(created.map((id) => discardIn(organization, id)));
     throw new HeldFilesFailed(
       failed.map(({ reason }) =>
         reason instanceof Error ? reason.message : String(reason),
@@ -639,7 +640,11 @@ export function refusedHeldAttachments(error: unknown): ReadonlySet<string> {
  * either way, so a caller that has to wait for it can.
  */
 export function discardStagedAttachment(attachmentId: string): Promise<void> {
-  return deleteAttachment(organizationId(), attachmentId, {
+  return discardIn(organizationId(), attachmentId);
+}
+
+function discardIn(organization: string, attachmentId: string): Promise<void> {
+  return deleteAttachment(organization, attachmentId, {
     "Idempotency-Key": idempotencyKey(),
   }).then(
     () => undefined,

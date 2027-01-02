@@ -1,12 +1,16 @@
 import type { Message } from "@ag-ui/core";
-import { CopilotKitProvider } from "@copilotkit/react-core/v2";
+import { CopilotKitProvider, useRenderTool } from "@copilotkit/react-core/v2";
 import { SEND_FILE_TOOL } from "@openbot/shared/send-file";
 import { QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { ActivityLog } from "@/components/computer/activity-log";
+import { FormCard, FormCardArgs } from "@/components/gallery/form";
+import { showInChat } from "@/lib/channels/show-in-chat";
 import { useConversationActivity } from "@/lib/computers/activity";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
+import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
@@ -174,6 +178,51 @@ const done: Message[] = [
   ...call(20, INVITE),
 ];
 
+// Earlier work and unanswered cards in a long conversation.
+const scrolling = state === "scroll";
+if (scrolling) {
+  document.documentElement.dataset.redesign = "";
+  queryClient.setQueryData(deploymentKeys.redesign("default"), true);
+  done.push(
+    { id: "plan", role: "user", content: "Help me plan the follow-up." },
+    ...call(21, {
+      id: "ask-project",
+      name: "requestProject",
+      args: {
+        title: "Plan a project",
+        fields: [{ id: "project", label: "Project name", type: "text" }],
+      },
+    }),
+    ...Array.from(
+      { length: 200 },
+      (_, i): Message => ({
+        id: `later-${i}`,
+        role: i % 2 === 0 ? "user" : "assistant",
+        content: `Another message ${i}`,
+      }),
+    ),
+  );
+  showInChat("work", { messageId: "u1" });
+}
+
+// A connected Bot's tool can draw the same FormCard through CopilotKit.
+function ProjectForm() {
+  const [answer, setAnswer] = useState<unknown>();
+  useRenderTool({
+    name: "requestProject",
+    parameters: FormCardArgs,
+    render: ({ parameters }) => (
+      <FormCard
+        status={answer ? "complete" : "executing"}
+        args={parameters}
+        result={answer}
+        respond={async (result: unknown) => setAnswer(result)}
+      />
+    ),
+  });
+  return null;
+}
+
 const running: Message[] = [
   ASKED,
   ...[...BROWSED, RAN, { ...RAN_MORE[0], result: undefined } as Call].flatMap(
@@ -255,20 +304,29 @@ function Page() {
   const messages = state === "running" ? running : done;
   return (
     <main
-      className="grid bg-background text-foreground lg:grid-cols-[minmax(0,1fr)_400px]"
+      className={
+        scrolling
+          ? "flex h-svh bg-background text-foreground"
+          : "grid bg-background text-foreground lg:grid-cols-[minmax(0,1fr)_400px]"
+      }
       data-state={state}
     >
       <QueryClientProvider client={queryClient}>
         <CopilotKitProvider runtimeUrl="/api/copilotkit">
           <ComputerTools />
-          <section aria-label="Conversation" className="flex min-w-0 flex-col">
+          {scrolling && <ProjectForm />}
+          <section
+            aria-label="Conversation"
+            className="flex min-w-0 flex-1 flex-col"
+          >
             <ChatTranscript
+              conversationId="work"
               busy={state === "running"}
               messages={messages}
               restoring={false}
             />
           </section>
-          <SideRail messages={messages} />
+          {!scrolling && <SideRail messages={messages} />}
         </CopilotKitProvider>
       </QueryClientProvider>
     </main>

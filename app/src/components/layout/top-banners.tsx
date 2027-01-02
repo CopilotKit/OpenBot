@@ -1,3 +1,4 @@
+import { type ReactNode, useState } from "react";
 import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { LicenceBanner } from "@/components/layout/licence-banner";
@@ -11,6 +12,8 @@ import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
 import { MovedElsewhereBanner } from "@/components/moves/moved-elsewhere-banner";
 import { LeftOrganizationBanner } from "@/components/organizations/left-organization-banner";
 
+import { BannerStrip } from "./top-banner";
+
 /**
  * THE NEW DESIGN'S BANNER STRIP: every top banner, in one strip above the content lane, in today's
  * order. Each is drawn as a `TopBanner`, so each wears the design's banner (top-banner.css); the strip
@@ -19,21 +22,25 @@ import { LeftOrganizationBanner } from "@/components/organizations/left-organiza
  *
  * app/tests/top-banners.test.ts reads this list: every banner in it draws through `TopBanner`.
  */
-export function TopBanners() {
+export function TopBanners({ children }: { children?: ReactNode }) {
+  const [strip, setStrip] = useState<HTMLDivElement | null>(null);
   return (
-    <div data-slot="banner-strip">
-      <SupportSessionBanner />
-      <BillingBanner />
-      <ConnectionBanner />
-      <LeftOrganizationBanner />
-      <PlanBanner />
-      <MovedElsewhereBanner />
-      <MovedAppsBanner />
-      <MovedBotKeysBanner />
-      <ImportReminderBanner />
-      <LicenceBanner />
-      <UpdateBanner />
-      <SelfHostBanner />
-    </div>
+    <>
+      <div data-slot="banner-strip" ref={setStrip}>
+        <SupportSessionBanner />
+        <BillingBanner />
+        <ConnectionBanner />
+        <LeftOrganizationBanner />
+        <PlanBanner />
+        <MovedElsewhereBanner />
+        <MovedAppsBanner />
+        <MovedBotKeysBanner />
+        <ImportReminderBanner />
+        <LicenceBanner />
+        <UpdateBanner />
+        <SelfHostBanner />
+      </div>
+      <BannerStrip value={strip}>{children}</BannerStrip>
+    </>
   );
 }
