@@ -67,6 +67,7 @@ import { takeOver as takeOverSubthread } from "../main-chat/api";
 import { offersTakeOver } from "../main-chat/driver";
 import { KINDS, openReadFailed, queries } from "../queries";
 import { readAgain } from "../query-client";
+import { heldAnnouncement } from "../shared-copy/affirmation-words";
 import { INBOX_WORDS } from "../shared-copy/inbox-words";
 import { useLoad } from "../use-load";
 import { useRedesign } from "../use-redesign";
@@ -81,6 +82,7 @@ import {
 } from "./dock-order";
 import { type DockReply, dockMemory, showDockReply } from "./dock-reply";
 import { countNews, countWords, loadFailedWords, rowTitle } from "./dock-words";
+import { onHeldHere } from "./held-for";
 import {
   AccentIcon,
   ChoiceButton,
@@ -309,6 +311,24 @@ export function RequestDockShown({
         seen = item.at;
     dockMemory.rememberSelection(conversationId, state.selectedId, seen);
   }, [conversationId, state.selectedId, state.order, items]);
+
+  /*
+   * A MESSAGE HELD FOR A REQUEST HERE (./held-for.ts): that request comes forward, selected and open, and a screen
+   * reader hears that it still waits, on every held message. The keyboard stays in the message box, whose words stay.
+   */
+  const byIdNow = useRef(byId);
+  byIdNow.current = byId;
+  useEffect(
+    () =>
+      onHeldHere(conversationId, (held) => {
+        const request = byIdNow.current.get(held.requestId);
+        if (request) dispatch({ type: "select", id: request.id });
+        AccessibilityInfo.announceForAccessibility(
+          heldAnnouncement(request?.subject ?? "", request?.kind ?? held.kind),
+        );
+      }),
+    [conversationId],
+  );
 
   // The keyboard folds the dock, never a reply; it opens again a moment after the keyboard goes down.
   useEffect(() => {

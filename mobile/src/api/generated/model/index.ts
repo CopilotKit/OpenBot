@@ -1147,6 +1147,7 @@ export * from "./screenshotQualityParameter";
 export * from "./searchConversationFilesParams";
 export * from "./seatRequiredResponse";
 export * from "./sendConversationMessageRequest";
+export * from "./sendHeldFor";
 export * from "./sendMidTurnMessageRequest";
 export * from "./sentConversationMessage";
 export * from "./serverErrorResponse";

@@ -28,11 +28,14 @@ export const RELEASE: string | undefined = isVersion(built) ? built : undefined;
  *   lists them, one-Bot ones included, and marks them. The screens still show one as shared only to a person the
  *   server offers them to (`deployment.sharedConversations`); to anyone else it opens as a plain group, as the web
  *   app's does.
+ * - `request-held`: a message that only agrees, sent while a request waits on the person, is held for it and never
+ *   sent; the words stay in the box and the dock brings the request forward (src/dock/held-for.ts).
  */
 export const CAPABILITIES_HEADER = "OpenBot-Capabilities";
 export const CAPABILITIES: readonly string[] = [
   "conversation-work-turn",
   "shared-conversations",
+  "request-held",
 ];
 
 /**

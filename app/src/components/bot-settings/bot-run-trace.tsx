@@ -1,8 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { TraceCache, TraceRunPager } from "@/components/bot-admin/trace-cache";
 import { UsageFailure, useModelName } from "@/components/bot-admin/usage-parts";
 import { IconDownload } from "@/components/icons";
-import type { SidePanel } from "@/components/redesign-shell/side-panel/side-panel";
+import {
+  type SidePanel,
+  useSidePanel,
+} from "@/components/redesign-shell/side-panel/side-panel";
 import type { BotRunTrace, BotRunTraceStep } from "@/lib/api/generated/model";
 import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
 import {
@@ -69,6 +73,7 @@ export function BotRunTracePage({
   runId: string;
 }) {
   const trace = useQuery(botRunTraceQueryOptions(botId, runId));
+  const panel = useSidePanel();
   if (trace.isPending) return null;
   if (trace.error)
     return (
@@ -79,7 +84,14 @@ export function BotRunTracePage({
         />
       </div>
     );
-  return <TraceBody botId={botId} trace={trace.data} />;
+  return (
+    <TraceBody
+      botId={botId}
+      // Another run of the conversation opens as a page of its own, with Back to this one.
+      onOpenRun={(other) => openRunTrace(panel, { botId, runId: other })}
+      trace={trace.data}
+    />
+  );
 }
 
 const KIND_COLOR: Readonly<Record<string, string>> = {
@@ -103,7 +115,15 @@ const FORMATS: readonly {
   { format: "transcript", title: "Export as readable transcript" },
 ];
 
-function TraceBody({ botId, trace }: { botId: string; trace: BotRunTrace }) {
+function TraceBody({
+  botId,
+  trace,
+  onOpenRun,
+}: {
+  botId: string;
+  trace: BotRunTrace;
+  onOpenRun: (runId: string) => void;
+}) {
   const viewerId = useViewerId();
   const total = Math.max(
     1,
@@ -132,6 +152,9 @@ function TraceBody({ botId, trace }: { botId: string; trace: BotRunTrace }) {
           trace shows its model calls.
         </p>
       ) : null}
+      <div className="px-2.5">
+        <TraceRunPager onOpen={onOpenRun} run={trace.conversationRun} />
+      </div>
       <h3 className="bot-settings-subhead">{`Steps · ${durationWords(total)}`}</h3>
       <ol aria-label="Steps">
         {trace.steps.map((step) => (
@@ -196,6 +219,11 @@ function TraceStep({ step, total }: { step: BotRunTraceStep; total: number }) {
           {durationWords(step.durationMs)}
         </em>
       </button>
+      {step.kind === "model" && step.tokens ? (
+        <div className="px-2.5 pb-3">
+          <TraceCache step={step} />
+        </div>
+      ) : null}
       {open ? (
         <div className="flex flex-col gap-2 px-2.5 pb-3" id={panel}>
           <Payload label="Input" value={step.input} />

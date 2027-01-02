@@ -12,6 +12,7 @@ import {
 } from "./apps-api";
 import { appAccessRequestsResponse } from "./bot-grants-api";
 import { connectionPage, connectionsCall } from "./connections-api";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * The whole app as main.tsx mounts it, on the real route tree (app/src/routeTree.gen.ts), for
@@ -26,6 +27,9 @@ import { connectionPage, connectionsCall } from "./connections-api";
  * and its neighbours), so the Apps page is drawn whole beside the Templates tab it is compared with.
  */
 const ORG = { id: "default", slug: "acme", name: "Acme" };
+const ORGANIZATIONS = new OrganizationsServed([{ ...ORG, role: "owner" }], {
+  canCreate: true,
+});
 const BASE = `/api/v2/organizations/${ORG.id}`;
 
 /** Two apps added, one of them connected, and a directory with categories, for the Apps pages. */
@@ -173,6 +177,8 @@ async function answer(
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   const raw =
     init?.body ?? (input instanceof Request ? await input.text() : undefined);
   const body =
@@ -187,12 +193,6 @@ async function answer(
       edition: "team",
       builtInBots: true,
       isolatedBots: false,
-    });
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [{ ...ORG, role: "owner", active: true }],
-      canCreate: true,
-      nextCursor: null,
     });
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });
