@@ -4483,7 +4483,7 @@ export function ChannelChat({
       !began &&
       !turnRefused.current &&
       !carriesOn(turnFailure.current) &&
-      !turnDidWork(target.messages, existingMessageIds)
+      !turnDidWork(target.messages, existingMessageIds, turnMessage.id)
     ) {
       /*
        * NO RUN BEGAN, SO THE BOT NEVER HAD IT: the run was asked for and the server began none

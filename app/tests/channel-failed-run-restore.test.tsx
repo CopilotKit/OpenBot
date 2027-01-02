@@ -142,8 +142,11 @@ type RunPlan =
    * problem whose `detail` says it, or 429 with a problem and its wait (`Retry-After`).
    */
   | { kind: "said"; status: 503 | 429; detail: string }
-  /** The run request never reaches a back end at all. */
-  | { kind: "unreachable" }
+  /**
+   * The run request never reaches a back end at all, in the browser's own words: Chromium's
+   * "Failed to fetch" unless another is given (WebKit's "Load failed").
+   */
+  | { kind: "unreachable"; words?: string }
   /** The run request is taken and nothing of it ever comes back: its server died under it. */
   | { kind: "silent" }
   /**
@@ -349,7 +352,8 @@ function run(input: RunAgentInput): Response {
         },
       },
     );
-  if (plan.kind === "unreachable") throw new TypeError("Failed to fetch");
+  if (plan.kind === "unreachable")
+    throw new TypeError(plan.words ?? "Failed to fetch");
   if (plan.kind === "silent")
     return new NativeResponse(new ReadableStream<Uint8Array>(), {
       headers: { "content-type": "text/event-stream" },
@@ -2314,6 +2318,67 @@ test("a turn whose run never began hands the words back to send again", async ()
   await live.findByTestId("transcript-stopped");
   await waitFor(() => expect(typed(live)).toBe("Summarise my inbox"));
 });
+
+/*
+ * SEEN IN REAL USE, IN WEBKIT: a message sent in a Bot's main chat that nothing answered (WebKit's
+ * fetch says "Load failed") said it wasn't sent, with Try again, above the dock and out of view,
+ * over an empty box. However the browser words it and whichever way the run travels, the notice is
+ * brought into view as it appears, and the words are back in the box, to go from there once.
+ */
+test.each(["sse", "intelligence"] as const)(
+  "runs over %s: a message nothing answered is said in view, with its words back in the box",
+  async (how) => {
+    transport = how;
+    stored.set(channel.threadId, [
+      { id: "earlier-ask", role: "user", content: "What is on today?" },
+      { id: "earlier-answer", role: "assistant", content: "Two meetings." },
+    ]);
+    plans = [
+      { kind: "unreachable", words: "Load failed" },
+      { kind: "answers", text: "Sent it to Ana." },
+    ];
+    // Which elements were scrolled into view (happy-dom lays nothing out, so only the ask is seen).
+    const broughtIntoView: Element[] = [];
+    const scroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      broughtIntoView.push(this);
+    };
+    try {
+      const live = open();
+      await live.findByText("Two meetings.");
+      const user = await send(live, "Send the plan to Ana");
+      const shown = await live.findByTestId("transcript-stopped");
+      expect(within(shown).getByRole("alert").textContent).toBe(UNREACHABLE);
+      await waitFor(() => expect(broughtIntoView).toContain(shown));
+      await waitFor(() =>
+        expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+      );
+      await waitFor(() => expect(typed(live)).toBe("Send the plan to Ana"));
+      // The harness streams a run over Intelligence as the plain stream: Try again is asked over one.
+      if (how !== "sse") return;
+      await sendAgainOnce(live, user, shown);
+    } finally {
+      Element.prototype.scrollIntoView = scroll;
+    }
+  },
+);
+
+/** Try again on a message that wasn't sent: it goes from the box, once, and the box empties. */
+async function sendAgainOnce(
+  live: ReturnType<typeof open>,
+  user: Awaited<ReturnType<typeof send>>,
+  shown: HTMLElement,
+) {
+  await user.click(within(shown).getByRole("button", { name: "Try again" }));
+  await live.findByText("Sent it to Ana.");
+  expect(runInputs).toHaveLength(2);
+  const sent = runInputs[1]?.messages.filter(
+    (message) =>
+      message.role === "user" && message.content === "Send the plan to Ana",
+  );
+  expect(sent).toHaveLength(1);
+  await waitFor(() => expect(typed(live)).toBe(""));
+}
 
 /*
  * FOUND ON A PERSON'S 1.1.2 DESKTOP. The server stopped and started again in the middle of a long

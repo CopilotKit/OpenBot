@@ -28,7 +28,12 @@ import {
   useState,
 } from "react";
 import { attachmentModality } from "@/components/channels/chat-messages";
-import { listenForHeldWords } from "@/components/channels/composer/put-back";
+import {
+  listenForFailedSend,
+  listenForHeldWords,
+  putBackFailedSend,
+  wordsAhead,
+} from "@/components/channels/composer/put-back";
 import type { ComposerCall } from "@/components/channels/voice-call-slot";
 import {
   IconArrowUp,
@@ -2613,22 +2618,15 @@ function MessageBox({
          * nothing said about either. Both are somebody's words, so neither may be dropped; the
          * restored ones go ahead of the newer ones and the person edits the join.
          */
-        setValue((current) => {
-          // An attachment-only message has no words to restore, and putting an empty segment list
-          // back would clear a box somebody has since typed into.
-          if (isSegmentsEmpty(segments)) {
-            return current;
-          }
-          if (isSegmentsEmpty(current)) {
-            return segments;
-          }
-          return mergeAdjacentTextSegments([
-            ...segments,
-            text(" "),
-            ...current,
-          ]);
-        });
         /*
+         * To the box open under this one's saved draft, which may not be this one any more: the box
+         * can be drawn again while the send is out, and the words went with the box that pressed
+         * Send (`putBackFailedSend`). An attachment-only message has no words to restore, and putting
+         * an empty segment list back would clear a box somebody has since typed into.
+         */
+        putBackFailedSend(savedKey, segments, (failed) =>
+          setValue((current) => wordsAhead(failed, current)),
+        );        /*
          * NOT RETHROWN, AND THE RETHROW THIS REPLACES REACHED NOTHING.
          *
          * `submitDraft` has exactly two callers: `handleFormSubmit`, which does
@@ -2671,6 +2669,7 @@ function MessageBox({
       redesign,
       releaseStagedRows,
       removeAttachment,
+      savedKey,
       staged,
       touchTyping,
     ],
@@ -2695,6 +2694,18 @@ function MessageBox({
       if (!touchTyping) wantsFocus.current = true;
     });
   }, [channelId, touchTyping]);
+
+  /*
+   * A FAILED SEND'S WORDS COME BACK TO THE BOX OPEN NOW (`putBackFailedSend`, put-back.ts): this box,
+   * or one drawn again under the same saved draft while the send was out.
+   */
+  useEffect(() => {
+    if (!savedKey) return;
+    return listenForFailedSend(savedKey, (failed) => {
+      setValue((current) => wordsAhead(failed, current));
+      if (!touchTyping) wantsFocus.current = true;
+    });
+  }, [savedKey, touchTyping]);
 
   // Submit after the transcript has been committed to the latest draft. The ref is consumed
   // before invoking the normal send path, so rerenders and StrictMode cannot submit twice.

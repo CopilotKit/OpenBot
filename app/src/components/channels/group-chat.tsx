@@ -1213,6 +1213,8 @@ function GroupChatHere({
                   {unsent && !readOnly ? (
                     <div className="mt-4 w-full">
                       <TurnEndedNotice
+                        // Said by a send from this screen: seen where it was sent.
+                        bringIntoView
                         reason={unsent.ending}
                         onDismiss={() => setUnsent(null)}
                         {...(unsent.sendsAgain

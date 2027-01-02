@@ -149,3 +149,25 @@ export function unsentSentence(
   if (said && saysServerSentence(failure.status)) return said;
   return what === "answer" ? ANSWER_NOT_SENT : NOT_SENT;
 }
+
+/**
+ * AND THE WORDS GO BACK IN THE BOX, by one rule in the web app and on the phone: ahead of anything
+ * typed while the send was out, never over it, and once. Whether `typed` already begins with the
+ * failed message's words, which then go in no second time.
+ */
+export function beginsWithWords(typed: string, failed: string): boolean {
+  const words = failed.trim();
+  return words !== "" && typed.trimStart().startsWith(words);
+}
+
+/** The box's words once a failed send's words are back: `failed` ahead of `typed`, once. */
+export function wordsBackAhead(
+  failed: string,
+  typed: string,
+  between = " ",
+): string {
+  if (!failed.trim()) return typed;
+  if (!typed.trim()) return failed;
+  if (beginsWithWords(typed, failed)) return typed;
+  return `${failed}${between}${typed}`;
+}
