@@ -27,5 +27,11 @@ export const SEARCH_KEYWORDS = {
   tasks: ["to-dos", "todo", "tasks"],
   "bot-routines": ["schedule"],
   goals: ["outcome"],
-  "report-a-bug": ["bug", "problem", "feedback", "help", "something went wrong"],
+  "report-a-bug": [
+    "bug",
+    "problem",
+    "feedback",
+    "help",
+    "something went wrong",
+  ],
 } as const satisfies Record<string, readonly string[]>;

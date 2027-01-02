@@ -17,9 +17,7 @@ import { actionMatches } from "@/lib/search/match";
  */
 
 const page = (id: string) => {
-  const item = NAVIGATION.filter(isNavigationLink).find(
-    (one) => one.id === id,
-  );
+  const item = NAVIGATION.filter(isNavigationLink).find((one) => one.id === id);
   if (!item) throw new Error(`no page ${id} in the navigation`);
   return { label: item.label, aliases: item.searchAliases };
 };
@@ -101,7 +99,12 @@ const DESIGN: [
     ["feedback", "help", "problem"],
   ],
   ["artifacts", page("artifacts"), "saved answers", ["saved answers"]],
-  ["connections", page("connections"), "connections apps", ["connections", "apps"]],
+  [
+    "connections",
+    page("connections"),
+    "connections apps",
+    ["connections", "apps"],
+  ],
 ];
 
 test.each(DESIGN)(
