@@ -651,8 +651,8 @@ paths:
             server older than it always does, is the conversation''s name from
             its Bots, what it is called, the person''s first words in it and the
             last thing said in it, and, for a shared or group conversation with
-            neither a name nor first words, the names others gives it, as an
-            app calls it by them. words leaves its Bots'' names out, so a
+            neither a name nor first words, the name of anybody else in it, as
+            an app calls it by them (see ConversationOthers). words leaves its Bots'' names out, so a
             conversation is found only by its own words: for a search that lists
             Bots beside conversations, where a Bot''s name would otherwise bring
             every conversation with it. Read only with q. A client sends words
@@ -707,8 +707,8 @@ paths:
             and the caller's main chats, which the sidebar lists above each
             Bot's subthreads (main true). A conversation is matched by what the
             sidebar calls it (its name, else the person's first words, else,
-            for a shared or group conversation, who else is in it as others
-            names them; a main chat by none of these, since the sidebar calls
+            for a shared or group conversation, anybody else in it, whom
+            others names; a main chat by none of these, since the sidebar calls
             it by its Bot), its first
             words and the last thing said, and order title-first puts first
             those whose sidebar title holds q. A server older than subthreadSearch refuses it with q.
@@ -5183,7 +5183,9 @@ components:
         somebody besides the caller and its first Bot is in it; a shared one
         listed to a request that doesn't read shared conversations has none.
         A search (listConversations q) finds a conversation called by them by
-        any of these names. Absent for any other conversation and from a
+        the name of anybody else in it: any of these, those past the ones
+        named, and the Bot it was started with, as group chats are found by
+        their members. Absent for any other conversation and from a
         server that predates it, where an app calls it what it calls any
         conversation with no name yet.
       required:
