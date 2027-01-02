@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { withoutTitle } from "../title-once";
-import { approvalTitle } from "../tool-name";
+import { approvalTitle, stopJobsCount } from "../tool-name";
 
 /**
  * THE LINE UNDER AN APPROVAL'S TITLE NEVER SAYS THE TITLE AGAIN, held against the server's own
@@ -13,6 +13,7 @@ const stopAll = {
   toolRef: "openbot-settings/stop_jobs",
   scope: "openbot-settings",
   args: { tasks: ["task-a", "task-b"] },
+  target: { change: { count: 2 } },
 };
 
 const checksSetUp = {
@@ -59,10 +60,44 @@ test("the stop-all title counts the jobs the server says it stops, not every id 
   expect(approvalTitle({ ...action, target: { change: { count: 1 } } })).toBe(
     "Stop a job in this conversation",
   );
-  // A request made before the server gave the count is counted by the ids it names.
-  expect(approvalTitle({ ...stopAll, target: { change: {} } })).toBe(
-    "Stop 2 jobs in this conversation",
+  /*
+   * A request made before the server gave the count is counted by the jobs its preview lists, never
+   * by the ids the Bot named (FOUND IN TESTING: the chat's step line said "Stop 3 jobs" over a card
+   * that said 2). With neither, no number.
+   */
+  expect(
+    approvalTitle({
+      ...action,
+      target: {
+        change: { before: { "task-1": "at_work", "task-2": "at_work" } },
+      },
+    }),
+  ).toBe("Stop 2 jobs in this conversation");
+  expect(approvalTitle({ ...action, target: { change: {} } })).toBe(
+    "Stop jobs in this conversation",
   );
+  expect(
+    approvalTitle({
+      toolRef: stopAll.toolRef,
+      scope: stopAll.scope,
+      args: { tasks: named },
+    }),
+  ).toBe("Stop jobs in this conversation");
+});
+
+test("every count of the jobs a stop-all stops reads the server's, from a target or a change", () => {
+  const named = ["task-a", "task-b", "task-c"];
+  // The server's count, whether handed the approval's target or the change itself.
+  expect(stopJobsCount({ change: { count: 2, before: { a: 1 } } })).toBe(2);
+  expect(stopJobsCount({ count: 2 })).toBe(2);
+  expect(stopJobsCount({ count: 0 })).toBe(0);
+  // Else the jobs its preview lists.
+  expect(stopJobsCount({ before: { a: "at_work", b: "at_work" } })).toBe(2);
+  // Never the ids the call named, and nothing when the server said nothing.
+  expect(stopJobsCount({ tasks: named })).toBeUndefined();
+  expect(stopJobsCount(undefined)).toBeUndefined();
+  expect(stopJobsCount({ count: -1 })).toBeUndefined();
+  expect(stopJobsCount({ count: 2.5 })).toBeUndefined();
 });
 
 test("a summary that is only its title says nothing more; one that goes on, or says something else, is kept", () => {

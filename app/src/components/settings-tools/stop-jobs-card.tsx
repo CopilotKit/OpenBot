@@ -1,8 +1,10 @@
+import { stopJobsCount } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { useKnownBot } from "@/components/agents/known-bots";
+import { useApprovalOfCall } from "@/components/approvals/requests-here";
 import { IconPlayerStop } from "@/components/icons";
 import { HandRow } from "@/components/tasks/hand-row";
 import { cardState } from "@/components/tasks/task-thread";
@@ -113,19 +115,6 @@ const stateOf = (value: unknown): JobState | undefined =>
     ? (value as JobState)
     : undefined;
 
-/** The jobs a call names, each once, in the order named. */
-function idsOf(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return [
-    ...new Set(
-      value
-        .filter((id): id is string => typeof id === "string")
-        .map((id) => id.trim())
-        .filter(Boolean),
-    ),
-  ];
-}
-
 /** The jobs in the tool's answer, read tolerantly: a field this app doesn't know is ignored. */
 function jobsOf(value: unknown): JobRow[] {
   if (!Array.isArray(value)) return [];
@@ -152,21 +141,17 @@ function jobsOf(value: unknown): JobRow[] {
 
 /**
  * The set an approval asks about: the jobs its preview keys by id (`before`, in the order the server
- * read them, the order of its `changes`), else the ids the call named. Each titled by its row in
- * `changes`.
+ * read them, the order of its `changes`), each titled by its row in `changes`. Only those: never the
+ * ids the call named, which hold the jobs that had already ended, stopped by nobody (the count every
+ * surface gives, `stopJobsCount`).
  */
-function waitingRowsOf(
-  args: Record<string, unknown>,
-  change: unknown,
-): JobRow[] {
+function waitingRowsOf(change: unknown): JobRow[] {
   const preview = isObject(change) ? change : {};
   const before = isObject(preview.before) ? preview.before : {};
   const lines = Array.isArray(preview.changes)
     ? preview.changes.filter(isObject)
     : [];
-  const keyed = Object.keys(before);
-  const ids = keyed.length > 0 ? keyed : idsOf(args.tasks);
-  return ids.map((taskId, at) => {
+  return Object.keys(before).map((taskId, at) => {
     const said = stateOf(before[taskId]);
     return {
       taskId,
@@ -387,16 +372,10 @@ function JobRows({
  * --------------------------------------------------------------------------------------------- */
 
 /** What the approval card shows while it waits: the set in a sentence, then each job as it stands. */
-export function StopJobsApproval({
-  args,
-  change,
-}: {
-  args: Record<string, unknown>;
-  change: unknown;
-}) {
+export function StopJobsApproval({ change }: { change: unknown }) {
   const view = changeViewOf(change);
   if (!view) return null;
-  const rows = waitingRowsOf(args, change);
+  const rows = waitingRowsOf(change);
   return (
     <div className="space-y-3">
       <p className="font-medium text-sm [overflow-wrap:anywhere]">
@@ -409,22 +388,34 @@ export function StopJobsApproval({
   );
 }
 
-/** What the card asks before the server answers: how many jobs the Bot named. */
-function askedTitle(count: number): string {
+/**
+ * What the card asks before the server's answer says it in a sentence: how many jobs the server
+ * counted for the person's approval (`stopJobsCount`), never how many the Bot named. With no count
+ * (nothing asked yet, or nothing was running to stop), no number.
+ */
+function askedTitle(count: number | undefined): string {
   if (count === 1) return "Stop a job";
-  return count > 1 ? `Stop ${count} jobs` : "Stop jobs";
+  return count && count > 1 ? `Stop ${count} jobs` : "Stop jobs";
 }
 
 /** The chat card: the set asked about, then, once allowed, each job as this stop left it. */
 export function StopJobsCard({
-  args,
   output,
   state,
   reason,
+  place,
 }: SettingsToolCardProps) {
   const view = changeViewOf(output);
   const jobs = jobsOf(output?.jobs);
   const done = state === "done";
+  /*
+   * THE STEP LINE COUNTS WHAT THE CARD COUNTS. FOUND IN TESTING: three jobs named, one already
+   * finished, the card, rows and receipt said 2 and this line said "Stop 3 jobs · Changing" above
+   * them, and "Stop 3 jobs · Not changed" with nothing running at all. It counted the ids the Bot
+   * named. It reads the server's count from the approval this call asked for, live and after a
+   * reload, from the same lists the approval card is drawn from.
+   */
+  const asked = useApprovalOfCall(place?.toolCallId);
   return (
     <AdminChangeCard
       caption="Jobs in this conversation"
@@ -436,7 +427,7 @@ export function StopJobsCard({
       icon={IconPlayerStop}
       message={reason}
       state={state}
-      title={view?.summary ?? askedTitle(idsOf(args.tasks).length)}
+      title={view?.summary ?? askedTitle(stopJobsCount(asked?.action.target))}
     />
   );
 }
