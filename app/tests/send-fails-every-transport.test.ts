@@ -95,6 +95,19 @@ const INTERNAL_500 = JSON.stringify({
   detail: "Unexpected server error.",
   code: "INTERNAL_SERVER_ERROR",
 });
+/**
+ * A server error of OpenBot's own type with its own words, under any code but the unexpected one:
+ * still nothing the person can act on. FOUND ON THE FUSE: a 500 problem "Couldn't start the run."
+ * was said in place of the not-sent sentence (desktop-problems.test.ts).
+ */
+const openBotServerError = (status: number) =>
+  JSON.stringify({
+    type: "https://open.bot/errors/internal",
+    title: "Internal error",
+    status,
+    detail: "Couldn't start the run.",
+    requestId: "req_run500",
+  });
 const PROBLEM_403 = JSON.stringify({
   type: "https://open.bot/errors/model-not-allowed",
   title: "Forbidden.",
@@ -131,6 +144,9 @@ describe("a first run the runtime refused", () => {
       [502, '{"error":{"code":"RUNNER_UNAVAILABLE"}}'],
       [503, PLAIN_PROBLEM_503],
       [500, INTERNAL_500],
+      [500, openBotServerError(500)],
+      [502, openBotServerError(502)],
+      [504, openBotServerError(504)],
     ] as const) {
       const refused = await refusedOverHttp(status, body);
       const said = stoppedReason(refused);

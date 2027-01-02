@@ -495,8 +495,8 @@ function agentNotFound(reported: unknown): boolean {
   );
 }
 
-/** OpenBot's own code for a server error it didn't expect: no sentence a person can act on. */
-const INTERNAL_SERVER_ERROR = "INTERNAL_SERVER_ERROR";
+/** A refusal for now (503): the one server status whose words OpenBot writes for the person. */
+const SERVICE_UNAVAILABLE = 503;
 
 /**
  * A FIRST RUN THE SERVER REFUSED WITH A SENTENCE FOR THE PERSON, said as every other send says it
@@ -509,14 +509,18 @@ const INTERNAL_SERVER_ERROR = "INTERNAL_SERVER_ERROR";
  * the app's client would have thrown it: the status AG-UI's HTTP agent keeps, or the problem's own
  * through Intelligence's, its code, and the problem itself.
  *
- * Only OpenBot's own problem (its `type` under {@link OPENBOT_PROBLEM}) is a sentence for the person.
- * A plain problem (`about:blank`) on this path is the backend passing on its own words ("Failed to
- * resolve Learning Container"), written for whoever debugs it, and OpenBot's unexpected server error
- * says nothing the person can act on: both are said as the backend not starting the turn.
+ * Only OpenBot's own problem (its `type` under {@link OPENBOT_PROBLEM}) refusing it for now (503) is a
+ * sentence for the person: a 4xx is said as a refusal for the person (`refusalForPerson`), a 429 as a
+ * hold (`tooManyRuns`). A plain problem (`about:blank`) on this path is the backend passing on its own
+ * words ("Failed to resolve Learning Container"), written for whoever debugs it; a server error (500)
+ * is one OpenBot didn't expect, and a gateway's (502, 504) is not OpenBot's at all. None says anything
+ * the person can act on, so each is said as the backend not starting the turn.
  *
  * FOUND ON STAGING E2E (build 328): a Bot's main chat whose run the server refused 503 with its own
  * sentence said "OpenBot's backend couldn't start this turn..." in its place, while a group and Home,
- * whose sends go through the app's client, said the sentence.
+ * whose sends go through the app's client, said the sentence. FOUND ON THE FUSE: a 500 OpenBot problem
+ * then said its own words ("Couldn't start the run."), because only the unexpected error's code was
+ * kept out, and desktop-problems.test.ts went red.
  */
 function runUnsent(reported: unknown): RunFailure | undefined {
   if (refusalForPerson(reported)) return undefined;
@@ -526,8 +530,7 @@ function runUnsent(reported: unknown): RunFailure | undefined {
   const problem = body as Record<string, unknown>;
   if (
     typeof problem.type !== "string" ||
-    !problem.type.startsWith(OPENBOT_PROBLEM) ||
-    problem.code === INTERNAL_SERVER_ERROR
+    !problem.type.startsWith(OPENBOT_PROBLEM)
   )
     return undefined;
   const detail =
@@ -542,8 +545,8 @@ function runUnsent(reported: unknown): RunFailure | undefined {
       : typeof problem.status === "number"
         ? problem.status
         : undefined;
-  // A sign-in's refusal has its own way on, and words that aren't the server's aren't said.
-  if (!detail || status === undefined || status === 401) return undefined;
+  // Only a refusal for now carries words for the person; every other status has its own way said.
+  if (!detail || status !== SERVICE_UNAVAILABLE) return undefined;
   return unsentSaid(
     new ClientError(
       detail,
