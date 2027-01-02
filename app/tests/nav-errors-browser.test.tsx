@@ -194,7 +194,16 @@ describe.skipIf(!asked)("the new design on a slow server", () => {
         await drawn(page);
         expect(await framesDrawn(page)).toEqual({ today: 0, newDesign: 1 });
         // The server says otherwise now: one redraw, to today's design, and never back.
-        await reopen(page, `${CHAT}?slow=${SLOW_MS}&design=old`);
+        // Hold the organization's deployment read itself. Other reads can now
+        // finish on the same shared response before the first page has drawn.
+        await reopen(page, `${CHAT}?hold=design&design=old`);
+        await whileHeld(
+          page,
+          ".redesign-shell [data-slot=composer]",
+          `${engine}-before-design-change`,
+        );
+        expect(await framesDrawn(page)).toEqual({ today: 0, newDesign: 1 });
+        await letGo(page);
         await drawn(page, ".app-frame");
         expect(await frameOrder(page)).toEqual(["new", "today"]);
         // That answer is kept in its place: the next load never draws the new design.

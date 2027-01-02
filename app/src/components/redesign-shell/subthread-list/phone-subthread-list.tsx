@@ -60,9 +60,13 @@ export function PhoneSubthreadList({
     ? { kind: "bot", botId: chosen }
     : { kind: "home" };
   return (
-    <div className="phone-subthreads" id="phoneSubthreads">
+    <nav
+      aria-label="Subthreads"
+      className="phone-subthreads"
+      id="phoneSubthreads"
+    >
       <ScopedList key={scopeKey(scope)} phone scope={scope} wrapRow={wrapRow} />
-    </div>
+    </nav>
   );
 }
 

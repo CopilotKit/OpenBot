@@ -60,8 +60,8 @@ export type Subthreads = {
   error: Error | null;
   /** Every row read so far, archived ones left out where archive is offered. */
   rows: ListRow[];
-  /** Every page has been read. */
-  complete: boolean;
+  /** Another page can extend this list. */
+  hasMore: boolean;
   /** The filter's counts can be said: the server said them, or every page has been read. */
   countsKnown: boolean;
   more: () => void;
@@ -74,6 +74,15 @@ export type Subthreads = {
 };
 
 type Pages = InfiniteData<ChannelPage, unknown>;
+
+/** A cursor is opaque. A server returning one we already followed has ended this list. */
+function nextCursor(page: ChannelPage, pages: ChannelPage[]) {
+  const cursor = page.nextCursor;
+  return cursor &&
+    pages.findIndex((p) => p.nextCursor === cursor) === pages.length - 1
+    ? cursor
+    : undefined;
+}
 
 const complete = (data: Pages | undefined) =>
   data !== undefined && data.pages.at(-1)?.nextCursor == null;
@@ -127,20 +136,28 @@ export function useSubthreads(
       scope.kind === "bot" ? scope.botId : null,
       driver,
     ),
+    getNextPageParam: nextCursor,
     enabled: known && served,
   });
   const ranked = useInfiniteQuery({
     ...subthreadsInfiniteQueryOptions(botId, driver, withSubthreads),
+    getNextPageParam: nextCursor,
     enabled: known && !served && personalOrder && scope.kind === "bot",
   });
   // The Bot's plain list: its subthreads where the server keeps no personal order, and where it
   // does, where its shared conversations come from (`withSharedRows`).
   const plain = useInfiniteQuery({
     ...botConversationsInfiniteQueryOptions(botId, SUBTHREAD_PAGE),
+    getNextPageParam: nextCursor,
     enabled: known && !served && scope.kind === "bot",
   });
+  const rosterOptions = channelListQueryOptions();
   const roster = useInfiniteQuery({
-    ...channelListQueryOptions(),
+    ...rosterOptions,
+    getNextPageParam: (...args) =>
+      nextCursor(args[0], args[1])
+        ? rosterOptions.getNextPageParam(...args)
+        : undefined,
     enabled: known && !served && scope.kind === "home",
   });
   const query = served
@@ -205,6 +222,9 @@ export function useSubthreads(
     query.data !== undefined &&
     (!addsShared || (!plain.hasNextPage && plain.data !== undefined));
 
+  // Shared rows are read as far back as the ranked rows reach, and on once those end.
+  const moreShared = addsShared && plain.hasNextPage && filter !== "bot";
+
   return {
     personalOrder,
     pending:
@@ -214,23 +234,19 @@ export function useSubthreads(
       (addsShared && plain.isPending),
     error: query.error ?? (addsShared ? plain.error : null),
     rows,
-    complete: done,
+    hasMore: query.hasNextPage || moreShared,
     countsKnown: served ? servedCounts() !== null : done,
     more: () => {
-      if (query.hasNextPage && !query.isFetchingNextPage && !query.isError)
-        void query.fetchNextPage();
-      // Shared rows are read as far back as the ranked rows reach, and on once those end.
+      if (query.hasNextPage && !query.isError)
+        void query.fetchNextPage({ cancelRefetch: false });
       if (
-        addsShared &&
-        plain.hasNextPage &&
-        !plain.isFetchingNextPage &&
+        moreShared &&
         !plain.isError &&
-        filter !== "bot" &&
         (!ranked.hasNextPage ||
           oldestUnpinned((plain.data ?? []).map(listRow)) >=
             oldestUnpinned((ranked.data ?? []).map(listRow)))
       )
-        void plain.fetchNextPage();
+        void plain.fetchNextPage({ cancelRefetch: false });
     },
     loadingMore:
       query.isFetchingNextPage || (addsShared && plain.isFetchingNextPage),

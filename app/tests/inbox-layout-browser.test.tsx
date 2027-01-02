@@ -217,7 +217,9 @@ async function open(
     if (at === "/app.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
     const font = join(inter, at.split("/").pop() ?? "");
-    if (at.startsWith("/files/") && existsSync(font))
+    // The injected stylesheet's ./files/ resolves under the current page, including
+    // /inbox/findings/. Measure headings in the shipped typeface at every depth.
+    if (/\/files\/inter-[\w-]+\.woff2$/.test(at) && existsSync(font))
       return route.fulfill({ path: font });
     if (at.includes(".")) return route.fulfill({ status: 404, body: "" });
     return route.fulfill({
@@ -529,6 +531,23 @@ async function shoot(page: Page, name: string) {
 const WORLD: World = { scene: "inbox", usedUp: false, redesign: true };
 
 /** The For review tab, drawn with its rows. */
+async function refreshInbox(
+  page: Page,
+  additionalTasks: number,
+  answered: string[],
+) {
+  await page.evaluate(
+    (next) =>
+      (
+        window as unknown as {
+          refreshInbox: (next: Partial<World>) => Promise<void>;
+        }
+      ).refreshInbox(next),
+    { additionalTasks, answered },
+  );
+  await still(page);
+}
+
 const rowsDrawn = (page: Page) =>
   page.locator(`${REGION} article.inbox-row`).first().waitFor();
 
@@ -537,9 +556,207 @@ describe.skipIf(!asked)("the Inbox", () => {
     ? [["webkit"]]
     : [["chromium"]]) {
     const suffix = engine === "webkit" ? "-webkit" : "";
+
+    test(`a long Inbox history reaches the oldest day with each load on a phone, in ${engine}`, async () => {
+      const { page } = await open(engine, "/inbox?tab=done&history=done", {
+        view: "phone",
+        theme: "light",
+        world: { ...WORLD, longHistory: true },
+      });
+      const history = page.locator('[data-history="done"]');
+      const more = history.locator(".inbox-history-more");
+      await more.click();
+      await more.click();
+      await more.waitFor({ state: "detached" });
+      const last = history.locator('[data-entry-key="task:complete_199"]');
+      await last.waitFor();
+      await restyle(page);
+      await page.locator(`${REGION} .inbox-body`).evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await last.scrollIntoViewIfNeeded();
+      await still(page);
+      await shoot(page, `inbox-history-last${suffix}`);
+      save(
+        `inbox-history-last${suffix}.json`,
+        await history.evaluate((el) => ({
+          rows: el.querySelectorAll("article").length,
+          items: el.querySelectorAll("*").length,
+        })),
+      );
+      await expectSettled(() =>
+        last.evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight),
+      ).toBe(true);
+      await expectSettled(() =>
+        history.locator("article.inbox-row").count(),
+      ).toBeLessThan(48);
+      await expectSettled(() =>
+        history.getByRole("heading", { level: 3 }).count(),
+      ).toBeGreaterThan(0);
+    }, 120_000);
+
+    test(`focus on a closed review survives a live change from 40 to 41 rows in ${engine}`, async () => {
+      const { page } = await open(engine, "/inbox", {
+        view: "phone",
+        theme: "dark",
+        world: { ...WORLD, additionalTasks: 34, answered: [FINDING_ENTRY] },
+      });
+      const toggle = page.locator(
+        '[data-entry-key="task:targets"] .inbox-review-toggle',
+      );
+      await toggle.focus();
+      await refreshInbox(page, 35, [FINDING_ENTRY]);
+      await expectSettled(() =>
+        toggle.evaluate((el) => el.closest("li")?.getAttribute("aria-setsize")),
+      ).toBe("41");
+      await expectSettled(() =>
+        toggle.evaluate((el) => el === document.activeElement),
+      ).toBe(true);
+      await refreshInbox(page, 60, [FINDING_ENTRY]);
+      await expectSettled(() =>
+        toggle.evaluate((el) => el.closest("li")?.getAttribute("aria-setsize")),
+      ).toBe("66");
+      await expectSettled(() =>
+        toggle.evaluate((el) => el === document.activeElement),
+      ).toBe(true);
+    }, 120_000);
+
+    test(`an unfinished Inbox answer survives the first Now item and a live change from 40 to 41 rows and back in ${engine}`, async () => {
+      const { page } = await open(engine, "/inbox", {
+        view: "phone",
+        theme: "dark",
+        world: { ...WORLD, additionalTasks: 34, answered: [FINDING_ENTRY] },
+      });
+      const row = page.locator(`[data-entry-key="${QUESTION_ENTRY}"]`);
+      await row.locator(".inbox-review-toggle").click();
+      const reply = row.getByRole("textbox", { name: /^Reply to / });
+      await reply.fill("Ask Taylor.");
+      await page.keyboard.press("ArrowLeft");
+      const refresh = async (additionalTasks: number, answered: string[]) => {
+        await refreshInbox(page, additionalTasks, answered);
+        await expectSettled(() =>
+          reply.evaluate((el: HTMLTextAreaElement) => ({
+            focus: el === document.activeElement,
+            value: el.value,
+            cursor: el.selectionStart,
+          })),
+        ).toEqual({ focus: true, value: "Ask Taylor.", cursor: 10 });
+      };
+      await refresh(34, []);
+      await page.locator("#inbox-now-title").waitFor();
+      await refresh(35, []);
+      await expectSettled(() =>
+        row.evaluate((el) => el.closest("li")?.getAttribute("aria-setsize")),
+      ).toBe("41");
+      await refresh(34, []);
+      await refresh(34, [FINDING_ENTRY]);
+      await page.locator("#inbox-now-title").waitFor({ state: "detached" });
+      await page.keyboard.type(" today");
+      await expectSettled(() => reply.inputValue()).toBe("Ask Taylor today.");
+    }, 120_000);
+
+    for (const view of ["desktop", "phone"] as const) {
+      test(`a long Inbox opens the linked task on page four and keeps focus when scrolled, ${view}, in ${engine}`, async () => {
+        const { page } = await open(engine, "/inbox?entry=task:targets", {
+          view,
+          theme: "dark",
+          world: { ...WORLD, additionalTasks: 300 },
+        });
+        const linked = page.locator(
+          '[data-entry-key="task:targets"] .inbox-review-toggle',
+        );
+        await linked.waitFor();
+        await restyle(page);
+        const entries = page.locator(`${REGION} article.inbox-row`);
+        const inView = () =>
+          linked.evaluate((el) => {
+            const top =
+              el
+                .closest(".inbox-body")
+                ?.querySelector(".inbox-tabs")
+                ?.getBoundingClientRect().bottom ?? 0;
+            const rect = el.getBoundingClientRect();
+            return rect.top >= top && rect.bottom <= innerHeight;
+          });
+        const counts = () =>
+          page.evaluate(() => ({
+            mounted: document.querySelectorAll(".inbox-row").length,
+            elements: document.querySelectorAll("*").length,
+          }));
+        await expectSettled(() => linked.getAttribute("aria-expanded")).toBe(
+          "true",
+        );
+        await still(page);
+        await shoot(page, `inbox-long-end-${view}${suffix}`);
+        save(`inbox-long-end-${view}${suffix}.json`, await counts());
+        await expectSettled(inView).toBe(true);
+        await expectSettled(() => entries.count()).toBeLessThan(48);
+        await linked.click();
+        await expectSettled(() => linked.getAttribute("aria-expanded")).toBe(
+          "false",
+        );
+        await linked.focus();
+        const body = page.locator(`${REGION} .inbox-body`);
+        await body.evaluate((el) => {
+          el.scrollTop = 0;
+        });
+        await page.locator('[data-entry-key="task:draft_0"]').waitFor();
+        await expectSettled(inView).toBe(false);
+        await expectSettled(() =>
+          linked.evaluate((el) => el === document.activeElement),
+        ).toBe(true);
+        // Option-Tab includes buttons with WebKit's default keyboard settings.
+        await page.keyboard.press(
+          engine === "webkit" ? "Alt+Shift+Tab" : "Shift+Tab",
+        );
+        await expectSettled(() =>
+          page.evaluate(
+            () => document.activeElement?.closest("article")?.dataset.entryKey,
+          ),
+        ).toBe("task:targets");
+        // WebKit scrolls the newly focused link into view on the following frame.
+        // Let the keyboard move finish before scrolling away from that row again.
+        await expectSettled(inView).toBe(true);
+        await still(page);
+        await body.evaluate((el) => {
+          el.scrollTop = el.scrollHeight / 2;
+        });
+        await expectSettled(() =>
+          page.locator(`${REGION} [data-entry-key="task:draft_150"]`).count(),
+        ).toBe(1);
+        await still(page);
+        await shoot(page, `inbox-long-middle-${view}${suffix}`);
+        save(`inbox-long-middle-${view}${suffix}.json`, await counts());
+        await expectSettled(() => entries.count()).toBeLessThan(48);
+      }, 120_000);
+    }
     for (const view of ["desktop", "phone"] as const)
       for (const theme of ["light", "dark"] as const) {
         const key = `${view}-${theme}`;
+
+        test(`a finding from Checks across Bots starts at the section edge, without a missing avatar, ${key}, in ${engine}`, async () => {
+          const { page } = await open(engine, "/inbox", {
+            view,
+            theme,
+            world: { ...WORLD, acrossBots: true },
+          });
+          await rowsDrawn(page);
+          const finding = page.locator(
+            `[data-entry-key="${FINDING_ENTRY}"] .inbox-row-words`,
+          );
+          await finding.getByText(/Checks across Bots/).waitFor();
+          await restyle(page);
+          await shoot(page, `inbox-checks-${key}${suffix}`);
+          const heading = await drawnBox(
+            page.locator(".inbox-subhead[data-now]"),
+          );
+          const nextOrb = await drawnBox(
+            page.locator(".inbox-orb:not(:empty)").first(),
+          );
+          const words = await drawnBox(finding);
+          expect(words.x).toBeCloseTo(heading.x, 0);
+          expect(words.x).toBeCloseTo(nextOrb.x, 0);
+        }, 120_000);
 
         test(`the list measures as the design does, ${key}, in ${engine}`, async () => {
           const { page } = await open(engine, "/inbox", {
@@ -673,6 +890,15 @@ describe.skipIf(!asked)("the Inbox", () => {
           await page.locator(`${REGION} .inbox-finding`).waitFor();
           await page.locator(`${REGION} .inbox-finding-source`).waitFor();
           await restyle(page);
+          expect(
+            await page.evaluate(() =>
+              [...document.fonts].some(
+                (face) =>
+                  face.family.includes("Inter Variable") &&
+                  face.status === "loaded",
+              ),
+            ),
+          ).toBe(true);
           const handoff = SCENES.finding?.[key] ?? {};
           const got = await measure(
             page,
@@ -1027,8 +1253,12 @@ describe.skipIf(!asked)("the Inbox", () => {
       ).toBe(true);
       await page.getByRole("button", { name: "Work on it" }).click();
       await page.waitForURL(`${ORIGIN}/channel/conv_fix_link`);
-      await expectSettled(async () => writesIn(await requests())).toEqual([
+      // Opening the conversation marks that one read. The only paid run is Work on it.
+      await expectSettled(async () =>
+        writesIn(await requests()).sort(),
+      ).toEqual([
         `POST /api/v2/organizations/default/check-in-items/${FINDING_ID}/work-on (workOnCheckInItem: starts a paid run)`,
+        "POST /api/v2/organizations/default/conversations/conv_fix_link/mark-read",
       ]);
     }, 120_000);
 
@@ -1062,16 +1292,45 @@ describe.skipIf(!asked)("the Inbox", () => {
           );
           await still(page);
           await shoot(page, `work-on-subthread-${name}`);
-          /*
-           * One Work on it. Everything else written is the opened conversation's own (it is marked
-           * read and joined, as any conversation opened is), never a second start.
-           */
-          const writes = writesIn(await requests());
-          expect(
-            writes.filter((one) => !one.includes("/conversations/")),
+          // The task opens directly. It belongs to the Bot's list, not the person's.
+          if (view === "desktop") {
+            const filter = page.getByRole("button", {
+              name: "Filter subthreads",
+            });
+            const task = page.locator(
+              `button[data-topic][data-ref="${WORK_TASK.conversationId}"]`,
+            );
+            await expectSettled(() =>
+              filter.getAttribute("data-driver-filter"),
+            ).toBe("you");
+            await expectSettled(() => task.count()).toBe(0);
+            await filter.click();
+            await page
+              .getByRole("menuitemradio", { name: /Bots are driving/ })
+              .click();
+            await expectSettled(() =>
+              filter.getAttribute("data-driver-filter"),
+            ).toBe("bot");
+            await expectSettled(() => task.isVisible()).toBe(true);
+            await expectSettled(() => task.getAttribute("aria-current")).toBe(
+              "page",
+            );
+            await expectSettled(() => task.getAttribute("data-driver")).toBe(
+              "bot",
+            );
+            await shoot(page, `work-on-subthread-filtered-${name}`);
+          }
+          // Opening the real conversation marks only that thread as read and joins its live room.
+          // No second job, unrelated write or run may accompany the handoff.
+          const opened = `POST /api/v2/organizations/default/conversations/${WORK_TASK.conversationId}`;
+          await expectSettled(async () =>
+            writesIn(await requests()).sort(),
           ).toEqual([
             `POST /api/v2/organizations/default/check-in-items/${FINDING_ID}/work-on (workOnCheckInItem: starts a paid run)`,
+            `${opened}/join-tokens`,
+            `${opened}/mark-read`,
           ]);
+          const writes = writesIn(await requests());
           for (const one of writes.filter((each) =>
             each.includes("/conversations/"),
           ))

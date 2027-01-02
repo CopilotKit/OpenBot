@@ -1,4 +1,8 @@
-import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  type QueryFunctionContext,
+  queryOptions,
+} from "@tanstack/react-query";
 import type { GetPersonResponse } from "@/lib/api/generated/model";
 import { getPerson } from "@/lib/api/generated/people/people";
 import { ClientError } from "@/lib/client";
@@ -98,13 +102,11 @@ export type SignInOptions = {
   redesign: boolean;
 };
 
-async function signInOptions({
-  client,
-}: {
-  client: QueryClient;
-}): Promise<SignInOptions> {
+async function signInOptions(
+  context: QueryFunctionContext,
+): Promise<SignInOptions> {
   // The API's `deployment`, which answers before anybody has signed in, and after in their own.
-  const body = await askDeployment(client, "Could not load sign-in");
+  const body = await askDeployment(context, "Could not load sign-in");
   return {
     providers: body.authProviders.filter(drawnProvider),
     hosted: body.hostedSignIn === true,

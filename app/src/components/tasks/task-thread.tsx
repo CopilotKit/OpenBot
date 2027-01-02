@@ -7,13 +7,9 @@ import {
   formatDateTime,
   formatTime,
 } from "@openbot/shared/time-text";
-import {
-  QueryClientContext,
-  useMutation,
-  useQuery,
-} from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import { SentByBot } from "@/components/channels/message-tools";
 import {
   IconAlertTriangle,
@@ -954,30 +950,43 @@ function SentFromLabel({ task }: { task: BotTask | undefined }) {
   );
 }
 
-/** The reactions on one of the person's messages, read with the rest of its conversation's. */
-export function MessageReactions(props: {
-  threadId: string;
-  messageId: string;
-}) {
-  /*
-   * The transcript is drawn without the app's query client in places (a preview, a test of how it
-   * scrolls), as it is without CopilotKit's. With none there is nothing to read reactions with.
-   */
-  const client = useContext(QueryClientContext);
-  return client ? <ReadReactions {...props} /> : null;
+const Reactions = createContext<ReadonlyMap<string, Reaction[]> | undefined>(
+  undefined,
+);
+
+function byMessage(all: Reaction[]) {
+  // Group once per thread and keep each message's server order on Safari 16 too.
+  const groups = new Map<string, Reaction[]>();
+  for (const reaction of all) {
+    const rows = groups.get(reaction.messageId);
+    if (rows) rows.push(reaction);
+    else groups.set(reaction.messageId, [reaction]);
+  }
+  return groups;
 }
 
-function ReadReactions({
+/**
+ * One reader per transcript. A failed query has no fresh data, so a reader on each
+ * message retried the whole thread whenever scrolling mounted another row. Keeping
+ * the reader here also leaves the query client's reconnect and turn refresh intact.
+ */
+export function ThreadReactions({
   threadId,
-  messageId,
+  children,
 }: {
-  threadId: string;
-  messageId: string;
+  threadId?: string;
+  children: ReactNode;
 }) {
-  const { data: reactions } = useQuery({
-    ...reactionsQueryOptions(threadId),
-    select: (all) => all.filter((reaction) => reaction.messageId === messageId),
+  const { data } = useQuery({
+    ...reactionsQueryOptions(threadId ?? ""),
+    enabled: Boolean(threadId),
+    select: byMessage,
   });
+  return <Reactions.Provider value={data}>{children}</Reactions.Provider>;
+}
+
+export function MessageReactions({ messageId }: { messageId: string }) {
+  const reactions = useContext(Reactions)?.get(messageId);
   return reactions?.length ? <ReactionChips reactions={reactions} /> : null;
 }
 

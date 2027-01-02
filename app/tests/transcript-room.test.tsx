@@ -172,8 +172,10 @@ function whereIsTheReply(page: Page) {
       ?.getBoundingClientRect();
     if (!viewport || !question || !answer) throw new Error("no reply drawn");
     return {
-      questionTop: Math.round(question.top - viewport.top),
-      top: Math.round(answer.top - viewport.top),
+      // Compare their exact separation. Rounding each edge first turns the same 99.86px
+      // interval into 99px or 100px when the scroller moves them both by a fraction.
+      questionTop: question.top - viewport.top,
+      top: answer.top - viewport.top,
       aboveBottom: Math.round(viewport.bottom - answer.bottom),
     };
   });

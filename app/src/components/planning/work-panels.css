@@ -329,13 +329,12 @@
   :root[data-redesign] .work-tile-title:hover > svg {
     opacity: 1;
   }
-  /* A row's own button shows while the pointer is on the row, or it has focus. */
+  /* Reveal Run now at its own opacity, dimmed when the plan is locked. */
   :root[data-redesign] .work-run {
-    opacity: 0;
     transition: opacity 0.13s;
   }
-  :root[data-redesign] .work-record:is(:hover, :focus-within) .work-run {
-    opacity: 1;
+  :root[data-redesign] .work-record:not(:hover, :focus-within) .work-run {
+    opacity: 0;
   }
 }
 

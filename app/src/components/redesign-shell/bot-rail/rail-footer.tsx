@@ -13,6 +13,7 @@ import {
   IconSettings,
   IconShieldLock,
 } from "@/components/icons";
+import { useSwitchDepartureRefusal } from "@/components/organizations/switch-guard";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -90,6 +91,10 @@ function RailAccount() {
   const signOut = useSignOut();
   const signOutOffered = useSignOutOffered();
   const [open, setOpen] = useState(false);
+  const [triedSwitch, setTriedSwitch] = useState(false);
+  const departure = useSwitchDepartureRefusal();
+  const embedded = embedConfig() !== undefined;
+  const warning = embedded ? undefined : departure;
   const business = useNavigationItems().find(
     (item) => item.id === "team-features",
   );
@@ -100,19 +105,28 @@ function RailAccount() {
   // The one name Settings shows too (lib/organizations/label.ts).
   const where = useCurrentOrganizationName();
   return (
-    <DropdownMenu modal={false} onOpenChange={setOpen} open={open}>
+    <DropdownMenu
+      modal={false}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setTriedSwitch(false);
+      }}
+      open={open}
+    >
       <RailHint label={where ? `${who}, ${where}` : who}>
         <DropdownMenuTrigger
           aria-label={where ? `${who}, ${where}` : who}
           className="rail-account"
           id="railAccount"
         >
-          <i aria-hidden="true" className="rail-initials">
-            {initialsOf(person?.name || person?.email || "")}
-          </i>
+          {/* As in OrganizationAvatar, initials are decoration, outside the button's label. */}
+          <i
+            aria-hidden="true"
+            className="rail-initials"
+            data-initials={initialsOf(who)}
+          />
           <span aria-hidden="true" className="rail-who">
-            <bdi>{who}</bdi>
-            {where ? <small>{where}</small> : null}
+            <bdi>{who}</bdi> {where ? <small>{where}</small> : null}
           </span>
         </DropdownMenuTrigger>
       </RailHint>
@@ -147,24 +161,26 @@ function RailAccount() {
         <DropdownMenuSeparator />
         {choices && organization ? (
           <DropdownMenuItem
+            closeOnClick={!warning}
             data-row="organization"
+            onClick={warning ? () => setTriedSwitch(true) : undefined}
             // Embedded, the sign-in is pinned to one organization: its settings, no switching.
             render={
-              <Link
-                to={
-                  embedConfig() === undefined
-                    ? "/settings/organizations"
-                    : "/settings/organization"
-                }
-              />
+              warning ? undefined : (
+                <Link
+                  to={
+                    embedded
+                      ? "/settings/organization"
+                      : "/settings/organizations"
+                  }
+                />
+              )
             }
           >
             <IconBuilding aria-hidden="true" />
             <span className="rail-account-words">
               <b>{where}</b>
-              {embedConfig() === undefined ? (
-                <em>Switch organization</em>
-              ) : null}
+              {!embedded ? <em>Switch organization</em> : null}
             </span>
             {invitationsWaiting ? (
               <span className="rail-account-count">
@@ -176,6 +192,15 @@ function RailAccount() {
             ) : null}
             <IconChevronRight aria-hidden="true" />
           </DropdownMenuItem>
+        ) : null}
+        {triedSwitch && warning ? (
+          <p
+            className="px-2 py-1 text-13 text-muted-foreground leading-normal"
+            data-slot="organization-switch-refused"
+            role="alert"
+          >
+            {warning}
+          </p>
         ) : null}
         <DropdownMenuItem
           data-row="account-access"

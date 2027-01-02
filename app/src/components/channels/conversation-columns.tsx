@@ -18,17 +18,18 @@ import { cn } from "@/lib/utils";
  * The transcript's column. 768px, wider than the composer's 672px, which is the reading width
  * ChatGPT and Claude.ai give an answer, and 16px a side in a pane narrower than that.
  */
-export const transcriptColumn = "mx-auto w-full max-w-3xl px-4";
+export const transcriptColumn = "mx-auto w-full max-w-3xl px-4 phone:px-[16px]";
 
 /**
  * THE TRANSCRIPT'S SIDE INSET IN A NARROW PANE, AND THE SAME 768px COMPOSER IN A WIDE ONE.
  *
  * The composer had no inset of its own, so in a pane narrower than its 768px column it ran to the
  * pane's border, and the starter tasks above it with it, while the transcript kept 16px a side. Now
- * the column always pads `px-4`, as the transcript's does, and is allowed 2rem more than
+ * the column keeps a 16px inset, as the transcript's does, and is allowed 2rem more than
  * `max-w-3xl` to pay for it: from an 800px pane up the composer is 768px wide exactly as before, and
  * below that it stands 16px off each edge.
  *
+ * Doubling text size must leave room for the six 44px buttons on a 320px phone.
  * A width, not a breakpoint, on purpose. A viewport breakpoint does not know how much of the window
  * the sidebar takes, and a container query would need `@container` on an ancestor of the composer,
  * which is layout containment: it would become the containing block for the @ menu, which is
@@ -65,7 +66,7 @@ export function ComposerColumn({
   return (
     <div
       className={cn(
-        "mx-auto w-full max-w-[calc(var(--container-3xl)+2rem)] shrink-0 px-4 pb-4",
+        "mx-auto w-full max-w-[calc(var(--container-3xl)+2rem)] shrink-0 px-4 phone:px-[16px] pb-4",
         className,
       )}
       data-phone-composer=""
