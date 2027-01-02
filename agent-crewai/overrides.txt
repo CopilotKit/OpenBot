@@ -1,0 +1,10 @@
+# Replaces what a package this Bot installs asks for, in both locks (scripts/python-locks.sh).
+#
+# ag-ui-crewai (1.0.0, and 1.1.0, its newest) asks for fastapi<0.116, and those FastAPI releases
+# require starlette<0.47. No starlette that old has the fix for AIKIDO-2026-10923, which arrives in
+# starlette 1.0.1, and starlette 1.x cannot run under FastAPI 0.115 (its router passes `on_startup`,
+# which starlette 1.0 removed). So this Bot runs the FastAPI the other Python Bots run, with their
+# starlette. ag-ui-crewai uses only FastAPI's `FastAPI`, `APIRouter`, `Request` and
+# `StreamingResponse`, which are the same there, and tests/test_main.py runs the Bot's endpoint on
+# this pair. Drop this when ag-ui-crewai allows a FastAPI with a fixed starlette.
+fastapi==0.165.1
