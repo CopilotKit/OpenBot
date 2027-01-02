@@ -10,6 +10,10 @@ import {
   ORGANIZATION_PATH,
   seedArtifacts,
 } from "./artifacts-api";
+import {
+  MY_ORGANIZATIONS_PATH,
+  OrganizationsServed,
+} from "./organizations-served";
 import { budgetArtifact } from "./stand-in-agent-words";
 
 /**
@@ -50,6 +54,10 @@ const ORG = { id: orgId, slug: orgId.replace(/^org_/, ""), name: "Acme" };
 const personId = params.get("person") ?? "dana";
 /** Signed out here (`POST /api/auth/sign-out`): OpenBot says nobody is signed in from then on. */
 let signedOut = false;
+/** The one organization the person is in, as the server lists it (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed([{ ...ORG, role: "owner" }], {
+  canCreate: true,
+});
 const O = `/api/v2/organizations/${ORG.id}`;
 
 const bot = (id: string, name: string) => ({
@@ -261,16 +269,15 @@ async function answer(
   init?: RequestInit,
 ): Promise<Response> {
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(url, { method });
   // Better Auth's sign-out, as the server answers it; from then on every signed-in read is refused.
   if (method === "POST" && path === "/api/auth/sign-out") {
     signedOut = true;
     return Response.json({ success: true });
   }
-  if (
-    signedOut &&
-    (path === "/api/v2/people/me/organizations" || path.startsWith(O))
-  )
+  if (signedOut && (path === MY_ORGANIZATIONS_PATH || path.startsWith(O)))
     return problem(401, "UNAUTHORIZED");
+  if (listed) return Response.json(listed);
   if (
     path === "/api/v2/organizations/default/deployment" ||
     path === `${O}/deployment`
@@ -322,12 +329,6 @@ async function answer(
         },
       );
   }
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [{ ...ORG, role: "owner", active: true }],
-      canCreate: true,
-      nextCursor: null,
-    });
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });
   if (path === `${O}/people/me`)

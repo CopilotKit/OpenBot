@@ -9,6 +9,7 @@ import type {
 } from "@/lib/sidebar-layout/types";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * The whole app as main.tsx mounts it, on the real route tree, for redesign-rail.test.tsx to load in
@@ -50,6 +51,15 @@ const INVITATION = {
   createdAt: "2026-12-30T09:00:00.000Z",
   expiresAt: "2027-01-06T09:00:00.000Z",
 };
+// Dana's organizations, as the server lists them, the one the session works in marked active.
+const ORGANIZATIONS = new OrganizationsServed(
+  () => [
+    { ...ACME, role: "owner" },
+    ...(OWN ? [{ ...OTHER, role: "member" }] : []),
+    ...(joinedNorthwind ? [{ ...NORTHWIND, role: "member" }] : []),
+  ],
+  { canCreate: true, active: () => workingIn },
+);
 // Only for an invitation's link: the rail's own tests see no invitation.
 let invitationWaits = location.pathname === "/accept-invite";
 const ORG = `/api/v2/organizations/${ACME.id}`;
@@ -188,6 +198,7 @@ async function answer(
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(input, init);
   const text =
     init?.body ??
     (input instanceof Request ? await input.clone().text() : null);
@@ -223,26 +234,7 @@ async function answer(
         headers: { "content-type": "application/problem+json" },
       },
     );
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [
-        { ...ACME, role: "owner", active: workingIn === ACME.id },
-        ...(OWN
-          ? [{ ...OTHER, role: "member", active: workingIn === OTHER.id }]
-          : []),
-        ...(joinedNorthwind
-          ? [
-              {
-                ...NORTHWIND,
-                role: "member",
-                active: workingIn === NORTHWIND.id,
-              },
-            ]
-          : []),
-      ],
-      canCreate: true,
-      nextCursor: null,
-    });
+  if (listed) return Response.json(listed);
   // Answering the invitation: accepted, Northwind is one of Dana's; either way it waits no more.
   const replied = path.match(
     /^\/api\/v2\/people\/me\/invitations\/([^/]+)\/(accept|decline)$/,

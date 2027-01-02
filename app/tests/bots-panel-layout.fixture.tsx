@@ -11,6 +11,7 @@ import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { RedesignFrame } from "@/components/redesign-shell/frame";
 import { WorkspaceButton } from "@/components/workspace/workspace";
 import { queryClient } from "@/query-client";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * Home in the new design's frame, for bots-panel-layout.test.tsx to bundle and load in a real
@@ -18,6 +19,9 @@ import { queryClient } from "@/query-client";
  * answers what Workspace and Explore Bots read: the person's Bots, one pinned and one hidden.
  */
 const ORG = { id: "org_acme", slug: "acme", name: "Acme" };
+const ORGANIZATIONS = new OrganizationsServed([{ ...ORG, role: "owner" }], {
+  canCreate: true,
+});
 const BOT = {
   id: "growth",
   name: "Growth Analyst",
@@ -104,6 +108,8 @@ async function answer(
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   const org = `/api/v2/organizations/${ORG.id}`;
   if (path === "/api/v2/organizations/default/deployment")
     return Response.json({
@@ -115,12 +121,6 @@ async function answer(
       redesign: true,
       personalOrder: true,
       listFilters: true,
-    });
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [{ ...ORG, role: "owner", active: true }],
-      canCreate: true,
-      nextCursor: null,
     });
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });

@@ -50,6 +50,7 @@ import {
   type SentRequest,
   sentRequest,
 } from "./bots-api";
+import { OrganizationsServed } from "./organizations-served";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -885,9 +886,23 @@ function servingComputer(
     : [];
   const inDays = (days: number) =>
     new Date(Date.now() + days * 86_400_000).toISOString();
+  // Dana's one organization, as the server lists it (organizations-served.ts).
+  const organizations = new OrganizationsServed(
+    [
+      {
+        id: "default",
+        slug: "acme",
+        name: "Acme",
+        role: admin ? "owner" : "member",
+      },
+    ],
+    { canCreate: true },
+  );
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const sent = sentRequest(input, init);
     const path = sent.path.split("?")[0];
+    const listed = organizations.answer(sent.path, { method: sent.method });
+    if (listed) return Response.json(listed);
     if (path === "/api/v2/organizations/default/deployment")
       return Response.json({
         generativeUi: true,
@@ -899,20 +914,6 @@ function servingComputer(
         botComputers: true,
         botBrowserSignIns: true,
         conversationFiles: true,
-      });
-    if (path === "/api/v2/people/me/organizations")
-      return Response.json({
-        organizations: [
-          {
-            id: "default",
-            slug: "acme",
-            name: "Acme",
-            role: admin ? "owner" : "member",
-            active: true,
-          },
-        ],
-        canCreate: true,
-        nextCursor: null,
       });
     if (path === ME_PATH)
       return Response.json({

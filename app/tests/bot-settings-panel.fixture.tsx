@@ -13,6 +13,7 @@ import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel"
 import { chatOfPath } from "@/lib/sidebar-layout/panel-address";
 import { queryClient } from "@/query-client";
 import { taskOf } from "./conversations-api";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * Bot settings in the new design's frame, for bot-settings-panel-layout.test.tsx to bundle and load
@@ -20,6 +21,9 @@ import { taskOf } from "./conversations-api";
  * settings for a stand-in Bot, against a stand-in server that answers what the panel reads.
  */
 const ORG = { id: "org_acme", slug: "acme", name: "Acme" };
+const ORGANIZATIONS = new OrganizationsServed([{ ...ORG, role: "owner" }], {
+  canCreate: true,
+});
 const BOT = {
   id: "growth",
   name: "Growth Analyst",
@@ -359,6 +363,8 @@ async function answer(
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   const org = `/api/v2/organizations/${ORG.id}`;
   if (path === "/api/v2/organizations/default/deployment")
     return Response.json({
@@ -502,12 +508,6 @@ async function answer(
       canRestore: true,
       snapshots: [],
       restore: null,
-    });
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [{ ...ORG, role: "owner", active: true }],
-      canCreate: true,
-      nextCursor: null,
     });
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });

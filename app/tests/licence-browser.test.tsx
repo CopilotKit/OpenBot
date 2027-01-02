@@ -12,6 +12,7 @@ import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { licenceApprovals, MESSAGE, TODAY } from "./licence.calls";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
 import { drawnBox, style } from "./page-style";
 import { setDefaultTimeout, test } from "./renderer-crash";
@@ -154,6 +155,12 @@ function answer(
   billing?: Billing,
 ): unknown {
   const role = billing && !billing.canPay ? "member" : "admin";
+  // Priya's one organization, as the server lists it (organizations-served.ts).
+  const listed = new OrganizationsServed(
+    [{ id: "default", slug: "default", name: "Northwind", role }],
+    { canCreate: true },
+  ).answer(path);
+  if (listed) return listed;
   switch (path) {
     case AUDIT_PATH:
       return auditPageBody(TRAIL);
@@ -181,21 +188,6 @@ function answer(
       };
     case `${ORGANIZATION}/people/me/terms`:
       return { current: null, accepted: null, acceptanceNeeded: false };
-    case "/api/v2/people/me/organizations":
-      return {
-        organizations: [
-          {
-            id: "default",
-            slug: "default",
-            name: "Northwind",
-            role,
-            personal: false,
-            active: true,
-          },
-        ],
-        canCreate: true,
-        nextCursor: null,
-      };
     case `${ORGANIZATION}/licence`:
       return licence ?? undefined;
     case `${ORGANIZATION}/licence/extension-requests`:

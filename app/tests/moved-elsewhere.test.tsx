@@ -13,7 +13,6 @@ import {
   GetImportVerificationResponse,
   ListImportsResponse,
 } from "@/lib/api/generated/moving-to-openbot-cloud/moving-to-openbot-cloud.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import {
   GetPreferencesResponse,
   UpdatePreferencesBody,
@@ -24,6 +23,7 @@ import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { OrganizationsServed } from "./organizations-served";
 import { styler } from "./page-style";
 import { test } from "./renderer-crash";
 
@@ -190,6 +190,20 @@ class FakeServer {
     this.active = active;
   }
 
+  /** The person's two organizations, as the server lists them (organizations-served.ts). */
+  private readonly organizations = new OrganizationsServed(
+    () =>
+      [
+        { ...ACME, role: "member" },
+        { ...OWN, role: "owner", personal: true },
+      ].map((one) =>
+        this.canMoveIn[one.id] === undefined
+          ? one
+          : { ...one, canMoveIn: this.canMoveIn[one.id] },
+      ),
+    { canCreate: true, active: () => this.active },
+  );
+
   organization(id: string) {
     return [ACME, OWN].find((one) => one.id === id);
   }
@@ -201,34 +215,8 @@ class FakeServer {
   answer(request: Request): Answer {
     const path = new URL(request.url()).pathname;
     const method = request.method();
-    if (path === "/api/v2/people/me/organizations")
-      return {
-        status: 200,
-        json: ListOrganizationsResponse.parse({
-          organizations: [
-            {
-              ...ACME,
-              role: "member",
-              personal: false,
-              active: this.active === ACME.id,
-              ...(this.canMoveIn[ACME.id] === undefined
-                ? {}
-                : { canMoveIn: this.canMoveIn[ACME.id] }),
-            },
-            {
-              ...OWN,
-              role: "owner",
-              personal: true,
-              active: this.active === OWN.id,
-              ...(this.canMoveIn[OWN.id] === undefined
-                ? {}
-                : { canMoveIn: this.canMoveIn[OWN.id] }),
-            },
-          ],
-          canCreate: true,
-          nextCursor: null,
-        }),
-      };
+    const listed = this.organizations.answer(path, { method });
+    if (listed) return { status: 200, json: listed };
     if (path === "/api/auth/organization/set-active" && method === "POST") {
       const { organizationId } = request.postDataJSON() as {
         organizationId: string;

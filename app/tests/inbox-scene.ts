@@ -13,6 +13,7 @@ import { appAccess } from "./app-access-fixture";
 import { botAppBody, botAppPath } from "./bot-grants-api";
 import { answerBotAttention, answerBotsList } from "./bots-api";
 import { conversationOf } from "./conversations-api";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * THE INBOX'S WORLD, as the server answers it, shared by the Inbox's browser test
@@ -1210,6 +1211,11 @@ export function answerInbox(
 
 const PEOPLE = "/api/v2/people/me";
 
+/** Northwind, the admin's one organization, as the server lists it (organizations-served.ts). */
+const NORTHWIND = new OrganizationsServed([
+  { id: "default", slug: "default", name: "Northwind", role: "admin" },
+]);
+
 /**
  * What the app's frame reads around the page, for a signed-in admin of one organization: who they
  * are, the deployment (offering the new design per `world.redesign`, and serving the Inbox), and
@@ -1264,21 +1270,8 @@ export function answerFrame(
       requests: true,
       personalOrder: true,
     });
-  if (path === `${PEOPLE}/organizations`)
-    return Response.json({
-      organizations: [
-        {
-          id: "default",
-          slug: "default",
-          name: "Northwind",
-          role: "admin",
-          active: true,
-          personal: false,
-        },
-      ],
-      canCreate: false,
-      nextCursor: null,
-    });
+  const listed = NORTHWIND.answer(url, { method });
+  if (listed) return Response.json(listed);
   if (path === `${PEOPLE}/invitations`)
     return Response.json({ invitations: [], nextCursor: null });
   if (path === PERSON)

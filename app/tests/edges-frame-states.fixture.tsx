@@ -12,6 +12,7 @@ import { noteLeftOrganization } from "@/lib/organizations/left";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
 import { answerNewDesignReads } from "./new-design-api";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * The new design's whole-page states and banner strip, for edges-frame-states.test.tsx to bundle
@@ -27,6 +28,9 @@ const params = new URLSearchParams(location.search);
 const redesign = params.get("redesign") !== "0";
 const banners = params.get("banners") === "1";
 const ORG = { id: "org_acme", slug: "acme", name: "Acme" };
+const ORGANIZATIONS = new OrganizationsServed([{ ...ORG, role: "owner" }], {
+  canCreate: true,
+});
 const unanswered: string[] = [];
 (window as unknown as { unanswered: string[] }).unanswered = unanswered;
 
@@ -52,6 +56,8 @@ async function answer(
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   if (
     path === "/api/v2/organizations/default/deployment" ||
     path === `/api/v2/organizations/${ORG.id}/deployment`
@@ -65,12 +71,6 @@ async function answer(
     });
   const frame = answerNewDesignReads(url, redesign, ORG.id);
   if (frame) return frame;
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [{ ...ORG, role: "owner", active: true }],
-      canCreate: true,
-      nextCursor: null,
-    });
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });
   if (path === `/api/v2/organizations/${ORG.id}/people/me`)

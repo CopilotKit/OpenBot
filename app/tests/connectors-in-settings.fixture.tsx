@@ -3,6 +3,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * The whole app as main.tsx mounts it, on the real route tree (app/src/routeTree.gen.ts), with the
@@ -23,6 +24,18 @@ function problem(status: number, code: string): Response {
 }
 
 const realFetch = globalThis.fetch;
+const ORGANIZATIONS = new OrganizationsServed(
+  [
+    {
+      id: "default",
+      slug: "northstar",
+      name: "Northstar",
+      role: "admin",
+    },
+  ],
+  { canCreate: true },
+);
+
 globalThis.fetch = Object.assign(answer, { preconnect: realFetch.preconnect });
 
 async function answer(
@@ -37,6 +50,8 @@ async function answer(
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   if (path === `${ORGANIZATION}/deployment`)
     return Response.json({
       generativeUi: true,
@@ -61,20 +76,6 @@ async function answer(
         onboarding: { completedAt: "2026-11-01T00:00:00.000Z", step: 0 },
       },
       openbotVersion: "v1.2.14",
-    });
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [
-        {
-          id: "default",
-          slug: "northstar",
-          name: "Northstar",
-          role: "admin",
-          active: true,
-        },
-      ],
-      canCreate: true,
-      nextCursor: null,
     });
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });

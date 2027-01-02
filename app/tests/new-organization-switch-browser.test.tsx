@@ -2,10 +2,8 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page, Request } from "playwright-core";
-import {
-  CreateOrganizationResponse,
-  ListOrganizationsResponse,
-} from "@/lib/api/generated/organizations/organizations.zod";
+import { CreateOrganizationResponse } from "@/lib/api/generated/organizations/organizations.zod";
+import { expectSettled } from "../../tests/support/settled-read";
 import { problemBody } from "./conversations-api";
 import {
   asked,
@@ -21,8 +19,8 @@ import {
   stop,
   style,
 } from "./organization-notices-browser";
+import { MY_ORGANIZATIONS_PATH } from "./organizations-served";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A NEW ORGANIZATION IS WHERE THE PERSON WORKS THE MOMENT IT IS MADE, HOWEVER THE CREATE GOT THROUGH.
@@ -77,32 +75,16 @@ class Server extends FakeServer {
   creates: (string | null)[] = [];
 
   override organizations() {
-    const listed = super.organizations();
-    return ListOrganizationsResponse.parse({
-      ...listed,
-      organizations: [
-        ...listed.organizations,
-        ...(this.made
-          ? [
-              {
-                ...MADE,
-                role: "owner",
-                personal: false,
-                active: this.active === MADE.id,
-              },
-            ]
-          : []),
-      ],
-    });
+    return [
+      ...super.organizations(),
+      ...(this.made ? [{ ...MADE, role: "owner", personal: false }] : []),
+    ];
   }
 
   override answer(request: Request) {
     const url = new URL(request.url());
     const path = url.pathname;
-    if (
-      path === "/api/v2/people/me/organizations" &&
-      request.method() === "POST"
-    ) {
+    if (path === MY_ORGANIZATIONS_PATH && request.method() === "POST") {
       this.creates.push(request.headers()["idempotency-key"] ?? null);
       if (this.proofExpired)
         return {
@@ -260,13 +242,13 @@ async function switchTo(page: Page, server: Server, id: string, name: string) {
 
 /** The person's organizations as the server lists them, read from the page. */
 async function listedActive(page: Page): Promise<string[]> {
-  return page.evaluate(async () => {
-    const answer = await fetch("/api/v2/people/me/organizations");
+  return page.evaluate(async (path) => {
+    const answer = await fetch(path);
     const body = (await answer.json()) as {
       organizations: { id: string; active: boolean }[];
     };
     return body.organizations.filter((one) => one.active).map((one) => one.id);
-  });
+  }, MY_ORGANIZATIONS_PATH);
 }
 
 /** The person works in the new organization: the server, the switcher and home all say so. */
