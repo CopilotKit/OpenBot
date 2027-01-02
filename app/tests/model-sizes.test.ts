@@ -5,6 +5,7 @@ import {
   modelRank,
   type SizeLadder,
   sizeLadder,
+  sizeNamed,
   sizeOf,
   stopFor,
 } from "@/lib/models/sizes";
@@ -219,6 +220,25 @@ describe("models nobody has told it about", () => {
     expect(read(ladder)).toEqual(["xsmall: my-model · -"]);
   });
 
+  test("a model no maker names is never a size, whatever words its name has", () => {
+    // A server of your own, or a gateway's alias: its operator chose the name, and "small" in it is
+    // theirs, not a size (seen in real use: `stand-in-b-small` was called Extra small).
+    const own = ["stand-in-b-large", "stand-in-b-small", "fast"].map(
+      (id): ModelOption => ({ id, label: id }),
+    );
+    for (const one of own) expect(modelRank(one, own)).toBeUndefined();
+    const ladder = sizeLadder(own, "stand-in-b-large") as SizeLadder;
+    expect(read(ladder)).toEqual(["xsmall: stand-in-b-large · -"]);
+    expect(ladder.oneSize).toBe(true);
+    // Its one size names nothing: the picker calls the pick by the model's own name.
+    expect(
+      sizeNamed(ladder, { model: "stand-in-b-small", effort: null }, own),
+    ).toBeUndefined();
+    expect(
+      sizeNamed(ladder, { model: "stand-in-b-large", effort: null }, own),
+    ).toBeUndefined();
+  });
+
   test("no models, no sizes", () => {
     expect(sizeLadder([], undefined)).toBeUndefined();
   });
@@ -324,6 +344,28 @@ describe("the size a pick reads as", () => {
     expect(
       sizeOf(ladder, { model: "claude-sonnet-4-6", effort: null }, ANTHROPIC),
     ).toBe("medium");
+  });
+
+  test("a size names only a model a size runs: any other model is called by its name, though the slider sits nearest", () => {
+    // Opus 4.8 sits at Large on the slider, but Large runs Opus 5.5: it is never called Large.
+    const opus48 = { model: "claude-opus-4-8", effort: "max" };
+    expect(sizeOf(ladder, opus48, ANTHROPIC)).toBe("large");
+    expect(sizeNamed(ladder, opus48, ANTHROPIC)).toBeUndefined();
+    // A step's model at another effort is still that step's size.
+    expect(
+      sizeNamed(
+        ladder,
+        { model: "claude-haiku-5-5", effort: "max" },
+        ANTHROPIC,
+      ),
+    ).toBe("small");
+    expect(
+      sizeNamed(
+        ladder,
+        { model: "claude-opus-5-5", effort: "high" },
+        ANTHROPIC,
+      ),
+    ).toBe("large");
   });
 
   test("a model whose id says nothing of its size, and the table doesn't know, reads as no size", () => {

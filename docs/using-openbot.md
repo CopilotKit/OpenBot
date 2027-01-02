@@ -1300,7 +1300,10 @@ on the same way.
 
 The model button in the message box, beside **Approvals**, says which model your next message runs
 on. Its menu starts with **Auto**: on, OpenBot picks the model, the Bot's default. Turn Auto off to
-choose one yourself, from the whole list (**All models**) or by size (**Simplified**). Until you
+choose one yourself, from the whole list (**All models**) or by size (**Simplified**). In
+**Simplified** the button says the size, where a size runs the model in use; any other model (one
+picked from the whole list, one a Bot gave a job, or the model of a server of your own) is called by
+its own name, so the button always names the model that runs. Until you
 choose, the new design starts on Auto and today's design on Simplified. Once you choose, OpenBot
 keeps your choice on your account, so it's the same on every device. In the new design the button
 is in every message box, on Home, in a conversation and in a new subthread, even where there is
