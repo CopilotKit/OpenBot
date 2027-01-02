@@ -11,6 +11,7 @@ import {
 import { PersonAvatar } from "@/components/organizations/person-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -19,7 +20,6 @@ import {
   ItemFooter,
   ItemTitle,
 } from "@/components/ui/item";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import type { SupportEntry, SupportGrant } from "@/lib/api/generated/model";
@@ -41,6 +41,7 @@ import {
   SUPPORT_CAN,
   whenWords,
 } from "@/lib/support-access/words";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/admin/support-access")({
@@ -92,7 +93,13 @@ export function SupportAccessPage() {
       description={SUPPORT_ACCESS_SENTENCE}
       title={SUPPORT_ACCESS_TITLE}
     >
-      {access.isPending ? null : access.error ? (
+      {access.isPending ? (
+        <NotReadYet
+          loading="Loading support access"
+          read={access}
+          said="Couldn't load support access. Try again in a moment."
+        />
+      ) : access.error ? (
         <p className="text-destructive text-sm" role="alert">
           {loadFailure(
             access.error,

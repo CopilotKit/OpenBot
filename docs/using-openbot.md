@@ -2137,6 +2137,15 @@ somewhere to keep artifacts. OpenBot tells you which of two things is in the way
 A Bot's **Reaching you** says this for each of Slack, Microsoft Teams and text messages, and so do
 **Settings**, **Notifications**, a routine's email trigger, **Teach a Bot** and a connector's page.
 
+## When a settings section is loading or couldn't load
+
+A section of **Settings**, **Admin**, a Bot's pages or the Chief of Staff's settings that is still
+being read shows grey placeholder rows after a moment, in the shape of the rows to come. If it can't
+be read (you're offline, OpenBot isn't answering, or it's trying again after a failure), the section
+says so in its place, for example "Couldn't load the Bots you use. Try again in a moment." An empty
+section means there's nothing there; a section that couldn't load always says so. It fills in by
+itself once OpenBot answers.
+
 ## When your free Bot runs are used up
 
 On OpenBot Cloud everyone gets a number of free Bot runs. Your count is your own, across every
