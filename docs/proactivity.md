@@ -23,10 +23,13 @@ Asked about the Chief of Staff, a Bot answers the same way: what needs you is in
 checks across your Bots are under Settings → Notifications → Checks across Bots. Links to the old
 Chief of Staff pages open the Inbox or Checks across Bots.
 
-What your checks across Bots find, and work on, is theirs, never a Bot's: an Inbox row and a
-finding's page say **Checks across Bots**, and a subthread they work a finding in says **Run by your
-checks across Bots** in place of the message box, with **Take over**, and **Back to Inbox** above it.
-No Bot list, Bot picker or search shows a Chief of Staff Bot.
+What your checks across Bots find, and work on, is theirs, never a Bot's. A finding they found opens
+as any finding does, on **Found by a proactive check** (it leads to Checks across Bots). Its Inbox
+row, its page and the ask in its subthread say they are from **Checks across Bots** (**sent by
+Checks across Bots**). While they are working in that subthread, **Run by your checks across Bots**
+takes the place of the message box, with **Take over**, and **Back to Inbox** above it. Their
+subthread opens beside all your subthreads, never in a list of their own. No Bot list, Bot picker
+or search shows a Chief of Staff Bot.
 
 ## Turn proactivity on or off
 
@@ -194,7 +197,8 @@ Bot answers your reply with the item in front of it. For something your checks a
 from one other Bot, you reply to that Bot, which does the work.
 
 The new conversation is a subthread named after the finding. It opens on the finding: **Found by a
-proactive check** (it leads to that Bot's proactive checks), what the Bot found, what it was asked to
+proactive check** (it leads to that Bot's proactive checks, or to Checks across Bots for what they
+found), what the Bot found, what it was asked to
 do, marked **sent by** the Bot (or your reply, if you wrote one), and then the Bot's answer. When the
 Bot says the work looks done, its row in the Inbox opens to the result, with **Copy**, **Mark done**
 and **Keep open**. If the Bot's work couldn't start or finish, the subthread still opens on the
