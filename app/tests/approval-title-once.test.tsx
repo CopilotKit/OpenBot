@@ -1,4 +1,11 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { approvalTitle } from "@openbot/shared/tool-name";
@@ -46,6 +53,9 @@ import { settleReactWork } from "./settle-react-work";
  * Everything below the network is real: the bodies and the lazy-loaded card registry, the query
  * cache and the router. The server is faked at the HTTP boundary, answering nothing a body reads.
  */
+
+// It draws lazy-loaded bodies in a page of their own: a first chunk's load took seconds under load.
+setDefaultTimeout(15_000);
 
 const server = setupServer(
   http.all("*", () => new HttpResponse(null, { status: 404 })),
