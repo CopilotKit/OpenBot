@@ -363,7 +363,7 @@ test("Checks across Bots has the design's parts in its order, and no Bot in it",
     return title ? [title] : [];
   });
   // The design's parts in its order, with what today's page has and the design leaves out kept:
-  // Wakes when, and What it has learned.
+  // Wakes when, What it has learned, and Where pings go.
   expect(rows).toEqual([
     "Frequency",
     "Morning brief",
@@ -372,6 +372,7 @@ test("Checks across Bots has the design's parts in its order, and no Bot in it",
     "Connections",
     "What matters to you",
     "What it has learned",
+    "Where pings go",
     "Recent checks",
   ]);
   // No Bot picker. The only rows into the Bot behind the checks are what wakes them and what they
