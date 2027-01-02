@@ -93,6 +93,8 @@ export type ConversationServer = {
   holdsRuns: (on: boolean) => void;
   /** Ends the run under way that `holdsRuns` kept open, its answer finished, as the Bot ending its turn. */
   finishRun: () => void;
+  /** More words of the answer under way that `holdsRuns` kept open, as the Bot streams them. */
+  streamOn: (delta: string) => void;
   /**
    * A turn sent from another device, as the person's `text`: under way on the server, its first
    * words streamed, until `finish` ends it. So a test can send while a turn it did not start goes on.
@@ -546,6 +548,22 @@ export async function startConversationServer({
       for (const send of scene.listeners)
         send("stream_idle", { latestEventId: `event-${seq}` });
       scene.listeners.clear();
+    },
+    streamOn: (delta) => {
+      const run = scene.current;
+      if (!run || run.over) throw new Error("no answer under way");
+      const messageId = `reply-${run.id}`;
+      emit(run, { type: "TEXT_MESSAGE_CONTENT", messageId, delta });
+      // The thread holds the answer as far as it has come, as the runtime stores it.
+      scene.stored = scene.stored.map((message) =>
+        typeof message === "object" &&
+        message !== null &&
+        "id" in message &&
+        message.id === messageId &&
+        "content" in message
+          ? { ...message, content: `${message.content}${delta}` }
+          : message,
+      );
     },
     elsewhere: (text) => {
       // Started as a turn sent from another device: under way, and kept so until `finish`.
