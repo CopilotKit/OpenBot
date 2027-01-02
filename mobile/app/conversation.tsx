@@ -218,6 +218,7 @@ import { useSkipApprovals } from "../src/skip-approvals";
 import { StepCard } from "../src/step-card";
 import { useToolNames } from "../src/tool-names";
 import { originLine, sentFrom } from "../src/turn-origin-line";
+import { wordsBackAhead } from "../src/shared-copy/unsent-words";
 import { answerSaid, unsentSaid } from "../src/unsent";
 import { useBrowserWaits } from "../src/use-browser-wait";
 import { useListedConversation } from "../src/use-listed-bots";
@@ -1690,9 +1691,11 @@ function PlainConversation({
       watcher.current?.reconnect();
       await history.refresh();
     } catch (failure) {
-      // What they wrote goes back in the box, so nothing is lost; a first message that didn't go leaves the
-      // conversation as it was, its Bot in the middle of the page.
-      if (given === undefined) setText(pendingText);
+      // What they wrote goes back in the box, so nothing is lost: ahead of anything typed since, once, by the web
+      // app's rule (shared/unsent-words.ts). A first message that didn't go leaves the conversation as it was, its
+      // Bot in the middle of the page.
+      if (given === undefined)
+        setText((typed) => wordsBackAhead(pendingText, typed));
       if (!drawnAnything) setRevealed(false);
       // Said as every send says it (src/unsent.ts): the server's sentence, never a status.
       setError(unsentSaid(failure));
