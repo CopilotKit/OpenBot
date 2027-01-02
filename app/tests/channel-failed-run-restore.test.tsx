@@ -86,6 +86,8 @@ type RunPlan =
       message: string;
       /** What the run said between its start and its RUN_ERROR, with nothing on screen. */
       before?: Record<string, unknown>[];
+      /** The kind of refusal OpenBot's server says it was (`metadata.refusalKind`). */
+      refusalKind?: string;
     }
   /**
    * The plan's usage limit, which says when it resets, as OpenBot's server ends such a run: the
@@ -357,7 +359,14 @@ function run(input: RunAgentInput): Response {
     const events = [
       started,
       ...(plan.before ?? []),
-      { type: "RUN_ERROR", message: plan.message, code: "agent_error" },
+      {
+        type: "RUN_ERROR",
+        message: plan.message,
+        code: "agent_error",
+        ...(plan.refusalKind
+          ? { metadata: { refusalKind: plan.refusalKind } }
+          : {}),
+      },
     ];
     record(input.threadId, events);
     return sse(events);
@@ -1900,6 +1909,56 @@ test("a Bot's failure beside Try again doesn't also tell the person to send thei
   );
   expect(stopped.textContent).not.toContain("Send your message again");
 });
+
+/*
+ * "START A NEW CONVERSATION" AND NEW CONVERSATION NEVER SIT BESIDE TRY AGAIN. FOUND ON STAGING (1.5,
+ * E2E 360): a provider's refusal told the person to start a new conversation beside the notice's Try
+ * again. A conversation the provider turned down as too long or too large offers New conversation
+ * alone, since the same conversation sent again is turned down again; a request the provider couldn't
+ * answer says so without blaming OpenBot and offers Try again alone. Live and after a reload, whoever
+ * the Bot is: the server says both in the same words for a built-in Bot and a connected one.
+ */
+const noticeWays = (notice: HTMLElement) => ({
+  tryAgain:
+    within(notice).queryByRole("button", { name: "Try again" }) !== null,
+  newConversation:
+    within(notice).queryByRole("link", { name: "New conversation" }) !== null,
+});
+for (const [refusalKind, message, offered] of [
+  [
+    "too_long",
+    "Anthropic turned down the request because this conversation is too long for the model. Start a new conversation, then try again.",
+    { tryAgain: false, newConversation: true },
+  ],
+  [
+    "too_large",
+    "Anthropic turned down the request because it was too large. Remove some attachments or start a new conversation, then try again.",
+    { tryAgain: false, newConversation: true },
+  ],
+  [
+    "malformed_request",
+    "Anthropic couldn't answer this request. It has been reported.",
+    { tryAgain: true, newConversation: false },
+  ],
+] as const)
+  test(`a ${refusalKind} refusal never offers New conversation beside Try again, live and after a reload`, async () => {
+    plans = [{ kind: "fails", message, refusalKind }];
+    const live = open();
+    await send(live, "Summarise my inbox");
+    const stopped = await live.findByTestId("transcript-stopped");
+    await waitFor(() =>
+      expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+    );
+    expect(noticeWays(stopped)).toEqual(offered);
+    expect(stopped.textContent).not.toContain("problem in OpenBot");
+
+    cleanup();
+    queryClient.clear();
+    const back = open();
+    await settled(back, "Summarise my inbox");
+    const said = await back.findByTestId("transcript-stopped");
+    expect(noticeWays(said)).toEqual(offered);
+  });
 
 test("a turn that did some work and then failed is never run again from the start", async () => {
   plans = [
