@@ -87,6 +87,36 @@ test("each decision is shown in turn, and the last sends them all as one answer"
   );
 });
 
+test("a typed answer is sent when Firefox leaves its input outside the form", async () => {
+  const sent: string[] = [];
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <QuestionNotice
+        avatarSeed="assistant"
+        botName="Personal Assistant"
+        onAnswered={async (answer) => {
+          sent.push(answer);
+        }}
+        question={question}
+      />
+    </QueryClientProvider>,
+  );
+
+  fireEvent.click(view.getByRole("radio", { name: /Pro/ }));
+  fireEvent.click(view.getByRole("button", { name: "Next" }));
+  const input = await view.findByRole("textbox", {
+    name: "Thursday, in your own words",
+  });
+  await userEvent.type(input, "OpenBot 1.0 only");
+  // Gecko keeps `input.form` null after the empty form attribute is removed.
+  input.setAttribute("form", "");
+  fireEvent.click(view.getByRole("button", { name: "Send answers" }));
+
+  await waitFor(() =>
+    expect(sent).toEqual(["Tier name: Pro\nThursday: OpenBot 1.0 only"]),
+  );
+});
+
 /*
  * One decision is a question asked in parts too: a time zone, with the zones the Bot thinks
  * likely. The server used to refuse it, so nothing ever drew one; now the drawer and the step in
