@@ -98,33 +98,51 @@ export function ChoiceButton({
   );
 }
 
-/** A question asked in parts: each part's options to pick, and its own words, sent as one answer. */
-function QuestionParts({
-  parts,
-  paint,
-  disabled,
-  onAnswered,
-  onTyping,
-}: {
-  parts: NonNullable<NonNullable<BotRequest["question"]>["parts"]>;
-  paint: FinishPaint;
-  disabled: boolean;
-  onAnswered: (text: string) => void;
-  onTyping?: (typing: boolean) => void;
-}) {
+type Parts = NonNullable<NonNullable<BotRequest["question"]>["parts"]>;
+
+/** A question asked in parts, as it is being answered: each part's picked option and own words. */
+function usePartsForm(parts: Parts) {
   const [picked, setPicked] = useState<string[]>(() => parts.map(() => ""));
   const [own, setOwn] = useState<string[]>(() => parts.map(() => ""));
-  const several = parts.length > 1;
   const complete = parts.every(
     (_, index) => (picked[index] || own[index] || "").trim() !== "",
   );
+  const answer = () =>
+    partsAnswer(
+      parts,
+      parts.map((_, index) =>
+        [picked[index] ?? "", own[index] ?? ""].filter(Boolean),
+      ),
+    );
+  return { parts, picked, setPicked, own, setOwn, complete, answer };
+}
+type PartsForm = ReturnType<typeof usePartsForm>;
+
+/**
+ * A question asked in parts: each part's options to pick, and its own words. They scroll with what the card says;
+ * the send that answers them all is `PartsSend`, pinned below with the card's other answers.
+ */
+function QuestionParts({
+  form,
+  paint,
+  disabled,
+  onTyping,
+}: {
+  form: PartsForm;
+  paint: FinishPaint;
+  disabled: boolean;
+  onTyping?: (typing: boolean) => void;
+}) {
+  const { parts, picked, setPicked, own, setOwn } = form;
+  const several = parts.length > 1;
   return (
     <View className="mt-3 gap-3">
       {parts.map((part, index) => (
         <View key={`${part.header}:${part.question}`} className="gap-1.5">
           <Text className="font-medium text-[13.5px] leading-[19px]">
             {several ? (
-              <Text tone="muted" className="text-[13.5px]">
+              // The line's own height, or the text's default (24) would set the question's line.
+              <Text tone="muted" className="text-[13.5px] leading-[19px]">
                 {part.header}:{" "}
               </Text>
             ) : null}
@@ -188,36 +206,45 @@ function QuestionParts({
           />
         </View>
       ))}
-      <View className="flex-row justify-end border-border border-t pt-2">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: disabled || !complete }}
-          disabled={disabled || !complete}
-          onPress={() =>
-            onAnswered(
-              partsAnswer(
-                parts,
-                parts.map((_, index) =>
-                  [picked[index] ?? "", own[index] ?? ""].filter(Boolean),
-                ),
-              ),
-            )
-          }
-          className={cn(
-            HIT,
-            "rounded-[3px] px-3 active:opacity-70",
-            (disabled || !complete) && "opacity-50",
-          )}
-          style={{ backgroundColor: paint.textFill }}
+    </View>
+  );
+}
+
+/** The send of a question asked in parts: its one answer, kept in view under the parts as they scroll. */
+function PartsSend({
+  form,
+  paint,
+  disabled,
+  onAnswered,
+}: {
+  form: PartsForm;
+  paint: FinishPaint;
+  disabled: boolean;
+  onAnswered: (text: string) => void;
+}) {
+  const { complete } = form;
+  const several = form.parts.length > 1;
+  return (
+    <View className="mt-2 flex-row justify-end border-border border-t pt-2">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ disabled: disabled || !complete }}
+        disabled={disabled || !complete}
+        onPress={() => onAnswered(form.answer())}
+        className={cn(
+          HIT,
+          "rounded-[3px] px-3 active:opacity-70",
+          (disabled || !complete) && "opacity-50",
+        )}
+        style={{ backgroundColor: paint.textFill }}
+      >
+        <Text
+          className="font-semibold text-[13.5px]"
+          style={{ color: paint.arrow }}
         >
-          <Text
-            className="font-semibold text-[13.5px]"
-            style={{ color: paint.arrow }}
-          >
-            {disabled ? "Sending…" : several ? "Send answers" : "Send answer"}
-          </Text>
-        </Pressable>
-      </View>
+          {disabled ? "Sending…" : several ? "Send answers" : "Send answer"}
+        </Text>
+      </Pressable>
     </View>
   );
 }
@@ -377,21 +404,22 @@ export function RequestCard({
     request.kind === "approval" ? "mt-[7px] gap-[7px]" : "mt-3 gap-[5px]",
   );
 
-  const partsHere = answerHere && severalParts && parts;
+  // The dock draws a card again for a new version (its key), so the parts a form holds never change under it.
+  const partsForm = usePartsForm(parts ?? []);
+  const partsHere = Boolean(answerHere && severalParts && parts);
   const questionParts = partsHere ? (
     <QuestionParts
-      parts={parts}
+      form={partsForm}
       paint={paint}
       disabled={busy}
-      onAnswered={(text) => send({ response: text })}
       onTyping={onTyping}
     />
   ) : null;
 
   /*
-   * A card taller than the dock's room keeps its answers in view: what it says (and a form of several
-   * questions, which is its own answer) scrolls in the room the dock gives it, and the answers below stay
-   * put, as the web app's dock pins them. A card that fits is drawn as before.
+   * A card taller than the dock's room keeps its answers in view: what it says (and the fields of a question
+   * asked in parts) scrolls in the room the dock gives it, and the answers below stay put, the parts' send
+   * among them, as the web app's dock pins them. A card that fits is drawn as before.
    */
   return (
     <View accessibilityLabel={request.subject} className="shrink py-1">
@@ -448,7 +476,14 @@ export function RequestCard({
             onPress={() => onOpenConversation(request)}
           />
         </View>
-      ) : partsHere ? null : answerHere && request.kind === "approval" ? (
+      ) : partsHere ? (
+        <PartsSend
+          form={partsForm}
+          paint={paint}
+          disabled={busy}
+          onAnswered={(text) => send({ response: text })}
+        />
+      ) : answerHere && request.kind === "approval" ? (
         <View className={choicesClass} accessibilityRole="radiogroup">
           {decisions.primary ? (
             <Pressable
@@ -494,17 +529,15 @@ export function RequestCard({
             </Pressable>
           ) : null}
           {decisions.more.length > 0 ? (
-            <Popover>
+            // At the row's end, past Deny, as the design's `.permMore` (`margin-inline-start: auto`). On the
+            // popover's own view, the row's child: on the trigger inside it, the margin has no room to take.
+            <Popover className="ml-auto">
               <Popover.Trigger asChild ref={more}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="More approval options"
                   disabled={busy}
-                  // At the row's end, past Deny, as the design's `.permMore` (`margin-inline-start: auto`).
-                  className={cn(
-                    HIT,
-                    "ml-auto w-11 rounded-[3px] active:bg-fill",
-                  )}
+                  className={cn(HIT, "w-11 rounded-[3px] active:bg-fill")}
                 >
                   <Icon icon={IconDots} size={18} color="accent-muted" />
                 </Pressable>
