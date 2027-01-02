@@ -224,7 +224,8 @@
   text-align: start;
 }
 
-.request-dock .rd-decision h3 {
+/* A card's heading: an h3, or the heading that holds a Bot's first paragraph as markdown draws it. */
+.request-dock .rd-decision :is(h3, .rd-title) {
   font-size: 15.5px;
   line-height: 1.4;
   letter-spacing: -0.019em;
@@ -236,11 +237,16 @@
   overflow-wrap: anywhere;
 }
 
-.request-dock .rd-decision h3:focus {
+/* Its paragraph is the heading's words, at the heading's size (not a body paragraph's, below). */
+.request-dock .rd-decision .rd-title p {
+  font-size: inherit;
+}
+
+.request-dock .rd-decision :is(h3, .rd-title):focus {
   outline: none;
 }
 
-.request-dock .rd-decision h3:focus-visible {
+.request-dock .rd-decision :is(h3, .rd-title):focus-visible {
   outline: 2px solid var(--rd-focus);
   outline-offset: 2px;
   border-radius: var(--rd-radius);
@@ -946,7 +952,7 @@
   .request-dock [data-kind="approval"] .rd-choices .rd-more {
     padding: 0;
   }
-  .request-dock .rd-decision h3 {
+  .request-dock .rd-decision :is(h3, .rd-title) {
     font-size: 15px;
   }
   .request-dock .rd-decision p {

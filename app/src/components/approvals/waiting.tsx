@@ -84,6 +84,7 @@ import { useAppTitleOf } from "@/lib/apps/app-titles";
 import { answerLine } from "@/lib/channels/unsent";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
+import { plainMarkdown } from "@/lib/plain-markdown";
 import { readFailure } from "@/lib/read-failure";
 import { relativeTime } from "@/lib/relative-time";
 import type { WaitingWhere } from "@/lib/tasks/groups";
@@ -130,13 +131,17 @@ function QuestionRow({
         <IconMessageQuestion />
       </ItemMedia>
       <ItemContent>
-        <ItemTitle className="line-clamp-none">
-          {botName} asks: {question.question}
+        {/* The question and its reason whole, as the Bot wrote them, drawn as the chat draws its reply. */}
+        <ItemTitle className="line-clamp-none block">
+          <span>{botName} asks:</span>
+          <GalleryMarkdown className="card-words">
+            {question.question}
+          </GalleryMarkdown>
         </ItemTitle>
         {question.why ? (
-          <ItemDescription className="line-clamp-none">
+          <GalleryMarkdown className="card-words text-muted-foreground text-sm">
             {question.why}
-          </ItemDescription>
+          </GalleryMarkdown>
         ) : null}
       </ItemContent>
       {/* In from the edge by the icon and its gap, so the answer lines up with the question. */}
@@ -437,7 +442,7 @@ function QuestionBoardRow({ question }: { question: WaitingQuestion }) {
             </Button>
             {/* Put it down unanswered: the Bot is not resumed, and nothing is sent to it. */}
             <Button
-              aria-label={`Dismiss ${question.question}`}
+              aria-label={`Dismiss ${plainMarkdown(question.question)}`}
               disabled={dismiss.isPending}
               onClick={() => dismiss.mutate({ id: question.id })}
               size="icon-sm"
@@ -447,7 +452,7 @@ function QuestionBoardRow({ question }: { question: WaitingQuestion }) {
             </Button>
           </>
         }
-        detail={question.why}
+        detail={plainMarkdown(question.why) || undefined}
         icon={<IconMessageQuestion />}
         meta={[
           dismiss.error ? (
@@ -457,7 +462,7 @@ function QuestionBoardRow({ question }: { question: WaitingQuestion }) {
           ) : null,
         ]}
         onSelect={open}
-        title={question.question}
+        title={plainMarkdown(question.question)}
         waiting
       />
       <AnswerDialog
@@ -782,7 +787,7 @@ export function QuestionAnswers({
         Answer
       </Button>
       <Button
-        aria-label={`Dismiss ${question.question}`}
+        aria-label={`Dismiss ${plainMarkdown(question.question)}`}
         disabled={dismiss.isPending}
         onClick={() =>
           dismiss.mutate({ id: question.id }, { onSuccess: onAnswered })
@@ -793,7 +798,7 @@ export function QuestionAnswers({
         <IconX />
       </Button>
       {more ? (
-        <RowMenu label={`More for ${question.question}`}>{more}</RowMenu>
+        <RowMenu label={`More for ${plainMarkdown(question.question)}`}>{more}</RowMenu>
       ) : null}
       <AnswerDialog
         onAnswered={onAnswered}
@@ -862,7 +867,9 @@ export function useHeldAnswers(): (task: {
     if (question)
       return {
         actions: (more) => <QuestionAnswers more={more} question={question} />,
-        meta: question.why ? [<span key="why">{question.why}</span>] : [],
+        meta: question.why
+          ? [<span key="why">{plainMarkdown(question.why)}</span>]
+          : [],
       };
     return undefined;
   };
