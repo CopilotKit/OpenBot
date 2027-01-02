@@ -17,6 +17,7 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { TaskListEntry } from "@/lib/api/generated/model";
 import { openBotMaker } from "@/lib/bot-maker";
 import { showInChat } from "@/lib/channels/show-in-chat";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { HISTORY_VIEWS, type HistoryView } from "@/lib/inbox/history";
 import {
   dismissable,
@@ -76,6 +77,8 @@ export function InboxPage({
   const navigate = useNavigate();
   const inbox = useInbox({ receipts: true });
   const off = useProactivityOff();
+  // A Bot the server names, said by the one rule: the coordinator's is the checks across Bots.
+  const listed = useListedBot();
   // Whether the person has a Bot at all: the rail reads the same list.
   const noBots = useQuery({
     ...agentListQueryOptions(),
@@ -390,7 +393,9 @@ export function InboxPage({
                 data-slot="unavailable-bot"
                 key={bot.botId}
               >
-                <strong>{offYourList(bot.items, bot.botName)}</strong>{" "}
+                <strong>
+                  {offYourList(bot.items, listed.from(bot.botId, bot.botName))}
+                </strong>{" "}
                 {bot.sentence}
               </li>
             ))}

@@ -12,6 +12,7 @@ import {
   getConversation,
   sendConversationMessage,
 } from "./api/generated/conversations/conversations";
+import { authClient } from "./auth";
 import { BotOrb, Card, cn, Icon, Notice, SwipeCard, Text } from "./components";
 import { Badge } from "./gallery/frame";
 import {
@@ -35,7 +36,9 @@ import { KINDS, queries } from "./queries";
 import { readAgain } from "./query-client";
 import { taskLine, WAITS_ON_YOU } from "./tasks";
 import { useAction } from "./use-action";
+import { useListedConversation } from "./use-listed-bots";
 import { useLoad } from "./use-load";
+import { useRedesign } from "./use-redesign";
 import { webLink } from "./web-link";
 
 /*
@@ -131,7 +134,13 @@ export function OriginBots({
   /** The finish each Bot saved, by id, drawn with its seed. */
   finishOf?: (botId: string) => string | null | undefined;
 }) {
-  const bots = item.originBots;
+  const signedIn = Boolean(authClient.useSession().data);
+  const names = useListedConversation(useRedesign().on, signedIn);
+  // Each Bot named through the one rule: the coordinator's is the checks across Bots, with no orb of its own.
+  const bots = item.originBots?.map((bot) => {
+    const said = names.shown(bot.id, bot.name);
+    return { id: bot.id, name: said.name, checks: said.checks };
+  });
   if (!bots?.length) return null;
   return (
     <View className="flex-row items-center gap-1.5">
@@ -145,8 +154,8 @@ export function OriginBots({
             )}
           >
             <BotOrb
-              seed={seedOf?.(bot.id) ?? null}
-              finish={finishOf?.(bot.id)}
+              seed={bot.checks ? null : (seedOf?.(bot.id) ?? null)}
+              finish={bot.checks ? null : finishOf?.(bot.id)}
               name={bot.name}
               size={16}
             />
@@ -520,15 +529,17 @@ export function NextStepCard({
 }) {
   const item = useLoad(queries.checkInItem(itemId));
   const bots = useLoad(queries.bots());
+  const names = useListedConversation(useRedesign().on, true);
   const seedOf = (botId: string) =>
     bots.data?.find((bot) => bot.id === botId)?.avatarSeed || undefined;
   const finishOf = (botId: string) =>
     bots.data?.find((bot) => bot.id === botId)?.finish;
+  const bot = bots.data?.find((one) => one.id === item.data?.botId);
   if (item.data)
     return (
       <ItemCard
         item={item.data}
-        botName={bots.data?.find((bot) => bot.id === item.data?.botId)?.name}
+        botName={bot ? names.from(bot.id, bot.name) : undefined}
         here={here}
         seedOf={seedOf}
         finishOf={finishOf}

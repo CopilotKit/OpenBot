@@ -796,9 +796,20 @@ latest message**) above the message box to return to the newest reply.
   On Home, **New Subthread** asks which Bot first, and the draft opens with that Bot in the box
   while Home stays chosen with its list; the subthread stays in Home's list once you send. A
   subthread you open from Home's list keeps Home chosen too, and one you open from a link opens in
-  its Bot's list. In a subthread, tagging a Bot that isn't there yet says **Add to this subthread**,
-  and Send adds it. A subthread stays where you started it, whoever you add: in the list of the Bot
+  its Bot's list. A subthread stays where you started it, whoever you add: in the list of the Bot
   whose chat you started it from, with **Back** to that chat.
+- **Mention a Bot in a subthread.** In a subthread you're driving (one you started, or one you took
+  over from its Bot), press **@** beside **+** (**Mention a Bot**) and choose another of your Bots, or
+  type **@** and its name. **Subthread options** → **Participants** → **Mention a Bot** opens the same
+  list, and a Bot's own row there (**Mention in this subthread**) puts a Bot already in it in the
+  box. The line at the top of the box says **Add to this subthread** and the
+  Bot's name; a Bot already in the subthread says **Message** and its name. Send adds the Bot, and it
+  answers you in the subthread, which now holds both Bots. Only this subthread is shared with it:
+  your chat with its own Bot stays between the two of you. A Bot you connected yourself joins and
+  answers the same way as one made in OpenBot. If the Bot can't be added (one you can't use, or a
+  subthread that already holds 20 Bots), your message isn't sent: its words stay in the box, and the
+  reason is said under the conversation (see "When your message wasn't sent"). If you type a name two of your Bots share, nobody is added: pick the one you mean
+  from the `@` list.
 - **Working with another Bot.** In your chat with a Bot, tag another Bot with `@` (the list's
   heading reads **Work with another Bot**), as in "Work with @Knowledge to check the pipeline", and
   the top line of the message box says **Work with** that Bot. Send, and you stay in your chat: the
@@ -976,10 +987,18 @@ chat** on its card. This works the same for every Bot, yours or one you connecte
   the conversation, the Bot's **Tasks**,
   **Routines** and **Goals**, **Bot settings**, **Global settings** and **OpenBot home**. Your chat
   with a Bot can't be deleted or moved to another Bot: it is your one chat with it.
-- **Subthread options**, in a subthread: **Back to** the Bot, **Rename** (for a subthread you
-  started), **Pin** or **Unpin**, **Move to…**, **Schedule a routine** (or **Edit routine** when one
-  posts there), **Bot settings**, **Global settings**, **Archive** and **Delete subthread**.
-  **Archive** says "Subthread archived" with **Undo** for a moment, as the list does.
+- **Subthread options**, in a subthread: **Back to** the Bot, **Participants**, **Rename** (for a
+  subthread you started), **Pin** or **Unpin**, **Move to…**, **Schedule a routine** (or **Edit
+  routine** when one posts there), **Bot settings**, **Global settings**, **Archive** and **Delete
+  subthread**. **Archive** says "Subthread archived" with **Undo** for a moment, as the list does.
+- **Participants** opens the Bots in the subthread beside it. In a subthread you're driving, each
+  Bot's row says **Mention in this subthread**: press it and the Bot is put in your message box, to
+  write to it. **Mention a Bot** at the bottom opens the box's @ list, to bring in another of your
+  Bots (see "Mention a Bot in a subthread"): only this subthread is shared with it. In a subthread a
+  Bot is driving, the rows say which Bot is leading it and open each Bot's chat, and **Take over** at
+  the bottom lets you write in it yourself, keeping every message, file and Bot. A Bot you can no
+  longer use isn't listed. A subthread that holds several Bots has **Participants** too; a shared
+  conversation has **People in this group** instead.
 - **Move to…** moves a subthread to another Bot, with everything said in it. It is offered for a
   subthread you're driving, with its one Bot, while no Bot is working in it and no call is on. A
   subthread row's options in the list have it too.
