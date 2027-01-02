@@ -191,6 +191,7 @@ export function notAvailableText(
 export function reachSentence(on: {
   slack: boolean;
   teams: boolean;
+  email?: boolean;
   sms: boolean;
 }): string {
   const chats = [on.slack && "Slack", on.teams && "Microsoft Teams"].filter(
@@ -198,6 +199,7 @@ export function reachSentence(on: {
   );
   const ways = [
     chats.length > 0 && `link ${chats.join(" or ")}`,
+    on.email && "connect email",
     on.sms && "connect a phone",
   ].filter((way): way is string => Boolean(way));
   return ways.length === 0

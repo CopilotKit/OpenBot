@@ -7,8 +7,10 @@ import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 import type {
   ChatLinkCode,
   ConfirmPhoneDestinationRequest,
+  ConnectEmailDestinationRequest,
   DestinationPage,
   DestinationResponse,
+  EmailLinkCode,
   LinkChatDestinationRequest,
   PhoneVerification,
   VerifyPhoneDestinationRequest,
@@ -62,6 +64,15 @@ export const getConfirmPhoneDestinationResponseMock =
       createdAt: "2026-11-10T08:03:19.000Z",
     },
   });
+
+export const getConnectEmailDestinationResponseMock = (): EmailLinkCode => ({
+  mailbox: "person@gmail.com",
+  provider: "gmail",
+  code: "6f2b9d4e-1a3c-4e5f-8b7a-0c9d2e1f3a4b",
+  command: "link 6f2b9d4e-1a3c-4e5f-8b7a-0c9d2e1f3a4b",
+  sendMode: "draft",
+  expiresAt: "2026-11-14T09:15:00.000Z",
+});
 
 export const getListDestinationsMockHandler = (
   overrideResponse?:
@@ -210,6 +221,45 @@ export const getConfirmPhoneDestinationMockHandler = (
   );
 };
 
+export const getConnectEmailDestinationMockHandler = (
+  overrideResponse?:
+    | EmailLinkCode
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; personId: string },
+            ConnectEmailDestinationRequest
+          >
+        >[0],
+      ) => Promise<EmailLinkCode> | EmailLinkCode),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; personId: string },
+    ConnectEmailDestinationRequest
+  >(
+    "*/api/v2/organizations/:organizationId/people/:personId/destinations/connect-email",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; personId: string },
+          ConnectEmailDestinationRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getConnectEmailDestinationResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getDeleteDestinationMockHandler = (
   overrideResponse?:
     | void
@@ -253,5 +303,6 @@ export const getDestinationsMock = () => [
   getLinkChatDestinationMockHandler(),
   getVerifyPhoneDestinationMockHandler(),
   getConfirmPhoneDestinationMockHandler(),
+  getConnectEmailDestinationMockHandler(),
   getDeleteDestinationMockHandler(),
 ];

@@ -4,8 +4,10 @@
 import type {
   ChatLinkCode,
   ConfirmPhoneDestinationRequest,
+  ConnectEmailDestinationRequest,
   DestinationPage,
   DestinationResponse,
+  EmailLinkCode,
   LinkChatDestinationRequest,
   ListDestinationsParams,
   PhoneVerification,
@@ -191,6 +193,36 @@ export const confirmPhoneDestination = async (
   );
 };
 
+export const getConnectEmailDestinationUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/destinations/connect-email`;
+};
+
+/**
+ * Connect a mailbox so the person can continue one conversation with one Bot by email. First-party Gmail is the preferred path: exchange a Google OAuth authorization code for Gmail scopes, store the tokens encrypted, and start watch/history catch-up when the deployment has Pub/Sub configured. IMAP with an app password plus SMTP is the fallback for other providers. Credentials are never returned. Only allow-listed senders may talk afterwards; outbound mail defaults to draft mode until the owner approves a send, unless sendMode is auto. Nothing is connected until they email the one-time link command it answers from an allow-listed address. The conversation must be the person's and the Bot one of its own. Only the person themselves may connect, and only where this deployment reaches people by email. Distinct from Composio/Arcade Gmail tools and from SES inbound email triggers.
+ * @summary Start continuing a conversation by email
+ */
+export const connectEmailDestination = async (
+  organizationId: string,
+  personId: string,
+  connectEmailDestinationRequest: ConnectEmailDestinationRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<EmailLinkCode> => {
+  return apiRequest<EmailLinkCode>(
+    getConnectEmailDestinationUrl(organizationId, personId),
+    {
+      ...options,
+      ...jsonRequestOptions(
+        "POST",
+        connectEmailDestinationRequest,
+        options?.headers,
+      ),
+    },
+  );
+};
+
 export const getDeleteDestinationUrl = (
   organizationId: string,
   personId: string,
@@ -200,7 +232,7 @@ export const getDeleteDestinationUrl = (
 };
 
 /**
- * Stop continuing a conversation in that Slack or Teams chat, or by text to that phone. Only the person themselves may disconnect their destinations. A destination already disconnected is not found, which a client can read as done.
+ * Stop continuing a conversation in that Slack or Teams chat, by email, or by text to that phone. Only the person themselves may disconnect their destinations. A destination already disconnected is not found, which a client can read as done.
  * @summary Disconnect a destination
  */
 export const deleteDestination = async (

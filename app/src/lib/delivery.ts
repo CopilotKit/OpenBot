@@ -7,13 +7,19 @@ import {
 import { listDeliveries } from "@/lib/api/generated/deliveries/deliveries";
 import {
   confirmPhoneDestination,
+  connectEmailDestination,
   deleteDestination,
   linkChatDestination,
   listDestinations,
   verifyPhoneDestination,
 } from "@/lib/api/generated/destinations/destinations";
 import { deleteDevice, listDevices } from "@/lib/api/generated/devices/devices";
-import type { Delivery, Destination, Device } from "@/lib/api/generated/model";
+import type {
+  ConnectEmailDestinationRequest,
+  Delivery,
+  Destination,
+  Device,
+} from "@/lib/api/generated/model";
 import { listNotificationTransports } from "@/lib/api/generated/notification-settings/notification-settings";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import type { UpdateTransport } from "@/lib/bot-lifecycle/queries";
@@ -23,8 +29,9 @@ import { hinted } from "@/lib/live/hinted";
 
 /**
  * How a person's Bots reach them outside OpenBot, through the API: their phones for push
- * notifications, the Slack, Teams and phone destinations their conversations continue in, what was
- * sent to them, and which of those ways this deployment has. Each is the person's own (`me`).
+ * notifications, the Slack, Teams, email and phone destinations their conversations continue in,
+ * what was sent to them, and which of those ways this deployment has. Each is the person's own
+ * (`me`).
  */
 
 export type { Delivery, Destination, Device };
@@ -138,7 +145,7 @@ export function deliveriesQueryOptions() {
   });
 }
 
-/** Which of push, Slack, Teams and text messages this deployment has set up. */
+/** Which of push, Slack, Teams, email and text messages this deployment has set up. */
 export function transportsQueryOptions() {
   return queryOptions({
     queryKey: deliveryKeys.transports,
@@ -159,6 +166,7 @@ export function transportsQueryOptions() {
         push: set.has("push"),
         slack: set.has("slack"),
         teams: set.has("teams"),
+        email: set.has("email"),
         sms: set.has("sms"),
       };
     },
@@ -338,4 +346,55 @@ export function confirmSmsMutationOptions(queryClient: QueryClient) {
       );
     },
   });
+}
+
+/**
+ * A one-time `link <code>` email after OpenBot accepted Gmail OAuth or IMAP credentials.
+ * Credentials are never returned; outbound defaults to draft mode.
+ */
+export type EmailLink = {
+  mailbox: string;
+  provider: "gmail" | "imap";
+  code: string;
+  command: string;
+  sendMode: "draft" | "auto";
+  /** When the code stops working, in milliseconds since the epoch. */
+  expiresAt: number;
+};
+
+/**
+ * Accept Gmail OAuth or IMAP/SMTP credentials and answer with the message to email. No
+ * `queryClient`: the mailbox is not connected until the code is emailed from an allow-listed
+ * address.
+ */
+export async function startEmail(
+  target: {
+    channelId: string;
+    agentId: string;
+  } & Omit<ConnectEmailDestinationRequest, "conversationId" | "botId">,
+): Promise<EmailLink> {
+  const { channelId, agentId, ...credentials } = target;
+  const link = await connectEmailDestination(
+    organizationId(),
+    ME,
+    {
+      ...credentials,
+      conversationId: channelId,
+      botId: agentId,
+    },
+    { "Idempotency-Key": idempotencyKey() },
+    { fallback: "Could not connect this mailbox" },
+  );
+  return {
+    mailbox: link.mailbox,
+    provider: link.provider,
+    code: link.code,
+    command: link.command,
+    sendMode: link.sendMode,
+    expiresAt: Date.parse(link.expiresAt),
+  };
+}
+
+export function startEmailMutationOptions() {
+  return mutationOptions({ mutationFn: startEmail });
 }
