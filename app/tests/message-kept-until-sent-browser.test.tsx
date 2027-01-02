@@ -159,6 +159,145 @@ describe.skipIf(!asked)("a message sent in a conversation", () => {
       expect(runsOf(text)).toBe(1);
     });
 
+  /*
+   * THE PAGE GOES THE MOMENT ITS FAILED SEND IS MARKED AS HANDED BACK TO THE BOX. Found in CI, in
+   * WebKit on a loaded machine: a page reloaded while its run was asked for hears the run fail as it
+   * goes. The kept copy was marked as handed back at once and the box saved the words a moment later,
+   * and a page gone in between left the mark with no words, which reads as the person having removed
+   * them: the message was lost, with nothing said. The moment is forced here, in every engine: nothing
+   * the page writes after the mark is kept, as for a page that is gone.
+   */
+  for (const engine of engines)
+    test(`whose page goes the moment its failed send is handed back is kept: back in the box, said as not sent, and Try again sends it once, in ${engine}`, async () => {
+      const page = await openConversation(engine);
+      await page.evaluate(() => {
+        const set = Storage.prototype.setItem;
+        const remove = Storage.prototype.removeItem;
+        Storage.prototype.setItem = function (key: string, value: string) {
+          if (document.documentElement.dataset.pageGone) return;
+          set.call(this, key, value);
+          if (key.includes("unsent-back"))
+            document.documentElement.dataset.pageGone = "yes";
+        };
+        Storage.prototype.removeItem = function (key: string) {
+          if (!document.documentElement.dataset.pageGone)
+            remove.call(this, key);
+        };
+      });
+      does.runsFail = true;
+      const text = "Outline the launch plan.";
+      await send(page, text);
+      await page.locator("html[data-page-gone]").waitFor({ timeout: 30_000 });
+      does.runsFail = false;
+      await page.reload();
+      await box(page).waitFor({ timeout: 30_000 });
+      await expectSettled(async () => (await typed(page)).trim()).toBe(text);
+      const again = page.getByRole("button", { name: "Try again" });
+      await again.waitFor({ timeout: 30_000 });
+      await again.click();
+      await expectSettled(() => runsOf(text)).toBe(1);
+      expect(does.failedIds[0]).toBeString();
+      expect(idsRun(text)).toEqual([does.failedIds[0]]);
+      await expectSettled(async () => (await typed(page)).trim()).toBe("");
+      await shownOnce(page, text);
+    });
+
+  /*
+   * A BROWSER WITH NO ROOM FOR THE BOX'S WORDS KEEPS THE MESSAGE'S COPY. The copy was let go whether or
+   * not the box's own save went in, on the page whose send failed and on the next one that put it back.
+   * Every save of this conversation's draft is refused, as a full storage refuses it, until the
+   * window's name says there is room.
+   */
+  for (const engine of engines)
+    test(`whose words the browser has no room to save in the box is kept until it has, in ${engine}`, async () => {
+      const browser = browsers.find(([name]) => name === engine)?.[1];
+      if (!browser) throw new Error(`no ${engine}`);
+      const tabs = await browser.newContext({
+        viewport: { width: 1280, height: 800 },
+        reducedMotion: "reduce",
+      });
+      atTestEnd(() => tabs.close());
+      await tabs.addInitScript(
+        (draft) => {
+          const set = Storage.prototype.setItem;
+          const full = window.name !== "has-room";
+          Storage.prototype.setItem = function (key: string, value: string) {
+            if (full && key.endsWith(draft)) {
+              const html = document.documentElement;
+              html.dataset.refused = "yes";
+              throw new DOMException("No room left.", "QuotaExceededError");
+            }
+            set.call(this, key, value);
+          };
+        },
+        encodeURIComponent(`conversation:${CONVERSATION}`),
+      );
+      const page = await tabs.newPage();
+      page.on("pageerror", (error) => console.error(error));
+      await page.goto(`${server.origin}/channel/${CONVERSATION}?theme=light`);
+      await box(page).waitFor({ timeout: 30_000 });
+      does.runsFail = true;
+      const text = "Outline the launch plan.";
+      await send(page, text);
+      await page
+        .getByRole("button", { name: "Try again" })
+        .waitFor({ timeout: 30_000 });
+      await expectSettled(async () => (await typed(page)).trim()).toBe(text);
+      does.runsFail = false;
+      // The next page has no room either: it tries to put the words back, and is refused.
+      await page.reload();
+      await page.locator("html[data-refused]").waitFor({ timeout: 30_000 });
+      // And one that has puts them back, said as not sent.
+      await page.evaluate(() => {
+        window.name = "has-room";
+      });
+      await page.reload();
+      await box(page).waitFor({ timeout: 30_000 });
+      await expectSettled(async () => (await typed(page)).trim()).toBe(text);
+      await page
+        .getByRole("button", { name: "Try again" })
+        .waitFor({ timeout: 30_000 });
+      expect(runsOf(text)).toBe(0);
+    });
+
+  /*
+   * A QUEUED MESSAGE WHOSE SEND FAILED IS THE QUEUE'S AGAIN, and only the queue's: the next page sends
+   * it from there, once, and never has it in the box as well.
+   */
+  for (const engine of engines)
+    test(`from the queue that fails goes back to the queue alone: the next page sends it once, with nothing in the box, in ${engine}`, async () => {
+      server.scene().stored = earlier("What's on today?");
+      const page = await openConversation(engine);
+      const first = "Outline the launch plan.";
+      const queued = "And the budget.";
+      const run = await holdFirstRun(page);
+      await send(page, first);
+      await run.held;
+      await box(page).click();
+      await page.keyboard.type(queued);
+      await page.keyboard.press("Enter");
+      const waiting = page.getByRole("button", {
+        name: /^Remove queued message/,
+      });
+      await waiting.waitFor({ timeout: 30_000 });
+      does.runsFailFor = queued;
+      await run.release();
+      await expectSettled(() => does.failedIds.length).toBe(1);
+      await waiting.waitFor({ timeout: 30_000 });
+      does.runsFailFor = null;
+      await page.reload();
+      await box(page).waitFor({ timeout: 30_000 });
+      await expectSettled(() => runsOf(queued)).toBe(1);
+      await expectSettled(async () => (await typed(page)).trim()).toBe("");
+      // No copy is left for a later page to put back either, once its run is heard to start.
+      await expectSettled(() =>
+        page.evaluate(() =>
+          Object.keys(localStorage).some((key) => key.includes("unsent")),
+        ),
+      ).toBe(false);
+      expect(runsOf(queued)).toBe(1);
+    });
+
   for (const engine of engines)
     test(`that cannot be sent is never dropped: it says so, keeps the words, and Try again sends it once, in ${engine}`, async () => {
       does.runsFail = true;
