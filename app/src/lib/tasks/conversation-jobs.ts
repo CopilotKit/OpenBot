@@ -92,10 +92,8 @@ export function useConversationJobs(
   if (listed === undefined && ids.length === 0) return undefined;
   const jobs: BotTask[] = [];
   ids.forEach((id, index) => {
-    const card = cards[index]?.data;
-    // A job this OpenBot has no such job for any more is none of the conversation's.
-    if (card === null) return;
-    const job = card ?? listed?.find((task) => task.id === id);
+    // Its own read, or the list's row until that read lands (or where it can't be read alone).
+    const job = cards[index]?.data ?? listed?.find((task) => task.id === id);
     if (job && isOf(job, where)) jobs.push(job);
   });
   // The same jobs, the same answer: what draws from it isn't drawn again for nothing.
