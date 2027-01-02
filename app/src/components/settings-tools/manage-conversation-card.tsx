@@ -1,3 +1,4 @@
+import { CHECKS_SAID } from "@openbot/shared/coordinator";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ComponentType } from "react";
@@ -32,6 +33,10 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import {
+  type Listed as BotNaming,
+  useListedBot,
+} from "@/lib/chief-of-staff/coordinator";
 import { useRedesign } from "@/lib/deployment/queries";
 import { relativeTimeShort } from "@/lib/relative-time";
 import { useMessageListEmphasis } from "@/lib/settings/message-list";
@@ -393,6 +398,11 @@ function ConversationChangeBody({
 }) {
   const split = made ? { change } : splitUndo(change);
   const conversation = result?.conversation;
+  // Who drives it, by the one rule: the checks across Bots run it, never "Chief of Staff is driving".
+  const listed = useListedBot();
+  const lead = conversation
+    ? shownLead(listed, conversation.botIds[0], conversation.bots[0])
+    : null;
   const people = result?.people;
   const pins = result?.conversations ?? [];
   const after =
@@ -445,7 +455,9 @@ function ConversationChangeBody({
           />
           <p className="px-2.5 pt-1 pb-2 text-muted-foreground text-sm">
             {result?.driver === "bot"
-              ? `${conversation.bots[0] ?? "The Bot"} is driving. It reports back in your chat.`
+              ? lead?.checks
+                ? `${CHECKS_SAID.driving}.`
+                : `${lead?.name ?? "The Bot"} is driving. It reports back in your chat.`
               : "You're driving. You can send a message."}
           </p>
         </CardRows>
@@ -501,6 +513,12 @@ export function ManageConversationApproval({
 function ConversationRow({ conversation }: { conversation: Listed }) {
   const emphasis = useMessageListEmphasis();
   const group = conversation.botIds.length > 1;
+  // Its Bots by the one rule: never the coordinator's own name.
+  const listed = useListedBot();
+  const names = conversation.bots.map((name, index) => {
+    const botId = conversation.botIds[index];
+    return botId ? listed.from(botId, name) : name;
+  });
   return (
     <Link
       aria-current={conversation.current ? "page" : undefined}
@@ -515,7 +533,7 @@ function ConversationRow({ conversation }: { conversation: Listed }) {
     >
       <ChannelItemContent
         emphasis={emphasis}
-        name={conversation.bots.join(", ") || "A Bot"}
+        name={names.join(", ") || "A Bot"}
         participantIds={conversation.botIds}
         pinned={conversation.pinned}
         title={conversation.title}
@@ -526,6 +544,18 @@ function ConversationRow({ conversation }: { conversation: Listed }) {
       />
     </Link>
   );
+}
+
+/** A conversation's first Bot as the one rule names it, from the tool's ids and names; none without a name. */
+function shownLead(
+  listed: BotNaming,
+  botId: string | undefined,
+  name: string | undefined,
+): { name: string; checks: boolean } | null {
+  if (name === undefined) return null;
+  if (botId === undefined) return { name, checks: false };
+  const shown = listed.shown({ id: botId, name });
+  return { name: shown.name, checks: shown.checks };
 }
 
 /** Pinned first, as the sidebar lifts them, and otherwise in the server's order (newest first). */
@@ -619,7 +649,17 @@ function FilterChips({ filters }: { filters: ListFilters }) {
 function DesignConversationRow({ conversation }: { conversation: Listed }) {
   const bots = useQuery(agentListQueryOptions()).data;
   const botId = conversation.botIds[0];
-  const bot = bots?.find((one) => one.id === botId);
+  const found = bots?.find((one) => one.id === botId);
+  // Its Bot by the one rule: the checks across Bots have no orb and no name of the Bot's.
+  const listed = useListedBot();
+  const bot = found
+    ? listed.shown({
+        id: found.id,
+        name: found.name,
+        seed: found.avatarSeed,
+        finish: found.finish ?? null,
+      })
+    : undefined;
   const group = conversation.botIds.length > 1;
   return (
     <Link
@@ -633,7 +673,7 @@ function DesignConversationRow({ conversation }: { conversation: Listed }) {
       <BotOrb
         finish={bot?.finish ?? null}
         name={bot?.name ?? conversation.bots[0] ?? "A Bot"}
-        seed={bot?.avatarSeed || null}
+        seed={bot?.seed || null}
         size={18}
       />
       <span className="min-w-0 flex-1 truncate" dir="auto">

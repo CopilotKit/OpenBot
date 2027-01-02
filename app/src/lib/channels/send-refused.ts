@@ -30,29 +30,37 @@ export type SendRefused = {
   readonly way?: "new-conversation";
 };
 
-/** What each refusal says, and its way on. */
-const SAID: Readonly<Record<string, Omit<SendRefused, "code">>> = {
+/**
+ * What each refusal says, and its way on. Each sentence says what happened in the person's words and
+ * the one thing they can do: the notice's Start a new conversation where it offers one, else who to
+ * ask (app/tests/failure-words.test.ts reads every entry).
+ */
+export const SEND_REFUSED_SAID: Readonly<
+  Record<string, Omit<SendRefused, "code">>
+> = {
   // Gone, taken out of it, or (adding a Bot) a conversation that takes only its one Bot.
   CONVERSATION_NOT_FOUND: {
-    message: "This conversation can't take your message, so it wasn't sent.",
+    message:
+      "This conversation can't take your message, so it wasn't sent. Start a new conversation to send it.",
     way: "new-conversation",
   },
   CONVERSATION_BOT_LIMIT: {
     message:
-      "This conversation can't take another Bot, so your message wasn't sent.",
+      "This conversation can't take another Bot, so your message wasn't sent. Start a new conversation to send it.",
     way: "new-conversation",
   },
   SHARED_CONVERSATIONS_OFF: {
     message:
-      "Shared conversations aren't available to you right now, so your message wasn't sent.",
+      "Shared conversations aren't available to you right now, so your message wasn't sent. Start a new conversation to send it.",
     way: "new-conversation",
   },
   CONVERSATION_READ_ONLY: {
     message:
-      "You can read this conversation, but not post in it, so your message wasn't sent.",
+      "You can read this conversation, but not post in it, so your message wasn't sent. Ask someone in it to add you if you need to post.",
   },
   BOT_NOT_FOUND: {
-    message: "That Bot isn't available to you, so your message wasn't sent.",
+    message:
+      "That Bot isn't available to you, so your message wasn't sent. Ask an admin if you need it.",
   },
   PERMISSION_DENIED: {
     message:
@@ -69,12 +77,12 @@ const SAID: Readonly<Record<string, Omit<SendRefused, "code">>> = {
  * the same message can go, so no Try again (`sendsAgain` in lib/copilot/stopped-turn.ts).
  */
 export function refusedForGood(code: string | undefined): boolean {
-  return code !== undefined && Object.hasOwn(SAID, code);
+  return code !== undefined && Object.hasOwn(SEND_REFUSED_SAID, code);
 }
 
 /** Said for a refusal this table doesn't know. */
 export const CANT_SEND_HERE =
-  "This message can't be sent here. Your words are still in the box.";
+  "This message can't be sent here. Your words are still in the box, so you can start a new conversation with them.";
 
 /**
  * The refusal `error` is, when the server refused a step of a send for good (`retryable: false`);
@@ -85,7 +93,7 @@ export function sendRefused(error: unknown): SendRefused | null {
   if (!(error instanceof ClientError)) return null;
   if (error.body?.retryable !== false || error.status === 401) return null;
   const code = error.code ?? "";
-  const known = SAID[code];
+  const known = SEND_REFUSED_SAID[code];
   if (known) return { ...known, code };
   // A plan the organization needs says its own next step; Add a card is drawn beside it.
   if (code === PLAN_REQUIRED && error.said)
