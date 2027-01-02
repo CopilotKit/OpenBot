@@ -152,7 +152,9 @@ describe.skipIf(!asked)("how a request closed, where it showed", () => {
             await shoot(page, `dock-before-${name}`);
 
             await page.evaluate(() => window.closeElsewhere());
-            await expectSettled(() => dock.getAttribute("data-count")).toBe("1");
+            await expectSettled(() => dock.getAttribute("data-count")).toBe(
+              "1",
+            );
             await dock
               .getByRole("heading", {
                 name: "Which quarter should the report cover?",

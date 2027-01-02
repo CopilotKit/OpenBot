@@ -104,6 +104,7 @@ import {
 import { MentionableContext } from "../src/components/mention-words";
 import { formerIn, namedBots, namedPeople } from "../src/conversation-names";
 import { readConversation } from "../src/conversation-read";
+import { dayLines } from "../src/day-lines";
 import {
   bringHeldForward,
   heldForSent,
@@ -185,8 +186,8 @@ import {
 import { connectAiRouteFor } from "../src/setup";
 import { useShareDetails } from "../src/share-details";
 import { savedCards } from "../src/shared-conversation/line-draws";
-import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
 import { MessageFiles } from "../src/shared-conversation/message-files";
+import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
 import { SharedConversation } from "../src/shared-conversation/shared-conversation";
 import { filesOn } from "../src/shared-conversation/shared-files";
 import { senderSaid } from "../src/shared-copy/conversation-names";
@@ -264,8 +265,6 @@ function TaskSentFrom({ taskId }: { taskId: string }) {
  */
 const SideSafe = withUniwind(SafeAreaView);
 
-/** Messages this far apart get the day and time over the later one. */
-const PAUSE_MS = 30 * 60 * 1000;
 /** The newest messages, read when the conversation opens and again each time it moves: several screens of a chat. */
 const NEWEST_PAGE = 50;
 /** The older messages read each time the person scrolls up to the oldest one drawn. */
@@ -376,17 +375,16 @@ function stepsOf(message: ConversationMessage): ConversationMessage[] | null {
  */
 function rowsOf(read: readonly ConversationMessage[]): Item[] {
   const out: Item[] = [];
-  let previous = 0;
+  // Where the day and time go (../src/day-lines.ts), over the read messages oldest first.
+  const lines = dayLines([...read].reverse());
   for (let index = read.length - 1; index >= 0; index -= 1) {
     const message = read[index] as ConversationMessage;
-    const at = message.createdAt ? Date.parse(message.createdAt) : Number.NaN;
-    if (!Number.isNaN(at) && (out.length === 0 || at - previous > PAUSE_MS))
+    if (lines.has(message.id))
       out.push({
         kind: "day",
         key: `day:${message.id}`,
         label: dayAndTime(message.createdAt),
       });
-    if (!Number.isNaN(at)) previous = at;
     const steps = stepsOf(message);
     const last = out[out.length - 1];
     if (steps && last?.kind === "steps") last.steps.push(...steps);

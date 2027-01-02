@@ -24,12 +24,12 @@ import type { ReactNode } from "react";
 import { useRequestDock } from "@/components/channels/requests/request-dock";
 import { InboxRow } from "@/components/inbox/row";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
-import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import type {
   BotRequest,
   BotRequestReceipt,
   TaskListEntry,
 } from "@/lib/api/generated/model";
+import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { inboxKeys, useInbox } from "@/lib/inbox/queries";
 import { applyEveryHint, applyHint } from "@/lib/live/apply-hints";

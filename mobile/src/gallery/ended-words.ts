@@ -1,8 +1,5 @@
 import type { BotRequest } from "../api/generated/model";
-import {
-  type EndingWords,
-  requestEnding,
-} from "../shared-copy/request-ending";
+import { type EndingWords, requestEnding } from "../shared-copy/request-ending";
 
 /**
  * HOW THE REQUEST BEHIND A CARD ENDED, AS THE SERVER SAYS IT, in the words the web app's card, dock and Inbox use

@@ -79,10 +79,7 @@ test("a card's question that ended says the one state the server recorded, and n
   });
   // Still waiting, or not among those read: nothing, and the card says what its conversation says.
   expect(
-    endedRequestOf(
-      [request("q-open", "call-open", "open", null)],
-      "call-open",
-    ),
+    endedRequestOf([request("q-open", "call-open", "open", null)], "call-open"),
   ).toBeUndefined();
   expect(endedRequestOf(closed, "call-unknown")).toBeUndefined();
   expect(endedRequestOf(undefined, "call-region")).toBeUndefined();

@@ -404,8 +404,8 @@ async function errorsOf(page: Page): Promise<string[]> {
     if (message.type() === "error") seen.push(`console: ${message.text()}`);
   });
   await page.addInitScript(() => {
-    const held = ((window as unknown as { pageErrors?: string[] }).pageErrors =
-      []);
+    const held: string[] = [];
+    (window as unknown as { pageErrors?: string[] }).pageErrors = held;
     /*
      * Which observed elements the page's ResizeObservers were told of in the frame a loop was
      * reported, by slot or class, so a failure names the loop rather than only that there was one.
@@ -879,8 +879,14 @@ describe.skipIf(!asked)("the dock's control", () => {
       test(`ended requests leave the dock, it closes after the last, and nothing loops while it opens, changes and closes, ${theme}, ${size}, in ${engine}`, async () => {
         api.requests = [
           approval("share", "Share the report with Marketing"),
-          request({ id: "city", subject: "Which city should the offsite be in?" }),
-          request({ id: "day", subject: "Which day should the offsite start?" }),
+          request({
+            id: "city",
+            subject: "Which city should the offsite be in?",
+          }),
+          request({
+            id: "day",
+            subject: "Which day should the offsite start?",
+          }),
         ];
         const page = await opened(engine, window, theme);
         const seen = loopsOf.get(page) ?? [];

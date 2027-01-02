@@ -22,8 +22,8 @@ import { inboxKeys } from "@/lib/inbox/queries";
 import { applyHint } from "@/lib/live/apply-hints";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { requestKeys } from "@/lib/requests/queries";
-import { Route as InboxFileRoute } from "@/routes/_authed/_app/inbox";
 import { queryClient } from "@/query-client";
+import { Route as InboxFileRoute } from "@/routes/_authed/_app/inbox";
 
 /**
  * Requests that closed somewhere else, as a page of their own for request-receipts-layout.test.tsx to

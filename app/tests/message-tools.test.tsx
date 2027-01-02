@@ -495,7 +495,7 @@ describe("day labels", () => {
     ]);
   });
 
-  test("a message with no time of its own after one with a time was written now; before any, it starts nothing", () => {
+  test("a message with no time of its own after one with a time was written now; before any, it starts nothing, and the first time under it marks no day", () => {
     expect([
       ...dayStarts(
         [
@@ -505,10 +505,80 @@ describe("day labels", () => {
         ],
         NOW,
       ),
-    ]).toEqual([
-      ["yesterday", "Yesterday"],
-      ["live", "Today"],
-    ]);
+    ]).toEqual([["live", "Today"]]);
+  });
+
+  /*
+   * FOUND ON STAGING 348 (1 Jan 2027): after Hand back, a job's thread showed "Today" between the Bot's
+   * steps and its answer, everything in it written that day. The thread was open while the job ran, so
+   * what it held had no stored time; the answer, timed as it arrived, was the first row with a day,
+   * and the label marked the day becoming known, not a day that changed. And a thread drawn again
+   * from the run after Hand back loses the times its rows had. Both shapes, live and after a reload.
+   */
+  describe("a job's thread carried on after Hand back", () => {
+    const BRIEF = {
+      id: "brief",
+      role: "user",
+      content: "Run pwd",
+    } as Message;
+    const STEP = {
+      id: "step",
+      role: "assistant",
+      content: "Running pwd on my computer.",
+    } as Message;
+    const ANSWER = {
+      id: "answer",
+      role: "assistant",
+      content: "pwd printed /workspace.",
+    } as Message;
+    const timed = (message: Message, hour: number) =>
+      ({ ...message, createdAt: at(31, hour) }) as Message;
+
+    /** The thread open, then the job carried on: each step's messages as the transcript gets them. */
+    async function labelsAfter(steps: Message[][]) {
+      setSystemTime(NOW);
+      let arrive: (messages: Message[]) => void = () => {};
+      function OpenThread() {
+        const [messages, setMessages] = useState<Message[]>(steps[0] ?? []);
+        arrive = setMessages;
+        return <ChatTranscript messages={messages} threadId={THREAD} />;
+      }
+      const view = render(inApp(<OpenThread />));
+      await view.findByText("Run pwd");
+      for (const next of steps.slice(1)) act(() => arrive(next));
+      await view.findByText("pwd printed /workspace.");
+      await flush();
+      return view.queryAllByRole("separator").map((label) => ({
+        day: label.getAttribute("aria-label"),
+        over: label
+          .closest("[data-message-id]")
+          ?.getAttribute("data-message-id"),
+      }));
+    }
+
+    test("opened while the job ran, nothing timed: the answer that lands draws no day over it", async () => {
+      expect(
+        await labelsAfter([
+          [BRIEF, STEP],
+          [BRIEF, STEP, ANSWER],
+        ]),
+      ).toEqual([]);
+    });
+
+    test("timed, then drawn again from the run without its times: one Today, over the first message, as after a reload", async () => {
+      const reloaded = await labelsAfter([
+        [timed(BRIEF, 9), timed(STEP, 9), timed(ANSWER, 9)],
+      ]);
+      expect(reloaded).toEqual([{ day: "Today", over: "brief" }]);
+      cleanup();
+      expect(
+        await labelsAfter([
+          [timed(BRIEF, 9), timed(STEP, 9)],
+          [BRIEF, STEP],
+          [BRIEF, STEP, ANSWER],
+        ]),
+      ).toEqual(reloaded);
+    });
   });
 });
 

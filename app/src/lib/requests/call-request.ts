@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { type WorkDock, useWorkDock } from "@/lib/requests/drawn-once";
+import { useWorkDock, type WorkDock } from "@/lib/requests/drawn-once";
 import { liveCardKey } from "@/lib/requests/live-cards";
 import {
   type BotRequest,

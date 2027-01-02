@@ -3418,6 +3418,10 @@ the place of what you're looking at: the count goes up, and the new one waits af
 again and the dock shows what it showed last, unless it was something from elsewhere and the chat itself asked you
 something: that comes first.
 
+A question or an approval is drawn once. While it waits in the dock, its place in the conversation shows only what
+it asks, marked as waiting, with **Review request**, which brings it up in the dock; you answer it there. A task's
+note that waits on you reads "Waits for your answer to:" and the question, once.
+
 **When a Bot handed part of your work to another Bot**, what that Bot asks comes to the same place, through the Bot
 you talk to. Above the request it names both: the Bot asking, then the Bot it came through, as in "Designer via General
 Assistant". Its row in **Inbox** names them the same way. Where you connected more than one account to the app, the
@@ -3430,7 +3434,9 @@ ever holds what still waits on you, and closes when nothing does. How it ended s
 under its row: what was decided ("Allowed once", "Denied", or that it ran out of time or closed when its work was
 stopped), who answered and where ("By you in Slack", "By someone else in Teams", "By a standing rule"), when, and what
 came of it: **Done**, **Not done**, **Nothing was done**, **Still in progress** or **Outcome unknown**. Opened, the row
-says so and offers no answer. An approval's card in a subthread shows it under its answer. When the work was stopped
+says so and offers no answer. Its place in the conversation reads the same as its Inbox row, on the web and on the
+phone: "Answered", "Ran out of time", "Closed when the conversation went on", and who answered and where, so a question you answered never
+reads as unanswered in one place and answered in another. An approval's card in a subthread shows it under its answer. When the work was stopped
 while an allowed action ran, and the app that ran it later said what happened, the line says the outcome was corrected
 and when. If you were writing a reply to it, the dock keeps your words with how it closed, to copy or discard.
 

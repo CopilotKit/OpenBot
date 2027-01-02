@@ -47,10 +47,7 @@ import { useRedesign } from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
 import { failureSaid } from "@/lib/load-failure";
 import { offersTakeOver } from "@/lib/main-chat/driver";
-import {
-  noteAnsweredHere,
-  requestNames,
-} from "@/lib/requests/answered-here";
+import { noteAnsweredHere, requestNames } from "@/lib/requests/answered-here";
 import { askerWords, handedOn, useRosterNames } from "@/lib/requests/asker";
 import {
   newestCounted,

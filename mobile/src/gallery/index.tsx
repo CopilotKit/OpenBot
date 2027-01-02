@@ -138,7 +138,7 @@ function AskedCard({
   toolCallId,
   ...props
 }: Parameters<typeof ChoiceCard>[0] & {
-  Card: typeof ChoiceCard;
+  Card: (props: Parameters<typeof ChoiceCard>[0]) => React.ReactElement | null;
   toolCallId: string;
 }) {
   const ended = useEndedRequest(toolCallId, props.asked !== "waiting");

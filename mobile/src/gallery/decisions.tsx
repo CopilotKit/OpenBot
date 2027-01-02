@@ -10,11 +10,6 @@ import { Icon } from "../components/icon";
 import { Text } from "../components/text";
 import { IconCheck, IconClock } from "../icons";
 import {
-  type EndingWords,
-  NOT_ANSWERED,
-  NOT_ANSWERED_LINE,
-} from "../shared-copy/request-ending";
-import {
   isPauseVerdict,
   PAUSE_ANSWERED,
   PAUSE_ANSWERS,
@@ -23,6 +18,11 @@ import {
   PAUSE_REPEATED_LABEL,
   pausedAfter,
 } from "../run-paused";
+import {
+  type EndingWords,
+  NOT_ANSWERED,
+  NOT_ANSWERED_LINE,
+} from "../shared-copy/request-ending";
 import { type Answer, byPosition } from "./drawn";
 import { GalleryFrame, list, plain, Quiet, record, str } from "./frame";
 

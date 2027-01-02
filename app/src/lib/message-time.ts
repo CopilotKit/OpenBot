@@ -72,6 +72,13 @@ export function messageDay(at: Date, now: Date = new Date()): string {
  * every message it keeps from then on, so it was written now: a reply that lands today under
  * yesterday's messages starts "Today". Before any row with a time it is the second, and starts
  * nothing: no day is guessed.
+ *
+ * A LABEL MARKS A DAY THAT CHANGED, NEVER ONE THAT BECAME KNOWN. The first row with a time starts a
+ * day only when nothing is above it; under rows with no time, what day those were is not known, so
+ * there is no change to mark there, and the label waits for the next real one. FOUND ON STAGING 348
+ * (1 Jan 2027): after Hand back, a job's thread drew its request again with no time, and its answer,
+ * timed as it arrived, drew "Today" between the Bot's steps and the answer, all of it written that
+ * day. The phone's day line keeps the same rule (mobile conversation.tsx `rowsOf`).
  */
 export function dayStarts(
   rows: readonly { id: string; createdAt?: string }[],
@@ -79,6 +86,7 @@ export function dayStarts(
 ): Map<string, string> {
   const starts = new Map<string, string>();
   let day: string | undefined;
+  let untimedAbove = false;
   for (const row of rows) {
     const stamped = row.createdAt ? new Date(row.createdAt) : undefined;
     const at =
@@ -87,11 +95,15 @@ export function dayStarts(
         : day === undefined
           ? undefined
           : now;
-    if (!at) continue;
+    if (!at) {
+      untimedAbove = true;
+      continue;
+    }
     const key = at.toDateString();
     if (key === day) continue;
+    const known = day !== undefined || !untimedAbove;
     day = key;
-    starts.set(row.id, messageDay(at, now));
+    if (known) starts.set(row.id, messageDay(at, now));
   }
   return starts;
 }
@@ -103,6 +115,8 @@ export function dayStarts(
 export type Arrivals = {
   readonly held: Set<string>;
   readonly at: Map<string, string>;
+  /** The time each row was last seen with, so a row drawn again without it keeps it. */
+  readonly known: Map<string, string>;
 };
 
 /**
@@ -117,6 +131,10 @@ export type Arrivals = {
  * so the first row of a new conversation had none and `dayStarts` started no day. Its hover time
  * already used the moment it drew (chat-transcript.tsx `useWrittenAt`); the day label did not ask.
  * Both now read the same rule.
+ *
+ * A ROW KEEPS THE TIME IT WAS SEEN WITH. A row drawn again without its time (a run carried on after
+ * Hand back redraws its thread from what the run holds, which keeps no times) is the same message,
+ * written when it was: it keeps the time it had, so its day stays where it was.
  */
 export function withArrivalTimes<
   Row extends { id: string; createdAt?: string },
@@ -125,26 +143,35 @@ export function withArrivalTimes<
   arrivals: Arrivals | null,
   now: Date = new Date(),
 ): { rows: readonly Row[]; arrivals: Arrivals } {
-  if (arrivals === null)
-    return {
-      rows,
-      arrivals: { held: new Set(rows.map((row) => row.id)), at: new Map() },
-    };
-  let newest = -1;
-  rows.forEach((row, index) => {
-    if (arrivals.held.has(row.id) || arrivals.at.has(row.id)) newest = index;
-  });
-  rows.forEach((row, index) => {
-    if (arrivals.held.has(row.id) || arrivals.at.has(row.id)) return;
-    if (row.createdAt || index < newest) arrivals.held.add(row.id);
-    else arrivals.at.set(row.id, now.toISOString());
-  });
-  if (arrivals.at.size === 0) return { rows, arrivals };
+  const state: Arrivals = arrivals ?? {
+    held: new Set(rows.map((row) => row.id)),
+    at: new Map(),
+    known: new Map(),
+  };
+  for (const row of rows)
+    if (row.createdAt) state.known.set(row.id, row.createdAt);
+  if (arrivals !== null) {
+    let newest = -1;
+    rows.forEach((row, index) => {
+      if (state.held.has(row.id) || state.at.has(row.id)) newest = index;
+    });
+    rows.forEach((row, index) => {
+      if (state.held.has(row.id) || state.at.has(row.id)) return;
+      if (row.createdAt || index < newest) state.held.add(row.id);
+      else state.at.set(row.id, now.toISOString());
+    });
+  }
+  if (!rows.some((row) => !row.createdAt && timeOf(state, row.id)))
+    return { rows, arrivals: state };
   return {
     rows: rows.map((row) => {
-      const at = row.createdAt ? undefined : arrivals.at.get(row.id);
+      const at = row.createdAt ? undefined : timeOf(state, row.id);
       return at ? { ...row, createdAt: at } : row;
     }),
-    arrivals,
+    arrivals: state,
   };
 }
+
+/** The time a row was seen with, or when it arrived. */
+const timeOf = (arrivals: Arrivals, id: string) =>
+  arrivals.known.get(id) ?? arrivals.at.get(id);

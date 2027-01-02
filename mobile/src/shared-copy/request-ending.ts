@@ -35,7 +35,13 @@ export type EndingOutcome =
   | "unknown";
 
 /** Where it was answered; none when nobody answered. */
-export type EndingVia = "app" | "slack" | "teams" | "rule" | "elsewhere" | "none";
+export type EndingVia =
+  | "app"
+  | "slack"
+  | "teams"
+  | "rule"
+  | "elsewhere"
+  | "none";
 
 /** The fields of a request and its receipt that say how it ended. */
 export type EndedRequest = {

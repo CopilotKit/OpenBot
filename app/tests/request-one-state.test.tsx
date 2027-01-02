@@ -322,7 +322,9 @@ test("a waiting question is drawn once, in the dock; the card in the chat leads 
   });
   expect(card.getAttribute("data-request-id")).toBe("q-region");
   expect(within(card).queryAllByRole("radio")).toHaveLength(0);
-  expect(within(card).getByRole("button", { name: "Review request" })).toBeTruthy();
+  expect(
+    within(card).getByRole("button", { name: "Review request" }),
+  ).toBeTruthy();
   // The answers are the dock's, once.
   const emea = await within(dock).findByRole("button", { name: "EMEA" });
   expect(within(view.container).getAllByText("EMEA")).toHaveLength(1);
@@ -439,7 +441,9 @@ test("a follow-up that waits on a question names the question once, from the ser
       "[data-slot='follow-up-after-answer']",
     );
     if (!found) throw new Error("no note");
-    expect(within(found).queryByRole("button", { name: /Answer it/ })).toBeTruthy();
+    expect(
+      within(found).queryByRole("button", { name: /Answer it/ }),
+    ).toBeTruthy();
     return found;
   });
   // The note's lead once, then the request's own question, once.
