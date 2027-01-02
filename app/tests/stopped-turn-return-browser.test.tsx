@@ -5,6 +5,8 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { getGetBotDelegationResponseMock } from "@/lib/api/generated/agents/agents.msw";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { RUN_ENDED_UNHEARD } from "@/lib/copilot/quiet-run";
+import { MAY_HAVE_STARTED } from "@/lib/copilot/stopped-turn";
+import { expectSettled } from "../../tests/support/settled-read";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
@@ -117,6 +119,11 @@ type Scene = {
    * `finishes`, with the Bot's one-line answer (`ANSWERED`).
    */
   atOnce: boolean;
+  /**
+   * Whether a run `atOnce` starts a step of its own before it fails, as a Bot connected over AG-UI
+   * does its work inside one with nothing on screen: it may have started on the work.
+   */
+  stepFirst: boolean;
 };
 /** A conversation opened while its Bot works: what was asked, Stop, and its history, held back. */
 type Opening = {
@@ -145,6 +152,7 @@ const fresh = (over: Partial<Scene> = {}): Scene => ({
   opening: null,
   finishes: false,
   atOnce: false,
+  stepFirst: false,
   ...over,
 });
 
@@ -238,7 +246,15 @@ function run(
             { type: "TEXT_MESSAGE_END", messageId: reply },
             { type: "RUN_FINISHED", threadId, runId },
           ]
-        : [{ type: "RUN_ERROR", message: scene.ending }]),
+        : [
+            ...(scene.stepFirst
+              ? [
+                  { type: "STEP_STARTED", stepName: "assistant" },
+                  { type: "STEP_FINISHED", stepName: "assistant" },
+                ]
+              : []),
+            { type: "RUN_ERROR", message: scene.ending },
+          ]),
     ];
     scene.recorded.push(...events);
     scene.last = {
@@ -732,7 +748,7 @@ describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
         }, 120_000);
 
   /*
-   * FOUND ON STAGING (1 JAN 2027). A run began, then failed before it did anything (a read it could
+   * SEEN IN REAL USE. A run began, then failed before it did anything (a read it could
    * have gone without), and the words went back in the box; sent again, the turn held the message
    * twice. The message stays once, the box stays empty, and the notice's Try again runs the same
    * message again, as ChatGPT's Regenerate does.
@@ -788,6 +804,63 @@ describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
               (message) => (message as { role: string }).role === "user",
             ),
           ).toHaveLength(1);
+        } finally {
+          await page.close();
+          await stop();
+        }
+      }, 120_000);
+
+  /*
+   * A turn whose Bot started a step of its own before it failed may have done the work (sent the
+   * email). OpenBot's server turns its message away sent again, so the notice says to check, with no
+   * Try again, live and after a reload.
+   */
+  for (const engine of engines)
+    for (const window of [
+      { width: 390, height: 844 },
+      { width: 1280, height: 800 },
+    ])
+      test(`a turn that started a step of its own and then failed says to check, with no Try again, in ${engine}, ${window.width}px`, async () => {
+        const { origin, stop } = stage({
+          atOnce: true,
+          stepFirst: true,
+          ending: PROVIDER_FAILED,
+        });
+        const browser = browsers.get(engine);
+        if (!browser) throw new Error(`no ${engine}`);
+        const page = await browser.newPage({
+          viewport: window,
+          colorScheme: "light",
+          reducedMotion: "reduce",
+        });
+        page.on("pageerror", (error) => console.error(error));
+        try {
+          await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
+          await send(page, ASKED);
+          const stopped = page.getByTestId("transcript-stopped");
+          await stopped.waitFor({ timeout: 15_000 });
+          await composer(page);
+          await expectSettled(() => stopped.innerText()).toContain(
+            MAY_HAVE_STARTED,
+          );
+          await shoot(page, `may-have-started-${engine}-${window.width}`);
+          // at once: the notice is settled and shot, so the page no longer changes.
+          expect(
+            await stopped.getByRole("button", { name: "Try again" }).count(),
+          ).toBe(0);
+          // at once: the same settled page.
+          expect(await page.getByText(ASKED).count()).toBe(1);
+
+          await page.reload();
+          const back = page.getByTestId("transcript-stopped");
+          await back.waitFor({ timeout: 15_000 });
+          await expectSettled(() => back.innerText()).toContain(
+            MAY_HAVE_STARTED,
+          );
+          // at once: the notice is settled, so the page no longer changes.
+          expect(
+            await back.getByRole("button", { name: "Try again" }).count(),
+          ).toBe(0);
         } finally {
           await page.close();
           await stop();
