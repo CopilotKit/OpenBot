@@ -361,8 +361,9 @@ the list to continue from the first new row.
   **Subthread options**: **Back to** its Bot (the first Bot it was started with, or the first of its
   Bots you can use when that one isn't yours), **People in this group**, **Pin**, **Bot settings**,
   **Global settings** and **Archive**. If you own it you also get **Rename** and **Delete group**,
-  which takes it off your list only, as Delete does. If someone else owns it you get **Leave group**
-  instead, which asks first, as Leave conversation does. It works the same on a phone.
+  which takes it off your list only, as Delete does, and **Leave group** beside it, as its row in the
+  list has. If someone else owns it you get **Leave group** instead of Delete, which asks first, as
+  Leave conversation does.
 
 ### Start a group
 

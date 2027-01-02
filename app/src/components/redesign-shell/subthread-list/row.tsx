@@ -13,7 +13,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { mayDeleteConversation } from "@/lib/channels/delete";
+import { conversationEndingsOf } from "@/lib/channels/delete";
 import { ownsConversation } from "@/lib/channels/owner";
 import { countSaid } from "@/lib/channels/unread";
 import { isUnmodifiedClick } from "@/lib/link-clicks";
@@ -113,19 +113,17 @@ export function ownedByOther(row: ListRow): boolean {
  * beside Delete.
  */
 export function offersLeave(row: ListRow): boolean {
-  return (
-    ownedByOther(row) ||
-    (row.channel.shared === true && ownsConversation(row.channel) === true)
-  );
+  return conversationEndingsOf(row.channel).leave;
 }
 
 /**
- * Whether Delete is in its menu: never for somebody who doesn't own it (Leave says plainly what that
- * does). In a shared conversation its owner's Delete, like anybody's, takes only them out: the others
- * keep it (deleteConversation). Nobody deletes a shared conversation for everyone in it.
+ * Whether Delete is in its menu: never on a main chat, and never for somebody who doesn't own it
+ * (Leave says plainly what that does). In a shared conversation its owner's Delete, like anybody's,
+ * takes only them out: the others keep it (deleteConversation). Nobody deletes a shared conversation
+ * for everyone in it. Both ask the one rule every menu asks (`conversationEndingsOf`).
  */
 function offersDelete(row: ListRow): boolean {
-  return !ownedByOther(row) && mayDeleteConversation(row.channel);
+  return conversationEndingsOf(row.channel).delete;
 }
 
 /** A row's options, in its menu's order: the one list the menu and a phone's preview both draw. */
