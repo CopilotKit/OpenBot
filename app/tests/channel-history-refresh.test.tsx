@@ -32,6 +32,10 @@ import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList, botPath } from "./bots-api";
 import { botComponentsPath, botComponentsResponse } from "./components-api";
+import { signedInForEachTest } from "./signed-in";
+
+// Somebody signed in: what the page keeps of theirs is kept as theirs (tests/signed-in.ts).
+signedInForEachTest();
 
 type ChannelCache = InfiniteData<ChannelPage>;
 /**

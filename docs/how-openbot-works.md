@@ -311,14 +311,13 @@ none.
   owner: with **Make owner** in the new design, or by asking a Bot in it to make that person the
   owner (they must be in it, and able to post there). The card shows the owner before and after and
   asks you every time; then everyone sees a line such as **Ana made Raj the owner.** The new owner
-  renames it, takes people out and can delete it for everyone; you can't any more, and you can leave.
+  renames it and takes people out; you can't any more, and you can leave.
   Every menu and the **People** list go by the same owner.
-- **Deleting it for everyone.** Only its owner can delete a shared conversation for everyone in it:
-  **Delete for everyone** in its menu in the list first names everyone who loses it, and then it
-  goes for all of them, with everything said in it and its files. You can't undo it. Anyone else
-  has **Leave conversation** in its place: they go, and everyone else keeps it. As in Google Chat
-  and Slack, only the one who manages a conversation can delete it for everyone; everyone else can
-  leave. A Bot can do it for you only if you own it, and it asks you every time.
+- **Deleting a shared conversation is only for you.** Nobody can delete a shared conversation for
+  everyone in it, not even its owner. The owner's **Delete** takes it off their own list: everyone
+  else keeps it, with everything said in it, and someone else in it owns it from then on. You can't
+  undo it. Anyone else has **Leave conversation** in its place: they go, and everyone
+  else keeps it. A Bot deleting one for you does the same, and asks you every time.
 - **Someone who hasn't signed in yet.** You can add somebody your organization has invited but who
   hasn't signed in yet, by their email address, in **Add someone** or by asking a Bot. They're listed
   with **Hasn't signed in yet**, see nothing of the conversation yet, and count toward its 50 people.

@@ -1,8 +1,8 @@
 import { sessionStore } from "@openbot/shared/browser-storage";
 import { useCallback, useSyncExternalStore } from "react";
 import { keptByThePage } from "@/lib/page-memory";
+import { personalMemory } from "@/lib/personal-memory";
 import type { QueuedMessage } from "./queue";
-import { personalKey } from "./saved-draft";
 
 /**
  * WHAT IS QUEUED IN EACH CONVERSATION, KEPT BY THE CONVERSATION AND NOT BY THE SCREEN SHOWING IT.
@@ -15,8 +15,14 @@ import { personalKey } from "./saved-draft";
  * Open WebUI keeps a chat's queue by chat id and sends it when the chat is open again. So the queue
  * is kept here, by conversation, for as long as this tab lives.
  *
- * And for a reload of this tab: written to `sessionStorage` under the person and the organization,
- * and read back only when the page was reloaded. `sessionStorage` is per tab, which is the reach of
+ * KEPT AS THE PERSON'S OWN, in memory as in storage: under the person and the organization, as well
+ * as the conversation (`personalMemory`). A conversation can be shared, and a tab signed out of and
+ * into by someone else: kept by conversation alone, the next person to open it in this tab was shown
+ * what the last one had queued there, and it went with their next turn, as theirs. Nothing is kept
+ * while the person is unknown.
+ *
+ * And for a reload of this tab: written to `sessionStorage` under the same key, and read back only
+ * when the page was reloaded. `sessionStorage` is per tab, which is the reach of
  * a turn here, but the browser copies it into a duplicated tab, and a queue read there would be sent
  * twice.
  *
@@ -27,10 +33,12 @@ import { personalKey } from "./saved-draft";
 const PREFIX = "openbot:queued:";
 const EMPTY: readonly QueuedMessage[] = [];
 
-const queues = new Map<string, readonly QueuedMessage[]>();
+/** Each person's queues, by conversation key. */
+const queues = personalMemory<readonly QueuedMessage[]>(PREFIX);
+/** Who is drawing a conversation's queue: screens, not anyone's words, so by conversation key. */
 const listeners = new Map<string, Set<() => void>>();
-/** Keys whose queue was read back from storage once already, or had nothing to read. */
-const read = new Set<string>();
+/** The person's conversation keys whose queue was read back from storage once already, or had nothing to read. */
+const read = personalMemory<true>(PREFIX);
 /** Conversations open on screen now, each counted per view showing it. */
 const onScreen = new Map<string, number>();
 
@@ -46,7 +54,7 @@ const reloaded = (() => {
 })();
 
 function storageKey(key: string): string | undefined {
-  return personalKey(PREFIX, key);
+  return queues.keyFor(key);
 }
 
 function fromStorage(key: string): readonly QueuedMessage[] {
@@ -103,8 +111,7 @@ export function useQueuedCount(key: string): number {
 export function queuedIn(key: string): readonly QueuedMessage[] {
   const held = queues.get(key);
   if (held) return held;
-  if (!read.has(key) && storageKey(key) !== undefined) {
-    read.add(key);
+  if (!read.get(key) && read.set(key, true)) {
     const restored = fromStorage(key);
     if (restored.length > 0) {
       queues.set(key, restored);
@@ -126,7 +133,7 @@ export function setQueuedIn(
   if (keep) {
     const stored = storageKey(key);
     if (stored) {
-      read.add(key);
+      read.set(key, true);
       try {
         if (queue.length === 0) sessionStore().removeItem(stored);
         else sessionStore().setItem(stored, JSON.stringify(queue));
@@ -180,9 +187,11 @@ export function showingQueue(key: string): () => void {
  * from here, by its id, until the conversation's messages hold that id, as Claude Code shows a
  * message typed while it works in the transcript where it was taken in. Never by its words: the same
  * words sent twice are two messages. Kept in memory only: a reload reads the conversation, which
- * holds it.
+ * holds it. The person's own words, so kept as theirs (`personalMemory`), as the queue is.
  */
-const readByTheBot = new Map<string, readonly QueuedMessage[]>();
+const readByTheBot = personalMemory<readonly QueuedMessage[]>(
+  "openbot:read-by-the-bot:",
+);
 
 /** These messages a step of the Bot's read: drawn as sent until the conversation's messages hold them. */
 export function keepReadByTheBot(
@@ -218,7 +227,6 @@ export function letGoReadByTheBot(key: string, ids: ReadonlySet<string>): void {
  * mean a fresh start, since a queue now outlives the view that held it.
  */
 export function forgetQueuedMessages(): void {
-  const keys = [...new Set([...queues.keys(), ...readByTheBot.keys()])];
   queues.clear();
   readByTheBot.clear();
   read.clear();
@@ -230,8 +238,8 @@ export function forgetQueuedMessages(): void {
   } catch {
     // No storage: nothing kept there.
   }
-  for (const key of keys)
-    for (const listener of [...(listeners.get(key) ?? [])]) listener();
+  for (const forKey of [...listeners.values()])
+    for (const listener of [...forKey]) listener();
 }
 keptByThePage(forgetQueuedMessages);
 

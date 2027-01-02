@@ -174,6 +174,8 @@ beforeAll(async () => {
   if (!asked) return;
   server = await startConversationServer({
     answer: "On it.",
+    // A page with the app's renderer for `ask_person`, which draws the card: the default page has none.
+    fixture: "file-request.fixture.tsx",
     also: (incoming) => requestsAt(new URL(incoming.url), incoming),
     // The Bot's turn: it asks for the file with `ask_person`, and the question is put to the person.
     turn: ({ runId }) => ({
@@ -279,9 +281,21 @@ async function askedForFile(page: Page) {
   await box(page).click();
   await page.keyboard.insertText("Summarise the Q3 board deck");
   await sendable(page);
-  await page.keyboard.press("Enter");
-  await dock(page).waitFor({ timeout: 20_000 });
+  // Send, as a person presses it: on a phone, Enter in the box is a new line, not a send.
+  await page.locator('[data-slot="composer-send"]').click();
+  // The call's card, drawn by the app's renderer as the run goes.
   await card(page).waitFor({ timeout: 20_000 });
+  /*
+   * The server says its requests changed once the question is put (`hinted`), over a socket this page
+   * doesn't have, so the page reads them again here, once the run has asked.
+   */
+  await expectSettled(() => server.scene().runs.length).toBe(1);
+  await page.evaluate(() =>
+    (
+      window as unknown as { readRequestsAgain: () => Promise<void> }
+    ).readRequestsAgain(),
+  );
+  await dock(page).waitFor({ timeout: 20_000 });
   await styleConversation(page);
 }
 
@@ -360,6 +374,24 @@ describe.skipIf(!asked)("a Bot's request for a file", () => {
         }, 120_000);
       }
     }
+
+    test(`Write a reply on a request for a file asks for the part it needs, in ${engine}`, async () => {
+      const page = await open(engine, DESKTOP, "light");
+      await askedForFile(page);
+      await dock(page).getByRole("button", { name: "Write a reply" }).click();
+      await page
+        .locator('[contenteditable="true"][aria-label^="Reply to "]')
+        .waitFor();
+      // The words are what's under test: they say what to put in the box instead of a file.
+      await expectSettled(() =>
+        page
+          .locator(
+            '[data-slot="composer-input"] .prompt-area-editor ~ div[aria-hidden="true"]',
+          )
+          .last()
+          .textContent(),
+      ).toBe("Paste the part it needs");
+    }, 120_000);
 
     test(`I don't have it answers once, in words, and the card says so, in ${engine}`, async () => {
       const page = await open(engine, DESKTOP, "light");

@@ -1,6 +1,8 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { AuthenticatedUser } from "@/lib/auth/queries";
+import { startTry } from "@/lib/channels/start-try";
+import { setCurrentOrganization } from "@/lib/organizations/current";
+import { signedInForEachTest } from "./signed-in";
 
 /**
  * A FIRST MESSAGE SENT TWICE WHILE THE FIRST IS ON ITS WAY IS TWO MESSAGES; TRY AGAIN IS ONE.
@@ -13,27 +15,18 @@ import type { AuthenticatedUser } from "@/lib/auth/queries";
  * was gone with nothing said. The real rule, no stand-ins: only what has come back is tried again.
  */
 
-let startTry: typeof import("@/lib/channels/start-try").startTry;
-
-beforeAll(async () => {
+beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
-  // Somebody signed in, in an organization: where a try is kept.
-  const { setCurrentOrganization } = await import(
-    "@/lib/organizations/current"
-  );
-  const { authKeys } = await import("@/lib/auth/queries");
-  const { queryClient } = await import("@/query-client");
-  setCurrentOrganization("default");
-  queryClient.setQueryData(authKeys.currentUser(), {
-    id: "sam",
-    name: "Sam Lee",
-    email: "sam@example.com",
-  } as AuthenticatedUser);
-  ({ startTry } = await import("@/lib/channels/start-try"));
 });
 
 afterAll(() => {
   GlobalRegistrator.unregister();
+});
+
+// Somebody signed in, in an organization: whose a try is.
+signedInForEachTest();
+beforeEach(() => {
+  setCurrentOrganization("default");
 });
 
 const WORDS = [

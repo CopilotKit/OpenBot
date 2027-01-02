@@ -10,7 +10,11 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { waitUntil } from "../../tests/support/wait-until";
 import { accountDeletionDeps } from "../src/lib/account-deletion/being-deleted";
-import { renewHostedSignIn, renewalDeps } from "../src/lib/auth/renewal";
+import {
+  renewHostedSignIn,
+  renewalDeps,
+  settleRenewal,
+} from "../src/lib/auth/renewal";
 import { configureEmbed, resetEmbedForTests } from "../src/lib/embed/config";
 import { EMBED_SIGNED_OUT } from "../src/lib/embed/session";
 
@@ -87,8 +91,9 @@ describe("renewing a hosted sign-in", () => {
     expect(assigned).toEqual([]);
   });
 
-  test("not embedded, the page goes through the sign-in", () => {
-    expect(renewHostedSignIn("/api/auth/hosted/start")).toBe("sent");
-    expect(assigned).toHaveLength(1);
+  test("not embedded, the sign-in is offered in place, and the page is sent nowhere by itself", () => {
+    expect(renewHostedSignIn("/api/auth/hosted/start")).toBe("offered");
+    expect(assigned).toEqual([]);
+    settleRenewal(false);
   });
 });

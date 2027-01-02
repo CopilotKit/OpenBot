@@ -9,6 +9,10 @@ import { forgetQueuedMessages } from "@/components/channels/composer/queue-store
 import { ConversationView } from "@/components/channels/conversation-view";
 import { conversationPath, problem } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
+import { signedInForEachTest } from "./signed-in";
+
+// Somebody signed in: what the page keeps of theirs is kept as theirs (tests/signed-in.ts).
+signedInForEachTest();
 
 /**
  * A MESSAGE TYPED WHILE THE BOT WORKS REACHES IT AT ITS NEXT STEP, NOT AT THE END OF THE TURN.

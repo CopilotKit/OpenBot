@@ -26,6 +26,7 @@ import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList, botPath } from "./bots-api";
 import { botComponentsPath, botComponentsResponse } from "./components-api";
 import { settleReactWork } from "./settle-react-work";
+import { signedInForEachTest } from "./signed-in";
 
 /**
  * Switching away from a conversation the Bot is working in, and straight back.
@@ -265,6 +266,9 @@ beforeEach(() => {
     pageParams: [""],
   });
 });
+// Somebody signed in, after the cache is cleared: what the page keeps of theirs is kept as theirs
+// (tests/signed-in.ts).
+signedInForEachTest();
 afterEach(() => cleanup());
 afterAll(async () => {
   await settleReactWork();

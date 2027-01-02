@@ -124,7 +124,12 @@ export const OUTCOME_WORDS =
 export const CORRECTED_WORDS =
   "I stopped the job. The digest went to Slack before Stop. Nothing else went out.";
 
-export function history(outcome = OUTCOME_WORDS): Message[] {
+/** What a Stop's receipt says, at once. */
+export const RECEIVED_WORDS =
+  "I got your Stop. No new steps will start. I'm checking what already happened.";
+
+/** The main chat's history; with `outcome` null, as it reads between a Stop's receipt and its outcome. */
+export function history(outcome: string | null = OUTCOME_WORDS): Message[] {
   return [
     ...handedOut(DONE, "Review the signup pull requests."),
     {
@@ -139,13 +144,10 @@ export function history(outcome = OUTCOME_WORDS): Message[] {
       content: "I couldn't reach GitHub, so the billing review didn't finish.",
     },
     ...handedOut(STOPPED, "Send the weekly digest."),
-    {
-      id: RECEIVED_ID,
-      role: "assistant",
-      content:
-        "I got your Stop. No new steps will start. I'm checking what already happened.",
-    },
-    { id: OUTCOME_ID, role: "assistant", content: outcome },
+    { id: RECEIVED_ID, role: "assistant", content: RECEIVED_WORDS },
+    ...(outcome === null
+      ? []
+      : [{ id: OUTCOME_ID, role: "assistant" as const, content: outcome }]),
     ...handedOut(PARTIAL, "Clean up my inbox."),
     {
       id: taskReportMessageId(

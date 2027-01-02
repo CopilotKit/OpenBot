@@ -298,8 +298,13 @@ conversation: the step that asked keeps its line, with nothing to press.
 - **Reply.** A question's **Write a reply** turns the message box into your answer to that question:
   the bar above it says **Replying to** and the question. Your conversation draft waits untouched,
   and each reply keeps its own draft. **×** closes the reply and keeps it; **Resume reply** opens it
-  again. Typing "yes" or "approve" in the ordinary message box is a message to the Bot. It never
-  answers a request: only the request's own buttons do.
+  again. Only the request's own buttons answer it.
+- **"Yes" takes you to the request.** If you send a message that only agrees, such as "yes", "ok",
+  "go ahead" or "yes please", while a request waits on you in that conversation, it isn't sent: the
+  Bot never sees it, nothing runs, and nothing is answered. The request comes forward, your words
+  stay in the message box, and a screen reader hears that it still needs your answer or decision.
+  Answer it with its own buttons. Anything longer, such as "yes, but use EMEA", is sent as a message
+  as usual. This works the same in the web app, OpenBot Desktop and OpenBot Mobile.
 - **Answered somewhere else.** If you answered a request in another tab or on your phone, it leaves
   the list. A reply you were writing to it isn't sent: you can **Copy reply** or **Discard** it.
 - **Couldn't tell.** If the connection drops as you answer, the request says so and offers

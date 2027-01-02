@@ -30,6 +30,10 @@ import { organizationKeys } from "@/lib/organizations/queries";
 import { queryClient as appQueryClient } from "@/query-client";
 import { Route as AdminAuditRoute } from "@/routes/_authed/admin/audit";
 import { Route as IdentityProvidersRoute } from "@/routes/_authed/admin/identity-providers";
+import {
+  MY_ORGANIZATIONS_PATH,
+  OrganizationsServed,
+} from "./organizations-served";
 import { seedAuditPage } from "./seed-audit-page";
 import { settleReactWork } from "./settle-react-work";
 
@@ -320,16 +324,17 @@ test("signed in outside `default`, the app's first load learns what OpenBot offe
   // Ines's session, and a signed-in person outside `default` is told "not found" there. The page worked; the console
   // showed the 404. Asked as nobody it is answered, and then everything is asked in Harbor.
   setCurrentOrganization(undefined);
+  // Ines's one organization, as the server lists it (organizations-served.ts).
+  const organizations = new OrganizationsServed(
+    [{ ...HARBOR, role: "owner" }],
+    { canCreate: true },
+  );
   answer = (path, asNobody) => {
+    const listed = organizations.answer(path);
     if (path === "/api/v2/organizations/default/deployment")
       return asNobody ? Response.json(FACTS) : problem(NOT_FOUND);
     if (asNobody) return problem(UNSIGNED);
-    if (path === "/api/v2/people/me/organizations")
-      return Response.json({
-        organizations: [{ ...HARBOR, role: "owner", active: true }],
-        canCreate: true,
-        nextCursor: null,
-      });
+    if (listed) return Response.json(listed);
     if (path === `/api/v2/organizations/${HARBOR.id}/deployment`)
       return Response.json(FACTS);
     if (path === `/api/v2/organizations/${HARBOR.id}/people/me`)
@@ -355,7 +360,7 @@ test("signed in outside `default`, the app's first load learns what OpenBot offe
   expect(refused).toEqual([]);
   expect(sent.map((request) => request.path)).toEqual([
     "/api/v2/organizations/default/deployment",
-    "/api/v2/people/me/organizations",
+    MY_ORGANIZATIONS_PATH,
     `/api/v2/organizations/${HARBOR.id}/people/me`,
   ]);
 });

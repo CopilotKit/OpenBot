@@ -1,6 +1,7 @@
 import { idempotencyKey } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { newId } from "@/lib/new-id";
+import { personalMemory } from "@/lib/personal-memory";
 
 /**
  * A FIRST MESSAGE'S TRY AGAIN MAKES ITS CONVERSATION ONCE.
@@ -27,6 +28,21 @@ import { newId } from "@/lib/new-id";
  * the server answered it with the first's conversation, so the second message was never anywhere,
  * with nothing said. Words that match are not the same message; a press is, until it has come back.
  * ChatGPT, Claude and Gemini each show the same words sent twice as two messages.
+ *
+ * THE SAME KEY NEVER GOES WITH ANOTHER BODY. What the body holds is decided once, when it is first
+ * built (`body`), and kept with the key: whether the first run goes with the request, and that run.
+ * That choice follows things that can change between two presses (the model picked, skip approvals,
+ * whether the deployment's capabilities had loaded), and decided again on Try again it sent the same
+ * key with a different body, which the server refuses (409 IDEMPOTENCY_KEY_CONFLICT). What changed
+ * since is not dropped: a pick or a choice about approvals is saved on the conversation once it is
+ * there, as a start without its run saves them, and where the first run already went without them,
+ * the start says so (`sayFirstRunWithoutPicks` in start.ts).
+ *
+ * A PERSON'S OWN. The try holds their words and the run built for them, with its context, so it is
+ * kept under the organization and the person (`personalMemory`, as their drafts are), and nothing is
+ * kept while either is not known. Somebody else signed in on this tab, or the same person in another
+ * organization, never reads it back or sends it. And it goes with everything else the page keeps when
+ * they sign out.
  */
 type Try = {
   /** What was sent: the same again is the same try. */
@@ -40,15 +56,18 @@ type Try = {
   going: boolean;
 };
 
-/** By box, the tries the server may hold something of: the oldest first. */
-const tries = new Map<string, Try[]>();
+/** By box, the person's tries the server may hold something of: the oldest first. */
+const tries = personalMemory<Try[]>("openbot:start-try:");
 
 export type StartTry = {
   /** The request's `Idempotency-Key`. */
   readonly key: string;
   /** The first message's id. */
   readonly messageId: string;
-  /** The body this try sends: built the first time, the same on every try again. */
+  /**
+   * The body this try sends: built the first time, the same on every try again. Everything the body
+   * depends on is decided inside `build`, so a try again never decides it differently.
+   */
   body<T>(build: () => Promise<T>): Promise<T>;
   /** The request that makes the conversation failed: let go unless the server may have made it. */
   failed(error: unknown): void;
@@ -59,12 +78,13 @@ export type StartTry = {
 };
 
 /**
- * The try a first message from `box` goes as: one before that has come back, when it went with the
- * same `of` and the server may hold what it made; else a new one. One still on its way is never
- * reused: a Send pressed meanwhile is a message of its own.
+ * The try a first message from `box` goes as: one before that has come back, when the same person in
+ * the same organization sent it with the same `of` and the server may hold what it made; else a new
+ * one. One still on its way is never reused: a Send pressed meanwhile is a message of its own.
  */
 export function startTry(box: string, of: unknown): StartTry {
   const said = JSON.stringify(of);
+  // Whose it is: nobody known, nothing kept, and every press is a try of its own.
   const kept = tries.get(box) ?? [];
   const again = kept.find((one) => one.of === said && !one.going);
   const current: Try = again ?? {
@@ -99,14 +119,18 @@ export function startTry(box: string, of: unknown): StartTry {
 
 /**
  * Whether a request that failed may have been carried out: no answer came (a dropped connection, a
- * timeout, a 408), the server failed part way (5xx), or the first request with the key is still being
- * answered. A refusal it answered (any other 4xx) was not.
+ * timeout, a 408), the server failed part way (5xx), the first request with the key is still being
+ * answered, or the key was already used with another body (409 `IDEMPOTENCY_KEY_CONFLICT`). That last
+ * is not a refusal of the write: a request under the key got there first, and may have made what this
+ * one asks for, so whatever it made is read before anything is let go or made again. A refusal it
+ * answered (any other 4xx) was not carried out.
  */
 export function outcomeUnknown(error: unknown): boolean {
   if (!(error instanceof ClientError)) return true;
   return (
     error.status >= 500 ||
     error.status === 408 ||
-    error.code === "IDEMPOTENCY_IN_PROGRESS"
+    error.code === "IDEMPOTENCY_IN_PROGRESS" ||
+    error.code === "IDEMPOTENCY_KEY_CONFLICT"
   );
 }

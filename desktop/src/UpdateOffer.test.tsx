@@ -1,6 +1,7 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { mockModuleForThisFile } from "./moduleMock";
 import type { AppUpdate } from "./UpdateOffer";
 
 /*
@@ -46,7 +47,7 @@ async function handle(command: string, args: unknown) {
 }
 
 // The seam App.test.tsx and the other desktop tests use; see RuntimeUpdates.test.tsx.
-mock.module("@tauri-apps/api/core", () => ({
+await mockModuleForThisFile("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: unknown) => handle(command, args),
 }));
 const { UpdateOffer, describe } = await import("./UpdateOffer");
