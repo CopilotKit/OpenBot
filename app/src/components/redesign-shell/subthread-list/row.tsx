@@ -261,6 +261,25 @@ export type WrapRow = (
 ) => ReactNode;
 
 /**
+ * Whether a row draws its Bot's name on a second line. Only where the list mixes Bots (Home): a
+ * Bot's own list names its Bot above it. There, always on a phone, as the design's phone list of every
+ * Bot draws it; on a wider screen, when the person chose Detailed for the Conversation list
+ * (Settings > General), as today's detailed rows drew the Bot's name with the title. Compact, where
+ * everybody starts, is the design's one-line row.
+ */
+export function drawsBotLine({
+  home,
+  phone,
+  view,
+}: {
+  home: boolean;
+  phone: boolean;
+  view: "compact" | "detailed";
+}): boolean {
+  return home && (phone || view === "detailed");
+}
+
+/**
  * ONE SUBTHREAD IN THE LIST. A button that opens it, its title on one line, then what it's doing:
  * typing dots while a Bot works, a flag (what it waits on, or a draft), a dot while unread. Options
  * and Pin sit over the end of the row, shown on hover or focus; the same menu opens on a right-click,
@@ -280,6 +299,7 @@ export const SubthreadRowView = memo(function SubthreadRowView({
   draft,
   botName,
   botLine = false,
+  emphasis = "thread",
   seed,
   finish,
   archive,
@@ -310,6 +330,11 @@ export const SubthreadRowView = memo(function SubthreadRowView({
    * ("Atlas · Needs a reply"), as the design's phone list of every Bot does.
    */
   botLine?: boolean;
+  /**
+   * Which of the two lines stands out where `botLine` draws both (the person's Message list emphasis):
+   * `thread`, the title, as the design draws it; `agent`, the Bot's name.
+   */
+  emphasis?: "agent" | "thread";
   /** Its Bot's seed, for the Bot's finish: its open fill and unread dot. */
   seed: string | undefined;
   /** Its Bot's saved finish, which wins over its seed's. */
@@ -392,6 +417,7 @@ export const SubthreadRowView = memo(function SubthreadRowView({
         aria-label={name}
         className={unread ? "is-unread" : undefined}
         data-driver={row.driver}
+        data-emphasis={secondLine ? emphasis : undefined}
         data-ref={row.id}
         data-state-key={mark}
         data-topic=""
