@@ -7,6 +7,10 @@ import {
   takeFirstMessage,
   transcriptMessages,
 } from "../src/components/channels/transcript-messages";
+import { signedInForEachTest } from "./signed-in";
+
+// Somebody signed in: what the page keeps of theirs is kept as theirs (tests/signed-in.ts).
+signedInForEachTest();
 
 /**
  * Brand-new channel transcript seeding: show the optimistic message until stored messages arrive.

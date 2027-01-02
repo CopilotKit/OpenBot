@@ -30,6 +30,10 @@ import {
   ROUTE_PATH,
 } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
+import { signedInForEachTest } from "./signed-in";
+
+// Somebody signed in: what the page keeps of theirs is kept as theirs (tests/signed-in.ts).
+signedInForEachTest();
 
 /**
  * THE FIRST MESSAGE OF A NEW CONVERSATION LEAVES THE BROWSER AS SOON AS IT SHOWS.
