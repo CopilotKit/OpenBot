@@ -359,8 +359,9 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (path.endsWith("/people/me/morning-brief")) return Response.json(BRIEF);
   if (path.endsWith("/check-ins/chk_cos/event-wake-ups"))
     return Response.json({ eventWakeUps: WAKE_UPS, nextCursor: null });
+  // A person with none is answered null, and nothing is made (getChiefOfStaff).
   if (path.endsWith("/people/me/chief-of-staff"))
-    return Response.json({ chiefOfStaff: STATE, off: null });
+    return Response.json({ chiefOfStaff: known ? STATE : null, off: null });
   if (path.endsWith("/chief-of-staff/coverage"))
     return Response.json({ coverage: COVERAGE, nextCursor: null });
   if (path.endsWith("/chief-of-staff/apps"))

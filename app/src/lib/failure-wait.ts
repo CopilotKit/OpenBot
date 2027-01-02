@@ -1,5 +1,5 @@
 import { equalJitter } from "@openbot/shared/retry-wait";
-import { refusedAsSignedOut } from "@/lib/auth/signed-out";
+import { openBotsOwnRefusal, refusedAsSignedOut } from "@/lib/auth/signed-out";
 import { ClientError } from "@/lib/client";
 import { askAgainAfterMs } from "@/lib/load-failure";
 
@@ -45,16 +45,6 @@ export function passingFailure(error: unknown): boolean {
     error.status >= 500 ||
     !openBotsOwnRefusal(error)
   );
-}
-
-/**
- * Whether OpenBot itself gave a refusal: its own answer names the refusal (a problem's `code`) or
- * says it in its own words (`error`, or a problem's `detail`). A proxy's or a gateway's page in
- * between (an HTML sign-in page, a bare JSON `message`) carries neither, and says nothing about the
- * read itself.
- */
-function openBotsOwnRefusal(error: ClientError): boolean {
-  return error.code !== undefined || error.said !== undefined;
 }
 
 /**

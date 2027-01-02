@@ -40,8 +40,9 @@ import {
   openInPersonsBrowser,
 } from "@/lib/desktop/window-sign-in";
 import { embedConfig } from "@/lib/embed/config";
+import { pagePerson } from "@/lib/page-person";
 import { HOSTED_SIGN_IN_PATH } from "./hosted";
-import { carriedBy, keepTyping } from "./kept-typing";
+import { carriedBy, forgetKeptTyping, keepTyping } from "./kept-typing";
 import { fittedReturn } from "./return-address";
 
 /** The API's code for a proof that has run out. */
@@ -133,7 +134,35 @@ export const renewalDeps = {
   inWindow: () => inDesktopCookieMode(),
   /** Open `address` in the person's own browser. False from a desktop app that can't. */
   openInBrowser: (address: string) => openInPersonsBrowser(address),
+  /** Who the page is for now: the last person OpenBot answered as signed in here. */
+  person: (): string | undefined => pagePerson(),
+  /**
+   * Whether the renewed session is still the person's the page was for, read from OpenBot itself
+   * (person-change.ts): "same", "another" (the page was forgotten), or "unknown" when OpenBot
+   * couldn't say (nothing was forgotten, and the page said so). `was`: who that was, noted as the
+   * renewal was offered, which a page opened afresh can't know by itself.
+   */
+  who: async (was?: string): Promise<RenewedAs> => {
+    const { whoAfterRenewal } = await import("./person-change");
+    return whoAfterRenewal(was);
+  },
 };
+
+/** Who a renewal signed in, against the person it was offered for. */
+export type RenewedAs = "same" | "another" | "unknown";
+
+/** Who the page was for when the renewal was offered, kept for a round trip. */
+const TRIP_PERSON = "openbot-renewal-person";
+
+/** Kept for the page opened afresh after another person turned out signed in, to say why. */
+const ANOTHER_PERSON_NOTE = "openbot-renewal-another-person";
+
+/** The refusal's code for a write not sent because another person is signed in now. */
+export const RENEWAL_ANOTHER_PERSON = "RENEWAL_ANOTHER_PERSON";
+
+/** What the page says when the renewal signed in another person than the one it was for. */
+export const ANOTHER_PERSON_SAID =
+  "A different account is signed in now. What you were doing wasn't sent.";
 
 /** How many renewals were asked for since the page loaded, so a caller can tell whether one was. */
 let renewalsAskedFor = 0;
@@ -345,6 +374,13 @@ export function renewHostedSignIn(
     } catch {
       // Nowhere to keep it: once renewed, the person is told to do it again.
     }
+  // Whose it is, so it is sent again only as them (`renewedAs`).
+  const person = renewalDeps.person();
+  try {
+    if (person) storage?.setItem(TRIP_PERSON, person);
+  } catch {
+    // Nowhere to keep it: the page back can't tell, and goes by what it reads then.
+  }
   const offerIt = () => {
     for (const listener of [...listeners]) listener(offer);
     return "offered" as const;
@@ -388,20 +424,27 @@ export function renewInWindow(offer: RenewalOffer): "window" | "page" {
 }
 
 /**
- * The renewal on offer in this page, which writes refused for it wait on: true once the renewal's
- * window came back signed in, false when the person put it aside (closed the offer). Null while none
- * is on offer.
+ * How a renewal on offer ended: renewed as the person the page was for, put aside (the offer
+ * closed), or renewed as another person or as someone OpenBot couldn't name, when nothing that
+ * waited is sent.
  */
+export type RenewalEnd =
+  | "renewed"
+  | "put aside"
+  | "another person"
+  | "not known";
+
+/** The renewal on offer in this page, which writes refused for it wait on. Null while none is. */
 let offered: {
-  done: Promise<boolean>;
-  settle: (renewed: boolean) => void;
+  done: Promise<RenewalEnd>;
+  settle: (end: RenewalEnd) => void;
 } | null = null;
 
 /** The renewal on offer, made once for every write that waits on it. */
-function offeredRenewal(): Promise<boolean> {
+function offeredRenewal(): Promise<RenewalEnd> {
   if (!offered) {
-    let settle: (renewed: boolean) => void = () => undefined;
-    const done = new Promise<boolean>((resolve) => {
+    let settle: (end: RenewalEnd) => void = () => undefined;
+    const done = new Promise<RenewalEnd>((resolve) => {
       settle = resolve;
     });
     offered = { done, settle };
@@ -410,15 +453,17 @@ function offeredRenewal(): Promise<boolean> {
 }
 
 /**
- * A write refused for renewal, in a browser tab: waits for the renewal on offer, and answers whether
- * it was done, so the write is sent again where it was made and its screen shows the answer, as
- * Clerk's `useReverification` retries the request once the person is verified. False when the person
- * put the offer aside: the write fails with the refusal it had. Null where nothing is offered in this
- * page to wait on (embedded, Desktop's window, or a read), and the refusal stands at once.
+ * A write refused for renewal, in a browser tab: waits for the renewal on offer, and answers how it
+ * ended. "renewed": the write is sent again where it was made and its screen shows the answer, as
+ * Clerk's `useReverification` retries the request once the person is verified. "put aside": the write
+ * fails with the refusal it had. "another person" or "not known": it is never sent
+ * (`settleRenewal`). Null where
+ * nothing is offered in this page to wait on (embedded, Desktop's window, or a read), and the refusal
+ * stands at once.
  */
 export function waitForRenewal(
   method: string | undefined,
-): Promise<boolean> | null {
+): Promise<RenewalEnd> | null {
   const verb = (method ?? "GET").toUpperCase();
   if (verb === "GET" || verb === "HEAD") return null;
   if (embedConfig() || renewalDeps.inWindow()) return null;
@@ -426,15 +471,119 @@ export function waitForRenewal(
 }
 
 /**
- * How the renewal on offer ended: renewed (its window came back signed in) or put aside. Every write
- * waiting on it goes on. A renewed write is sent again by whoever made it, so the one kept for a round
- * trip is dropped, and never sent twice.
+ * Another person is signed in now than the one the page was for: nothing of the last one's is sent
+ * or put back. The write kept for a round trip and the typing kept with it go. `leave`: the page
+ * still holds what they had open and typed, so it opens afresh at the start, and says why there
+ * (`tookAnotherPersonNote`), as signing in as someone else does.
  */
-export function settleRenewal(renewed: boolean): void {
+function anotherPersonSignedIn(leave: boolean): void {
+  const storage = renewalDeps.storage();
+  takePendingWrite();
+  forgetKeptTyping(storage);
+  try {
+    storage?.removeItem(TRIP_PERSON);
+    if (leave) storage?.setItem(ANOTHER_PERSON_NOTE, "1");
+  } catch {
+    // Nowhere to keep the note: the page opens afresh all the same.
+  }
+  if (leave) renewalDeps.navigate("/");
+}
+
+/** Whether this page was opened afresh because another person was signed in. Taken, so said once. */
+export function tookAnotherPersonNote(): boolean {
+  const storage = renewalDeps.storage();
+  try {
+    if (!storage || storage.getItem(ANOTHER_PERSON_NOTE) === null) return false;
+    storage.removeItem(ANOTHER_PERSON_NOTE);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * How the renewal on offer ended: renewed (its window came back signed in) or put aside. A renewed
+ * write is sent again by whoever made it, so the one kept for a round trip is dropped, and never sent
+ * twice. Before anything waiting goes on, OpenBot is asked who is signed in now: the window may have
+ * signed in another account, and the last person's writes, words included, are never sent as the
+ * next one's. Then the page opens afresh (`anotherPersonSignedIn`). Answers how it ended, or null
+ * where nothing was on offer in this page.
+ */
+export async function settleRenewal(
+  renewed: boolean,
+): Promise<RenewalEnd | null> {
   const current = offered;
   offered = null;
-  if (renewed) takePendingWrite();
-  current?.settle(renewed);
+  if (!renewed) {
+    current?.settle("put aside");
+    return current ? "put aside" : null;
+  }
+  takePendingWrite();
+  if (!current) return null;
+  const end = ENDS[await renewedAs(true)];
+  current.settle(end);
+  return end;
+}
+
+/** How a renewal on offer ends, by who it signed in. */
+const ENDS: Record<RenewedAs, RenewalEnd> = {
+  same: "renewed",
+  another: "another person",
+  // OpenBot couldn't say who: nothing is sent, and the page says so (person-change.ts).
+  unknown: "not known",
+};
+
+/**
+ * Who the renewal signed in, asked of OpenBot itself, against who it was offered for, noted then
+ * (`TRIP_PERSON`): a page opened afresh knows nobody yet, and an answer read meanwhile (the page had
+ * the focus again) may already be the next person's. "another": nothing of the last one's is sent or
+ * put back (`anotherPersonSignedIn`). "unknown": nothing is sent either, and what was kept for the
+ * trip stays, for a try once OpenBot can say.
+ */
+async function renewedAs(leave: boolean): Promise<RenewedAs> {
+  const storage = renewalDeps.storage();
+  let was: string | undefined;
+  try {
+    was = storage?.getItem(TRIP_PERSON) ?? undefined;
+  } catch {
+    was = undefined;
+  }
+  const who = await renewalDeps.who(was).catch(() => "unknown" as const);
+  if (who === "another") anotherPersonSignedIn(leave);
+  else if (who === "same")
+    try {
+      storage?.removeItem(TRIP_PERSON);
+    } catch {
+      // Left for the next renewal to replace.
+    }
+  return who;
+}
+
+/**
+ * Back from the round trip, before the kept write is sent or the typing put back: who is signed in
+ * now, against who it was for. "another": both go, unsent and not put back, and the page, which holds
+ * nothing else of theirs, says why. Only "same" sends and puts back.
+ */
+export function backFromTrip(): Promise<RenewedAs> {
+  return renewedAs(false);
+}
+
+/**
+ * OpenBot Desktop's window, asking again with a kept write to send: who is signed in now, against who
+ * it was for. The window never left, so it still holds what they had open; "another" opens it
+ * afresh, the write unsent. Only "same" sends.
+ */
+export function windowAskedAgain(): Promise<RenewedAs> {
+  return renewedAs(true);
+}
+
+/** Keep a write again, taken to be sent and not sent: OpenBot couldn't say who is signed in. */
+export function keepPendingWriteAgain(write: PendingWrite): void {
+  try {
+    renewalDeps.storage()?.setItem(PENDING, JSON.stringify(write));
+  } catch {
+    // Nowhere to keep it: the person does it again, as they would have.
+  }
 }
 
 /** Hear that the renewal's window came back signed in. Returns how to stop. */

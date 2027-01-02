@@ -12,13 +12,13 @@ import {
 } from "@/components/approvals/approval-pictures";
 import { ShareText, shareOf } from "@/components/approvals/share-details";
 import { commentApprovalBodyFor } from "@/components/artifacts/comments/comment-approval-body";
-import { ProposedChange } from "@/components/settings-tools/change-tense";
-import {
-  SettingsChangeRows,
-  settingsChangeOf,
-} from "@/components/settings-tools/settings-change-card";
 import { hasSettingsApprovalBody } from "@/components/settings-tools/carded-names";
+import { ProposedChange } from "@/components/settings-tools/change-tense";
 import { LazyOwnApprovalBody } from "@/components/settings-tools/lazy-cards";
+import {
+  approvalChangeOf,
+  SettingsChangeRows,
+} from "@/components/settings-tools/settings-change-card";
 import type { ApprovalRequest } from "@/lib/approvals";
 
 /** An approval's action, as much as its body reads: the classic inbox's and the requests API's alike. */
@@ -61,10 +61,12 @@ export function ApprovalBody({
  * command; an app's action shows what it is called with. Anything else has no body.
  */
 function ToolBody({ action }: { action: ApprovalBodyAction }) {
-  // A change to OpenBot's settings shows its before, after and who it reaches while it waits.
-  const change = settingsChangeOf(
-    (action.target as { change?: unknown } | undefined)?.change,
-  );
+  /*
+   * A change to OpenBot's settings shows its before, after and who it reaches while it waits, under
+   * a summary that never says the card's title again (`approvalChangeOf`): every tool's own body reads
+   * this one change. A summary that said nothing else is empty, and its line isn't drawn.
+   */
+  const change = approvalChangeOf(action);
   // A settings tool's own body loads with the cards (lazy-cards.tsx); its name says it has one.
   const settingsBody = hasSettingsApprovalBody(action.toolRef);
   const ownBody = settingsBody ? null : commentApprovalBodyFor(action.toolRef);
@@ -73,21 +75,23 @@ function ToolBody({ action }: { action: ApprovalBodyAction }) {
     return (
       // Waiting on the person: every part of the body words the change as one to come.
       <ProposedChange>
-        {ownBody ? (
-          <ownBody.Body args={args} change={change} tool={ownBody.tool} />
-        ) : (
-          <LazyOwnApprovalBody
-            args={args}
-            change={change}
-            toolRef={action.toolRef}
-          />
-        )}
+        <div className="contents [&_p:empty]:hidden" data-slot="own-body">
+          {ownBody ? (
+            <ownBody.Body args={args} change={change} tool={ownBody.tool} />
+          ) : (
+            <LazyOwnApprovalBody
+              args={args}
+              change={change}
+              toolRef={action.toolRef}
+            />
+          )}
+        </div>
       </ProposedChange>
     );
   if (change)
     return (
       <div className="flex flex-col gap-2">
-        <p className="text-sm">{change.summary}</p>
+        {change.summary ? <p className="text-sm">{change.summary}</p> : null}
         <SettingsChangeRows change={change} state="waiting" />
       </div>
     );
