@@ -2146,6 +2146,7 @@ instead, and ⌘/ opens it there.
 | New Subthread | ⌘N or Ctrl+N, and ⌘⇧O or Ctrl+Shift+O, in OpenBot Desktop. A browser keeps ⌘N and Ctrl+N for a new browser window: there, press ⌘K or Ctrl+K and choose **New Subthread**. In the design from before OpenBot 1.5 it is called **New conversation**. |
 | Write in the message box | Start typing anywhere on Home or in a conversation. No shortcut is a letter on its own, or Shift and a letter, so typing is never taken as one. |
 | Command palette | ⌘K or Ctrl+K. Open a page, a Bot or a conversation by typing its name. |
+| Act on a notice | Press F6 while the notice is on screen, then Tab to its action and press Enter. This also works for **Continue** when OpenBot asks you to confirm your sign-in. |
 | Open Settings | ⌘, or Ctrl+, in OpenBot Desktop. |
 | Go back, go forward | ⌘[ and ⌘], or Alt+← and Alt+→, in OpenBot Desktop. |
 | Show or hide the sidebar | ⌘B or Ctrl+B. In the new design, this hides the subthread list and keeps your Bots. |
