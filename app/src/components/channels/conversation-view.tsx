@@ -168,6 +168,7 @@ export function ConversationView({
   modelFallbacks,
   partsNotLoaded,
   stoppable,
+  waitsOnPerson,
   queueWhileBusy = false,
   queueKey,
   onReadAgain,
@@ -374,6 +375,8 @@ export function ConversationView({
    * to draw a Stop button from. Defaults to `pending` for a caller with no gap between the two.
    */
   stoppable?: boolean;
+  /** The turn waits on the person with no run going; see the composer's `waitsOnPerson`. */
+  waitsOnPerson?: boolean;
   /**
    * Let somebody type at a Bot that is already working, and run what they typed when it finishes.
    *
@@ -1538,6 +1541,7 @@ export function ConversationView({
              * message goes anyway.
              */
             stoppable={stoppable ?? pending}
+            waitsOnPerson={waitsOnPerson}
           />
         )}
       </ComposerColumn>

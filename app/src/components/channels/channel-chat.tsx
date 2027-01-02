@@ -5305,6 +5305,8 @@ export function ChannelChat({
       return answer;
     },
   });
+  /** Whether the turn waits on the person here (`waitsHere`), as of the last draw, for `stopTask`. */
+  const waitsHereRef = useRef(false);
   const stopTask = (stop?: { forNext?: boolean }) => {
     awaitingReply.current = false;
     stoppedHere.current = true;
@@ -5354,6 +5356,17 @@ export function ChannelChat({
      * agent hands its runs to an Intelligence agent of its own (`delegate`, `@copilotkit/core` 1.88)
      * and stops it with `stop_run` alone. Over the plain event stream its Stop is this route already.
      */
+    /*
+     * A TURN WAITING ON THE PERSON is stopped on the server too: no run is going for the Stop above to
+     * reach, and the server's Stop ends what it waits on as stopped, and withdraws the Bot's request
+     * at its browser, so a hand back or an answer later never carries it on. A Stop it refused says so.
+     */
+    if (!carried && waitsHereRef.current) {
+      stopCarriedTurn(routed, agent.threadId).catch(() =>
+        setRunError({ message: STOP_FAILED }),
+      );
+      return;
+    }
     if (!carried) {
       if ((agent as { delegate?: unknown }).delegate)
         void stopCarriedTurn(routed, agent.threadId).catch(() => undefined);
@@ -5870,8 +5883,26 @@ export function ChannelChat({
    * where that run is found: the server carrying the turn on (`cutOffWhileCarried`), a join that
    * follows a run on opening (`saidStopped`), a new turn.
    */
+  /*
+   * AND WHILE THE TURN WAITS ON THE PERSON, with no run going: a question or an approval it asked
+   * here, as the server lists them, or the Bot's browser holding one of its steps for them (a request
+   * for help, or the computer in their hands). FOUND ON 1.5: only Hand back was offered then, and
+   * Stop reached no run. Claude Code's Esc interrupts at any prompt, and ChatGPT's agent can be
+   * stopped at any point, a take over included. The server's Stop ends the wait as stopped and
+   * withdraws what the Bot asked (`stopTask`).
+   */
+  const botWaitsHere = useComputerStepHere(
+    channel.originConversationId ? botItSitsUnder(channel) : runtimeAgentId,
+    transcript,
+  );
+  const waitsHere =
+    requestDock.requests.some(
+      (request) => request.conversationId === channel.id,
+    ) || botWaitsHere;
+  waitsHereRef.current = waitsHere;
   const stopShown =
-    !endsTurn && (agentWorking || runsInFlight > 0 || carriedByServer);
+    !endsTurn &&
+    (agentWorking || runsInFlight > 0 || carriedByServer || waitsHere);
   /*
    * A Bot the person can no longer use is said once, by the notice over the box that names it and who
    * to ask (`unavailableBot`). The turn it refused says nothing of its own under the messages then:
@@ -6744,6 +6775,7 @@ export function ChannelChat({
                */
               // A turn the server carries on counts, between its runs too: see `stopTask`.
               stoppable={stopShown}
+              waitsOnPerson={waitsHere && !agentWorking && runsInFlight === 0}
               /*
                * At the END OF THE TRANSCRIPT rather than above the composer, which is where this used to
                * be. A turn that ends without an answer leaves a gap exactly where the reply was going to

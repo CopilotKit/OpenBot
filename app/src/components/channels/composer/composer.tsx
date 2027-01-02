@@ -508,6 +508,11 @@ export type ComposerProps = {
    * Defaults to `pending`, which is the right answer for a caller with no gap between the two.
    */
   stoppable?: boolean;
+  /**
+   * The turn is stopped on the person (a question, an approval, the Bot's browser), with no run going:
+   * Stop stands in the empty box, and gives way to Send the moment something is typed, a reply.
+   */
+  waitsOnPerson?: boolean;
   initialValue?: string;
   /**
    * Files a caller's queue left behind, and WHY, reported so they read as a refusal rather than
@@ -821,6 +826,7 @@ function MessageBox({
   attachmentLimits,
   initialFiles,
   stoppable,
+  waitsOnPerson,
   initialValue,
   droppedAttachments,
   // Nothing parked is the right answer for every caller without a queue, which is most of them.
@@ -3132,7 +3138,15 @@ function MessageBox({
    * Showing both would be honest and would also put two round buttons in a row on a compact
    * composer that has room for one.
    */
-  const canStop = Boolean(onStop) && (stoppable ?? pending) && !parking;
+  const canStop =
+    Boolean(onStop) &&
+    (stoppable ?? pending) &&
+    !parking &&
+    /*
+     * A turn waiting on the person, with none in flight: something typed is a message to send, so
+     * Send wins the place. Empty, the place is Stop, as Claude Code's Esc interrupts at any prompt.
+     */
+    !(waitsOnPerson && !isBusy && sendable);
   const glassFormRef = useRef<HTMLFormElement>(null);
   const fullDraft = useFullDraft(
     glassFormRef,
