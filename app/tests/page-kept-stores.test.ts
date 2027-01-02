@@ -39,6 +39,8 @@ const NOT_A_PERSONS_OWN: Record<string, string> = {
     "its messages are in personalMemory; this tells the screens drawing them",
   "app/src/components/channels/tool-line.tsx":
     "which steps are folded open: a screen's state, no words",
+  "app/src/lib/auth/signed-in-person.ts":
+    "whose the page's memory is (pageKeptFor): an id, no words; a different person forgets the page",
   "app/src/lib/bug-reports/recent-failures.ts":
     "failed requests' methods, paths and statuses, never a query or a body",
   "app/src/lib/channels/held-busy.ts":
