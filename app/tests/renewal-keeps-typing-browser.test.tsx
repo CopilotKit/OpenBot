@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
+import { compile } from "tailwindcss";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
 import { expectSettled } from "../../tests/support/settled-read";
@@ -9,6 +10,7 @@ import { meBody } from "./accounts-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { OrganizationsServed } from "./organizations-served";
+import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
@@ -27,7 +29,17 @@ import { test } from "./renderer-crash";
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/renewal-keeps-typing-browser.test.tsx
  *
  * With OPENBOT_APP_SHOTS=<dir> the page back from the round trip is saved as
- * renewal-keeps-typing-<engine>.png.
+ * renewal-keeps-typing-<engine>.png, and the offer over the open Remove dialog, styled by the app's
+ * stylesheet, as renewal-offer-<engine>-<width>.png, wide and on a phone.
+ *
+ * The way a person meets it first (renewal-stays-on-page.test.tsx has it through the app's own
+ * code): the page never leaves. Continue opens the hosted sign-in in a real window of its own, which
+ * comes back to this OpenBot signed in, tells the page and closes itself; the removal is then sent
+ * again where it was made, once. Both ways back are walked: straight back, as when the person is
+ * still signed in at OpenBot by CopilotKit, and through a sign-in page on another origin that
+ * isolates itself from its opener (Cross-Origin-Opener-Policy: same-origin), as Google's sign-in
+ * does, so the window can no longer reach the page that opened it and only the app's own channel
+ * can carry the word back.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
@@ -88,9 +100,19 @@ class HostedOpenBot {
     member("priya", "Priya Raman", "member", 3),
   ];
   private server: ReturnType<typeof Bun.serve> | undefined;
+  private signInServer: ReturnType<typeof Bun.serve> | undefined;
   origin = "";
+  /** The sign-in page of its own, on another origin, where the way back goes through one. */
+  signInOrigin = "";
 
-  constructor(private readonly script: string) {}
+  /**
+   * `throughSignInPage`: the hosted sign-in goes through a page on another origin that isolates
+   * itself from its opener, then back to this OpenBot's callback, as a sign-in at a provider does.
+   */
+  constructor(
+    private readonly script: string,
+    private readonly throughSignInPage = false,
+  ) {}
 
   start() {
     this.server = Bun.serve({
@@ -99,11 +121,67 @@ class HostedOpenBot {
       fetch: (request) => this.answer(request),
     });
     this.origin = `http://127.0.0.1:${this.server.port}`;
+    if (this.throughSignInPage) {
+      this.signInServer = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch: (request) => this.signInPage(request),
+      });
+      this.signInOrigin = `http://127.0.0.1:${this.signInServer.port}`;
+    }
     return this;
   }
 
   stop() {
     this.server?.stop(true);
+    this.signInServer?.stop(true);
+  }
+
+  /**
+   * The provider's sign-in page: the person is signed in there, so it sends the browser on to this
+   * OpenBot's callback by itself. It isolates itself from whoever opened it, as Google's does, so a
+   * window that passes through it loses its opener.
+   */
+  private signInPage(request: Request): Response {
+    const back = new URL(request.url).searchParams.get("back") ?? "/";
+    const callback = new URL("/api/auth/hosted/callback", this.origin);
+    callback.searchParams.set("returnTo", back);
+    return new Response(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sign in</title></head><body><p>Signing you in…</p><script>location.replace(${JSON.stringify(callback.href)});</script></body></html>`,
+      {
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cross-origin-opener-policy": "same-origin",
+        },
+      },
+    );
+  }
+
+  /** Back from the hosted sign-in with the proof renewed, to where the page asked, on this origin. */
+  private renewed(returnTo: string | null): Response {
+    this.proofValid = true;
+    const back = new URL(returnTo ?? "/", this.origin);
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: back.origin === this.origin ? back.href : this.origin,
+      },
+    });
+  }
+
+  /** Who is waiting to hear of the `n`th removal sent. */
+  private removals: { n: number; heard: () => void }[] = [];
+
+  /** Settles once the page has sent the `n`th removal: the server hears it, so nothing waits on the clock. */
+  removedTimes(n: number): Promise<void> {
+    if (this.removed.length >= n) return Promise.resolve();
+    return new Promise((resolve) => this.removals.push({ n, heard: resolve }));
+  }
+
+  private tell() {
+    const due = this.removals.filter((one) => this.removed.length >= one.n);
+    this.removals = this.removals.filter((one) => this.removed.length < one.n);
+    for (const one of due) one.heard();
   }
 
   /**
@@ -131,20 +209,20 @@ class HostedOpenBot {
         headers: { "content-type": "text/javascript" },
       });
     // The hosted sign-in: the person is still signed in at OpenBot by CopilotKit, so the proof is
-    // renewed with no click and the browser goes back to where it came from, on this origin.
+    // renewed with no click and the browser goes back to where it came from, on this origin; or,
+    // through a provider's sign-in page first, and back by this OpenBot's callback.
     if (path === "/api/auth/hosted/sign-in") {
-      this.proofValid = true;
-      const back = new URL(
-        url.searchParams.get("returnTo") ?? "/",
-        this.origin,
-      );
+      const returnTo = url.searchParams.get("returnTo");
+      if (!this.throughSignInPage) return this.renewed(returnTo);
+      const page = new URL("/sign-in", this.signInOrigin);
+      page.searchParams.set("back", returnTo ?? "/");
       return new Response(null, {
         status: 302,
-        headers: {
-          location: back.origin === this.origin ? back.href : this.origin,
-        },
+        headers: { location: page.href },
       });
     }
+    if (path === "/api/auth/hosted/callback")
+      return this.renewed(url.searchParams.get("returnTo"));
     if (!path.startsWith("/api/"))
       return new Response(
         `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`,
@@ -184,7 +262,8 @@ class HostedOpenBot {
     );
     if (removing && request.method === "DELETE") {
       this.removed.push({ key: request.headers.get("idempotency-key") });
-      if (!this.proofValid)
+      if (!this.proofValid) {
+        this.tell();
         return Response.json(RENEWAL, {
           status: 401,
           headers: {
@@ -192,7 +271,9 @@ class HostedOpenBot {
             "OpenBot-Sign-In": "/api/auth/hosted/sign-in",
           },
         });
+      }
       this.members = this.members.filter((one) => one.id !== removing[1]);
+      this.tell();
       return new Response(null, { status: 204 });
     }
     return Response.json(
@@ -235,6 +316,65 @@ async function bundle(): Promise<string> {
   if (!script) throw new Error("bundle has no entry point");
   return script.text();
 }
+
+const APP = join(import.meta.dir, "..");
+
+/** The directory of an installed package, from the app or the repository root. */
+function packageDir(name: string): string {
+  const dir = [
+    join(APP, "node_modules", name),
+    join(APP, "..", "node_modules", name),
+  ].find(existsSync);
+  if (!dir) throw new Error(`no package ${name}`);
+  return dir;
+}
+
+/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
+function packageStylesheet(id: string): string {
+  const parts = id.split("/");
+  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+  const dir = packageDir(name);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const subpath = `.${id.slice(name.length)}`;
+  const entry = pkg.exports?.[subpath];
+  const file =
+    typeof entry === "string"
+      ? entry
+      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
+  return join(dir, file);
+}
+
+/**
+ * The app's stylesheet, built by Tailwind for the classes on the page, as the app's build does, and
+ * laid on the page: the offer is pressed and seen as a person meets it, over the dialog's backdrop.
+ */
+async function styled(page: Page) {
+  const classes = await page.evaluate(() => [
+    ...new Set(
+      [...document.querySelectorAll("[class]")].flatMap((element) => [
+        ...element.classList,
+      ]),
+    ),
+  ]);
+  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
+  const entry = join(APP, "src", "styles.css");
+  const compiler = await compile(readFileSync(entry, "utf8"), {
+    base: dirname(entry),
+    loadStylesheet: async (id, base) => {
+      const path =
+        id === "tailwindcss"
+          ? join(tailwind, "index.css")
+          : id.startsWith(".")
+            ? join(base, id)
+            : packageStylesheet(id);
+      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+    },
+  });
+  await page.addStyleTag({ content: compiler.build(classes) });
+}
+
+const WIDE = { width: 1280, height: 800 };
+const PHONE = { width: 390, height: 844 };
 
 const browsers = new Map<string, Browser>();
 let script: string;
@@ -348,4 +488,118 @@ describe.skipIf(!asked)("Typing survives a hosted sign-in renewal", () => {
         openbot.stop();
       }
     }, 90_000);
+
+  for (const engine of engines)
+    for (const way of ["straight back", "through a sign-in page"] as const)
+      test(`the page never leaves: Continue opens the sign-in in a window of its own that comes back ${way}, tells the page and closes itself, and the removal lands once, in ${engine}`, async () => {
+        const browser = browsers.get(engine);
+        if (!browser) throw new Error(`no ${engine}`);
+        const openbot = new HostedOpenBot(
+          script,
+          way === "through a sign-in page",
+        ).start();
+        const context = await browser.newContext({
+          viewport: WIDE,
+          reducedMotion: "reduce",
+        });
+        // The page's clock runs as the real one until it is paused, below, to look past the offer's
+        // wait for the window.
+        await context.clock.install();
+        const page = await context.newPage();
+        page.on("pageerror", (error) => console.error(error));
+        try {
+          await page.goto(`${openbot.origin}${PAGE}`);
+          await page
+            .getByRole("button", { name: "Remove Sam Ortiz" })
+            .waitFor();
+          const address = new URL(page.url()).pathname;
+          // A mark on this very document: a page that left, even to come back, has lost it.
+          await page.evaluate(() => Object.assign(window, { samePage: true }));
+
+          await search(page).click();
+          await page.keyboard.insertText(SEARCH);
+          await expectSettled(() => search(page).inputValue()).toBe(SEARCH);
+          await styled(page);
+          await page.getByRole("button", { name: "Remove Sam Ortiz" }).click();
+          await page.getByRole("dialog").waitFor();
+          await styled(page);
+          await page
+            .getByRole("dialog")
+            .getByRole("button", { name: "Remove" })
+            .click();
+
+          // Asked in place, over the dialog that is still open, waiting on the removal.
+          const proceed = page.getByRole("button", { name: "Continue" });
+          await proceed.waitFor();
+          await styled(page);
+          if (shots && way === "straight back") {
+            mkdirSync(shots, { recursive: true });
+            for (const size of [WIDE, PHONE]) {
+              await page.setViewportSize(size);
+              await still(page);
+              await page.screenshot({
+                path: join(shots, `renewal-offer-${engine}-${size.width}.png`),
+              });
+            }
+            await page.setViewportSize(WIDE);
+          }
+
+          // Pressed as a person presses it, pointer and all, over the dialog's backdrop.
+          const opened = page.waitForEvent("popup");
+          await proceed.click();
+          const signIn = await opened;
+          signIn.on("pageerror", (error) => console.error(error));
+          // The window, back signed in, closes itself. If it can't, say what it shows.
+          const closed = await signIn
+            .waitForEvent("close", { timeout: 20_000 })
+            .then(
+              () => true,
+              () => false,
+            );
+          if (!closed)
+            console.error(
+              `the sign-in window stayed open at ${signIn.url()}: ${await signIn
+                .locator("body")
+                .innerText()
+                .catch(() => "")}`,
+            );
+          expect(closed).toBe(true);
+
+          // The removal, sent again where it was made, and Sam's row gone as the page reads again.
+          await openbot.removedTimes(2);
+          await page
+            .getByRole("dialog", { name: /^Remove Sam Ortiz/ })
+            .waitFor({ state: "detached" });
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Remove Sam Ortiz" }).count(),
+          ).toBe(0);
+          expect(openbot.removed).toHaveLength(2);
+          expect(openbot.removed[1]?.key).toBe(
+            openbot.removed[0]?.key as string,
+          );
+          expect(openbot.members.map((one) => one.id)).toEqual([
+            "dana",
+            "priya",
+          ]);
+
+          // The focus back on the page, past the offer's wait for a window that said nothing: the
+          // window said it's done, so nothing is offered again.
+          await page.bringToFront();
+          const now = await page.evaluate(() => Date.now());
+          await context.clock.pauseAt(now + 10);
+          await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+          await context.clock.runFor(5_000);
+          // at once: the page's clock is paused past the offer's wait, so nothing more is coming; an
+          // offer made again would be here now, and a read that waited would only wait it out.
+          expect(await proceed.count()).toBe(0);
+
+          // The page never went anywhere, and what was typed is where it was.
+          expect(await page.evaluate(() => "samePage" in window)).toBe(true);
+          expect(new URL(page.url()).pathname).toBe(address);
+          await expectSettled(() => search(page).inputValue()).toBe(SEARCH);
+        } finally {
+          await context.close();
+          openbot.stop();
+        }
+      }, 90_000);
 });
