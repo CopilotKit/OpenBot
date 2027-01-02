@@ -29,6 +29,7 @@ import {
   deploymentResponse,
   overviewResponse,
 } from "./admin-settings-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -230,14 +231,27 @@ function serve({
   };
 }
 
+/** Admin's Computers, the real route's page at its real address. */
+const ADMIN_COMPUTERS = "admin-computers";
+
 function draw(
-  ui: ReactElement,
+  ui: ReactElement | typeof ADMIN_COMPUTERS,
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
 ) {
-  const router = createRouter({
-    history: createMemoryHistory({ initialEntries: ["/"] }),
-    routeTree: createRootRoute({ component: () => ui }),
-  });
+  const router =
+    ui === ADMIN_COMPUTERS
+      ? createRouter({
+          history: createMemoryHistory({
+            initialEntries: ["/admin/computers"],
+          }),
+          routeTree: routeTreeWith(createRootRoute(), [
+            real(AdminComputersRoute),
+          ]),
+        })
+      : createRouter({
+          history: createMemoryHistory({ initialEntries: ["/"] }),
+          routeTree: createRootRoute({ component: () => ui }),
+        });
   return render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router as never} />
@@ -252,16 +266,13 @@ async function settle(ms = 250) {
   });
 }
 
-const AdminComputers = AdminComputersRoute.options
-  .component as () => ReactElement;
-
 /** The page's words for the controls that act on a computer. */
 const FOOTER = /closes the computer's browsers/;
 
 describe("the Computer pages", () => {
   test("Admin's Computers says this OpenBot has no computers for Bots, with no controls, and never asks for the list", async () => {
     const server = serve({ computers: false });
-    const view = draw(<AdminComputers />);
+    const view = draw(ADMIN_COMPUTERS);
 
     expect(await view.findByText("No computers for Bots")).toBeTruthy();
     expect(view.getByText(/Bots can't browse or run commands/)).toBeTruthy();
@@ -293,7 +304,7 @@ describe("the Computer pages", () => {
 
   test("where there are computers, Admin's Computers lists them with its controls and the idle computers", async () => {
     const server = serve({ computers: true });
-    const view = draw(<AdminComputers />);
+    const view = draw(ADMIN_COMPUTERS);
 
     expect(
       await view.findByRole("button", { name: "Stop browser" }),
@@ -309,7 +320,7 @@ describe("the Computer pages", () => {
 
   test("until the deployment has answered, the page says neither that there are no computers nor that it failed", async () => {
     const server = serve({ computers: false, deployment: "loading" });
-    const view = draw(<AdminComputers />);
+    const view = draw(ADMIN_COMPUTERS);
 
     expect(
       await view.findByRole("heading", { name: "Computers" }),
@@ -323,7 +334,7 @@ describe("the Computer pages", () => {
 
   test("a deployment that could not be read leaves the page as it was: it asks for the list", async () => {
     const server = serve({ computers: true, deployment: "failed" });
-    const view = draw(<AdminComputers />);
+    const view = draw(ADMIN_COMPUTERS);
 
     expect(
       await view.findByRole("button", { name: "Stop browser" }),

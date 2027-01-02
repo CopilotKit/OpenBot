@@ -1,9 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
-  type AnyRoute,
   createBrowserHistory,
   createRootRouteWithContext,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -24,6 +22,7 @@ import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as SignRoute } from "@/routes/sign";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * The signed-in gate, the sign-in screen and a home in the app's real frame, for
@@ -37,36 +36,11 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: () => <Outlet />,
 });
 
-const gate = AuthedRoute.options;
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  beforeLoad: gate.beforeLoad,
-  pendingComponent: gate.pendingComponent,
-  errorComponent: gate.errorComponent,
-  pendingMs: gate.pendingMs,
-  pendingMinMs: gate.pendingMinMs,
-  // What `_authed`'s own app mounts to find out, while it is open, that nobody is signed in any more.
-  component: () => (
-    <>
-      <SignedOutWatch />
-      <LiveUpdates />
-      <Outlet />
-    </>
-  ),
-} as never) as unknown as AnyRoute;
-
 /** A Bot's computer on screen: the read of who has its wheel, as the computer panel makes it. */
 function Wheel() {
   const { control } = useComputerControl("bot_1");
   return <span hidden data-wheel={control?.holder ?? ""} />;
 }
-
-const signRoute = (
-  SignRoute as unknown as {
-    update: (options: unknown) => typeof SignRoute;
-  }
-).update({ id: "/sign", path: "/sign", getParentRoute: () => rootRoute });
 
 function Home() {
   return (
@@ -90,15 +64,26 @@ const router = createRouter({
   context: { queryClient },
   parseSearch: parseSearchText,
   defaultErrorComponent: ReportedErrorComponent,
-  routeTree: rootRoute.addChildren([
-    signRoute as never,
-    authedRoute.addChildren([
-      createRoute({
-        getParentRoute: () => authedRoute,
-        path: "/",
-        component: Home,
-      } as never) as unknown as AnyRoute,
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    real(SignRoute, { take: "all" }),
+    real(AuthedRoute, {
+      take: [
+        "beforeLoad",
+        "pendingComponent",
+        "errorComponent",
+        "pendingMs",
+        "pendingMinMs",
+      ],
+      // What `_authed`'s own app mounts to find out, while it is open, that nobody is signed in any more.
+      component: () => (
+        <>
+          <SignedOutWatch />
+          <LiveUpdates />
+          <Outlet />
+        </>
+      ),
+    }),
+    under(AuthedRoute, { path: "/", component: Home }),
   ]),
 });
 

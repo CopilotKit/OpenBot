@@ -1,3 +1,4 @@
+import { jobEnded } from "@openbot/shared/job-end";
 import type { Query, QueryClient } from "@tanstack/react-query";
 import { readAgain } from "@/lib/channels/row-lists";
 import { type BotTask, taskKeys } from "./queries";
@@ -80,18 +81,41 @@ export function listFeedsCards(queryClient: QueryClient): boolean {
 }
 
 /**
+ * Whether a job's next change comes only as a word that some task moved: it was stopped or couldn't
+ * finish, and the line it ended on isn't kept yet. The server keeps that line once the job's last run
+ * has wound down, after that run's own end (`taskTurnEdge`), and says only that some task moved.
+ */
+function lineToCome(task: BotTask | null): boolean {
+  const end = jobEnded(task);
+  return (
+    end !== null &&
+    end !== "done" &&
+    !task?.ending &&
+    (task?.endings?.length ?? 0) === 0
+  );
+}
+
+/**
  * Some task moved, and the word doesn't say which (`channelId` narrows it to the tasks a conversation
  * asked for, or that run in it). The task list is read on the same word, and its answer lays every
  * card; only where no screen reads it is each card read, once.
+ *
+ * A JOB ON SCREEN WHOSE LINE IS STILL TO COME IS READ ITSELF, NOW, whatever the list does
+ * (`lineToCome`): its row, and its subthread's line and strip. Every other move of a job on screen
+ * comes at its own turn's edges (`taskTurnEdge`). The list is read to its last page, after what a
+ * screen shows, and held back while this tab's writes settle (a Stop is one), so laying that line
+ * from it kept it from the job's open subthread for seconds, and longer on a long list
+ * (`useConversationJobs`). SEEN ON 1.5 (staging). One read per such job, joined with one under way.
  */
 export function tasksMayHaveMoved(
   queryClient: QueryClient,
   channelId?: string,
 ): void {
-  if (listFeedsCards(queryClient)) return;
+  const fed = listFeedsCards(queryClient);
   for (const query of cards(queryClient)) {
     // A task this OpenBot has no such task for (`taskQueryOptions`) is never asked about again.
     if (query.state.data === null) continue;
+    if (fed && !(query.isActive() && lineToCome(taskOf(query)))) continue;
     const task = taskOf(query);
     if (
       channelId !== undefined &&

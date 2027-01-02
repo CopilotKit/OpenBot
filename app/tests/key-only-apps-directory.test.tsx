@@ -4,15 +4,16 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { Route as ComposioRoute } from "@/routes/_authed/admin/plugins/composio";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { answerAppsApi, type TodayDirectoryApp } from "./apps-api";
 import captured from "./fixtures/composio-key-apps.json";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * THE DIRECTORY SAYS WHICH APPS TAKE A KEY, BEFORE ANYBODY PRESSES ADD OR CONNECT.
@@ -75,39 +76,14 @@ function directory(): TodayDirectoryApp[] {
   }));
 }
 
-const originalOptions = { ...ComposioRoute.options };
-afterEach(() => {
-  Object.assign(ComposioRoute.options, originalOptions);
-});
-
 function renderDirectory() {
   const rootRoute = createRootRoute({ component: Outlet });
-  const authedRoute = createRoute({
-    id: "/_authed",
-    getParentRoute: () => rootRoute,
-    component: Outlet,
-  });
-  const adminRoute = createRoute({
-    path: "/admin",
-    getParentRoute: () => authedRoute,
-    component: Outlet,
-  });
-  const pluginsRoute = createRoute({
-    path: "/plugins/",
-    getParentRoute: () => adminRoute,
-    component: () => <p>the plugins index</p>,
-  });
-  const wired = (
-    ComposioRoute as unknown as {
-      update: (options: unknown) => typeof ComposioRoute;
-    }
-  ).update({
-    id: "/plugins/composio",
-    path: "/plugins/composio",
-    getParentRoute: () => adminRoute,
-  });
-  const tree = rootRoute.addChildren([
-    authedRoute.addChildren([adminRoute.addChildren([pluginsRoute, wired])]),
+  const tree = routeTreeWith(rootRoute, [
+    under(AdminRoute, {
+      path: "/plugins/",
+      component: () => <p>the plugins index</p>,
+    }),
+    real(ComposioRoute, { take: "all" }),
   ]);
   const router = createRouter({
     routeTree: tree,

@@ -10,10 +10,8 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
-  type AnyRoute,
   createMemoryHistory,
   createRootRouteWithContext,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -28,6 +26,7 @@ import { serviceTermsQueryOptions } from "@/lib/service-terms/queries";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as ConnectedAccountRoute } from "@/routes/_authed/_app/connections.$key";
 import { Route as SignRoute } from "@/routes/sign";
 import { type AppsFixture, answerAppsApi, type TodayServer } from "./apps-api";
@@ -40,6 +39,7 @@ import {
 } from "./connections-api";
 import { OrganizationsServed } from "./organizations-served";
 import { nativeFetch, pageFetch } from "./page-fetch";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -192,23 +192,6 @@ function answer(request: Request): Response {
   );
 }
 
-/*
- * The page's exported `Route` is wired under stand-in parents here, and put back after: `.update()`
- * merges into the live object, which every other file in this bun process shares.
- */
-function captureRouteState(route: object): Record<string, unknown> {
-  return { ...route, options: { ...(route as { options: object }).options } };
-}
-function restoreRouteState(
-  route: object,
-  snapshot: Record<string, unknown>,
-): void {
-  for (const key of Object.keys(route))
-    if (!(key in snapshot)) delete (route as Record<string, unknown>)[key];
-  Object.assign(route, snapshot);
-}
-const pristineRouteState = captureRouteState(ConnectedAccountRoute);
-
 beforeAll(() => {
   openbot = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: answer });
   GlobalRegistrator.register({ url: `http://127.0.0.1:${openbot.port}/` });
@@ -228,10 +211,6 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   await settleReactWork();
-  restoreRouteState(
-    ConnectedAccountRoute,
-    captureRouteState(pristineRouteState),
-  );
   queryClient.clear();
   globalThis.fetch = nativeFetch;
 });
@@ -247,62 +226,22 @@ function openApp(start: string) {
   const root = createRootRouteWithContext<RouterContext>()({
     component: Outlet,
   });
-  const gate = AuthedRoute.options as unknown as Record<string, unknown>;
-  const authed = createRoute({
-    id: "_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-    ...{ beforeLoad: gate.beforeLoad, errorComponent: gate.errorComponent },
-  } as never) as unknown as AnyRoute;
   const page = (path: string, name: string) =>
-    createRoute({
-      getParentRoute: () => authed,
-      path,
-      component: () => <h1>{name}</h1>,
-    } as never) as unknown as AnyRoute;
-  const frame = createRoute({
-    id: "_app",
-    getParentRoute: () => authed,
-    component: Outlet,
-  } as never) as unknown as AnyRoute;
-  const connections = createRoute({
-    path: "/connections",
-    getParentRoute: () => frame,
-    component: Outlet,
-  } as never) as unknown as AnyRoute;
-  const list = createRoute({
-    path: "/",
-    getParentRoute: () => connections,
-    component: () => null,
-  } as never) as unknown as AnyRoute;
-  const appPage = (
-    ConnectedAccountRoute as unknown as {
-      update: (options: unknown) => AnyRoute;
-    }
-  ).update({
-    id: "/$key",
-    path: "/$key",
-    getParentRoute: () => connections,
-  });
-  const sign = SignRoute.options as unknown as Record<string, unknown>;
-  const signIn = createRoute({
-    getParentRoute: () => root,
-    path: "/sign",
-    ...{
-      validateSearch: sign.validateSearch,
-      beforeLoad: sign.beforeLoad,
-      component: sign.component,
-    },
-  } as never) as unknown as AnyRoute;
+    under(AuthedRoute, { path, component: () => <h1>{name}</h1> });
   const router = createRouter({
-    routeTree: root.addChildren([
-      authed.addChildren([
-        page("/", "Home"),
-        page("/terms", "The terms"),
-        page("/onboarding", "Onboarding"),
-        frame.addChildren([connections.addChildren([list, appPage])]),
-      ]),
-      signIn,
+    routeTree: routeTreeWith(root, [
+      real(AuthedRoute, {
+        take: ["beforeLoad", "errorComponent"],
+        component: Outlet,
+      }),
+      page("/", "Home"),
+      page("/terms", "The terms"),
+      page("/onboarding", "Onboarding"),
+      under(AppRoute, { path: "/connections", component: () => null }),
+      real(ConnectedAccountRoute, { take: "all" }),
+      real(SignRoute, {
+        take: ["validateSearch", "beforeLoad", "component"],
+      }),
     ]),
     history: createMemoryHistory({ initialEntries: [start] }),
     context: { queryClient },

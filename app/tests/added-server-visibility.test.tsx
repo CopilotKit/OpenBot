@@ -26,6 +26,7 @@ import { addedServerControls } from "@/lib/apps/added-server";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { organizationKeys } from "@/lib/organizations/queries";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as ConnectionRoute } from "@/routes/_authed/_app/connections.$key";
 import {
   APPS_SETTING_PATH,
@@ -42,6 +43,7 @@ import {
 } from "./apps-api";
 import { answerBotsPage } from "./bots-list-server";
 import { connectionPage, connectionsCall } from "./connections-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -395,34 +397,16 @@ function drawPage(
   options: { capabilitiesKnown?: boolean } = {},
 ) {
   const root = createRootRoute({ component: Outlet });
-  const authed = createRoute({
-    id: "/_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-  });
-  const shell = createRoute({
-    id: "/_app",
-    getParentRoute: () => authed,
-    component: Outlet,
-  });
-  const list = createRoute({
-    path: "/connections",
-    getParentRoute: () => shell,
-    component: () => <p data-testid="connections">Apps</p>,
-  });
-  const page = (
-    ConnectionRoute as unknown as { update: (o: unknown) => unknown }
-  ).update({
-    id: "/connections/$key",
-    path: "/connections/$key",
-    getParentRoute: () => shell,
-  });
   const history = createMemoryHistory({
     initialEntries: [`/connections/${appId}`],
   });
   const router = createRouter({
-    routeTree: root.addChildren([
-      authed.addChildren([shell.addChildren([list, page as never])]),
+    routeTree: routeTreeWith(root, [
+      real(ConnectionRoute, { take: "all" }),
+      under(AppRoute, {
+        path: "/connections",
+        component: () => <p data-testid="connections">Apps</p>,
+      }),
     ]),
     history,
   });

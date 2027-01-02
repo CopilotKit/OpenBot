@@ -22,6 +22,7 @@ import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { Route as StartRoute } from "@/routes/_authed/_app/start.$startId";
 import { CONVERSATIONS_PATH } from "./conversations-api";
 import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 await drawHomeWithoutSidebarToggle();
@@ -99,28 +100,15 @@ async function handedHome(task: string) {
     edition: "team",
   });
   const rootRoute = createRootRoute({ component: Outlet });
-  type Wiring = Parameters<typeof StartRoute.update>[0] & {
-    id: string;
-    path: string;
-    getParentRoute: () => typeof rootRoute;
-  };
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
+    routeTree: routeTreeWith(rootRoute, [
       createRoute({
         getParentRoute: () => rootRoute,
         path: "/onboarding",
         component: () => <p>Onboarding</p>,
       }),
-      createRoute({
-        getParentRoute: () => rootRoute,
-        path: "/",
-        component: HomeRoute.options.component,
-      }),
-      StartRoute.update({
-        id: "/start/$startId",
-        path: "/start/$startId",
-        getParentRoute: () => rootRoute,
-      } as Wiring),
+      real(HomeRoute),
+      real(StartRoute, { take: "all" }),
       createRoute({
         getParentRoute: () => rootRoute,
         path: "/channel/$channelId",
@@ -167,7 +155,8 @@ test("a first task whose start fails comes back to home's box with its words and
 async function homeBeforeLoad(state: Record<string, unknown>) {
   const queryClient = new QueryClient();
   queryClient.setQueryData(deploymentKeys.capabilities(), { edition: "team" });
-  const run = HomeRoute.options.beforeLoad as unknown as (match: {
+  const run = real(HomeRoute, { take: ["beforeLoad"] }).options
+    .beforeLoad as unknown as (match: {
     context: { queryClient: QueryClient };
     preload: boolean;
     location: { pathname: string; state: Record<string, unknown> };

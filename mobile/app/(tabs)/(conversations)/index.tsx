@@ -649,7 +649,7 @@ export default function Conversations() {
             hintTextColor: muted,
             placement: "integratedButton",
             onChangeText: (event) => setQuery(event.nativeEvent.text),
-            // Open, even empty, the search offers Archived (src/subthreads/list.tsx).
+            // Open, even empty, the search offers its Show only choices, Shared and Archived (src/subthreads/list.tsx).
             onFocus: () => setSearchOpen(true),
             onCancelButtonPress: () => {
               setQuery("");

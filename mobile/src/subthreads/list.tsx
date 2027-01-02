@@ -62,7 +62,12 @@ import {
 } from "./parts";
 import { subthreadPeek } from "./peek";
 import { SubthreadPeek } from "./peek-card";
-import { archivedSearch, openRequests, subthreadPages } from "./queries";
+import {
+  narrowedSearch,
+  openRequests,
+  type ShowOnly,
+  subthreadPages,
+} from "./queries";
 import { type Group, type RowPaint, SubthreadListRow } from "./row";
 import {
   DRIVER_FILTER_EMPTY,
@@ -107,6 +112,13 @@ function rowsOf(
     .map((conversation) => listRow(conversation, waits.get(conversation.id)));
 }
 
+/** The subthreads Show only narrows to, in words: "shared", "archived", or "archived shared". */
+function kindOf(only: ShowOnly): string {
+  return [only.archived && "archived", only.shared && "shared"]
+    .filter(Boolean)
+    .join(" ");
+}
+
 /** What the undo toast offers back. */
 type Undo = { message: string; id: string; archived: boolean };
 
@@ -118,7 +130,9 @@ type Undo = { message: string; id: string; archived: boolean };
  * and the driver filter with `personalOrder`; a Bot's main chat left out and unread as the server decides it with
  * `mainConversations`; For review with `requests`. Search covers what every search covers (../search-found.ts): the
  * Bots by name, then every conversation across every Bot, a Bot's main chat included, under Bots and Conversations.
- * Archived, in search, lists the archived subthreads, where each can be unarchived.
+ * Its Show only choices, as the design's search draws them: Shared (with `listFilters`) lists the shared conversations
+ * and groups, and Archived (with `personalOrder`) the archived ones, where each can be unarchived. A shared
+ * conversation is listed under Subthreads with the rest, as the design lists it; Shared is how to see them alone.
  */
 export function SubthreadList({
   offer,
@@ -166,7 +180,10 @@ export function SubthreadList({
     review: false,
     rest: false,
   });
-  const [archivedOnly, setArchivedOnly] = useState(false);
+  const [only, setOnly] = useState<ShowOnly>({
+    shared: false,
+    archived: false,
+  });
   const [undo, setUndo] = useState<Undo | null>(null);
   // The pins in the order the person just gave them, shown while the server takes it.
   const [placing, setPlacing] = useState<string[] | null>(null);
@@ -182,19 +199,25 @@ export function SubthreadList({
     working,
   );
   const searching = query.trim().length > 0;
-  const lookArchived = personal && searchOpen && archivedOnly;
+  // Search's Show only choices, each where the server serves it: Shared with `listFilters`, Archived with
+  // `personalOrder`.
+  const shown: ShowOnly = {
+    shared: searchOpen && offer.listFilters && only.shared,
+    archived: searchOpen && personal && only.archived,
+  };
+  const narrowing = shown.shared || shown.archived;
   const search = useLoadPages(
     queries.conversationSearch(query),
-    working && searching && !lookArchived && searchable(query),
+    working && searching && !narrowing && searchable(query),
   );
   const archived = useNewestPages(
-    archivedSearch(query.trim()),
-    working && lookArchived,
+    narrowedSearch(query.trim(), shown, personal),
+    working && narrowing,
   );
   const requests = useLoad(openRequests(), working && offer.requests);
   const bots = useLoad(queries.bots(), working);
   const pull = usePull(
-    lookArchived
+    narrowing
       ? archived.refresh
       : searching
         ? search.refresh
@@ -246,17 +269,17 @@ export function SubthreadList({
   const listedBots = useListedBots(bots.data, true, working);
   const searchFound = useMemo(
     () =>
-      !lookArchived && searching && search.data && shows
+      !narrowing && searching && search.data && shows
         ? foundLines(
             searchable(query) ? botsFound(listedBots ?? [], query) : [],
             search.data.filter(shows),
           )
         : undefined,
-    [lookArchived, searching, search.data, shows, query, listedBots],
+    [narrowing, searching, search.data, shows, query, listedBots],
   );
   const found = useMemo(
     () =>
-      lookArchived
+      narrowing
         ? rowsOf(archived.data, waits, main, shows)
         : searchFound
           ? searchFound.flatMap((line) =>
@@ -265,7 +288,7 @@ export function SubthreadList({
                 : [],
             )
           : undefined,
-    [lookArchived, archived.data, searchFound, waits, main, shows],
+    [narrowing, archived.data, searchFound, waits, main, shows],
   );
 
   const failed = (failure: unknown, fallback: string) =>
@@ -529,27 +552,39 @@ export function SubthreadList({
         ? sections.review.length
         : sections.rest.length;
 
-  const archivedToggle =
-    personal && searchOpen ? (
-      <Pressable
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: archivedOnly }}
-        accessibilityLabel="Archived"
-        onPress={() => setArchivedOnly((was) => !was)}
-        className="mx-2 mb-1 h-11 flex-row items-center gap-2 self-start rounded-[3px] px-3 active:bg-fill"
+  /** One of Search's Show only choices: a checkbox the person ticks, by its name. */
+  const showOnly = (choice: keyof ShowOnly, label: string) => (
+    <Pressable
+      key={choice}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: only[choice] }}
+      accessibilityLabel={label}
+      onPress={() => setOnly((was) => ({ ...was, [choice]: !was[choice] }))}
+      className="h-11 flex-row items-center gap-2 rounded-[3px] px-3 active:bg-fill"
+    >
+      <View
+        className={cn(
+          "size-4 items-center justify-center rounded-[3px] border border-border",
+          only[choice] && "border-foreground bg-foreground",
+        )}
       >
-        <View
-          className={cn(
-            "size-4 items-center justify-center rounded-[3px] border border-border",
-            archivedOnly && "border-foreground bg-foreground",
-          )}
-        >
-          {archivedOnly ? (
-            <Icon icon={IconCheck} size={12} color="accent-background" />
-          ) : null}
-        </View>
-        <Text className="text-sm">Archived</Text>
-      </Pressable>
+        {only[choice] ? (
+          <Icon icon={IconCheck} size={12} color="accent-background" />
+        ) : null}
+      </View>
+      <Text className="text-sm">{label}</Text>
+    </Pressable>
+  );
+  // The design's Show only, in its order (Shared, then Archived), each where the server serves it.
+  const choices = searchOpen
+    ? [
+        ...(offer.listFilters ? [showOnly("shared", "Shared")] : []),
+        ...(personal ? [showOnly("archived", "Archived")] : []),
+      ]
+    : [];
+  const archivedToggle =
+    choices.length > 0 ? (
+      <View className="mx-2 mb-1 flex-row flex-wrap self-start">{choices}</View>
     ) : null;
 
   // One Bot's list starts with its main chat, its settings and New subthread, as the design's phone list does.
@@ -583,22 +618,22 @@ export function SubthreadList({
       />
     ) : null;
 
-  const searchMore = lookArchived ? archived : search;
+  const searchMore = narrowing ? archived : search;
   // A read that failed, in the server's words, until one succeeds.
-  const readError = lookArchived
+  const readError = narrowing
     ? archived.error
     : searching
       ? search.error
       : subthreads.error;
-  const empty = lookArchived ? (
+  const empty = narrowing ? (
     archived.data ? (
       <EmptyState
         icon={IconSearch}
         title="No matches"
         description={
           query.trim()
-            ? `No archived subthread has “${searchText(query)}” in its name or recent messages.`
-            : "No archived subthreads."
+            ? `No ${kindOf(shown)} subthread has “${searchText(query)}” in its name or recent messages.`
+            : `No ${kindOf(shown)} subthreads.`
         }
       />
     ) : undefined

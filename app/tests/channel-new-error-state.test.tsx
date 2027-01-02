@@ -12,7 +12,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Link,
   Outlet,
@@ -40,6 +39,7 @@ import {
   SidebarToggleStub,
 } from "./channel-new-error-state.fixture";
 import { CONVERSATIONS_PATH, problem } from "./conversations-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 const NativeResponse = globalThis.Response;
@@ -174,28 +174,8 @@ function PlusBesidePage() {
 }
 
 const rootRoute = createRootRoute({ component: PlusBesidePage });
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  component: Outlet,
-});
-const appRoute = createRoute({
-  id: "/_app",
-  getParentRoute: () => authedRoute,
-  component: Outlet,
-});
-type TestFileRouteWiring = Parameters<typeof ChannelNewRoute.update>[0] & {
-  id: string;
-  path: string;
-  getParentRoute: () => typeof appRoute;
-};
-const testChannelNewRoute = ChannelNewRoute.update({
-  id: "/channel/new",
-  path: "/channel/new",
-  getParentRoute: () => appRoute,
-} as TestFileRouteWiring);
-const routeTree = rootRoute.addChildren([
-  authedRoute.addChildren([appRoute.addChildren([testChannelNewRoute])]),
+const routeTree = routeTreeWith(rootRoute, [
+  real(ChannelNewRoute, { take: "all" }),
 ]);
 
 function renderChannelNew(

@@ -11,7 +11,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -23,6 +22,7 @@ import { Route as AdminAppRoute } from "@/routes/_authed/admin/plugins/$key";
 import { Route as AdminToolRoute } from "@/routes/_authed/admin/plugins/$key_.tools.$tool";
 import { seedAppReads } from "./apps-api";
 import { answerBotsList } from "./bots-api";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * A connector's own pages, when the apps read (listApps) fails.
@@ -39,7 +39,7 @@ import { answerBotsList } from "./bots-api";
  * THE HARNESS IS THIS REPOSITORY'S, as in `bot-app-grants-screen.test.tsx` and
  * `brokered-account-row.test.tsx`: `GlobalRegistrator` in `beforeAll`/`afterAll`, `cleanup` in
  * `afterEach`, queries off `render()`'s own return, a `QueryClient` with `retry: false`, and each
- * exported `Route` singleton captured and restored around its `.update()`.
+ * page mounted under its real id through real-route-ids.ts.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -84,73 +84,14 @@ function answeredWithout() {
   return client;
 }
 
-function captureRouteState(route: object): Record<string, unknown> {
-  return { ...route, options: { ...(route as { options: object }).options } };
-}
-
-function restoreRouteState(
-  route: object,
-  snapshot: Record<string, unknown>,
-): void {
-  for (const key of Object.keys(route)) {
-    if (!(key in snapshot)) {
-      delete (route as Record<string, unknown>)[key];
-    }
-  }
-  Object.assign(route, snapshot);
-}
-
-const routes = [AdminAppRoute, AdminToolRoute, ConnectedAccountRoute];
-const pristine = routes.map(captureRouteState);
-let snapshots: Record<string, unknown>[] = [];
-
-beforeEach(() => {
-  snapshots = pristine.map(captureRouteState);
-});
-
-afterEach(() => {
-  routes.forEach((route, index) => {
-    restoreRouteState(route, snapshots[index] ?? {});
-  });
-});
-
-type Updatable = { update: (options: unknown) => unknown };
-
 /** `/admin/plugins/$key` and `/admin/plugins/$key/tools/$tool`, at the ids their `useParams` read. */
 function renderAdmin(client: QueryClient, at: string) {
   const rootRoute = createRootRoute({ component: Outlet });
-  const authedRoute = createRoute({
-    id: "/_authed",
-    getParentRoute: () => rootRoute,
-    component: Outlet,
-  });
-  const adminRoute = createRoute({
-    path: "/admin",
-    getParentRoute: () => authedRoute,
-    component: Outlet,
-  });
-  const pluginsRoute = createRoute({
-    path: "/plugins/",
-    getParentRoute: () => adminRoute,
-    component: () => null,
-  });
-  const app = (AdminAppRoute as unknown as Updatable).update({
-    id: "/plugins/$key",
-    path: "/plugins/$key",
-    getParentRoute: () => adminRoute,
-  });
-  const tool = (AdminToolRoute as unknown as Updatable).update({
-    id: "/plugins/$key_/tools/$tool",
-    path: "/plugins/$key/tools/$tool",
-    getParentRoute: () => adminRoute,
-  });
-  const tree = rootRoute.addChildren([
-    authedRoute.addChildren([
-      adminRoute.addChildren([pluginsRoute, app as never, tool as never]),
-    ]),
-  ]);
   const router = createRouter({
-    routeTree: tree,
+    routeTree: routeTreeWith(rootRoute, [
+      real(AdminAppRoute, { take: "all" }),
+      real(AdminToolRoute, { take: "all" }),
+    ]),
     history: createMemoryHistory({ initialEntries: [at] }),
   });
   return render(
@@ -163,40 +104,10 @@ function renderAdmin(client: QueryClient, at: string) {
 /** `/connections/$key`, at the id its `useParams` reads. */
 function renderAccount(client: QueryClient) {
   const rootRoute = createRootRoute({ component: Outlet });
-  const authedRoute = createRoute({
-    id: "/_authed",
-    getParentRoute: () => rootRoute,
-    component: Outlet,
-  });
-  const appRoute = createRoute({
-    id: "/_app",
-    getParentRoute: () => authedRoute,
-    component: Outlet,
-  });
-  const connectionsRoute = createRoute({
-    path: "/connections",
-    getParentRoute: () => appRoute,
-    component: Outlet,
-  });
-  const indexRoute = createRoute({
-    path: "/",
-    getParentRoute: () => connectionsRoute,
-    component: () => null,
-  });
-  const account = (ConnectedAccountRoute as unknown as Updatable).update({
-    id: "/$key",
-    path: "/$key",
-    getParentRoute: () => connectionsRoute,
-  });
-  const tree = rootRoute.addChildren([
-    authedRoute.addChildren([
-      appRoute.addChildren([
-        connectionsRoute.addChildren([indexRoute, account as never]),
-      ]),
-    ]),
-  ]);
   const router = createRouter({
-    routeTree: tree,
+    routeTree: routeTreeWith(rootRoute, [
+      real(ConnectedAccountRoute, { take: "all" }),
+    ]),
     history: createMemoryHistory({
       // An app's key: `slack` is the Slack link's own page under Connections, which reads no plugins.
       initialEntries: ["/connections/notion"],

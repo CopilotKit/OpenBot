@@ -11,7 +11,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -33,6 +32,7 @@ import {
   updateAppBody,
 } from "./apps-api";
 import { connectionPage, connectionsCall } from "./connections-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -187,48 +187,19 @@ function draw(at = "/connections", realPage = false) {
     github: false,
   });
   const root = createRootRoute({ component: Outlet });
-  const authed = createRoute({
-    id: "/_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-  });
-  const app = createRoute({
-    id: "/_app",
-    getParentRoute: () => authed,
-    component: Outlet,
-  });
-  const list = (
-    ConnectionsRoute as unknown as { update: (o: unknown) => unknown }
-  ).update({
-    id: "/connections/",
-    path: "/connections/",
-    getParentRoute: () => app,
-  });
-  const browse = (
-    BrowseRoute as unknown as { update: (o: unknown) => unknown }
-  ).update({
-    id: "/connections/browse/composio",
-    path: "/connections/browse/composio",
-    getParentRoute: () => app,
-  });
   const page = realPage
-    ? (AppRoute as unknown as { update: (o: unknown) => unknown }).update({
-        id: "/connections/$key",
-        path: "/connections/$key",
-        getParentRoute: () => app,
-      })
-    : createRoute({
-        path: "/connections/$key",
-        getParentRoute: () => app,
+    ? real(AppRoute, { take: "all" })
+    : real(AppRoute, {
+        take: [],
         validateSearch: (search: Record<string, unknown>) => search,
         component: () => <p data-testid="app-page">the app's page</p>,
       });
   const history = createMemoryHistory({ initialEntries: [at] });
   const router = createRouter({
-    routeTree: root.addChildren([
-      authed.addChildren([
-        app.addChildren([list as never, browse as never, page as never]),
-      ]),
+    routeTree: routeTreeWith(root, [
+      real(ConnectionsRoute, { take: "all" }),
+      real(BrowseRoute, { take: "all" }),
+      page,
     ]),
     history,
   });

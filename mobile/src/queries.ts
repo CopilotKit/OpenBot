@@ -69,6 +69,7 @@ import { SEARCH_PAGE, searchText } from "./conversation-search";
 import { type LoadPages, PAGE_SIZE } from "./load-pages";
 import type { NewestLoad } from "./newest-pages";
 import { readOrder } from "./personal-order/rail-order";
+import { plainMarkdown } from "./plain-markdown";
 import type { PlanStanding } from "./shared-copy/account-places";
 import {
   type OpenRequests,
@@ -626,7 +627,13 @@ export const queries = {
         const page = await listTaskListEntries(ORGANIZATION_ID, ME, {
           limit: TASK_LIST_PAGE,
         });
-        return { entries: page.entries, counts: page.counts };
+        // A question's title is the Bot's words, markdown and all: a row says them in one line, plain.
+        const entries = page.entries.map((entry) =>
+          entry.kind === "question"
+            ? { ...entry, title: plainMarkdown(entry.title) }
+            : entry,
+        );
+        return { entries, counts: page.counts };
       } catch (error) {
         if (notOffered(error, ["ORGANIZATION_NOT_FOUND"])) return null;
         throw error;
