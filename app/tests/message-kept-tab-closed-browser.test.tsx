@@ -10,6 +10,7 @@ import {
   idsRun,
   letLostGo,
   loseRuns,
+  openConversation,
   runsOf,
   send,
   server,
@@ -271,5 +272,51 @@ describe.skipIf(!asked)("a message sent in a conversation", () => {
         await back.getByRole("button", { name: "Try again" }).count(),
       ).toBe(0);
       expect(runsOf(text)).toBe(0);
+    });
+
+  /*
+   * A SEND THAT FAILS AFTER THE PERSON WENT TO ANOTHER SCREEN. Its box is gone, so nothing took the
+   * words back, and the conversation opened again showed neither the words nor that they weren't sent.
+   */
+  for (const engine of engines)
+    test(`that fails once the person has gone to another screen is back in the box when they return, said as not sent, in ${engine}`, async () => {
+      server.scene().stored = earlier("What's on today?");
+      const page = await openConversation(engine);
+      // From Home into the conversation, so Back is the way out of it.
+      await page.goto(`${server.origin}/home?theme=light`);
+      await box(page).waitFor({ timeout: 30_000 });
+      const enter = async () => {
+        await page.getByText("Overnight job failures", { exact: true }).click();
+        await page.waitForURL(new RegExp(`/channel/${CONVERSATION}`), {
+          timeout: 30_000,
+        });
+        await page
+          .getByRole("log")
+          .getByText("Done earlier.", { exact: true })
+          .waitFor({ timeout: 30_000 });
+      };
+      await enter();
+      loseRuns();
+      const text = "Outline the launch plan.";
+      await send(page, text);
+      await does.aRunLost;
+      await page.goBack();
+      await page.getByTestId("home-page").waitFor({ timeout: 30_000 });
+      letLostGo();
+      // The page has let go of the message: it holds its copy's lock for as long as it is sending it.
+      await expectSettled(() =>
+        page.evaluate(async () =>
+          ((await navigator.locks.query()).held ?? []).some((lock) =>
+            lock.name?.includes("unsent"),
+          ),
+        ),
+      ).toBe(false);
+      await enter();
+      await expectSettled(async () => (await typed(page)).trim()).toBe(text);
+      const again = page.getByRole("button", { name: "Try again" });
+      await again.waitFor({ timeout: 30_000 });
+      await again.click();
+      await expectSettled(() => runsOf(text)).toBe(1);
+      expect(idsRun(text)).toEqual([does.lostIds[0]]);
     });
 });
