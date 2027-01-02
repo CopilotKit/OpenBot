@@ -25,6 +25,7 @@ import {
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@/components/theme-provider";
+import { connectionName } from "@/lib/ai-connection/describe";
 import type { DesktopAiConnection } from "@/lib/desktop/queries";
 import { queryClient } from "@/query-client";
 import { Route as ProvidersRoute } from "@/routes/_authed/settings/providers";
@@ -91,10 +92,31 @@ async function aiModelRow(view: ReturnType<typeof renderProviders>) {
   return view.findByRole("button", { name: /Signed in|Uses your|Connected/ });
 }
 
-test("a Claude plan shows as Anthropic, signed in with the Claude plan", async () => {
+/**
+ * The row, found by its role and its name: first the title every screen gives this connection
+ * (connectionName, from the provider and way in this kind of Desktop connection stands for), then
+ * the row's own line saying how OpenBot signs in. The title's words belong to connectionName, so a
+ * change there moves this test with every other screen instead of breaking it.
+ */
+async function rowNamed(
+  view: ReturnType<typeof renderProviders>,
+  connection: Parameters<typeof connectionName>[0],
+  said: string,
+) {
+  await view.findByRole("heading", { name: "AI providers" });
+  const title = connectionName(connection);
+  return view.findByRole("button", {
+    name: (name) => name.startsWith(title) && name.endsWith(said),
+  });
+}
+
+test("a Claude plan is named as every screen names it, signed in with the Claude plan", async () => {
   const view = renderProviders();
-  const row = await aiModelRow(view);
-  expect(row.textContent).toBe("AnthropicSigned in with your Claude plan.");
+  const row = await rowNamed(
+    view,
+    { provider: "anthropic", login: "plan" },
+    "Signed in with your Claude plan.",
+  );
   await userEvent.click(row);
   const dialog = await view.findByRole("dialog");
   expect(within(dialog).getByText("Claude plan")).toBeTruthy();
@@ -105,11 +127,14 @@ test("a Claude plan shows as Anthropic, signed in with the Claude plan", async (
   ).toBeTruthy();
 });
 
-test("an OpenAI API key shows as OpenAI with an API key, never the key", async () => {
+test("an OpenAI API key is named as every screen names it, never showing the key", async () => {
   connection = { kind: "open-ai-api-key", model: null, endpointHost: null };
   const view = renderProviders();
-  const row = await aiModelRow(view);
-  expect(row.textContent).toBe("OpenAIUses your OpenAI API key.");
+  const row = await rowNamed(
+    view,
+    { provider: "openai", login: "api-key" },
+    "Uses your OpenAI API key.",
+  );
   await userEvent.click(row);
   const dialog = await view.findByRole("dialog");
   expect(within(dialog).getByText("API key")).toBeTruthy();
@@ -123,9 +148,14 @@ test("a provider's own address shows by name, with the model named in setup", as
     endpointHost: "generativelanguage.googleapis.com",
   };
   const view = renderProviders();
-  const row = await aiModelRow(view);
-  expect(row.textContent).toBe(
-    "Google GeminiUses your Google Gemini API key. Model: gemini-3.8-flash",
+  await rowNamed(
+    view,
+    {
+      provider: "google",
+      login: "endpoint",
+      endpointHost: "generativelanguage.googleapis.com",
+    },
+    "Uses your Google Gemini API key. Model: gemini-3.8-flash",
   );
 });
 
