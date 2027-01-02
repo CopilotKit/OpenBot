@@ -27,6 +27,7 @@ import {
   useState,
 } from "react";
 import { attachmentModality } from "@/components/channels/chat-messages";
+import { listenForHeldWords } from "@/components/channels/composer/put-back";
 import type { ComposerCall } from "@/components/channels/voice-call-slot";
 import {
   IconArrowUp,
@@ -417,6 +418,12 @@ export type ComposerProps = {
    */
   onSendHeld?: () => void;
   /**
+   * Asked of every message before it is sent or parked, busy or not: true when it is held for a
+   * request waiting on the person (lib/requests/held-for.ts), and the caller has brought that request
+   * forward. Nothing is cleared, sent or queued, and the keyboard stays in the box.
+   */
+  holdsForRequest?: (draft: ComposerDraft) => boolean;
+  /**
    * A turn is in flight. It gates sending, not writing: a channel is `pending` while it is still
    * connecting and restoring its history, and the composer is on screen throughout.
    */
@@ -762,6 +769,7 @@ function MessageBox({
   onStop,
   disabled = false,
   onSendHeld,
+  holdsForRequest,
   pending = false,
   autoFocus = false,
   channelId,
@@ -2427,6 +2435,14 @@ function MessageBox({
         return;
       }
 
+      /*
+       * HELD FOR A REQUEST WAITING HERE, BUSY OR NOT (the design's R50): a message that only agrees
+       * is never sent and never queued. Queued while the Bot's run waited on an approval, a "yes"
+       * went out as a message once the approval was decided (staging, 1 Jan 2027). The words stay,
+       * the keyboard stays, and the request comes forward.
+       */
+      if (holdsForRequest?.(submitted)) return;
+
       // The message is going, sent or parked: on a touch keyboard the box lets go of the caret, so
       // the keyboard drops and the answer has the screen. See `touchTyping` above.
       if (touchTyping) {
@@ -2601,6 +2617,7 @@ function MessageBox({
       dictation.session,
       dictation.live.session,
       dismissRejections,
+      holdsForRequest,
       isBusy,
       lockedAgent,
       onQueue,
@@ -2613,6 +2630,26 @@ function MessageBox({
       touchTyping,
     ],
   );
+
+  /*
+   * WORDS HELD FOR A REQUEST COME BACK HERE (`putHeldWordsInBox`, put-back.ts): a queued "yes" the
+   * page held as the Bot's turn ended, when a request waited. Ahead of anything typed since, as a
+   * failed send's words come back; once, if the box already begins with them.
+   */
+  useEffect(() => {
+    if (channelId === undefined) return;
+    return listenForHeldWords(channelId, (words) => {
+      const held = words.trim();
+      if (!held) return;
+      setValue((current) => {
+        if (isSegmentsEmpty(current)) return [text(held)];
+        if (segmentsToPlainText(current).trimStart().startsWith(held))
+          return current;
+        return mergeAdjacentTextSegments([text(held), text(" "), ...current]);
+      });
+      if (!touchTyping) wantsFocus.current = true;
+    });
+  }, [channelId, touchTyping]);
 
   // Submit after the transcript has been committed to the latest draft. The ref is consumed
   // before invoking the normal send path, so rerenders and StrictMode cannot submit twice.

@@ -30,6 +30,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
 import { client } from "@/lib/client";
+import { afterFirstContent } from "@/lib/request-lanes";
 import { keepHeldBusy } from "./held-busy";
 
 /**
@@ -833,6 +834,15 @@ export function channelQueryOptions(channelId: string) {
         ).conversation,
       ),
   });
+}
+
+/**
+ * A conversation read only to rank what it raised, not to show it: the request dock's read of each
+ * conversation a request came from that no list holds. After what the screen shows, as a Bot's main
+ * chat opens with requests from a dozen of them (lib/request-lanes.ts).
+ */
+export function rankingConversationQueryOptions(channelId: string) {
+  return queryOptions(afterFirstContent(channelQueryOptions(channelId)));
 }
 
 /**

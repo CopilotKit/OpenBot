@@ -306,7 +306,9 @@ conversation: the step that asked keeps its line, with nothing to press.
   "go ahead" or "yes please", while a request waits on you in that conversation, it isn't sent: the
   Bot never sees it, nothing runs, and nothing is answered. The request comes forward, your words
   stay in the message box, and a screen reader hears that it still needs your answer or decision.
-  Answer it with its own buttons. Anything longer, such as "yes, but use EMEA", is sent as a message
+  That holds while your Bot is still working too: the "yes" isn't queued to go when it finishes. A
+  "yes" you queued before the request came stays in the message box instead of going. Answer the
+  request with its own buttons. Anything longer, such as "yes, but use EMEA", is sent as a message
   as usual. This works the same in the web app, OpenBot Desktop and OpenBot Mobile.
 - **Answered somewhere else.** If you answered a request in another tab or on your phone, it leaves
   the list. If your reply couldn't be sent, choose **Copy reply** or **Discard**.

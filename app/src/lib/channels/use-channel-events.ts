@@ -42,7 +42,13 @@ import {
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { apiSocketPath, socketUrl as buildSocketUrl } from "@/lib/socket-url";
 import { watchTaskEnds } from "@/lib/tasks/finished";
-import { type BotTask, taskKeys } from "@/lib/tasks/queries";
+import {
+  keepCardsWithList,
+  patchTaskSteps,
+  readTaskListsAgain,
+  tasksMayHaveMoved,
+  taskTurnEdge,
+} from "@/lib/tasks/live";
 import { forgetHeardBusy, noteBusyHeard, withOwnTurnHeld } from "./held-busy";
 import { watchConversationView } from "./on-screen";
 import {
@@ -466,57 +472,32 @@ export function applyChannelWork(
 }
 
 /**
- * A conversation's work changed, so the tasks it handed out may have too: their cards read again.
+ * What one event says about the tasks this tab shows (lib/tasks/live.ts), and no more:
+ * - a line said in a task's own conversation moves its last activity on its card, with no read;
+ * - a turn starting or ending there reads that task again, once;
+ * - the conversation's work changing with no turn moving (a task it asked for reported back, was
+ *   steered or stopped) reads the task list, which lays its cards; only where no screen reads the
+ *   list are that conversation's cards read, once each.
  *
- * A card reads its task every few seconds while the task works or waits on the person, and leaves
- * it alone once it is done or couldn't finish. A task that carries on after that (the person replied
- * in its thread, or pressed Try again) would stay Done on its card until a reload. The server says a
- * conversation's work changed whenever one of its tasks changes state, with the list's stamp
- * (`workAt`), and every card on screen reads its task again then. Cards not on screen are only
- * marked stale, and read when they are next drawn.
+ * The turns of the conversation that asked (the General Assistant answering, say) read no task: a task
+ * of its moves in its own conversation, which says so. A read under way is never thrown away: it is
+ * let finish and followed by one more, since it may have begun before the change.
+ *
+ * FOUND ON STAGING (build 344): three short turns with the General Assistant read its tasks 42 times
+ * from one tab. Every card of the conversation was read on each turn's start and end, on each work
+ * event twice, on each hint, and every three seconds by each part that drew a task while it worked.
  */
 export function refreshTaskCards(
   queryClient: QueryClient,
   activity: ChannelActivityEvent,
 ): void {
-  if (!activity.workAt) return;
-  readTasksOfConversation(queryClient, activity.channelId);
-}
-
-/**
- * THE CARDS OF ONE CONVERSATION READ THEIR TASKS AGAIN, AND A READ UNDER WAY IS NEVER THROWN AWAY.
- *
- * Every card on screen used to read its task again on any conversation's work changing, and each
- * read cancelled the one before it. Found under load, five conversations working at once: the
- * person's events came every 100 to 300 ms, a task's read took longer than that, so each card's
- * read was cancelled and started again until the events paused. A card left open read Done for 12 s
- * after its task needed the person, with no Stop on it, and every page's reads kept the server busy
- * enough that Stop itself answered in seconds. Now only the cards of the conversation the event is
- * about read again (the one that asked for a task, or the task's own), and a read already under way
- * is let finish, then read once more, since it may have begun before the change.
- */
-function readTasksOfConversation(queryClient: QueryClient, channelId: string) {
-  const cache = queryClient.getQueryCache();
-  for (const query of cache.findAll({ queryKey: taskKeys.ones })) {
-    const card = query.state.data as BotTask | null | undefined;
-    // A task this OpenBot has no such task for (`taskQueryOptions`) is never asked about again.
-    if (card === null) continue;
-    // A task with no conversation that asked for it (a check-in's) is read on any change, as before.
-    if (
-      card?.originChannelId &&
-      card.originChannelId !== channelId &&
-      card.channelId !== channelId
-    )
-      continue;
-    if (query.state.fetchStatus === "fetching") {
-      readAgainWhenLanded(queryClient, query);
-      continue;
-    }
-    void queryClient.invalidateQueries(
-      { queryKey: query.queryKey, exact: true },
-      { cancelRefetch: false },
-    );
+  patchTaskSteps(queryClient, activity.channelId, activity.lastMessageAt);
+  if (activity.busy !== undefined) {
+    taskTurnEdge(queryClient, activity.channelId);
+    return;
   }
+  if (activity.work !== undefined)
+    tasksMayHaveMoved(queryClient, activity.channelId);
 }
 
 /**
@@ -1063,6 +1044,8 @@ export function useChannelEvents() {
    * task made (lib/tasks/finished.ts).
    */
   useEffect(() => watchTaskEnds(queryClient), [queryClient]);
+  // Every card of a task laid from the task list's answer, so a word that tasks moved reads the list once.
+  useEffect(() => keepCardsWithList(queryClient), [queryClient]);
 
   useEffect(() => {
     let socket: WebSocket | undefined;
@@ -1304,17 +1287,9 @@ export function useChannelEvents() {
          * reported back, or the person told one something in its thread. Its task cards read
          * their tasks again, so a card open here says so at once, not on its next slow read.
          */
-        if (activity.work !== undefined && activity.busy === undefined) {
-          readTasksOfConversation(queryClient, activity.channelId);
-          // The lists (the Bots page, the sidebar's count) finish any read under way first.
-          void queryClient.invalidateQueries(
-            {
-              queryKey: taskKeys.all,
-              predicate: (query) => query.queryKey[1] !== "one",
-            },
-            { cancelRefetch: false },
-          );
-        }
+        // The task lists, whose answer lays the cards (`refreshTaskCards` above).
+        if (activity.work !== undefined && activity.busy === undefined)
+          readTaskListsAgain(queryClient);
 
         /*
          * A tab looking at the channel somebody just deleted in another tab.

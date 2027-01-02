@@ -341,9 +341,11 @@ import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { useWorkDockValue } from "@/lib/requests/drawn-once";
 import {
+  HELD_QUIETLY,
   type HeldFor,
   HeldForRequestError,
   heldForRun,
+  heldOnThePage,
 } from "@/lib/requests/held-for";
 import { stopRequestWorkMutationOptions } from "@/lib/requests/mutations";
 import { onTaskEnded } from "@/lib/tasks/finished";
@@ -4990,7 +4992,13 @@ export function ChannelChat({
         const held = heldForRun(error);
         if (held && (awaitingReply.current || heldRun.current !== null)) {
           heldRun.current = held;
-          return;
+          /*
+           * An expected outcome, never an error in the console: stopped here, AG-UI's client doesn't
+           * log it as "Agent execution failed" (`AgentStateMutation.stopPropagation`, which its
+           * `onError` reads though the type leaves it out). `copilotkit.runAgent` settles the same
+           * either way, and `deliver` throws `HeldForRequestError` once the run is over.
+           */
+          return HELD_QUIETLY;
         }
         // The turn's first run refused because a run was still going: said nowhere (`lockRefused`).
         if (
@@ -5288,6 +5296,11 @@ export function ChannelChat({
     });
   };
 
+  /** `holdsForRequest` and the dock's `messageSent`, as of the last draw, for a card's button. */
+  const holdsForRequestRef = useRef<(draft: ComposerDraft) => HeldFor | null>(
+    () => null,
+  );
+  const messageSentRef = useRef<(heldFor?: string) => void>(() => undefined);
   /**
    * Component buttons speak as user turns without forcing every transcript card to re-render.
    *
@@ -5305,7 +5318,25 @@ export function ChannelChat({
     (text: string) => {
       // A button a Bot drew: Bots can't run until a card is added, and the dialog says why.
       if (stopIfNeedsCard()) return;
+      /*
+       * A button's "Yes" while a request waits here is held as typed words are (`holdsForRequest`):
+       * the request comes forward, and nothing is sent or queued. Its words were never the person's
+       * to keep, so nothing goes in the box.
+       */
+      const draft = {
+        agentId: null,
+        attachments: [],
+        commandIds: [],
+        isEmpty: false,
+        text,
+      };
+      if (holdsForRequestRef.current(draft)) return;
       void sayRef.current(text).catch((error: unknown) => {
+        // Held by the server, for a request this page hadn't read yet: the same, said nowhere.
+        if (error instanceof HeldForRequestError) {
+          messageSentRef.current(error.held.requestId);
+          return;
+        }
         const turnHere =
           turnsRef.current > 0 ||
           (agentRef.current.isRunning && !replayingRef.current) ||
@@ -5850,6 +5881,26 @@ export function ChannelChat({
     inCall: call.active,
   });
   const sendFromMainChat = useMainChatSend();
+  /*
+   * "YES" WHILE A REQUEST WAITS HERE IS HELD ON THE PAGE, BEFORE IT IS SENT OR QUEUED (R50;
+   * lib/requests/held-for.ts): the server's own rule, asked of the requests the dock lists. Found on
+   * staging: with an approval waiting, the Bot's run was still going, so "yes" was queued on the page
+   * where the server never saw it, and posted once the approval was decided. Held, nothing leaves: the
+   * request comes forward, heard again, and the words stay in the box. Not a reply to a request, nor
+   * a redirect to one work, nor a message whose tags send it to another conversation: those go where
+   * they are aimed, as the server reads them.
+   */
+  const holdsForRequest = (draft: ComposerDraft): HeldFor | null => {
+    if (!requestDock.on || dockReply || redirectTo) return null;
+    const scope = mainChat.scope;
+    if (scope && scope.action !== "message" && scope.action !== "hand-off")
+      return null;
+    const held = heldOnThePage(draft, requestDock.requests, channel.id);
+    if (held) requestDock.messageSent(held.requestId);
+    return held;
+  };
+  holdsForRequestRef.current = holdsForRequest;
+  messageSentRef.current = requestDock.messageSent;
   // The new design's words in the message box, and its @ where a tag brings in another Bot.
   const redesign = useRedesign();
   // Drawn, as the channel route asks it, so the paused line and its old banner never both show.
@@ -6470,6 +6521,8 @@ export function ChannelChat({
                * above.
                */
               queueWhileBusy
+              // Except "yes" while a request waits here: held, never sent or queued (`holdsForRequest`).
+              holdsForRequest={holdsForRequest}
               // And kept by the conversation, so it outlives a switch to another one and a reload.
               queueKey={conversationQueueKey(channel.id)}
               // Where the server takes one, a queued message also reaches the Bot at its next step.
