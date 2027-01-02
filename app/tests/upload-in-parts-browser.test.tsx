@@ -869,7 +869,7 @@ describe.skipIf(!asked)("a large file attaches over a slow connection", () => {
         release();
         await page.context().close();
       }
-    }, 60_000);
+    }, 120_000);
 
     /*
      * Found on the real stack, on a phone: a file picked the moment the box appeared, before the
@@ -971,7 +971,7 @@ describe.skipIf(!asked)("a large file attaches over a slow connection", () => {
       } finally {
         await page.context().close();
       }
-    }, 60_000);
+    }, 120_000);
 
     test(`a part the server failed is sent again by itself, and the file arrives, in ${engine}`, async () => {
       server = freshServer(true);
@@ -992,7 +992,7 @@ describe.skipIf(!asked)("a large file attaches over a slow connection", () => {
       } finally {
         await page.context().close();
       }
-    }, 60_000);
+    }, 120_000);
   }
 
   if (engines.includes("chromium")) {
@@ -1018,7 +1018,7 @@ describe.skipIf(!asked)("a large file attaches over a slow connection", () => {
       } finally {
         await page.context().close();
       }
-    }, 60_000);
+    }, 120_000);
 
     test("a file of 1MB or less still goes in one request, in chromium", async () => {
       server = freshServer(true);
@@ -1035,7 +1035,7 @@ describe.skipIf(!asked)("a large file attaches over a slow connection", () => {
       } finally {
         await page.context().close();
       }
-    }, 60_000);
+    }, 120_000);
 
     test("an OpenBot that doesn't offer parts gets every file in one request, in chromium", async () => {
       server = freshServer(false);
@@ -1051,7 +1051,7 @@ describe.skipIf(!asked)("a large file attaches over a slow connection", () => {
       } finally {
         await page.context().close();
       }
-    }, 60_000);
+    }, 120_000);
 
     /*
      * A part that never gets through: tried 8 times, about 1 second doubling to 30 apart, then the

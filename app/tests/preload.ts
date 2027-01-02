@@ -21,7 +21,8 @@
  *
  * `./react-teardown` comes first: it has to evaluate React's scheduler before anything else does,
  * and from then on every `GlobalRegistrator.unregister()` settles React's work before the document
- * goes.
+ * goes. `./waits-end-with-their-test` ends a Testing Library wait with the test it is in, so one cut
+ * off by its limit does not fail its own retry.
  *
  * THE ORGANIZATION EVERY TEST WORKS IN. The app learns which organization the person is working in
  * from the server before it asks for anything else (src/lib/organizations/current.ts), and a request
@@ -31,6 +32,7 @@
  */
 
 import "./react-teardown";
+import "./waits-end-with-their-test";
 import { beforeEach, mock } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { onlineManager } from "@tanstack/react-query";

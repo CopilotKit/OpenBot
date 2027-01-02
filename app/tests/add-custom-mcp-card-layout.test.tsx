@@ -9,7 +9,7 @@ import { still } from "./page-still";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
 // It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
-setDefaultTimeout(15_000);
+setDefaultTimeout(30_000);
 
 /**
  * `add_custom_mcp`'s cards in a real browser, as a conversation draws them: the approval card

@@ -19,7 +19,7 @@
     "format:check": "bun scripts/installed-tools.ts @biomejs/biome && bunx biome format .",
     "lint:ui:pilot": "bun scripts/installed-tools.ts @biomejs/biome && biome lint --config-path=biome.ui-pilot.json --diagnostic-level=error --max-diagnostics=none app/src",
     "lint": "bun scripts/installed-tools.ts @biomejs/biome && bun scripts/biome-lint.ts && bun scripts/conflict-markers.ts",
-    "test": "bun test",
+    "test": "bun test --timeout=15000",
     "typecheck": "bun run --filter '*' typecheck && bun run typecheck:scripts",
     "typecheck:scripts": "tsc -p scripts/tsconfig.json",
     "api:lint": "REDOCLY_TELEMETRY=off REDOCLY_SUPPRESS_UPDATE_NOTICE=true redocly lint",

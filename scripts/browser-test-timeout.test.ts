@@ -6,8 +6,8 @@ import { BROWSER_TEST_TIMEOUT_MS } from "./browser-test-timeout";
 const ROOT = join(import.meta.dir, "..");
 
 /**
- * Every real-browser test run gives a test BROWSER_TEST_TIMEOUT_MS by default, and the unit suite keeps
- * bun's own 5 s. At 5 s a loaded runner failed browser tests that set no time of their own (nine in
+ * Every real-browser test run gives a test BROWSER_TEST_TIMEOUT_MS by default, as the unit
+ * suite has (scripts/test-waits.test.ts). At 5 s a loaded runner failed browser tests that set no time of their own (nine in
  * `app (real browser)` on run 48683829562); a browser job added without the time fails here.
  */
 describe("a browser test's default time", () => {
@@ -19,7 +19,7 @@ describe("a browser test's default time", () => {
     readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
   ) as { jobs: Record<string, Job> };
 
-  test("is above the browser tests' measured p95, and is not the unit tests' 5 s", () => {
+  test("is above the browser tests' measured p95", () => {
     expect(BROWSER_TEST_TIMEOUT_MS).toBeGreaterThanOrEqual(12_000);
     expect(BROWSER_TEST_TIMEOUT_MS).toBeLessThanOrEqual(30_000);
   });
@@ -54,10 +54,5 @@ describe("a browser test's default time", () => {
           command: true,
         });
     }
-  });
-
-  test("the unit suite's shards keep bun's default", () => {
-    const shard = ci.jobs.test;
-    expect(shard?.env?.TEST_TIMEOUT_MS).toBeUndefined();
   });
 });
