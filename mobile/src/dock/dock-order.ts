@@ -36,16 +36,15 @@ export type DockItem = {
    */
   botDriven?: boolean;
   /**
-   * A card drawn here that can't take an answer yet: cards asked in one step are answered one after another. Raised at
-   * the same moment as the one that can, it goes after it; where the dock chose it itself, it gives way to it. The web
-   * app's rule; the phone draws no card that takes an answer, so it never sets it.
+   * A card drawn here that can't take an answer yet: cards asked in one step are answered one after another. Where the
+   * dock chose it itself, it gives way to the one raised with it that can take an answer now. The web app's rule; the
+   * phone draws no card that takes an answer, so it never sets it.
    */
   waitsItsTurn?: boolean;
 };
 
 /** Where a request goes among those that arrive together: lower first. */
 const rank = (item: DockItem) => (item.here ? 0 : item.botDriven ? 1 : 2);
-const turn = (item: DockItem) => (item.waitsItsTurn ? 1 : 0);
 
 export type DockView = "focus" | "list" | "folded" | "reply";
 
@@ -128,36 +127,6 @@ function firstWaiting(order: readonly string[], later: ReadonlySet<string>) {
   return order.find((id) => !later.has(id)) ?? order[0] ?? null;
 }
 
-/**
- * Requests raised together follow whose turn it is: among those raised at one moment, the one that can take an answer
- * goes first, as on the web.
- */
-function turnsInOrder(
-  order: readonly string[],
-  items: ReadonlyMap<string, DockItem>,
-): string[] {
-  const sorted = [...order];
-  let start = 0;
-  while (start < sorted.length) {
-    const at = items.get(sorted[start] ?? "")?.at;
-    let end = start + 1;
-    while (end < sorted.length && items.get(sorted[end] ?? "")?.at === at)
-      end += 1;
-    if (end - start > 1) {
-      const together = sorted
-        .slice(start, end)
-        .sort(
-          (a, b) =>
-            (items.get(a)?.waitsItsTurn ? 1 : 0) -
-            (items.get(b)?.waitsItsTurn ? 1 : 0),
-        );
-      sorted.splice(start, end - start, ...together);
-    }
-    start = end;
-  }
-  return sorted;
-}
-
 /** The requests that arrived and left, and the order that keeps everybody's place. */
 function sync(
   state: DockState,
@@ -171,12 +140,12 @@ function sync(
   const known = new Set(state.order);
   const arrivals = action.items
     .filter((item) => !known.has(item.id))
-    .sort((a, b) => rank(a) - rank(b) || b.at - a.at || turn(a) - turn(b));
+    .sort((a, b) => rank(a) - rank(b) || b.at - a.at);
   const arrived = arrivals.map((item) => item.id);
   // What the chat the person is in just asked, named while a reply is written (never selected).
   const askedHere = arrivals.filter((item) => item.here).map((item) => item.id);
   // Everything that arrives joins after what is shown, before Later: nothing moves ahead of it (R46).
-  const order = laterLast(turnsInOrder([...shown, ...arrived], items), later);
+  const order = laterLast([...shown, ...arrived], later);
   const firstFill = state.order.length === 0 && order.length > 0;
 
   if (order.length === 0)
