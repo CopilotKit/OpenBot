@@ -7,6 +7,7 @@ import { getGetBotDelegationResponseMock } from "@/lib/api/generated/agents/agen
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { RUN_ENDED_UNHEARD } from "@/lib/copilot/quiet-run";
 import { MAY_HAVE_STARTED } from "@/lib/copilot/stopped-turn";
+import { FIRST_MODEL_CALL } from "../../shared/tests/run-work-cases";
 import { expectSettled } from "../../tests/support/settled-read";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
@@ -120,12 +121,19 @@ type Scene = {
    * `finishes`, with the Bot's one-line answer (`ANSWERED`).
    */
   atOnce: boolean;
-  /**
-   * Whether a run `atOnce` starts a step of its own before it fails, as a Bot connected over AG-UI
-   * does its work inside one with nothing on screen: it may have started on the work.
-   */
-  stepFirst: boolean;
+  /** What a run `atOnce` says before it fails, with nothing of it on screen. */
+  first: readonly unknown[];
+  /** Holds every join's replay back until it resolves, as a slow link does. */
+  replayHeld: PromiseWithResolvers<void> | null;
 };
+/**
+ * A step of the Bot's own, as one connected over AG-UI does its work inside one with nothing on
+ * screen: it may have started on the work.
+ */
+const OWN_STEP = [
+  { type: "STEP_STARTED", stepName: "assistant" },
+  { type: "STEP_FINISHED", stepName: "assistant" },
+];
 /** A conversation opened while its Bot works: what was asked, Stop, and its history, held back. */
 type Opening = {
   runId: string;
@@ -153,7 +161,8 @@ const fresh = (over: Partial<Scene> = {}): Scene => ({
   opening: null,
   finishes: false,
   atOnce: false,
-  stepFirst: false,
+  first: [],
+  replayHeld: null,
   ...over,
 });
 
@@ -248,13 +257,14 @@ function run(
             { type: "RUN_FINISHED", threadId, runId },
           ]
         : [
-            ...(scene.stepFirst
-              ? [
-                  { type: "STEP_STARTED", stepName: "assistant" },
-                  { type: "STEP_FINISHED", stepName: "assistant" },
-                ]
-              : []),
-            { type: "RUN_ERROR", message: scene.ending },
+            ...scene.first,
+            {
+              type: "RUN_ERROR",
+              message: scene.ending,
+              ...(scene.refusalKind
+                ? { metadata: { refusalKind: scene.refusalKind } }
+                : {}),
+            },
           ]),
     ];
     scene.recorded.push(...events);
@@ -415,6 +425,7 @@ async function answer(
   if (path.endsWith("/connect")) {
     if (scene.opening?.going) return joinGoing(scene.opening);
     if (scene.replayAfterMs > 0) await sleep(scene.replayAfterMs);
+    await scene.replayHeld?.promise;
     return stream(scene.recorded, scene.recorded.length, 0);
   }
   if (path.endsWith("/run")) return run(scene, await request.json());
@@ -862,7 +873,7 @@ describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
       test(`a turn that started a step of its own and then failed says to check, with no Try again, in ${engine}, ${window.width}px`, async () => {
         const { origin, stop } = stage({
           atOnce: true,
-          stepFirst: true,
+          first: OWN_STEP,
           ending: PROVIDER_FAILED,
         });
         const browser = browsers.get(engine);
@@ -974,6 +985,98 @@ describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
             await stop();
           }
         }, 120_000);
+
+  /*
+   * ON A SLOW LINK THE PAGE ASKS THE SERVER WHY THE RUN FAILED, and the answer never says whether it did
+   * anything first. Taken as nothing done, a turn that had done its work offered to run it again, and
+   * Try again took the place of the New conversation its sentence asked for. Until the run's own events
+   * are in, the turn says to check; once they are, they decide.
+   */
+  const LIMITED =
+    "Claude is limiting how often this account can ask. Wait a minute, then try again.";
+  const UNREADABLE =
+    "OpenBot hit an error while sending this conversation to Claude. This is a problem in OpenBot, and it has been reported. Start a new conversation to keep going.";
+  const CHECK = { says: true, tryAgain: 0, newConversation: 0 };
+  const TRY_AGAIN = { says: false, tryAgain: 1, newConversation: 0 };
+  const START_NEW = { says: false, tryAgain: 0, newConversation: 1 };
+  for (const engine of engines)
+    for (const [name, over, unheard, heard] of [
+      [
+        "had done work",
+        { ending: LIMITED, refusalKind: "rate_limit", first: OWN_STEP },
+        CHECK,
+        CHECK,
+      ],
+      [
+        "did nothing",
+        {
+          ending: LIMITED,
+          refusalKind: "rate_limit",
+          first: FIRST_MODEL_CALL,
+        },
+        CHECK,
+        TRY_AGAIN,
+      ],
+      [
+        "can only go on in a new conversation",
+        {
+          ending: UNREADABLE,
+          refusalKind: "malformed_request",
+          first: FIRST_MODEL_CALL,
+        },
+        START_NEW,
+        START_NEW,
+      ],
+    ] as const)
+      test(`a refused turn that ${name} says the right way on, live, reloaded, and on a slow link before and after its events arrive, in ${engine}`, async () => {
+        const { origin, scene, stop } = stage({ atOnce: true, ...over });
+        const page = await phone(engine);
+        const stopped = page.getByTestId("transcript-stopped");
+        const shown = async () => ({
+          says: (await stopped.innerText()).includes(MAY_HAVE_STARTED),
+          tryAgain: await stopped
+            .getByRole("button", { name: "Try again" })
+            .count(),
+          newConversation: await stopped
+            .getByRole("link", { name: "New conversation" })
+            .count(),
+        });
+        const shot = (step: string) =>
+          shoot(page, `way-on-${name.replaceAll(" ", "-")}-${step}-${engine}`);
+        const opens = async () => {
+          await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
+          await stopped.waitFor({ timeout: 20_000 });
+          await composer(page);
+        };
+        try {
+          await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
+          await send(page, ASKED);
+          await stopped.waitFor({ timeout: 15_000 });
+          await composer(page);
+          await expectSettled(shown).toEqual(heard);
+          await shot("1-live");
+
+          await opens();
+          await expectSettled(shown).toEqual(heard);
+          await shot("2-reloaded");
+
+          // The join's replay never comes: the server's word is all the page has.
+          scene.replayHeld = Promise.withResolvers<void>();
+          await opens();
+          await expectSettled(shown).toEqual(unheard);
+          await shot("3-slow");
+
+          // And then it comes.
+          scene.replayHeld.resolve();
+          await expectSettled(shown).toEqual(heard);
+          await shot("4-slow-then-heard");
+          await expectSettled(() => page.getByText(ASKED).count()).toBe(1);
+        } finally {
+          scene.replayHeld?.resolve();
+          await page.close();
+          await stop();
+        }
+      }, 120_000);
 
   /* A server from before it said why a run failed: the turn says it stopped part way, as before. */
   for (const engine of engines)
