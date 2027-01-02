@@ -74,8 +74,8 @@ import { INBOX_WORDS } from "@/lib/inbox/words";
 import { keepsPlace } from "@/lib/list-place";
 import {
   failureToastType,
+  failureWords,
   loadFailure,
-  loadFailureText,
 } from "@/lib/load-failure";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
 import { relativeTimeShort } from "@/lib/relative-time";
@@ -307,7 +307,7 @@ function rowPreview(
 function said(error: Error) {
   toast.add({
     type: failureToastType(error),
-    description: loadFailureText(error, error.message),
+    description: failureWords(error),
   });
 }
 

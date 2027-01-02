@@ -55,7 +55,8 @@ export function useSwitchOrganization({
       }
       switching.mutate(organizationId, {
         onSuccess: forgetSwitchUnfinished,
-        // In the server's own sentence, one at a time, a hold said calmly (switch-unfinished.ts).
+        // By the rule every press says its failure by, one at a time, a hold said calmly
+        // (switch-unfinished.ts).
         onError: saySwitchUnfinished,
       });
     },

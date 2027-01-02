@@ -105,9 +105,20 @@ channels:
       conversations it shows and whether the person can see them
       (conversationView), so a Bot's run counts as watched only while its own
       conversation is on screen. Anything else a client sends is ignored.
-      Nothing is replayed: on opening the socket, and again on a resync
-      message, a client reads its conversations afresh over REST, and
-      whatever else it shows.
+      On opening the socket, and again on a resync message, a client reads
+      its conversations afresh over REST, and whatever else it shows. A
+      client that opened it with the capability resume-cursor may instead,
+      on opening it again, pick up where it left off: every message it could
+      miss carries a cursor, the client keeps the last one it read, and it
+      names that cursor in resumeFrom when it opens the socket again. The
+      server then sends again, in order, what that person was sent after it
+      and may still see, followed by conversationCursor with resumed true,
+      and the client reads nothing afresh. When it can't (a cursor it no
+      longer keeps or never gave, something after it that is no longer
+      theirs to see, or it can't say what was missed), it sends only
+      conversationCursor with resumed false, and the client reads afresh as
+      above. A server that sends no conversationCursor on opening does not
+      resume, and the client reads afresh as above.
     servers:
       - $ref: "#/servers/openbot"
     parameters:
@@ -131,9 +142,24 @@ channels:
                 socket reads: conversation-work-turn, a conversation's work
                 can name the person's own turn (ConversationWork);
                 data-changed, the socket is sent dataChanged;
-                artifact-activity, the socket is sent artifactActivity; and
+                artifact-activity, the socket is sent artifactActivity;
                 shared-conversations, the socket is told about shared
-                conversations, which it is not sent at all without it.
+                conversations, which it is not sent at all without it; and
+                resume-cursor, the socket's messages carry a cursor, it is
+                sent conversationCursor, and it may be opened with
+                resumeFrom.
+            resumeFrom:
+              type: string
+              maxLength: 200
+              description: >-
+                The cursor of the last message the client read on its last
+                socket in this organization (the cursor of a
+                conversationActivity, dataChanged, conversationTurn or
+                conversationCursor), to be sent again what came after it.
+                Optional, and read only with the capability resume-cursor:
+                without it the socket opens as it always has, and a cursor
+                the server can't use is answered with conversationCursor,
+                resumed false.
             client:
               type: string
               maxLength: 200
@@ -162,6 +188,8 @@ channels:
         $ref: "#/components/messages/ConversationPresence"
       conversationTyping:
         $ref: "#/components/messages/ConversationTyping"
+      conversationCursor:
+        $ref: "#/components/messages/ConversationCursor"
   artifactEvents:
     address: /api/v2/organizations/{organizationId}/artifacts/{artifactId}/events
     title: Artifact events
@@ -648,6 +676,7 @@ operations:
       - $ref: "#/channels/conversationEvents/messages/conversationTurn"
       - $ref: "#/channels/conversationEvents/messages/conversationPresence"
       - $ref: "#/channels/conversationEvents/messages/conversationTyping"
+      - $ref: "#/channels/conversationEvents/messages/conversationCursor"
   receiveConversationView:
     action: receive
     title: Hear which conversations a person has on screen
@@ -1093,6 +1122,15 @@ components:
         conversations afresh.
       payload:
         $ref: "#/components/schemas/ConversationResync"
+    ConversationCursor:
+      name: conversationCursor
+      title: Cursor
+      summary: >-
+        Where the client is now, to name in resumeFrom if the socket drops:
+        on opening, whether it picked up where it left off; and now and then
+        on a quiet socket, a newer cursor to keep.
+      payload:
+        $ref: "#/components/schemas/ConversationCursor"
     ConversationView:
       name: conversationView
       title: Conversation view
@@ -1584,6 +1622,44 @@ components:
           description: >-
             The conversation's run after the change, beside driver. Runs only go
             up: keep the message with the higher run.
+        cursor:
+          $ref: "#/components/schemas/EventCursor"
+    EventCursor:
+      type: string
+      maxLength: 200
+      description: >-
+        Where this message stands among what the socket's person is sent,
+        to name in resumeFrom when the socket is opened again. Opaque: a
+        client keeps it as it came and compares it with nothing but another
+        message's, for being the same. A message sent again on resuming
+        carries the cursor it had the first time, so a client that already
+        read one with that cursor skips it. Only on a socket opened with the
+        capability resume-cursor.
+    ConversationCursor:
+      type: object
+      description: >-
+        Where the client stands now. Sent only on a socket opened with the
+        capability resume-cursor: first of all on opening, with resumed, and
+        now and then on a quiet socket without it, so the cursor a client
+        keeps stays one the server can resume from.
+      required:
+        - type
+        - cursor
+      properties:
+        type:
+          type: string
+          const: conversationCursor
+        cursor:
+          $ref: "#/components/schemas/EventCursor"
+        resumed:
+          type: boolean
+          description: >-
+            Only on the first message after opening. True: the socket was
+            opened with resumeFrom, and everything the person was sent after
+            it that they may still see was sent again, just before this.
+            False: nothing was sent again, because there was no resumeFrom or
+            the server couldn't use it; read afresh everything the socket
+            keeps current.
     ConversationWork:
       type: object
       description: Something a conversation is waiting on.
@@ -1726,7 +1802,9 @@ components:
           description: >-
             The Bot it is about, when it is about one: a client showing
             another Bot need not read again. Absent when it is about several,
-            or none.
+            or none, and on a message sent again on resuming.
+        cursor:
+          $ref: "#/components/schemas/EventCursor"
     ArtifactAccessChanged:
       type: object
       description: >-
@@ -1780,13 +1858,15 @@ components:
         socket opened with the capability shared-conversations, to the
         conversation's members, whenever a turn changes state. It is a cue to
         read the line again (listConversationMessages) and to join the run's
-        stream (createConversationJoinToken with botId) or leave it. Nothing
-        is replayed.
+        stream (createConversationJoinToken with botId) or leave it. Sent
+        again only on resuming (resumeFrom).
       required:
         - conversationId
         - organizationId
         - turn
       properties:
+        cursor:
+          $ref: "#/components/schemas/EventCursor"
         conversationId:
           type: string
           description: The shared conversation.

@@ -4,6 +4,7 @@ import { dismissCheckInItem } from "./api/generated/check-ins/check-ins";
 import { createPendingHides, type PendingHides } from "./pending-hide";
 import { KINDS } from "./queries";
 import { readAgain } from "./query-client";
+import { pressSaid } from "./unsent";
 
 /**
  * A screen's hides with Undo (./pending-hide.ts): an item swiped away leaves the list at once and is sent once Undo has
@@ -23,11 +24,7 @@ export function usePendingHides(
       readAgain(KINDS.needsYou);
     },
     (failure) =>
-      said.current(
-        failure instanceof Error
-          ? failure.message
-          : "Couldn't hide it. Try again.",
-      ),
+      said.current(pressSaid(failure, "Couldn't hide it. Try again.")),
   );
   const hides = held.current;
   const state = useSyncExternalStore(

@@ -93,11 +93,24 @@ export type ConversationServer = {
   holdsRuns: (on: boolean) => void;
   /** Ends the run under way that `holdsRuns` kept open, its answer finished, as the Bot ending its turn. */
   finishRun: () => void;
+  /** More words of the answer under way that `holdsRuns` kept open, as the Bot streams them. */
+  streamOn: (delta: string) => void;
   /**
    * A turn sent from another device, as the person's `text`: under way on the server, its first
    * words streamed, until `finish` ends it. So a test can send while a turn it did not start goes on.
    */
   elsewhere: (text: string) => { finish: () => void };
+  /**
+   * A run the server starts on its own, as it runs a job's turn on the job's queue: nothing on the
+   * page asked for it, and the conversation's work doesn't list it. Under way at once, its `events`
+   * (a step, say) streamed to whoever joins, and kept so until `finish`, which streams `last` and
+   * ends it.
+   */
+  serverRun: (events: Record<string, unknown>[]) => {
+    /** More of the run, as it streams, without ending it. */
+    send: (more: Record<string, unknown>[]) => void;
+    finish: (last?: Record<string, unknown>[]) => void;
+  };
   /**
    * From here on, the thread's gateway holds what a join replays (the replay and its end), as a slow
    * replay on a long thread does, until the function handed back is called.
@@ -157,6 +170,8 @@ export async function startConversationServer({
   let origin = "";
   let minted = 0;
   let seq = 0;
+  /** Runs the server started on its own (`serverRun`), for their ids. */
+  let served = 0;
   const replay = latch();
 
   /** A fresh join token, as the runtime hands one out on every run and connect. */
@@ -547,6 +562,22 @@ export async function startConversationServer({
         send("stream_idle", { latestEventId: `event-${seq}` });
       scene.listeners.clear();
     },
+    streamOn: (delta) => {
+      const run = scene.current;
+      if (!run || run.over) throw new Error("no answer under way");
+      const messageId = `reply-${run.id}`;
+      emit(run, { type: "TEXT_MESSAGE_CONTENT", messageId, delta });
+      // The thread holds the answer as far as it has come, as the runtime stores it.
+      scene.stored = scene.stored.map((message) =>
+        typeof message === "object" &&
+        message !== null &&
+        "id" in message &&
+        message.id === messageId &&
+        "content" in message
+          ? { ...message, content: `${message.content}${delta}` }
+          : message,
+      );
+    },
     elsewhere: (text) => {
       // Started as a turn sent from another device: under way, and kept so until `finish`.
       const was = holdsRuns;
@@ -564,6 +595,28 @@ export async function startConversationServer({
           emit(run, { type: "TEXT_MESSAGE_END", messageId: `reply-${runId}` });
           emit(run, { type: "RUN_FINISHED" });
           run.over = true;
+          for (const send of scene.listeners)
+            send("stream_idle", { latestEventId: `event-${seq}` });
+          scene.listeners.clear();
+        },
+      };
+    },
+    serverRun: (events) => {
+      served += 1;
+      const run: Run = { id: `server-run-${served}`, events: [], over: false };
+      scene.current = run;
+      emit(run, { type: "RUN_STARTED" });
+      for (const event of events) emit(run, event);
+      return {
+        send: (more) => {
+          if (!run.over) for (const event of more) emit(run, event);
+        },
+        finish: (last = []) => {
+          if (run.over) return;
+          for (const event of last) emit(run, event);
+          emit(run, { type: "RUN_FINISHED" });
+          run.over = true;
+          if (scene.current !== run) return;
           for (const send of scene.listeners)
             send("stream_idle", { latestEventId: `event-${seq}` });
           scene.listeners.clear();

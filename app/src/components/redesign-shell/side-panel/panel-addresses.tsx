@@ -1,3 +1,4 @@
+import { PEOPLE_IN_GROUP } from "@openbot/shared/people-actions";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { type ComponentProps, useEffect, useRef } from "react";
 import { useArtifactsPanel } from "@/components/artifacts/panel/artifacts-panel";
@@ -370,7 +371,7 @@ const People: PanelRestorer = (props) => {
         : () =>
             panel.open(
               { name: PEOPLE_PANEL, chat, bot: null },
-              "People in this conversation",
+              PEOPLE_IN_GROUP,
               <SharedPeoplePanel
                 channelId={chat}
                 onLeft={() => panel.close({ focus: false })}
