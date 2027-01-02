@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
-import { repairUnansweredToolCalls } from "../src/lib/copilot/repair-history";
+import {
+  repairUnansweredToolCalls,
+  withStoredAnswers,
+} from "../src/lib/copilot/repair-history";
+import { ANSWERED_EARLY, lookupsStored } from "./parallel-lookups.fixture";
 
 /**
  * A stored thread must remain provider-valid even when a tool call lost its result.
@@ -50,6 +54,60 @@ describe("repairing a history before it is sent", () => {
       "assistant",
       "tool",
       "user",
+    ]);
+  });
+
+  test("late parallel answers stay with the step, just as when read from storage", () => {
+    const stored = lookupsStored("asked") as Message[];
+    const partial = lookupsStored("asked", ANSWERED_EARLY) as Message[];
+    const followUp: Message = {
+      id: "next",
+      role: "user",
+      content: "Which issues came first?",
+    };
+    const readBack = withStoredAnswers([...partial, followUp], stored);
+    const late = stored
+      .filter((message) => message.role === "tool")
+      .slice(ANSWERED_EARLY);
+
+    // All the answers are already here, but the last searches finished
+    // after the person asked again. The engine drops them where they sit.
+    const repaired = repairUnansweredToolCalls([
+      ...partial,
+      followUp,
+      ...late.toReversed(),
+    ]);
+    expect(repaired).toEqual(readBack);
+    expect(repaired.at(-2)).toBe(late.at(-1));
+    expect(repaired.at(-1)).toBe(followUp);
+    expect(repairUnansweredToolCalls(repaired)).toBe(repaired);
+  });
+
+  test("an app reminder between a call and its answer does not start a new turn", () => {
+    const messages: Message[] = [
+      { id: "a1", role: "assistant", content: "", toolCalls: [call("c1")] },
+      {
+        id: "note",
+        role: "user",
+        content: "<system-reminder>Update the person.</system-reminder>",
+      },
+      { id: "t1", role: "tool", toolCallId: "c1", content: "done" },
+    ];
+    expect(repairUnansweredToolCalls(messages)).toBe(messages);
+  });
+
+  test("the first answer after the call still wins over an earlier copy", () => {
+    const messages: Message[] = [
+      { id: "stale", role: "tool", toolCallId: "c1", content: "old" },
+      { id: "a1", role: "assistant", content: "", toolCalls: [call("c1")] },
+      { id: "u2", role: "user", content: "what happened?" },
+      { id: "t1", role: "tool", toolCallId: "c1", content: "done" },
+      { id: "copy", role: "tool", toolCallId: "c1", content: "again" },
+    ];
+    expect(repairUnansweredToolCalls(messages).map((m) => m.id)).toEqual([
+      "a1",
+      "t1",
+      "u2",
     ]);
   });
 
