@@ -13,7 +13,10 @@ import { redesignOffered } from "./-redesign-old-address";
 export const Route = createFileRoute("/_authed/_app/chief-of-staff/made")({
   beforeLoad: async ({ context }) => {
     if (await redesignOffered(context.queryClient))
-      throw redirect({ to: "/settings/notifications/checks/made", replace: true });
+      throw redirect({
+        to: "/settings/notifications/checks/made",
+        replace: true,
+      });
   },
   loader: ({ context }) =>
     context.queryClient

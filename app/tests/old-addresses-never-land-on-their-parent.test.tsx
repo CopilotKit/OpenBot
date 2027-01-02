@@ -44,7 +44,11 @@ setDefaultTimeout(180_000);
  */
 
 /** The families of old addresses the rule holds, as the route tree names them. */
-const FAMILIES = ["/bots/$agentId/", "/chief-of-staff", "/settings/chief-of-staff"];
+const FAMILIES = [
+  "/bots/$agentId/",
+  "/chief-of-staff",
+  "/settings/chief-of-staff",
+];
 
 /**
  * Old pages that do land where their parent does, each because the new design holds the same thing

@@ -102,7 +102,10 @@ beforeAll(() => {
           allowed: true,
           nextCursor: null,
         });
-      if (method === "PATCH" && url.pathname === `${CHECK_INS_PATH}/${FOCUS.id}`) {
+      if (
+        method === "PATCH" &&
+        url.pathname === `${CHECK_INS_PATH}/${FOCUS.id}`
+      ) {
         focus = { ...focus, ...(sent.body as Partial<CheckIn>) };
         return Response.json({ checkIn: focus });
       }
@@ -124,20 +127,11 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-/** Queries over the whole page, read once the page's document is registered. */
-const screen = {
-  findByRole: (...args: Parameters<ReturnType<typeof within>["findByRole"]>) =>
-    within(document.body).findByRole(...args),
-  findByText: (...args: Parameters<ReturnType<typeof within>["findByText"]>) =>
-    within(document.body).findByText(...args),
-  getByText: (...args: Parameters<ReturnType<typeof within>["getByText"]>) =>
-    within(document.body).getByText(...args),
-  queryByRole: (
-    ...args: Parameters<ReturnType<typeof within>["queryByRole"]>
-  ) => within(document.body).queryByRole(...args),
-};
+/** Queries over the whole page, bound once the page's document is registered (in drawFinding). */
+let screen: ReturnType<typeof within>;
 
 function drawFinding() {
+  screen = within(document.body);
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ["/"] }),
     routeTree: createRootRoute({

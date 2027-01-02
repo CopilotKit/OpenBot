@@ -102,7 +102,10 @@ export const BOT_SETTINGS_PAGES = {
     parent: "proactivity",
     today: "/proactivity/reports-to",
   },
-  proactivitySchedule: { parent: "proactivity", today: "/proactivity/schedule" },
+  proactivitySchedule: {
+    parent: "proactivity",
+    today: "/proactivity/schedule",
+  },
   proactivityAddFocus: {
     parent: "proactivity",
     today: "/proactivity/focuses/new",

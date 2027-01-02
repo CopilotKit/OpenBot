@@ -58,7 +58,10 @@ export function MorningBriefPage() {
           {last ? (
             <>
               <Separator />
-              <LastBriefRow at={last} briefId={brief.data?.lastBriefId ?? null} />
+              <LastBriefRow
+                at={last}
+                briefId={brief.data?.lastBriefId ?? null}
+              />
             </>
           ) : null}
         </PageRows>

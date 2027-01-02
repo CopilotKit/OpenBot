@@ -325,7 +325,10 @@ export function FindingPage({ itemId }: { itemId: string }) {
                   data-finding-act="stop-checking"
                   disabled={busy || stop.isPending}
                   onClick={() =>
-                    stop.mutate({ setting: checkIn, change: { kind: "toggle" } })
+                    stop.mutate({
+                      setting: checkIn,
+                      change: { kind: "toggle" },
+                    })
                   }
                   type="button"
                 >
@@ -364,7 +367,9 @@ export function FindingPage({ itemId }: { itemId: string }) {
         )}
         {(work.error ?? reply.error ?? restore.error ?? stop.error) ? (
           <p className="inbox-note" role="alert">
-            {failureSaid(work.error ?? reply.error ?? restore.error ?? stop.error)}
+            {failureSaid(
+              work.error ?? reply.error ?? restore.error ?? stop.error,
+            )}
           </p>
         ) : null}
       </article>

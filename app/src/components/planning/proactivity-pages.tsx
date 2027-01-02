@@ -40,8 +40,7 @@ export function useProactivityInPanelValue(
   const plan = usePlanPanel();
   return useMemo(
     () => ({
-      open: (page, arg) =>
-        plan.openProactivityPage(botId, page, { chat }, arg),
+      open: (page, arg) => plan.openProactivityPage(botId, page, { chat }, arg),
       back: () => panel.back(),
     }),
     [plan, panel, botId, chat],
@@ -133,7 +132,10 @@ function FocusPage({
   return (
     <div className={cn("contents", WHOLE_ROWS)}>
       <CheckInPage
-        back={{ to: "/bots/$agentId/proactivity", params: { agentId: agent.id } }}
+        back={{
+          to: "/bots/$agentId/proactivity",
+          params: { agentId: agent.id },
+        }}
         botName={naming.from(agent.id, agent.name)}
         key={setting.id}
         off={off}
