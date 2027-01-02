@@ -298,7 +298,8 @@ test("a line the person opened stays open when it is drawn again, and a reload f
 
 test("a command still running shimmers on its line, and goes still when it is done", async () => {
   const view = render(transcript(conversation([ranCommand("run-3")]), true));
-  const running = await foldOf(view, "Ran a command");
+  // The block is named by the same words as its line: under way, it is still running.
+  const running = await foldOf(view, "Running a command");
   expect(running.open).toBe(false);
   // A screen reader, which hears no shimmer, is told it is under way.
   expect(lineOf(running)).toBe(`Running a command${COMMAND}In progress`);

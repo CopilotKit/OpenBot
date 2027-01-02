@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
+import { TopBanners } from "@/components/layout/top-banners";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
@@ -25,7 +26,8 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
 /**
- * A conversation with a Bot in the app's frame, for chat-look-browser.test.tsx: the real conversation
+ * A conversation with a Bot in the app's frame, for chat-look-browser.test.tsx and
+ * chat-last-item-clears-browser.test.tsx: the real conversation
  * (`ChannelChat`) with the runtime client the app uses, and the Bot's hand-off renderer the app
  * mounts with it (`OrchestrationTools`), so a `delegate` call in its history draws the hand-off row.
  * What the server answers comes from the test.
@@ -70,12 +72,25 @@ queryClient.setQueryData<InfiniteData<ChannelPage>>(channelKeys.list(), {
   pageParams: [""],
 });
 
+/*
+ * With `?banner` in the address, the page sits under the new frame's banner strip (`TopBanners`), as
+ * in the app: the offer to turn on notifications is then drawn there, above the page, rather than in
+ * the message box.
+ */
+const banner = new URLSearchParams(window.location.search).has("banner");
+
 const rootRoute = createRootRoute({
   component: () => (
     <SidebarShell className="h-svh overflow-hidden">
       <AppSidebar />
       <SidebarInset className="min-h-0 overflow-hidden">
-        <Outlet />
+        {banner ? (
+          <TopBanners>
+            <Outlet />
+          </TopBanners>
+        ) : (
+          <Outlet />
+        )}
       </SidebarInset>
     </SidebarShell>
   ),

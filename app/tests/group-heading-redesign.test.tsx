@@ -8,6 +8,7 @@
  */
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { PEOPLE_IN_GROUP } from "@openbot/shared/people-actions";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -315,7 +316,7 @@ test("a plain group is headed the same way, keeps its Private tag, and opens the
     await view.findByRole("button", { name: "2 people · 2 Bots" }),
   );
   const panel = await view.findByRole("complementary", {
-    name: "People in this conversation",
+    name: PEOPLE_IN_GROUP,
   });
   await within(panel).findByRole("list", { name: "People" });
   expect(

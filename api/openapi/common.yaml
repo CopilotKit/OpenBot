@@ -124,8 +124,10 @@ info:
     its step by threadId and toolCallId; `conversation-work-turn`, a
     conversation's work can name the person's own turn that the server is
     carrying on (kind turn); and, on the conversation events socket only,
-    `data-changed`, the socket is sent dataChanged, and `artifact-activity`,
-    the socket is sent artifactActivity (api/asyncapi.yaml); and
+    `data-changed`, the socket is sent dataChanged, `artifact-activity`,
+    the socket is sent artifactActivity, and `resume-cursor`, the socket's
+    messages carry a cursor and it may pick up where it left off when it is
+    opened again (api/asyncapi.yaml); and
     `shared-conversations`, shared conversations are sent: listed, read by
     their id, and told about on the conversation events socket. Without it
     one with two or more Bots is answered as the group conversation it would

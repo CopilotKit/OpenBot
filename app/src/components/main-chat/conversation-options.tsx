@@ -53,7 +53,7 @@ import {
   useSharedConversations,
 } from "@/lib/deployment/queries";
 import { COORDINATOR_WORDS } from "@/lib/inbox/design-words";
-import { failureToastType, loadFailureText } from "@/lib/load-failure";
+import { failureToastType, failureWords } from "@/lib/load-failure";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 import { queryClient as appQueryClient } from "@/query-client";
 import { takeOptionsAsk } from "./conversation-options-request";
@@ -204,7 +204,7 @@ function findListed(
 export function said(error: Error) {
   toast.add({
     type: failureToastType(error),
-    description: loadFailureText(error, error.message),
+    description: failureWords(error),
   });
 }
 
