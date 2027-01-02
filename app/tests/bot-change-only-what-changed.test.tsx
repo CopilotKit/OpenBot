@@ -218,10 +218,10 @@ test("a tab that read the Bot again after the other tab's change still sends onl
   await act(async () => {
     await queryClient.invalidateQueries({ queryKey: agentKeys.all });
   });
-  await settleReactWork();
-  expect(
-    (view.getByLabelText("What it does") as HTMLTextAreaElement).value,
-  ).toBe(TAB_A_DOES);
+  // The read can finish before the second tab renders the new value.
+  expect(await view.findByDisplayValue(TAB_A_DOES)).toBe(
+    view.getByLabelText("What it does"),
+  );
 
   await tabBRenames(view);
 
