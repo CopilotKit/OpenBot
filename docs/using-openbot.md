@@ -462,11 +462,12 @@ At the top are the Bot's orb, its name and what it does. Under them:
   artifact you can open, in the panel: **Pinned**, then **Other artifacts**. Each says its kind and
   who can open it.
 - **Notifications** sets how much of the Bot's work reaches you: everything, only when it needs
-  you, or nothing but badges. While this browser's notifications are off, **Browser notifications**
-  comes next, with **Turn on**: the same as turning them on in a conversation or in Settings, so
-  you hear when a Bot needs you (on an iPhone or iPad, it says what to do first). Under it are where
-  updates go for every Bot, and the places outside OpenBot where you can continue a conversation
-  with the Bot.
+  you, or nothing but badges. **Notifications in this browser** comes next, the same row as in
+  Settings → Notifications: its switch turns them on or off, so you hear when a Bot needs you. When
+  your browser blocks them, it says to allow them in the browser's settings for this site; on an
+  iPhone or iPad, it says to add OpenBot to the Home Screen first; and in a browser that can't show
+  them, it says so. Under it are where updates go for every Bot, and the places outside OpenBot
+  where you can continue a conversation with the Bot.
 - **Approvals** has your rules for this Bot, **Approval mode** for every Bot, and **Connector
   actions**, which opens Plugins.
 - **Hide from my list** takes the Bot off your list of Bots, and **Show in my list** brings it back.
