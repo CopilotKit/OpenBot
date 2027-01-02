@@ -236,6 +236,40 @@ test("a question opens in place with the question once, its chips and a reply bo
   expect(railInbox()?.querySelector("b")?.textContent).toBe("6");
 }, 60_000);
 
+test("a Bot's question with bold and a list: the row says it in plain words, and opened it is drawn as the chat draws it", async () => {
+  // Word for word as a Bot asked it on a live run, whole as the request's subject and the row's title.
+  world.asked = [
+    "Which venue should I **book** for the offsite?",
+    "",
+    "- Lisbon: river view, 40 seats",
+    "- Porto: old town, 30 seats",
+    "- Madrid: near the airport, 50 seats",
+  ].join("\n");
+  viewport(DESKTOP);
+  openInbox();
+  const { row, group } = await openQuestion();
+  // The row's title, in one line: its plain words, never the Bot's `**` or "- ".
+  expect(row.querySelector(".inbox-row-words > b")?.textContent).toBe(
+    "Which venue should I book for the offsite? Lisbon: river view, 40 seats; Porto: old town, 30 seats; Madrid: near the airport, 50 seats",
+  );
+  // Opened, the question in full: its bold and its list as the chat draws them.
+  const asked = group.querySelector<HTMLElement>(
+    '[data-slot="question-asked"]',
+  );
+  expect(asked?.querySelector("strong")?.textContent).toBe("book");
+  expect(
+    [...(asked?.querySelectorAll("li") ?? [])].map((one) =>
+      one.textContent?.trim(),
+    ),
+  ).toEqual([
+    "Lisbon: river view, 40 seats",
+    "Porto: old town, 30 seats",
+    "Madrid: near the airport, 50 seats",
+  ]);
+  expect(row.textContent).not.toContain("**");
+  expect(row.textContent).not.toContain("- Lisbon");
+}, 60_000);
+
 test("a reply typed in the box is sent as the answer, with Send or Enter", async () => {
   viewport(DESKTOP);
   openInbox();

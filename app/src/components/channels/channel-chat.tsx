@@ -55,9 +55,9 @@ import {
 import {
   forgetFirstMessage,
   forgetUnsent,
-  handBackUnsent,
   keepsUnsent,
   keepUnsent,
+  leaveUnsent,
   noteSentUnder,
   putBackFirstMessage,
   putBackUnsent,
@@ -83,6 +83,7 @@ import { ConversationIntro } from "@/components/channels/conversation-intro";
 import {
   ConversationView,
   queueBehindTurn,
+  queueTookBack,
 } from "@/components/channels/conversation-view";
 import { LostBotNotice } from "@/components/channels/lost-bot-notice";
 import { ProgressRow } from "@/components/channels/progress-row";
@@ -369,8 +370,9 @@ import {
   heldOnThePage,
 } from "@/lib/requests/held-for";
 import { stopRequestWorkMutationOptions } from "@/lib/requests/mutations";
+import { useConversationJobs } from "@/lib/tasks/conversation-jobs";
 import { onTaskEnded } from "@/lib/tasks/finished";
-import { jobAtWork, taskListQueryOptions } from "@/lib/tasks/queries";
+import { type BotTask, jobAtWork } from "@/lib/tasks/queries";
 import { redirectDraftKey, useRedirectScope } from "@/lib/tasks/redirect";
 import {
   askChannelAgent,
@@ -3296,23 +3298,19 @@ export function ChannelChat({
    * after Hand back, the Bot's next step appeared only once it was done. Read from the job's state,
    * the same rule that reads a step cut off at its end as under way (`jobAtWork`).
    */
-  const jobAtWorkHere =
-    useQuery({
-      ...taskListQueryOptions(),
-      enabled: Boolean(channel.originConversationId),
-      select: (tasks) =>
-        jobAtWork(
-          tasks
-            .filter((task) => task.channelId === channel.id)
-            .reduce<(typeof tasks)[number] | undefined>(
-              (last, task) =>
-                last === undefined || task.updatedAt > last.updatedAt
-                  ? task
-                  : last,
-              undefined,
-            ),
-        ),
-    }).data === true;
+  // Each job as its own read holds it, not as a row of the whole list (`useConversationJobs`).
+  const jobAtWorkHere = jobAtWork(
+    (
+      useConversationJobs(
+        { channelId: channel.id },
+        Boolean(channel.originConversationId),
+      ) ?? []
+    ).reduce<BotTask | undefined>(
+      (last, task) =>
+        last === undefined || task.updatedAt > last.updatedAt ? task : last,
+      undefined,
+    ),
+  );
   const serverRuns =
     serverRunsHere(work?.filter((entry) => entry.key !== stoppedCarried)) ||
     jobAtWorkHere;
@@ -3899,7 +3897,7 @@ export function ChannelChat({
         // The server has the conversation's first message: no page needs to put it back now.
         if (first) forgetFirstMessage(channel.id);
         // Nor any other message this turn sent (`keepUnsent`).
-        forgetUnsent(channel.id);
+        forgetUnsent(channel.id, turnMessage.id);
         // Its receipt: a correction waiting behind it no longer says it isn't confirmed.
         setUnconfirmedIn(channel.id, null);
         if (!onScreen.current) runStartedAway(channel.id);
@@ -4536,7 +4534,7 @@ export function ChannelChat({
       !began &&
       !turnRefused.current &&
       !carriesOn(turnFailure.current) &&
-      !turnDidWork(target.messages, existingMessageIds)
+      !turnDidWork(target.messages, existingMessageIds, turnMessage.id)
     ) {
       /*
        * NO RUN BEGAN, SO THE BOT NEVER HAD IT: the run was asked for and the server began none
@@ -4591,6 +4589,8 @@ export function ChannelChat({
     firstTaskRun?: FirstTaskRun,
     /** The task the person replied to, when they wrote in a reply aimed at one task (R33). */
     replyTo?: string,
+    /** The id a message typed in the box is kept under already (`onSubmit`). */
+    keptAs?: string,
   ) => {
     const trimmed = text.trim();
     // A pasted screenshot with no caption is still a message to send: `canSendDraft` already
@@ -4642,12 +4642,10 @@ export function ChannelChat({
      * agent and for the join before it puts the message on the agent; until then it is drawn from
      * here (`outgoing`), under the same id, so nothing moves when the agent has it.
      */
-    const again = sendAgainAs.current;
-    sendAgainAs.current = null;
     const message: Message = sent ?? {
       content: toMessageContent(trimmed, attachments),
       // Try again's message goes under the id it first went under (`sendUnsentAgain`).
-      id: again ?? newId(),
+      id: keptAs ?? newId(),
       role: "user" as const,
     };
     setOutgoing(message);
@@ -4669,6 +4667,15 @@ export function ChannelChat({
       setOutgoing((drawn) => (drawn?.id === message.id ? null : drawn));
     // Before this turn lights the roster's row itself (`duringTurn`): see the join's `answering`.
     workingWhenSent.current = rosterSaysWorking(channel.id);
+    /*
+     * A message that never began, with this screen closed, comes off what this page holds of the
+     * conversation, which its next opening starts from. Left there, it read as the server having it,
+     * and the kept copy was let go. A server that does have it puts it back as the conversation is read.
+     */
+    const offThisPage = () => {
+      const target = agentRef.current;
+      target.setMessages(target.messages.filter(({ id }) => id !== message.id));
+    };
     return duringTurn(async () => {
       let reply: string;
       try {
@@ -4681,22 +4688,29 @@ export function ChannelChat({
         );
       } catch (error) {
         /*
-         * Queued, it waits in the queue, which keeps it; otherwise its words go back in the box. A
-         * page that is going does neither: its kept copy stays, for the next page to decide on, and
-         * is the message's one owner, so the queue doesn't park it too (`restoreFailedRun`).
+         * ITS COPY STAYS ON ITS WAY UNTIL SOMETHING ELSE HAS SAVED THE WORDS. The queue or the box
+         * takes them back a moment later, by this id (`recordPutBack`), and that is what lets go of the
+         * copy or marks it ("A failed send's copy", kept-first-message.ts). Marked here, a page that
+         * went in that moment lost the message. On a page that is going the copy is the message's one
+         * owner, so the queue doesn't park it too (`restoreFailedRun`).
          */
-        if (pageLeaving()) {
-          if (keepsUnsent(channel.id)) noteKeptForTheNextPage(error);
-        } else if (error instanceof StillWorkingError) forgetUnsent(channel.id);
-        else handBackUnsent(channel.id);
-        // Whatever puts its words back in the box records them under this id (`recordPutBack`).
+        if (pageLeaving() && keepsUnsent(channel.id))
+          noteKeptForTheNextPage(error);
         noteSentUnder(error, message.id);
         // Either way it is no longer a message waiting for its receipt.
         setUnconfirmedIn(channel.id, null);
+        if (!onScreen.current && !(error instanceof StillWorkingError))
+          offThisPage();
         throw error;
       }
-      // The turn ran: the server has the message.
-      forgetUnsent(channel.id);
+      /*
+       * The turn ran: the server has the message. Not known once this screen has closed: what hears a
+       * run fail (`turnFailure`) went with it, so a run that never began ends here as one that ran. One
+       * heard to begin let go of its copy then; any other is left for the next opening, which asks the
+       * conversation for it by its id.
+       */
+      if (onScreen.current) forgetUnsent(channel.id, message.id);
+      else if (leaveUnsent(channel.id, message.id)) offThisPage();
       setUnconfirmedIn(channel.id, null);
       /*
        * The person left while this turn was running (holding control of the Bot's browser, say) and the turn went on
@@ -4845,6 +4859,8 @@ export function ChannelChat({
       await say(wordsOf(message), attachmentsOf(message), message);
     } catch (error) {
       if (!(error instanceof StillWorkingError)) throw error;
+      // Never queued: the conversation has this message already, and shows it.
+      forgetUnsent(channel.id, message.id);
       if (held && !target.messages.some(({ id }) => id === message.id))
         target.addMessage(message);
       setSentAgain((now) => {
@@ -5305,6 +5321,8 @@ export function ChannelChat({
   const answerTo = async (text: string, asked = question) => {
     if (!asked || stopIfReadOnly()) return;
     const sent = answerMessage(asked, text);
+    // Kept under the id the server stores an answer by, so one it took is never offered again.
+    keepUnsent(channel.id, text, [], sent.id);
     const idle = turnsRef.current === 0 && !agentRef.current.isRunning;
     const continueHere = await answer
       .mutateAsync({
@@ -5313,6 +5331,7 @@ export function ChannelChat({
         inConversation: idle,
       })
       .catch((error: unknown) => {
+        noteSentUnder(error, sent.id);
         // Said by the answer's own error, under the box (`answer.error`).
         throw markSaid(error);
       });
@@ -5320,6 +5339,8 @@ export function ChannelChat({
       await say(text, [], sent);
       return;
     }
+    // The server has it, and carries its run on itself.
+    forgetUnsent(channel.id, sent.id);
     setAnsweredId(sent.id);
     agent.setMessages([...agent.messages, sent]);
   };
@@ -5357,7 +5378,13 @@ export function ChannelChat({
       const started = stopEpoch.current;
       const answer = await askChannelAgent(request, signal, {
         busy: () => turnsRef.current > 0 || agentRef.current.isRunning,
-        send: (text) => sayRef.current(text),
+        send: (text) =>
+          sayRef.current(text).catch((error: unknown) => {
+            // Said in the call, which asks again itself: never the person's typed words to put back.
+            const sentAs = sentUnderOf(error);
+            if (sentAs) forgetUnsent(channel.id, sentAs);
+            throw error;
+          }),
       });
       if (started !== stopEpoch.current)
         throw new Error("The user stopped this task before it completed.");
@@ -5483,6 +5510,8 @@ export function ChannelChat({
         // Held by the server, for a request this page hadn't read yet: the same, said nowhere.
         if (error instanceof HeldForRequestError) {
           messageSentRef.current(error.held.requestId);
+          const sentAs = sentUnderOf(error);
+          if (sentAs) forgetUnsent(channel.id, sentAs);
           return;
         }
         const turnHere =
@@ -5492,6 +5521,7 @@ export function ChannelChat({
           carriedByServerRef.current;
         if (error instanceof StillWorkingError && turnHere) {
           queueBehindTurn(conversationQueueKey(channel.id), text);
+          queueTookBack(conversationQueueKey(channel.id), channel.id, error);
           return;
         }
         sayUnsaidRef.current(error, { noBox: { text } });
@@ -6624,8 +6654,25 @@ export function ChannelChat({
                 </>
               }
               onSubmit={async (draft) => {
-                // The id a message that adds Bots goes under, for Try again to send it under again.
+                // The id the message goes under: Try again's, for this one send, or its own.
+                const sentAs = sendAgainAs.current ?? newId();
+                sendAgainAs.current = null;
+                // That id, while a message that adds Bots goes, for Try again to send it under again.
                 let addsUnder: string | null = null;
+                /*
+                 * KEPT AS THE BOX, OR THE QUEUE, LETS GO OF THE WORDS. What comes before the send (a
+                 * model being saved, a question being answered) can take a request's time, and a page
+                 * reloaded in it found the words in neither place. Only a message of this conversation's
+                 * own: one for a task, a request or other Bots is not this one's to offer again.
+                 */
+                const scoped = mainChat.scope?.action;
+                const goesHere =
+                  !redirectTo &&
+                  !dockReply &&
+                  scoped !== "add" &&
+                  scoped !== "new-subthread";
+                if (goesHere)
+                  keepUnsent(channel.id, draft.text, draft.attachments, sentAs);
                 // Capture the original box before the model picker or a waiting question can yield.
                 const adding =
                   !redirectTo && !dockReply && mainChat.scope?.action === "add"
@@ -6674,9 +6721,8 @@ export function ChannelChat({
                   // An approval still waiting comes forward in the dock: a "yes" here grants nothing.
                   requestDock.messageSent();
                   // In a subthread, tagged Bots join this one. In a main chat they go on to its Bot,
-                  // sent below as any message is, which works with them and reports back here. Under
-                  // Try again's id when it is Try again (`sendAgainAs`); `say` takes it otherwise.
-                  addsUnder = sendAgainAs.current ?? newId();
+                  // sent below as any message is, which works with them and reports back here.
+                  addsUnder = sentAs;
                   if (
                     await sendFromMainChat({
                       scope: mainChat.scope ?? null,
@@ -6689,9 +6735,19 @@ export function ChannelChat({
                   )
                     return;
                   addsUnder = null;
-                  await say(draft.text, draft.attachments);
+                  await say(
+                    draft.text,
+                    draft.attachments,
+                    undefined,
+                    undefined,
+                    undefined,
+                    sentAs,
+                  );
                 } catch (error) {
                   if (adding?.visit.aborted) return;
+                  // What puts the words back (the box, the queue) records them, and settles the kept
+                  // copy, by this id, however far the send got.
+                  if (goesHere || addsUnder) noteSentUnder(error, sentAs);
                   /*
                    * HELD FOR A REQUEST, NOT FAILED (`heldRun`): nothing is said as a failure, the
                    * words go back in the box (composer.tsx), and the request comes forward in the
@@ -6715,14 +6771,9 @@ export function ChannelChat({
                       ? { to: scope.botIds }
                       : {}),
                   });
-                  // The box records what it puts back under the id the message went under
-                  // (`recordPutBack`): `say`'s own, or, where it never got that far, this one.
-                  if (addsUnder) noteSentUnder(error, addsUnder);
                   throw error;
                 } finally {
                   adding?.release();
-                  // Try again's id is for this one send, whichever way it went.
-                  sendAgainAs.current = null;
                 }
               }}
               /**

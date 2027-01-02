@@ -1368,4 +1368,84 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
         }
         expect(wrong).toEqual([]);
       });
+
+  /*
+   * A BROWSER WITH ROOM FOR ONE COPY OF THE WORDS KEEPS THEM ALL THE SAME. Home's box and New
+   * Subthread's hold the words until their conversation has them, so the conversation's own copy was
+   * refused for want of room, and then the box's was let go: a page reloaded before the message went
+   * had neither. Every save of the words is refused, as a full storage refuses it, while another copy
+   * is there, until the window's name says there is room. And the page goes at once, as a closed tab
+   * does: nothing it does as it goes is saved.
+   */
+  const starts = [
+    { from: "Home into the Bot's chat", path: "/", chat: true },
+    { from: "Home into a chat it starts", path: "/", chat: false },
+    {
+      from: "New Subthread",
+      path: `/new-subthread?agent=${BOT_ID}`,
+      chat: true,
+    },
+  ];
+  for (const engine of engines)
+    for (const { from, path, chat } of starts)
+      test(`a message sent from ${from}, with room for one copy of it, is back in the box after a reload before it went, in ${engine}`, async () => {
+        freshScene();
+        if (chat) conversations.set(CONVERSATION, mainOf(BOT_ID));
+        const text = "Outline the launch plan.";
+        const page = await open(engine, LAPTOP, "light", "/blank");
+        await page.addInitScript((words) => {
+          if (window.name === "has-room") return;
+          const set = Storage.prototype.setItem;
+          Storage.prototype.setItem = function (key: string, value: string) {
+            if (document.documentElement.dataset.pageGone) return;
+            const taken =
+              value.includes(words) &&
+              Object.entries(localStorage).some(
+                ([name, kept]) => name !== key && kept.includes(words),
+              );
+            if (taken) {
+              document.documentElement.dataset.refused = "yes";
+              throw new DOMException("No room left.", "QuotaExceededError");
+            }
+            set.call(this, key, value);
+          };
+        }, text);
+        // The browser holds the run's request, so it never reaches the server; the reload stops it.
+        let asked: () => void = () => {};
+        const runAsked = new Promise<void>((resolve) => {
+          asked = resolve;
+        });
+        await page.route("**/api/copilotkit/agent/*/run", () => asked());
+        await page.goto(
+          `${server.origin}${path}${path.includes("?") ? "&" : "?"}theme=light`,
+        );
+        await box(page).click({ timeout: 30_000 });
+        await page.keyboard.type(text);
+        await page.getByRole("button", { name: "Send message" }).click();
+        await page.waitForURL(/\/channel\//);
+        await runAsked;
+        await page.locator("html[data-refused]").waitFor({ timeout: 30_000 });
+        // The box it was typed in has let go of the words.
+        await expectSettled(() =>
+          page.evaluate(
+            () =>
+              Object.keys(localStorage).filter((key) =>
+                /composer-draft:.*:(home|new-subthread)$/.test(key),
+              ).length,
+          ),
+        ).toBe(0);
+        await page.evaluate(() => {
+          document.documentElement.dataset.pageGone = "yes";
+          window.name = "has-room";
+        });
+        await page.reload();
+        await box(page).waitFor({ timeout: 30_000 });
+        await expectSettled(async () =>
+          (await box(page).innerText()).trim(),
+        ).toBe(text);
+        await page
+          .getByRole("button", { name: "Try again" })
+          .waitFor({ timeout: 30_000 });
+        expect(ran(text)).toBe(0);
+      });
 });

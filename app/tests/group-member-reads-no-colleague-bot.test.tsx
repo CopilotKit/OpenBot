@@ -21,7 +21,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -39,6 +38,7 @@ import { useOpenMainChat } from "@/lib/main-chat/mutations";
 import { deferred } from "@/lib/older-browsers";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as GroupRoute } from "@/routes/_authed/_app/group/$channelId";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
@@ -49,6 +49,7 @@ import {
   type GroupFixture,
   problem,
 } from "./conversations-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 setDefaultTimeout(15_000);
@@ -189,37 +190,11 @@ const rootRoute = createRootRoute({
     </ShellProvider>
   ),
 });
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  component: Outlet,
-});
-const appRoute = createRoute({
-  id: "/_app",
-  getParentRoute: () => authedRoute,
-  component: Outlet,
-});
-const groupRoute = GroupRoute.update({
-  id: "/group/$channelId",
-  path: "/group/$channelId",
-  getParentRoute: () => appRoute,
-} as Parameters<typeof GroupRoute.update>[0] & {
-  id: string;
-  path: string;
-  getParentRoute: () => typeof appRoute;
-});
-const channelRoute = createRoute({
-  path: "/channel/$channelId",
-  getParentRoute: () => appRoute,
-  component: () => null,
-});
-
 function routed(path: string) {
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([
-        appRoute.addChildren([groupRoute, channelRoute]),
-      ]),
+    routeTree: routeTreeWith(rootRoute, [
+      real(GroupRoute, { take: "all" }),
+      under(AppRoute, { path: "/channel/$channelId", component: () => null }),
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
@@ -280,24 +255,12 @@ function HoldsOpener() {
   goToNewBot = useRedesign() ? go : undefined;
   return null;
 }
-const openerRoute = createRoute({
-  path: "/opener",
-  getParentRoute: () => appRoute,
-  component: HoldsOpener,
-});
-
-const botRoute = createRoute({
-  path: "/bots/$agentId",
-  getParentRoute: () => appRoute,
-  component: () => null,
-});
-
 function drawOpener() {
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([
-        appRoute.addChildren([openerRoute, channelRoute, botRoute]),
-      ]),
+    routeTree: routeTreeWith(rootRoute, [
+      under(AppRoute, { path: "/opener", component: HoldsOpener }),
+      under(AppRoute, { path: "/channel/$channelId", component: () => null }),
+      under(AppRoute, { path: "/bots/$agentId", component: () => null }),
     ]),
     history: createMemoryHistory({ initialEntries: ["/opener"] }),
   });

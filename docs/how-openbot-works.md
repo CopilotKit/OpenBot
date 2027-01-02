@@ -229,7 +229,10 @@ none.
   stay, if your organization shrinks to one again.
 - **Finding it.** A shared conversation is listed under each of its Bots, among that Bot's
   subthreads, newest first, and under **You're driving** when you show only those. Press it to open
-  it.
+  it. Until it has a name or anybody's first words, it is called by who else is in it, then you
+  ("Jordan Rivera, General Assistant, and you"), as Slack and Microsoft Teams name a group chat. To
+  see only the conversations you share with others, open search and tick **Shared** under **Show
+  only**, in a browser or on your phone.
 - **Asking a Bot.** Start your message with @ and the Bot's name. A Bot answers only when you name
   it, as in Slack and Microsoft Teams, so people can talk to each other without a Bot butting in. You
   can name several Bots in one message. A message that names no Bot is for the people, unless you're
@@ -394,7 +397,11 @@ You can also see all of these yourself, on their own pages in OpenBot.
 
 Where your OpenBot offers Bot admin (with the new design, every organization; not the personal
 edition), a Bot you manage (yours, one you're a Bot admin of, or any Bot
-if you're an admin) has a **Sharing** section on its page, with two cards. Both start off.
+if you're an admin) has a **Sharing** section on its page, with two cards. Both start off. In the new
+design they are on the **Sharing** page of the Bot's Bot settings instead, beside its chat: **Share
+conversations** is a switch there, with **Who can see conversations** and, for everyone with access,
+**They can**, or a level beside each person or team. **Share learning** and each person's learning
+aren't on that page: ask any Bot to change them.
 
 - **Share conversations.** Turn it on and the shared conversations people start with this Bot from
   then on reach everyone it's shared with, at their level. One-to-one chats are always private, and

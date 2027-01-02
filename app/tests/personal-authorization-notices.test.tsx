@@ -13,6 +13,7 @@ import { deploymentKeys } from "@/lib/deployment/queries";
 import { identityKeys } from "@/lib/identity/queries";
 import { pluginKeys } from "@/lib/plugins/queries";
 import { Route } from "@/routes/_authed/_app/connections.index";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -62,13 +63,8 @@ function arrive(edition: "team" | "personal", code: string) {
     github: false,
   });
   const root = createRootRoute({ component: () => <Outlet /> });
-  const screen = Route.update({
-    id: PATH,
-    path: PATH,
-    getParentRoute: () => root,
-  } as never);
   const router = createRouter({
-    routeTree: root.addChildren([screen]),
+    routeTree: routeTreeWith(root, [real(Route, { take: "all" })]),
     context: { queryClient },
     history: createMemoryHistory({
       initialEntries: [`${PATH}?authorized=${code}`],

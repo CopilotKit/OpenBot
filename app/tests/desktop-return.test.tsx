@@ -21,6 +21,7 @@ import { Route as DesktopReturnRoute } from "@/routes/desktop-return";
 import { routeTree } from "@/routeTree.gen";
 import { DEPLOYMENT_PATH, deploymentBody } from "./admin-settings-api";
 import { connectionsProblem } from "./connections-api";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * The page an app's sign-in started in OpenBot Desktop comes back to, in the person's own browser.
@@ -84,14 +85,9 @@ function show(
   const router = createRouter({
     context: { queryClient },
     history: createMemoryHistory({ initialEntries: ["/desktop-return"] }),
-    routeTree: root.addChildren([
-      createRoute({
-        getParentRoute: () => root,
-        path: "/desktop-return",
-        beforeLoad: DesktopReturnRoute.options
-          .beforeLoad as unknown as (input: {
-          context: RouterContext;
-        }) => Promise<void>,
+    routeTree: routeTreeWith(root, [
+      real(DesktopReturnRoute, {
+        take: ["beforeLoad"],
         component: () => (
           <DesktopReturn
             app={app}

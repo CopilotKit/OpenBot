@@ -66,6 +66,7 @@ import {
   problem,
 } from "./conversations-api";
 import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
+import { real, routeTreeWith } from "./real-route-ids";
 import { signedInForEachTest } from "./signed-in";
 
 /**
@@ -348,13 +349,8 @@ function renderHome(queryClient: QueryClient, entry = "/") {
       </OrganizationBoundary>
     ),
   });
-  const routeTree = rootRoute.addChildren([
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/",
-      validateSearch: HomeRoute.options.validateSearch,
-      component: HomeRoute.options.component,
-    }),
+  const routeTree = routeTreeWith(rootRoute, [
+    real(HomeRoute, { take: ["validateSearch", "component"] }),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/channel/$channelId",
@@ -907,33 +903,15 @@ function renderNewSubthread(client: QueryClient) {
       </OrganizationBoundary>
     ),
   });
-  /*
-   * The draft page under the same route id as in the app (pathless _authed and _app, as the route
-   * files have them): its own `Route.useSearch()` reads its match by that id once any test in the
-   * run has loaded the app's route tree, and by the nearest match before.
-   */
-  const authed = createRoute({
-    getParentRoute: () => rootRoute,
-    id: "_authed",
-  });
-  const app = createRoute({ getParentRoute: () => authed, id: "_app" });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
+    routeTree: routeTreeWith(rootRoute, [
       createRoute({
         getParentRoute: () => rootRoute,
         path: "/",
         component: () => <NewSubthread botId="writer" />,
       }),
-      authed.addChildren([
-        app.addChildren([
-          createRoute({
-            getParentRoute: () => app,
-            path: "/new-subthread",
-            validateSearch: NewSubthreadRoute.options.validateSearch,
-            component: NewSubthreadRoute.options.component,
-          }),
-        ]),
-      ]),
+      // The draft page under its id in the app (tests/real-route-ids.ts).
+      real(NewSubthreadRoute, { take: ["validateSearch", "component"] }),
       createRoute({
         getParentRoute: () => rootRoute,
         path: "/channel/$channelId",

@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -18,6 +17,7 @@ import {
   deploymentKeys,
 } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as ChannelNewRoute } from "@/routes/_authed/_app/channel/new";
 import { BOT_GRANTS_READ_PATH } from "./bot-grants-api";
 import {
@@ -25,6 +25,7 @@ import {
   conversationPath,
   delayedBody,
 } from "./conversations-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -172,41 +173,17 @@ afterAll(async () => {
 });
 
 const rootRoute = createRootRoute({ component: Outlet });
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  component: Outlet,
-});
-const appRoute = createRoute({
-  id: "/_app",
-  getParentRoute: () => authedRoute,
-  component: Outlet,
-});
-type TestFileRouteWiring = Parameters<typeof ChannelNewRoute.update>[0] & {
-  id: string;
-  path: string;
-  getParentRoute: () => typeof appRoute;
-};
-const testChannelNewRoute = ChannelNewRoute.update({
-  id: "/channel/new",
-  path: "/channel/new",
-  getParentRoute: () => appRoute,
-} as TestFileRouteWiring);
-/** Where a started conversation opens. Only that it was opened matters here. */
-const groupRoute = createRoute({
-  path: "/group/$channelId",
-  getParentRoute: () => appRoute,
-  component: () => <p>The group</p>,
-});
-const channelRoute = createRoute({
-  path: "/channel/$channelId",
-  getParentRoute: () => appRoute,
-  component: () => <p>The conversation</p>,
-});
-const routeTree = rootRoute.addChildren([
-  authedRoute.addChildren([
-    appRoute.addChildren([testChannelNewRoute, groupRoute, channelRoute]),
-  ]),
+const routeTree = routeTreeWith(rootRoute, [
+  real(ChannelNewRoute, { take: "all" }),
+  /** Where a started conversation opens. Only that it was opened matters here. */
+  under(AppRoute, {
+    path: "/group/$channelId",
+    component: () => <p>The group</p>,
+  }),
+  under(AppRoute, {
+    path: "/channel/$channelId",
+    component: () => <p>The conversation</p>,
+  }),
 ]);
 
 /** The personal edition. A new conversation starts with nobody in To:, so each test picks its Bots. */

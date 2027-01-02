@@ -29,6 +29,7 @@ import {
   OrganizationsServed,
 } from "./organizations-served";
 import { nativeFetch, pageFetch } from "./page-fetch";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -123,33 +124,23 @@ function memoryRouter() {
   const root = createRootRouteWithContext<RouterContext>()({
     component: Outlet,
   });
-  const gate = AuthedRoute.options as unknown as Record<string, unknown>;
-  const authed = createRoute({
-    id: "_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-    ...{ beforeLoad: gate.beforeLoad },
-  } as never) as unknown as AnyRoute;
-  const home = HomeRoute.options as unknown as Record<string, unknown>;
-  const index = createRoute({
-    getParentRoute: () => authed,
-    path: "/",
-    ...{ validateSearch: home.validateSearch, beforeLoad: home.beforeLoad },
-    component: () => <p>Home</p>,
-  } as never) as unknown as AnyRoute;
-  const invitation = createRoute({
-    getParentRoute: () => authed,
-    path: "/invitations/$invitationId",
-    component: () => <p>An invitation</p>,
-  } as never) as unknown as AnyRoute;
   const signIn = createRoute({
     getParentRoute: () => root,
     path: "/sign",
     component: () => <p>Sign in</p>,
   } as never) as unknown as AnyRoute;
+  // The gate and home are the app's own routes, under their real ids (real-route-ids.ts).
   return createRouter({
-    routeTree: root.addChildren([
-      authed.addChildren([index, invitation]),
+    routeTree: routeTreeWith(root, [
+      real(AuthedRoute, { take: ["beforeLoad"], component: Outlet }),
+      real(HomeRoute, {
+        take: ["validateSearch", "beforeLoad"],
+        component: () => <p>Home</p>,
+      }),
+      under(AuthedRoute, {
+        path: "/invitations/$invitationId",
+        component: () => <p>An invitation</p>,
+      }),
       signIn,
     ]),
     history: createMemoryHistory({ initialEntries: ["/sign"] }),

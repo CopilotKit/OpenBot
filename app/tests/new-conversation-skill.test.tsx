@@ -22,14 +22,15 @@ import { Route as ChannelNewRoute } from "@/routes/_authed/_app/channel/new";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList, botPath } from "./bots-api";
+import { botComponentsPath, botComponentsResponse } from "./components-api";
 import {
   CONVERSATIONS_PATH,
   conversationOf,
   conversationPath,
   ROUTE_PATH,
 } from "./conversations-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
-import { botComponentsPath, botComponentsResponse } from "./components-api";
 import { signedInForEachTest } from "./signed-in";
 
 // Somebody signed in: what the page keeps of theirs is kept as theirs (tests/signed-in.ts).
@@ -220,26 +221,6 @@ afterAll(async () => {
 });
 
 const rootRoute = createRootRoute({ component: Outlet });
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  component: Outlet,
-});
-const appRoute = createRoute({
-  id: "/_app",
-  getParentRoute: () => authedRoute,
-  component: Outlet,
-});
-type TestFileRouteWiring = Parameters<typeof ChannelNewRoute.update>[0] & {
-  id: string;
-  path: string;
-  getParentRoute: () => typeof appRoute;
-};
-const testChannelNewRoute = ChannelNewRoute.update({
-  id: "/channel/new",
-  path: "/channel/new",
-  getParentRoute: () => appRoute,
-} as TestFileRouteWiring);
 
 /** The channel screen, as far as sending goes: the channel record and `ChannelChat` on it. */
 function ChannelScreen() {
@@ -249,13 +230,13 @@ function ChannelScreen() {
 }
 const channelRoute = createRoute({
   path: "/channel/$channelId",
-  getParentRoute: () => appRoute,
+  getParentRoute: () => rootRoute,
   component: ChannelScreen,
 });
-const routeTree = rootRoute.addChildren([
-  authedRoute.addChildren([
-    appRoute.addChildren([testChannelNewRoute, channelRoute]),
-  ]),
+// New conversation is the app's own route, under its real id (real-route-ids.ts).
+const routeTree = routeTreeWith(rootRoute, [
+  real(ChannelNewRoute, { take: "all" }),
+  channelRoute,
 ]);
 
 function textOf(message: Message): string {

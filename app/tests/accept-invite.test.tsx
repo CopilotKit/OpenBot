@@ -26,6 +26,7 @@ import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as AcceptInviteRoute } from "@/routes/accept-invite";
 import { nativeFetch, pageFetch } from "./page-fetch";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -100,41 +101,19 @@ function openApp(start: string) {
   const root = createRootRouteWithContext<RouterContext>()({
     component: Outlet,
   });
-  const gate = AuthedRoute.options as unknown as Record<string, unknown>;
-  const authed = createRoute({
-    id: "_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-    ...{ beforeLoad: gate.beforeLoad },
-  } as never) as unknown as AnyRoute;
-  const home = createRoute({
-    getParentRoute: () => authed,
-    path: "/",
-    component: () => <p>The app</p>,
-  } as never) as unknown as AnyRoute;
   const sign = createRoute({
     getParentRoute: () => root,
     path: "/sign",
     component: () => <p>Sign in</p>,
   } as never) as unknown as AnyRoute;
-  const accept = AcceptInviteRoute.options as unknown as Record<
-    string,
-    unknown
-  >;
-  const acceptInvite = createRoute({
-    getParentRoute: () => root,
-    path: "/accept-invite",
-    ...{
-      validateSearch: accept.validateSearch,
-      beforeLoad: accept.beforeLoad,
-      component: accept.component,
-    },
-  } as never) as unknown as AnyRoute;
   const router = createRouter({
-    routeTree: root.addChildren([
-      authed.addChildren([home]),
+    routeTree: routeTreeWith(root, [
+      real(AuthedRoute, { take: ["beforeLoad"], component: Outlet }),
+      under(AuthedRoute, { path: "/", component: () => <p>The app</p> }),
       sign,
-      acceptInvite,
+      real(AcceptInviteRoute, {
+        take: ["validateSearch", "beforeLoad", "component"],
+      }),
     ]),
     history: createMemoryHistory({ initialEntries: [start] }),
     context: { queryClient },
