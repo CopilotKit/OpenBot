@@ -189,6 +189,9 @@ function RequestCardDrawn({
     !live &&
     inThisConversation &&
     request.source.kind === "interrupt";
+  // A connected Bot's own question, not a yes or no: a reply in words answers it as a message.
+  const ownQuestion =
+    request.source.kind === "interrupt" && request.kind === "question";
   /*
    * A CARD DRAWN HERE THAT WAITS ITS TURN shows its answers, held, until it can take one. Cards a Bot
    * asks in one step are answered one after another: the next is live once the one before it is
@@ -401,7 +404,9 @@ function RequestCardDrawn({
                 </Button>
               );
             })}
-            {live?.takesWords && !sentToCard ? (
+            {/* A connected Bot's own question takes a reply beside its answers, as a question asked
+                here does: sent as the conversation's next message, as with no answers to pick. */}
+            {(live?.takesWords || ownQuestion) && !sentToCard ? (
               <WriteAReply begun={replyBegun} onReply={onReply} />
             ) : null}
           </fieldset>

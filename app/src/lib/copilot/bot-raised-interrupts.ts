@@ -1,5 +1,10 @@
 import type { Message } from "@ag-ui/core";
 import {
+  type InterruptChoice,
+  interruptChoices,
+  payloadOffered,
+} from "@openbot/shared/interrupt-choices";
+import {
   INTERRUPT_VERSIONS_PROP,
   interruptVersion,
 } from "@openbot/shared/interrupt-version";
@@ -64,6 +69,16 @@ export function asksForApproval(interrupt: HeldInterrupt): boolean {
   );
 }
 
+/**
+ * The answers an interrupt offers to pick one from, read from its `responseSchema` by the one rule the
+ * server fills the request's options by (shared/interrupt-choices.ts); null where it offers none, or
+ * where it asks yes or no (`asksForApproval`), which has its own Allow and Don't allow.
+ */
+export function choicesOf(interrupt: HeldInterrupt): InterruptChoice[] | null {
+  if (asksForApproval(interrupt)) return null;
+  return interruptChoices(interrupt.responseSchema);
+}
+
 /** The call an interrupt is about, from the conversation: its name and its arguments as sent. */
 export function interruptedCall(
   interrupt: HeldInterrupt,
@@ -125,6 +140,7 @@ export function interruptRunInput(
   pending: readonly HeldInterrupt[],
   approved: boolean,
   now = new Date(),
+  chosen: ReadonlyMap<string, unknown> = new Map(),
 ): InterruptRunInput | null {
   const drawn = new Map(
     botRaisedInterrupts(shown).map((interrupt) => [
@@ -139,7 +155,7 @@ export function interruptRunInput(
     )
   )
     return null;
-  const resume = answersFor(waiting, approved, now);
+  const resume = answersFor(waiting, approved, now, chosen);
   return {
     resume,
     forwardedProps: {
@@ -153,14 +169,36 @@ export function interruptRunInput(
   };
 }
 
+/**
+ * A question whose schema lists its answers (`choicesOf`) is resolved with the one the person picked
+ * (`chosen`, by interrupt id), the payload itself, as AG-UI's `resume.payload` carries it, and only
+ * where the schema offers it: anything else is cancelled, as before.
+ */
 export function answersFor(
   pending: readonly HeldInterrupt[],
   approved: boolean,
   now = new Date(),
+  chosen: ReadonlyMap<string, unknown> = new Map(),
 ): InterruptAnswer[] {
-  return botRaisedInterrupts(pending).map((interrupt) =>
-    asksForApproval(interrupt) && !expired(interrupt, now)
-      ? { interruptId: interrupt.id, status: "resolved", payload: { approved } }
-      : { interruptId: interrupt.id, status: "cancelled" },
-  );
+  return botRaisedInterrupts(pending).map((interrupt): InterruptAnswer => {
+    if (expired(interrupt, now))
+      return { interruptId: interrupt.id, status: "cancelled" };
+    if (asksForApproval(interrupt))
+      return {
+        interruptId: interrupt.id,
+        status: "resolved",
+        payload: { approved },
+      };
+    if (
+      chosen.has(interrupt.id) &&
+      payloadOffered(interrupt.responseSchema, chosen.get(interrupt.id)) ===
+        true
+    )
+      return {
+        interruptId: interrupt.id,
+        status: "resolved",
+        payload: chosen.get(interrupt.id),
+      };
+    return { interruptId: interrupt.id, status: "cancelled" };
+  });
 }

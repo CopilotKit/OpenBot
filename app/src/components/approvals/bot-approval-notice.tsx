@@ -12,6 +12,7 @@ import { ANSWER_NOT_SENT, answerLine } from "@/lib/channels/unsent";
 import {
   asksForApproval,
   botRaisedInterrupts,
+  choicesOf,
   expired,
   type HeldInterrupt,
   type InterruptRunInput,
@@ -113,18 +114,37 @@ export function BotApprovalNotice({
   const approvals = pending.filter(asksForApproval);
   const renderedAt = new Date();
   const open = approvals.filter((asked) => !expired(asked, renderedAt));
+  /*
+   * A QUESTION THAT LISTS ITS ANSWERS (`choicesOf`, the rule the server fills the request's options
+   * by) is answered here with one of them, sent as the next run's `resume` payload, as AG-UI carries
+   * it. Before, only a yes or no could be answered, and every other question was "an answer this app
+   * can't give": the dock offered nothing but a reply. Asked beside an approval, the approval is
+   * answered first, as one run answers every wait of the step.
+   */
+  const choosing =
+    open.length === 0
+      ? pending.flatMap((asked) => {
+          const choices = expired(asked, renderedAt) ? null : choicesOf(asked);
+          return choices ? [{ asked, choices }] : [];
+        })
+      : [];
+  const answerable = open.length > 0 ? open : choosing.map((one) => one.asked);
   // Keep expired waits visible when the card only offers to continue without them.
   const waiting =
-    open.length === 0
+    answerable.length === 0
       ? pending
       : pending.filter((interrupt) => !expired(interrupt, renderedAt));
+  // What the person picked for each question of the step, held until every one has its answer.
+  const [picked, setPicked] = useState<ReadonlyMap<string, unknown>>(
+    () => new Map(),
+  );
   /*
    * ONE SURFACE (`answerSurface`, drawn-once.ts). Where the dock is in charge and lists what the Bot
-   * asks, the dock alone offers Allow and Don't allow, and this card draws none: it was drawn twice,
-   * each with live buttons. One answer covers every wait of the step, so one wait the dock lists puts
-   * them all there.
+   * asks, the dock alone offers the answers (Allow and Don't allow, or a question's choices), and this
+   * card draws none: it was drawn twice, each with live buttons. One answer covers every wait of the
+   * step, so one wait the dock lists puts them all there.
    */
-  const inDock = open.some(
+  const inDock = answerable.some(
     (asked) =>
       answerSurface({
         closed: false,
@@ -141,6 +161,9 @@ export function BotApprovalNotice({
    */
   const answerRef = useRef<(approved: boolean) => Promise<void>>(
     async () => undefined,
+  );
+  const chooseRef = useRef<(id: string, payload: unknown) => void>(
+    () => undefined,
   );
   const offered = open.map((asked) => asked.toolCallId ?? asked.id).join(" ");
   useEffect(() => {
@@ -161,12 +184,51 @@ export function BotApprovalNotice({
       for (const one of withdraw) one();
     };
   }, [offered]);
+  /*
+   * A question's choices, offered to the dock the same way, each under its own call or id: the dock
+   * draws them as the request's answers and a press here and there sends the same payload. Words are
+   * not its answer (the schema lists what it takes), so a reply goes as the conversation's next message.
+   */
+  const choicesOffered = JSON.stringify(
+    choosing.map(({ asked, choices }) => [
+      asked.toolCallId ?? asked.id,
+      asked.id,
+      choices.map((choice) => [choice.label, choice.payload]),
+    ]),
+  );
+  useEffect(() => {
+    const offers = JSON.parse(choicesOffered) as [
+      string,
+      string,
+      [string, unknown][],
+    ][];
+    const withdraw = offers.map(([key, id, choices]) =>
+      offerCard(key, {
+        options: choices.map(([label], index) => ({
+          value: String(index),
+          label,
+        })),
+        takesWords: false,
+        submit: (given) => {
+          if (!("value" in given)) return;
+          const choice = choices[Number(given.value)];
+          if (choice) chooseRef.current(id, choice[1]);
+        },
+      }),
+    );
+    return () => {
+      for (const one of withdraw) one();
+    };
+  }, [choicesOffered]);
 
   // What this card drew, as it drew it: the answer is to these, at these versions, and to nothing else.
   const shownRef = useRef<readonly HeldInterrupt[]>([]);
   shownRef.current = pending;
 
-  const answer = async (approved: boolean) => {
+  const answer = async (
+    approved: boolean,
+    chosen: ReadonlyMap<string, unknown> = new Map(),
+  ) => {
     if (busy || sending.current) return;
     const now = new Date();
     // If a displayed approval expired, redraw the card before taking the decision.
@@ -180,6 +242,7 @@ export function BotApprovalNotice({
       agent.pendingInterrupts,
       approved,
       now,
+      chosen,
     );
     if (!input) {
       redraw((count) => count + 1);
@@ -203,9 +266,23 @@ export function BotApprovalNotice({
     } finally {
       sending.current = false;
       setBusy(false);
+      setPicked(new Map());
     }
   };
   answerRef.current = answer;
+  /*
+   * One pick per question: sent at once where it is the step's only question, else held until each
+   * question of the step has its answer, since one run answers them all.
+   */
+  const choose = (id: string, payload: unknown) => {
+    if (busy || sending.current) return;
+    const next = new Map(picked);
+    next.set(id, payload);
+    setPicked(next);
+    if (choosing.every(({ asked }) => next.has(asked.id)))
+      void answer(false, next).catch(() => {});
+  };
+  chooseRef.current = choose;
 
   // Nothing to answer here: the dock offers the answers.
   if (pending.length === 0 || inDock) return null;
@@ -218,6 +295,8 @@ export function BotApprovalNotice({
     >
       {open.length > 0 ? (
         <p className="font-medium">{botName} asks before it goes on</p>
+      ) : choosing.length > 0 ? (
+        <p className="font-medium">{botName} is waiting for your answer</p>
       ) : approvals.length > 0 ? (
         <p className="font-medium">
           {botName} waited too long for this answer and no longer takes it
@@ -234,6 +313,42 @@ export function BotApprovalNotice({
           : undefined;
         // What the Bot asks, in its own words. Not an error's: nothing here failed.
         const asked = interrupt.message;
+        const choices = choosing.find(
+          (one) => one.asked.id === interrupt.id,
+        )?.choices;
+        // A question with its answers: its words, and one button per answer, the one picked pressed.
+        if (choices)
+          return (
+            <div className="flex min-w-0 flex-col gap-2" key={interrupt.id}>
+              {asked ? (
+                <p className="break-words" id={`asked-${interrupt.id}`}>
+                  {asked}
+                </p>
+              ) : null}
+              <div
+                aria-labelledby={asked ? `asked-${interrupt.id}` : undefined}
+                className="flex flex-wrap gap-2"
+                role="group"
+              >
+                {choices.map((choice) => (
+                  <Button
+                    aria-pressed={
+                      picked.has(interrupt.id) &&
+                      JSON.stringify(picked.get(interrupt.id)) ===
+                        JSON.stringify(choice.payload)
+                    }
+                    disabled={busy}
+                    key={choice.label}
+                    onClick={() => choose(interrupt.id, choice.payload)}
+                    size="sm"
+                    variant="outline"
+                  >
+                    {choice.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          );
         return (
           <div className="flex min-w-0 flex-col gap-1" key={interrupt.id}>
             {/*
@@ -269,32 +384,39 @@ export function BotApprovalNotice({
           {failureSaid(problem)}
         </p>
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        {open.length > 0 ? (
-          <>
-            <Button disabled={busy} onClick={() => void answer(true)} size="sm">
-              Allow
-            </Button>
+      {/* A question with its answers has them above; a reply in the conversation answers it too. */}
+      {choosing.length > 0 ? null : (
+        <div className="flex flex-wrap gap-2">
+          {open.length > 0 ? (
+            <>
+              <Button
+                disabled={busy}
+                onClick={() => void answer(true)}
+                size="sm"
+              >
+                Allow
+              </Button>
+              <Button
+                disabled={busy}
+                onClick={() => void answer(false)}
+                size="sm"
+                variant="outline"
+              >
+                Don't allow
+              </Button>
+            </>
+          ) : (
             <Button
               disabled={busy}
               onClick={() => void answer(false)}
               size="sm"
               variant="outline"
             >
-              Don't allow
+              Continue without it
             </Button>
-          </>
-        ) : (
-          <Button
-            disabled={busy}
-            onClick={() => void answer(false)}
-            size="sm"
-            variant="outline"
-          >
-            Continue without it
-          </Button>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
