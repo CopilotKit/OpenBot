@@ -84,7 +84,7 @@ export function FindingOrigin({
         ) : (
           <span className={CONTEXT_BUTTON}>
             <IconActivity aria-hidden />
-            Found by a proactive check
+            {FOUND_BY}
           </span>
         )}
       </div>
@@ -360,12 +360,20 @@ function WorkFailure({
   );
 }
 
+/**
+ * A finding's source line, the design's context line (its `enrich`), the same for every finding: a
+ * Bot's, and one the checks across Bots found. Who it is from is said apart ("sent by {Bot}", or
+ * Checks across Bots, `CHECKS_SAID.from`); "Run by your checks across Bots" is only ever the line in
+ * place of the message box while they drive a subthread (`CHECKS_SAID.driving`), never a source.
+ */
+export const FOUND_BY = "Found by a proactive check";
+
 /** The context line's one control: to the Bot's proactive checks, or the checks across Bots. */
 function FoundBy({ botId, shows }: { botId: string; shows: boolean }) {
   const words = (
     <>
       <IconActivity aria-hidden />
-      Found by a proactive check
+      {FOUND_BY}
     </>
   );
   return shows ? (
