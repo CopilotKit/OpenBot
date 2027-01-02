@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect } from "bun:test";
 import { DELEGATE_TOOL } from "@openbot/shared/orchestration";
 import type { Browser, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
@@ -44,6 +44,7 @@ setDefaultTimeout(120_000);
  * And an answer streaming in after the person sends, under the app's banner strip with the offer to
  * turn on notifications in it, in light, dark, reduced transparency and forced colours: at every
  * piece, as it fills the room made for it and as the view then follows it, its end clears the box.
+ * The room between the conversation's end and the box is the same in each of those looks.
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/chat-last-item-clears-browser.test.tsx
  *
@@ -636,6 +637,47 @@ describe.skipIf(!asked)("an answer streaming in under a banner", () => {
         }
         // Four looks, each an answer streamed a piece at a time and read after every piece.
       }, 600_000);
+});
+
+describe.skipIf(!asked)("the room between the end and the box", () => {
+  /*
+   * THE SAME ROOM IN EVERY LOOK. The scroller follows a growing answer a frame after it grows, as
+   * chat scrollers do, so for that frame the newest line stands lower by what it just grew; the room
+   * between the conversation's end and the box is what keeps that frame's line clear of the box. With
+   * reduced transparency set by OpenBot Desktop's attribute, the gap above the box went with the
+   * glass, and the room was 8px less than in every other look: on staging, in Safari at a computer,
+   * a long answer's newest line was drawn 5 to 6px under the opaque box for a frame, several times
+   * an answer, and never in light, dark or forced colours. So at the end of the conversation, the
+   * room in each look is the room in light.
+   */
+  for (const engine of engines)
+    for (const window of WINDOWS)
+      test(`is the same in every look, in ${engine}, ${window.name}`, async () => {
+        const room: Record<string, number> = {};
+        for (const look of LOOKS) {
+          const page = await opened(engine, look.theme, window);
+          await look.set(page);
+          // At the end of the conversation, as a person following the answer is.
+          await page
+            .locator("[data-slot=message-scroller-viewport]")
+            .evaluate((viewport) => {
+              viewport.scrollTop = viewport.scrollHeight;
+            });
+          await still(page);
+          await shoot(
+            page,
+            shots,
+            `room-${engine}-${window.name}-${look.name.replaceAll(" ", "-")}`,
+          );
+          room[look.name] = Math.round((await meeting(page)).clear);
+          await page.close();
+        }
+        // Said as every look's room next to light's, so a failure names the look that differs.
+        const light = room.light ?? Number.NaN;
+        expect(room).toEqual(
+          Object.fromEntries(LOOKS.map((look) => [look.name, light])),
+        );
+      });
 });
 
 describe.skipIf(!asked)("the last thing in a conversation", () => {
