@@ -1821,9 +1821,9 @@ When a page stops a Bot until a person steps in (a security check such as Cloudf
 a passkey), or the Bot asks you to take over, OpenBot Mobile shows a card in the conversation:
 **Needs your input**, with what the Bot needs and **Waiting on you**. Press **Take control** to open the
 Bot's computer with you in control, do what the card asks, then go back. The Bot carries on. Press
-**Cancel request** if you don't want to, and the Bot is told nobody took over. If a site's check keeps
-coming back, go back anyway: the site may not let the Bot's browser in, and the Bot doesn't ask you to
-do the same check again.
+**Cancel request** if you don't want to. The card says **Request cancelled**. If time runs out
+instead, it says **Nobody took over in time**. If a site's check keeps coming back, go back anyway.
+The site may not let the Bot's browser in, and the Bot doesn't ask you to do the same check again.
 
 The card stays until you answer it, also after you leave the conversation and come back. You can
 answer it on your computer instead: answering in one place clears it everywhere. Once it's
