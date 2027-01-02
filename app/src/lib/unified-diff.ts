@@ -44,6 +44,11 @@ export type ParsedDiff = {
 };
 
 const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+/**
+ * A `diff --git` line that names one path twice, as every change but a rename does. Git does not quote
+ * a path for its spaces, so where the second one starts is told by the two being the same.
+ */
+const GIT_HEADER_SAME = /^diff --git "?(?:a\/)?(.+?)"? "?(?:b\/)?\1"?$/;
 const GIT_HEADER = /^diff --git (?:"?a\/)?(.+?)"? (?:"?b\/)?(.+?)"?$/;
 
 /** A path as a header writes it: without `a/` or `b/`, a timestamp after a tab, or quotes. */
@@ -103,6 +108,11 @@ export function parseUnifiedDiff(text: string): ParsedDiff {
 
   for (const [index, line] of lines.entries()) {
     if (!inCountedHunk()) {
+      const same = GIT_HEADER_SAME.exec(line);
+      if (same) {
+        start(same[1]);
+        continue;
+      }
       const git = GIT_HEADER.exec(line);
       if (git) {
         // A changed file names one path twice; a renamed one names two.
@@ -141,8 +151,17 @@ export function parseUnifiedDiff(text: string): ParsedDiff {
           (file as DiffFile).status = "deleted";
           continue;
         }
+        // A rename's own lines name each path alone, so a space in one is never read as its end.
+        const rename = /^rename (from|to) "?(.+?)"?$/.exec(line);
+        if (rename) {
+          const target = file as DiffFile;
+          if (rename[1] === "from") target.from = rename[2];
+          else target.path = rename[2] ?? "";
+          target.status = "renamed";
+          continue;
+        }
         if (
-          /^(index |similarity index|dissimilarity index|rename (from|to) |copy (from|to) |old mode|new mode|Binary files )/.test(
+          /^(index |similarity index|dissimilarity index|copy (from|to) |old mode|new mode|Binary files )/.test(
             line,
           )
         )
