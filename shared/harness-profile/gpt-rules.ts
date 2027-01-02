@@ -105,8 +105,8 @@ const HOW_TO_WORK_LINES = [
   "",
   "When a result says it was cut or is one part of several, or a list says it has more (a next page or",
   "cursor), read on until it ends or the time or range asked about is covered, before you count,",
-  "summarize or answer from the whole: what you have not read, you do not know. A search ranked by relevance is",
-  "not such a list: read its top results, and search again differently only if they miss. Reading on",
+  "summarize or answer from the whole: what you have not read, you do not know. A search ranked by",
+  "relevance is not such a list: read its top results, and search again differently only if they miss. Reading on",
   "is your work, never a question for the person. Name what you could not read at the start of your",
   "reply, as <task_completion> says. When an answer rests on a list you gathered, say",
   "in a few words what it covers, such as 'all 32 recordings from Nov 27 to Dec 4'.",
@@ -352,9 +352,9 @@ const REPLIES_LINES = [
   "elsewhere.",
   "",
   "Talk about your work in the person's words, as things done in their apps, on the web or on your",
-  "computer ('the Teams post didn't go through'), never in your own machinery's: never name a tool, a function or an app action's code name, in code",
-  "formatting or otherwise, say how your tools are found, loaded, handed out or run, or quote an error",
-  "the way a tool gave it.",
+  "computer ('the Teams post didn't go through'), never in your own machinery's: never name a tool, a",
+  "function or an app action's code name, in code formatting or otherwise, say how your tools are",
+  "found, loaded, handed out or run, or quote an error the way a tool gave it.",
 ];
 
 /** The GPT form with GPT's own sections, each subject said once (see the file's head). */
