@@ -34,6 +34,11 @@ export type DecisionAnswer = {
   tone: Tone;
   /** The wait closed with nothing chosen: its line carries no tick. */
   unchosen?: boolean;
+  /**
+   * How a wait closed without the person's answer: left unanswered, or turned away before it ran
+   * (`lib/copilot/unanswered.ts`). Carried on the card as its state.
+   */
+  ended?: "not-answered" | "not-run";
 };
 
 /** The value the "something else" row submits. */
@@ -197,6 +202,8 @@ export function DecisionCard({
         className,
       )}
       data-slot="decision-card"
+      // Where the question stands: waiting, answered, or closed without an answer (and how).
+      data-state={answer ? (answer.ended ?? "answered") : "waiting"}
       data-tool-call-id={toolCallId}
     >
       <figcaption className="flex items-start gap-2 px-3 pt-3 pb-2">

@@ -29,8 +29,14 @@ export function GalleryFrame({
   className,
   pendingTitle,
   icon,
+  state,
   children,
 }: {
+  /**
+   * Where a card that waits on the person stands, carried on the card: "waiting", "answered", or how
+   * it closed without their answer ("not-answered", "not-run", `lib/copilot/unanswered.ts`).
+   */
+  state?: string;
   /** For a frame placed in a layout of its own, such as a dashboard's grid: its width and margin. */
   className?: string;
   /** A mark before the title: the logo of the app an app's card shows the answer of. */
@@ -67,6 +73,7 @@ export function GalleryFrame({
     <figure
       {...(unboxed ? {} : CHAT_CARD)}
       data-slot="gallery-frame"
+      data-state={state}
       data-tool-call-id={toolCallId}
       data-unboxed={unboxed ? "" : undefined}
       className={cn(

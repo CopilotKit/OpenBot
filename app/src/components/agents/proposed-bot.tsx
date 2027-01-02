@@ -11,7 +11,7 @@ import {
   type ProposedBot,
   wasCreated,
 } from "@/lib/agents/proposal";
-import { NOT_ANSWERED, unansweredLine } from "@/lib/copilot/unanswered";
+import { EndedWithoutFrame } from "@/components/gallery/ended-without";
 import { useSettledAnswer } from "@/lib/copilot/use-send-answer";
 import { useListWords } from "@/lib/inbox/design-words";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
@@ -100,15 +100,10 @@ export function ProposedBotCard({
     );
   }
 
-  // Over with a result that isn't the person's answer: nobody answered it (`unanswered.ts`).
+  // Over with a result that isn't the person's answer: turned away, or nobody answered it.
   if (over) {
     return (
-      <GalleryFrame
-        action={<Badge tone="neutral">{NOT_ANSWERED}</Badge>}
-        title={titleFor(args.name, clashes)}
-      >
-        <p className="text-muted-foreground text-sm">{unansweredLine()}</p>
-      </GalleryFrame>
+      <EndedWithoutFrame result={result} title={titleFor(args.name, clashes)} />
     );
   }
 

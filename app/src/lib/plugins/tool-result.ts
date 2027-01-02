@@ -1,4 +1,8 @@
-import { declinedByPerson } from "@openbot/shared/approval-outcomes";
+import {
+  CARRY_ON_AFTER_REFUSAL,
+  declinedByPerson,
+  outcomeForPerson,
+} from "@openbot/shared/approval-outcomes";
 import {
   type DesktopStepEnding,
   desktopStepEnding as readDesktopStepEnding,
@@ -695,8 +699,39 @@ export function unofferedTool(result: unknown): boolean {
   const text = (flaggedFailure(answer) ?? answer).trim();
   return (
     /^(Error: )?Model tried to call unavailable tool '[^']*'\./.test(text) ||
-    /^Error: \S+ is not a valid tool, try one of \[/.test(text)
+    /^Error: \S+ is not a valid tool, try one of \[/.test(text) ||
+    text.replace(/^Error: /, "").startsWith(NOT_HELD_OPENING)
   );
+}
+
+/**
+ * How OpenBot's server answers a call naming a tool the Bot doesn't hold in that run, whichever Bot
+ * made it: a built-in Bot's turn the server runs (a task, a routine), where the cards that wait on the
+ * person are not offered, or a Bot at its own address. Nothing ran. The rest of that answer is for the
+ * Bot. Declared at both ends like {@link REFUSAL_MARKER} (the server's `notAToolYouHold`).
+ *
+ * FOUND ON STAGING: a task's Bot called `askApproval`, which a run nobody watches doesn't hold, and its
+ * card said "Not answered", as if the person had let it go by. Nobody was ever asked.
+ */
+const NOT_HELD_OPENING = "Refused: you hold no tool named ";
+
+/**
+ * WHY A CALL DIDN'T RUN, IN THE PERSON'S WORDS, OR UNDEFINED WHEN NOTHING TURNED IT AWAY.
+ *
+ * The one reading every card that waits on the person uses before it says how its wait ended: a call
+ * turned away before it ran (the tool isn't the Bot's to use there, a rule said no, the person declined
+ * the step) never reached anybody, so it is never said to be unanswered. Read through the runtime's
+ * `Error: ` and the Claude Agent SDK harness's wrapper, as {@link toolResultFailed} reads them.
+ */
+export function notRunReason(result: unknown): string | undefined {
+  if (result === undefined) return undefined;
+  const text = asText(result);
+  const answer = (flaggedFailure(text) ?? text).replace(/^Error: /, "");
+  if (unofferedTool(answer)) return UNOFFERED_TOOL_SENTENCE;
+  const refused = refusalOf(answer);
+  if (refused === undefined) return undefined;
+  // A refusal that gave no reason still says it was refused.
+  return outcomeForPerson(refused) || outcomeForPerson(CARRY_ON_AFTER_REFUSAL);
 }
 
 /**

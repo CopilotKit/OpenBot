@@ -11,7 +11,7 @@ import type { CardPlace } from "@/lib/copilot/carry-on";
 import {
   asText,
   flaggedFailure,
-  refusalOf,
+  notRunReason,
   saysItRan,
   toolResultFailed,
   untrustedContentOf,
@@ -256,14 +256,14 @@ export function settingsResult(result: string | undefined): {
   // The Claude Agent SDK harness wraps a failed result as `{"error": true, "content": "..."}`.
   const flagged = flaggedFailure(text);
   const answer = (flagged ?? text).replace(/^Error: /, "");
-  const refused = refusalOf(answer);
-  // In the person's words: the sentence a Bot is told when they said no is written for the model.
+  /*
+   * Turned away before it ran, in the person's words (`notRunReason`, the one reading every card
+   * uses): the refusal marker and its reason, the person's own "no", or a tool the Bot doesn't hold
+   * in this run, whose answer is written for the model and was drawn as it came.
+   */
+  const refused = notRunReason(answer);
   if (refused !== undefined)
-    return {
-      state: "refused",
-      output: null,
-      reason: outcomeForPerson(refused),
-    };
+    return { state: "refused", output: null, reason: refused };
   if (doneByPerson(answer))
     return {
       state: "done",

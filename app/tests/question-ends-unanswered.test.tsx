@@ -452,7 +452,96 @@ const ENDED_BY_THE_BOT: Record<
   },
 };
 
+/**
+ * What OpenBot's server answers a call to a tool the Bot doesn't hold in that run, in its own words
+ * (its `notAToolYouHold`): a task's turn the server runs holds none of these questions, and a built-in
+ * Bot and a Bot at its own address are answered alike.
+ */
+const notHeld = (name: string) =>
+  `Refused: you hold no tool named ${name}, so nothing ran. If you hold more tools than you were shown, find the one you need with search_tools and call it by the name it returns; otherwise do this another way or say you could not.`;
+
+/** The state a question's card carries. */
+async function stateOf(view: View, question: Question): Promise<string | null> {
+  return (await cardOf(view, question)).getAttribute("data-state");
+}
+
+/** The card settles on the state `expected`, and is still there a moment later. */
+async function holds(view: View, question: Question, expected: string) {
+  await waitFor(async () => expect(await stateOf(view, question)).toBe(expected), {
+    timeout: 5_000,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(await stateOf(view, question)).toBe(expected);
+}
+
+/** Every state the card carried while it was watched. */
+function watchStates(question: Question) {
+  const seen = new Set<string>();
+  const observer = new MutationObserver(() => {
+    for (const card of document.querySelectorAll("figure[data-state]"))
+      if (card.textContent?.includes(question.title))
+        seen.add(card.getAttribute("data-state") ?? "");
+  });
+  observer.observe(document.body, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+  });
+  return { seen, stop: () => observer.disconnect() };
+}
+
+/** Each way a question the server turned away reaches the page. */
+const TURNED_AWAY: Record<
+  string,
+  (question: Question) => (input: RunAgentInput) => unknown[]
+> = {
+  // Live: the server answers the call in the run, as it does for any Bot.
+  "answers it in the run": (question) => (input) => {
+    keep(input, step(question), result(notHeld(question.name)));
+    return [
+      ...asks(question),
+      answers(notHeld(question.name)),
+      finished(input),
+    ];
+  },
+  // As the server keeps it: the tool message carries the refusal as its error too.
+  "hands back the conversation it keeps": (question) => (input) => {
+    keep(input, step(question), {
+      ...result(notHeld(question.name)),
+      error: notHeld(question.name),
+    } as Message);
+    return [
+      ...asks(question),
+      { type: "MESSAGES_SNAPSHOT", messages: stored },
+      finished(input),
+    ];
+  },
+  // A Bot on the Claude Agent SDK harness, which wraps an answer the model reads as an error.
+  "answers it wrapped as an error": (question) => (input) => {
+    const wrapped = JSON.stringify({
+      error: true,
+      content: notHeld(question.name),
+    });
+    keep(input, step(question), result(wrapped));
+    return [...asks(question), answers(wrapped), finished(input)];
+  },
+};
+
 for (const question of QUESTIONS) {
+  for (const [how, turn] of Object.entries(TURNED_AWAY))
+    test(`${question.name}: a question the server turned away before it ran says it didn't run, never not answered, after a reload too (${how})`, async () => {
+      turns = [turn(question)];
+      const view = open();
+      const drawn = watchStates(question);
+      await ask(view);
+      await holds(view, question, "not-run");
+      await holds(reopen(), question, "not-run");
+      drawn.stop();
+      expect([...drawn.seen]).not.toContain("not-answered");
+      // Nobody was asked, so nothing went back to the Bot.
+      expect(runs).toHaveLength(1);
+    }, 20_000);
+
   for (const [how, turn] of Object.entries(ENDED_BY_THE_BOT))
     test(`${question.name}: a Bot that ${how} leaves it not answered, after a reload too`, async () => {
       turns = [turn(question)];

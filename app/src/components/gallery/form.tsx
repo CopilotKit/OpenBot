@@ -7,7 +7,9 @@ import { Textarea } from "@/components/ui/textarea";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
 import {
   answerObject,
+  endedWithout,
   NOT_ANSWERED,
+  NOT_RUN,
   unansweredLine,
 } from "@/lib/copilot/unanswered";
 import { useSendAnswer } from "@/lib/copilot/use-send-answer";
@@ -101,6 +103,7 @@ export function FormCard(props: Record<string, unknown>) {
       args={parsed.data}
       complete={props.status === "complete"}
       result={readAnswer(props.result)}
+      recorded={props.result}
       respond={isRespond(props.respond) ? props.respond : undefined}
     />
   );
@@ -156,11 +159,14 @@ function FormEntry({
   args,
   complete,
   result,
+  recorded,
   respond,
 }: {
   args: FormArgs;
   complete: boolean;
   result: FormAnswer | null;
+  /** The call's result as it came, for how it ended when it isn't the person's answer. */
+  recorded: unknown;
   respond?: Respond;
 }) {
   const prefix = useId();
@@ -172,6 +178,11 @@ function FormEntry({
   // Once the call is over its result is the record, whatever was sent from here.
   const answer = complete ? result : submitted;
   const finished = complete || answer !== null;
+  // Over without the person's answer: turned away before it ran, or left unanswered.
+  const ended =
+    finished && !answer
+      ? endedWithout(complete ? recorded : undefined, submitted !== null)
+      : null;
   const listWords = useListWords();
 
   async function submit(form: HTMLFormElement) {
@@ -225,11 +236,18 @@ function FormEntry({
 
   return (
     <GalleryFrame
+      state={answer ? "answered" : (ended?.ended ?? "waiting")}
       title={args.title}
       caption={args.description}
       action={
         <Badge tone={answer ? "positive" : finished ? "neutral" : "caution"}>
-          {answer ? "Submitted" : finished ? NOT_ANSWERED : listWords.waiting}
+          {answer
+            ? "Submitted"
+            : ended
+              ? ended.ended === "not-run"
+                ? NOT_RUN
+                : NOT_ANSWERED
+              : listWords.waiting}
         </Badge>
       }
       // Under the fields, outside the fold: a long form still shows the button that sends it.
@@ -268,7 +286,9 @@ function FormEntry({
             </dl>
           ) : (
             <p className="text-sm text-muted-foreground">
-              {unansweredLine(submitted !== null)}
+              {ended?.ended === "not-run"
+                ? ended.reason
+                : unansweredLine(submitted !== null)}
             </p>
           )}
         </div>

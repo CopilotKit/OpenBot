@@ -2,7 +2,7 @@ import type { DecisionToolName } from "@openbot/shared/decision-tools";
 import { z } from "zod";
 import { DecisionCard, OTHER } from "@/components/decisions/decision-card";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
-import { answerObject, unanswered } from "@/lib/copilot/unanswered";
+import { answerObject, endedAnswer } from "@/lib/copilot/unanswered";
 import { useSendAnswer } from "@/lib/copilot/use-send-answer";
 import { GalleryFrame } from "./frame";
 import { GalleryMarkdown } from "./markdown";
@@ -11,7 +11,8 @@ import { byPosition } from "./positions";
 /**
  * Human-in-the-loop gallery components. `respond` resolves the suspended Bot run, and completed
  * cards render the recorded answer rather than active controls. A completed call whose result isn't
- * the person's answer ended without one, and says so (`unanswered`).
+ * the person's answer ended without one, and says how (`endedAnswer`): turned away before it ran, or
+ * left unanswered.
  */
 
 /** What the render props carry. Narrowed here so each component reads as its own small contract. */
@@ -85,7 +86,7 @@ export function ApprovalCard(props: Waiting<ApprovalArgs> & { name?: string }) {
               ? { label: "Declined", choice: decline, tone: "negative" }
               : { label: "Answered", note: decided.note, tone: "neutral" }
           : status === "complete"
-            ? unanswered(sending)
+            ? endedAnswer(props.result, sending)
             : undefined
       }
       disabled={!respond}
@@ -188,7 +189,7 @@ export function ChoiceCard(props: Waiting<ChoiceArgs>) {
             ? { label: "Answered", choice: chosenLabel, tone: "positive" }
             : { label: "Answered", note: chosen.answer, tone: "positive" }
           : status === "complete"
-            ? unanswered(sending)
+            ? endedAnswer(props.result, sending)
             : undefined
       }
       disabled={!respond}

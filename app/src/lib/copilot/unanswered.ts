@@ -1,5 +1,5 @@
 import type { DecisionAnswer } from "@/components/decisions/decision-card";
-import { asText } from "@/lib/plugins/tool-result";
+import { asText, notRunReason } from "@/lib/plugins/tool-result";
 
 /**
  * HOW A CARD THAT WAITS ON THE PERSON SAYS ITS WAIT ENDED WITHOUT THEIR ANSWER, for every such card.
@@ -32,7 +32,49 @@ export function unanswered(sent = false): DecisionAnswer {
     choice: unansweredLine(sent),
     tone: "neutral",
     unchosen: true,
+    ended: "not-answered",
   };
+}
+
+/**
+ * The badge for a call turned away before it ran: nobody was asked, so nobody left it unanswered.
+ *
+ * FOUND ON STAGING: a task's Bot called `askApproval`, which a run nobody watches doesn't hold. The
+ * server answered "nothing ran", and the card said "Not answered", which put on the person a question
+ * they were never shown. Leaders draw a call that didn't run as its own end, never as a question left
+ * waiting: the AI SDK's tool parts end `output-denied` or `output-error`, and Claude Code shows a call
+ * to a tool it doesn't have as the tool's error.
+ */
+export const NOT_RUN = "Didn't run";
+
+/**
+ * How a finished call that isn't the person's answer ended, for every card that waits on them: turned
+ * away before it ran, with why in their words (`notRunReason`, the one reading of that), or over
+ * without their answer.
+ */
+export type EndedWithout =
+  | { ended: "not-run"; reason: string }
+  | { ended: "not-answered"; line: string };
+
+export function endedWithout(result: unknown, sent = false): EndedWithout {
+  const reason = notRunReason(result);
+  return reason !== undefined
+    ? { ended: "not-run", reason }
+    : { ended: "not-answered", line: unansweredLine(sent) };
+}
+
+/** The same, as `DecisionCard` draws an answer. */
+export function endedAnswer(result: unknown, sent = false): DecisionAnswer {
+  const how = endedWithout(result, sent);
+  return how.ended === "not-run"
+    ? {
+        label: NOT_RUN,
+        choice: how.reason,
+        tone: "neutral",
+        unchosen: true,
+        ended: "not-run",
+      }
+    : unanswered(sent);
 }
 
 /**
