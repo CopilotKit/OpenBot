@@ -29,6 +29,10 @@ let unavailableReason: "sleeping" | "starting" | undefined;
 let wakeError: string | null = null;
 /** Screen sockets opened. */
 let socketsOpened = 0;
+/** The deployment's `windowsComputers`; left out, the deployment isn't answered, as before. */
+let windowsComputers: boolean | undefined;
+/** Reads of the person's Windows computer. */
+let windowsReads = 0;
 
 const server = setupServer(
   http.get("*/api/v2/organizations/:organizationId/bots/:botId", ({ params }) =>
@@ -40,8 +44,14 @@ const server = setupServer(
       },
     }),
   ),
-  http.get("*/api/v2/organizations/:organizationId/windows-computer", () =>
-    HttpResponse.json({
+  http.get("*/api/v2/organizations/:organizationId/deployment", () =>
+    windowsComputers === undefined
+      ? new HttpResponse(null, { status: 404 })
+      : HttpResponse.json({ edition: "team", windowsComputers }),
+  ),
+  http.get("*/api/v2/organizations/:organizationId/windows-computer", () => {
+    windowsReads += 1;
+    return HttpResponse.json({
       ...getGetWindowsComputerResponseMock(),
       available: true,
       connected: enrolled,
@@ -59,8 +69,8 @@ const server = setupServer(
           }
         : {}),
       control: { holder: "bot", since: "2026-11-27T09:00:00.000Z" },
-    }),
-  ),
+    });
+  }),
   http.all("*", () => new HttpResponse(null, { status: 404 })),
 );
 
@@ -89,6 +99,8 @@ afterEach(() => {
   unavailableReason = undefined;
   wakeError = null;
   socketsOpened = 0;
+  windowsComputers = undefined;
+  windowsReads = 0;
 });
 afterAll(() => {
   globalThis.WebSocket = realWebSocket;
@@ -165,6 +177,28 @@ test("a sleeping Windows computer whose wake failed says why next to Wake", asyn
   const view = drawPanel("general-assistant");
   expect(await view.findByRole("button", { name: "Wake it" })).toBeTruthy();
   expect(view.getByRole("alert").textContent).toBe(wakeError);
+});
+
+test("where the deployment says there are no Windows computers, the panel says so and never asks for one", async () => {
+  windowsComputers = false;
+  const view = drawPanel("general-assistant");
+  expect(
+    await view.findByRole("region", { name: "Windows computer sidebar" }),
+  ).toBeTruthy();
+  expect(view.getByText("No Windows computers")).toBeTruthy();
+  expect(windowsReads).toBe(0);
+  expect(socketsOpened).toBe(0);
+});
+
+test("where the deployment says there are Windows computers, the panel reads the person's", async () => {
+  windowsComputers = true;
+  const view = drawPanel("general-assistant");
+  expect(
+    await view.findByRole("button", {
+      name: "Open your Windows computer's screen full size",
+    }),
+  ).toBeTruthy();
+  expect(windowsReads).toBeGreaterThan(0);
 });
 
 test("a starting Windows computer says so in place of the screen, and opens no socket", async () => {

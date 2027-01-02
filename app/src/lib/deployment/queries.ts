@@ -279,6 +279,13 @@ export type DeploymentCapabilities = {
    */
   windowsComputerSelfService?: boolean;
   /**
+   * Whether this OpenBot has Windows computers at all (`getWindowsComputer`, a Bot's `computer`
+   * windows). False only once the server has said so, where `getWindowsComputer` answers 404: no
+   * screen asks for the person's Windows computer. True from a server that doesn't say, which is
+   * asked as before and read as having none when it answers 404.
+   */
+  windowsComputers?: boolean;
+  /**
    * Whether this OpenBot keeps how many tokens its model calls used: Admin's Usage and a person's
    * own in Settings are drawn only then. False from a server that doesn't say, which answers no
    * report, so a newer app never asks an older server for one.
@@ -1326,6 +1333,8 @@ export function deploymentCapabilitiesQueryOptions() {
         firstRunInCreate: body.firstRunInCreate === true,
         managedWindowsComputers: body.managedWindowsComputers === true,
         windowsComputerSelfService: body.windowsComputerSelfService === true,
+        // Like botComputers: a server that doesn't say is asked for the person's Windows computer.
+        windowsComputers: body.windowsComputers !== false,
         windowConnections: body.windowConnections === true,
         hostTokenApps: body.hostTokenApps === true,
         midTurnMessages: body.midTurnMessages === true,
@@ -1471,6 +1480,18 @@ export function useOffersSignInBackToForm(enabled = true): boolean {
 export function useManagesWindowsComputers(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.managedWindowsComputers === true;
+}
+
+/**
+ * Whether to ask for the person's Windows computer (`getWindowsComputer`): the `enabled` of every read
+ * of it. `undefined` while the deployment's answer is on its way, so nothing asks before it is known;
+ * false only where the server says this OpenBot has no Windows computers, which answers that read
+ * 404. A server that doesn't say, or an answer that couldn't be read, is asked as before.
+ */
+export function useOffersWindowsComputers(): boolean | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isPending) return undefined;
+  return capabilities.data?.windowsComputers !== false;
 }
 
 /** Whether an organization here may let people make their own Windows computer: false until the server says so. */

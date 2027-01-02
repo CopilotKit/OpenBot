@@ -834,7 +834,16 @@ function servingComputer(
     refusePause,
     logins = [],
     copies = [{ id: "copy-1", takenAt: "2026-12-30T03:00:00Z", kind: "daily" }],
+    windowsComputers,
+    windowsReads = [],
   }: {
+    /**
+     * The deployment's `windowsComputers`: whether this OpenBot has Windows computers at all. Left
+     * out, the deployment doesn't say, as a server older than it answers.
+     */
+    windowsComputers?: boolean;
+    /** Each read of the person's Windows computer (getWindowsComputer), as it was sent. */
+    windowsReads?: SentRequest[];
     /** The computer's saved copies, as listWorkspaceSnapshots answers them. */
     copies?: { id: string; takenAt: string; kind: string }[];
     state?: string;
@@ -914,6 +923,7 @@ function servingComputer(
         botComputers: true,
         botBrowserSignIns: true,
         conversationFiles: true,
+        ...(windowsComputers === undefined ? {} : { windowsComputers }),
       });
     if (path === ME_PATH)
       return Response.json({
@@ -953,7 +963,8 @@ function servingComputer(
       grants = grants.filter((grant) => grant.id !== id);
       return new Response(null, { status: 204 });
     }
-    if (path === "/api/v2/organizations/default/windows-computer")
+    if (path === "/api/v2/organizations/default/windows-computer") {
+      windowsReads.push(sent);
       return windows
         ? Response.json({
             available: true,
@@ -963,6 +974,7 @@ function servingComputer(
             recording: { active: false },
           })
         : new Response(null, { status: 404 });
+    }
     if (path === `${COMPUTER}/retention`)
       return Response.json({
         computer: `bot:${bot.id}`,
@@ -1125,6 +1137,65 @@ test("Computer settings opens in the panel with how the computer stands: off on 
   // Back returns to Bot settings.
   fireEvent.click(within(page).getByRole("button", { name: "Back" }));
   await view.findByRole("complementary", { name: "Bot settings" });
+});
+
+/*
+ * WHERE THIS OPENBOT HAS NO WINDOWS COMPUTERS, NOTHING ASKS FOR ONE. Every open of Computer settings
+ * read the person's Windows computer and got a 404: the only way the app learned there were none.
+ * The deployment says so now (`windowsComputers`), and the read is asked only where it doesn't say
+ * false: a server older than it is asked as before.
+ */
+test("where the deployment says there are no Windows computers, Computer settings never asks for one", async () => {
+  const writes: SentRequest[] = [];
+  const windowsReads: SentRequest[] = [];
+  servingComputer(BOT, writes, {
+    state: "ready",
+    windowsComputers: false,
+    windowsReads,
+  });
+  const view = draw(BOT.id);
+  const page = await openComputerSettingsPage(view);
+  await within(page).findByRole("button", { name: /^Open computer\s*Ready/ });
+  await settleReactWork();
+
+  expect(
+    within(page).queryByRole("switch", {
+      name: "Work on your Windows computer",
+    }),
+  ).toBeNull();
+  expect(windowsReads).toEqual([]);
+});
+
+test("where the deployment says there are Windows computers, or doesn't say, Computer settings reads the person's and offers it", async () => {
+  for (const windowsComputers of [true, undefined]) {
+    const writes: SentRequest[] = [];
+    const windowsReads: SentRequest[] = [];
+    servingComputer(BOT, writes, {
+      state: "ready",
+      windows: true,
+      windowsComputers,
+      windowsReads,
+    });
+    const view = draw(BOT.id);
+    const page = await openComputerSettingsPage(view);
+    expect(
+      await within(page).findByRole("switch", {
+        name: "Work on your Windows computer",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(page).getByRole("link", { name: /Open your Windows computer/ }),
+    ).toBeTruthy();
+    // Asked, and read again while there is one (every few seconds), so at least once.
+    expect({ windowsComputers, asked: windowsReads.length > 0 }).toEqual({
+      windowsComputers,
+      asked: true,
+    });
+    closeBotMaker();
+    cleanup();
+    queryClient.clear();
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("Pause computer pauses the Bot's computer for the person, and Resume computer resumes it without starting it", async () => {

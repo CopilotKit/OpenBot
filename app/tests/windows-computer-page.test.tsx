@@ -273,6 +273,24 @@ test("with no Windows computer for the person, the page says there is none", asy
   expect(sockets).toEqual([]);
 });
 
+test("where the deployment says there are no Windows computers, the page says there is none and never asks for one", async () => {
+  server.use(
+    http.get("*/api/v2/organizations/:organizationId/deployment", () =>
+      HttpResponse.json({ edition: "team", windowsComputers: false }),
+    ),
+  );
+  const view = draw();
+  expect(
+    await view.findByText("There's no Windows computer set up for you."),
+  ).toBeTruthy();
+  await settleReactWork();
+  expect(requests).toContain("GET /api/v2/organizations/default/deployment");
+  expect(requests).not.toContain(
+    "GET /api/v2/organizations/default/windows-computer",
+  );
+  expect(sockets).toEqual([]);
+});
+
 /**
  * How often the read of the Windows computer is asked again after this answer: every Bot's Computer page reads it to
  * know whether to offer the Windows switch. TanStack Query decides at import whether it runs in a browser, before

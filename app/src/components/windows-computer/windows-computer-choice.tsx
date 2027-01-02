@@ -11,15 +11,22 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { updateAgentMutationOptions } from "@/lib/agents/mutations";
 import { agentQueryOptions } from "@/lib/agents/queries";
+import { useOffersWindowsComputers } from "@/lib/deployment/queries";
 import { windowsComputerQueryOptions } from "@/lib/windows-computer/queries";
 import { queryClient } from "@/query-client";
 
 /**
  * The choice itself, for this section and for Computer settings in the new design: null where Windows computers are
- * off (the caller's Windows computer can't be read) or the Bot is unread. `choose` saves the computer alone.
+ * off (the deployment says there are none, or the caller's Windows computer can't be read) or the Bot is unread.
+ * `choose` saves the computer alone.
  */
 export function useWindowsComputerChoice(agentId: string) {
-  const computer = useQuery(windowsComputerQueryOptions());
+  // Asked only where there may be one: where the deployment says there are none, the read is a 404 on every open.
+  const offered = useOffersWindowsComputers();
+  const computer = useQuery({
+    ...windowsComputerQueryOptions(),
+    enabled: offered === true,
+  });
   const bot = useQuery(agentQueryOptions(agentId));
   const update = useMutation(updateAgentMutationOptions(queryClient));
   if (!computer.data || !bot.data) return null;

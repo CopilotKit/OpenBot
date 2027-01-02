@@ -36,6 +36,7 @@ import {
   WindowsComputerAsleep,
 } from "@/components/windows-computer/windows-computer-asleep";
 import type { WindowsComputerRecording } from "@/lib/api/generated/model";
+import { useOffersWindowsComputers } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
   releaseWindowsComputerMutationOptions,
@@ -136,9 +137,15 @@ export function recordingWords(recording: WindowsComputerRecording): string {
  * type on it goes to the Windows computer; while their Bot has it, the screen only shows it.
  */
 export function WindowsComputerPage() {
-  const computer = useQuery(windowsComputerQueryOptions());
+  // Where the deployment says there are no Windows computers, nothing asks: that read is a 404, drawn as none below.
+  const offered = useOffersWindowsComputers();
+  const computer = useQuery({
+    ...windowsComputerQueryOptions(),
+    enabled: offered === true,
+  });
 
-  if (computer.isPending) return <PageShell title={TITLE}>{null}</PageShell>;
+  if (offered === undefined || (offered && computer.isPending))
+    return <PageShell title={TITLE}>{null}</PageShell>;
   if (computer.error)
     return (
       <PageShell description={DESCRIPTION} title={TITLE}>

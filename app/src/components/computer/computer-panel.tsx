@@ -32,7 +32,11 @@ import {
 } from "@/lib/computers/panel-view";
 import { computerStatusQueryOptions } from "@/lib/computers/queries";
 import { useComputerControl } from "@/lib/computers/use-control";
-import { useNoBotComputers, useRedesign } from "@/lib/deployment/queries";
+import {
+  useNoBotComputers,
+  useOffersWindowsComputers,
+  useRedesign,
+} from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { windowsComputerQueryOptions } from "@/lib/windows-computer/queries";
 import { ActivityLog } from "./activity-log";
@@ -115,8 +119,13 @@ function RefusedComputerPanel() {
  * is drawn: that Bot has none.
  */
 function WindowsComputerPanel() {
-  const computer = useQuery(windowsComputerQueryOptions());
-  if (computer.isPending) return null;
+  // Where the deployment says there are no Windows computers, nothing asks: that read is a 404, drawn as none below.
+  const offered = useOffersWindowsComputers();
+  const computer = useQuery({
+    ...windowsComputerQueryOptions(),
+    enabled: offered === true,
+  });
+  if (offered === undefined || (offered && computer.isPending)) return null;
   return (
     <section aria-label="Windows computer sidebar" className="px-4 pb-4">
       {computer.error ? (
