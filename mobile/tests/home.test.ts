@@ -5,6 +5,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { homeRecipient as webHomeRecipient } from "../../shared/home-recipient";
 import type { BotOrder } from "../src/api/generated/model";
 import { botFinish, finishPaint } from "../src/bot-finish";
 import { inPickerOrder, orderBots } from "../src/bot-order";
@@ -45,6 +46,23 @@ test("a remembered Bot that is gone or hidden gives way to the first one offered
 test("with no Bot to offer there is no recipient", () => {
   expect(homeRecipient([], "agent_growth")).toBeNull();
   expect(homeRecipient([{ id: "x", hidden: true }], "x")).toBeNull();
+});
+
+test("the phone's Home picks the Bot the web app's Home picks for the same remembered Bot", () => {
+  const lists = [BOTS, BOTS.slice(1), [{ id: "x", hidden: true }], []];
+  for (const bots of lists)
+    for (const remembered of [
+      "agent_sales",
+      "agent_ops",
+      "agent_hidden",
+      "agent_deleted",
+      "x",
+      null,
+      undefined,
+    ])
+      expect(homeRecipient(bots, remembered)).toBe(
+        webHomeRecipient(bots, { remembered }),
+      );
 });
 
 /** Pinned-then-newest would put Growth first; the person dragged Operations to the top of their own list. */

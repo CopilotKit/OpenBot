@@ -220,34 +220,14 @@ export function organizationNeedsCard(plan: PlanStatus | undefined): boolean {
 }
 
 /**
- * Whether the person has used up their free trial: the server sends the allowance's size only from
- * then on (`freeRunsAllowance`), so the number never shows before.
+ * Whether the free trial is used up, or running low with no card saved, and from how much used: one
+ * rule with OpenBot Mobile's plan chip (shared/plan-trial.ts), which the phone takes as a generated copy.
  */
-export function trialUsedUp(plan: PlanStatus | undefined): boolean {
-  return (
-    plan?.required === true &&
-    plan.status === "none" &&
-    typeof plan.freeRunsAllowance === "number"
-  );
-}
-
-/** From how much of the free trial used the message box and the Plan row say it is running out. */
-export const RUNNING_LOW_PERCENT = 80;
-
-/**
- * Whether most of the free trial is used but runs are still left: the message box warns, and the
- * Plan row offers the card where the server sent the way to add one. Never once a card is saved
- * (`cardOnFile`), when nobody's runs stop.
- */
-export function trialRunningLow(plan: PlanStatus | undefined): boolean {
-  return (
-    plan?.required === true &&
-    plan.status === "free" &&
-    plan.cardOnFile !== true &&
-    typeof plan.freeRunsUsedPercent === "number" &&
-    plan.freeRunsUsedPercent >= RUNNING_LOW_PERCENT
-  );
-}
+export {
+  RUNNING_LOW_PERCENT,
+  trialRunningLow,
+  trialUsedUp,
+} from "@openbot/shared/plan-trial";
 
 /**
  * Asked in front of every action that starts a run (sending a message, Run now, Work on it, a voice

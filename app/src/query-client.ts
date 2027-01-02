@@ -1,3 +1,4 @@
+import { equalJitter } from "@openbot/shared/retry-wait";
 import {
   type DefaultError,
   type DefaultedQueryObserverOptions,
@@ -102,7 +103,36 @@ export function askFailedReadOnMount(query: {
 }): boolean {
   return (
     query.state.status !== "error" ||
-    Date.now() - query.state.errorUpdatedAt >= SAME_SCREEN_MS
+    Date.now() - query.state.errorUpdatedAt >=
+      failedReadWaitMs(failedInARow.get(query) ?? 1)
+  );
+}
+
+/** The longest a read that keeps failing waits before a mount or its own pace asks it again. */
+const LONGEST_FAILED_WAIT_MS = 60_000;
+
+/**
+ * Each read's failures in a row since it was last answered (the cache's `onError`, once per failure
+ * its retries gave up on). Dropped when it is answered.
+ */
+const failedInARow = new WeakMap<object, number>();
+
+/**
+ * A READ THAT KEEPS FAILING IS ASKED LESS AND LESS OFTEN: after its `times`th failure in a row, a
+ * mount asks it again only once the failure is this old, and a read that polls waits at least this
+ * long (drawn at random over its second half) before its next ask. {@link SAME_SCREEN_MS} after the
+ * first, twice that after each one more, a minute at the most. Whatever the failure was: no answer
+ * at all, or the server's error. As the AWS Builders' Library and gRPC's connection backoff say to
+ * wait (shared/retry-wait.ts), and as Gmail counts down a longer wait each time it can't connect.
+ * Asked sooner only when something says to: Try again, a change that marks it stale, a reconnect.
+ *
+ * SEEN ON STAGING: a read that kept failing was asked again on every mount and on its own pace,
+ * never slower, for as long as it failed.
+ */
+export function failedReadWaitMs(times: number): number {
+  return Math.min(
+    SAME_SCREEN_MS * 2 ** Math.max(times - 1, 0),
+    LONGEST_FAILED_WAIT_MS,
   );
 }
 
@@ -467,14 +497,18 @@ export class OpenBotQueryClient extends QueryClient {
             ) => {
               const every =
                 typeof interval === "function" ? interval(query) : interval;
+              if (every === undefined || every === false) return every;
               const refused = refusedAsTooMany.get(
                 query as unknown as AnyQuery,
               );
-              return refused === undefined ||
-                every === undefined ||
-                every === false
-                ? every
-                : Math.max(every, refused.waitMs);
+              const failures = failedInARow.get(query);
+              return Math.max(
+                every,
+                refused?.waitMs ?? 0,
+                failures === undefined
+                  ? 0
+                  : equalJitter(failedReadWaitMs(failures)),
+              );
             },
           }),
     };
@@ -657,6 +691,7 @@ export const queryClient = new OpenBotQueryClient({
     onError: (error, query) => {
       // A read given up (the page leaving) was refused nothing.
       if (cancelledRead(error)) return;
+      failedInARow.set(query, (failedInARow.get(query) ?? 0) + 1);
       // A hold is the organization's that refused: another one's leaves the app open in this one.
       if (!askedElsewhere(query.meta, currentOrganizationId()))
         holdOutWhenRefusedForIt(error);
@@ -668,6 +703,7 @@ export const queryClient = new OpenBotQueryClient({
     // Answered: a later 429 starts a new run of refusals, waited from its own Retry-After.
     onSuccess: (_data, query) => {
       refusedAsTooMany.delete(query);
+      failedInARow.delete(query);
     },
   }),
   mutationCache: new MutationCache({

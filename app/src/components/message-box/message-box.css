@@ -31,6 +31,21 @@
   container-type: inline-size;
 }
 
+/*
+ * THE GAP ABOVE THE BOX IN A CONVERSATION, 8px, in every look: the glass's, and every look without
+ * it. The scroller follows a growing answer a frame after it grows, so for that frame the newest line
+ * stands lower by what it just grew, and the room between the conversation's end and the box is what
+ * keeps that line clear of the box. Written only where the glass is, it went with OpenBot Desktop's
+ * reduced transparency attribute (while the system's setting, more contrast and forced colours kept
+ * it): that one look ended 8px closer to the box, and a long answer's newest line was drawn under
+ * the opaque box for a frame, several times an answer (held by chat-last-item-clears-browser.test.tsx).
+ */
+:root:where([data-redesign])
+  [data-slot="conversation"][data-underlap]
+  [data-slot="composer-column"] {
+  padding-top: 8px;
+}
+
 /* The stack carries the corner (`rounded-composer`, on a phone `-phone`: message-box.tsx); its glass and box take it. */
 :root:where([data-redesign]) [data-slot="message-box-glass"] {
   display: none;
@@ -946,7 +961,6 @@
     [data-slot="composer-column"] {
     position: relative;
     z-index: 1;
-    padding-top: 8px;
     /* The column's own margins let the transcript under them take the wheel and the pointer. */
     pointer-events: none;
   }

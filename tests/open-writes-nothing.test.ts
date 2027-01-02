@@ -24,6 +24,9 @@ const ROOT = resolve(import.meta.dir, "..");
 const EVENT = "a product event: says the screen showed, and starts nothing";
 const PRESENCE = "presence: says who has this open, while they have it open";
 const READ_MARK = "a read mark: the person read what they opened";
+/** The app's own error report (lib/error-reporting.tsx): a report for the troubleshooting logs. */
+const ERROR_REPORT =
+  "an error report for the troubleshooting logs: creates nothing, and starts nothing";
 /** A handshake the protocol lands as a page. */
 const HANDSHAKE =
   "a sign-in's own return lands on this page, which finishes it";
@@ -65,6 +68,20 @@ const EXPECTED: Expected[] = [
     "render",
     "answer.mutateAsync",
     `${PRESSED}: the messages they queued go when the turn ends`,
+  ],
+  [
+    "app/src/components/channels/channel-chat.tsx",
+    "ChannelChat",
+    "render",
+    "recordSignedOutAppError",
+    `${ERROR_REPORT}: a message the app said wasn't sent, or one whose run stalled before it left (lib/channels/unsent-record.ts)`,
+  ],
+  [
+    "app/src/components/channels/channel-chat.tsx",
+    "ChannelChat",
+    "useEffect",
+    "recordSignedOutAppError",
+    `${ERROR_REPORT}: a message an earlier page drew as sent and lost before it left (lib/channels/unsent-record.ts)`,
   ],
   [
     "app/src/components/channels/channel-chat.tsx",
@@ -121,6 +138,13 @@ const EXPECTED: Expected[] = [
     "useEffect",
     "joinConversationPresence",
     PRESENCE,
+  ],
+  [
+    "app/src/components/connector-cards/index.tsx",
+    "AppCards",
+    "useEffect",
+    "recordSignedOutAppError",
+    `${ERROR_REPORT}: an app's answer no card could read, by its keys alone, once per app and tool`,
   ],
   [
     "app/src/components/computer/bot-browser.tsx",

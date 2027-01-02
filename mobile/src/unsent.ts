@@ -1,4 +1,4 @@
-import { ApiError } from "./api/request";
+import { ApiError } from "./api/api-error";
 import {
   ANSWER_NOT_SENT,
   NOT_DONE,
