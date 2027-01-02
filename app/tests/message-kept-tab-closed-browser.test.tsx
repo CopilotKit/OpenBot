@@ -7,6 +7,7 @@ import {
   browsers,
   does,
   earlier,
+  GROUP,
   idsRun,
   letLostGo,
   loseRuns,
@@ -113,6 +114,60 @@ describe.skipIf(!asked)("a message sent in a conversation", () => {
         await third.getByRole("button", { name: "Try again" }).count(),
       ).toBe(0);
       expect(runsOf(text)).toBe(1);
+    });
+
+  /*
+   * IN A GROUP TOO: the same store keeps a group's message on its way, under the same names. Found in
+   * the 1.5 putback list: a group kept no copy, so a tab closed before the server answered took the
+   * words with it.
+   */
+  for (const engine of engines)
+    test(`in a group, in a tab closed before it went is kept: the next tab puts it back once, said as not sent, and Try again sends it once, in ${engine}`, async () => {
+      const browser = browsers.find(([name]) => name === engine)?.[1];
+      if (!browser) throw new Error(`no ${engine}`);
+      // Tabs of one browser, which share its storage.
+      const tabs = await browser.newContext({
+        viewport: { width: 1280, height: 800 },
+        reducedMotion: "reduce",
+      });
+      atTestEnd(() => tabs.close());
+      const open = async () => {
+        const tab = await tabs.newPage();
+        tab.on("pageerror", (error) => console.error(error));
+        const read = tab.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname ===
+            `/api/v2/organizations/default/conversations/${GROUP}/messages`,
+        );
+        await tab.goto(`${server.origin}/group/${GROUP}?theme=light`);
+        await box(tab).waitFor({ timeout: 30_000 });
+        await read;
+        return tab;
+      };
+      const first = await open();
+      // The message is taken in and never answered, as one that never reached the server.
+      loseRuns();
+      const text = "Plan the offsite.";
+      await send(first, text);
+      await does.aRunLost;
+      const sentAs = does.lostIds[0];
+      // The tab is closed while its message waits: the server never holds it.
+      await first.close();
+      letLostGo();
+      expect(does.groupHeld).toEqual([]);
+      const next = await open();
+      // The words are back in the box, and the group says the message wasn't sent.
+      await expectSettled(async () => (await typed(next)).trim()).toBe(text);
+      const again = next.getByRole("button", { name: "Try again" });
+      await again.waitFor({ timeout: 30_000 });
+      await shoot(next, shots, `kept-until-sent-group-tab-closed-${engine}`);
+      expect(does.groupHeld).toEqual([]);
+      await again.click();
+      // Sent once, from the box, under the id it first went under.
+      await expectSettled(() => does.groupHeld.length).toBe(1);
+      expect(sentAs).toBeString();
+      expect(does.groupHeld.map((post) => post.id)).toEqual([sentAs ?? ""]);
+      await expectSettled(async () => (await typed(next)).trim()).toBe("");
     });
 
   /*

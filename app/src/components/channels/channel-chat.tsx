@@ -6694,7 +6694,15 @@ export function ChannelChat({
                   !dockReply &&
                   scoped !== "add" &&
                   scoped !== "new-subthread";
-                if (goesHere)
+                /*
+                 * A message that adds Bots first is this conversation's too: the Bots join it, then the
+                 * message goes to it under `sentAs` (`useMainChatSend`), which lets the copy go once the
+                 * server has it. Kept from the press, so a reload while a Bot is being added, before the
+                 * message has gone at all, finds the words. Found in the 1.5 putback review: kept only
+                 * in the box's draft, which a reload had already emptied.
+                 */
+                const addsBots = !redirectTo && !dockReply && scoped === "add";
+                if (goesHere || addsBots)
                   keepUnsent(channel.id, draft.text, draft.attachments, sentAs);
                 // Capture the original box before the model picker or a waiting question can yield.
                 const adding =
@@ -6755,8 +6763,12 @@ export function ChannelChat({
                       messageId: addsUnder,
                       adding,
                     })
-                  )
+                  ) {
+                    // Left for the next opening to settle: the box gave its words back elsewhere.
+                    if (addsBots && adding?.visit.aborted)
+                      leaveUnsent(channel.id, sentAs);
                     return;
+                  }
                   addsUnder = null;
                   await say(
                     draft.text,
@@ -6767,10 +6779,14 @@ export function ChannelChat({
                     sentAs,
                   );
                 } catch (error) {
-                  if (adding?.visit.aborted) return;
+                  if (adding?.visit.aborted) {
+                    if (addsBots) leaveUnsent(channel.id, sentAs);
+                    return;
+                  }
                   // What puts the words back (the box, the queue) records them, and settles the kept
                   // copy, by this id, however far the send got.
-                  if (goesHere || addsUnder) noteSentUnder(error, sentAs);
+                  if (goesHere || addsUnder || addsBots)
+                    noteSentUnder(error, sentAs);
                   /*
                    * HELD FOR A REQUEST, NOT FAILED (`heldRun`): nothing is said as a failure, the
                    * words go back in the box (composer.tsx), and the request comes forward in the

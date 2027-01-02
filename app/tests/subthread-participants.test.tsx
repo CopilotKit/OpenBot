@@ -42,7 +42,9 @@ import {
   type ChannelSummary,
   channelKeys,
 } from "@/lib/channels/queries";
+import { authKeys } from "@/lib/auth/queries";
 import { ActiveBotProvider } from "@/lib/copilot/active-bot";
+import { forgetThePage } from "@/lib/page-memory";
 import {
   type DeploymentCapabilities,
   deploymentKeys,
@@ -86,6 +88,8 @@ const NativeResponse = globalThis.Response;
 const stored: Message[] = [];
 
 let writes: { method: string; path: string; body: unknown }[] = [];
+/** Adding a Bot to the subthread is never answered: the page goes while it is out. */
+let addingHangs = false;
 let originalFetch: typeof fetch;
 let originalSocket: typeof WebSocket;
 let originalRect: typeof Range.prototype.getBoundingClientRect;
@@ -192,7 +196,9 @@ beforeAll(() => {
       if (url.pathname === botGrantsPath(BOT)) return botGrantsResponse();
       // Adding a Bot to the subthread, and the message sent there, as the API answers them.
       if (url.pathname === conversationPath(SUB, "/bots") && method === "POST")
-        return new NativeResponse(null, { status: 204 });
+        return addingHangs
+          ? new Promise<Response>(() => {})
+          : new NativeResponse(null, { status: 204 });
       if (
         url.pathname === conversationPath(SUB, "/messages") &&
         method === "POST"
@@ -226,7 +232,9 @@ beforeAll(() => {
 
 beforeEach(() => {
   writes = [];
+  addingHangs = false;
   sessionStorage.clear();
+  localStorage.clear();
   queryClient.clear();
   document.documentElement.setAttribute("data-redesign", "");
 });
@@ -348,7 +356,7 @@ function offered(panel: HTMLElement) {
 }
 
 test("Participants lists the subthread's Bots to mention there, and Mention a Bot adds another to this subthread only", async () => {
-  const { view, router } = await open(subthread([BOT]));
+  const { view, router } = await open(signedIn(subthread([BOT])));
 
   const panel = await participants(view);
   await waitFor(() => expect(offered(panel)).toEqual([BOT]));
@@ -415,6 +423,69 @@ test("Participants lists the subthread's Bots to mention there, and Mention a Bo
   await waitFor(() =>
     expect(router.state.location.pathname).toBe(`/group/${SUB}`),
   );
+  // The server has it: nothing of it is left kept in the browser.
+  expect(keptOnTheirWay()).toEqual([]);
+}, 30_000);
+
+/** What the browser keeps of messages on their way (kept-first-message.ts), anywhere it keeps them. */
+const keptOnTheirWay = () =>
+  [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter((key) =>
+    key.includes("unsent"),
+  );
+
+/*
+ * A MESSAGE THAT ADDS A BOT IS KEPT FROM THE PRESS, as every message typed in a conversation is.
+ * Found in the 1.5 putback review: the request adding the Bot goes first, and while it was out only
+ * the box's draft held the words, which Send had emptied. A reload then lost them.
+ */
+/** The subthread, as the signed-in person: what the browser keeps of a message is theirs. */
+function signedIn(channel: AgentChannel) {
+  queryClient.setQueryData(authKeys.currentUser(), {
+    id: "me",
+    role: "user",
+    email: "me@example.test",
+  });
+  return channel;
+}
+
+test("a message that adds a Bot to the subthread is back in the box when the page went while the Bot was being added", async () => {
+  addingHangs = true;
+  const first = await open(signedIn(subthread([BOT])));
+  const user = userEvent.setup({ document });
+  await user.click(
+    await first.view.findByRole("textbox", { name: `Message ${BOT_NAME}` }),
+  );
+  await user.keyboard("@At");
+  await user.click(
+    await first.view.findByRole("option", {
+      hidden: true,
+      name: new RegExp(OTHER_NAME),
+    }),
+  );
+  await first.view.findByText(`Add to this subthread`, { exact: false });
+  await user.keyboard("compare the two{Enter}");
+  await waitFor(() =>
+    expect(writes.map(({ method, path }) => `${method} ${path}`)).toContain(
+      `POST ${conversationPath(SUB, "/bots")}`,
+    ),
+  );
+
+  // Kept from the press, while the Bot is being added.
+  expect(keptOnTheirWay()).not.toEqual([]);
+  // The page goes while the Bot is being added, and the subthread is opened again.
+  first.view.unmount();
+  forgetThePage();
+  queryClient.clear();
+  addingHangs = false;
+  const next = await open(signedIn(subthread([BOT])));
+  const box = await next.view.findByRole("textbox", {
+    name: `Message ${BOT_NAME}`,
+  });
+  await waitFor(() => expect(box.textContent).toContain("compare the two"));
+  // Put back, never sent by itself.
+  expect(
+    writes.filter(({ path }) => path === conversationPath(SUB, "/messages")),
+  ).toEqual([]);
 }, 30_000);
 
 test("a Bot in the subthread the person can't use is never offered in its Participants", async () => {

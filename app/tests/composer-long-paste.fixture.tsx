@@ -7,6 +7,7 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useParams,
 } from "@tanstack/react-router";
 import { useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -14,6 +15,7 @@ import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { heldFileOf } from "@/components/channels/composer/attachments";
 import { Composer } from "@/components/channels/composer/composer";
+import { GroupChat } from "@/components/channels/group-chat";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -32,7 +34,8 @@ import { queryClient } from "@/query-client";
  * composer-long-paste-browser.test.tsx to bundle and load in a browser. The conversation is the real
  * one (`ChannelChat`), with the runtime client the app uses; Home's box is the real composer as Home
  * draws it, holding its files until the first message is sent, and it writes what it would send on
- * `window.homeSent` for the test to read. What the server answers comes from the test.
+ * `window.homeSent` for the test to read. A group's screen is the real one too (`GroupChat`). What
+ * the server answers comes from the test.
  */
 setCurrentOrganization("default");
 // The signed-in person, as the signed-in gate leaves them: an unsent message is kept as theirs.
@@ -138,11 +141,28 @@ const homeRoute = createRoute({
   component: HomePage,
 });
 
+/** A group of Bots, drawn by the real group screen (`GroupChat`): what the server answers comes from the test. */
+function GroupScreen() {
+  const { channelId } = useParams({ strict: false }) as { channelId?: string };
+  return (
+    <div className="flex h-svh min-h-0 flex-col">
+      {channelId ? <GroupChat channelId={channelId} /> : null}
+    </div>
+  );
+}
+
+const groupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "group/$channelId",
+  component: GroupScreen,
+});
+
 const router = createRouter({
   history: createBrowserHistory(),
   routeTree: rootRoute.addChildren([
     conversationRoute,
     homeRoute,
+    groupRoute,
     createRoute({
       getParentRoute: () => rootRoute,
       path: "$",

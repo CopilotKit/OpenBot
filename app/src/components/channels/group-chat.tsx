@@ -1,3 +1,4 @@
+import type { Attachment } from "@copilotkit/react-core/v2";
 import {
   BOT_NO_LONGER_HERE,
   personSaid,
@@ -35,6 +36,15 @@ import {
   SkipApprovalsLine,
 } from "@/components/approvals/skip-approvals";
 import { ReadOnlyComposerLine } from "@/components/bot-admin/sharing/read-only";
+import {
+  forgetUnsent,
+  keepUnsent,
+  leaveUnsent,
+  noteSentUnder,
+  putBackUnsent,
+  takeBackDelivered,
+  watchForLateArrival,
+} from "@/components/channels/composer/kept-first-message";
 import { keepWhileAddingBots } from "@/components/channels/composer/saved-draft";
 import { sendBoxAgain } from "@/components/channels/composer/send-on-open";
 import { useHeldHint } from "@/components/channels/requests/held-hint";
@@ -99,7 +109,12 @@ import {
   useShowAddressedMessage,
   useShowInChat,
 } from "@/lib/channels/show-in-chat";
-import { answerLine, settleUnsent, type Unsent } from "@/lib/channels/unsent";
+import {
+  answerLine,
+  NOT_SENT,
+  settleUnsent,
+  type Unsent,
+} from "@/lib/channels/unsent";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { ClientError } from "@/lib/client";
 import {
@@ -112,12 +127,14 @@ import {
   addGroupBotMutationOptions,
   awaitingFirstReply,
   type GroupMessage,
+  groupHasMessage,
   groupKeys,
   groupQueryOptions,
   holdsMessage,
   loadOlderGroupLinesMutationOptions,
   namedBots,
   namedPeople,
+  readNewestLines,
   readOnlyMember,
   respondSharedQuestionMutationOptions,
   sendGroupMessageMutationOptions,
@@ -284,12 +301,27 @@ function GroupChatHere({
     sendAgainAs.current = null;
     return again ?? newId();
   };
+  /*
+   * A MESSAGE TYPED IN THE BOX IS KEPT IN THIS BROWSER UNTIL THE SERVER HAS IT, as every other box's
+   * is (kept-first-message.ts, the one store): the box empties at Send, and a page closed, reloaded or
+   * killed before the server answered lost the words, while a conversation with one Bot kept them. Kept
+   * per person and conversation, under the message's id, from the press; let go once the server has
+   * it; a failed send's words go back in the box, which settles the copy (`keptFor`); and the next page
+   * to open the conversation puts back one the server never had (below).
+   */
   const sendMessage = async (
     input: Parameters<typeof send.mutateAsync>[0],
     /** What must happen first, such as adding a picked Bot; its failure is the send's. */
     first?: () => Promise<void>,
+    /** A message typed in this conversation's own box, with its files: kept until the server has it. */
+    typed?: { attachments: readonly Attachment[] },
   ): Promise<void> => {
     setUnsent(null);
+    if (typed) keepUnsent(channelId, input.text, typed.attachments, input.id);
+    // Left for the next opening to settle: nothing on this page holds the words now.
+    const leave = () => {
+      if (typed) leaveUnsent(channelId, input.id);
+    };
     try {
       if (first) {
         const draft = keepWhileAddingBots(channelId);
@@ -299,10 +331,20 @@ function GroupChatHere({
           draft.release();
         }
       }
-      if (visit.aborted) return;
+      if (visit.aborted) {
+        leave();
+        return;
+      }
       await send.mutateAsync(input);
+      // The server has it.
+      if (typed) forgetUnsent(channelId, input.id);
     } catch (error) {
-      if (visit.aborted) return;
+      if (visit.aborted) {
+        leave();
+        return;
+      }
+      // What puts the words back (the box) settles the kept copy by this id (`sentUnderOf`).
+      if (typed) noteSentUnder(error, input.id);
       // Held for a request, not failed: nothing to settle or say (lib/requests/held-for.ts).
       if (error instanceof HeldForRequestError) throw error;
       const said = await settleUnsent(
@@ -311,8 +353,15 @@ function GroupChatHere({
         // A shared conversation's own refusals keep its own words.
         sharedRefusalSaid,
       );
+      if (visit.aborted) {
+        leave();
+        return;
+      }
       // The conversation has it: sent, and the box lets its words go.
-      if (visit.aborted || said === null) return;
+      if (said === null) {
+        if (typed) forgetUnsent(channelId, input.id);
+        return;
+      }
       setUnsent({
         ...said,
         id: input.id,
@@ -337,6 +386,82 @@ function GroupChatHere({
     }
     setUnsent(null);
   };
+  /*
+   * A MESSAGE AN EARLIER PAGE KEPT AND NEVER SAW THE SERVER TAKE (`keepUnsent`), settled once the
+   * conversation's lines are read, as a conversation with one Bot settles it (channel-chat.tsx): by
+   * its id, never its words. In the lines, it is let go with nothing said. Otherwise its words go back
+   * in the box, ahead of anything typed since, said as not sent, and Try again sends it once under the
+   * id it first went under. What an earlier page's failed send put in the box comes out again if the
+   * server had that message after all (`takeBackDelivered`). Once per opening; the box is drawn again
+   * on what changed in it (`boxOpenings`).
+   */
+  const [boxOpenings, setBoxOpenings] = useState(0);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  const linesRead = useRef(group.data);
+  linesRead.current = group.data;
+  const unsentId = useRef<string | null>(null);
+  unsentId.current = unsent?.id ?? null;
+  const settled = useRef(false);
+  const loaded = group.data !== undefined;
+  useEffect(() => {
+    const lines = linesRead.current;
+    if (!loaded || !lines || settled.current) return;
+    settled.current = true;
+    const still = () => here.current && !visit.aborted;
+    const inThread = new Set(lines.messages.map(({ id }) => id));
+    const readAgain = () => readNewestLines(channelId);
+    // The lines read are not the whole conversation: the server is asked for the one message.
+    const askServer =
+      (lines.olderCursor ?? null) !== null
+        ? (id: string) => groupHasMessage(channelId, id)
+        : undefined;
+    const reopen = () => setBoxOpenings((count) => count + 1);
+    void takeBackDelivered(
+      channelId,
+      inThread,
+      still,
+      readAgain,
+      askServer,
+    ).then((changed) => {
+      if (changed && still()) reopen();
+    });
+    void putBackUnsent(channelId, inThread, still, readAgain, askServer).then(
+      (found) => {
+        if (found === null || !still()) return;
+        if (found.said === "put back") reopen();
+        const { id, putBack } = found;
+        if (id === null) return;
+        setUnsent({
+          ending: { message: NOT_SENT },
+          sendsAgain: true,
+          id,
+          text: putBack?.words ?? "",
+          botIds: (linesRead.current?.bots ?? []).map((bot) => bot.id),
+        });
+        if (!putBack) return;
+        // A request that left just before its page went can land after that read: looked for again.
+        void watchForLateArrival(
+          channelId,
+          putBack,
+          readAgain,
+          () => still() && unsentId.current === id,
+        ).then((arrived) => {
+          if (!arrived || !still()) return;
+          setUnsent((shown) => (shown?.id === id ? null : shown));
+          if (arrived.tookOut) reopen();
+          void queryClient.invalidateQueries({
+            queryKey: groupKeys.detail(channelId),
+          });
+        });
+      },
+    );
+  }, [loaded, channelId, queryClient, visit]);
   /*
    * THE NEW DESIGN, for a shared conversation only: its people's messages headed with their faces,
    * the reader's own on the right, the design's columns, Mention someone, and which Bot is
@@ -1372,10 +1497,11 @@ function GroupChatHere({
           ) : (
             <Composer
               // A reply to a request keeps a draft of its own: the box opens again on it, and back.
+              // Opened again too on words an earlier page's message put back in it (`boxOpenings`).
               key={
                 dockReply && isReplyDraftKey(dockReply.draftKey)
                   ? dockReply.draftKey
-                  : ""
+                  : `conversation:${boxOpenings}`
               }
               agents={mentionable}
               answerPrompt={
@@ -1404,6 +1530,8 @@ function GroupChatHere({
               draftKey={dockReply?.draftKey ?? `conversation:${channelId}`}
               // Try again on a message that wasn't sent presses this box's Send (`sendUnsentAgain`).
               sendAgainKey={channelId}
+              // Its messages are kept until the server has them; a failed Send's words settle the copy.
+              keptFor={channelId}
               // A shared conversation's Bots work for everybody in it, so there they always ask.
               modelPicker={
                 threadId && !shared ? (
@@ -1483,6 +1611,7 @@ function GroupChatHere({
                           }
                         }
                       : undefined,
+                    { attachments: draft.attachments },
                   );
                 } catch (error) {
                   /*

@@ -5,6 +5,7 @@ import { atTestEnd } from "../../tests/support/wait-until";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
+  BOT_ID,
   box,
   CONVERSATION,
   type ConversationServer,
@@ -57,6 +58,12 @@ const asNew = () => ({
   paged: false,
   /** A server from before `after`: its list of a conversation's messages answers the newest page whatever `after` says. */
   ignoresAfter: false,
+  /**
+   * Each message sent to the group (`GROUP`), taken or not, and the ones it holds. A group's message
+   * is its run here: `runsFail` refuses it (503) and `runsLost` takes it in and never answers it.
+   */
+  groupPosts: [] as { id: string; text: string }[],
+  groupHeld: [] as { id: string; text: string }[],
 });
 export const does = asNew();
 
@@ -117,7 +124,67 @@ async function pagedAnswer(request: Request): Promise<Response | undefined> {
   return undefined;
 }
 
+/** A group of two Bots, on the real group screen (the page's `group/$channelId`). */
+export const GROUP = "kept-group";
+const GROUP_PATH = `/api/v2/organizations/default/conversations/${GROUP}`;
+const unavailable = () =>
+  Response.json({ detail: "The service is unavailable." }, { status: 503 });
+
+/** The group's reads and its messages, as the server answers them. */
+async function theGroup(request: Request): Promise<Response | undefined> {
+  const path = new URL(request.url).pathname;
+  if (!path.startsWith(GROUP_PATH)) return undefined;
+  if (request.method === "POST" && path === `${GROUP_PATH}/messages`) {
+    const { id, text } = (await request.json()) as { id: string; text: string };
+    does.groupPosts.push({ id, text });
+    if (does.runsLost) {
+      does.lostIds.push(id);
+      runLost();
+      return new Promise<Response>((resolve) => {
+        does.lostAnswers.push(() => resolve(unavailable()));
+      });
+    }
+    if (does.runsFail) {
+      does.failedIds.push(id);
+      return unavailable();
+    }
+    does.groupHeld.push({ id, text });
+    return Response.json({ id, queued: true }, { status: 202 });
+  }
+  if (path === `${GROUP_PATH}/members`)
+    return Response.json({
+      members: [
+        { kind: "bot", id: BOT_ID, name: "General Assistant" },
+        { kind: "bot", id: "knowledge", name: "Knowledge" },
+      ],
+      nextCursor: null,
+    });
+  if (path === `${GROUP_PATH}/messages`)
+    return Response.json({
+      // Newest first, as the API answers.
+      messages: does.groupHeld
+        .map(({ id, text }) => ({
+          id,
+          role: "person",
+          personId: "sam",
+          botId: null,
+          text,
+          status: "completed",
+          createdAt: new Date().toISOString(),
+        }))
+        .reverse(),
+      nextCursor: null,
+    });
+  if (path === `${GROUP_PATH}/waits`)
+    return Response.json({ waits: [], nextCursor: null });
+  if (path.endsWith("/files"))
+    return Response.json({ items: [], nextCursor: null });
+  return undefined;
+}
+
 async function also(request: Request): Promise<Response | undefined> {
+  const group = await theGroup(request);
+  if (group) return group;
   if (does.paged) {
     const own = await pagedAnswer(request);
     if (own) return own;
@@ -209,6 +276,25 @@ export async function openConversation(engine: string): Promise<Page> {
   await box(page).waitFor({ timeout: 30_000 });
   return page;
 }
+
+/** The group (`GROUP`) opened on its real screen, its box drawn. */
+export async function openGroup(engine: string): Promise<Page> {
+  const browser = browsers.find(([name]) => name === engine)?.[1];
+  if (!browser) throw new Error(`no ${engine}`);
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 800 },
+    reducedMotion: "reduce",
+  });
+  atTestEnd(() => page.close());
+  page.on("pageerror", (error) => console.error(error));
+  await page.goto(`${server.origin}/group/${GROUP}?theme=light`);
+  await box(page).waitFor({ timeout: 30_000 });
+  return page;
+}
+
+/** The messages sent to the group whose words are `text`, taken or not, in order. */
+export const groupSent = (text: string) =>
+  does.groupPosts.filter((post) => post.text === text);
 
 /** The runs the runtime took whose last words from the person are `text`, exactly. */
 const runsWith = (text: string) =>

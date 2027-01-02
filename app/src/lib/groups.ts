@@ -385,6 +385,49 @@ export async function holdsMessage(
   return page.messages.some((message) => message.id === messageId);
 }
 
+/**
+ * The conversation's newest page of lines, read now: each line's id and who said it (a person's line
+ * is the "user"'s). Null when the read failed. For a message the browser kept until the server had it
+ * (kept-first-message.ts), read again once the page that sent it let go.
+ */
+export async function readNewestLines(
+  channelId: string,
+): Promise<{ id: string; role: string }[] | null> {
+  try {
+    const page = await readLines(channelId, { limit: GROUP_PAGE });
+    return page.messages.map((message) => ({
+      id: message.id,
+      role: message.agentId === null ? "user" : "assistant",
+    }));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * WHETHER THE SERVER HAS ONE LINE OF THE CONVERSATION, BY ITS ID, for a kept message not in the page
+ * the conversation read (a conversation carried on past it). One read, `after` the id with a page of
+ * one and `reportAfter`: the server answers either way and says whether it found the line. True or
+ * false only on that answer; "unproven" from a server that says nothing of `after`; null when it
+ * couldn't be asked now, to be asked again by the next page (channels/message-held.ts, the same rule).
+ */
+export async function groupHasMessage(
+  channelId: string,
+  messageId: string,
+): Promise<boolean | "unproven" | null> {
+  try {
+    const page = await listConversationMessages(
+      organizationId(),
+      channelId,
+      { limit: 1, after: messageId, reportAfter: true },
+      { fallback: "Couldn't read this conversation." },
+    );
+    return page.after?.messageId === messageId ? page.after.found : "unproven";
+  } catch {
+    return null;
+  }
+}
+
 /** One page of lines as the API answers it, newest first, made oldest first. */
 async function readLines(
   channelId: string,
