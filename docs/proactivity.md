@@ -148,7 +148,8 @@ picture. A link to an item opens it in place, even far down the list. Inbox has 
 - **For review**: what waits on you, **Now** first, then **Today**, newest first by when each thing
   last changed, the time each row shows. Under it, **Later** keeps what you put off.
 - **In progress**: what a Bot is working on, and what it is waiting on.
-- **Done today**: what was finished today, counted in your own time zone.
+- **Done today**: what you marked done today, counted in your own time zone. A Bot finishing its
+  work doesn't put it here: that waits in **For review** until you mark it done.
 
 **Open Inbox** from the rail. Its count is the number of things for your review, each counted once,
 from every Bot. Pressing it while you're in Inbox returns you to the top. In the list of
@@ -188,9 +189,12 @@ their previews.
 
 **Work on it.** On something a Bot found, **Work on it** is the only thing that starts work. OpenBot
 checks your plan first, then starts a new conversation with that Bot for this one thing, takes you
-straight into it, and the finding moves from **For review** to **In progress** while the Bot works on
-it, then to **Done today** once the Bot has answered. Press it there to go back to its conversation.
-If the work couldn't finish, it comes back to **For review**. This is the same wherever **Work on it**
+straight into it. From then on the finding is that piece of work: it is in **In progress** while the
+Bot works on it, and back in **For review** once the Bot has finished, for you to look over. Press
+**Review** there and **Mark done** when you're happy with it, and it moves to **Done today**. If the
+work couldn't finish, it is back in **For review** saying **Couldn't finish**, with **Try again**.
+Anything that named the finding earlier, such as your morning brief, shows where its work stands
+now. This is the same wherever **Work on it**
 shows: the finding's page, a card in a conversation, or a Bot's page. A reply you pick or write does the same, with your words in it: the
 Bot answers your reply with the item in front of it. For something your checks across Bots brought
 from one other Bot, you reply to that Bot, which does the work.
