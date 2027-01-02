@@ -265,7 +265,9 @@ test("a late answer cannot replace a later person's read of the same request", a
     queryClient.setQueryData(requestKeys.one(asking.id), fresh);
     pending.resolve();
     await result;
-    expect(queryClient.getQueryData(requestKeys.one(asking.id))).toEqual(fresh);
+    expect(
+      queryClient.getQueryData<BotRequest>(requestKeys.one(asking.id)),
+    ).toEqual(fresh);
   } finally {
     pending.resolve();
     await result;
