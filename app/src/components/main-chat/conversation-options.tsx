@@ -96,7 +96,9 @@ type Row = {
  * own read does not. Read from whichever list has it (the roster, a Bot's list, its subthreads), so
  * it is current wherever the person came from.
  */
-function useListedSummary(channelId: string): ChannelSummary | undefined {
+export function useListedSummary(
+  channelId: string,
+): ChannelSummary | undefined {
   const queryClient = useQueryClient();
   const cache = queryClient.getQueryCache();
   return useSyncExternalStore(
@@ -124,7 +126,8 @@ function findListed(
   return undefined;
 }
 
-function said(error: Error) {
+/** A refusal, said where every refusal is. */
+export function said(error: Error) {
   toast.add({
     type: failureToastType(error),
     description: loadFailureText(error, error.message),
