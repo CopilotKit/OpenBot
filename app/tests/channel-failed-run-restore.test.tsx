@@ -8,6 +8,7 @@ import {
 } from "bun:test";
 import type { Message, RunAgentInput } from "@ag-ui/core";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
+import { SEARCH_TOOLS } from "@openbot/shared/tool-search";
 import { CopilotKitProvider, useFrontendTool } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
@@ -110,6 +111,21 @@ type RunPlan =
       code?: string;
       metadata?: Record<string, unknown>;
     }
+  /**
+   * The Bot takes one step of its own with nothing said, as OpenBot's own Bot looks for a tool first,
+   * and then the run ends: it fails (`fails`), or it goes quiet while the Bot works out its next move
+   * and stays open until the person's Stop (`waits`). `answered`: the step's answer came back before
+   * the end; without it the run ends in the middle of the step.
+   */
+  | {
+      kind: "stepThen";
+      tool: string;
+      then: "fails" | "waits";
+      answered: boolean;
+      message?: string;
+      code?: string;
+      metadata?: Record<string, unknown>;
+    }
   | { kind: "calls"; tool: string }
   | { kind: "answers"; text: string }
   | { kind: "stalls"; text: string }
@@ -205,7 +221,8 @@ let keptRun:
 /** The open stream of a stalled run, for the stop that ends it. */
 let stalled: {
   input: RunAgentInput;
-  messageId: string;
+  /** The reply it was streaming when it went quiet; null where it had said nothing. */
+  messageId: string | null;
   finish: (events: unknown[]) => void;
 } | null = null;
 
@@ -425,6 +442,95 @@ function run(input: RunAgentInput): Response {
     ];
     record(input.threadId, events);
     return sse(events);
+  }
+  if (plan.kind === "stepThen") {
+    const step = `step-${input.runId}`;
+    const call = `call-${input.runId}`;
+    const result = `result-${input.runId}`;
+    const found = '{"found":[]}';
+    const took = [
+      started,
+      {
+        type: "TOOL_CALL_START",
+        toolCallId: call,
+        toolCallName: plan.tool,
+        parentMessageId: step,
+      },
+      { type: "TOOL_CALL_ARGS", toolCallId: call, delta: "{}" },
+      { type: "TOOL_CALL_END", toolCallId: call },
+      ...(plan.answered
+        ? [
+            {
+              type: "TOOL_CALL_RESULT",
+              messageId: result,
+              toolCallId: call,
+              content: found,
+            },
+          ]
+        : []),
+    ];
+    // The step stays in the thread, with its answer where it came: the work the turn saved.
+    remember(input.threadId, [
+      {
+        id: step,
+        role: "assistant",
+        toolCalls: [
+          {
+            id: call,
+            type: "function",
+            function: { name: plan.tool, arguments: "{}" },
+          },
+        ],
+      },
+      ...(plan.answered
+        ? [
+            {
+              id: result,
+              role: "tool" as const,
+              toolCallId: call,
+              content: found,
+            },
+          ]
+        : []),
+    ]);
+    if (plan.then === "fails") {
+      const events = [
+        ...took,
+        {
+          type: "RUN_ERROR",
+          message: plan.message ?? REJECTED,
+          code: plan.code ?? "agent_error",
+          ...(plan.metadata ? { metadata: plan.metadata } : {}),
+        },
+      ];
+      record(input.threadId, events);
+      return sse(events);
+    }
+    // Quiet after the step, as a Bot working out its next move is, until the person's Stop.
+    let close: (events: unknown[]) => void = () => {
+      throw new Error("Stream not started");
+    };
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const encoder = new TextEncoder();
+        controller.enqueue(encoder.encode(frames(took)));
+        close = (events) => {
+          controller.enqueue(encoder.encode(frames(events)));
+          controller.close();
+        };
+      },
+    });
+    stalled = {
+      input,
+      messageId: null,
+      finish: (events) => {
+        record(input.threadId, [...took, ...events]);
+        close(events);
+      },
+    };
+    return new NativeResponse(body, {
+      headers: { "content-type": "text/event-stream" },
+    });
   }
   if (plan.kind === "worksThenFails") {
     const said = `said-${input.runId}`;
@@ -724,7 +830,9 @@ beforeAll(() => {
         const open = stalled;
         stalled = null;
         open?.finish([
-          { type: "TEXT_MESSAGE_END", messageId: open.messageId },
+          ...(open.messageId === null
+            ? []
+            : [{ type: "TEXT_MESSAGE_END", messageId: open.messageId }]),
           {
             type: "RUN_FINISHED",
             threadId: open.input.threadId,
@@ -1196,6 +1304,63 @@ test("a run the person stopped is said once as stopped, never as a failure, live
   expect(within(again).queryByRole("alert")).toBeNull();
   expect(back.getAllByTestId("transcript-stopped")).toHaveLength(1);
 });
+
+/** Everything the transcript draws as still under way: a shimmering line, or one that says so. */
+function stillGoing(view: ReturnType<typeof open>): string[] {
+  return [
+    ...view.container.querySelectorAll("[data-running], .tool-line-running"),
+  ].map((shown) => shown.textContent ?? "");
+}
+/** How each step line that never finished says it ended ("stopped", "interrupted"). */
+function cutOff(view: ReturnType<typeof open>): string[] {
+  return [...view.container.querySelectorAll("[data-cut-off]")].map(
+    (shown) => shown.getAttribute("data-cut-off") ?? "",
+  );
+}
+
+/*
+ * A TURN THAT HAS ENDED LEAVES NOTHING ON SCREEN SAYING IT IS STILL GOING. SEEN IN REAL USE on OpenBot's
+ * own Bot, in Chromium and WebKit: it looked for a tool, its provider then refused the next call, and
+ * under a correct notice the finished step still read "Thinking", live and after a reload. Whatever
+ * ended the turn (a failure, the person's Stop) and whether the step had its answer, once the turn is
+ * over its steps read as done, or as cut off by what ended it, never as under way. As Claude and
+ * ChatGPT do: a reply cut short keeps what it did, marked as stopped, with nothing still moving.
+ */
+test.each([
+  ["failed", "after its step's answer", "fails", true],
+  ["failed", "in the middle of its step", "fails", false],
+  ["was stopped", "after its step's answer", "waits", true],
+  ["was stopped", "in the middle of its step", "waits", false],
+] as const)(
+  "a turn that %s %s draws nothing as still going, live and after a reload",
+  async (_ended, _when, then, answered) => {
+    plans = [{ kind: "stepThen", tool: SEARCH_TOOLS, then, answered }];
+    const live = open();
+    const user = await send(live, "Find the order tool");
+    if (then === "waits") {
+      // Under way first: the step, or the Bot thinking after it, is drawn as going.
+      await waitFor(() => expect(stillGoing(live).length).toBeGreaterThan(0));
+      await user.click(
+        await live.findByRole("button", { name: "Stop the Bot" }),
+      );
+    }
+    await live.findByTestId("transcript-stopped");
+    await waitFor(() =>
+      expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+    );
+    const ending = then === "waits" ? "stopped" : "interrupted";
+    expect(stillGoing(live)).toEqual([]);
+    expect(cutOff(live)).toEqual(answered ? [] : [ending]);
+
+    cleanup();
+    queryClient.clear();
+    const back = open();
+    await settled(back, "Find the order tool");
+    await back.findByTestId("transcript-stopped");
+    expect(stillGoing(back)).toEqual([]);
+    expect(cutOff(back)).toEqual(answered ? [] : [ending]);
+  },
+);
 
 /*
  * A USAGE LIMIT THAT SAYS WHEN IT RESETS: THE TURN GOES ON BY ITSELF THEN. As Claude Code says

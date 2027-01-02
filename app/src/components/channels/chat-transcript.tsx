@@ -330,6 +330,7 @@ import { usePacedReveal } from "./paced-reveal";
 import { PartsNotLoadedNotice } from "./parts-not-loaded-notice";
 import { latestPlanPerTurn } from "./plan-turns";
 import { ProgressLine } from "./progress-line";
+import { settleEndedSteps } from "./ended-steps";
 import { recoveredSteps } from "./recovered-steps";
 import { ResearchResults } from "./research-results";
 import { ModelFallbackNotice, RunStatusLine } from "./run-status";
@@ -4370,24 +4371,17 @@ export function ChatTranscript({
   // One plan per turn, filling in where it first appeared and drawn done once the Bot has answered
   // (`latestPlanPerTurn`), and one card per artifact per turn, showing the newest version the turn
   // reached (`oneCardPerArtifact`).
-  const visible = latestPlanPerTurn(
+  const drawnSoFar = latestPlanPerTurn(
     oneCardPerArtifact(
       dropRepeatedAppCards(toVisibleChatItems(messages, isComponent)),
     ),
     busy || Boolean(stopped),
   );
-  const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
-  // A send that delivered nothing and that its reply then made good is drawn as work (`mendedSends`).
-  const mended = mendedSends(visible);
-  // A step that didn't work and that its finished turn got past is not counted as an issue (`recoveredSteps`).
-  const recovered = recoveredSteps(visible, busy);
-  // Task threads and conversations alike fold only steps: what the Bot writes stays in view.
   const queryClient = useContext(QueryClientContext);
-  const taskThread = isTaskThread(threadId, items, queryClient);
   // What waits on the person's approval, or they answered, stays out of the fold, its card with it.
   const approvalsWaiting = useWaitingToolCalls(queryClient, threadId);
   // The step the Bot's computer waits on the person for, drawn as a card under its line, and kept out of the fold with it.
-  const browserWait = useBrowserWait(visible);
+  const browserWait = useBrowserWait(drawnSoFar);
   const waiting = useMemo(
     () =>
       browserWait
@@ -4395,6 +4389,23 @@ export function ChatTranscript({
         : approvalsWaiting,
     [approvalsWaiting, browserWait],
   );
+  /*
+   * NOTHING IN A TURN THAT HAS ENDED IS DRAWN UNDER WAY (`settleEndedSteps`): a step it left with no
+   * answer is cut off, said with what ended it, live and after a reload. Not what waits on the person,
+   * nor what the server carries on.
+   */
+  const visible = settleEndedSteps(drawnSoFar, {
+    live: busy || carriesOn,
+    ended: Boolean(stopped),
+    keepOpen: carriedCalls.length ? [...waiting, ...carriedCalls] : waiting,
+  });
+  const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
+  // A send that delivered nothing and that its reply then made good is drawn as work (`mendedSends`).
+  const mended = mendedSends(visible);
+  // A step that didn't work and that its finished turn got past is not counted as an issue (`recoveredSteps`).
+  const recovered = recoveredSteps(visible, busy);
+  // Task threads and conversations alike fold only steps: what the Bot writes stays in view.
+  const taskThread = isTaskThread(threadId, items, queryClient);
   /*
    * A turn that failed has no answer: what the Bot said is the work it got to, folded under its last
    * line as a turn still going is. A turn that was stopped keeps what it had said and done in view,
@@ -4407,6 +4418,13 @@ export function ChatTranscript({
   // The job at work carries on the step its conversation ends on: its turn reads as working.
   const endsOn = items.at(-1);
   const heldSteps = useContext(JobHeldSteps).steps;
+  /*
+   * The person's Stop ended the latest turn, a conversation's as a job's: a step it cut off there says
+   * "stopped", never "interrupted" (`cutOffWordFor`).
+   */
+  const stoppedByPerson =
+    useContext(JobStoppedByYou) ||
+    (Boolean(stopped) && (stopped as TurnEnding).ending === "stopped");
   const carriedAtEnd =
     carriesOn &&
     (endsOn?.kind === "tools" || endsOn?.kind === "tool") &&
@@ -4421,6 +4439,8 @@ export function ChatTranscript({
         busy || unanswered || carriedAtEnd,
         waiting,
         "conversation",
+        // A failed turn folds as one still going does, but nothing of it is under way (`settleEndedSteps`).
+        busy || carriedAtEnd,
       );
   // What the task read and made, for its Details pane beside the thread (`thread-work.ts`).
   useEffect(() => {
@@ -5895,12 +5915,16 @@ export function ChatTranscript({
       </BrowserWaitContext.Provider>
     </ArrivalsLive>
   );
-  const withModels = replyModels ? (
-    <ReplyModels.Provider value={replyModels}>
-      {transcript}
-    </ReplyModels.Provider>
-  ) : (
-    transcript
+  const withModels = (
+    <JobStoppedByYou.Provider value={stoppedByPerson}>
+      {replyModels ? (
+        <ReplyModels.Provider value={replyModels}>
+          {transcript}
+        </ReplyModels.Provider>
+      ) : (
+        transcript
+      )}
+    </JobStoppedByYou.Provider>
   );
   // Previews without the app's query client draw the same transcript without reading reactions.
   if (!queryClient) return withModels;
