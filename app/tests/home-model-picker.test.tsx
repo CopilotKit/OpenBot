@@ -442,11 +442,10 @@ test("in the new design, a routed Bot set to hand work to agents takes the pick 
 });
 
 /*
- * In today's design task threads are hidden (`TASK_THREADS_OFFERED`), and OpenBot runs every Bot as
- * one that does the work itself, so a Bot set to hand work out takes the pick like any Bot on
- * OpenBot's model.
+ * In today's design too a Bot set to hand work out takes the pick for its own turn, like any Bot on
+ * OpenBot's model: task threads are on by default on every deployment (`TASK_THREADS_OFFERED`).
  */
-test("a routed Bot set to hand work to agents takes the pick, as a Bot that does the work itself", async () => {
+test("in today's design, a routed Bot set to hand work to agents takes the pick for its own turn", async () => {
   mode = "orchestrate";
   const view = renderHome();
   const user = userEvent.setup({ document });

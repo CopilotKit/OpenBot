@@ -174,7 +174,7 @@ let waitingBots: ReturnType<typeof attentionOf>[] = [];
 let requests: unknown[] = [];
 /** What the Inbox Bot's Activity lists under way: a hand-off that ran out of tries, when a test says. */
 let stalled: ReturnType<typeof activityOf>["inProgress"] = [];
-/** Whether the server runs task threads (OPENBOT_TASK_THREADS). Off, as a server is by default. */
+/** Whether the server runs task threads (OPENBOT_TASK_THREADS). Off here, as its admin may set it. */
 let taskThreads = false;
 /**
  * Whether the server starts the Bot on an item itself when asked (`startInConversation`), as one
@@ -676,7 +676,7 @@ test("an item the server won't put down stays, and says why", async () => {
 });
 
 /*
- * Task threads are off unless the server turns them on, and Work on it used to open one anyway: the
+ * A server's admin can turn task threads off, and Work on it used to open one anyway: the
  * item became a task in a conversation of its own. Now the work happens where every other request
  * does, in the person's own conversation with the Bot. A server from before this one answers with
  * the item as a message to send there as theirs, and the app still sends it (12 months' support).

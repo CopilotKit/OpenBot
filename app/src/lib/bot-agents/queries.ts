@@ -9,22 +9,19 @@ import type {
   ListBotAgentsScope,
 } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
-import { redesignQueryOptions, useRedesign } from "@/lib/deployment/queries";
 import type { ModelTaking } from "@/lib/models/connections";
 
 /** How a Bot works, and the agents it may use, the first being its default. */
 export type Delegation = BotDelegation;
 
 /**
- * Whether Bots may hand work to agents, which starts task threads, in today's design.
- * Off there: OpenBot runs every Bot as one that does the work itself, whatever it is set to. So the
- * app reads every Bot that way too (`workingMode`), and the model picker says what a Bot that does
- * the work itself says. Task cards and threads already made still read as before.
- *
- * In the new design they are on, through its own switch (`useRedesign`): the server runs a Bot set
- * to hand work out as one that does, wherever it offers the new design.
+ * Whether Bots may hand work to agents, which starts task threads: on, as the server runs them by
+ * default on every deployment, in the new design and today's alike. So the app reads a Bot as it is
+ * set (`workingMode`). An admin can turn task threads off on the server (`OPENBOT_TASK_THREADS=off`);
+ * the app is not told, so there a connected Bot set to hand work out still offers the model pick,
+ * which the server leaves unused while that Bot does the work itself.
  */
-export const TASK_THREADS_OFFERED: boolean = false;
+export const TASK_THREADS_OFFERED: boolean = true;
 
 /**
  * How a Bot works, as OpenBot runs it: what it is set to while task threads are offered, otherwise
@@ -35,11 +32,6 @@ export function workingMode(
   offered: boolean = TASK_THREADS_OFFERED,
 ): Delegation["mode"] {
   return offered ? delegation.mode : "self";
-}
-
-/** Whether task threads are offered here: in the new design, else `TASK_THREADS_OFFERED`. */
-function useTaskThreadsOffered(): boolean {
-  return useRedesign() || TASK_THREADS_OFFERED;
 }
 
 export const botAgentKeys = {
@@ -101,7 +93,7 @@ export function useBotModelTaking(
 ): BotModelTaking {
   const connected =
     bot !== null && bot !== undefined && !bot.runsOnOpenBotModel;
-  const offered = useTaskThreadsOffered();
+  const offered = TASK_THREADS_OFFERED;
   const delegation = useQuery({
     ...botDelegationQueryOptions(bot?.id ?? ""),
     enabled: connected && offered,
@@ -127,10 +119,7 @@ export async function takesNoModelChoice(
 ): Promise<boolean> {
   if (bot.runsOnOpenBotModel) return false;
   try {
-    // Offered in the new design, as `useTaskThreadsOffered` reads it; its answer unread is today's.
-    const offered =
-      TASK_THREADS_OFFERED ||
-      (await queryClient.fetchQuery(redesignQueryOptions()).catch(() => false));
+    const offered = TASK_THREADS_OFFERED;
     if (!offered) return true;
     const delegation = await queryClient.fetchQuery(
       botDelegationQueryOptions(bot.id),

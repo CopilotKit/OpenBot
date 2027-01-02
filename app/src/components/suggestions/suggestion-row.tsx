@@ -38,7 +38,7 @@ import { OriginBots } from "./origin-bots";
  * One thing a Bot's check-in found: what it is, a line of why, where it was read, and what to do
  * about it.
  *
- * - Work on it hands it to the Bot. With task threads off (the server's choice, and the default) it
+ * - Work on it hands it to the Bot. With task threads off (the server admin's choice; on by default) it
  *   opens the person's own conversation with the Bot, where the server has started the Bot on it:
  *   the item shows there as a line of its own, never as a message they didn't write, and the Bot
  *   says in its own words what it is picking up. With them on, it becomes a task in a
