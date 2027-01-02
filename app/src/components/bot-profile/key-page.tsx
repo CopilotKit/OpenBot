@@ -35,6 +35,7 @@ import {
   failureSaid,
   loadFailure,
 } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /**
@@ -80,7 +81,13 @@ export function BotKeyPage({ agentId }: { agentId: string }) {
       }
       title={agent ? (agent.hasAuth ? "Replace key" : "Add key") : "Key"}
     >
-      {bot.isPending ? null : bot.error ? (
+      {bot.isPending ? (
+        <NotReadYet
+          loading="Opening this Bot"
+          read={bot}
+          said="Couldn't open this Bot. Try again in a moment."
+        />
+      ) : bot.error ? (
         <p className="text-destructive text-sm" role="alert">
           {loadFailure(
             bot.error,

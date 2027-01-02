@@ -1776,7 +1776,6 @@
   min-height: 38px;
   padding: 9px 12px;
   border-radius: var(--radius);
-  color: var(--foreground);
   font-size: 13.5px;
   font-weight: 510;
   line-height: 1.5;
@@ -1785,6 +1784,20 @@
 .rail-account-menu [data-slot="dropdown-menu-item"] > svg {
   width: 17px;
   height: 17px;
+}
+
+/*
+ * A plain row's words and icon; a destructive row keeps the menu row's own `alert`. `:where` keeps
+ * the rule as strong as it was, so a row under the pointer still takes the menu's focus colour.
+ */
+.rail-account-menu
+  [data-slot="dropdown-menu-item"]:where(:not([data-variant="destructive"])) {
+  color: var(--foreground);
+}
+
+.rail-account-menu
+  [data-slot="dropdown-menu-item"]:where(:not([data-variant="destructive"]))
+  > svg {
   color: var(--muted-foreground);
 }
 

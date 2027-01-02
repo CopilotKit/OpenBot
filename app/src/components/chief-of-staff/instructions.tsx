@@ -29,6 +29,7 @@ import {
 } from "@/lib/chief-of-staff/queries";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /** The most the server keeps (the API's `maxLength`). */
@@ -118,7 +119,13 @@ export function InstructionsEditor({
   return (
     <>
       <PageSection>
-        {stored.isPending ? null : stored.error ? (
+        {stored.isPending ? (
+          <NotReadYet
+            loading="Loading the instructions"
+            read={stored}
+            said="Couldn't load the instructions. Try again in a moment."
+          />
+        ) : stored.error ? (
           <p className="text-destructive text-sm" role="alert">
             {loadFailure(
               stored.error,
@@ -188,7 +195,14 @@ export function InstructionsEditor({
         description="Every version saved, newest first."
         title={historyTitle}
       >
-        {versions.isPending ? null : versions.error ? (
+        {versions.isPending ? (
+          <NotReadYet
+            className="mt-4"
+            loading="Loading the history"
+            read={versions}
+            said="Couldn't load the history. Try again in a moment."
+          />
+        ) : versions.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {loadFailure(
               versions.error,

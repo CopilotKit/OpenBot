@@ -91,6 +91,7 @@ import { responsibilitiesQueryOptions } from "@/lib/responsibilities";
 import { mergeRoutines, working } from "@/lib/routines/merged";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 import { instructionsQueryOptions } from "@/lib/settings/queries";
+import { ValueUnknownLine } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { useSharingWords } from "./bot-page-lists";
 import { type BotPageScreen, BotSectionPage } from "./bot-pages";
@@ -388,6 +389,12 @@ function Profile({
         sub={paused ? "Work is paused for you." : undefined}
         title="Active"
       />
+      {/* Not known (failed, offline or being asked again): why Active can't be turned. */}
+      <ValueUnknownLine
+        className="bot-settings-refused"
+        read={lifecycle}
+        said={`Couldn't load whether ${bot.name} is active. Try again in a moment.`}
+      />
       <ButtonRow
         icon={IconRepeat}
         onClick={() =>
@@ -592,15 +599,14 @@ function Setup({ bot, at: here }: { bot: AgentProfile; at: BotAt }) {
           System owned. {SYSTEM_OWNED_SAID}
         </p>
       ) : null}
-      {editable && !connected ? (
-        <ButtonRow
-          disabled={duplicate.pending}
-          icon={IconCopy}
-          onClick={() => duplicate.open(id)}
-          sub="Private copy without chats, keys or app access"
-          title="Duplicate Bot"
-        />
-      ) : null}
+      {/* Anyone who uses the Bot may copy it, a connected agent too, as today's Bot page offers. */}
+      <ButtonRow
+        disabled={duplicate.pending}
+        icon={IconCopy}
+        onClick={() => duplicate.open(id, { connected })}
+        sub="Private copy without chats, keys or app access"
+        title="Duplicate Bot"
+      />
       {duplicate.error ? (
         <p className="bot-settings-refused" role="alert">
           {failureSaid(duplicate.error)}

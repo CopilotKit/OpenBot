@@ -43,8 +43,8 @@ import { templatePageSearch, templatesPageSearch } from "./bots-address-search";
  *   address names (`?agentId=`, `?channelId=`);
  * - `/routines/schedules/<id>` opens that routine's view, and `/edit` after it opens its Edit form
  *   over the view; `/routines/goals/<id>` opens that goal's view;
- * - `/routines/check-ins/<id>` opens its Bot's Proactivity, where a proactive check lives now (and
- *   Routines for all Bots when the check is no longer there).
+ * - `/routines/check-ins/<id>` opens the check's own page over its Bot's Proactivity, where a
+ *   proactive check lives now (and Routines for all Bots when the check is no longer there).
  *
  * Where the new design isn't offered nothing changes: today's pages open as they always have.
  */

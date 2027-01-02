@@ -29,6 +29,7 @@ import {
   useArchive,
   useSharedUndo,
 } from "@/components/redesign-shell/subthread-list/undo-toast";
+import { LeaveConversationDialog } from "@/components/shared-conversation/leave-conversation";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -38,7 +39,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { toast } from "@/components/ui/toast";
-import { mayDeleteConversation } from "@/lib/channels/delete";
+import { conversationEndingsOf } from "@/lib/channels/delete";
 import { botItSitsUnder } from "@/lib/channels/kind";
 import { conversationTitle } from "@/lib/channels/label";
 import { maySubthreadMove } from "@/lib/channels/move";
@@ -292,6 +293,7 @@ export function ConversationOptions({
   const [renaming, setRenaming] = useState(false);
   const [moving, setMoving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   // "All subthread options" in the list opens the subthread with this open.
   useEffect(() => {
     if (takeOptionsAsk(channel.id)) setOpen(true);
@@ -315,6 +317,14 @@ export function ConversationOptions({
   const archived = Boolean(summary?.archivedAt);
   // A shared conversation opens on its own screen, with its people: here it is never one.
   const group = channel.shared === true || summary?.shared === true;
+  // Delete and Leave by the one rule every menu asks: never on a main chat; Delete for its owner,
+  // Leave for anybody else in it.
+  const ends = conversationEndingsOf({
+    main: channel.main,
+    shared: group,
+    owner: summary?.owner,
+    canRename: summary?.canRename,
+  });
   const movable = maySubthreadMove({
     offered: movesBots,
     botCount: channel.agentIds.length,
@@ -574,7 +584,18 @@ export function ConversationOptions({
             ),
           ruleBefore: true,
         },
-        ...(mayDeleteConversation(channel)
+        ...(ends.leave
+          ? [
+              {
+                key: "leave",
+                label: "Leave conversation",
+                icon: <ChatIcon.leave />,
+                run: () => setLeaving(true),
+                danger: true,
+              },
+            ]
+          : []),
+        ...(ends.delete
           ? [
               {
                 key: "delete",
@@ -656,6 +677,19 @@ export function ConversationOptions({
         open={deleting}
         title={title}
       />
+      {leaving ? (
+        <LeaveConversationDialog
+          channelId={channel.id}
+          leave={leave}
+          onLeft={() =>
+            shell.announce(`You left ${title || "the conversation"}.`)
+          }
+          onOpenChange={setLeaving}
+          open
+          shared={group}
+          title={title}
+        />
+      ) : null}
     </>
   );
 }
