@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { connectorResultOf } from "@openbot/shared/connector-results";
 import { readSubagentResult } from "@openbot/shared/subagent";
 import { subtaskEnding } from "@openbot/shared/subtask-ending";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -283,6 +284,25 @@ function stepFlags(result: string | undefined) {
 }
 
 // ——— the successful answers, as the server writes them ———
+
+/** A calendar read, as the server hands an app's answer to the model. */
+const CALENDAR_READ = read(
+  {
+    items: [
+      {
+        summary: "Ann PTO",
+        start: { date: "2027-01-02" },
+        end: { date: "2027-01-03" },
+        htmlLink: "https://www.google.com/calendar/event?eid=pto0",
+      },
+    ],
+  },
+  "connector result",
+);
+
+/** `shownCardNote` in the server, on an app's answer the run's app draws as a card of its own. */
+const SHOWN_CARD =
+  "Shown to the person as a card above your reply: 1 calendar event. Don't list, table or draw them again; give the takeaway in a sentence or two.";
 
 const HOW_DO_I = read({
   answers: [
@@ -888,6 +908,14 @@ const READERS: {
     read: drewOnScreen,
     done: (value) => value === true,
   },
+  {
+    // An app's answer, drawn as its card (`connectorResultOf`, `ConnectorResultCards`).
+    name: "an app's card",
+    tool: "mcp__googlecalendar__GOOGLECALENDAR_EVENTS_LIST",
+    answer: CALENDAR_READ,
+    read: connectorResultOf,
+    done: (value) => value !== null,
+  },
 ];
 
 test("every card and step reads a call with OpenBot's notes on it as it reads the call without them", () => {
@@ -917,6 +945,43 @@ test("every card and step reads a call with OpenBot's notes on it as it reads th
           read: clean,
         });
       }
+    }
+});
+
+/*
+ * THE NOTE THAT AN APP'S ANSWER IS ON A CARD IS THE MODEL'S ALONE, wherever the server's `withNote`
+ * puts it: at the end of the outcome line, as an answer's own field, or last. The card reads the
+ * answer as it would without it, and the step that opens to the answer never shows it.
+ */
+test("the note that an app's answer is shown as a card never changes the card, or shows in its step", () => {
+  const outcome = CALENDAR_READ.indexOf("\n");
+  const object = JSON.stringify({
+    messages: [{ ts: "1767258000.1", user: "U1", text: "hi" }],
+  });
+  for (const [clean, noted] of [
+    [
+      CALENDAR_READ,
+      `${CALENDAR_READ.slice(0, outcome)} ${SHOWN_CARD}${CALENDAR_READ.slice(outcome)}`,
+    ],
+    [
+      object,
+      JSON.stringify({ ...JSON.parse(object), openbot_note: SHOWN_CARD }),
+    ],
+    [object, `${object}\n\n${SHOWN_CARD}`],
+  ] as const)
+    for (const encoding of ENCODINGS.slice(0, 2)) {
+      const plain = transcriptResult(
+        "mcp__googlecalendar__list",
+        encoding.clean(clean),
+      );
+      const withNote = transcriptResult(
+        "mcp__googlecalendar__list",
+        encoding.clean(noted),
+      );
+      expect(connectorResultOf(withNote)).toEqual(connectorResultOf(plain));
+      expect(connectorResultOf(plain)).not.toBeNull();
+      expect(forDisplay(withNote)).toEqual(forDisplay(plain));
+      expect(forDisplay(withNote)).not.toContain("Shown to the person");
     }
 });
 

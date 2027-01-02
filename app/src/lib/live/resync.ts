@@ -56,7 +56,9 @@ import { fedBy, tellHint } from "./hinted";
  * has: on a cold load every list the socket keeps current was read moments before, and reading them
  * all again cost more reads than a whole load is allowed. The rest of that window (the request dock's
  * lists, the task lists and cards, the hint-fed reads) closes by opening the socket before the page's
- * first reads, built apart.
+ * first reads (lib/channels/early-socket.ts): the sign-in gate notes reads from the socket's opening on,
+ * and lets the page's reads go once it is live, so on a load none is asked before and the first opening
+ * reads nothing again. Where it wasn't live in time, this reads again what was asked before, as here.
  */
 
 /** Marks a read asked for by a resync: it goes out after what the screen asks for itself. */
@@ -116,19 +118,44 @@ let readsStarted = 0;
 /** Where in that order each read's latest whole read started. */
 const startedAt = new WeakMap<Query, number>();
 
+/** Each cache noted now, and by how many holders (the sign-in gate's early socket, the screen's). */
+const noting = new Map<
+  ReturnType<QueryClient["getQueryCache"]>,
+  { holders: number; stop: () => void }
+>();
+
 /**
  * Notes where in the order each of this cache's reads starts, from now until the returned function is
  * called. A next page's read (`fetchMore`) reads only that page, so it is not noted: the pages held
- * before it are as old as they were.
+ * before it are as old as they were. Held by more than one at a time (the socket the gate opens early,
+ * then the screen that takes it), each read is still noted once.
  */
 export function noteReadStarts(queryClient: QueryClient): () => void {
-  return queryClient.getQueryCache().subscribe((event) => {
-    if (event.type !== "updated" || event.action.type !== "fetch") return;
-    const meta = event.action.meta as { fetchMore?: unknown } | undefined;
-    if (meta?.fetchMore !== undefined) return;
-    readsStarted += 1;
-    startedAt.set(event.query, readsStarted);
-  });
+  const cache = queryClient.getQueryCache();
+  const held = noting.get(cache);
+  if (held) held.holders += 1;
+  else
+    noting.set(cache, {
+      holders: 1,
+      stop: cache.subscribe((event) => {
+        if (event.type !== "updated" || event.action.type !== "fetch") return;
+        const meta = event.action.meta as { fetchMore?: unknown } | undefined;
+        if (meta?.fetchMore !== undefined) return;
+        readsStarted += 1;
+        startedAt.set(event.query, readsStarted);
+      }),
+    });
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const now = noting.get(cache);
+    if (!now) return;
+    now.holders -= 1;
+    if (now.holders > 0) return;
+    now.stop();
+    noting.delete(cache);
+  };
 }
 
 /** Where in the order of reads started the socket is live now. */

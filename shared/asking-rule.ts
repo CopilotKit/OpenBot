@@ -8,7 +8,7 @@
  * to answer. They drifted: the question check let a Bot "leave a marked gap" for any detail only the
  * person knows, a rule written for drafts, and read it onto a calendar event.
  *
- * FOUND ON STAGING (2026-12-05, Claude Opus 5.5 at High, build staging-20261205-79). Asked "Put my
+ * SEEN IN REAL USE (2026-12-05, Claude Opus 5.5 at High). Asked "Put my
  * dentist appointment on my calendar for next weekend", a Bot searched the calendar (nothing, with a
  * note that the list may run to more pages) and the mailbox (old dentist invites for other dates),
  * then asked "Which day and what time is the dentist appointment?". The question check answered

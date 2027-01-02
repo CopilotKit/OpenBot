@@ -379,7 +379,7 @@ const settleProactive = (queryClient: QueryClient) => () =>
  * the item, or the task's own conversation, where the server has already started the Bot (`started`,
  * so nothing is sent). Null for Hide, which starts nothing. The design's Work on it "opens the
  * returned chat" either way; the task's answer used to be dropped, so with task threads on the
- * finding's page stayed put and said "This is done." while the Bot worked elsewhere (staging, E2E 297).
+ * finding's page stayed put and said "This is done." while the Bot worked elsewhere (seen in real use).
  */
 export function workConversation(
   work: ItemWork | undefined | null,

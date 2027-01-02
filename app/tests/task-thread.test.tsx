@@ -1298,7 +1298,7 @@ test("a task handed to an agent names it on its card, never as the one its threa
 
   /*
    * The thread's brief says only which Bot sent it: the Bot sent the work to itself, and its agent is
-   * never named there as if another Bot had been sent it (staging, candidate 290: "sent by General
+   * never named there as if another Bot had been sent it (seen in real use: "sent by General
    * Assistant to OpenBot" under "General Assistant is driving").
    */
   const brief = draw(

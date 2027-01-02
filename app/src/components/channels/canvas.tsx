@@ -318,13 +318,13 @@ export type CanvasOpening = (
  * surface streaming with its root in, while the run was live, and a real page often never sees that
  * moment: a drawing can arrive whole and finished (a stored turn read back when its stream went
  * quiet, the history read when a turn ends, a stock agent that writes its surface once), or finished
- * before its root, or after the run is over. On staging (build 258) the canvas opened by itself in
+ * before its root, or after the run is over. In real use the canvas opened by itself in
  * one run in three.
  *
  * WHOSE DRAWING IT IS COMES FROM THE PERSON'S SEND, NOT FROM A RUN SEEMING TO GO. Whether the screen
  * counts a run going is a guess a revisit gets wrong: an open question, or a turn left running on an
  * earlier visit, made an hours-old drawing read on opening the conversation count as this turn's, and
- * the canvas opened over it (build 282, a laptop and a phone). Now:
+ * the canvas opened over it (a laptop and a phone). Now:
  *
  * - A drawing opens the canvas when it sits after a message the person sent from this screen since
  *   it opened (`sent`, each id taken as it is sent) and differs from what was seen: new, a part more,

@@ -93,7 +93,7 @@ const RECHECK_MS = 1_000;
  * roster (`unseen`) come within moments of each other, and each owed a mark of its own. One mark
  * goes, through the newest message, once they have settled.
  *
- * FOUND ON STAGING (build 342, 1 Jan 2027): three short turns sent mark-read two or three times each,
+ * SEEN IN REAL USE (1 Jan 2027): three short turns sent mark-read two or three times each,
  * and each mark read the Bots' attention again.
  */
 export const MARK_SETTLE_MS = 500;

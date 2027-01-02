@@ -112,7 +112,7 @@ export function matchesDriver(
  * waits no longer, and the driver decides again. The server's list keeps the same rows
  * (listConversations `driver` on the list of subthreads).
  *
- * FOUND ON STAGING (1.5, 258): a task a Bot handed out asked the person a question; Inbox counted it,
+ * SEEN IN REAL USE: a task a Bot handed out asked the person a question; Inbox counted it,
  * and the list showed it nowhere, For review included, because You're driving left out every row the
  * Bot drives.
  */
