@@ -5343,7 +5343,9 @@ fn databases_started<R: tauri::Runtime>(
         match platform_answer(&engine, stack.as_str(), &["-qtA", "-c", "select 1"]) {
             Ok(_) => return Ok(engine),
             Err(detail) if std::time::Instant::now() >= until => return Err(detail),
-            Err(_) => std::thread::sleep(std::time::Duration::from_secs(2)),
+            Err(_) => std::thread::sleep(openbot_desktop_lib::backoff::jittered(
+                std::time::Duration::from_secs(2),
+            )),
         }
     }
 }

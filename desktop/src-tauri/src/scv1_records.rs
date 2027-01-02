@@ -415,9 +415,8 @@ fn holds_a_secret(column: &str, category: char) -> bool {
         return false;
     }
     let number = category == 'N';
-    let secret = |word: &str| {
-        ALWAYS.contains(&word) || (!number && UNLESS_A_NUMBER.contains(&word))
-    };
+    let secret =
+        |word: &str| ALWAYS.contains(&word) || (!number && UNLESS_A_NUMBER.contains(&word));
     name.split(|c: char| !c.is_ascii_alphabetic()).any(secret)
 }
 
