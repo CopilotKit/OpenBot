@@ -127,6 +127,11 @@ export type BotTask = {
    * messages never hold, so its subthread shows it (`TaskEnding`). Null or absent otherwise.
    */
   ending?: TaskEnding | null;
+  /**
+   * The steps a take over by the person cut, by their call ids: they read "held" for good, and
+   * under way again once the job carries on, never "interrupted". Absent from a server that doesn't say.
+   */
+  heldSteps?: string[];
   createdAt: string;
   updatedAt: string;
 };

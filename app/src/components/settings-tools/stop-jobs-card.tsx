@@ -18,6 +18,7 @@ import { Separator } from "@/components/ui/separator";
 import { useRedesign } from "@/lib/deployment/queries";
 import {
   type BotTask,
+  JOB_HELD_LABEL,
   jobStateOf,
   TASK_DONE_LABEL,
   TASK_FAILED_LABEL,
@@ -56,6 +57,7 @@ type JobState =
   | "accepted"
   | "at_work"
   | "waiting_for_you"
+  | "held"
   | "succeeded"
   | "failed"
   | "stopped";
@@ -64,6 +66,7 @@ const JOB_STATES = new Set<string>([
   "accepted",
   "at_work",
   "waiting_for_you",
+  "held",
   "succeeded",
   "failed",
   "stopped",
@@ -74,6 +77,8 @@ const STATE_WORDS: Record<JobState, string> = {
   accepted: "Queued",
   at_work: "Working",
   waiting_for_you: "Waiting for you",
+  // Taken over by the person: paused for them, not ended, so it can still be stopped.
+  held: JOB_HELD_LABEL,
   succeeded: TASK_DONE_LABEL,
   failed: TASK_FAILED_LABEL,
   stopped: TASK_STOPPED_LABEL,
@@ -88,7 +93,10 @@ const OVER_WORDS: Record<JobState, string> = {
 
 /** A job that can still be stopped: it hasn't ended. */
 const stoppable = (state: JobState): boolean =>
-  state === "accepted" || state === "at_work" || state === "waiting_for_you";
+  state === "accepted" ||
+  state === "at_work" ||
+  state === "waiting_for_you" ||
+  state === "held";
 
 /** What this stop did to one job, once allowed. */
 type Outcome = "stopped" | "already_over";
