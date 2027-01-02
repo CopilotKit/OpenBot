@@ -58,6 +58,7 @@ async function bundle(): Promise<string> {
 
 let script: string;
 let browser: Promise<Browser> | undefined;
+let webkit: Promise<Browser> | undefined;
 
 beforeAll(async () => {
   if (!asked) return;
@@ -66,6 +67,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await (await browser)?.close();
+  await (await webkit)?.close();
 }, BROWSER_TEARDOWN_MS);
 
 /**
@@ -74,11 +76,21 @@ afterAll(async () => {
  */
 const MIDDAY = new Date("2026-12-16T12:00:00Z");
 
-async function open(): Promise<Page> {
+async function open(
+  engine: "chromium" | "webkit" = "chromium",
+  { phone = false } = {},
+): Promise<Page> {
   const playwright = await import("playwright-core");
-  browser ??= playwright.chromium.launch({ channel: "chromium" });
-  const page = await (await browser).newPage({
-    viewport: { width: 1440, height: 900 },
+  if (engine === "chromium")
+    browser ??= playwright.chromium.launch({ channel: "chromium" });
+  else webkit ??= playwright.webkit.launch();
+  const opened = engine === "chromium" ? browser : webkit;
+  if (!opened) throw new Error(`no ${engine}`);
+  const page = await (await opened).newPage({
+    viewport: phone
+      ? { width: 390, height: 844 }
+      : { width: 1440, height: 900 },
+    hasTouch: phone,
     reducedMotion: "reduce",
     timezoneId: "UTC",
   });
@@ -274,4 +286,83 @@ describe.skipIf(!asked)("The side panel in the address", () => {
       await page.close();
     }
   }, 120_000);
+
+  /*
+   * SEEN ON STAGING: New Bot, opened from its address, drew the keyboard's ring round Back, the
+   * control its dialog focuses; and on a WebKit phone "Subthreads" stayed over the heading after
+   * Back, its tooltip opened by the focus put back on its toggle. Both were a script's focus the
+   * engine took for the keyboard's. A script's focus draws the mark and opens a tooltip only once
+   * the person is on the keyboard; focus still lands where it did (lib/input-modality.ts).
+   */
+  for (const [engine, phone] of [
+    ["chromium", false],
+    ["webkit", true],
+  ] as const)
+    test(`a script's focus draws the keyboard's mark and opens a tooltip only after a key, in ${engine}${phone ? " on a phone" : ""}`, async () => {
+      const page = await open(engine, { phone });
+      try {
+        const button = page.locator("#open-bot-settings");
+        await button.waitFor();
+        await style(page);
+        /** Focus `selector`'s first shown match by script, as a dialog or Back does, and read it. */
+        const focusByScript = (selector: string) =>
+          page.evaluate(async (wanted) => {
+            const element = [
+              ...document.querySelectorAll<HTMLElement>(wanted),
+            ].find((found) => found.checkVisibility());
+            if (!element) throw new Error(`nothing shown matches ${wanted}`);
+            (document.activeElement as HTMLElement | null)?.blur();
+            for (const tip of document.querySelectorAll(
+              '[data-slot="tooltip-content"]',
+            ))
+              tip.remove();
+            element.focus();
+            for (let frame = 0; frame < 3; frame++)
+              await new Promise(requestAnimationFrame);
+            return {
+              focused: document.activeElement === element,
+              marked: element.matches(":focus-visible"),
+              tooltip:
+                document.querySelector('[data-slot="tooltip-content"]') !==
+                null,
+            };
+          }, selector);
+        const TIPPED = '[data-slot="tooltip-trigger"]';
+
+        // Opened from its address, before any input: focus lands, with no mark and no tooltip.
+        expect(await focusByScript("#open-bot-settings")).toEqual({
+          focused: true,
+          marked: false,
+          tooltip: false,
+        });
+        expect(await focusByScript(TIPPED)).toEqual({
+          focused: true,
+          marked: false,
+          tooltip: false,
+        });
+
+        // After a key: the keyboard's mark, and the tooltip a keyboard user reads.
+        await page.keyboard.press("Escape");
+        expect(await focusByScript("#open-bot-settings")).toEqual({
+          focused: true,
+          marked: true,
+          tooltip: false,
+        });
+        await expectSettled(
+          async () => (await focusByScript(TIPPED)).tooltip,
+        ).toBe(true);
+
+        // After a press or a tap: neither again, on the panel it opened.
+        if (phone) await button.tap();
+        else await button.click();
+        await title(page).waitFor();
+        expect(await focusByScript("#side-panel button")).toEqual({
+          focused: true,
+          marked: false,
+          tooltip: false,
+        });
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
 });
