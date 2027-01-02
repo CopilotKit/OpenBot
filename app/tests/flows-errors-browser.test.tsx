@@ -182,6 +182,15 @@ describe.skipIf(!asked)(
             .getByRole("heading", { name: BUDGET_TITLE })
             .first()
             .waitFor({ timeout: STEP_MS });
+
+          // The source is Ledger's main chat, with the same name and destination as in the sidebar.
+          const source = page
+            .locator('[data-slot="artifact-viewer"]')
+            .getByRole("link", { name: /Chat with Ledger/ });
+          await source.waitFor({ timeout: STEP_MS });
+          await expectSettled(() => source.getAttribute("href")).toBe(
+            "/channel/main-ledger",
+          );
         });
       }, 180_000);
 
