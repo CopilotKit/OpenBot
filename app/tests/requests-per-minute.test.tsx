@@ -24,7 +24,7 @@ import { settleReactWork } from "./settle-react-work";
 
 /**
  * A MINUTE OF AN OPEN PAGE, COUNTED: how many requests it sends, and how many it has in flight at
- * once, against what OpenBot Cloud takes from one person (12 at once on each server).
+ * once, against what the server takes from one person at a time.
  *
  * FOUND ON STAGING (builds 332 and 333, 1 Jan 2027): one person was refused ("You're sending more
  * requests than OpenBot can take at once. Try again in a second.") on their tasks, their requests,
@@ -228,8 +228,8 @@ test("a page opening and left open for a minute asks each thing once, backs off 
     const total = [...asked.values()].reduce((sum, one) => sum + one, 0);
     expect(total).toBeLessThanOrEqual(20);
     /*
-     * Never more at once than the page's own cap, a third of the 12 OpenBot Cloud takes from one
-     * person on a server, so two tabs together stay well inside it.
+     * Never more at once than the page's own cap, so two tabs together stay well inside what the
+     * server takes from one person.
      */
     expect(mostInFlight).toBeLessThanOrEqual(REQUESTS_AT_ONCE);
     expect(REQUESTS_AT_ONCE * 2).toBeLessThan(12);

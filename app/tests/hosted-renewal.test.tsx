@@ -11,7 +11,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { RenewalNotices } from "@/components/auth/renewal-notices";
-import { Toaster, toast } from "@/components/ui/toast";
+import { Toaster } from "@/components/ui/toast";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import {
   onRenewedInWindow,
@@ -245,21 +245,23 @@ function invite(server: Server) {
   return { sent, settled: () => settled };
 }
 
-/** The in-place offer's Continue. The toast is still sliding in, so the tree has it hidden for now. */
+/** The in-place offer's Continue, reachable as a person and a screen reader reach it. */
 const continueButton = (view: ReturnType<typeof thePage>) =>
-  view.findByRole("button", { name: "Continue", hidden: true });
+  view.findByRole("button", { name: "Continue" });
 
 // Asked in place, renewed in a window of its own, and sent again where it was made:
 // renewal-stays-on-page.test.tsx.
 
-test("closing the offer puts it aside: the invitation fails with the refusal it had, and the page still stays", async () => {
+test("Cancel puts the offer aside: the invitation fails with the refusal it had, and the page still stays", async () => {
   const server = newServer();
   const view = thePage();
   const attempt = invite(server);
   await continueButton(view);
 
+  await userEvent
+    .setup({ document })
+    .click(view.getByRole("button", { name: "Cancel" }));
   await act(async () => {
-    toast.close("hosted-sign-in-renewal-click");
     await attempt.sent;
   });
   expect(attempt.settled()?.error).toBeInstanceOf(ClientError);

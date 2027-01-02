@@ -6,11 +6,11 @@
  * Only what the server says it serves is asked for: the archived and driver filters only where getDeployment says
  * personalOrder, and requests only where it says requests.
  */
-import { everyPage, ME, ORGANIZATION_ID } from "../api";
+import type { QueryFunctionContext } from "@tanstack/react-query";
+import { ORGANIZATION_ID } from "../api";
 import { listConversations } from "../api/generated/conversations/conversations";
-import type { BotRequest, ConversationSummary } from "../api/generated/model";
-import { listRequests } from "../api/generated/requests/requests";
-import { KINDS } from "../queries";
+import type { ConversationSummary } from "../api/generated/model";
+import { KINDS, type OpenRequestList, readOpenRequestsFor } from "../queries";
 import type { NewestLoad } from "../newest-pages";
 import { type DriverFilter, driverParam } from "./sections";
 
@@ -82,12 +82,12 @@ export function archivedSearch(q: string): NewestLoad<ConversationSummary> {
   };
 }
 
-/** What the person's Bots wait on them for now, every page, for the list's For review. */
+/**
+ * What the person's Bots wait on them for now, every page, for the list's For review. A later page that fails keeps
+ * what was read (`readOpenRequestsFor`).
+ */
 export const openRequests = () => ({
   queryKey: ["requests", "open"],
-  queryFn: (): Promise<BotRequest[]> =>
-    everyPage(
-      (page) => listRequests(ORGANIZATION_ID, ME, { ...page, state: "open" }),
-      (page) => page.requests,
-    ),
+  queryFn: (context: QueryFunctionContext): Promise<OpenRequestList> =>
+    readOpenRequestsFor({}, context),
 });

@@ -266,10 +266,8 @@ function askedTitle(args: Record<string, unknown>): string {
     case "unpin":
       return `Unpin ${which}`;
     case "delete":
-      // Its owner deleting a shared conversation for everyone in it says so before the answer.
-      return args.forEveryone === true
-        ? `Delete ${which} for everyone`
-        : `Delete ${which}`;
+      // In a shared one it takes only the person out; the server's summary says so once decided.
+      return `Delete ${which}`;
     case "archive":
       return `Archive ${which}`;
     case "unarchive":

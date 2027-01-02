@@ -10,6 +10,7 @@ import type {
   ImportReminder,
 } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
+import { AFTER_FIRST_CONTENT } from "@/lib/request-lanes";
 
 /**
  * IMPORTS FROM OTHER ASSISTANTS: a person's ChatGPT, Claude or Grok export, uploaded a part at a
@@ -53,6 +54,8 @@ export function importListQueryOptions() {
       }),
     refetchInterval: (query) =>
       query.state.data?.some(isRunning) ? RUNNING_POLL_MS : false,
+    // After what a screen shows, unless it is the imports' own (lib/request-lanes.ts).
+    meta: AFTER_FIRST_CONTENT,
   });
 }
 
@@ -79,5 +82,7 @@ export function importReminderQueryOptions() {
         signal,
         fallback: "Couldn't load your import reminder.",
       }),
+    // After what a screen shows: a reminder can come a moment later (lib/request-lanes.ts).
+    meta: AFTER_FIRST_CONTENT,
   });
 }

@@ -161,11 +161,8 @@ test("an invitation refused for renewal never sends the page away: it asks in pl
     },
   );
 
-  // Asked in place (the toast is still sliding in, so the tree has it hidden for now).
-  const button = await view.findByRole("button", {
-    name: "Continue",
-    hidden: true,
-  });
+  // Asked in place, where a person and a screen reader reach it.
+  const button = await view.findByRole("button", { name: "Continue" });
   // The page never left: leaving is what stranded the person on a sign-in page.
   expect(sentTo).toEqual([]);
   expect(window.location.href).toBe(PAGE);
