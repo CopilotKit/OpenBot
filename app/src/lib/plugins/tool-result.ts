@@ -35,7 +35,8 @@ export const ALREADY_SO_MARKER = "Nothing to change.";
 
 /** What is already so, less the marker, when an answer says nothing needed doing; else undefined. */
 export function alreadySoOf(answer: string): string | undefined {
-  const said = answer.trim();
+  // Behind the runtime's "Error: " too: the call is flagged an error, as a refusal is.
+  const said = answer.trim().replace(/^Error: /, "");
   return said.startsWith(ALREADY_SO_MARKER)
     ? said.slice(ALREADY_SO_MARKER.length).trim()
     : undefined;
@@ -740,8 +741,11 @@ export function toolResultFailed(result: unknown): boolean {
    * refusal inside the wrapper is still a refusal, never a failure.
    */
   const flagged = flaggedFailure(text);
-  if (flagged !== undefined)
-    return refusalOf(flagged.replace(/^Error: /, "")) === undefined;
+  if (flagged !== undefined) {
+    const inside = flagged.replace(/^Error: /, "");
+    // Nothing to change is flagged as an error too, as Claude Code's is, and is no failure either.
+    return refusalOf(inside) === undefined && alreadySoOf(inside) === undefined;
+  }
   if (/^\s*<tool_use_error>/.test(text)) return true;
   const answer = text.replace(/^Error: /, "");
   return (

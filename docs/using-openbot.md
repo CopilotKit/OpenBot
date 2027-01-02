@@ -908,7 +908,9 @@ latest message**) above the message box to return to the newest reply.
   Afterwards the card in your chat lists each piece of work where it stands now, read from the
   work itself: still working until the stop reaches it, then **Stopped** (or **Already
   finished**), and each opens its subthread. Only this chat's work is stopped: work the Bot starts
-  later, other Bots' work, and routines aren't touched.
+  later, other Bots' work, and routines aren't touched. When none of it is still running, nothing is
+  asked, and the card reads **Nothing to change**, not an error. Any change you ask a Bot for that is
+  already so (a conversation already pinned, a setting already set that way) reads the same.
 - **Answer a Bot that's driving.** In a subthread the Bot drives, the message box is locked, but you
   can still answer what it asks: press **Write a reply** on its request above the box, and the box
   opens for that answer only. Send it, or press Escape to close it and keep what you wrote; the lock
@@ -3558,7 +3560,11 @@ else in a shared conversation shows you only who it waits on, with nothing to pr
 **When a request closes somewhere else**, it leaves the dock with a short line that says how it closed: what was
 decided ("Allowed once", "Denied", or that it ran out of time or closed when its work was stopped), who answered and
 where ("By you in Slack", "By someone else in Teams", "By a standing rule"), when, and what came of it: **Done**,
-**Not done**, **Nothing was done**, **Still in progress** or **Outcome unknown**. Press the **×** beside it to put it
+**Not done**, **Nothing was done**, **Still in progress** or **Outcome unknown**. A request OpenBot closed before
+anyone answered says why, and nothing more: **Closed when you took over** (Take over closes the questions the job
+asked; its approvals stay open on their own cards), **Closed when its work was stopped**, **Closed when its work
+ended**, **Closed when the conversation went on**, **Closed when you changed its work**, **Closed when it was deleted**
+or **Closed when you lost access**. Only a request you dismissed says **Dismissed**. Press the **×** beside it to put it
 away. Inbox shows the same line under a row that closed, and, opened, says so and offers no answer. An approval's card
 in a subthread shows it under its answer. When the work was stopped while an allowed action ran, and the app that ran
 it later said what happened, the line says the outcome was corrected and when. A request you answer in this window
