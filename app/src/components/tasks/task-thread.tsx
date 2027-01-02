@@ -964,7 +964,14 @@ const Reactions = createContext<ReadonlyMap<string, Reaction[]> | undefined>(
 );
 
 function byMessage(all: Reaction[]) {
-  return Map.groupBy(all, (reaction) => reaction.messageId);
+  // Group once per thread and keep each message's server order on Safari 16 too.
+  const groups = new Map<string, Reaction[]>();
+  for (const reaction of all) {
+    const rows = groups.get(reaction.messageId);
+    if (rows) rows.push(reaction);
+    else groups.set(reaction.messageId, [reaction]);
+  }
+  return groups;
 }
 
 /**
