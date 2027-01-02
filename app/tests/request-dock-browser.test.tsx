@@ -30,7 +30,8 @@ setDefaultTimeout(60_000);
  * (listRequests, answerRequest, deferRequest), with the app's stylesheet:
  *
  * - exactly the waiting requests show, and no answerable card repeats in the conversation;
- * - an answer goes by id with its version and an Idempotency-Key; "yes" typed in the box is a message;
+ * - an answer goes by id with its version and an Idempotency-Key. A bare "yes" stays in the box.
+ *   A longer message sends without answering either request.
  * - a reply is kept apart from the conversation's draft, and a reply to a request that closed is
  *   offered to copy or discard, never sent;
  * - the dock stays put while the conversation scrolls, keeps its selection across a reload, folds
@@ -289,6 +290,7 @@ const api = {
   answers: [] as { id: string; key: string | null; body: unknown }[],
   /** The next answer to this request is refused as closed: it was answered in another tab. */
   closedElsewhere: null as string | null,
+  holdAnswer: null as { id: string; until: Promise<void> } | null,
   /** The finish somebody chose for the conversation's Bot; null: none chosen. */
   finish: null as string | null,
   /** The apps added here, as listApps gives them. */
@@ -374,6 +376,7 @@ async function requestsAt(
       key: incoming.headers.get("Idempotency-Key"),
       body,
     });
+    if (api.holdAnswer?.id === found.id) await api.holdAnswer.until;
     if (api.closedElsewhere === found.id) {
       found.state = "answered";
       return json(
@@ -427,6 +430,7 @@ beforeEach(() => {
   api.pictureReads = 0;
   api.answers = [];
   api.closedElsewhere = null;
+  api.holdAnswer = null;
   api.finish = null;
   api.apps = [];
   api.approvals = [];
@@ -585,12 +589,25 @@ describe.skipIf(!asked)("the decision dock", () => {
       await shoot(page, shots, `dock-list-${engine}-light-${LAPTOP.width}`);
       await dock(page).locator('[data-select-request="invite"]').click();
 
-      // Typing "yes" in the message box is a message, never an answer.
+      // After choosing a request from the list, a bare "yes" still needs the dock's decision.
       await box(page).click();
       await page.keyboard.insertText("yes");
       await sendable(page);
       await page.keyboard.press("Enter");
-      await expectSettled(() => server.scene().runs.length).toBe(1);
+      await expectSettled(() =>
+        page.locator('[role="status"][aria-atomic="true"]').textContent(),
+      ).toContain("Send the invite to Sam");
+      expect((await typed(page)).trim()).toBe("yes");
+      expect(server.scene().runs).toEqual([]);
+      expect(api.answers).toEqual([]);
+
+      // Keep typing in the same box. The complete message sends once and decides neither request.
+      await page.keyboard.insertText(", but check the date first");
+      await sendable(page);
+      await page.keyboard.press("Enter");
+      await expectSettled(() => server.scene().runs).toEqual([
+        "yes, but check the date first",
+      ]);
       expect(api.answers).toEqual([]);
 
       // Allowed in the dock: by id, at its version, once.
@@ -640,6 +657,9 @@ describe.skipIf(!asked)("the decision dock", () => {
       await page.keyboard.press("Enter");
       await expectSettled(() => api.answers.length).toBe(1);
       await dock(page).getByRole("button", { name: "Copy reply" }).waitFor();
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Try again", exact: true }).count(),
+      ).toBe(0);
       // Sending is off: the words stay only to copy.
       await expectSettled(() =>
         page.locator('[data-slot="composer-send"]').isDisabled(),
@@ -649,6 +669,126 @@ describe.skipIf(!asked)("the decision dock", () => {
       await expectSettled(() => typed(page)).toBe("Check the mobile build too");
       expect(server.scene().runs).toEqual([]);
     }, 120_000);
+
+    for (const phone of [false, true])
+      for (const outcome of ["answered", "closed elsewhere"]) {
+        test(`a late answer (${outcome}) leaves the next reply with its own words in ${engine}, ${phone ? "phone" : "desktop"}`, async () => {
+          api.requests = [
+            request({ id: "venue", subject: "Which venue?" }),
+            request({ id: "date", subject: "Which date?" }),
+          ];
+          const page = await open(
+            engine,
+            phone ? PHONE : LAPTOP,
+            "dark",
+            phone,
+          );
+          const send = () =>
+            phone
+              ? page.locator('[data-slot="composer-send"]').tap()
+              : page.keyboard.press("Enter");
+          await docked(page);
+          const gate = Promise.withResolvers<void>();
+          api.holdAnswer = { id: "date", until: gate.promise };
+          if (outcome === "closed elsewhere") api.closedElsewhere = "date";
+          const write = dock(page).getByRole("button", {
+            name: "Write a reply",
+          });
+          try {
+            await write.click();
+            await replying(page).click();
+            await page.keyboard.insertText("Friday");
+            await send();
+            await expectSettled(() => api.answers[0]?.id).toBe("date");
+            await dock(page)
+              .getByRole("button", { name: /show all requests/ })
+              .click();
+            await dock(page).locator('[data-select-request="venue"]').click();
+            await write.click();
+            await replying(page).click();
+            await page.keyboard.insertText("Civic Hall");
+            await expectSettled(() => replying(page).innerText()).toBe(
+              "Civic Hall",
+            );
+            // The first answer causes the list to be read again. Wait for that acknowledgement
+            // before looking at the editor and trying the second answer.
+            const refreshed = page.waitForResponse(
+              (r) => new URL(r.url()).pathname === REQUESTS,
+            );
+            gate.resolve();
+            await refreshed;
+            await dock(page)
+              .getByRole("button", { name: /show all requests/ })
+              .waitFor({ state: "detached" });
+            if (outcome === "closed elsewhere") {
+              await page.getByRole("button", { name: "Copy reply" }).waitFor();
+              await dock(page)
+                .getByRole("alert")
+                .filter({ hasText: "Which date?" })
+                .waitFor();
+            }
+            await shoot(
+              page,
+              shots,
+              `dock-late-${engine}-${outcome.split(" ")[0]}${phone ? "-phone" : ""}`,
+            );
+            await expectSettled(() =>
+              page
+                .locator(
+                  '[contenteditable="true"][aria-label="Reply to Which venue?"]',
+                )
+                .allTextContents(),
+            ).toEqual(["Civic Hall"]);
+            // Trying the earlier send again must not submit the new answer or put it in chat.
+            await expectSettled(() =>
+              page
+                .getByRole("button", { name: "Try again", exact: true })
+                .count(),
+            ).toBe(0);
+            expect(api.answers).toHaveLength(1);
+            // A notice about the old question cannot cover the current Send button.
+            expect(
+              await page
+                .locator('[data-slot="composer-send"]')
+                .evaluate((button) => {
+                  const { left, top, width, height } =
+                    button.getBoundingClientRect();
+                  return button.contains(
+                    document.elementFromPoint(
+                      left + width / 2,
+                      top + height / 2,
+                    ),
+                  );
+                }),
+            ).toBe(true);
+            if (outcome === "closed elsewhere" && engine === "chromium") {
+              await page
+                .context()
+                .grantPermissions(["clipboard-read", "clipboard-write"], {
+                  origin: server.origin,
+                });
+              await page.getByRole("button", { name: "Copy reply" }).click();
+              await expectSettled(() =>
+                page.evaluate(() => navigator.clipboard.readText()),
+              ).toBe("Friday");
+              await dock(page).getByRole("button", { name: "Discard" }).click();
+              await expectSettled(() =>
+                replying(page).evaluate(
+                  (box) => box === document.activeElement,
+                ),
+              ).toBe(true);
+            }
+            await send();
+            await expectSettled(() => api.answers[1]?.id).toBe("venue");
+            expect(api.answers[1]?.body).toEqual({
+              version: 1,
+              response: "Civic Hall",
+            });
+          } finally {
+            gate.resolve();
+          }
+        }, 120_000);
+      }
 
     test(`stays put while the conversation scrolls, and keeps its place across a reload, in ${engine}`, async () => {
       api.requests = [

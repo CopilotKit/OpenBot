@@ -15,6 +15,7 @@ import {
 import { GENERATE_IMAGE_TOOL } from "@openbot/shared/generate-image";
 import {
   DELEGATE_TOOL,
+  EARLY_WHICH_JOB_TOOL,
   FOLLOW_UP_TOOL,
   LINK_TOOL,
   REACT_TOOL,
@@ -74,6 +75,7 @@ export const DRAWN_TOOL_CARDS: readonly string[] = [
   FOLLOW_UP_TOOL,
   STOP_TOOL,
   WHICH_JOB_TOOL,
+  EARLY_WHICH_JOB_TOOL,
   SEND_FILE_CONTENTS_TOOL,
   GENERATE_IMAGE_TOOL,
   ARTIFACT_COMMENTS_READ_TOOL,

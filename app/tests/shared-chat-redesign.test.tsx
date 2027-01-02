@@ -366,7 +366,7 @@ const twoPeople = (messages: Line[]): GroupFixture => ({
   messages,
 });
 
-test("another person's messages are headed once per run with their face and name; mine are the sent bubble", async () => {
+test("another person's messages are headed once per run with their face and name; mine stay on the right", async () => {
   const view = await open(
     twoPeople([
       said("i1", INES.userId, "Morning, both.", 0),
@@ -401,22 +401,19 @@ test("another person's messages are headed once per run with their face and name
   view.getByRole("button", { name: "View plan.csv" });
   view.getByRole("link", { name: "Download plan.csv" });
 
-  // Mine: the sent bubble, with no name over it.
+  // Mine, with no name over it.
   const mine = view.container.querySelector("[data-slot=sent-message]");
   expect(mine?.textContent).toBe("Welcome back.");
   expect(view.queryByRole("article", { name: "You" })).toBeNull();
 });
 
-test("my messages take the colour its first Bot saved, as a group takes its lead Bot's", async () => {
+test("the shared conversation takes the finish its lead Bot saved", async () => {
   const view = await open(
     twoPeople([said("m1", MORGAN.userId, "Welcome back.", 0)]),
   );
   await view.findByText("Welcome back.");
-  const mine = view.container.querySelector("[data-slot=sent-message]");
-  // Courier is the first Bot and saved Cobalt; the bubble's colour is read from the nearest finish.
-  expect(mine?.closest("[data-finish]")?.getAttribute("data-finish")).toBe(
-    "cobalt",
-  );
+  const conversation = view.container.querySelector("[data-slot=conversation]");
+  expect(conversation?.getAttribute("data-finish")).toBe("cobalt");
 });
 
 test("with the switch off, a shared conversation keeps today's lines", async () => {

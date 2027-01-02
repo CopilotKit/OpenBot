@@ -9,7 +9,7 @@
  * retried on its own, so every step asked once per answer on the page.
  *
  * The app's own query client, with its real retry rule, and the app's real transport, to a real HTTP
- * server on this computer that answers the read 503 and counts each ask.
+ * server on this computer that counts requests and either returns 503 or holds the response.
  */
 import {
   afterAll,
@@ -20,8 +20,13 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClientProvider, useQueries } from "@tanstack/react-query";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import {
+  QueryClientProvider,
+  useQueries,
+  useQuery,
+} from "@tanstack/react-query";
+import { cleanup, render, renderHook, waitFor } from "@testing-library/react";
+import type { PropsWithChildren } from "react";
 import { authProvidersQueryOptions } from "@/lib/auth/queries";
 import {
   attachmentLimitsQueryOptions,
@@ -36,6 +41,7 @@ import {
   subthreadListQueryOptions,
 } from "@/lib/deployment/queries";
 import { inboxOffersQueryOptions } from "@/lib/inbox/queries";
+import { learningOfferedQueryOptions } from "@/lib/learning/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { requestsServedQueryOptions } from "@/lib/requests/queries";
 import { queryClient } from "@/query-client";
@@ -47,8 +53,10 @@ setDefaultTimeout(15_000);
 
 const NativeResponse = globalThis.Response;
 let openbot: ReturnType<typeof Bun.serve>;
-/** How many times the server was asked for the deployment, each refused 503. */
+/** How many times the server was asked for the deployment. */
 let asked = 0;
+let held: PromiseWithResolvers<Response> | undefined;
+let requestSignal: AbortSignal | undefined;
 
 beforeAll(() => {
   openbot = Bun.serve({
@@ -58,6 +66,10 @@ beforeAll(() => {
       const path = new URL(request.url).pathname;
       if (path === "/api/v2/organizations/org_acme/deployment") {
         asked += 1;
+        if (held) {
+          requestSignal = request.signal;
+          return held.promise;
+        }
         // As staging answered: a plain 503, no sentence and no Retry-After.
         return new NativeResponse(null, { status: 503 });
       }
@@ -69,6 +81,9 @@ beforeAll(() => {
 });
 afterEach(async () => {
   cleanup();
+  held?.resolve(new NativeResponse());
+  held = undefined;
+  requestSignal = undefined;
   await settleReactWork();
   queryClient.clear();
 });
@@ -94,6 +109,7 @@ const ANSWERS = () => [
   deploymentCompatibilityQueryOptions(),
   requestsServedQueryOptions(),
   inboxOffersQueryOptions(),
+  learningOfferedQueryOptions(),
   authProvidersQueryOptions(),
 ];
 
@@ -140,4 +156,48 @@ test("while the deployment can't be read, each step of asking again is one reque
   });
   await allFailed();
   expect(asked).toBe(4);
+});
+
+// Two independent screens ask the same deployment for different answers.
+function WithClient({ children }: PropsWithChildren) {
+  return (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  );
+}
+
+async function waitingScreens() {
+  setCurrentOrganization("org_acme");
+  asked = 0;
+  const reply = Promise.withResolvers<Response>();
+  held = reply;
+  const learning = renderHook(() => useQuery(learningOfferedQueryOptions()), {
+    wrapper: WithClient,
+  });
+  const requests = renderHook(() => useQuery(requestsServedQueryOptions()), {
+    wrapper: WithClient,
+  });
+  await waitFor(() => expect(requestSignal).toBeDefined());
+  expect(asked).toBe(1);
+  return { learning, requests, reply };
+}
+
+test("closing one screen gives up its answer without interrupting the other screen's deployment read", async () => {
+  const { learning, requests, reply } = await waitingScreens();
+  learning.unmount();
+  expect(requestSignal?.aborted).toBe(false);
+  reply.resolve(NativeResponse.json({ learning: true, requests: true }));
+  await waitFor(() => expect(requests.result.current.data).toBe(true));
+  expect(
+    queryClient.getQueryData(learningOfferedQueryOptions().queryKey),
+  ).toBeUndefined();
+  expect(asked).toBe(1);
+});
+
+test("closing the last screen aborts the shared request at the server", async () => {
+  const { learning, requests } = await waitingScreens();
+  requests.unmount();
+  expect(requestSignal?.aborted).toBe(false);
+  learning.unmount();
+  await waitFor(() => expect(requestSignal?.aborted).toBe(true));
+  expect(asked).toBe(1);
 });

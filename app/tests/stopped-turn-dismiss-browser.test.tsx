@@ -74,13 +74,12 @@ type Scene = {
   runs: number;
   recorded: unknown[];
   stored: unknown[];
-  delegation: Promise<void>;
+  delegation?: Promise<void>;
 };
 const fresh = (): Scene => ({
   runs: 0,
   recorded: [],
   stored: [],
-  delegation: Promise.resolve(),
 });
 let scene: Scene = fresh();
 
@@ -157,9 +156,11 @@ async function answer(request: Request): Promise<Response | undefined> {
     await scene.delegation;
     return json(DELEGATION);
   }
-  if (path === BOT_PATH) return json({ bot: BOT });
+  // Only the new design reads the delegation, and only for a connected Bot.
+  const bot = scene.delegation ? { ...BOT, runsOnOpenBotModel: false } : BOT;
+  if (path === BOT_PATH) return json({ bot });
   if (path === `${ORGANIZATION}/bots`)
-    return json({ bots: [BOT], nextCursor: null });
+    return json({ bots: [bot], nextCursor: null });
   if (path === `${BOT_PATH}/grants`) return json(botGrantsBody());
   if (path === `${BOT_PATH}/components`)
     return json({ components: [], nextCursor: null });
@@ -177,6 +178,7 @@ async function answer(request: Request): Promise<Response | undefined> {
     });
   if (path === `${ORGANIZATION}/deployment`)
     return json({
+      redesign: Boolean(scene.delegation),
       generativeUi: true,
       selfHostBanner: false,
       localEvaluation: false,

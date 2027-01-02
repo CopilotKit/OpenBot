@@ -504,6 +504,8 @@ export function leftBehindWindowsVmPagesQueryOptions(keepsChecking: boolean) {
         ? LEFT_BEHIND_REFRESH_MS
         : false,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
+    // The admin can delete a VM in Azure and return inside the same-screen
+    // freshness window. Even that quick return needs the current list.
+    refetchOnWindowFocus: "always",
   });
 }

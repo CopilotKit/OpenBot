@@ -4,7 +4,6 @@ import { type ComponentProps, Suspense, useState } from "react";
 import { ApprovalBody } from "@/components/approvals/approval-body";
 import { QuestionParts } from "@/components/approvals/question-notice";
 import { RunLimitDecision } from "@/components/decisions/run-limit-decision";
-import { useCancelWhichJob } from "@/components/tasks/which-job-cancel";
 import {
   IconDots,
   IconFileAttachment,
@@ -14,6 +13,7 @@ import {
   IconShieldCheck,
 } from "@/components/icons";
 import { AddSourceButton, wantsFile } from "@/components/requests/file-request";
+import { useCancelWhichJob } from "@/components/tasks/which-job-cancel";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -131,6 +131,7 @@ export function RequestCard(props: ComponentProps<typeof RequestCardDrawn>) {
 }
 
 function RequestCardDrawn({
+  canMessageTask,
   request,
   source,
   onReply,
@@ -139,6 +140,8 @@ function RequestCardDrawn({
   finish,
   inThisConversation,
 }: {
+  /** The main chat can send a correction to just this task without deciding its approval. */
+  canMessageTask: boolean;
   request: BotRequest;
   /** The finish of the Bot that asks (`finishAttributes`), so its answers are in that Bot's colour. */
   finish: { "data-finish"?: string };
@@ -401,6 +404,13 @@ function RequestCardDrawn({
                     {deny.label}
                   </button>
                 ) : null}
+                {canMessageTask ? (
+                  <WriteAReply
+                    begun={replyBegun}
+                    disabled={busy}
+                    onReply={onReply}
+                  />
+                ) : null}
                 {more.length > 0 ? (
                   <DropdownMenu>
                     <DropdownMenuTrigger
@@ -470,7 +480,7 @@ function RequestCardDrawn({
                   // The person's words are kept until they choose: Cancel puts them back in the box.
                   <button
                     aria-busy={cancel.isPending || undefined}
-                    className="rd-ask-other"
+                    className="rd-cancel"
                     disabled={busy || cancel.isPending}
                     onClick={() =>
                       cancel.mutate({ request, words: whichJob.words })

@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { MESSAGE_PROMPT } from "@/lib/channels/message-box-words";
 import { cn } from "@/lib/utils";
+import { useBoxMotion } from "./use-box-motion";
 import { useUnderlap } from "./use-underlap";
 
 /*
@@ -88,6 +89,7 @@ export function MessageBoxStack({
 }) {
   const stack = useRef<HTMLDivElement>(null);
   useUnderlap(stack, place === "conversation");
+  useBoxMotion(stack, place);
   const handed = useContext(StackDock);
   // The conversation's dock, first, then the box's own question: one surface over them all.
   const dock = place === "conversation" ? handed : null;

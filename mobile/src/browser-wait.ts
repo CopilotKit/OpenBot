@@ -115,7 +115,7 @@ export function endedAs(status: string): Ended | undefined {
     case "completed":
       return { title: "Taken over and handed back", done: true };
     case "cancelled":
-      return { title: "Nobody took over", done: false };
+      return { title: "Request cancelled", done: false };
     case "expired":
       return { title: "Nobody took over in time", done: false };
     case "interrupted":

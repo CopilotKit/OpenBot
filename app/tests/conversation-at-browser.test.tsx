@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
@@ -73,7 +73,10 @@ beforeAll(async () => {
   if (!asked) return;
   script = await bundle();
   const playwright = await import("playwright-core");
-  browser = await playwright.chromium.launch({ channel: "chromium" });
+  browser =
+    process.env.OPENBOT_APP_ENGINES === "webkit"
+      ? await playwright.webkit.launch()
+      : await playwright.chromium.launch({ channel: "chromium" });
 }, 120_000);
 
 afterAll(async () => {
@@ -96,6 +99,8 @@ async function open(
       "src/components/channels/chat-transcript.tsx",
       "src/components/channels/conversation-columns.tsx",
       "src/components/channels/message-tools.tsx",
+      "src/components/channels/transcript-rail.tsx",
+      "src/components/channels/transcript-window.tsx",
       "src/components/ui/message-scroller.tsx",
       "src/components/ui/bubble.tsx",
       "src/components/ui/toast.tsx",
@@ -176,6 +181,321 @@ async function shoot(page: Page, name: string) {
 }
 
 describe.skipIf(!asked)("a conversation opened at a message", () => {
+  for (const [at, loaded] of [
+    ["", 100],
+    ["m121", 500],
+  ] as const)
+    test(`Select All from the page body includes all ${loaded} loaded messages and keeps them copyable`, async () => {
+      const page = await open("light", 1440, at);
+      try {
+        if (at) await expectSettled(() => markedId(page)).toBe(at);
+        await still(page);
+        await page.evaluate(() => {
+          if (document.activeElement instanceof HTMLElement)
+            document.activeElement.blur();
+        });
+        await expectSettled(() =>
+          page.evaluate(() => document.activeElement === document.body),
+        ).toBe(true);
+        await page.keyboard.press("ControlOrMeta+a");
+        await expectSettled(() =>
+          page.evaluate(() => {
+            const selection = getSelection();
+            const rows = document.querySelectorAll("[data-message-id]");
+            return [...rows].filter((row) => selection?.containsNode(row, true))
+              .length;
+          }),
+        ).toBe(loaded);
+        await page.evaluate(() => getSelection()?.removeAllRanges());
+        await page.keyboard.press("Escape");
+        await expectSettled(
+          async () => (await page.locator("[data-message-id]").count()) < 100,
+        ).toBe(true);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  test("Jump to latest stays at the end after the window measures short replies", async () => {
+    const page = await open("light", 1440, "m301");
+    try {
+      await expectSettled(() => markedId(page)).toBe("m301");
+      const view = page.locator(VIEWPORT);
+      await view.focus();
+      await page.keyboard.press("Shift");
+      await expectSettled(() => markedId(page)).toBe(null);
+      await still(page);
+      await page
+        .locator("[data-slot=message-scroller-button][data-active=true]")
+        .click();
+      await expectSettled(() => view.getAttribute("data-following")).toBe(
+        "true",
+      );
+      const gaps: number[] = [];
+      for (const id of ["m599", "new0", "new1", "new2"]) {
+        if (id !== "m599") await page.evaluate(() => window.addReply());
+        await page.locator(`[data-message-id="${id}"]`).waitFor();
+        await still(page);
+        gaps.push((await placeOf(page, id))?.fromEnd ?? Infinity);
+      }
+      await shoot(page, "jump-short-replies");
+      expect(Math.max(...gaps)).toBeLessThanOrEqual(2);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("moving back through replies keeps the focused control visible as tall rows are measured", async () => {
+    const page = await open("light", 390, "m451", "&main&reports");
+    try {
+      await expectSettled(() => markedId(page)).toBe("m451");
+      await page.keyboard.press("Shift");
+      await expectSettled(() => markedId(page)).toBe(null);
+      await page
+        .locator('[data-message-id="m451"] [data-reply-actions] button')
+        .first()
+        .focus();
+      await still(page);
+      await expectSettled(() => placeOf(page, "m427")).toBeNull();
+      const view = page.locator(VIEWPORT);
+      const current = () =>
+        view.evaluate((el) => {
+          const active = document.activeElement;
+          const id =
+            active?.closest<HTMLElement>("[data-message-id]")?.dataset
+              .messageId;
+          const box = active?.getBoundingClientRect();
+          const outer = el.getBoundingClientRect();
+          return {
+            id,
+            visible: !!box && box.top < outer.bottom && box.bottom > outer.top,
+          };
+        });
+      // Holding Shift+Tab can reach the next row before the scroll event
+      // for the last one. Pause where the browser needs to recover focus.
+      for (let i = 0; i < 80; i++) {
+        await page.keyboard.press("Shift+Tab");
+        const focus = await current();
+        if (!focus.visible) {
+          await still(page);
+          await expectSettled(current).toEqual({ id: focus.id, visible: true });
+        }
+        if (focus.id === "m427") break;
+      }
+      await still(page);
+      await expectSettled(current).toEqual({ id: "m427", visible: true });
+      await shoot(page, "keyboard-tall-replies");
+      // Leaving focus on a control must not prevent deliberate scrolling.
+      await view.hover();
+      await page.mouse.wheel(0, 6000);
+      await expectSettled(current).toEqual({ id: "m427", visible: false });
+      await still(page);
+      await expectSettled(current).toEqual({ id: "m427", visible: false });
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("Show in chat settles between tall reports without scrolling back and forth", async () => {
+    const page = await open("light", 390, "", "&main&reports&loaded");
+    try {
+      await still(page);
+      const view = page.locator(VIEWPORT);
+      // Jump across unmeasured reports. The mark can stay perfectly centred
+      // even as the scroller adds and removes the same rows on every frame.
+      for (const id of ["m367", "m303", "m223", "m135", "m103"]) {
+        const loop = await view.evaluate(async (el, id) => {
+          window.revealMessage(id);
+          const mark = `[data-message-id="${id}"][data-shown-in-chat]`;
+          const offsets: number[] = [];
+          let quiet = 0;
+          while (quiet < 3) {
+            await new Promise<number>(requestAnimationFrame);
+            if (!el.querySelector(mark)) continue;
+            const top = Math.round(el.scrollTop);
+            if (offsets.at(-1) === top) {
+              quiet++;
+              continue;
+            }
+            quiet = 0;
+            offsets.push(top);
+            // Allow corrections as sizes arrive. A third visit to the
+            // same position without user input is a scroll loop.
+            if (offsets.filter((offset) => offset === top).length >= 3)
+              return offsets;
+          }
+          return [];
+        }, id);
+        expect(loop).toEqual([]);
+        await still(page);
+        await expectSettled(async () => (await placeOf(page, id))?.inView).toBe(
+          true,
+        );
+      }
+      await shoot(page, "show-in-chat-between-reports");
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("the long rail keeps keyboard focus, previews turns and jumps to an unmounted message", async () => {
+    const page = await open("light", 1440, "m121", "&main");
+    try {
+      await expectSettled(() => markedId(page)).toBe("m121");
+      const rail = page.getByRole("navigation", { name: "Turns" });
+      const current = rail.locator("[aria-current=true]");
+      await current.waitFor();
+      const marks = rail.getByRole("button");
+      await expectSettled(async () => (await marks.count()) < 100).toBe(true);
+      await expectSettled(() => placeOf(page, "m570")).toBeNull();
+      await current.focus();
+      const first = await current.getAttribute("data-turn");
+      const focused = () =>
+        page.evaluate(() => document.activeElement?.getAttribute("data-turn"));
+      await page.keyboard.press("End");
+      const target = rail.locator("[data-turn=m570]");
+      await target.waitFor();
+      await expectSettled(focused).toBe(first);
+      await target.focus();
+      await page.locator("[data-slot=rail-preview]").waitFor();
+      await page.keyboard.press("Enter");
+      await expectSettled(
+        async () => (await placeOf(page, "m570"))?.inView,
+      ).toBe(true);
+      await expectSettled(focused).toBe("m570");
+      await expectSettled(async () => {
+        const id = await current.getAttribute("data-turn");
+        return id !== null && (await placeOf(page, id))?.inView;
+      }).toBe(true);
+      await expectSettled(async () => (await marks.count()) < 100).toBe(true);
+      await shoot(page, "rail-windowed");
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  for (const width of WIDTHS)
+    test(`four pages back, the transcript holds a bounded window and keeps focus, selection and the live tail (${width}px)`, async () => {
+      const page = await open(
+        "dark",
+        width,
+        "m121",
+        width === 1440 ? "&main" : "",
+      );
+      try {
+        await expectSettled(() => markedId(page)).toBe("m121");
+        await expectSettled(
+          async () => (await placeOf(page, "m121"))?.inView,
+        ).toBe(true);
+        const rows = page.locator("[data-slot=message-scroller-item]");
+        await expectSettled(async () => (await rows.count()) < 100).toBe(true);
+        await expectSettled(() => page.evaluate(() => window.olderReads)).toBe(
+          4,
+        );
+        const focus = page.locator('[data-message-id="m121"]');
+        await still(page);
+        // A last correction from the earlier page can reach the end just after the
+        // landing. It is not the reader leaving the marked message to follow replies.
+        const view = page.locator(VIEWPORT);
+        await view.evaluate((element) => {
+          element.scrollTop = element.scrollHeight;
+        });
+        await still(page);
+        await expectSettled(
+          async () => (await placeOf(page, "m121"))?.inView,
+        ).toBe(true);
+        await expectSettled(() => view.getAttribute("data-following")).toBe(
+          "false",
+        );
+        const before = await placeOf(page, "m121");
+        if (!before) throw new Error("Missing addressed message");
+        await page.evaluate(() => window.addReply());
+        await page
+          .locator('[data-message-id="new0"]')
+          .waitFor({ state: "attached" });
+        const tail = page.locator('[data-message-id="new0"]');
+        const height = await tail.evaluate((row) => row.clientHeight);
+        await page.evaluate(() => window.growReply());
+        await expectSettled(
+          async () => (await tail.evaluate((row) => row.clientHeight)) > height,
+        ).toBe(true);
+        expect(
+          Math.abs(
+            ((await placeOf(page, "m121"))?.top ?? Infinity) - before.top,
+          ),
+        ).toBeLessThanOrEqual(2);
+        // A real wheel releases Show in chat. Linux WebKit can stop a large wheel
+        // short of the next history request, so move the scrollbar to the start.
+        await view.hover();
+        await page.mouse.wheel(0, -1);
+        await expectSettled(() => markedId(page)).toBe(null);
+        await view.evaluate((element) => {
+          element.scrollTop = 0;
+        });
+        await expectSettled(() => page.evaluate(() => window.olderReads)).toBe(
+          5,
+        );
+        await expectSettled(
+          async () => (await placeOf(page, "m100"))?.inView,
+        ).toBe(true);
+        await expectSettled(async () => (await rows.count()) < 100).toBe(true);
+        await expectSettled(() =>
+          focus.evaluate((el) => el.contains(document.activeElement)),
+        ).toBe(true);
+        // A selection remains copyable even when its first line would scroll out of the window.
+        const selected = await page
+          .locator('[data-message-id="m100"]')
+          .evaluate((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const selection = getSelection();
+            if (!selection) throw new Error("No selection");
+            selection.removeAllRanges();
+            selection.addRange(range);
+            return selection.toString();
+          });
+        expect(selected.length).toBeGreaterThan(0);
+        await page.mouse.wheel(0, 12000);
+        await expectSettled(
+          async () => (await placeOf(page, "m100"))?.inView,
+        ).toBe(false);
+        await expectSettled(() =>
+          page.evaluate(() => getSelection()?.toString()),
+        ).toBe(selected);
+        await page.evaluate(() => getSelection()?.removeAllRanges());
+        const jump = page.locator(
+          "[data-slot=message-scroller-button][data-active=true]",
+        );
+        await jump.focus();
+        await page.keyboard.press("Enter");
+        await expectSettled(
+          async () => ((await placeOf(page, "new0"))?.fromEnd ?? Infinity) <= 2,
+        ).toBe(true);
+        const taller = await tail.evaluate((row) => row.clientHeight);
+        await page.evaluate(() => window.growReply());
+        await expectSettled(
+          async () => (await tail.evaluate((row) => row.clientHeight)) > taller,
+        ).toBe(true);
+        await expectSettled(
+          async () => ((await placeOf(page, "new0"))?.fromEnd ?? Infinity) <= 2,
+        ).toBe(true);
+        await expectSettled(() =>
+          page.evaluate(() =>
+            document.activeElement?.getAttribute("data-slot"),
+          ),
+        ).toBe("message-scroller-viewport");
+        await expectSettled(async () => (await rows.count()) < 100).toBe(true);
+        // Native Find can still reach an earlier page that has scrolled out of the window.
+        await page.keyboard.press("Control+f");
+        await page
+          .locator('[data-message-id="m364"]')
+          .waitFor({ state: "attached" });
+        await page.keyboard.press("Escape");
+        await expectSettled(async () => (await rows.count()) < 100).toBe(true);
+      } finally {
+        await page.close();
+      }
+    }, 90_000);
   for (const width of WIDTHS)
     for (const theme of THEMES)
       test(`lands on it, marks it and stays there (${width}px, ${theme})`, async () => {
@@ -202,6 +522,9 @@ describe.skipIf(!asked)("a conversation opened at a message", () => {
               return marked ? getComputedStyle(marked).outlineStyle : null;
             }),
           ).toBe("solid");
+          // The mark arrives before the rows around it have finished measuring.
+          // Measure the same settled landing with or without screenshots enabled.
+          await still(page);
           await shoot(page, `landed-${width}-${theme}`);
           await expectSettled(
             async () => (await placeOf(page, "m121"))?.top,
@@ -225,8 +548,8 @@ describe.skipIf(!asked)("a conversation opened at a message", () => {
         }
       }, 90_000);
 
-  test("a person's own message is marked on its bubble", async () => {
-    const page = await open("light", 1440, "m120");
+  test("a person's own message in the main chat is marked on its bubble", async () => {
+    const page = await open("light", 1440, "m120", "&main");
     try {
       await expectSettled(() => markedId(page)).toBe("m120");
       await expectSettled(() =>

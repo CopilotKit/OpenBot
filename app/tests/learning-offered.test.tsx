@@ -97,12 +97,22 @@ function serve(answers: Answers) {
   }) as unknown as typeof fetch;
 }
 
+const defaults = queryClient.getDefaultOptions();
+const capabilityDefaults = queryClient.getQueryDefaults(
+  deploymentKeys.capabilities(),
+);
+
 beforeEach(() => {
   queryClient.clear();
   requested = [];
   // What a test puts in the cache stays as put; what it doesn't is asked of the server.
   queryClient.setDefaultOptions({
-    queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+    ...defaults,
+    queries: {
+      ...defaults.queries,
+      retry: false,
+      staleTime: Number.POSITIVE_INFINITY,
+    },
   });
   // What the deployment can do, as every screen reads it: known already, the same in every organization.
   queryClient.setQueryDefaults(deploymentKeys.capabilities(), {
@@ -112,8 +122,11 @@ beforeEach(() => {
 
 afterEach(() => {
   global.fetch = originalFetch;
-  queryClient.setQueryDefaults(deploymentKeys.capabilities(), {});
-  queryClient.setDefaultOptions({});
+  queryClient.setQueryDefaults(
+    deploymentKeys.capabilities(),
+    capabilityDefaults,
+  );
+  queryClient.setDefaultOptions(defaults);
   queryClient.clear();
   setCurrentOrganization(undefined);
 });

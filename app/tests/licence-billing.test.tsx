@@ -41,11 +41,11 @@ import {
 } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
+import { StartElsewhereButton } from "@/components/channels/start-elsewhere-button";
 import { LicenceBanner } from "@/components/layout/licence-banner";
 import { BillingLayer } from "@/components/licence/billing-bar";
 import { CardNeededDialog } from "@/components/plan/card-needed-dialog";
 import type { Billing } from "@/lib/api/generated/model";
-import { clientRequest } from "@/lib/client";
 import { billingKey } from "@/lib/licence/billing";
 import { forgetClosedBillingNotice } from "@/lib/licence/billing-notice";
 import {
@@ -60,13 +60,13 @@ import {
 } from "@/lib/licence/billing-words";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { KEY_GUIDE_URL, KEY_PAGE_URL, LICENSE_PATH } from "@/lib/licence/words";
+import { managementQueryOptions } from "@/lib/management/queries";
 import {
   SHARED_FOR_THE_BILL,
   SHARED_ON_A_TRIAL,
   type Shared,
 } from "@/lib/management/sharing";
 import { setCurrentOrganization } from "@/lib/organizations/current";
-import { managementQueryOptions } from "@/lib/management/queries";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
@@ -74,8 +74,9 @@ import { LicensePage } from "@/routes/_authed/admin/license";
 import { ManagementPage } from "@/routes/_authed/admin/management";
 import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { settleReactWork } from "./settle-react-work";
+import { ServerSocket, serveConversationSocket } from "./conversation-socket";
 import { queryClock } from "./query-clock";
+import { settleReactWork } from "./settle-react-work";
 
 const NOW = new Date(2027, 0, 9, 12).getTime();
 const DAY = 24 * 60 * 60 * 1000;
@@ -106,6 +107,7 @@ let unsaved: boolean;
 /** Where connecting stands, as Managed updates reads it, and how many times Connect was pressed. */
 let management: Record<string, unknown>;
 let connects: number;
+let conversationStarts: number;
 /** What Connect is refused with, as the server refuses an ended key with nothing paid. */
 let refusal: string | null;
 
@@ -152,6 +154,7 @@ const problem = (status: number, code: string, detail: string) =>
     { status, headers: { "content-type": "application/problem+json" } },
   );
 
+let restoreSocket: () => void;
 const server = setupServer(
   http.get(`${API}/people/me`, () =>
     HttpResponse.json({
@@ -233,19 +236,23 @@ const server = setupServer(
       { status: 409 },
     );
   }),
-  http.post(`${API}/conversations`, () =>
-    problem(
+  http.post(`${API}/conversations`, () => {
+    conversationStarts += 1;
+    return problem(
       402,
       "PLAN_REQUIRED",
       "OpenBot is paused until an admin pays for it.",
-    ),
-  ),
+    );
+  }),
   http.all("*", () => problem(404, "NOT_FOUND", "Not found.")),
 );
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://openbot.invalid/" });
   server.listen({ onUnhandledRequest: "error" });
+  // The signed-in app subscribes to conversation events even while locked.
+  // Use the channel fixture instead of sending a Bun event into a DOM socket.
+  restoreSocket = serveConversationSocket();
   // The billing page opens in a tab of its own, which there is none of here: the press alone counts.
   document.addEventListener("click", (event) => {
     if ((event.target as Element).closest?.("a[target=_blank]"))
@@ -270,6 +277,7 @@ beforeEach(() => {
   recorded = [];
   unsaved = false;
   connects = 0;
+  conversationStarts = 0;
   refusal = null;
   management = {
     state: "connected",
@@ -290,11 +298,12 @@ afterEach(() => {
 });
 afterAll(async () => {
   await settleReactWork();
+  restoreSocket();
   server.close();
   await GlobalRegistrator.unregister();
 }, BROWSER_TEARDOWN_MS);
 
-function show(path = "/") {
+function show(path = "/", action?: React.ReactNode) {
   const root = createRootRoute({
     component: () => (
       <BillingLayer>
@@ -312,6 +321,7 @@ function show(path = "/") {
         <>
           <LicenceBanner />
           <p data-testid="app">The app</p>
+          {action}
         </>
       )),
       page("/bots", () => <p data-testid="bots">Bots</p>),
@@ -746,13 +756,26 @@ describe("locked", () => {
 
   test("a run refused while the app is open makes it read-only at once, and says why until it is paid", async () => {
     billing = state("paid");
-    const view = show();
-    await settled(view);
+    const view = show(
+      "/",
+      <StartElsewhereButton
+        botIds={["scout"]}
+        names={["Scout"]}
+        text="Compare the three venues"
+      />,
+    );
+    const start = await view.findByRole("button", {
+      name: "Start a new conversation with Scout",
+    });
+    await waitFor(() =>
+      expect(queryClient.getQueryData<Billing>(billingKey)?.status).toBe(
+        "paid",
+      ),
+    );
     billing = state("locked", { lockReason: "payment_failed", asOf: at(0.01) });
-    await clientRequest("/api/v2/organizations/default/conversations", {
-      method: "POST",
-    }).catch(() => undefined);
+    fireEvent.click(start);
     const why = within(await view.findByRole("dialog"));
+    expect(conversationStarts).toBe(1);
     expect(
       why.getByRole("link", { name: "Update your card" }).getAttribute("href"),
     ).toBe(BILLING_PAGE);
@@ -762,13 +785,16 @@ describe("locked", () => {
     await readOnly(view);
 
     // Pressed again, and somebody pays while it is open: it closes, and nothing is off.
-    act(() => void stopIfReadOnly());
+    fireEvent.click(start);
     await view.findByRole("dialog");
+    expect(conversationStarts).toBe(1);
+    expect(start.getAttribute("aria-disabled")).toBe("true");
     billing = state("paid", { asOf: at(0.02) });
     backFromBilling();
     await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
     await opened(view);
     expect(stopIfReadOnly()).toBeFalse();
+    expect(start.getAttribute("aria-disabled")).toBeNull();
   });
 
   test("a member who presses something that is off is told to ask an admin, with no way to pay", async () => {
@@ -1079,6 +1105,11 @@ describe("on load", () => {
     letGo();
     await view.findByTestId("app");
     expect(isReadOnly(view)).toBeTrue();
+    await waitFor(() =>
+      expect(
+        ServerSocket.opened.map((socket) => new URL(socket.url).pathname),
+      ).toEqual(["/api/v2/organizations/default/conversation-events"]),
+    );
     expect(reads).toBe(1);
   });
 
