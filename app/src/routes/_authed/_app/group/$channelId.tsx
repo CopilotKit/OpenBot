@@ -41,6 +41,7 @@ import {
   SubthreadHeading,
 } from "@/components/main-chat/main-chat-heading";
 import { HeadSearchButton } from "@/components/navigation/head-search-button";
+import { leadBotOf } from "@/components/redesign-shell/shell-state";
 import { useInNewFrame } from "@/components/redesign-shell/side-panel/side-panel";
 import { GroupOptions } from "@/components/shared-conversation/group-options";
 import { PeopleLineOpener } from "@/components/shared-conversation/people-line-opener";
@@ -49,7 +50,6 @@ import type { ConversationAudience } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { useAccessReturns } from "@/lib/channels/access-returns";
-import { botItSitsUnder } from "@/lib/channels/kind";
 import { subthreadTitle } from "@/lib/channels/label";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
@@ -358,8 +358,9 @@ function useRoundsBackIn(out: boolean): number {
 /**
  * The top of a group or a shared conversation in the new design, as the design heads a group
  * subthread: Back to its lead Bot (the person's own main chat with it, as the prototype's Back goes to
- * `rails[bot].main`), an arrow, then the conversation's title. No Back where the person can't use
- * that Bot (somebody else's private one): there is no chat of theirs with it to go back to.
+ * `rails[bot].main`), an arrow, then the conversation's title. Its lead is the Bot whose list it
+ * opens in (`leadBotOf`): the one it was started with, or where the person can't use that one
+ * (somebody else's private Bot), the first of its Bots they can. None theirs, no Back.
  */
 function GroupHeading({
   channel: read,
@@ -368,10 +369,12 @@ function GroupHeading({
 }) {
   // Named as the list names it, or by the read itself on a direct visit (`useTitledChannel`).
   const channel = useTitledChannel(read);
-  // The Bot it sits under: for a subthread, the one it was started from, whoever was added since.
-  const profile = useQuery(agentListQueryOptions()).data?.find(
-    (bot) => channel !== undefined && bot.id === botItSitsUnder(channel),
+  const bots = useQuery(agentListQueryOptions()).data;
+  const leadId = leadBotOf(
+    channel?.agentIds ?? [],
+    bots?.map((bot) => bot.id),
   );
+  const profile = bots?.find((bot) => bot.id === leadId);
   // Named by the one rule every screen names a Bot by (`Listed.shown`), once that rule is known.
   const listed = useListedBot();
   const lead =
