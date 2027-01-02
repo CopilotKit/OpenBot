@@ -15,6 +15,7 @@ import {
   LONGEST_WAIT_MS,
   MOST_FAILED_SUMMARIES,
   SummariesStoppedError,
+  transcriptOf,
   useSummaryJitter,
 } from "./context-summary";
 
@@ -193,5 +194,28 @@ describe("a conversation whose summaries keep failing", () => {
     await expect(attempt(failing)).rejects.toThrow("overloaded");
     expect(waits).toHaveLength(before);
     await expect(attempt(failing)).rejects.toThrow("overloaded");
+  });
+});
+
+describe("transcriptOf", () => {
+  test("keeps non-empty entries ending with a colon and drops blank ones", () => {
+    const out = transcriptOf([
+      { role: "user", text: "Here are the requirements:" },
+      { role: "assistant", text: "I checked the database and found:\n" },
+      { role: "tool", tool: "read_file", text: "Status:" },
+      { role: "assistant", tool: "search", text: "   " },
+      { role: "user", text: "" },
+      { role: "user", text: ":" },
+      { role: "user", text: "Normal message." },
+    ]);
+    expect(out).toBe(
+      [
+        "Person: Here are the requirements:",
+        "Assistant: I checked the database and found:",
+        "Result of read_file: Status:",
+        "Person: :",
+        "Person: Normal message.",
+      ].join("\n\n"),
+    );
   });
 });
