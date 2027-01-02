@@ -8,6 +8,22 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.4.8
+
+**Before upgrading.**
+
+- **On a Mac with Apple silicon and on Windows, this update changes how OpenBot runs on your computer.** OpenBot Self-Contained brings its own parts and no longer needs Docker or Podman. After the update, press Install once. OpenBot then brings over your Bots, conversations, files, Skills and settings, checks them, and removes the earlier OpenBot. It may ask you to confirm the removal first.
+- The activity log, the usage history and recorded Bot actions don't show in the new OpenBot. Neither does the record, including recordings, of what each learned Skill was learned from. Before OpenBot removes the earlier one, it saves a copy of them in a folder on your computer and tells you where. If the copy can't be finished, the earlier OpenBot stays. The Skills themselves come along. Bots ask again for anything you had allowed for one conversation only.
+- Running OpenBot on your Mac needs macOS 15 or later. On Windows it needs Windows Hypervisor Platform, and OpenBot offers to turn it on.
+- Macs with an Intel processor keep the OpenBot they have and still get updates.
+
+**OpenBot Desktop.**
+
+- OpenBot Self-Contained takes over the OpenBot Desktop it updates, with its settings and sign-in. Connected to OpenBot Cloud or to a company's OpenBot, you stay connected.
+- "Use the earlier version" goes back to the earlier app when the new one can't be used.
+- OpenBot opens on a macOS older than 15 too, and says what running OpenBot on that Mac needs. OpenBot Cloud and a company's OpenBot keep working there.
+- OpenBot makes sure your earlier OpenBot has stopped before it starts or moves your data.
+
 ## 1.4.7
 
 **OpenBot Desktop.**
