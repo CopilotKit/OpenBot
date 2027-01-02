@@ -180,6 +180,8 @@ function waitingRowsOf(
 function liveStateOf(task: BotTask | null | undefined): JobState | undefined {
   if (!task) return undefined;
   const job = jobStateOf(task);
+  // Taken over by the person: not ended, so it reads as under way here, as the server's card says.
+  if (job === "held") return "at_work";
   if (job) return job;
   switch (cardState(task)) {
     case "working":

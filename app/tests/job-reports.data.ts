@@ -128,6 +128,48 @@ export const CORRECTED_WORDS =
 export const RECEIVED_WORDS =
   "I got your Stop. No new steps will start. I'm checking what already happened.";
 
+/** A job the person took over: the API answers it held (`heldTask`). */
+export const HELD: Job = {
+  id: "task-held",
+  title: "Pricing page draft",
+  thread: "c-held",
+  status: "ready_for_review",
+};
+
+/** The held job as the API answers a read of it: at work for older apps, held by the person. */
+export function heldTask() {
+  return {
+    ...apiTask(HELD),
+    status: "working",
+    jobState: "held",
+    heldSteps: ["ls"],
+  };
+}
+
+/** What the take over's word says in the main chat. */
+export const HELD_WORDS =
+  "You took over. I've paused, and I'll carry on from here when you hand it back.";
+
+/**
+ * The main chat with its four jobs (`history`), two of them finished (their links gone), then a job
+ * the person took over, and its word.
+ */
+export function heldHistory(): Message[] {
+  return [
+    ...history(),
+    ...handedOut(HELD, "Draft the pricing page."),
+    {
+      id: taskReportMessageId(
+        "failed",
+        HELD.id,
+        shapedReportOnce("held", "h1"),
+      ),
+      role: "assistant",
+      content: HELD_WORDS,
+    },
+  ];
+}
+
 /** The main chat's history; with `outcome` null, as it reads between a Stop's receipt and its outcome. */
 export function history(outcome: string | null = OUTCOME_WORDS): Message[] {
   return [

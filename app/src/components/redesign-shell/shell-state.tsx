@@ -12,6 +12,7 @@ import {
   useState,
 } from "react";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { botItSitsUnder } from "@/lib/channels/kind";
 import { channelQueryOptions } from "@/lib/channels/queries";
 import { useDevicePreference } from "@/lib/sidebar-layout/device";
 
@@ -182,13 +183,15 @@ export function useScopeFromUrl(): ShellScope {
  * can lead with a Bot somebody else brought in, which the person can't use elsewhere: its list
  * headed "Chat with" and a blank orb, a main chat they can't open. So the first of its Bots that is
  * theirs leads; with none of its Bots theirs, no Bot does, and the list they were in stays. While
- * their Bots are still being read, the conversation's own first Bot, as before.
+ * their Bots are still being read, the Bot it sits under (`botItSitsUnder`), as before. The server
+ * lists that Bot first, so a subthread opens in the list of the Bot it was started from while it is
+ * theirs, whoever was added to it since.
  */
 export function leadBotOf(
   agentIds: readonly string[],
   mine: readonly string[] | undefined,
 ): string | undefined {
-  if (mine === undefined) return agentIds[0];
+  if (mine === undefined) return botItSitsUnder({ agentIds });
   return agentIds.find((id) => mine.includes(id));
 }
 

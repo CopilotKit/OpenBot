@@ -23,7 +23,7 @@ export interface Conversation {
   id: string;
   /** The name OpenBot gave it from its Bots. */
   name: string;
-  /** The Bots in the conversation. */
+  /** The Bots in the conversation. A subthread, a task's or a routine's own conversation lists the Bot it was started with first, while that Bot is still in it, whoever is added later: it is the Bot the conversation sits under. The other Bots follow in no set order. */
   botIds: string[];
   /** The caller's own thread in the conversation, which its messages, approvals and reactions name. */
   threadId: string;

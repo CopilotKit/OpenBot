@@ -128,7 +128,12 @@ import {
 } from "./browser-activity";
 import type { VisibleChatItem } from "./chat-messages";
 import { codingOutcome, lookStep } from "./coding-tool-cards";
-import { type CutOffWord, cutOffSentence, useCutOffWord } from "./cut-off-word";
+import {
+  type CutOffWord,
+  cutOffSentence,
+  cutOffStatus,
+  useCutOffWord,
+} from "./cut-off-word";
 import { ResearchResults } from "./research-results";
 import { SubtaskLiveLine, SubtaskStep } from "./subtask-step";
 import { ToolLine, useDrawnOnceOpened } from "./tool-line";
@@ -1741,18 +1746,29 @@ export function StepStatus({
   step: StepDetails;
   active: boolean;
 }) {
-  // Cut off by the person's Stop: "Stopped", the job's word. Else "Interrupted".
+  // Cut off by the person's Stop: "Stopped", the job's word. By their take over, "Held". Else "Interrupted".
   const cutOffWord = useCutOffWord();
   if (step.pending || step.stopped)
     return (
-      <span className="shrink-0 text-muted-foreground">
-        {active && step.pending ? "In progress" : "Not completed"}
+      <span
+        className="shrink-0 text-muted-foreground"
+        data-cut-off={step.stopped && !step.pending ? cutOffWord : undefined}
+      >
+        {active && step.pending
+          ? "In progress"
+          : // The job's word where the person's Stop or take over cut it, as its card's header says.
+            step.stopped && cutOffWord !== "interrupted"
+            ? cutOffStatus(cutOffWord)
+            : "Not completed"}
       </span>
     );
   if (step.interrupted)
     return (
-      <span className="shrink-0 text-muted-foreground">
-        {cutOffWord === "stopped" ? "Stopped" : "Interrupted"}
+      <span
+        className="shrink-0 text-muted-foreground"
+        data-cut-off={cutOffWord}
+      >
+        {cutOffStatus(cutOffWord)}
       </span>
     );
   if (step.refused)

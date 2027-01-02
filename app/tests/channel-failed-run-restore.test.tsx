@@ -86,6 +86,8 @@ type RunPlan =
       message: string;
       /** What the run said between its start and its RUN_ERROR, with nothing on screen. */
       before?: Record<string, unknown>[];
+      /** The kind of refusal OpenBot's server says it was (`metadata.refusalKind`). */
+      refusalKind?: string;
     }
   /**
    * The plan's usage limit, which says when it resets, as OpenBot's server ends such a run: the
@@ -187,6 +189,19 @@ let botReads = 0;
  * all the tests in that mode need, and joining a thread with nothing to replay answers 204.
  */
 let transport: "sse" | "intelligence" = "sse";
+/**
+ * How a join goes: it replays every recorded run, or it fails as WebKit fails a fetch its access
+ * control checks turned away ("Load failed"), or it is taken and nothing of it comes back. The last
+ * two leave the page with the server's record of the last run and none of its events.
+ */
+let joinGoes: "replays" | "fails" | "hangs" = "replays";
+/**
+ * The thread's last run as the server keeps it, for a page that didn't hear it end: the run status's
+ * `lastRun`, and getConversationRun's `failure`. Undefined: the server says no run.
+ */
+let keptRun:
+  | { id: string; failure: { message: string; code: string | null } }
+  | undefined;
 /** The open stream of a stalled run, for the stop that ends it. */
 let stalled: {
   input: RunAgentInput;
@@ -344,7 +359,14 @@ function run(input: RunAgentInput): Response {
     const events = [
       started,
       ...(plan.before ?? []),
-      { type: "RUN_ERROR", message: plan.message, code: "agent_error" },
+      {
+        type: "RUN_ERROR",
+        message: plan.message,
+        code: "agent_error",
+        ...(plan.refusalKind
+          ? { metadata: { refusalKind: plan.refusalKind } }
+          : {}),
+      },
     ];
     record(input.threadId, events);
     return sse(events);
@@ -675,6 +697,12 @@ beforeAll(() => {
         });
       if (url.pathname.endsWith("/connect") && transport === "intelligence")
         return new NativeResponse(null, { status: 204 });
+      if (url.pathname.endsWith("/connect") && joinGoes === "fails")
+        throw new TypeError("Load failed");
+      if (url.pathname.endsWith("/connect") && joinGoes === "hangs")
+        return new NativeResponse(new ReadableStream<Uint8Array>(), {
+          headers: { "content-type": "text/event-stream" },
+        });
       if (url.pathname.endsWith("/connect")) {
         const body = (await request().json()) as { threadId?: string };
         return sse(recorded.get(body.threadId ?? "") ?? []);
@@ -725,7 +753,18 @@ beforeAll(() => {
           url.pathname,
         )
       )
-        return NativeResponse.json({ runId: null });
+        return NativeResponse.json({
+          runId: null,
+          ...(keptRun
+            ? {
+                lastRun: {
+                  id: keptRun.id,
+                  outcome: "failed",
+                  endedAt: "2026-11-06T00:00:00.000Z",
+                },
+              }
+            : {}),
+        });
       /*
        * How a run in this conversation ended (getConversationRun, api/openapi/conversations.yaml):
        * the run with its outcome and when it ended, or the API's 404 for a run it keeps no ending of.
@@ -738,6 +777,18 @@ beforeAll(() => {
           (row) => row.id === decodeURIComponent(asked[1] ?? ""),
         );
         const runId = decodeURIComponent(asked[2] ?? "");
+        if (conversation === channel && keptRun?.id === runId)
+          return NativeResponse.json(
+            {
+              run: {
+                id: runId,
+                outcome: "failed",
+                endedAt: "2026-11-06T00:00:00.000Z",
+                failure: keptRun.failure,
+              },
+            },
+            { headers: { "cache-control": "private, no-store" } },
+          );
         const ending = endings.get(runId);
         if (conversation && ending && ending.threadId === conversation.threadId)
           return NativeResponse.json(
@@ -806,6 +857,8 @@ afterEach(() => {
   runAsked = false;
   botReads = 0;
   transport = "sse";
+  joinGoes = "replays";
+  keptRun = undefined;
 });
 /*
  * How soon the server is asked again about a run, at the scale of the 200 ms quiet period these tests
@@ -1857,6 +1910,56 @@ test("a Bot's failure beside Try again doesn't also tell the person to send thei
   expect(stopped.textContent).not.toContain("Send your message again");
 });
 
+/*
+ * "START A NEW CONVERSATION" AND NEW CONVERSATION NEVER SIT BESIDE TRY AGAIN. FOUND ON STAGING (1.5,
+ * E2E 360): a provider's refusal told the person to start a new conversation beside the notice's Try
+ * again. A conversation the provider turned down as too long or too large offers New conversation
+ * alone, since the same conversation sent again is turned down again; a request the provider couldn't
+ * answer says so without blaming OpenBot and offers Try again alone. Live and after a reload, whoever
+ * the Bot is: the server says both in the same words for a built-in Bot and a connected one.
+ */
+const noticeWays = (notice: HTMLElement) => ({
+  tryAgain:
+    within(notice).queryByRole("button", { name: "Try again" }) !== null,
+  newConversation:
+    within(notice).queryByRole("link", { name: "New conversation" }) !== null,
+});
+for (const [refusalKind, message, offered] of [
+  [
+    "too_long",
+    "Anthropic turned down the request because this conversation is too long for the model. Start a new conversation, then try again.",
+    { tryAgain: false, newConversation: true },
+  ],
+  [
+    "too_large",
+    "Anthropic turned down the request because it was too large. Remove some attachments or start a new conversation, then try again.",
+    { tryAgain: false, newConversation: true },
+  ],
+  [
+    "malformed_request",
+    "Anthropic couldn't answer this request. It has been reported.",
+    { tryAgain: true, newConversation: false },
+  ],
+] as const)
+  test(`a ${refusalKind} refusal never offers New conversation beside Try again, live and after a reload`, async () => {
+    plans = [{ kind: "fails", message, refusalKind }];
+    const live = open();
+    await send(live, "Summarise my inbox");
+    const stopped = await live.findByTestId("transcript-stopped");
+    await waitFor(() =>
+      expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+    );
+    expect(noticeWays(stopped)).toEqual(offered);
+    expect(stopped.textContent).not.toContain("problem in OpenBot");
+
+    cleanup();
+    queryClient.clear();
+    const back = open();
+    await settled(back, "Summarise my inbox");
+    const said = await back.findByTestId("transcript-stopped");
+    expect(noticeWays(said)).toEqual(offered);
+  });
+
 test("a turn that did some work and then failed is never run again from the start", async () => {
   plans = [
     {
@@ -2016,6 +2119,130 @@ test("a turn that ran several steps, shown and then gone, and then failed says t
     sendAgain: false,
   });
 });
+
+/*
+ * ONLY A RUN KNOWN TO HAVE DONE NOTHING MAY SAY TO SEND AGAIN. FOUND ON STAGING 361, WEBKIT: after a
+ * reload whose join WebKit turned away ("access control checks"), the turn that had run a step was
+ * said from the server's record of its run alone, with none of its events, and the notice said to
+ * start a new conversation with no word to check first. Whether its events failed to load or are
+ * still on their way (a join past its deadline), the page can't tell what the run did, so it says to
+ * check.
+ */
+const PROOF_BOT_FAILED =
+  "Proof Bot ran into a problem on its side and couldn't finish. Send your message again to try again.";
+const PROVIDER_REFUSED =
+  "OpenBot hit an error while sending this conversation to Anthropic. This is a problem in OpenBot, and it has been reported. Start a new conversation to keep going.";
+const saysToCheck = (shown: HTMLElement) => ({
+  tryAgain: within(shown).queryAllByRole("button", { name: "Try again" })
+    .length,
+  checkFirst: shown.textContent?.includes(MAY_HAVE_STARTED) ?? false,
+  sendAgain: shown.textContent?.includes("Send your message again") ?? true,
+});
+const CHECKS = { tryAgain: 0, checkFirst: true, sendAgain: false };
+
+test.each([
+  ["a Bot connected over AG-UI", "fails", PROOF_BOT_FAILED, null],
+  ["a Bot connected over AG-UI", "hangs", PROOF_BOT_FAILED, null],
+  [
+    "OpenBot's own Bot, whose provider refused after a tool step",
+    "fails",
+    PROVIDER_REFUSED,
+    "malformed_request",
+  ],
+  [
+    "OpenBot's own Bot, whose provider refused after a tool step",
+    "hangs",
+    PROVIDER_REFUSED,
+    "malformed_request",
+  ],
+] as const)(
+  "a turn that did work and then failed says to check after a reload whose run's events aren't heard (%s, the join %s)",
+  async (_bot, how, failure, code) => {
+    plans = [
+      {
+        kind: "worksThenFails",
+        text: "Looking up the order.",
+        message: failure,
+        ...(code
+          ? {
+              code: "OPENBOT_MODEL_REFUSED",
+              metadata: { refusalKind: code },
+            }
+          : {}),
+      },
+    ];
+    const live = open();
+    await send(live, "Where is order 1142?");
+    const stopped = await live.findByTestId("transcript-stopped");
+    await waitFor(() =>
+      expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+    );
+    expect(saysToCheck(stopped)).toEqual(CHECKS);
+
+    // The server keeps the run as failed, in its words; the reload's join fails, or doesn't answer.
+    keptRun = {
+      id: runInputs.at(-1)?.runId ?? "",
+      failure: { message: failure, code },
+    };
+    joinGoes = how;
+    cleanup();
+    queryClient.clear();
+    const back = open();
+    await settled(back, "Looking up the order.");
+    const said = await back.findByTestId(
+      "transcript-stopped",
+      {},
+      { timeout: 5_000 },
+    );
+    expect(saysToCheck(said)).toEqual(CHECKS);
+  },
+  15_000,
+);
+
+test.each(["fails", "hangs"] as const)(
+  "a turn that did nothing offers Try again only where its run's events were heard: after a reload whose join %s it says to check",
+  async (how) => {
+    plans = [{ kind: "fails", message: PROOF_BOT_FAILED }];
+    const live = open();
+    await send(live, "Where is order 1142?");
+    const stopped = await live.findByTestId("transcript-stopped");
+    await waitFor(() =>
+      expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+    );
+    // Heard from its start, and it did nothing: Try again runs it again.
+    expect(saysToCheck(stopped)).toEqual({
+      tryAgain: 1,
+      checkFirst: false,
+      sendAgain: false,
+    });
+
+    // Its events replayed after a reload: the same.
+    cleanup();
+    queryClient.clear();
+    const replayed = open();
+    await settled(replayed, "Where is order 1142?");
+    expect(
+      saysToCheck(await replayed.findByTestId("transcript-stopped")),
+    ).toEqual({ tryAgain: 1, checkFirst: false, sendAgain: false });
+
+    // Not heard: the server's record says only that it failed, so it may have started.
+    keptRun = {
+      id: runInputs.at(-1)?.runId ?? "",
+      failure: { message: PROOF_BOT_FAILED, code: null },
+    };
+    joinGoes = how;
+    cleanup();
+    queryClient.clear();
+    const back = open();
+    await settled(back, "Where is order 1142?");
+    expect(
+      saysToCheck(
+        await back.findByTestId("transcript-stopped", {}, { timeout: 5_000 }),
+      ),
+    ).toEqual(CHECKS);
+  },
+  15_000,
+);
 
 test("a turn whose run never began hands the words back to send again", async () => {
   plans = [{ kind: "breaks" }];

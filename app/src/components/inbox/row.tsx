@@ -1,6 +1,5 @@
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useId } from "react";
-import { BotOrb } from "@/components/agents/bot-orb";
 import { RequestReceipt } from "@/components/channels/requests/request-receipt";
 import {
   IconAlertTriangle,
@@ -35,6 +34,7 @@ import { handedOn, useRosterNames } from "@/lib/requests/asker";
 import { entryPlace } from "@/lib/tasks-list/place";
 import { InboxAnswer } from "./answer";
 import { ActivityLink, handoffBot } from "./row-acts";
+import { InboxRowLead } from "./row-lead";
 import { usePhone } from "./use-phone";
 
 /** What a phone's swipe row is handed: the row's own actions, kept here with their mutations. */
@@ -155,16 +155,14 @@ export function InboxRow({
 
   const words = (
     <>
-      {bot ? (
-        <span aria-hidden="true" className="inbox-orb">
-          <BotOrb
-            finish={bot.finish ?? null}
-            name={bot.name}
-            seed={bot.avatarSeed ?? null}
-            size={orbSize}
-          />
-        </span>
-      ) : null}
+      {/* Its Bot's orb, or the mark of the checks across Bots or of what it is: never a blank. */}
+      <InboxRowLead
+        bot={bot}
+        checks={fromChecks && listed.ready}
+        entry={entry}
+        pending={holder !== undefined && !listed.ready}
+        size={orbSize}
+      />
       <span className="inbox-row-words">
         <b>{entry.title}</b>
         <em
