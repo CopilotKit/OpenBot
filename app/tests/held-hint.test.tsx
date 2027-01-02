@@ -63,7 +63,9 @@ const request = (id: string, kind: string, subject: string) => {
     job: null,
     later: null,
     receipt: null,
-    ...(kind === "approval" ? { allowedDecisions: ["allow_once", "deny"] } : {}),
+    ...(kind === "approval"
+      ? { allowedDecisions: ["allow_once", "deny"] }
+      : {}),
   };
 };
 
@@ -224,7 +226,9 @@ test("the line goes once the person edits the box", async () => {
   });
   await waitFor(() => expect(describing(view)).toBeNull());
   expect(editor.hasAttribute("aria-describedby")).toBe(false);
-  expect(view.container.querySelector('[data-slot="composer-hint"]')).toBeNull();
+  expect(
+    view.container.querySelector('[data-slot="composer-hint"]'),
+  ).toBeNull();
   await act(settleReactWork);
 });
 
@@ -236,6 +240,8 @@ test("the line goes once the request is answered or ends, and leaves the list", 
   served = [];
   await act(() => queryClient.invalidateQueries({ queryKey: requestKeys.all }));
   await waitFor(() => expect(describing(view)).toBeNull());
-  expect(view.container.querySelector('[data-slot="composer-hint"]')).toBeNull();
+  expect(
+    view.container.querySelector('[data-slot="composer-hint"]'),
+  ).toBeNull();
   await act(settleReactWork);
 });

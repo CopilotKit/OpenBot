@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { queries } from "../queries";
-import { type HeldHere, heldHintOf } from "./held-hint";
 import { onHeldHere } from "./held-for";
+import { type HeldHere, heldHintOf } from "./held-hint";
 
 /**
  * The held "yes" line for one conversation's message box (./held-hint.ts): set each time a message here is held

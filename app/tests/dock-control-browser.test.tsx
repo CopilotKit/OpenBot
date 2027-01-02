@@ -591,8 +591,9 @@ describe.skipIf(!asked)("the dock's control", () => {
           expect(
             await hint.evaluate(
               (element) =>
-                element.closest('[role="status"], [role="alert"], [aria-live]') !==
-                null,
+                element.closest(
+                  '[role="status"], [role="alert"], [aria-live]',
+                ) !== null,
             ),
           ).toBe(false);
           await styleConversation(page);

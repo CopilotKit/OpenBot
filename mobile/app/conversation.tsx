@@ -110,6 +110,7 @@ import {
   RequestDock,
   useDockReply,
 } from "../src/dock";
+import { useHeldHint } from "../src/dock/use-held-hint";
 import {
   type Answer,
   answersIn,
@@ -119,7 +120,6 @@ import {
   drawable,
   readReportAs,
 } from "../src/gallery";
-import { useHeldHint } from "../src/dock/use-held-hint";
 import { attachingOffered, sendWaitsOn } from "../src/held-files";
 import {
   HidingHeader,
@@ -187,8 +187,8 @@ import {
 import { connectAiRouteFor } from "../src/setup";
 import { useShareDetails } from "../src/share-details";
 import { savedCards } from "../src/shared-conversation/line-draws";
-import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
 import { MessageFiles } from "../src/shared-conversation/message-files";
+import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
 import { SharedConversation } from "../src/shared-conversation/shared-conversation";
 import { filesOn } from "../src/shared-conversation/shared-files";
 import { senderSaid } from "../src/shared-copy/conversation-names";

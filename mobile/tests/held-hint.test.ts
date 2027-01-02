@@ -7,7 +7,11 @@ import { expect, test } from "bun:test";
 import { bringHeldForward, onHeldHere } from "../src/dock/held-for";
 import { boxHintOf, type HeldHere, heldHintOf } from "../src/dock/held-hint";
 
-const request = (id: string, kind: string, over: Record<string, unknown> = {}) => ({
+const request = (
+  id: string,
+  kind: string,
+  over: Record<string, unknown> = {},
+) => ({
   id,
   kind,
   state: "open",
@@ -20,7 +24,10 @@ test("a held message shows a line while its request waits here, and the box name
   const stop = onHeldHere("conv-here", (one) => {
     held = { conversationId: "conv-here", requestId: one.requestId };
   });
-  const waiting = [request("invite", "approval"), request("drafts", "question")];
+  const waiting = [
+    request("invite", "approval"),
+    request("drafts", "question"),
+  ];
   // Nothing held yet: no line, and the box has no hint.
   expect(heldHintOf(held, "conv-here", waiting)).toBeNull();
   expect(boxHintOf(heldHintOf(held, "conv-here", waiting))).toEqual({});
@@ -39,11 +46,15 @@ test("a held message shows a line while its request waits here, and the box name
 
 test("the line goes when the request leaves the list, is saved for Later, or in another conversation", () => {
   const held: HeldHere = { conversationId: "conv-here", requestId: "invite" };
-  expect(heldHintOf(held, "conv-here", [request("invite", "approval")])).not.toBeNull();
+  expect(
+    heldHintOf(held, "conv-here", [request("invite", "approval")]),
+  ).not.toBeNull();
   // Answered, or ended: it is no longer listed.
   expect(heldHintOf(held, "conv-here", [])).toBeNull();
   expect(
-    heldHintOf(held, "conv-here", [request("invite", "approval", { state: "answered" })]),
+    heldHintOf(held, "conv-here", [
+      request("invite", "approval", { state: "answered" }),
+    ]),
   ).toBeNull();
   // Saved for Later: it is no longer the card above the box.
   expect(
@@ -52,7 +63,11 @@ test("the line goes when the request leaves the list, is saved for Later, or in 
     ]),
   ).toBeNull();
   // Another conversation's box shows nothing.
-  expect(heldHintOf(held, "conv-else", [request("invite", "approval")])).toBeNull();
+  expect(
+    heldHintOf(held, "conv-else", [request("invite", "approval")]),
+  ).toBeNull();
   // Edited, or a message went: nothing is held.
-  expect(heldHintOf(null, "conv-here", [request("invite", "approval")])).toBeNull();
+  expect(
+    heldHintOf(null, "conv-here", [request("invite", "approval")]),
+  ).toBeNull();
 });

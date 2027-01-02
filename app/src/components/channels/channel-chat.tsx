@@ -5471,46 +5471,46 @@ export function ChannelChat({
   // Every held message reaches the dock through here, and the box says why (`useHeldHint`).
   const requestDock = useHeldHint(
     useRequestDock({
-    ...dockTakeOver,
-    conversationId: channel.id,
-    botId: runtimeAgentId,
-    botName,
-    seedOf: (id) =>
-      agentProfiles?.find((profile) => profile.id === id)?.avatarSeed ||
-      undefined,
-    savedFinishOf: (id) =>
-      agentProfiles?.find((profile) => profile.id === id)?.finish,
-    /*
-     * Not held back while the stored copy stands in for the history: what the Bot waits on is read
-     * from the requests the server lists, not from the thread. Held back, the dock was missing for
-     * the second a conversation opened by a send from Home took to join its thread.
-     */
-    active: channel.active,
-    /*
-     * A reply to an approval is a message to the conversation, which decides nothing. Written to one
-     * task's request, it says which task it is aimed at (`REPLY_TO_PROP`), for that message only.
-     */
-    onReplyMessage: async (request, text) => {
-      await runModel.beforeSend();
-      await say(
-        text,
-        [],
+      ...dockTakeOver,
+      conversationId: channel.id,
+      botId: runtimeAgentId,
+      botName,
+      seedOf: (id) =>
+        agentProfiles?.find((profile) => profile.id === id)?.avatarSeed ||
         undefined,
-        undefined,
-        request.job?.taskId ?? undefined,
-      );
-    },
-    /*
-     * The request's own work, by its job: never this conversation's turn, which while the work waits
-     * on the person is not running, so a Stop that stopped the turn did nothing. Work with no job of
-     * its own (a turn's own request) is this conversation's turn, stopped as the message box does.
-     */
-    onStop: (request) => {
-      const taskId = request.job?.taskId;
-      if (taskId) stopWork.mutate(taskId);
-      else stopTask();
-    },
-  }),
+      savedFinishOf: (id) =>
+        agentProfiles?.find((profile) => profile.id === id)?.finish,
+      /*
+       * Not held back while the stored copy stands in for the history: what the Bot waits on is read
+       * from the requests the server lists, not from the thread. Held back, the dock was missing for
+       * the second a conversation opened by a send from Home took to join its thread.
+       */
+      active: channel.active,
+      /*
+       * A reply to an approval is a message to the conversation, which decides nothing. Written to one
+       * task's request, it says which task it is aimed at (`REPLY_TO_PROP`), for that message only.
+       */
+      onReplyMessage: async (request, text) => {
+        await runModel.beforeSend();
+        await say(
+          text,
+          [],
+          undefined,
+          undefined,
+          request.job?.taskId ?? undefined,
+        );
+      },
+      /*
+       * The request's own work, by its job: never this conversation's turn, which while the work waits
+       * on the person is not running, so a Stop that stopped the turn did nothing. Work with no job of
+       * its own (a turn's own request) is this conversation's turn, stopped as the message box does.
+       */
+      onStop: (request) => {
+        const taskId = request.job?.taskId;
+        if (taskId) stopWork.mutate(taskId);
+        else stopTask();
+      },
+    }),
     channel.id,
   );
   const dockReply = requestDock.reply;

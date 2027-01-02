@@ -37,6 +37,8 @@ export function heldHintOf(
 }
 
 /** What the message box takes from the line: the same words, as what a screen reader says after the box's name. */
-export function boxHintOf(words: string | null): { accessibilityHint?: string } {
+export function boxHintOf(words: string | null): {
+  accessibilityHint?: string;
+} {
   return words ? { accessibilityHint: words } : {};
 }
