@@ -15,6 +15,7 @@ import {
   FRAME_RECEIVED,
   type ScreenSocket,
 } from "@/lib/computers/screen-connection";
+import { askAgainWhileNotNow } from "@/lib/failure-wait";
 import { keyOf, pressedKey } from "@/lib/hotkeys/hotkeys";
 import { apiSocketPath, socketUrl } from "@/lib/socket-url";
 import { currentPageVisible } from "./preview-visibility";
@@ -110,6 +111,9 @@ function jpegBytes(base64: string): Uint8Array<ArrayBuffer> {
 
 /** How long a refused input is said on the screen. */
 const INPUT_PROBLEM_MS = 4_000;
+
+/** How long a reconnect asks again, refused "not now", whether the person still holds the wheel. */
+const OWNERSHIP_WITHIN_MS = 15_000;
 
 /**
  * How long the paste field holds the keyboard for a paste that never comes, before it goes back to the screen. A paste
@@ -745,7 +749,26 @@ export function LiveScreen({
       },
       verifyOwnership: async () => {
         if (ownership) return ownership();
-        const state = await readControl(computerId);
+        // Refused "not now" (a 429, an outage), asked again on the app's one rule rather than
+        // taken as not holding the wheel, which left the person without control until the next
+        // reconnect (lib/failure-wait.ts).
+        const startedAt = Date.now();
+        const state = await askAgainWhileNotNow(
+          async () => {
+            let failed: unknown;
+            const read = await readControl(
+              computerId,
+              undefined,
+              undefined,
+              (error) => {
+                failed = error;
+              },
+            );
+            if (failed !== undefined) throw failed;
+            return read;
+          },
+          { until: () => startedAt + OWNERSHIP_WITHIN_MS },
+        );
         return state?.holder === "human" && !state.transitioning;
       },
       onReady: (ready) => {

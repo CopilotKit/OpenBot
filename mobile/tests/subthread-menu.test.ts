@@ -252,6 +252,10 @@ test("the new design's sheets and questions say the design's words; the old desi
   expect(copied.DELETE_BY_KIND.confirm).toBe("Delete");
   expect(copied.DELETE_BY_KIND.subthread.title).toBe("Delete subthread?");
   expect(copied.DELETE_BY_KIND.group.title).toBe("Delete group?");
+  // The menu's row names the same thing as the question it opens, in both apps (SEEN ON THE PHONE: a group's owner
+  // was offered "Delete subthread", which asked "Delete group?").
+  expect(copied.DELETE_BY_KIND.subthread.menu).toBe("Delete subthread");
+  expect(copied.DELETE_BY_KIND.group.menu).toBe("Delete group");
   expect(copied.deleteByKindOutcome("group", "", "personal")).toBe(
     "This group and all its messages will be deleted. Its Bots stay. You can't undo this.",
   );

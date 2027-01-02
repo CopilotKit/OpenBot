@@ -8,6 +8,7 @@ import {
 } from "@/lib/api/generated/moving-to-openbot-cloud/moving-to-openbot-cloud";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import { askAgainWhileNotNow } from "@/lib/failure-wait";
 import { inBackground } from "@/lib/in-background";
 import { belongsToOrganization } from "@/query-client";
 
@@ -47,7 +48,12 @@ async function untilFinished(here: string, move: Import): Promise<Import> {
   let now = move;
   while (now.status !== "imported" && now.status !== "failed") {
     await wait(READ_EVERY_MS);
-    now = await getImport(here, move.id, undefined, { fallback: FALLBACK });
+    // A read refused "not now" (a 429, an outage) is waited out and asked again, as every read is,
+    // never taken as the move stopping (lib/failure-wait.ts).
+    now = await askAgainWhileNotNow(
+      () => getImport(here, move.id, undefined, { fallback: FALLBACK }),
+      { firstMs: READ_EVERY_MS },
+    );
   }
   return now;
 }

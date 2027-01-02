@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { waitAfterFailure } from "@/lib/failure-wait";
 import { onPrivateSignInAsked } from "@/lib/passwords/form-asked";
 import { readSignIn, requestSignIn } from "@/lib/passwords/mutations";
 import {
@@ -116,6 +117,7 @@ export function SignInTool() {
       // the request existed.
       void queryClient.invalidateQueries({ queryKey: passwordKeys.pending() });
       const deadline = Date.now() + WAIT_MS;
+      let failures = 0;
       while (Date.now() < deadline) {
         if (signal?.aborted)
           return {
@@ -123,7 +125,11 @@ export function SignInTool() {
             requestId: id,
             result: "The request was stopped.",
           };
-        const state = await readSignIn(id, signal);
+        let failed: unknown;
+        const state = await readSignIn(id, signal, (error) => {
+          failed = error;
+        });
+        failures = state ? 0 : failures + 1;
         if (state && FINAL_SIGN_IN.includes(state.status))
           return {
             ok: state.status === "signed_in",
@@ -137,7 +143,12 @@ export function SignInTool() {
                 : `The sign-in to ${state.origin} did not complete.`),
             note: "You were not told the credentials and must never ask for them another way.",
           };
-        await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+        // A failed read waits on the app's one rule (doubled, never sooner than Retry-After), so
+        // a 429 is not asked again on the usual beat while it lasts (lib/failure-wait.ts).
+        const wait = state
+          ? POLL_MS
+          : (waitAfterFailure(failed, failures, POLL_MS) ?? POLL_MS);
+        await new Promise((resolve) => setTimeout(resolve, wait));
       }
       return {
         ok: false,
