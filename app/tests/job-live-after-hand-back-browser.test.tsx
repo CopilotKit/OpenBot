@@ -459,11 +459,13 @@ describe.skipIf(!asked)("a job's thread after Hand back", () => {
           ).toBe(0);
 
           /*
-           * LIVE: the Bot's next step appears as it runs, from the server's own run, with no reload,
-           * and the step the take over cut still reads held, never interrupted.
+           * LIVE: the Bot's next step appears as it runs, from the server's own run, with no reload.
+           * The step the take over cut says "You took over here", never interrupted, and no longer
+           * held: the hold is over. SEEN ON STAGING (1.5): after Hand back and a reload, it still
+           * read "Run a command, held" with its Held badge.
            */
           await expectSettled(both).toEqual({
-            cut: "stopped:held",
+            cut: "stopped:took-over",
             next: "running",
             running: 1,
           });
@@ -508,7 +510,7 @@ describe.skipIf(!asked)("a job's thread after Hand back", () => {
           status = "ready_for_review";
           jobState = "succeeded";
           await expectSettled(both).toEqual({
-            cut: "stopped:held",
+            cut: "stopped:took-over",
             next: "exited",
             running: 0,
           });
@@ -518,13 +520,13 @@ describe.skipIf(!asked)("a job's thread after Hand back", () => {
             shots,
             `job-live-step-done-${size}-${theme}-${engine}`,
           );
-          // After a reload, the same: the cut step held for good, the next one done.
+          // After a reload, the same: the cut step says you took over there, the next one done.
           await page.reload();
           await page.evaluate(() =>
             document.documentElement.setAttribute("data-redesign", ""),
           );
           await expectSettled(both).toEqual({
-            cut: "stopped:held",
+            cut: "stopped:took-over",
             next: "exited",
             running: 0,
           });

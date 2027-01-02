@@ -74,6 +74,33 @@ test("a refused message already read is not drawn twice", () => {
   expect(messages.map((one) => one.id)).toEqual(["m1"]);
 });
 
+/*
+ * A step its platform answered in place of a result never finished (shared/no-answer.ts): the phone
+ * reads it cut off, as the web app does, never as done. FOUND ON STAGING (1.5): a stock AG-UI Bot's
+ * step a take over cut carried CopilotKit's stop closer, and the phone drew it as done.
+ */
+test("a step answered only by its platform's stand-in or stop closer reads as cut off, never as done", () => {
+  for (const answer of [
+    JSON.stringify({
+      status: "stopped",
+      reason: "stop_requested",
+      message: "Run stopped by user",
+    }),
+    JSON.stringify({
+      status: "error",
+      reason: "missing_terminal_event",
+      message: "Run ended without emitting a terminal event",
+    }),
+    "Outcome unknown: this call was started, and the run was cut off before its result was recorded.",
+  ])
+    expect({ answer, outcome: stepOutcome(answer) }).toEqual({
+      answer,
+      outcome: "interrupted",
+    });
+  // A Bot's own answer that merely says stopped is its answer, not a cut.
+  expect(stepOutcome(JSON.stringify({ status: "stopped" }))).toBeUndefined();
+});
+
 test("a step that was refused or broke says so, as the web app's step does", () => {
   expect(stepOutcome("Refused. Sending email is off for this Bot.")).toBe(
     "refused",

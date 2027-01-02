@@ -96,38 +96,24 @@ function lookUp(id: string) {
   };
 }
 
-/** The built-in Bot's slow step: a command on its computer. */
-function runCommand(id: string) {
-  return {
-    id,
-    type: "function" as const,
-    function: {
-      name: "computer_run_command",
-      arguments: JSON.stringify({ command: "sleep 120" }),
-    },
-  };
-}
-
-type Bot = "stock" | "built-in";
-
-/** A Bot's job: its brief, its slow step, and what came back for it. */
-function job(answer: string, bot: Bot = "stock"): Message[] {
+/** The stock Bot's job: its brief, its slow step, and what came back for it. */
+function job(answer: string): Message[] {
   return [
     { id: "brief", role: "user", content: "E2E slow look-up" },
     {
       id: "a1",
       role: "assistant",
       content: "Looking up order E2E-1 now. This step is slow.",
-      toolCalls: [bot === "stock" ? lookUp(STEP) : runCommand(STEP)],
+      toolCalls: [lookUp(STEP)],
     },
     { id: "t1", role: "tool", toolCallId: STEP, content: answer },
   ];
 }
 
 /** Handed back: the person's line, then the Bot's next step, a new call, and its real answer. */
-function handedBackThenNextStep(bot: Bot): Message[] {
+function handedBackThenNextStep(): Message[] {
   return [
-    ...job(STOP_CLOSER, bot),
+    ...job(STOP_CLOSER),
     { id: "back", role: "user", content: "I handed this back to you." },
     {
       id: "a2",
@@ -169,7 +155,9 @@ async function cutMarks(container: HTMLElement): Promise<string[]> {
     marks = [...container.querySelectorAll("[data-cut-off]")].map(
       (mark) => mark.getAttribute("data-cut-off") ?? "",
     );
-    expect(marks.length).toBeGreaterThan(0);
+    // No cut step drawn: what was drawn instead is the failure.
+    if (marks.length === 0)
+      expect(container.textContent ?? "").toBe("a cut step, marked so");
   });
   return marks;
 }
@@ -225,19 +213,19 @@ test("a step answered only by the closer of a stream that never ended reads inte
  * never got an answer, and stays marked as cut, as Claude Code keeps a tool call the person
  * interrupted marked so after the work goes on; but the hold is over, so it no longer says held.
  * SEEN ON STAGING (1.5): after Hand back and a reload, the built-in Bot's command still read "Run a
- * command, held" with its Held badge, under "You handed this back".
+ * command, held" with its Held badge, under "You handed this back". The built-in Bot's command is
+ * drawn by its computer's own card, in the app's real page: job-live-after-hand-back-browser.test.tsx.
  */
-for (const bot of ["built-in", "stock"] as const)
-  test(`after Hand back, a ${bot} Bot's cut step says you took over there, with no Held mark`, async () => {
-    const view = draw(handedBackThenNextStep(bot), handedBack);
-    expect(new Set(await cutMarks(view.container))).toEqual(
-      new Set(["took-over"]),
-    );
-    const text = view.container.textContent ?? "";
-    expect(text.toLowerCase()).toContain("you took over here");
-    expect(text).not.toMatch(/\bHeld\b/);
-    expect(text).not.toContain(", held");
-    expect(text).not.toContain("stop_requested");
-    // The Bot's next step, a new call, reads its own real ending beside it.
-    expect(text).toContain("Order E2E-1 has shipped.");
-  });
+test("after Hand back, a stock Bot's cut step says you took over there, with no Held mark", async () => {
+  const view = draw(handedBackThenNextStep(), handedBack);
+  expect(new Set(await cutMarks(view.container))).toEqual(
+    new Set(["took-over"]),
+  );
+  const text = view.container.textContent ?? "";
+  expect(text.toLowerCase()).toContain("you took over here");
+  expect(text).not.toMatch(/\bHeld\b/);
+  expect(text).not.toContain(", held");
+  expect(text).not.toContain("stop_requested");
+  // The Bot's next step, a new call, reads its own real ending beside it.
+  expect(text).toContain("Order E2E-1 has shipped.");
+});

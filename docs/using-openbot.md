@@ -898,8 +898,9 @@ latest message**) above the message box to return to the newest reply.
   back. Taking over pauses what the Bot was doing there, its helpers too; it doesn't end the work.
   While you hold it, the work says **You took over**, in the subthread, in your chat with the Bot, on
   your task lists and the Bot's **Tasks**, and under **In progress** in Inbox, on the web and on your
-  phone, and a step the Bot had under way says **Held**. When the Bot takes it back, its next step
-  shows in the subthread as it runs. Hand it back and the Bot carries on from there, that
+  phone, and a step the Bot had under way says **Held**. This is so for every Bot, a Bot you
+  connected too. When the Bot takes it back, that step says **You took over here**, and its next
+  step shows in the subthread as it runs. Hand it back and the Bot carries on from there, that
   step first, and the work goes on to its end as if you'd never stepped in.
 - **Stop a piece of work where it runs.** While a Bot works in a subthread it's driving, **Stop**
   (named for the work) sits beside **Take over**. It ends that work, its helpers included, and
