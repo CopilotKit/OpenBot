@@ -13,6 +13,7 @@ import { useOpenPhoneList } from "@/components/redesign-shell/side-panel/phone-l
 import type { WrapRow } from "@/components/redesign-shell/subthread-list/row";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * The whole app as main.tsx mounts it, on the real route tree, for redesign-list.test.tsx to bundle
@@ -49,6 +50,7 @@ type Wire = {
   lastReadAt: string | null;
   canRename: boolean;
   task: boolean;
+  state?: "approval" | "input";
   work: never[];
 };
 
@@ -106,6 +108,26 @@ for (const [index, mentions] of [
   row.unreadMentions = mentions;
 }
 
+// First-page cases. Home on an older server filters the roster here.
+const pages = new URLSearchParams(location.search).get("pages");
+if (pages) {
+  conversations.length = 0;
+  // The organization allows 50 pins. Every subsequent row can still need the person's attention.
+  const count = pages === "full" ? 1000 : pages === "hidden" ? 101 : 51;
+  for (let index = 0; index < count; index++) {
+    const first = index < 50;
+    const pin = first && !["review", "hidden", "held"].includes(pages);
+    add("bot_atlas", index, pin ? String(index + 10) : null);
+    const row = conversations[index];
+    if (!row) continue;
+    row.driver = pages === "hidden" && index < 100 ? "bot" : "person";
+    if (first && pages === "review") row.state = "approval";
+    // The next page of approvals sorts ahead of the first page of questions.
+    if (pages === "full" && (!first || index === 19))
+      row.state = index >= 100 && index < 150 ? "approval" : "input";
+  }
+}
+
 // `empty=1`: a person with no subthreads at all, for the empty list.
 if (new URLSearchParams(location.search).has("empty")) conversations.length = 0;
 // `botsonly=1`: Bots drive every subthread, so You're driving leaves nothing.
@@ -131,6 +153,9 @@ const reviewScene = new URLSearchParams(location.search).has("review");
  * as on a real server, where they are a main chat's.
  */
 const servedScene = new URLSearchParams(location.search).has("served");
+// In the reopen scene Juno has both For review and an ordinary subthread. Its two other
+// person-driven rows are the waiting requests below.
+if (servedScene && reviewScene && !pages) add("bot_juno", 4, null);
 const waiting = [
   {
     id: "question:juno_plan",
@@ -221,6 +246,17 @@ function place(
 }
 
 const realFetch = globalThis.fetch;
+const ORGANIZATIONS = new OrganizationsServed(
+  [
+    {
+      ...ACME,
+      name: longNames ? "Personal workspace" : ACME.name,
+      role: "owner",
+    },
+  ],
+  { canCreate: true },
+);
+
 globalThis.fetch = Object.assign(answer, { preconnect: realFetch.preconnect });
 
 async function answer(
@@ -235,6 +271,8 @@ async function answer(
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   const text =
     typeof init?.body === "string"
       ? init.body
@@ -252,19 +290,6 @@ async function answer(
       personalOrder: true,
       ...(reviewScene ? { inbox: true } : {}),
       ...(servedScene ? { subthreadList: true } : {}),
-    });
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [
-        {
-          ...ACME,
-          name: longNames ? "Personal workspace" : ACME.name,
-          role: "owner",
-          active: true,
-        },
-      ],
-      canCreate: true,
-      nextCursor: null,
     });
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });
@@ -338,11 +363,21 @@ async function answer(
     if (query.driver) rows = rows.filter((row) => row.driver === query.driver);
     rows = ordered(rows);
     const from = Number(query.cursor ?? 0);
-    const limit = Number(query.limit ?? 100);
+    if (pages === "error" && from > 0) return problem(400, "INVALID_CURSOR");
+    if (pages === "held" && from > 0)
+      await new Promise<void>((resolve) => {
+        Object.assign(window, { releasePage: () => resolve() });
+      });
+    const limit = Number(query.limit ?? (pages ? 50 : 100));
     const page = rows.slice(from, from + limit);
     return Response.json({
       conversations: page,
-      nextCursor: from + limit < rows.length ? String(from + limit) : null,
+      nextCursor:
+        pages === "repeated" && from > 0
+          ? String(from)
+          : from + limit < rows.length
+            ? String(from + limit)
+            : null,
       ...(listing && from === 0 ? { driverCounts: counted } : {}),
     });
   }
@@ -425,6 +460,12 @@ async function answer(
     if (method === "PATCH" && !one[2]) {
       writes.push({ method, path, body });
       if (typeof body?.pinned === "boolean") {
+        if (
+          body.pinned &&
+          !row.pinned &&
+          conversations.filter((one) => one.pinned).length >= 50
+        )
+          return problem(409, "PIN_LIMIT_REACHED");
         row.pinned = body.pinned;
         row.pinRank = body.pinned
           ? String.fromCharCode(

@@ -48,11 +48,11 @@ afterAll(async () => {
 });
 
 /**
- * A run the server answered with a fault (500): the backend was reached, so it says the backend
- * couldn't start the turn, never that it couldn't be reached (stopped-turn.ts `RUN_NOT_STARTED`).
+ * A run the server answered with a fault (500): the backend was reached, so it says something went
+ * wrong, never that it couldn't be reached (stopped-turn.ts `RUN_NOT_STARTED`).
  */
 const SERVER_FAULT =
-  "OpenBot's backend couldn't start this turn, so your message wasn't sent. Try again, or ask an admin if it keeps happening.";
+  "Something went wrong, so your message wasn't sent. Try again, or ask an admin if it keeps happening.";
 const CHOICES_FAILED = "Couldn't load the choices. Try again in a moment.";
 /** The server's sentence for a person over its limit (429). */
 const TOO_MANY = "Too many call attempts. Try again in a moment.";
@@ -382,7 +382,7 @@ describe.concurrent.skipIf(!asked)(
                 says: (await stopped.innerText()).trim(),
                 drawn: await drawn(page, MOVING),
                 backendUnreachable: await page
-                  .getByText(/couldn't reach its backend/)
+                  .getByText(/Couldn't reach OpenBot/)
                   .count(),
               };
             } finally {
@@ -420,7 +420,7 @@ describe.concurrent.skipIf(!asked)(
                 says: (await band.innerText()).trim(),
                 drawn: await drawn(page, UNAVAILABLE),
                 backendUnreachable: await page
-                  .getByText(/couldn't reach its backend/)
+                  .getByText(/Couldn't reach OpenBot/)
                   .count(),
               };
             } finally {
@@ -577,7 +577,7 @@ describe.concurrent.skipIf(!asked)(
               says: (await stopped.innerText()).trim(),
               drawn: await drawn(page, TOO_MANY),
               backendUnreachable: await page
-                .getByText(/couldn't reach its backend/)
+                .getByText(/Couldn't reach OpenBot/)
                 .count(),
             };
           } finally {
@@ -614,7 +614,7 @@ describe.concurrent.skipIf(!asked)(
               says: (await band.innerText()).trim(),
               drawn: await drawn(page, TOO_MANY),
               backendUnreachable: await page
-                .getByText(/couldn't reach its backend/)
+                .getByText(/Couldn't reach OpenBot/)
                 .count(),
             };
           } finally {

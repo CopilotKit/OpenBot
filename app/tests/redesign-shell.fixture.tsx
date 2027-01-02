@@ -11,6 +11,9 @@ import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel"
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
+import { membersOf } from "./conversations-api";
+import { OrganizationsServed } from "./organizations-served";
+import { storedPage } from "./stored-thread";
 
 /**
  * The new design's frame for redesign-shell.test.tsx to bundle and load in a real browser.
@@ -23,7 +26,11 @@ import { router } from "@/router";
  */
 const params = new URLSearchParams(location.search);
 const redesign = params.get("redesign") !== "0";
+const DANA = { id: "dana", email: "dana@example.com", name: "Dana Fresh" };
 const ORG = { id: "org_acme", slug: "acme", name: "Acme" };
+const ORGANIZATIONS = new OrganizationsServed([{ ...ORG, role: "owner" }], {
+  canCreate: true,
+});
 
 /**
  * With `frame=app`: one Bot, its main chat, a subthread of it and a chat it shares with a second
@@ -57,14 +64,19 @@ const chat = (
   work: [],
   ...more,
 });
+// The API's name identifies the Bots. The summary titles the subthread,
+// both in the list and on a direct visit to the conversation.
+const GROUP = chat("group-parity", `${BOT.name}, ${HELPER.name}`, {
+  botIds: [BOT.id, HELPER.id],
+  summary: "Parity test G with Scout and Ledger together",
+});
 const CONVERSATIONS = [
-  chat("main-ledger", "Ledger", { main: true }),
-  chat("sub-speed", "Stock AG-UI speed test against the reference harness", {
+  chat("main-ledger", BOT.name, { main: true }),
+  chat("sub-speed", BOT.name, {
+    summary: "Stock AG-UI speed test against the reference harness",
     originConversationId: "main-ledger",
   }),
-  chat("group-parity", "Parity test G with Scout and Ledger together", {
-    botIds: [BOT.id, HELPER.id],
-  }),
+  GROUP,
 ];
 const unanswered: string[] = [];
 (window as unknown as { unanswered: string[] }).unanswered = unanswered;
@@ -93,6 +105,8 @@ async function answer(
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   if (
     path === "/api/v2/organizations/default/deployment" ||
     path === `/api/v2/organizations/${ORG.id}/deployment`
@@ -106,28 +120,53 @@ async function answer(
         ? { redesign: true, personalOrder: true, mainConversations: true }
         : {}),
     });
-  const conversation = CONVERSATIONS.find(
-    (one) => path === `/api/v2/organizations/${ORG.id}/conversations/${one.id}`,
-  );
-  if (method === "GET" && conversation) return Response.json({ conversation });
+  // A group opens by reading its members, then its transcript. A chat
+  // with one Bot reads that person's thread and voice archive instead.
+  const chats = `/api/v2/organizations/${ORG.id}/conversations`;
+  if (method === "GET" && path === `${chats}/${GROUP.id}/members`)
+    return Response.json({
+      members: membersOf({
+        bots: [BOT, HELPER].map(({ id, name, avatarSeed }) => ({
+          id,
+          name,
+          avatarSeed,
+        })),
+        people: [
+          {
+            userId: DANA.id,
+            email: DANA.email,
+            name: DANA.name,
+            creator: true,
+          },
+        ],
+      }),
+      nextCursor: null,
+    });
+  if (method === "GET" && path === `${chats}/${GROUP.id}/messages`)
+    return Response.json({ messages: [], nextCursor: null });
+  for (const conversation of CONVERSATIONS) {
+    const at = `${chats}/${conversation.id}`;
+    if (method === "POST" && path === `${at}/mark-read`)
+      return new Response(null, { status: 204 });
+    if (method !== "GET") continue;
+    if (path === at) return Response.json({ conversation });
+    if (path === `${at}/voice-sessions`)
+      return Response.json({ sessions: [], nextCursor: null });
+    if (path === `${at}/refused-turns`)
+      return Response.json({ refusedTurns: [], nextCursor: null });
+    if (path === `/api/copilotkit/threads/${conversation.threadId}/messages`)
+      return Response.json(storedPage([], url.searchParams));
+  }
   const bot = [BOT, HELPER].find(
     (one) => path === `/api/v2/organizations/${ORG.id}/bots/${one.id}`,
   );
   if (method === "GET" && bot) return Response.json({ bot });
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [{ ...ORG, role: "owner", active: true }],
-      canCreate: true,
-      nextCursor: null,
-    });
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });
   if (path === `/api/v2/organizations/${ORG.id}/people/me`)
     return Response.json({
       person: {
-        id: "dana",
-        email: "dana@example.com",
-        name: "Dana Fresh",
+        ...DANA,
         needsName: false,
         image: null,
         role: "admin",

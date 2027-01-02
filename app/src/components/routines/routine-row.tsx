@@ -30,7 +30,11 @@ import type { ScheduleWords } from "@/lib/inbox/design-words";
 import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import { stopIfReadOnly, useReadOnly } from "@/lib/licence/read-only";
 import { loadFailure } from "@/lib/load-failure";
-import { changeProactiveSettingMutationOptions } from "@/lib/proactive";
+import {
+  changeProactiveSettingMutationOptions,
+  checkInPause,
+  turnBackOnMutationOptions,
+} from "@/lib/proactive";
 import { responsibilityActionMutationOptions } from "@/lib/responsibilities";
 import {
   isOff,
@@ -62,7 +66,10 @@ export function routineCount(count: number): string {
   return count === 1 ? "1 routine" : `${count} routines`;
 }
 
-/** Whether a row is switched on: a routine or check-in that is on, a goal that is active. */
+/**
+ * Whether a row is switched on: a routine or check-in that is on, a goal that is active. A check-in
+ * whose Bot's Proactivity paused reads off: it doesn't run until it is turned back on.
+ */
 export function switchedOn(row: MergedRoutine): boolean {
   switch (row.kind) {
     case "routine":
@@ -70,7 +77,7 @@ export function switchedOn(row: MergedRoutine): boolean {
     case "goal":
       return row.goal.status === "active";
     case "check-in":
-      return row.checkIn.enabled;
+      return row.checkIn.enabled && !checkInPause(row.checkIn);
   }
 }
 
@@ -85,16 +92,24 @@ export function useRoutineSwitch(row: MergedRoutine) {
   const checkIn = useMutation(
     changeProactiveSettingMutationOptions(queryClient),
   );
+  const turnBackOn = useMutation(turnBackOnMutationOptions(queryClient));
   // Which way the last press went, for the words of its failure.
   const [wanted, setWanted] = useState(true);
-  const error = routine.error ?? goal.error ?? checkIn.error;
+  const error =
+    routine.error ?? goal.error ?? checkIn.error ?? turnBackOn.error;
   const toggle = (on: boolean) => {
     // Turning one off is always open; on, it would start work that can't run.
     if (on && stopIfReadOnly()) return;
     routine.reset();
     goal.reset();
     checkIn.reset();
+    turnBackOn.reset();
     setWanted(on);
+    // Its Bot's Proactivity paused: on is Turn back on, the Bot's Proactivity page's own write.
+    if (on && row.kind === "check-in" && checkInPause(row.checkIn)) {
+      turnBackOn.mutate({ botId: row.checkIn.botId });
+      if (row.checkIn.enabled) return;
+    }
     switch (row.kind) {
       case "routine":
         routine.mutate({ id: row.routine.id, enabled: on });
@@ -111,7 +126,11 @@ export function useRoutineSwitch(row: MergedRoutine) {
         return;
     }
   };
-  const pending = routine.isPending || goal.isPending || checkIn.isPending;
+  const pending =
+    routine.isPending ||
+    goal.isPending ||
+    checkIn.isPending ||
+    turnBackOn.isPending;
   return {
     /*
      * Where the press put it, from the press, until the read that carries it lands: each of these

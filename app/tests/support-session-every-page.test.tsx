@@ -12,7 +12,6 @@ import { cleanup, waitFor } from "@testing-library/react";
 import { getGetPersonalAiConnectionResponseMock } from "@/lib/api/generated/models/models.msw";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import {
@@ -26,6 +25,7 @@ import {
   TEAM_ON_CLOUD,
   walkEveryPage,
 } from "./every-page-walk";
+import { OrganizationsServed } from "./organizations-served";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -70,7 +70,19 @@ const gates = { terms: false, onboarding: false };
 /** The design the server offers. */
 let design: Design = "today";
 
+/** The person's organizations, as the server lists them (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(() => [
+  {
+    id: "default",
+    slug: "default",
+    name: "Northwind Freight",
+    role: "admin",
+    personal: false,
+  },
+]);
+
 function answer(path: string): Response {
+  const listed = ORGANIZATIONS.answer(path);
   if (path === `${ORG}/support-session`) return json(SESSION);
   if (path === `${ORG}/deployment`)
     return json(
@@ -87,23 +99,7 @@ function answer(path: string): Response {
         redesign: design === "new",
       }),
     );
-  if (path === "/api/v2/people/me/organizations")
-    return json(
-      ListOrganizationsResponse.parse({
-        organizations: [
-          {
-            id: "default",
-            slug: "default",
-            name: "Northwind Freight",
-            role: "admin",
-            active: true,
-            personal: false,
-          },
-        ],
-        canCreate: false,
-        nextCursor: null,
-      }),
-    );
+  if (listed) return json(listed);
   if (path === `${ORG}/people/me`)
     return json({
       person: {

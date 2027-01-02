@@ -4,6 +4,7 @@ import {
 } from "@copilotkit/react-core/v2";
 import {
   DELEGATE_TOOL,
+  EARLY_WHICH_JOB_TOOL,
   FOLLOW_UP_TOOL,
   LINK_TOOL,
   REACT_TOOL,
@@ -51,6 +52,24 @@ const followUpParameters = z.object({
   task: z.string().optional(),
   message: z.string().optional(),
 });
+
+function renderTaskChoice({
+  result,
+  status,
+}: {
+  result?: unknown;
+  status: string;
+}) {
+  const answer = typeof result === "string" ? asText(result) : undefined;
+  const asked = readWhichJobResult(answer);
+  if (asked) return <WhichJobCard result={asked} />;
+  return (
+    <ToolLine
+      label={answer !== undefined ? "Nothing asked" : "Asking which task"}
+      running={status !== "complete" && result === undefined}
+    />
+  );
+}
 
 const whichJobParameters = z.object({
   question: z.string().optional(),
@@ -185,17 +204,14 @@ export function OrchestrationTools() {
   useRenderTool({
     name: WHICH_JOB_TOOL,
     parameters: whichJobParameters,
-    render: ({ result, status }) => {
-      const answer = typeof result === "string" ? asText(result) : undefined;
-      const asked = readWhichJobResult(answer);
-      if (asked) return <WhichJobCard result={asked} />;
-      return (
-        <ToolLine
-          label={answer !== undefined ? "Nothing asked" : "Asking which task"}
-          running={status !== "complete" && result === undefined}
-        />
-      );
-    },
+    render: renderTaskChoice,
+  });
+  // Older stored results and servers on the earlier 1.5 build used this name.
+  // Both registrations draw cards only. A Bot is offered just the prefixed name.
+  useRenderTool({
+    name: EARLY_WHICH_JOB_TOOL,
+    parameters: whichJobParameters,
+    render: renderTaskChoice,
   });
 
   useRenderTool({

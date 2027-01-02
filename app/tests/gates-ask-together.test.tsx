@@ -19,16 +19,16 @@ import {
 } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { getGetPersonalAiConnectionResponseMock } from "@/lib/api/generated/models/models.msw";
-import { getGetAccountDeletionResponseMock } from "@/lib/api/generated/people/people.msw";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
+import { getGetAccountDeletionResponseMock } from "@/lib/api/generated/people/people.msw";
 import { ReportedErrorComponent } from "@/lib/error-reporting";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as SignRoute } from "@/routes/sign";
+import { OrganizationsServed } from "./organizations-served";
 import { nativeFetch, pageFetch } from "./page-fetch";
 import { queryClock } from "./query-clock";
 import { settleReactWork } from "./settle-react-work";
@@ -67,8 +67,20 @@ const problem = (status: number, code: string, detail: string) =>
     headers: { "content-type": "application/problem+json" },
   });
 
+/** The person's organizations, as the server lists them (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(() => [
+  {
+    id: "default",
+    slug: "default",
+    name: "Default",
+    role: "member",
+    personal: false,
+  },
+]);
+
 function answer(request: Request): Response {
   const path = new URL(request.url).pathname;
+  const listed = ORGANIZATIONS.answer(request);
   if (path === "/api/v2/organizations/default/deployment")
     return NativeResponse.json(
       GetDeploymentResponse.parse({
@@ -81,23 +93,7 @@ function answer(request: Request): Response {
       }),
     );
   if (!signedIn) return problem(401, "UNAUTHENTICATED", "Sign in to OpenBot.");
-  if (path === "/api/v2/people/me/organizations")
-    return NativeResponse.json(
-      ListOrganizationsResponse.parse({
-        organizations: [
-          {
-            id: "default",
-            slug: "default",
-            name: "Default",
-            role: "member",
-            active: true,
-            personal: false,
-          },
-        ],
-        canCreate: false,
-        nextCursor: null,
-      }),
-    );
+  if (listed) return NativeResponse.json(listed);
   if (path === ME)
     return NativeResponse.json({
       person: {

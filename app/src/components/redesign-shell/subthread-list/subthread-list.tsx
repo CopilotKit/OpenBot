@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { type Range, useVirtualizer } from "@tanstack/react-virtual";
 import { segmentsToPlainText } from "prompt-area/helpers";
 import {
   Fragment,
@@ -9,6 +9,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -30,13 +31,13 @@ import {
   savedDraftKey,
 } from "@/components/channels/composer/saved-draft";
 import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
-import { DeleteForEveryoneDialog } from "@/components/channels/delete-for-everyone-dialog";
 import { MoveConversationDialog } from "@/components/channels/move-conversation-dialog";
 import { RenameConversationDialog } from "@/components/channels/rename-conversation-dialog";
 import { askForOptions } from "@/components/main-chat/conversation-options-request";
 import { useStartSubthread } from "@/components/main-chat/use-start-subthread";
 import { LeaveConversationDialog } from "@/components/shared-conversation/leave-conversation";
 import { Button } from "@/components/ui/button";
+import { Empty, EmptyMedia } from "@/components/ui/empty";
 import { toast } from "@/components/ui/toast";
 import { useFocusBand } from "@/hooks/use-focus-band";
 import {
@@ -50,8 +51,13 @@ import { opensAsGroup } from "@/lib/channels/kind";
 import { maySubthreadMove } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import { ownsConversation } from "@/lib/channels/owner";
-import { channelKeys, channelQueryOptions } from "@/lib/channels/queries";
+import {
+  channelKeys,
+  channelQueryOptions,
+  SUBTHREAD_PAGE,
+} from "@/lib/channels/queries";
 import { isUnread, mentionCount } from "@/lib/channels/unread";
+import { useNamedBots } from "@/lib/chief-of-staff/coordinator";
 import {
   useChangesConversationBots,
   useMainChats,
@@ -327,7 +333,8 @@ export function ScopedList({
   const openMain = useOpenMainChat();
   const newSubthread = useStartSubthread();
   const mainChats = useMainChats();
-  const bots = useQuery(agentListQueryOptions()).data;
+  // Named by the one rule every screen names a Bot by: never the coordinator's own name.
+  const bots = useNamedBots(useQuery(agentListQueryOptions()).data);
   const bot =
     scope.kind === "bot"
       ? bots?.find((one) => one.id === scope.botId)
@@ -422,13 +429,26 @@ export function ScopedList({
     instead?: string;
     until: number;
   } | null>(null);
+  // Unpin can put a question in the middle of a long review. Draw its new button to receive focus.
+  const [focusTarget, setFocusTarget] = useState<string>();
   const focusAfter = useCallback((id: string, instead?: string) => {
     refocus.current = { id, instead, until: performance.now() + 1500 };
+    setFocusTarget(id);
   }, []);
+  // The pager can disappear with its last page. Leave the keyboard at the first new row.
+  const beforePage = useRef<Set<string> | null>(null);
+  const keepPageFocus = () => {
+    if (lastPressWasKey())
+      beforePage.current = new Set(everyRow.map((row) => row.id));
+  };
   // The next press is the person's own move: focus is theirs again.
   useEffect(() => {
     const free = () => {
-      refocus.current = null;
+      if (refocus.current) {
+        refocus.current = null;
+        setFocusTarget(undefined);
+      }
+      beforePage.current = null;
     };
     window.addEventListener("keydown", free, true);
     window.addEventListener("pointerdown", free, true);
@@ -438,35 +458,53 @@ export function ScopedList({
     };
   }, []);
   useLayoutEffect(() => {
+    const previous = beforePage.current;
+    if (previous) {
+      const next = everyRow.find((row) => !previous.has(row.id));
+      if (next) {
+        beforePage.current = null;
+        focusAfter(next.id);
+      }
+    }
     const wanted = refocus.current;
     const root = list.current;
     if (!wanted || !root) return;
     if (performance.now() > wanted.until) {
       refocus.current = null;
+      setFocusTarget(undefined);
       return;
     }
-    const active = document.activeElement;
-    if (
-      active &&
-      active !== document.body &&
-      !root.contains(active) &&
-      active !== newTopic.current
-    )
-      return;
-    const button = (id: string | undefined) =>
-      id
-        ? root.querySelector<HTMLElement>(
-            `button[data-topic][data-ref="${CSS.escape(id)}"]`,
-          )
-        : null;
-    const target =
-      button(wanted.id) ??
-      (wanted.instead === undefined
-        ? null
-        : (button(wanted.instead) ?? newTopic.current));
-    if (!target || target === active) return;
-    target.focus({ preventScroll: true });
-    target.scrollIntoView?.({ block: "nearest" });
+    const place = () => {
+      if (refocus.current !== wanted) return;
+      const active = document.activeElement;
+      if (
+        active &&
+        active !== document.body &&
+        !root.contains(active) &&
+        active !== newTopic.current
+      )
+        return;
+      const button = (id: string | undefined) =>
+        id
+          ? root.querySelector<HTMLElement>(
+              `button[data-topic][data-ref="${CSS.escape(id)}"]`,
+            )
+          : null;
+      const target =
+        button(wanted.id) ??
+        (wanted.instead === undefined
+          ? null
+          : (button(wanted.instead) ?? newTopic.current));
+      if (!target || target === active) return;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView?.({ block: "nearest" });
+    };
+    // A newly mounted virtual list measures itself in its own first layout.
+    if (previous) {
+      const frame = requestAnimationFrame(place);
+      return () => cancelAnimationFrame(frame);
+    }
+    place();
   });
 
   /** The row that takes focus when `row` leaves: the next, else the one before. */
@@ -604,6 +642,8 @@ export function ScopedList({
   const seedOf = (row: ListRow) => botOf(row)?.avatarSeed;
   const finishOf = (row: ListRow) => botOf(row)?.finish;
 
+  // On a phone, All Bots shows a second line. The list measures each row once drawn.
+  const estimate = phone ? (home ? 56 : 44) : ROW;
   const rowFor = (row: ListRow, group: Group, index: number) => {
     const view = (
       <SubthreadRowView
@@ -657,32 +697,29 @@ export function ScopedList({
     );
   };
 
-  /*
-   * Nothing drawn (the same rule on a phone and a computer, `listEmptyState`). Nothing in this list
-   * at all, whoever drives it (known once the counts are): the design's empty list, in the scope's
-   * words, and on a phone centred, with New Subthread under it at All Bots. Otherwise the filter left
-   * nothing: its own words, and a way to the subthreads it hides where they are counted.
-   */
+  // The filter in the section heading is the one place to choose whose subthreads to see.
   const emptyState =
-    subthreads.pending || subthreads.error
+    subthreads.pending || subthreads.error || subthreads.hasMore
       ? ({ kind: "none" } as const)
       : listEmptyState({
           shown,
           filter: shownFilter,
           counts: subthreads.countsKnown ? subthreads.counts() : null,
-          home: scope.kind === "home",
         });
   const noneAtAll = emptyState.kind === "empty";
-  let nothing: ReactNode = null;
-  if (emptyState.kind === "empty" && phone)
-    nothing = (
-      <div
-        className="phoneEmpty"
-        data-empty-list=""
+  const nothing =
+    emptyState.kind === "none" ? null : (
+      <Empty
+        className="subthreadEmpty gap-2 px-3 py-4"
+        data-empty-list={noneAtAll ? "" : undefined}
+        data-filter-empty={noneAtAll ? undefined : shownFilter}
         data-scoped={scope.kind === "bot" ? "" : undefined}
       >
+        <EmptyMedia className="mb-0">
+          <ListIcon.chat aria-hidden="true" className="size-6" />
+        </EmptyMedia>
         <p>{emptyState.words}</p>
-        {scope.kind === "home" ? (
+        {noneAtAll && phone && scope.kind === "home" ? (
           <Button
             data-empty-new-subthread=""
             onClick={() => startSubthread()}
@@ -692,33 +729,8 @@ export function ScopedList({
             New Subthread
           </Button>
         ) : null}
-      </div>
+      </Empty>
     );
-  else if (emptyState.kind === "empty")
-    nothing = (
-      <p className="noHits" data-empty-list="">
-        {emptyState.words}
-      </p>
-    );
-  else if (emptyState.kind === "filtered") {
-    const show = emptyState.show;
-    nothing = (
-      <div className="filterEmpty" data-filter-empty={shownFilter}>
-        <p className="noHits">{emptyState.words}</p>
-        {show ? (
-          <Button
-            className="filterEmptyShow"
-            data-show-driver={show.filter}
-            onClick={() => choose(show.filter, lastPressWasKey())}
-            size="sm"
-            variant="outline"
-          >
-            {show.label}
-          </Button>
-        ) : null}
-      </div>
-    );
-  }
 
   const bucket = phone ? "phoneBucket" : "railBucket";
   const botTools =
@@ -803,7 +815,16 @@ export function ScopedList({
           section="review"
           title={INBOX_WORDS.review}
         >
-          {sections.review.map((row, i) => rowFor(row, "review", i))}
+          <VirtualRows
+            rows={sections.review}
+            current={openId}
+            focusTarget={focusTarget}
+            estimate={estimate}
+            more={subthreads.hasMore}
+            windowAfter={SUBTHREAD_PAGE}
+          >
+            {(row, i) => rowFor(row, "review", i)}
+          </VirtualRows>
         </Section>
       ) : null}
       <Section
@@ -829,15 +850,25 @@ export function ScopedList({
         ) : null}
         {sections.rest.length > 0 ? (
           <VirtualRows
-            loadingMore={subthreads.loadingMore}
-            more={subthreads.more}
             rows={sections.rest}
+            current={openId}
+            focusTarget={focusTarget}
+            estimate={estimate}
+            more={subthreads.hasMore}
           >
             {(row, i) => rowFor(row, "rest", i)}
           </VirtualRows>
         ) : draftOpen ? null : (
           nothing
         )}
+        {subthreads.hasMore && !subthreads.pending && !subthreads.error ? (
+          <OlderSubthreads
+            key={shownFilter}
+            keepFocus={keepPageFocus}
+            loading={subthreads.loadingMore}
+            more={subthreads.more}
+          />
+        ) : null}
       </Section>
     </>
   );
@@ -910,28 +941,8 @@ export function ScopedList({
           open
         />
       ) : null}
-      {deleting?.channel.shared === true ? (
-        <DeleteForEveryoneDialog
-          channelId={deleting.id}
-          onDeleted={deleted}
-          leave={
-            deleting.id === openId
-              ? () =>
-                  scope.kind === "bot"
-                    ? openMain.open(scope.botId)
-                    : navigate({ to: "/" })
-              : undefined
-          }
-          onOpenChange={(next) => {
-            if (next) return;
-            const gone = deleting;
-            setDeleting(null);
-            if (lastPressWasKey()) focusAfter(gone.id, neighbour(gone));
-          }}
-          open
-          title={deleting.title}
-        />
-      ) : deleting && mayDeleteConversation(deleting.channel) ? (
+      {/* One Delete for every conversation: in a shared one it takes only this person out. */}
+      {deleting && mayDeleteConversation(deleting.channel) ? (
         <DeleteConversationDialog
           channelId={deleting.id}
           onDeleted={deleted}
@@ -1110,7 +1121,8 @@ function PhoneBotTools({
 }
 
 /**
- * Pinned, in the person's own order, every row drawn. With two or more pins a row can be dragged or
+ * Pinned, in the person's own order. The organization allows 50 pins per person, so the drag can
+ * measure every row (api/openapi/conversations.yaml). With two or more pins a row can be dragged or
  * moved with Alt+Up/Down. While a row is held the section keeps the rows it had, so nothing moves
  * under the pointer; once let go, the list draws the new order and the rows settle into it.
  */
@@ -1210,21 +1222,74 @@ function PinnedSection({
 }
 
 /**
- * Subthreads, the long section: only the rows in sight are drawn (and those around the one with
- * focus), and the next page is read as the end comes into sight.
+ * A page can end entirely in Pinned or For review, without any ordinary subthreads. Observe one end for
+ * the list. Keep observing across reads: if a filter hides a whole page the end stays in view,
+ * so the observer doesn't fire again and the button leaves the next read to the person.
  */
+function OlderSubthreads({
+  keepFocus,
+  loading,
+  more,
+}: {
+  keepFocus: () => void;
+  loading: boolean;
+  more: () => void;
+}) {
+  const end = useRef<HTMLButtonElement>(null);
+  const read = useEffectEvent(() => {
+    if (!loading) more();
+  });
+  useEffect(() => {
+    if (!end.current || typeof IntersectionObserver === "undefined") return;
+    // Include the page's own viewport. A hidden rail or one that has not yet taken on its scrolling
+    // height must not read ahead. Older engines without scrollMargin load at the end itself.
+    const margin = `0px 0px ${ROW * OVERSCAN}px`;
+    const options = { rootMargin: margin, scrollMargin: margin };
+    const watch = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) read();
+    }, options);
+    watch.observe(end.current);
+    return () => watch.disconnect();
+  }, []);
+  return (
+    <Button
+      aria-busy={loading}
+      className="my-1 h-11 w-full text-13 text-muted-foreground"
+      disabled={loading}
+      focusableWhenDisabled
+      onFocus={keepFocus}
+      onClick={() => {
+        keepFocus();
+        more();
+      }}
+      ref={end}
+      variant="ghost"
+    >
+      {loading ? "Loading subthreads…" : "Load older subthreads"}
+    </Button>
+  );
+}
+
+/** For review and Subthreads share the list's scroll. A short review keeps its ordinary flow. */
 function VirtualRows({
   rows,
+  current,
+  focusTarget,
+  estimate,
   more,
-  loadingMore,
+  windowAfter = 0,
   children,
 }: {
   rows: ListRow[];
-  more: () => void;
-  loadingMore: boolean;
+  current: string | undefined;
+  focusTarget: string | undefined;
+  estimate: number;
+  more: boolean;
+  windowAfter?: number;
   children: (row: ListRow, index: number) => ReactNode;
 }) {
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLOListElement>(null);
+  const windowed = rows.length > windowAfter;
   /*
    * What the list scrolls in (the column's list, the phone's full-screen list), found from these
    * rows themselves: from the list's own ref it was not there yet when the list opened with its rows
@@ -1232,51 +1297,89 @@ function VirtualRows({
    */
   const scroller = useScrollParent(box);
   // Where these rows start in the list's scroll, under the sections above them.
-  const scrollMargin = useOffsetIn(box, scroller);
-  const { rangeExtractor, focusProps } = useFocusBand(OVERSCAN);
+  const scrollMargin = useOffsetIn(box, windowed ? scroller : null);
+  const {
+    focused,
+    rangeExtractor: aroundFocus,
+    focusProps,
+  } = useFocusBand(OVERSCAN, rows);
+  const retained = useMemo(() => {
+    const indexes = new Set<number>();
+    for (const id of [current, focusTarget]) {
+      if (!id) continue;
+      const index = rows.findIndex((row) => row.id === id);
+      if (index >= 0) indexes.add(index);
+    }
+    return indexes;
+  }, [rows, current, focusTarget]);
+  // Tab and Shift+Tab can enter from either end after scrolling away. Keep aria-current in the page.
+  const rangeExtractor = useCallback(
+    (range: Range) => {
+      const indexes = new Set(aroundFocus(range));
+      indexes.add(0);
+      indexes.add(range.count - 1);
+      for (const index of retained) indexes.add(index);
+      return [...indexes].sort((a, b) => a - b);
+    },
+    [aroundFocus, retained],
+  );
+  const getItemKey = useCallback(
+    (index: number) => rows[index]?.id ?? index,
+    [rows],
+  );
 
   const virtualizer = useVirtualizer({
+    enabled: windowed,
     count: rows.length,
     getScrollElement: () => scroller,
     initialOffset: () => scroller?.scrollTop ?? 0,
-    estimateSize: () => ROW,
-    getItemKey: (index) => rows[index]?.id ?? index,
+    estimateSize: () => estimate,
+    getItemKey,
     overscan: OVERSCAN,
     gap: ROW_GAP,
     scrollMargin,
     rangeExtractor,
     useAnimationFrameWithResizeObserver: true,
   });
-  const drawn = virtualizer.getVirtualItems();
-  const lastDrawn = drawn.at(-1)?.index ?? -1;
-
-  useEffect(() => {
-    if (!loadingMore && lastDrawn >= rows.length - OVERSCAN) more();
-  }, [lastDrawn, rows.length, loadingMore, more]);
-
+  const drawn = windowed ? virtualizer.getVirtualItems() : [];
+  const line = (index: number, top?: number) => {
+    const row = rows[index];
+    if (!row) return null;
+    return (
+      <li
+        aria-posinset={index + 1}
+        aria-setsize={more ? -1 : rows.length}
+        className={top === undefined ? undefined : "virtual-line"}
+        data-index={index}
+        key={row.id}
+        ref={top === undefined ? undefined : virtualizer.measureElement}
+        style={
+          top === undefined ? undefined : { transform: `translateY(${top}px)` }
+        }
+      >
+        {children(row, index)}
+      </li>
+    );
+  };
+  // The first measure after a short review grows can have no visible range yet. Keep the same
+  // focused button even if the new page of approvals sorts before the question it belongs to.
+  const content = !windowed
+    ? rows.map((_, index) => line(index))
+    : drawn.length
+      ? drawn.map((item) => line(item.index, item.start - scrollMargin))
+      : [
+          ...Array.from(retained, (index) => line(index)),
+          focused !== null && !retained.has(focused) ? line(focused) : null,
+        ];
   return (
-    <div
-      className="virtual-rows"
+    <ol
+      aria-busy={windowed && !drawn.length ? true : undefined}
+      className={drawn.length ? "virtual-rows" : "space-y-0.5"}
       ref={box}
-      style={{ height: virtualizer.getTotalSize() }}
+      style={drawn.length ? { height: virtualizer.getTotalSize() } : undefined}
       {...focusProps}
     >
-      {drawn.map((one) => {
-        const row = rows[one.index];
-        if (!row) return null;
-        return (
-          <div
-            className="virtual-line"
-            data-index={one.index}
-            key={one.key}
-            // Measured, not assumed: a row is 36px, or a finger's 44px where the design's `tap` holds.
-            ref={virtualizer.measureElement}
-            style={{ transform: `translateY(${one.start - scrollMargin}px)` }}
-          >
-            {children(row, one.index)}
-          </div>
-        );
-      })}
-    </div>
+      {content}
+    </ol>
   );
 }

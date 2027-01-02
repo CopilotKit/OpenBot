@@ -2,11 +2,13 @@ import {
   coordinatorBotIds,
   coordinatorConversationId,
   fromName,
+  shownName,
   showsBot,
   showsConversation,
 } from "@openbot/shared/coordinator";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
+import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import {
   type ChiefOfStaffAnswer,
   chiefOfStaffKeys,
@@ -114,11 +116,50 @@ export function useListedBot(): Listed {
       showsConversation: showsChannel,
       from: (botId: string, name: string) =>
         fromName(botId, name, redesign, ids),
+      shown: (bot: ShownInput): ShownBot => {
+        const said = shownName(bot.id, bot.name, redesign, ids);
+        return said.checks
+          ? // No orb of its own: the checks are no Bot, so nothing draws the Bot's colour or finish.
+            {
+              id: bot.id,
+              name: said.name,
+              checks: true,
+              seed: null,
+              finish: null,
+            }
+          : {
+              id: bot.id,
+              name: bot.name,
+              checks: false,
+              seed: bot.seed ?? null,
+              finish: bot.finish ?? null,
+            };
+      },
       ready,
     }),
     [shows, showsChannel, redesign, ids, ready],
   );
 }
+
+/** What `shown` reads of a Bot: its id and name, and its orb's seed and finish where it has them. */
+export type ShownInput = {
+  id: string;
+  name: string;
+  seed?: string | null;
+  finish?: string | null;
+};
+
+/**
+ * A Bot as a screen names it (`Listed.shown`): `checks` says it is the coordinator's Bot in the new
+ * design, named "Checks across Bots" with no orb of its own, whose conversations go back to the Inbox.
+ */
+export type ShownBot = {
+  id: string;
+  name: string;
+  seed: string | null;
+  finish: string | null;
+  checks: boolean;
+};
 
 /** A conversation as a list holds it: a summary (`agentIds`) or the API's conversation (`botIds`). */
 export type ListedChannel = {
@@ -138,6 +179,12 @@ export type Listed = {
   showsConversation: (channel: ListedChannel) => boolean;
   /** Who a row is from: the Bot's name, or "Checks across Bots" for the coordinator's. */
   from: (botId: string, name: string) => string;
+  /**
+   * THE ONE WAY A SCREEN NAMES A BOT IT HOLDS: the Bot as it is, or for the coordinator's Bot in the
+   * new design "Checks across Bots", `checks` true and no orb (shared/coordinator.ts `shownName`).
+   * The driver line, Back, Hand back and a conversation's heading all read it.
+   */
+  shown: (bot: ShownInput) => ShownBot;
   ready: boolean;
 };
 
@@ -156,6 +203,33 @@ export function useListedBots<T extends { id: string }>(
         : undefined,
     [bots, listed],
   );
+}
+
+/**
+ * Bots read from the Bot list, each named by the one rule (`Listed.from`): for a screen that looks a
+ * Bot up by id to say its name (a row's Bot, the name over an answer), not to list the Bots. Every Bot
+ * stays in; the coordinator's is named "Checks across Bots" in the new design. Undefined while the
+ * Bots or the coordinator's state are on their way, so its own name is never drawn and then replaced.
+ */
+export function useNamedBots<T extends { id: string; name: string }>(
+  bots: readonly T[] | undefined,
+): T[] | undefined {
+  const listed = useListedBot();
+  return useMemo(
+    () =>
+      bots && listed.ready
+        ? bots.map((bot) => ({ ...bot, name: listed.from(bot.id, bot.name) }))
+        : undefined,
+    [bots, listed],
+  );
+}
+
+/**
+ * The person's Bots list (`agentListQueryOptions`) with every Bot named by the one rule: for a card or
+ * screen that looks a Bot up to say its name. `data` is undefined until both are in.
+ */
+export function useNamedBotList(): { data: AgentProfile[] | undefined } {
+  return { data: useNamedBots(useQuery(agentListQueryOptions()).data) };
 }
 
 /**

@@ -1,4 +1,13 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 import { restoreTyping, watchTyping } from "@/lib/auth/kept-typing";
 import {
@@ -79,60 +88,72 @@ function offerInWindow() {
 
 /** The renewal offered in a browser tab, until it is renewed or put aside. */
 let onOffer: RenewalOffer | null = null;
-/** Whether the offer's toast closing is its Continue, not the person putting it aside. */
-let continuing = false;
+/** The offer the page is showing now: the pending one, or none while its window is open. */
+let shown: RenewalOffer | null = null;
+const shownListeners = new Set<() => void>();
+
+function show(offer: RenewalOffer | null) {
+  shown = offer;
+  for (const listener of shownListeners) listener();
+}
+
+function hearShown(listener: () => void) {
+  shownListeners.add(listener);
+  return () => {
+    shownListeners.delete(listener);
+  };
+}
 
 /** How long after the page has the focus again it offers once more, if the window said nothing. */
 const OFFER_AGAIN_AFTER_MS = 1_000;
 
 /**
- * In a browser tab the page stays, and offers the renewal in place: "Continue" opens the hosted
- * sign-in in a window of its own, and once that window is back signed in, every write that waited
- * is sent again where it was made (lib/client.ts), and the page reads everything again. Closing the
- * offer puts it aside: what waited fails with the refusal it had, said on its own screen. Back on
- * the page with the window closed unfinished, the offer is made again.
+ * In a browser tab the page stays, and offers the renewal in place, in a dialog over whatever is
+ * open (RenewalOfferDialog): "Continue" opens the hosted sign-in in a window of its own, and once that
+ * window is back signed in, every write that waited is sent again where it was made (lib/client.ts),
+ * and the page reads everything again. Cancel puts it aside: what waited fails with the refusal it
+ * had, said on its own screen. Back on the page with the window closed unfinished, the offer is made
+ * again.
  */
 function offerInPlace(offer: RenewalOffer) {
   onOffer = offer;
-  continuing = false;
-  toast.add({
-    id: SIGN_IN_AGAIN_TOAST,
-    type: "error",
-    priority: "high",
-    title: "Confirm it's you to continue.",
-    description:
-      "Your sign-in needs renewing before you can do that. What you entered is kept.",
-    actionProps: {
-      children: "Continue",
-      onClick: () => {
-        continuing = true;
-        toast.close(SIGN_IN_AGAIN_TOAST);
-        // Pop-ups blocked: the page itself goes through the sign-in and back.
-        if (renewInWindow(offer) === "page") return;
-        window.addEventListener(
-          "focus",
-          () =>
-            setTimeout(() => {
-              if (onOffer === offer) offerInPlace(offer);
-            }, OFFER_AGAIN_AFTER_MS),
-          { once: true },
-        );
-      },
-    },
-    onClose: () => {
-      if (continuing || onOffer !== offer) return;
-      onOffer = null;
-      settleRenewal(false);
-    },
-  });
+  show(offer);
 }
 
-/** The renewal's window came back signed in: the page's writes go on, and it reads everything again. */
-function renewedInWindow() {
+/** Continue: the renewal in a window of its own, or, with pop-ups blocked, the page's round trip. */
+function continueRenewal(offer: RenewalOffer) {
+  show(null);
+  if (renewInWindow(offer) === "page") return;
+  window.addEventListener(
+    "focus",
+    () =>
+      setTimeout(() => {
+        if (onOffer === offer) show(offer);
+      }, OFFER_AGAIN_AFTER_MS),
+    { once: true },
+  );
+}
+
+/** Cancel, Escape or the close button: the renewal put aside, and what waited on it fails. */
+function putAside(offer: RenewalOffer) {
+  if (onOffer !== offer) return;
   onOffer = null;
-  toast.close(SIGN_IN_AGAIN_TOAST);
+  show(null);
+  settleRenewal(false);
+}
+
+/**
+ * A renewal's window came back signed in: every tab reads everything again, who is signed in
+ * included, and the page's writes go on. Only the tab that offered the renewal says so; another tab
+ * open on OpenBot hears it too, and has nothing to be told.
+ */
+function renewedInWindow() {
+  const offered = onOffer !== null;
+  onOffer = null;
+  show(null);
   settleRenewal(true);
   void readEverythingAgain(queryClient);
+  if (!offered) return;
   toast.add({
     id: RENEWAL_TOAST,
     type: "info",
@@ -147,10 +168,15 @@ function renewedInWindow() {
  * (pop-ups blocked), the write the renewal interrupted is sent again, once, with its own
  * Idempotency-Key, and the page says how it went; what the person had typed and not saved is put
  * back in its fields (lib/auth/kept-typing.ts). Inside OpenBot Desktop's window the renewal is in the
- * person's browser, and it offers "Try again" (`offerInWindow`). Draws nothing of its own: the toasts
- * do.
+ * person's browser, and it offers "Try again" (`offerInWindow`). Draws the offer in place; the
+ * toasts say the rest.
  */
 export function RenewalNotices() {
+  const offer = useSyncExternalStore(
+    hearShown,
+    () => shown,
+    () => null,
+  );
   useEffect(() => {
     // What the person types from now on, so a round trip can take it along.
     const stopWatching = watchTyping();
@@ -159,7 +185,14 @@ export function RenewalNotices() {
       // The page that opened this window sends its own write; a copy kept here is not this window's.
       takePendingWrite();
       sayRenewedInWindow();
-      sayRenewed(null);
+      // Seen only where the browser keeps the window open, as it may once a sign-in page on the way
+      // has cut it off from the page that opened it.
+      toast.add({
+        id: RENEWAL_TOAST,
+        type: "success",
+        title: "You're signed in again.",
+        description: "You can close this window.",
+      });
     } else if (finished === "page") {
       restoreTyping(renewalDeps.storage());
       const write = takePendingWrite();
@@ -183,7 +216,65 @@ export function RenewalNotices() {
       stopWatching();
       stopHearing();
       stopListening();
+      // Nothing is left to answer an offer once the notices are gone: what waited on it fails.
+      if (onOffer) putAside(onOffer);
     };
   }, []);
-  return null;
+  return <RenewalOfferDialog offer={offer} />;
+}
+
+/**
+ * "Confirm it's you to continue", over the page and over any dialog open on it, as Clerk's
+ * reverification asks in a modal over the page and then retries the request
+ * (https://clerk.com/docs/guides/secure/reverification). A dialog, not a toast: a toast with an
+ * action sits behind an open dialog's focus trap and is hidden from a screen reader until focused,
+ * and this must be reachable wherever the refused change was made (WCAG 2.2.5, Re-authenticating).
+ * Continue has the focus; Cancel, Escape and the close button put the renewal aside.
+ */
+function RenewalOfferDialog({ offer }: { offer: RenewalOffer | null }) {
+  const proceed = useRef<HTMLButtonElement>(null);
+  return (
+    <Dialog
+      open={offer !== null}
+      onOpenChange={(open) => {
+        if (!open && offer) putAside(offer);
+      }}
+    >
+      {/* Often over another dialog (the change it interrupted): a heavier backdrop, so the one
+          underneath reads as background, as a confirm asked over a dialog does (ConfirmDialog). */}
+      <DialogContent
+        initialFocus={proceed}
+        overlayClassName="bg-black/30"
+        role="alertdialog"
+      >
+        <DialogHeader>
+          <DialogTitle>Confirm it's you to continue</DialogTitle>
+          <DialogDescription>
+            Your sign-in needs renewing before you can do that. What you entered
+            is kept.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="mt-2">
+          <Button
+            onClick={() => {
+              if (offer) putAside(offer);
+            }}
+            size="sm"
+            variant="ghost"
+          >
+            Cancel
+          </Button>
+          <Button
+            onClick={() => {
+              if (offer) continueRenewal(offer);
+            }}
+            ref={proceed}
+            size="sm"
+          >
+            Continue
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 }

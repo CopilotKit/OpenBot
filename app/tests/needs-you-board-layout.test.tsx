@@ -447,9 +447,13 @@ async function open(
       .first()
       .waitFor();
   } else {
-    // A Bot's card opens on its first rows; every row is measured, so each is opened.
+    // The standalone question can arrive before the tasks. Wait for the card
+    // to offer the two folded rows before opening all five.
     await page.getByText(REPORT, { exact: true }).first().waitFor();
-    await unfold(page);
+    await page
+      .locator('[data-needs-you-bot="inbox"]')
+      .getByRole("button", { name: "Show 2 more", exact: true })
+      .click();
     // Every row is drawn: the tasks, and the question outside any of them.
     for (const words of [DINNER, SEEDS, CATERERS, STOPPED, REPORT])
       await page.getByText(words, { exact: true }).first().waitFor();
@@ -525,10 +529,17 @@ async function rows(page: Page): Promise<RowLook[]> {
           Math.round(button.getBoundingClientRect().top / 8),
         ),
       );
-      const names = buttons.map(
-        (button) =>
-          button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "",
-      );
+      // Inline task actions say which task they belong to. Their visible
+      // words still come first in the accessible name.
+      const hasAction = (label: string) =>
+        buttons.some((button) => {
+          const text = button.textContent?.trim();
+          const accessible = button.getAttribute("aria-label") ?? text;
+          return (
+            text === label &&
+            accessible === (label === "Answer" ? label : `${label} ${name}`)
+          );
+        });
       const menu = buttons.some(
         (button) => button.getAttribute("aria-haspopup") === "menu",
       );
@@ -569,13 +580,13 @@ async function rows(page: Page): Promise<RowLook[]> {
         buttonLines: lines.size,
         missing: wanted.filter(
           (label) =>
-            !names.includes(label) &&
+            !hasAction(label) &&
             !(
               menu &&
               (label === "Stop" || label === "Mark done" || label === "Open")
             ),
         ),
-        inMenu: wanted.includes("Mark done") && !names.includes("Mark done"),
+        inMenu: wanted.includes("Mark done") && !hasAction("Mark done"),
         detailCut: detail
           ? detail.scrollHeight > detail.clientHeight + 1 ||
             detail.scrollWidth > detail.clientWidth + 1

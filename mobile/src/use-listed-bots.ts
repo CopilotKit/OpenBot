@@ -4,6 +4,8 @@ import {
   coordinatorConversationId,
   fromName,
   listedBots,
+  type ShownName,
+  shownName,
   showsBot,
   showsConversation,
 } from "./coordinator";
@@ -77,6 +79,11 @@ export function useListedConversation(
 ): {
   shows: ((conversation: ListedConversation) => boolean) | undefined;
   from: (botId: string, name: string) => string;
+  /**
+   * THE ONE WAY A SCREEN NAMES A BOT IT HOLDS ({@link shownName}): the Bot's own name, or "Checks across Bots" and
+   * `checks` for the coordinator's Bot in the new design. The driver bar, Back and Hand back read it.
+   */
+  shown: (botId: string, name: string) => ShownName;
 } {
   const { settled, state } = useCoordinator(redesign, signedIn);
   return useMemo(() => {
@@ -98,6 +105,8 @@ export function useListedConversation(
         : undefined,
       from: (botId: string, name: string) =>
         fromName(botId, name, redesign, bots),
+      shown: (botId: string, name: string) =>
+        shownName(botId, name, redesign, bots),
     };
   }, [settled, state, redesign]);
 }

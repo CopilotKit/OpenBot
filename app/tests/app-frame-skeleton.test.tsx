@@ -23,7 +23,6 @@ import { cleanup, render, waitFor, within } from "@testing-library/react";
 import { AppFrameSkeleton } from "@/components/layout/app-frame-skeleton";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { forgetSignedIn, rememberSignedIn } from "@/lib/auth/was-signed-in";
 import {
   designMemoryFor,
@@ -43,6 +42,7 @@ import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as SignRoute } from "@/routes/sign";
 import { clearSkin, setSkin } from "@/skins/store";
+import { OrganizationsServed } from "./organizations-served";
 import { nativeFetch, pageFetch } from "./page-fetch";
 import { settleReactWork } from "./settle-react-work";
 
@@ -57,8 +57,20 @@ let signedIn: boolean;
 /** While set, the answer to `people/me` waits for it: the sign-in checks are running. */
 let holdPerson: Promise<void> | null;
 
+/** The person's organizations, as the server lists them (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(() => [
+  {
+    id: "org_acme",
+    slug: "acme",
+    name: "Acme",
+    role: "member",
+    personal: false,
+  },
+]);
+
 async function answer(request: Request): Promise<Response> {
   const path = new URL(request.url).pathname;
+  const listed = ORGANIZATIONS.answer(request);
   if (path === "/api/v2/organizations/default/deployment")
     return NativeResponse.json(
       GetDeploymentResponse.parse({
@@ -78,23 +90,7 @@ async function answer(request: Request): Promise<Response> {
       { status: 401, headers: { "content-type": "application/problem+json" } },
     );
   }
-  if (path === "/api/v2/people/me/organizations")
-    return NativeResponse.json(
-      ListOrganizationsResponse.parse({
-        organizations: [
-          {
-            id: "org_acme",
-            slug: "acme",
-            name: "Acme",
-            role: "member",
-            active: true,
-            personal: false,
-          },
-        ],
-        canCreate: false,
-        nextCursor: null,
-      }),
-    );
+  if (listed) return NativeResponse.json(listed);
   if (path === "/api/v2/organizations/org_acme/people/me") {
     await holdPerson;
     return NativeResponse.json({

@@ -52,6 +52,7 @@ import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { useCheckInPause } from "@/lib/proactive";
 import { usePersonClock } from "@/lib/schedule-clock";
 import { queryClient } from "@/query-client";
 import { ClosedSection } from "./closed-section";
@@ -382,6 +383,8 @@ export function WhenItLooksSection({
   const held = useReadOnly() && off === null && !chief?.paused;
   // On the morning brief's clock, the person's own, just above it: one clock on the screen.
   const clock = usePersonClock();
+  // Its check-ins paused because nothing it raised got an answer for 14 days: no next look.
+  const checksPaused = useCheckInPause(chief?.checkInId) !== null;
   return (
     <PageSection title="When it looks">
       <PageRows>
@@ -406,7 +409,7 @@ export function WhenItLooksSection({
                   chief.intervalMinutes === undefined || held
                     ? null
                     : looksLine(chief.intervalMinutes),
-                  chief.paused
+                  chief.paused || checksPaused
                     ? "Paused."
                     : held
                       ? `${OFF_WHILE_READ_ONLY}.`

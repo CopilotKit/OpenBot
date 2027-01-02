@@ -16,6 +16,7 @@ import {
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { shownSubtitle } from "@/lib/agents/subtitle";
 import { orderBots } from "@/lib/bots/order";
+import { useListedBots } from "@/lib/chief-of-staff/coordinator";
 
 /**
  * Who a conversation that does not exist yet is with.
@@ -30,7 +31,8 @@ export function RecipientField({
   recipients: readonly Recipient[];
   onChange: (next: Recipient[]) => void;
 }) {
-  const { data: profiles } = useQuery(agentListQueryOptions());
+  // The Bots a list of the new design offers: never the coordinator's (`useListedBots`).
+  const profiles = useListedBots(useQuery(agentListQueryOptions()).data);
   const [search, setSearch] = useState("");
 
   const chosen = new Set(recipients.map((recipient) => recipient.id));

@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import { keptByThePage } from "@/lib/page-memory";
+import { personalMemory } from "@/lib/personal-memory";
 import { keepUnsent } from "./kept-first-message";
 
 /**
@@ -22,7 +23,8 @@ import { keepUnsent } from "./kept-first-message";
  */
 export type SendOnOpen = { words: string; files: readonly File[] };
 
-const waiting = new Map<string, SendOnOpen>();
+/** The person's own (`personalMemory`): the box that opens sends it as whoever is signed in. */
+const waiting = personalMemory<SendOnOpen>("openbot:send-on-open:");
 
 /** Send `words`, with `files`, in `conversationId` as its message box opens next, once. From a press. */
 export function sendOnOpen(

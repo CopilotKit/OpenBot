@@ -46,13 +46,14 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { UsagePage } from "@/components/usage/usage-report";
+import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { type AppAccessInbox, appAccessKeys } from "@/lib/app-access/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { type BotAdminSummary, botAdminKeys } from "@/lib/bot-admin/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import {
-  type OwnOrganizations,
+  ONLY_ORGANIZATION,
   organizationKeys,
   type ReceivedInvitation,
 } from "@/lib/organizations/queries";
@@ -66,6 +67,7 @@ import {
 import { usageSearch } from "@/lib/token-usage/view";
 import { queryClient } from "@/query-client";
 import { Route as Help } from "@/routes/_authed/settings/help";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * Settings in the new design, for settings-frame-layout.test.tsx to load in a browser: the app's
@@ -104,29 +106,29 @@ queryClient.setQueryData(authKeys.currentUser(), {
  * own. The server's list names the one it works in, which a switch changes (below).
  */
 let workingIn = "default";
-const organizations = () =>
-  as === "personal"
-    ? []
-    : [
-        {
-          id: "default",
-          name: "Northstar",
-          role: "admin",
-          active: workingIn === "default",
-        },
-        {
-          id: "own",
-          name: "Avery's organization",
-          personal: true,
-          role: "owner",
-          active: workingIn === "own",
-        },
-      ];
+const ORGANIZATIONS = new OrganizationsServed(
+  () =>
+    as === "personal"
+      ? []
+      : [
+          { id: "default", name: "Northstar", role: "admin" },
+          {
+            id: "own",
+            name: "Avery's organization",
+            personal: true,
+            role: "owner",
+          },
+        ],
+  {
+    active: () => workingIn,
+    // The personal edition serves one organization without listing it (ownOrganizations).
+    others: as === "personal" ? [ONLY_ORGANIZATION] : [],
+  },
+);
 queryClient.setQueryData(organizationKeys.mine(), {
+  ...ORGANIZATIONS.page(),
   currentId: workingIn,
-  canCreate: false,
-  organizations: organizations(),
-} as OwnOrganizations);
+});
 
 // Setup: two rows that need setup and say how, one ready. Two to fix.
 const setupRow = (
@@ -211,6 +213,18 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     location.origin,
   );
   if (!url.pathname.startsWith("/api/")) return original(input, init);
+  // The new organization asks for its own design before it can show Settings.
+  if (
+    /^\/api\/v2\/organizations\/(own|default)\/deployment$/.test(url.pathname)
+  )
+    return Response.json({
+      ...getGetDeploymentResponseMock(),
+      edition: "team",
+      redesign: true,
+      localEvaluation: false,
+    });
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   // Switching organization: the server works in the one asked for, and its list says so.
   if (url.pathname === "/api/auth/organization/set-active") {
     const body =
@@ -218,12 +232,6 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     workingIn = JSON.parse(body).organizationId;
     return Response.json({});
   }
-  if (url.pathname === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: organizations(),
-      canCreate: false,
-      nextCursor: null,
-    });
   return Response.json({ detail: "Not found." }, { status: 404 });
 }) as typeof fetch;
 
@@ -454,7 +462,16 @@ const router = createRouter({
       page("/settings/every-bot", SectionFirst),
       page("/settings/notifications", NotificationsPage),
       page("/settings/import", NoticeFirst),
-      page("/settings/profile", Titled("Your profile")),
+      createRoute({
+        getParentRoute: () => frame,
+        path: "/settings/profile",
+        // A lazy page can resolve after the address has changed and the old page has painted.
+        loader: async () => {
+          if (sessionStorage.getItem("delay-profile"))
+            await fetch("/profile-ready");
+        },
+        component: Titled("Your profile"),
+      }),
       page("/settings/help", HelpPage),
       page("/settings/vault"),
       page("/settings/organization"),

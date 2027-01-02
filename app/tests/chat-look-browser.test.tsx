@@ -150,6 +150,7 @@ async function also(incoming: Request): Promise<Response | undefined> {
       ssoConfigured: false,
       ssoRequired: false,
       redesign: true,
+      mainConversations: true,
       requests: true,
     });
   if (path === "/api/v2/organizations/default/bots")
@@ -331,14 +332,14 @@ async function bringOut(
 }
 
 /**
- * Where a reply's tools are drawn against its bubble and what the transcript shows: on the bubble's
+ * Where a reply's tools are drawn against its words and what the transcript shows: on the reply's
  * line (`online`), beside it, over its top or under its foot, how far from it, and whether all of
  * them are in view, with every action named.
  */
 function toolsPlace(page: Page, reply: string) {
   return page.locator(reply).evaluate((row) => {
     const bubble = row
-      .querySelector("[data-reply-bubble]")
+      .querySelector("[data-slot=bubble-content]")
       ?.getBoundingClientRect();
     const tools = row.querySelector("[data-reply-actions]");
     const shown = row
@@ -469,6 +470,32 @@ describe.skipIf(!asked)("a conversation's look in the new design", () => {
         test(`a reply in its bubble, scrolled on under the dock's glass, in ${engine}, ${theme}, ${place}`, async () => {
           const page = await conversation(engine, theme, size, phone);
           const drawn = await measure(page);
+          // Only the main chat gives both speakers bubbles, the person's in the Bot's finish.
+          const sent = await page
+            .locator(
+              '[data-slot="message"][data-align="end"] [data-slot="bubble-content"]',
+            )
+            .first()
+            .evaluate((content) => {
+              const probe = document.createElement("span");
+              probe.style.background = "var(--bot-message)";
+              content.append(probe);
+              const finish = getComputedStyle(probe).backgroundColor;
+              probe.remove();
+              const style = getComputedStyle(content);
+              return {
+                finish,
+                background: style.backgroundColor,
+                radius: style.borderTopLeftRadius,
+                padding: style.padding,
+                border: style.borderTopWidth,
+              };
+            });
+          expect(sent.background).toBe(sent.finish);
+          expect(sent.background).not.toBe("rgba(0, 0, 0, 0)");
+          expect(sent.radius).toBe("24px");
+          expect(sent.padding).toBe(phone ? "11px 16px" : "11px 18px");
+          expect(sent.border).toBe("0px");
           // The reply's bubble: the design's fill and corner, from the tokens.
           expect(drawn.fill).toBe(drawn.fillToken);
           expect(drawn.fill).not.toBe(drawn.canvas);
@@ -595,7 +622,7 @@ describe.skipIf(!asked)("a conversation's look in the new design", () => {
    * words, on a path of their own.
    * - A Bot's chat: its short reply at the transcript's top with room above, then scrolled until it
    *   sits 16px under the top: over it, then under it, all in view, every action there.
-   * - A group's line and a shared conversation's: on the bubble's line, as far from it as the chat's,
+   * - A group's line and a shared conversation's: on the bare reply's line, as far from it as the chat's,
    *   over or under by the same rule, all in view.
    */
   for (const engine of engines)
@@ -672,6 +699,17 @@ describe.skipIf(!asked)("a conversation's look in the new design", () => {
             ["member", '[data-message-id="i1:courier"]', "Three vendors renew"],
           ] as const) {
             const line = await groupOpened(engine, theme, size, phone, scene);
+            const surfaces = await line
+              .locator(
+                "[data-slot=bubble-content], [data-slot=sent-message] > div",
+              )
+              .evaluateAll((messages) =>
+                messages.map(
+                  (message) => getComputedStyle(message).backgroundColor,
+                ),
+              );
+            expect(surfaces.length).toBeGreaterThanOrEqual(2);
+            expect(new Set(surfaces)).toEqual(new Set(["rgba(0, 0, 0, 0)"]));
             await bringOut(line, reply, words, phone);
             const drawn = await toolsPlace(line, reply);
             await shoot(

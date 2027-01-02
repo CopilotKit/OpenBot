@@ -49,10 +49,10 @@ const SCREENS = {
   // After the hand-over: the confirmation pressed, Marcus marked the owner.
   handed: { name: "Make owner", row: "Marcus Lee" },
   add: "Add someone",
-  // Opened from elsewhere: a one-Bot chat's Start a group, a row's Leave and Delete for everyone.
+  // Opened from elsewhere: a one-Bot chat's Start a group, a row's Leave and Delete.
   start: "Start a group",
   rowLeave: "Leave conversation",
-  deleteAll: "Delete for everyone",
+  rowDelete: "Delete subthread",
 } as const;
 type Screen = keyof typeof SCREENS;
 
@@ -147,12 +147,6 @@ async function open(
       await page
         .getByRole("checkbox", { name: "Dana Whitfield" })
         .waitFor({ state: "attached" });
-    // Delete for everyone names who loses it once it has read them.
-    if (screen === "deleteAll")
-      await page
-        .getByRole("dialog")
-        .getByText(/lose it too/)
-        .waitFor();
   }
   await style(page);
   await page.evaluate(() => document.fonts.ready);

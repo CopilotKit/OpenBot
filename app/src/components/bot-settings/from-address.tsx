@@ -1,7 +1,6 @@
 import {
   type BotSettingsPage,
   botSettingsTrail,
-  isBotSettingsPage,
   skillFileOf,
 } from "@openbot/shared/bot-settings-addresses";
 import { useQuery } from "@tanstack/react-query";
@@ -14,11 +13,11 @@ import {
   useSidePanel,
 } from "@/components/redesign-shell/side-panel/side-panel";
 import { botDeterminedQueryOptions } from "@/lib/bot-determined/queries";
-import type { PanelAddress } from "@/lib/sidebar-layout/panel-address";
+import { type BotSettingsAt, botSettingsAtAddress } from "./address";
 import type { BotPageScreen } from "./bot-pages";
 import { openRunTrace } from "./bot-run-trace";
-import { type BotAt, openBotPage, openBotSettings } from "./open-bot-settings";
 import { openNewSkill, openSkill, openSkillFile } from "./instructions-files";
+import { type BotAt, openBotPage, openBotSettings } from "./open-bot-settings";
 
 /*
  * A PAGE OF BOT SETTINGS OPENED FROM AN ADDRESS (shared/bot-settings-addresses.ts and the panel's own
@@ -42,64 +41,6 @@ type Unaddressed = Exclude<BotPageScreen, BotSettingsPage>;
 const EVERY_PAGE_HAS_AN_ADDRESS: [Unaddressed] extends [never] ? true : never =
   true;
 void EVERY_PAGE_HAS_AN_ADDRESS;
-
-/** The views of Bot settings that aren't pages of the shared list: a skill, its file, New skill. */
-const SKILL_VIEW = "botSkill";
-const SKILL_FILE_VIEW = "botSkillFile";
-const NEW_SKILL_VIEW = "botNewSkill";
-
-/** What an address of Bot settings opens: a page, and on it a file, a run, a skill or New skill. */
-export type BotSettingsAt = {
-  page: BotSettingsPage;
-  /** On the Bot's files' page, a skill's file, by its path in Bot admin's tree. */
-  file?: string;
-  /** The one thing the page shows, where it shows one: a run's trace names its run. */
-  item?: string;
-  /** Under Setup, a skill's page, by its slug. */
-  skill?: string;
-  /** Under Setup, New skill. */
-  newSkill?: true;
-};
-
-/**
- * The panel's address of a page of Bot settings, as a page's own address names it
- * (`/bots/<id>?settings=<page>&item=<item>` or `&file=<path>`): what the panel would write had the
- * person pressed their way there.
- */
-export function botSettingsAddress(
-  botId: string,
-  { page, file, item }: { page: BotSettingsPage; file?: string; item?: string },
-): PanelAddress {
-  const skillFile =
-    page === "instructionsFile" && file ? skillFileOf(file) : null;
-  const [view, at] = skillFile
-    ? [SKILL_FILE_VIEW, `${skillFile.slug}/${skillFile.path}`]
-    : [page === "profile" ? null : page, item ?? null];
-  return {
-    name: "bot-settings",
-    bot: botId,
-    view,
-    item: at,
-    tab: null,
-  };
-}
-
-/** The page of Bot settings the panel's address names, or null for a view it doesn't know. */
-export function botSettingsAtAddress(
-  address: PanelAddress,
-): BotSettingsAt | null {
-  const { view, item } = address;
-  if (view === null) return { page: "profile" };
-  if (view === SKILL_FILE_VIEW)
-    return item
-      ? { page: "instructionsFile", file: `determined/skills/${item}` }
-      : { page: "setup" };
-  if (view === SKILL_VIEW)
-    return item ? { page: "setup", skill: item } : { page: "setup" };
-  if (view === NEW_SKILL_VIEW) return { page: "setup", newSkill: true };
-  if (!isBotSettingsPage(view)) return null;
-  return item ? { page: view, item } : { page: view };
-}
 
 /** Opens the Bot settings page its address names, its parents first, in the side panel. */
 export const BotSettingsFromAddress: PanelRestorer = ({

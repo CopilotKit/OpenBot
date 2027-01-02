@@ -12,6 +12,7 @@ import {
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
+import { LiveUpdates } from "@/components/layout/live-updates";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { ThemeProvider } from "@/components/theme-provider";
 import { SidebarInset } from "@/components/ui/sidebar";
@@ -24,7 +25,7 @@ import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
 
 /**
- * The signed-in app in its real frame (the sidebar holds the conversation events socket, as on every
+ * The signed-in app in its real frame (LiveUpdates holds the conversation events socket, as on every
  * page), Home, and a conversation page that says it is on screen the way every screen showing a
  * conversation does (`useMarkOpenChannelRead`), for conversation-view-browser.test.tsx to bundle and
  * load in Chromium and WebKit.
@@ -44,6 +45,7 @@ const authedRoute = createRoute({
   pendingMinMs: gate.pendingMinMs,
   component: () => (
     <SidebarShell className="h-svh overflow-hidden">
+      <LiveUpdates />
       <AppSidebar />
       <SidebarInset className="min-h-0 overflow-hidden">
         <nav aria-label="Conversations">

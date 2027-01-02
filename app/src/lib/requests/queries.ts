@@ -1,3 +1,7 @@
+import {
+  type OpenRequests,
+  readOpenRequests,
+} from "@openbot/shared/open-requests-read";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import type { BotRequest } from "@/lib/api/generated/model";
 import {
@@ -44,8 +48,8 @@ export function requestsServedQueryOptions() {
     enabled: organization !== undefined,
     // The shared read retries, once for every answer taken from the deployment (`askDeployment`).
     retry: false,
-    queryFn: async ({ client }): Promise<boolean> =>
-      (await askDeployment(client, "Couldn't load what OpenBot offers you."))
+    queryFn: async (context): Promise<boolean> =>
+      (await askDeployment(context, "Couldn't load what OpenBot offers you."))
         .requests === true,
   });
 }
@@ -55,11 +59,59 @@ export function useRequestsServed(): boolean {
 }
 
 /**
+ * The open requests a read found, and whether it read every page (`@openbot/shared/open-requests-read`).
+ * Not complete: a later page failed, so the requests from the pages read are kept with those known from
+ * before, and the screen says some may be missing, as it does for a read that failed.
+ */
+export type OpenRequestList = OpenRequests<BotRequest>;
+
+/**
+ * A list of open requests with one request as the server now has it: in its place while it is open,
+ * gone once it isn't. Whether the read was complete stays as it was.
+ */
+export function withRequestNow(
+  list: OpenRequestList | undefined,
+  request: BotRequest,
+): OpenRequestList | undefined {
+  if (!list) return list;
+  return {
+    ...list,
+    requests: list.requests.flatMap((one) =>
+      one.id !== request.id ? [one] : request.state === "open" ? [request] : [],
+    ),
+  };
+}
+
+/**
+ * Every open request one listRequests filter finds, every page of it, as the server orders them
+ * (newest raised first). A later page that fails keeps what was read, with what the query knew
+ * (`known`), and says the read isn't complete; a first page that fails fails the read.
+ */
+export function readOpenRequestPages(
+  filter: { botId?: string; conversationId?: string },
+  known: OpenRequestList | undefined,
+  signal: AbortSignal,
+): Promise<OpenRequestList> {
+  const options = { signal, fallback: "Couldn't load what waits on you." };
+  return readOpenRequests(
+    (cursor) =>
+      listRequests(
+        organizationId(),
+        ME,
+        { ...filter, state: "open", limit: 100, ...(cursor ? { cursor } : {}) },
+        options,
+      ),
+    known,
+    signal,
+  );
+}
+
+/**
  * Every request still waiting on the person from one Bot, in one conversation or (null) in all of
  * its work, every page of it, as the server orders them (newest raised first). With no Bot (null),
  * every Bot's in the one conversation: a group's or a shared conversation's, where several Bots
  * ask. Read again on the server's word that requests (or the approvals and questions behind them)
- * changed.
+ * changed. A later page that fails never drops what was read (`readOpenRequestPages`).
  */
 export const openRequestsQueryOptions = (
   botId: string | null,
@@ -67,28 +119,15 @@ export const openRequestsQueryOptions = (
 ) =>
   queryOptions({
     queryKey: requestKeys.open(botId, conversationId),
-    queryFn: async ({ signal }): Promise<BotRequest[]> => {
-      const options = { signal, fallback: "Couldn't load what waits on you." };
-      const requests: BotRequest[] = [];
-      let cursor: string | undefined;
-      do {
-        const page = await listRequests(
-          organizationId(),
-          ME,
-          {
-            ...(botId ? { botId } : {}),
-            ...(conversationId ? { conversationId } : {}),
-            state: "open",
-            limit: 100,
-            ...(cursor ? { cursor } : {}),
-          },
-          options,
-        );
-        requests.push(...page.requests);
-        cursor = page.nextCursor ?? undefined;
-      } while (cursor);
-      return requests;
-    },
+    queryFn: ({ signal, client, queryKey }): Promise<OpenRequestList> =>
+      readOpenRequestPages(
+        {
+          ...(botId ? { botId } : {}),
+          ...(conversationId ? { conversationId } : {}),
+        },
+        client.getQueryData<OpenRequestList>(queryKey),
+        signal,
+      ),
     ...hinted(["requests", "approvals"]),
   });
 
