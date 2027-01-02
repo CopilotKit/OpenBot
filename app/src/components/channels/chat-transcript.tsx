@@ -241,6 +241,7 @@ import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { TranscriptScrollerReport } from "@/lib/phone/conversation-reading";
 import { ownStepBody } from "@/lib/plugins/own-step-words";
 import {
+  pageReadName,
   RESEARCH_RESULTS_LABELS,
   readResearchSources,
   researchRoleOfCall,
@@ -3788,10 +3789,12 @@ export function ServerToolLine({
   // While the Bot thinks after this step, the line says "Thinking" (or counts down a retry), its
   // icon kept, and no detail.
   const saying = waiting;
+  // A page read names the page it read, by its title and its site, as the same step in a list does.
+  const read = role === "fetch" ? (pageReadName(sources) ?? detail) : detail;
   if (role && sources)
     return (
       <ToolLine
-        {...(detail && !saying ? { detail } : {})}
+        {...(read && !saying ? { detail: read } : {})}
         bare
         icon={<ServerStepIcon name={name} />}
         label={saying ?? label}
