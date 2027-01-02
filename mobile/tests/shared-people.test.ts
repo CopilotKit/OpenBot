@@ -16,6 +16,7 @@ import {
   botsOf,
   botsToInvite,
   DEACTIVATED,
+  groupBots,
   IN_THIS_CONVERSATION,
   iStarted,
   MAX_BOTS,
@@ -328,4 +329,41 @@ test("people, the People sheet and Start a shared conversation show only where s
   const peopleSheet = phone("app", "conversation-people.tsx");
   expect(peopleSheet).toContain("enabled: signedIn && offered");
   expect(peopleSheet).toContain("{offered ? (");
+});
+
+/*
+ * A PLAIN GROUP TAKES ANOTHER BOT ON THE PHONE TOO. The group's details (conversation-info.tsx) listed its Bots with
+ * no way to add one, while the server and the web app's People in this group take one: the same rule as the server's
+ * (shared-members `addBot`, `removeBot`), offered or the person's own subthread, and two always stay.
+ */
+test("a plain group's details add a Bot where the server takes one, and take one out while two stay", () => {
+  const base = { offered: true, subthread: false, owner: true, botsInIt: 2 };
+  expect(groupBots(base).add).toBe(true);
+  expect(groupBots({ ...base, offered: false }).add).toBe(false);
+  expect(groupBots({ ...base, offered: false, subthread: true }).add).toBe(
+    true,
+  );
+  // Two Bots: none taken out, a group is two or more.
+  expect(groupBots(base).remove({ mine: true })).toBe(false);
+  const three = { ...base, botsInIt: 3 };
+  expect(groupBots(three).remove({ mine: false })).toBe(true);
+  // Not its owner: only their own Bot.
+  expect(groupBots({ ...three, owner: false }).remove({ mine: false })).toBe(
+    false,
+  );
+  expect(groupBots({ ...three, owner: false }).remove({ mine: true })).toBe(
+    true,
+  );
+  // Not offered: the server refuses a removal there, the person's subthread too.
+  expect(
+    groupBots({ ...three, offered: false, subthread: true }).remove({
+      mine: true,
+    }),
+  ).toBe(false);
+
+  const info = phone("app", "conversation-info.tsx");
+  expect(info).toContain("const rule = groupBots({");
+  expect(info).toContain("title={ADD_A_BOT}");
+  expect(info).toContain("addBot(channelId, botId)");
+  expect(info).toContain("removeBot(channelId, bot.id)");
 });

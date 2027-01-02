@@ -17,6 +17,7 @@ import {
   IconPencil,
   IconPin,
   IconPinnedOff,
+  IconRobot,
   IconTrash,
   IconUserMinus,
   IconUserPlus,
@@ -44,6 +45,7 @@ import { DRIVER_FILTER_LABEL } from "@/lib/sidebar-layout/subthread-sections";
 import { cn } from "@/lib/utils";
 import { AdminChangeCard, CardLabel, CardRows } from "./admin-card-parts";
 import { type ChangeView, changeViewOf } from "./admin-tool-results";
+import { type CardBot, CardBotOrb, cardBotOf } from "./card-bot";
 import {
   ListRows,
   NothingListed,
@@ -115,6 +117,8 @@ export type ConversationResult = {
   conversations: Listed[];
   people?: Person[];
   person?: { name: string; email: string };
+  /** For add_bot and remove_bot: the group's Bots, as they are now. */
+  bots?: CardBot[];
   change?: ChangeView;
   /**
    * After take_over or hand_back: who drives the subthread now, from the output's
@@ -200,6 +204,11 @@ export function conversationResultOf(
     ...(isObject(output.person) ? output.person : {}),
   });
   const change = changeViewOf(output);
+  const bots = Array.isArray(output.bots)
+    ? output.bots
+        .map((one) => cardBotOf(one))
+        .filter((one) => one !== undefined)
+    : undefined;
   return {
     action: output.action,
     ...(typeof output.note === "string" ? { note: output.note } : {}),
@@ -225,6 +234,7 @@ export function conversationResultOf(
       ];
     }),
     ...(people ? { people } : {}),
+    ...(bots ? { bots } : {}),
     ...(person ? { person: { name: person.name, email: person.email } } : {}),
     ...(change ? { change } : {}),
     ...(isObject(output.driver) && typeof output.driver.driver === "string"
@@ -249,6 +259,8 @@ const ACTION_ICONS: Record<string, IconLike> = {
   move_pin: IconArrowsVertical,
   take_over: IconHandStop,
   hand_back: IconArrowRight,
+  add_bot: IconRobot,
+  remove_bot: IconRobot,
 };
 
 const iconOf = (action: string): IconLike =>
@@ -262,6 +274,7 @@ function askedTitle(args: Record<string, unknown>): string {
   const group = asText(args.conversation) ? "a group" : "this group";
   // A person the call names by id is "someone", never the id.
   const person = spokenName(asText(args.person));
+  const bot = asText(args.bot);
   const title = asText(args.title);
   switch (args.action) {
     case "rename":
@@ -285,6 +298,10 @@ function askedTitle(args: Record<string, unknown>): string {
       return person
         ? `Take ${person} out of ${group}`
         : `Take someone out of ${group}`;
+    case "add_bot":
+      return bot ? `Add ${bot} to ${group}` : `Add a Bot to ${group}`;
+    case "remove_bot":
+      return bot ? `Take ${bot} out of ${group}` : `Take a Bot out of ${group}`;
     case "leave":
       return `Leave ${group}`;
     case "members":
@@ -468,6 +485,13 @@ function ConversationChangeBody({
       <div>
         <CardLabel>Who's in it now</CardLabel>
         <PeopleRows label={`People in ${conversation.title}`} people={people} />
+      </div>
+    ) : (action === "add_bot" || action === "remove_bot") &&
+      result?.bots &&
+      result.bots.length > 0 ? (
+      <div>
+        <CardLabel>Bots in it now</CardLabel>
+        <BotRows bots={result.bots} label={`Bots in ${conversation.title}`} />
       </div>
     ) : null;
   return (
@@ -781,6 +805,26 @@ function PeopleRows({
               <Badge>Started this group</Badge>
             </ItemActions>
           ) : null}
+        </Item>
+      )}
+    </ListRows>
+  );
+}
+
+/** A group's Bots once one is added or taken out, as People in this group lists them. */
+function BotRows({ bots, label }: { bots: readonly CardBot[]; label: string }) {
+  return (
+    <ListRows keyOf={(bot) => bot.id} label={label} rows={bots}>
+      {(bot) => (
+        <Item data-bot={bot.id} size="sm">
+          <ItemMedia>
+            <CardBotOrb bot={bot} size={24} />
+          </ItemMedia>
+          <ItemContent className="min-w-0">
+            <ItemTitle className="w-auto min-w-0">
+              <span className="truncate">{bot.name}</span>
+            </ItemTitle>
+          </ItemContent>
         </Item>
       )}
     </ListRows>

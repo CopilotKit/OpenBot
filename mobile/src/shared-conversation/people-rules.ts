@@ -161,6 +161,23 @@ export function mayRemoveBot(
   return who.botsInIt > 1 && (who.iCreated || who.mine.has(botId));
 }
 
+/**
+ * A plain group's Bots, as the server changes them (addConversationBot, removeConversationBot) and the web app's People
+ * in this group offers them: another Bot where shared conversations are offered, or in the person's own subthread;
+ * one taken out by its owner or the group's, where offered, while two stay (a group is two or more Bots).
+ */
+export function groupBots(who: {
+  offered: boolean;
+  subthread: boolean;
+  owner: boolean;
+  botsInIt: number;
+}): { add: boolean; remove: (bot: { mine: boolean }) => boolean } {
+  return {
+    add: who.offered || who.subthread,
+    remove: (bot) => who.offered && who.botsInIt > 2 && (who.owner || bot.mine),
+  };
+}
+
 /** Why somebody the People sheet's search found can't be added, or null when they can. */
 export function addUnavailable(
   person: Pick<OrganizationMember, "id" | "email">,

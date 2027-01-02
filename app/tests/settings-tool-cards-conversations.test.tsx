@@ -277,8 +277,9 @@ test("a group's people read as its People list says them; adding asks with who j
   await view.findByText(
     'Took Raj Patel out of "Launch plan with the field team"',
   );
-  const [members, added, removed, refused] = cardsOf(view.container);
-  if (!members || !added || !removed || !refused) throw new Error("no cards");
+  const [members, added, removed, botAdded, refused] = cardsOf(view.container);
+  if (!members || !added || !removed || !botAdded || !refused)
+    throw new Error("no cards");
 
   const people = within(members);
   expect(
@@ -302,6 +303,18 @@ test("a group's people read as its People list says them; adding asks with who j
     "dana.whitfield@northwind.example",
     "ana.souza@northwind.example",
   ]);
+
+  // Another Bot added to the group: its Bots now, in the order People in this group lists them.
+  expect(
+    [...botAdded.querySelectorAll<HTMLElement>("[data-bot]")].map(
+      (row) => row.dataset.bot,
+    ),
+  ).toEqual(["bot-ledger", "bot-scout", "bot-atlas"]);
+  expect(
+    within(botAdded).getByRole("list", {
+      name: "Bots in Launch plan with the field team",
+    }),
+  ).toBeTruthy();
 
   expect(within(refused).getByText(CREATOR_STAYS)).toBeTruthy();
   expect(within(refused).getByText("Leave a group")).toBeTruthy();

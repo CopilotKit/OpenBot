@@ -34,6 +34,9 @@ export const OWNER_NOT_CHANGED = "The owner could not be changed.";
 /** The add sheets' lines. */
 export const ADD_SOMEONE_COPY = "New members can see the whole conversation.";
 export const ADD_A_BOT_COPY = "Everyone here can ask this Bot.";
+/** In a group, as the web app's Add a Bot says it: each person asks the Bots they may use. */
+export const ADD_A_BOT_GROUP_COPY =
+  "Everyone in this group who can use this Bot can ask it.";
 export const ADD = "Add";
 export const NOBODY_TO_ADD = "Everyone in your organization is here.";
 

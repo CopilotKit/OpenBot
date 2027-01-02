@@ -193,6 +193,13 @@ const REMOVE: ConversationChange = {
   },
 };
 
+const ADD_BOT: ConversationChange = {
+  before: { conversation: LAUNCH.id, bot: "bot-atlas", member: false },
+  after: { conversation: LAUNCH.id, bot: "bot-atlas", member: true },
+  summary: `Add Atlas to "${LAUNCH.title}". It reads everything said in it`,
+  changes: [{ label: "Atlas", before: "Not in it", after: "In it" }],
+};
+
 const ARCHIVE: ConversationChange = {
   before: { conversation: INVOICES.id, archived: false },
   after: { conversation: INVOICES.id, archived: true },
@@ -452,6 +459,42 @@ export const CONVERSATION_CALLS: ConversationCall[] = [
       conversation: LAUNCH,
       people: [DANA, ANA],
       person: { name: RAJ.name, email: RAJ.email },
+    },
+  }),
+  // Another Bot added to the group, as People in this group's Add a Bot adds one.
+  ran({
+    id: "call-conversations-add-bot-done",
+    scene: "conversations-group",
+    ask: "Bring Atlas into it too.",
+    tool: "manage_conversation",
+    args: { action: "add_bot", conversation: "launch plan", bot: "Atlas" },
+    change: {
+      ...ADD_BOT,
+      summary: `Added Atlas to "${LAUNCH.title}"`,
+    },
+    output: {
+      action: "add_bot",
+      conversation: {
+        ...LAUNCH,
+        botIds: [...LAUNCH.botIds, "bot-atlas"],
+        bots: [...LAUNCH.bots, "Atlas"],
+      },
+      bot: {
+        id: "bot-atlas",
+        name: "Atlas",
+        avatarSeed: "atlas",
+        finish: null,
+      },
+      bots: [
+        {
+          id: "bot-ledger",
+          name: "Ledger",
+          avatarSeed: "ledger",
+          finish: null,
+        },
+        { id: "bot-scout", name: "Scout", avatarSeed: "scout", finish: null },
+        { id: "bot-atlas", name: "Atlas", avatarSeed: "atlas", finish: null },
+      ],
     },
   }),
   refused(

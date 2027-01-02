@@ -238,7 +238,9 @@ top), press **Add a Bot** under its Bots, tick one or more of your Bots, and pre
 listed with the others at once, and everyone in the group who can use it can ask it. The person who
 started the group, or a Bot's owner, can take a Bot out with the × on its row, as long as two Bots
 stay. **Add a Bot** shows where your OpenBot offers shared conversations, and always in a subthread
-of your own.
+of your own. On your phone, press the group's name at the top to open its details, then **Add a
+Bot** under its Bots; the × beside a Bot takes it out. You can also ask any Bot to add another Bot
+to the group, or to take one out: it shows a card first.
 
 You can also ask a Bot: "list my conversations with Ledger", "call this one Q3 budget", "pin the
 Northwind invoices conversation", "delete the launch plan group", "who's in this group?", "add Ana

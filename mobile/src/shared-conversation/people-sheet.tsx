@@ -99,7 +99,11 @@ import { sharedFailureSaid } from "./words";
  * Ask first, as the design's dialogs do: Cancel, and the action, in the alert colour where it takes somebody out or
  * the person leaves (Make owner takes nobody out, so it is drawn plain, as the web app's is).
  */
-function confirm(asked: Confirmation, then: () => void, destructive = true) {
+export function confirm(
+  asked: Confirmation,
+  then: () => void,
+  destructive = true,
+) {
   Alert.alert(asked.title, asked.body, [
     { text: "Cancel", style: "cancel" },
     {
@@ -161,7 +165,7 @@ function SectionName({ title, first }: { title: string; first?: boolean }) {
 }
 
 /** A square 44px button with a 19px glyph. */
-function GlyphButton({
+export function GlyphButton({
   icon,
   label,
   onPress,
@@ -256,7 +260,7 @@ export function MemberRow({
 }
 
 /** "Add someone", "Add a Bot": a glyph, then the words. */
-function AddRow({
+export function AddRow({
   icon,
   title,
   onPress,
