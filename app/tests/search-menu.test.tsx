@@ -416,6 +416,26 @@ test("searches what the sidebar lists, by the titles the sidebar shows", async (
   expect(options("Conversations")).not.toContain("New conversation");
 });
 
+/*
+ * FOUND ON STAGING (1.5): "brief" and "morning brief" found nothing. The brief is a weekday summary
+ * of the Inbox, and the design's search finds Inbox by both (its `commandLinks`).
+ */
+test("the morning brief finds Inbox, and Enter opens it", async () => {
+  const router = await openSearch();
+  const typing = userEvent.setup({ document });
+  await typing.type(box(), "brief");
+  await waitFor(() => expect(options("Actions")).toContain("Inbox"), {
+    timeout: 2000,
+  });
+  await typing.type(box(), "{Backspace>5/}morning brief");
+  await waitFor(() => expect(options("Actions")).toContain("Inbox"), {
+    timeout: 2000,
+  });
+  fireEvent.keyDown(box(), { key: "Enter" });
+  await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  expect(screen().queryByRole("dialog")).toBeNull();
+});
+
 test("a found conversation opens on Enter, a group one as a group", async () => {
   const router = await openSearch();
   await userEvent.setup({ document }).type(box(), "across");

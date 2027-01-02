@@ -172,8 +172,9 @@ type, it lists your four most recent conversations and the places you go most: a
 you're looking at, **New Subthread**, **Inbox**, **All routines**, **Explore Bots**, **Global
 settings**, and that Bot's tasks and routines. Type two characters or more and it finds Bots, your
 conversations (each naming its Bot and where the words were), files in your conversations by name,
-where your OpenBot offers it, and the pages and actions whose name matches. Use the arrow keys and
-Enter, or press a row. **Show more conversations** lists more. A conversation found by its first
+where your OpenBot offers it, and the pages and actions whose name, or another word for them,
+matches: **brief**, **morning brief**, **needs you** or **to-dos** finds **Inbox**, where your morning
+brief's items are. Use the arrow keys and Enter, or press a row. **Show more conversations** lists more. A conversation found by its first
 message or its last one quotes the words it found ("Research · Last message · …the launch numbers")
 and, where your OpenBot offers it, opens at that message, marked. One found by its name opens as
 usual.
