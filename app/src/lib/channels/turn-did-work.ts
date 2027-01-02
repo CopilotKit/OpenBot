@@ -12,12 +12,21 @@ import type { Message } from "@ag-ui/core";
  * turn, and the person decides what to ask next.
  *
  * `before` is every message the conversation held when the turn began.
+ *
+ * ONLY WHAT CAME AFTER THE TURN'S OWN MESSAGE (`turn`), when it is given and drawn. Earlier messages
+ * can land while a send is out (the conversation's history read in, a reply finished away), and they
+ * are not in `before`; counted as this turn's work, a send nothing answered kept its message as
+ * sent, with its words gone from the box.
  */
 export function turnDidWork(
   messages: readonly Message[],
   before: ReadonlySet<string>,
+  turn?: string,
 ): boolean {
-  return messages.some((message) => {
+  const at =
+    turn === undefined ? -1 : messages.findIndex(({ id }) => id === turn);
+  return messages.some((message, index) => {
+    if (index <= at) return false;
     if (before.has(message.id)) return false;
     if (message.role === "tool") return true;
     if (message.role !== "assistant") return false;
