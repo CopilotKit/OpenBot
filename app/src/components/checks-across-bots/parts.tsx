@@ -62,6 +62,7 @@ export function NavRow({
   description,
   link,
   slot,
+  paused = false,
 }: {
   icon?: ComponentType<{ className?: string }>;
   title: string;
@@ -69,10 +70,13 @@ export function NavRow({
   /** Where it opens: an address, and its parameters if it has any. */
   link: { to: string; params?: Record<string, string> };
   slot: string;
+  /** What it opens is paused, as its line says: marked for what reads the row's state. */
+  paused?: boolean;
 }) {
   return (
     <Item
       data-checks-row={slot}
+      data-paused={paused ? "" : undefined}
       render={<Link params={link.params as never} to={link.to as never} />}
       size="sm"
     >
