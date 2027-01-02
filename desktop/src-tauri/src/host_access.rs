@@ -411,10 +411,16 @@ struct MountedFolder {
     root: PathBuf,
     /// The folder itself, then each folder above it. See `folders_without_links`.
     ids: Vec<FolderId>,
+    identity: FolderIdentity,
     writable: bool,
 }
 
 impl MountedFolder {
+    /// Whether this and `other` are one folder, however the path to each is spelled.
+    fn is_same(&self, other: &MountedFolder) -> bool {
+        self.ids.first() == other.ids.first() || self.identity.may_be(&other.identity)
+    }
+
     /// Whether this folder is writable and `other` is strictly inside it. Compared as paths, and by
     /// what the folders are, so another spelling of a path, or a folder renamed since, is still
     /// found.
@@ -1842,6 +1848,7 @@ impl Inner {
             let said = match WriteRefusal::of(&error) {
                 Some(WriteRefusal::FolderReplaced) => NOT_WRITTEN_FOLDER_REPLACED,
                 Some(WriteRefusal::AccessRules) => NOT_WRITTEN_ACCESS_RULES,
+                Some(WriteRefusal::ReadOnly) => NOT_WRITTEN_READ_ONLY,
                 Some(WriteRefusal::NotReplaced) => NOT_WRITTEN_IN_USE,
                 Some(WriteRefusal::NeedsAcl | WriteRefusal::NeedsCoreutils) => {
                     return HostAccessError::Denied(format!(
@@ -1892,10 +1899,14 @@ impl Inner {
             let folder = MountedFolder {
                 root: grant.root.clone(),
                 ids: folders_without_links(&grant.root).map_err(folder_refusal)?,
+                identity: grant.identity,
                 writable: true,
             };
-            // As a writable sandbox would be: never beside one that can write around it.
+            // As a writable sandbox would be: never beside one that can write around it. Nor
+            // beside one that can write to the folder itself. None starts before the file is
+            // written: that takes the effect lock, held until then.
             self.refuse_beside_a_writer(&folder)?;
+            self.refuse_beside(FILE_BUSY, |other| other.writable && other.is_same(&folder))?;
             self.ensure_operation_still_allowed(operation, &grant)?;
             write_file_pinned_within(
                 &grant.root,
@@ -2329,6 +2340,7 @@ impl Inner {
             let folder = MountedFolder {
                 root: grant.root.clone(),
                 ids: folders_without_links(&grant.root).map_err(folder_refusal)?,
+                identity: grant.identity,
                 writable,
             };
             // Sandboxes are only added under the effect lock, so once this passes no sandbox that
@@ -2392,21 +2404,36 @@ impl Inner {
     }
 
     /// Refuses a folder inside one that a running sandbox can write to, and a writable folder
-    /// around a running sandbox's. A sandbox left behind by a failed removal counts as running
-    /// until removing it, tried again here, succeeds.
+    /// around a running sandbox's.
     fn refuse_beside_a_writer(&self, folder: &MountedFolder) -> HostAccessResult<()> {
+        self.refuse_beside(FOLDER_BUSY, |other| {
+            other.encloses(folder) || folder.encloses(other)
+        })
+    }
+
+    /// Refuses, saying `busy`, while a sandbox runs on a folder that `clashes`. A sandbox left
+    /// behind by a failed removal counts as running until it is gone: removing it is tried again
+    /// here, and one the engine no longer has is gone.
+    fn refuse_beside(
+        &self,
+        busy: &str,
+        clashes: impl Fn(&MountedFolder) -> bool,
+    ) -> HostAccessResult<()> {
         let clashing = self
             .state
             .lock()
             .expect("host state poisoned")
             .running
             .values()
-            .filter(|other| other.folder.encloses(folder) || folder.encloses(&other.folder))
+            .filter(|other| clashes(&other.folder))
             .cloned()
             .collect::<Vec<_>>();
         for container in clashing {
-            if !container.left_behind || self.remove_running(&container).is_err() {
-                return Err(HostAccessError::Sandbox(FOLDER_BUSY.into()));
+            if !container.left_behind {
+                return Err(HostAccessError::Sandbox(busy.into()));
+            }
+            if self.remove_running(&container).is_err() {
+                return Err(HostAccessError::Sandbox(SANDBOX_LEFT_BEHIND.into()));
             }
         }
         Ok(())
@@ -2845,6 +2872,16 @@ const FOLDER_CLOSED: &str =
 const FOLDER_BUSY: &str = "Nothing ran: another operation is using a folder above or inside this \
                            one. Try again in a moment.";
 
+/// An approved file change not made, because a command that can write runs on the same folder.
+const FILE_BUSY: &str = "Nothing was written: a command that can change files is still running in \
+                         this folder. Try again once it has ended.";
+
+/// An operation not started, because the sandbox of an earlier one there can't be removed.
+const SANDBOX_LEFT_BEHIND: &str =
+    "Nothing was done: the sandbox of an earlier command in this folder, or in one above or inside \
+     it, could not be removed and may still be running. Ask the person to check that Docker or \
+     Podman is running, or to restart it, then try again.";
+
 /// An approved file change not made, because the folder at the grant's path is another folder
 /// than the one chosen.
 const NOT_WRITTEN_FOLDER_REPLACED: &str =
@@ -2857,8 +2894,13 @@ const NOT_WRITTEN_ACCESS_RULES: &str =
     "Nothing was written: the file's access rules could not be kept on its new copy, so it was \
      left as it was.";
 
+/// An approved file change not made, because the file itself may not be written.
+const NOT_WRITTEN_READ_ONLY: &str =
+    "Nothing was written: the file is read-only on this computer. Ask the person to allow changes \
+     to it, then try again.";
+
 /// An approved file change not made, because the folder would not let the new file take the old
-/// one's place.
+/// one's place, or another program holds the file open.
 const NOT_WRITTEN_IN_USE: &str =
     "Nothing was written: the folder would not let the file be replaced. Another program may have \
      it open; try again once it is closed.";
@@ -2963,10 +3005,27 @@ fn folders_without_links(path: &Path) -> std::io::Result<Vec<FolderId>> {
             (found.dev(), found.ino())
         });
         #[cfg(not(unix))]
-        ids.push(normalize_for_compare(folder));
+        ids.push(PathBuf::from(with_one_wsl_name(
+            &normalize_for_compare(folder).to_string_lossy(),
+        )));
     }
     ids.reverse();
     Ok(ids)
+}
+
+/// `path`, in lower case, with WSL's older server name (`\\wsl$`) as its current one, so both
+/// spellings of a folder compare the same.
+#[cfg(any(not(unix), test))]
+fn with_one_wsl_name(path: &str) -> String {
+    for server in [r"\\?\unc\", r"\\"] {
+        if let Some(rest) = path
+            .strip_prefix(server)
+            .and_then(|rest| rest.strip_prefix(r"wsl$\"))
+        {
+            return format!(r"{server}wsl.localhost\{rest}");
+        }
+    }
+    path.into()
 }
 
 fn owner_ids() -> (u32, u32) {
@@ -4957,8 +5016,41 @@ mod tests {
         MountedFolder {
             root: path.to_path_buf(),
             ids: folders_without_links(path).unwrap(),
+            identity: test_identity(path),
             writable,
         }
+    }
+
+    /// One folder is the same by any path to it, and by either name of WSL's server.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_is_the_same_however_its_path_is_spelled() {
+        let base = temp_root("host-access-same");
+        let (one, two) = (base.join("one"), base.join("two"));
+        for folder in [&one, &two] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        let running = mounted(&one, true);
+        assert!(running.is_same(&mounted(&one, false)));
+        assert!(!running.is_same(&mounted(&two, false)));
+        assert!(!running.is_same(&mounted(&base, false)));
+        // Where paths are all there is to compare, as on Windows, the identity still tells.
+        let mut elsewhere = mounted(&one, false);
+        elsewhere.root = base.join("another-path");
+        elsewhere.ids = mounted(&two, false).ids;
+        assert!(running.is_same(&elsewhere));
+        for (older, current) in [
+            (r"\\wsl$\ubuntu\srv", r"\\wsl.localhost\ubuntu\srv"),
+            (
+                r"\\?\unc\wsl$\ubuntu\srv",
+                r"\\?\unc\wsl.localhost\ubuntu\srv",
+            ),
+        ] {
+            assert_eq!(with_one_wsl_name(older), current);
+            assert_eq!(with_one_wsl_name(current), current);
+        }
+        assert_eq!(with_one_wsl_name(r"c:\wsl$\srv"), r"c:\wsl$\srv");
+        fs::remove_dir_all(base).unwrap();
     }
 
     /// A folder encloses another only when it is writable and the other is strictly inside it,
@@ -5059,7 +5151,7 @@ mod tests {
             .unwrap()
             .running
             .insert("op".into(), left);
-        assert_eq!(refused(&inner), Err(FOLDER_BUSY.into()));
+        assert_eq!(refused(&inner), Err(SANDBOX_LEFT_BEHIND.into()));
         assert_eq!(held(&inner), (true, true), "after its operation ended");
         // Known to be gone: the folder and the Bot are free.
         inner.forget_running("op");
@@ -7688,6 +7780,10 @@ mod seam {
         prepare_takes: Mutex<Duration>,
         /// The sandboxes `prepare` was asked for, and those `unprepare` let go of.
         prepared: Mutex<(Vec<String>, Vec<String>)>,
+        /// Whether `remove` fails, as an engine that does not answer.
+        remove_fails: std::sync::atomic::AtomicBool,
+        /// A file, and what it held as each sandbox was created.
+        watched: Mutex<Option<(PathBuf, Vec<String>)>>,
     }
 
     impl SandboxBackend for Recording {
@@ -7703,6 +7799,9 @@ mod seam {
             self.prepared.lock().unwrap().1.push(name.into());
         }
         fn create(&self, _: &HostAccessConfig, job: &SandboxJob<'_>) -> HostAccessResult<()> {
+            if let Some((file, held)) = self.watched.lock().unwrap().as_mut() {
+                held.push(fs::read_to_string(file).unwrap());
+            }
             self.asked.lock().unwrap().push(Asked::Create {
                 name: job.name.into(),
                 root: job.root.into(),
@@ -7723,6 +7822,9 @@ mod seam {
         }
         fn remove(&self, name: &str) -> HostAccessResult<()> {
             self.asked.lock().unwrap().push(Asked::Remove(name.into()));
+            if self.remove_fails.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(HostAccessError::Runtime("no answer".into()));
+            }
             Ok(())
         }
         fn verify_none_left(&self, _: &str) -> HostAccessResult<()> {
@@ -9173,6 +9275,7 @@ mod seam {
                 folder: MountedFolder {
                     root: broker.root.clone(),
                     ids: folders_without_links(&broker.root).unwrap(),
+                    identity: test_identity(&broker.root),
                     writable: false,
                 },
                 left_behind: false,
@@ -9189,6 +9292,166 @@ mod seam {
         let read = Broker::operation(HostOperationKind::ReadFile, Some("notes.txt"), None, false);
         assert!(broker.answer(&read).is_err());
         assert_eq!(broker.asked(), vec![]);
+    }
+
+    /// Another Bot's sandbox on `folder`, recorded as running.
+    fn run_on(broker: &Broker, folder: &Path, writable: bool, left_behind: bool) {
+        broker.inner.state.lock().unwrap().running.insert(
+            "op-other".into(),
+            RunningContainer {
+                name: "sandbox-other".into(),
+                operation_id: "op-other".into(),
+                actor_id: "actor-seam".into(),
+                grant_id: Some("grant-other".into()),
+                folder: MountedFolder {
+                    root: folder.into(),
+                    ids: folders_without_links(folder).unwrap(),
+                    identity: test_identity(folder),
+                    writable,
+                },
+                left_behind,
+            },
+        );
+    }
+
+    /// An approved change of `notes.txt` to `content`.
+    fn change_notes(broker: &Broker, content: &str) -> Result<String, String> {
+        let mut write =
+            Broker::operation(HostOperationKind::WriteFile, Some("notes.txt"), None, true);
+        write.content = Some(content.into());
+        broker.answer(&write)
+    }
+
+    /// No file is changed while a sandbox that can write runs on the same folder, one inside it or
+    /// one above it. Beside one that only reads the folder, or one on another folder, it is.
+    #[test]
+    fn a_file_is_not_changed_while_a_command_that_can_write_runs_there() {
+        let broker = Broker::new();
+        let notes = || fs::read_to_string(broker.root.join("notes.txt")).unwrap();
+        for folder in [
+            broker.root.join("sub"),
+            broker.root.parent().unwrap().to_path_buf(),
+            broker.root.clone(),
+        ] {
+            run_on(&broker, &folder, true, false);
+            let answer = change_notes(&broker, "changed\n");
+            println!("beside a writer on {folder:?}: {answer:?}, {:?}", notes());
+            assert!(answer.is_err(), "{folder:?}: {answer:?}");
+            assert_eq!(notes(), "hello\n", "{folder:?}");
+            assert!(!broker.root.join(BACKUP_FOLDER).exists(), "{folder:?}");
+        }
+        run_on(&broker, &broker.root, false, false);
+        let beside_reader = change_notes(&broker, "beside a reader\n");
+        assert!(beside_reader.is_ok(), "{beside_reader:?}");
+        assert_eq!(notes(), "beside a reader\n");
+        // A fresh folder: a backup is named by the second, so one file is changed once in each.
+        let broker = Broker::new();
+        run_on(&broker, &broker.outside, true, false);
+        let beside_another = change_notes(&broker, "beside another folder\n");
+        assert!(beside_another.is_ok(), "{beside_another:?}");
+    }
+
+    /// A command's sandbox counts until it is gone, not only until the command answered: a process
+    /// it left may still write. Removing it is tried again, and the file is changed once it worked.
+    #[test]
+    fn a_file_is_not_changed_until_the_sandbox_a_command_left_is_gone() {
+        use std::sync::atomic::Ordering;
+        let broker = Broker::new();
+        let notes = || fs::read_to_string(broker.root.join("notes.txt")).unwrap();
+        broker.backend.remove_fails.store(true, Ordering::SeqCst);
+        let command = Broker::operation(
+            HostOperationKind::RunCommand,
+            None,
+            Some("sleep 60 &"),
+            true,
+        );
+        assert!(broker.answer(&command).is_err());
+        let answer = change_notes(&broker, "changed\n");
+        println!("its sandbox not removed: {answer:?}, {:?}", notes());
+        assert!(answer.is_err(), "{answer:?}");
+        // The answer says what the person can do about it.
+        assert_eq!(answer, Err(SANDBOX_LEFT_BEHIND.to_string()));
+        assert_eq!(notes(), "hello\n");
+        broker.backend.remove_fails.store(false, Ordering::SeqCst);
+        assert!(change_notes(&broker, "changed\n").is_ok());
+        assert_eq!(notes(), "changed\n");
+    }
+
+    /// A file marked read-only is left as it is, and the answer says why.
+    #[test]
+    fn a_file_marked_read_only_is_not_changed() {
+        let broker = Broker::new();
+        let notes = broker.root.join("notes.txt");
+        let before = fs::metadata(&notes).unwrap();
+        let mut marked = before.permissions();
+        marked.set_readonly(true);
+        fs::set_permissions(&notes, marked).unwrap();
+        let answer = change_notes(&broker, "changed\n");
+        let held = fs::read_to_string(&notes).unwrap();
+        println!("a file marked read-only: {answer:?}, {held:?}");
+        let after = fs::metadata(&notes).unwrap();
+        let backed_up = broker.root.join(BACKUP_FOLDER).exists();
+        // Windows removes the folder only once the file in it can be changed again.
+        fs::set_permissions(&notes, before.permissions()).unwrap();
+        assert_eq!(held, "hello\n");
+        assert!(after.permissions().readonly());
+        assert_eq!(after.modified().unwrap(), before.modified().unwrap());
+        assert!(!backed_up);
+        assert_eq!(answer, Err(NOT_WRITTEN_READ_ONLY.to_string()));
+        assert!(change_notes(&broker, "changed\n").is_ok());
+    }
+
+    /// On Windows, a file another program holds open without sharing it is left as it is, and the
+    /// answer says that, not that the file is read-only.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_another_program_holds_open_is_said_to_be_in_use() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+        // Sharing nothing; reading; reading and writing, but not its replacement.
+        for shared in [0, FILE_SHARE_READ.0, FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0] {
+            let broker = Broker::new();
+            let notes = broker.root.join("notes.txt");
+            let held = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(shared)
+                .open(&notes)
+                .unwrap();
+            let answer = change_notes(&broker, "changed\n");
+            drop(held);
+            println!("held open, sharing {shared}: {answer:?}");
+            assert_eq!(answer, Err(NOT_WRITTEN_IN_USE.to_string()), "{shared}");
+            assert_eq!(fs::read_to_string(&notes).unwrap(), "hello\n", "{shared}");
+        }
+    }
+
+    /// A command that can write there starts only once a file change under way is done.
+    #[test]
+    fn a_command_that_can_write_starts_only_after_a_file_change_there() {
+        let broker = Broker::new();
+        let notes = broker.root.join("notes.txt");
+        *broker.backend.watched.lock().unwrap() = Some((notes, Vec::new()));
+        thread::scope(|scope| {
+            let change = scope.spawn(|| {
+                crate::folder_share::SLOW_PIECES.with(|slow| slow.set(Duration::from_millis(500)));
+                change_notes(&broker, "changed\n")
+            });
+            let started = Instant::now();
+            while !broker.root.join(BACKUP_FOLDER).exists() {
+                assert!(
+                    started.elapsed() < Duration::from_secs(20),
+                    "no change began"
+                );
+                thread::sleep(Duration::from_millis(5));
+            }
+            let command =
+                Broker::operation(HostOperationKind::RunCommand, None, Some("true"), true);
+            assert!(broker.answer(&command).is_ok());
+            assert!(change.join().unwrap().is_ok());
+        });
+        let watched = broker.backend.watched.lock().unwrap().take().unwrap();
+        println!("as the sandbox was created the file held {:?}", watched.1);
+        assert_eq!(watched.1, vec!["changed\n".to_string()]);
     }
 }
 
@@ -9893,6 +10156,7 @@ mod live {
                     folder: MountedFolder {
                         root: sandbox.root.clone(),
                         ids: folders_without_links(&sandbox.root).unwrap(),
+                        identity: test_identity(&sandbox.root),
                         writable: true,
                     },
                     left_behind,

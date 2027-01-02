@@ -224,6 +224,7 @@ const QT_FILE: u8 = 0x00;
 mod dotl {
     pub const ACCMODE: u32 = 0o3;
     pub const RDONLY: u32 = 0o0;
+    pub const WRONLY: u32 = 0o1;
     pub const CREATE: u32 = 0o100;
     pub const EXCL: u32 = 0o200;
     pub const TRUNC: u32 = 0o1000;
@@ -446,7 +447,10 @@ pub enum WriteRefusal {
     /// The file's access rules could not be given to its new copy or to its backup: its access
     /// list, or, on a file system without access lists, its Linux owner and mode.
     AccessRules,
-    /// The folder would not let the new file take the old one's place.
+    /// The file itself may not be written: it is marked read-only, or its rules don't allow it.
+    ReadOnly,
+    /// The folder would not let the new file take the old one's place, or another program holds
+    /// the file open.
     NotReplaced,
     /// The new file was moved to the file's name, or may have been, but the checks after the move
     /// failed (a network folder that dropped, say): the file may hold the new content, and its
@@ -611,8 +615,21 @@ pub fn write_file_pinned_within(
     let existing = match open_file(parent, &name, dotl::RDONLY) {
         Ok(existing) => Some(existing),
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) if held_open(&error) => {
+            return Err(WriteRefusal::NotReplaced.wrap("another program holds the file open", error))
+        }
         Err(error) => return Err(error),
     };
+    // The new file takes the old one's name, which asks only the folder's permission. So the old
+    // file's own is asked here: opened for writing, never made or emptied, and closed again. Any
+    // other failure, such as a program that holds it open, is left to the rename to answer.
+    if existing.is_some() {
+        if let Err(error) = open_file(parent, &name, dotl::WRONLY) {
+            if error.kind() == io::ErrorKind::PermissionDenied {
+                return Err(WriteRefusal::ReadOnly.wrap("the file may not be written", error));
+            }
+        }
+    }
     let mut new_name = b".openbot-new-".to_vec();
     new_name.extend_from_slice(backup);
     let temporary = component(&new_name).map_err(refused(&new_name))?;
@@ -796,6 +813,13 @@ impl Drop for MadeFolder<'_> {
             _ => {}
         }
     }
+}
+
+/// Whether `error` is Windows refusing to open a file because another program holds it open
+/// without sharing it, or has locked it. Never on Mac or Linux, where an open file can be opened.
+fn held_open(error: &io::Error) -> bool {
+    // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+    cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33))
 }
 
 /// Ok when the file at `name` in `dir` is still the one `before` describes, as its backup was
@@ -1241,6 +1265,13 @@ impl FolderIdentity {
     /// there is no identity, and the folder is refused.
     fn still_granted(&self, granted: &FolderIdentity) -> bool {
         self == granted
+    }
+
+    /// Whether this may be `other`, by volume and file number alone, so whatever path each was
+    /// opened by. On a volume with no serial number, two folders can read the same: enough to
+    /// make one wait for the other, never to grant one.
+    pub fn may_be(&self, other: &FolderIdentity) -> bool {
+        (self.volume, self.node) == (other.volume, other.node)
     }
 }
 
