@@ -426,7 +426,7 @@ for (const which of CASES) {
       expect(wheel).toEqual([]);
     });
 
-    test("Stop then Take control a moment apart does only the Stop", async () => {
+    test("a double click from Stop onto Take control does only the Stop", async () => {
       const { view, panel } = open(which);
       await sendAndRun(view);
       const [stopHere, take] = await waitFor(
@@ -436,16 +436,16 @@ for (const which of CASES) {
         ],
         { timeout: 8000 },
       );
-      fireEvent.click(stopHere);
-      // The second click of the double click, once the page has drawn the first.
+      fireEvent.click(stopHere, { detail: 1 });
+      // The second click of the double click (its detail counts 2), once the page has drawn the first.
       await act(async () => {});
-      fireEvent.click(take);
+      fireEvent.click(take, { detail: 2 });
       await waitFor(() => expect(stops).toHaveLength(1));
       await act(async () => {});
       expect(wheel).toEqual([]);
     });
 
-    test("Take control then Stop a moment apart does only the take", async () => {
+    test("a double click from Take control onto Stop does only the take", async () => {
       const { view, panel } = open(which);
       await sendAndRun(view);
       const take = await waitFor(
@@ -455,10 +455,12 @@ for (const which of CASES) {
         },
         { timeout: 8000 },
       );
-      fireEvent.click(take);
+      fireEvent.click(take, { detail: 1 });
       await act(async () => {});
-      // Stop, wherever it is drawn now: beside Take control, or beside Hand back once the take went.
-      fireEvent.click(panel().getByRole("button", { name: "Stop the Bot" }));
+      // The double click's second click on Stop, wherever it is drawn now: beside Take control, or beside Hand back.
+      fireEvent.click(panel().getByRole("button", { name: "Stop the Bot" }), {
+        detail: 2,
+      });
       await waitFor(() =>
         expect(wheel).toEqual([
           `POST /api/v2/organizations/default/computers/${which.bot}/control/request`,
