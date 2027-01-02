@@ -28,8 +28,7 @@ export const NOT_SENT = FAILURE_WORDS.notSent.words;
  * a run already took it (another tab's, a moment ago), or this Bot is still working in the
  * conversation. Said, never swallowed: a press that does nothing and says nothing reads as broken.
  */
-export const NOT_SENT_AGAIN =
-  "This message didn't go again. It's already been sent, or this Bot is still working on it.";
+export const NOT_SENT_AGAIN = FAILURE_WORDS.notSentAgain.words;
 
 export type Unsent = {
   /** What the notice says, with the server's code where it refused. */
