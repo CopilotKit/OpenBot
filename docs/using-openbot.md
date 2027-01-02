@@ -172,8 +172,9 @@ type, it lists your four most recent conversations and the places you go most: a
 you're looking at, **New Subthread**, **Inbox**, **All routines**, **Explore Bots**, **Global
 settings**, and that Bot's tasks and routines. Type two characters or more and it finds Bots, your
 conversations (each naming its Bot and where the words were), files in your conversations by name,
-where your OpenBot offers it, and the pages and actions whose name matches. Use the arrow keys and
-Enter, or press a row. **Show more conversations** lists more. A conversation found by its first
+where your OpenBot offers it, and the pages and actions whose name, or another word for them,
+matches: **brief**, **morning brief**, **needs you** or **to-dos** finds **Inbox**, where your morning
+brief's items are. Use the arrow keys and Enter, or press a row. **Show more conversations** lists more. A conversation found by its first
 message or its last one quotes the words it found ("Research · Last message · …the launch numbers")
 and, where your OpenBot offers it, opens at that message, marked. One found by its name opens as
 usual.
@@ -357,7 +358,7 @@ the list to continue from the first new row.
   everyone else keeps it, with everything said in it, and someone else in it owns it from then on.
   You can't undo it. Nobody can delete a shared conversation for everyone in it.
   **Leave conversation** asks first, and while others are in it, tells you to make someone else the
-  owner in **People in this conversation** first.
+  owner in **People in this group** first.
 - Inside the conversation, **Conversation options** (the **...** at the end of its top bar) opens
   **Subthread options**: **Back to** its Bot (the first Bot it was started with, or the first of its
   Bots you can use when that one isn't yours, or **Back to Home** when none of its Bots is yours),
@@ -1774,6 +1775,10 @@ reflow as you drag. The conversation keeps at least 400 pixels and the panel 320
   Home and End take it as far as it goes either way.
 - The width is kept on this device for each kind of panel, after a reload too: widening the
   Computer doesn't widen the canvas.
+
+Where your organization has the new design, the panel's edge has a grip (**Toggle wider panel**)
+instead: drag it to make the panel wider or narrower, press it to switch between a wide panel and
+the usual width, or focus it and use the left and right arrows.
 
 On a window too narrow for both, the panel opens over the conversation instead, and has no line to
 drag.
@@ -3743,7 +3748,7 @@ A Bot someone else brought in is drawn in its own colour, even if it isn't one o
 deleted their account says **Deleted user**; **Someone who left** appears only where your OpenBot can't say who it was,
 such as an OpenBot from before names were kept.
 
-In **People in this conversation**, the person who owns a shared conversation sees "Owner" under their name. If you
+In **People in this group**, the person who owns a shared conversation sees "Owner" under their name. If you
 own it, each person in it has **Make owner** beside their name. Tap it, then **Make owner** again to confirm, and they
 own it from then on: they decide who is in the conversation, and you stay in it like anyone else, so you can now leave
 it. The sheet says who the owner is now, and everyone in the conversation sees a line saying who made whom the owner.
