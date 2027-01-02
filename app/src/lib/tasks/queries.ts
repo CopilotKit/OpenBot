@@ -112,6 +112,12 @@ export type BotTask = {
    * somebody else is named "Private agent".
    */
   agent?: { id: string; name: string } | null;
+  /**
+   * Another of the person's Bots its work went to: the first its thread asked, or ran a subagent as,
+   * whether or not the person tagged it. Null when it reached none; absent from a server that doesn't
+   * say. Its orb sits beside the Bot's on the task's row.
+   */
+  with?: { id: string; name: string } | null;
   /** The latest thing the person told it directly in its conversation, unasked. See `TaskSteer`. */
   steer?: { text: string; at: string } | null;
   /**

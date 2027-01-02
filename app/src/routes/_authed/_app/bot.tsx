@@ -30,8 +30,12 @@ import { useActiveBot } from "@/lib/copilot/active-bot";
 import { useBotActivity } from "@/lib/copilot/bot-activity";
 import { useBotAgentReady } from "@/lib/copilot/bot-agent";
 import { useBotThread } from "@/lib/copilot/bot-thread";
+import {
+  failedTurnWords,
+  invitesSendingAgain,
+} from "@/lib/copilot/failed-turn-words";
 import { LiveThreadUpdates } from "@/lib/copilot/live-thread-updates";
-import { useStoppedTurn } from "@/lib/copilot/stopped-turn";
+import { endingSaying, useStoppedTurn } from "@/lib/copilot/stopped-turn";
 import { useNoBotComputers } from "@/lib/deployment/queries";
 import { failureSaid, isHeld, loadFailure } from "@/lib/load-failure";
 import { searchTextEntry } from "@/lib/search-text";
@@ -313,7 +317,19 @@ function BotConversation({ agentId, name }: { agentId: string; name: string }) {
               data-testid="bot-chat-stopped"
               role="alert"
             >
-              {failureSaid(stopped)}
+              {/*
+               * Said by the rule every failed turn is said by (`failedTurnWords`): one that did
+               * work, or isn't known not to have, says to check; this bar offers no Try again.
+               */}
+              {failureSaid(
+                endingSaying(
+                  stopped,
+                  failedTurnWords(stopped, {
+                    triesAgain: false,
+                    invites: invitesSendingAgain(stopped),
+                  }),
+                ),
+              )}
             </p>
             {/* A run refused because the organization needs a card is answered here. */}
             <AddCardButton />

@@ -10,6 +10,7 @@ import type { TaskReconnect } from "./taskReconnect";
 import type { TaskStatus } from "./taskStatus";
 import type { TaskSteer } from "./taskSteer";
 import type { TaskSuccessRecord } from "./taskSuccessRecord";
+import type { TaskWith } from "./taskWith";
 
 /**
  * A piece of work a Bot does for a person in a conversation of its own.
@@ -24,6 +25,11 @@ export interface Task {
    * @nullable
    */
   agent?: TaskAgent;
+  /**
+   * Another of the person's Bots the task's work went to: the first Bot its thread asked, or ran a subagent as, once that was under way. Null when it reached no other Bot, or that Bot was deleted since. Absent from a server that does not say.
+   * @nullable
+   */
+  with?: TaskWith;
   /** The task's own conversation, where the person reads it and replies. */
   conversationId: string;
   /**

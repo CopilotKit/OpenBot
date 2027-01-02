@@ -43,6 +43,7 @@ import {
   type Waiting,
 } from "./driver";
 import { DriverBar } from "./driver-bar";
+import { handRowsUnder } from "./hand-row";
 import { BackToBot, ChatMenu, MainChatTitle, SubthreadTitle } from "./heading";
 import { readSubthreadJob, type SubthreadJob } from "./job-end-rows";
 import { type ChatPaint, useChatPaint } from "./paint";
@@ -121,6 +122,11 @@ export type MainChat = {
   paint?: ChatPaint;
   /** Left out of the transcript. */
   hidden?: ReadonlySet<string>;
+  /** The hand-off rows under a message (the jobs it is the live mention of), and whether its tool count goes. */
+  handRows?: (message: ConversationMessage) => {
+    jobs: readonly string[];
+    noCount: boolean;
+  };
   /** The message the unread line is drawn above, and its words. */
   divider?: { at: string; label: DividerLabel };
   /** What Send does with the tagged Bots, or null for an ordinary message. */
@@ -236,9 +242,20 @@ export function useMainChat(input: MainChatInput): MainChat {
         : [],
     [on, input.messages, tags],
   );
-  const hidden = useMemo(
-    () => hiddenIds(shownWork(entries, ALWAYS_OPEN, NEVER)),
+  const shown = useMemo(
+    () => shownWork(entries, ALWAYS_OPEN, NEVER),
     [entries],
+  );
+  const hidden = useMemo(() => hiddenIds(shown), [shown]);
+  // The hand-off rows under a message, and whether its tool count goes (./hand-row.ts).
+  const handRows = useCallback(
+    (message: ConversationMessage) =>
+      handRowsUnder(
+        message,
+        tags.get(message.id) ?? null,
+        shown.get(message.id),
+      ),
+    [tags, shown],
   );
 
   /*
@@ -389,6 +406,7 @@ export function useMainChat(input: MainChatInput): MainChat {
     leadId: place.lead,
     isMain: place.kind === "main",
     hidden,
+    handRows,
     ...(divider
       ? (() => {
           const at = dividerRow(

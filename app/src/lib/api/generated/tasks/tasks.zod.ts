@@ -96,6 +96,15 @@ export const ListTasksResponse = zod.object({
           .describe(
             "The agent doing the work, when the Bot handed it to one of the agents it may use. Null for a task the Bot does itself, which is every task before agents were a list. Absent from a server that does not name it.",
           ),
+        with: zod
+          .object({
+            id: zod.string().describe("The Bot's id."),
+            name: zod.string().describe("What the Bot is called now."),
+          })
+          .nullish()
+          .describe(
+            "Another of the person's Bots the task's work went to: the first Bot its thread asked, or ran a subagent as, once that was under way. Null when it reached no other Bot, or that Bot was deleted since. Absent from a server that does not say.",
+          ),
         conversationId: zod
           .string()
           .describe(
@@ -399,6 +408,15 @@ export const GetTaskResponse = zod.object({
         .nullish()
         .describe(
           "The agent doing the work, when the Bot handed it to one of the agents it may use. Null for a task the Bot does itself, which is every task before agents were a list. Absent from a server that does not name it.",
+        ),
+      with: zod
+        .object({
+          id: zod.string().describe("The Bot's id."),
+          name: zod.string().describe("What the Bot is called now."),
+        })
+        .nullish()
+        .describe(
+          "Another of the person's Bots the task's work went to: the first Bot its thread asked, or ran a subagent as, once that was under way. Null when it reached no other Bot, or that Bot was deleted since. Absent from a server that does not say.",
         ),
       conversationId: zod
         .string()
@@ -819,6 +837,15 @@ export const ResolveTaskResponse = zod.object({
         .describe(
           "The agent doing the work, when the Bot handed it to one of the agents it may use. Null for a task the Bot does itself, which is every task before agents were a list. Absent from a server that does not name it.",
         ),
+      with: zod
+        .object({
+          id: zod.string().describe("The Bot's id."),
+          name: zod.string().describe("What the Bot is called now."),
+        })
+        .nullish()
+        .describe(
+          "Another of the person's Bots the task's work went to: the first Bot its thread asked, or ran a subagent as, once that was under way. Null when it reached no other Bot, or that Bot was deleted since. Absent from a server that does not say.",
+        ),
       conversationId: zod
         .string()
         .describe(
@@ -1126,6 +1153,15 @@ export const ReopenTaskResponse = zod.object({
         .nullish()
         .describe(
           "The agent doing the work, when the Bot handed it to one of the agents it may use. Null for a task the Bot does itself, which is every task before agents were a list. Absent from a server that does not name it.",
+        ),
+      with: zod
+        .object({
+          id: zod.string().describe("The Bot's id."),
+          name: zod.string().describe("What the Bot is called now."),
+        })
+        .nullish()
+        .describe(
+          "Another of the person's Bots the task's work went to: the first Bot its thread asked, or ran a subagent as, once that was under way. Null when it reached no other Bot, or that Bot was deleted since. Absent from a server that does not say.",
         ),
       conversationId: zod
         .string()
@@ -1435,6 +1471,15 @@ export const RetryTaskResponse = zod.object({
         .describe(
           "The agent doing the work, when the Bot handed it to one of the agents it may use. Null for a task the Bot does itself, which is every task before agents were a list. Absent from a server that does not name it.",
         ),
+      with: zod
+        .object({
+          id: zod.string().describe("The Bot's id."),
+          name: zod.string().describe("What the Bot is called now."),
+        })
+        .nullish()
+        .describe(
+          "Another of the person's Bots the task's work went to: the first Bot its thread asked, or ran a subagent as, once that was under way. Null when it reached no other Bot, or that Bot was deleted since. Absent from a server that does not say.",
+        ),
       conversationId: zod
         .string()
         .describe(
@@ -1742,6 +1787,15 @@ export const StopTaskResponse = zod.object({
         .nullish()
         .describe(
           "The agent doing the work, when the Bot handed it to one of the agents it may use. Null for a task the Bot does itself, which is every task before agents were a list. Absent from a server that does not name it.",
+        ),
+      with: zod
+        .object({
+          id: zod.string().describe("The Bot's id."),
+          name: zod.string().describe("What the Bot is called now."),
+        })
+        .nullish()
+        .describe(
+          "Another of the person's Bots the task's work went to: the first Bot its thread asked, or ran a subagent as, once that was under way. Null when it reached no other Bot, or that Bot was deleted since. Absent from a server that does not say.",
         ),
       conversationId: zod
         .string()
@@ -2064,6 +2118,15 @@ export const RedirectTaskResponse = zod.object({
         .nullish()
         .describe(
           "The agent doing the work, when the Bot handed it to one of the agents it may use. Null for a task the Bot does itself, which is every task before agents were a list. Absent from a server that does not name it.",
+        ),
+      with: zod
+        .object({
+          id: zod.string().describe("The Bot's id."),
+          name: zod.string().describe("What the Bot is called now."),
+        })
+        .nullish()
+        .describe(
+          "Another of the person's Bots the task's work went to: the first Bot its thread asked, or ran a subagent as, once that was under way. Null when it reached no other Bot, or that Bot was deleted since. Absent from a server that does not say.",
         ),
       conversationId: zod
         .string()
