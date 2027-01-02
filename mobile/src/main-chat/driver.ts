@@ -114,4 +114,5 @@ export {
   handBackDetail,
   handBackSummary,
   handBackTitle,
+  handBackWork,
 } from "../shared-copy/hand-back-words";
