@@ -890,6 +890,95 @@ describe.skipIf(!asked)("the decision dock", () => {
       );
     }, 120_000);
 
+    /*
+     * A Bot that asks two questions in one step has both waiting together: the dock shows one at a
+     * time (R45), with its counter, never one with a count of 1 while two wait.
+     */
+    for (const theme of ["light", "dark"] as const)
+      test(`two questions asked in one step read 1 of 2, and each answered brings the next into its place, ${theme}, in ${engine}`, async () => {
+        const CITY = "Which city should the offsite be in?";
+        const DAY = "Which day should the offsite start?";
+        const answerTo = (question: string) =>
+          question === CITY ? "Lisbon" : "Monday";
+        const step = {
+          taskId: null,
+          runId: "run-offsite",
+          title: null,
+          state: "waiting",
+          canStop: false,
+        };
+        for (const window of [WIDE, PHONE]) {
+          api.answers = [];
+          api.requests = [
+            request({
+              id: "offsite-city",
+              subject: CITY,
+              options: ["Lisbon", "Porto"],
+              toolCallId: "call-city",
+              job: step,
+            }),
+            request({
+              id: "offsite-day",
+              subject: DAY,
+              options: ["Monday", "Friday"],
+              toolCallId: "call-day",
+              job: step,
+            }),
+          ];
+          const phone = window === PHONE;
+          const page = await open(engine, window, theme, phone);
+          await docked(page);
+          const count = () =>
+            dock(page).evaluate((element) => element.getAttribute("data-count"));
+          // The counter that pages the dock, by what it controls: the list of every request.
+          const counter = dock(page).locator(
+            'button[aria-controls="request-rows"]',
+          );
+          // Both wait, one shown at a time, with its counter.
+          await expectSettled(count).toBe("2");
+          await expectSettled(() => counter.getAttribute("aria-label")).toBe(
+            "1 / 2, show all requests",
+          );
+          expect(await counter.getAttribute("aria-expanded")).toBe("false");
+          const shown = (await heading(page).textContent()) ?? "";
+          expect([CITY, DAY]).toContain(shown);
+          const next = shown === CITY ? DAY : CITY;
+          await shoot(
+            page,
+            shots,
+            `dock-two-questions-${engine}-${theme}-${window.width}`,
+          );
+
+          // The first answered: the other takes its place, and the counter is gone.
+          await dock(page)
+            .getByRole("button", { name: answerTo(shown), exact: true })
+            .click();
+          await expectSettled(() => api.answers.length).toBe(1);
+          await expectSettled(count).toBe("1");
+          await expectSettled(() => counter.count()).toBe(0);
+          await expectSettled(() => heading(page).textContent()).toBe(next);
+          await shoot(
+            page,
+            shots,
+            `dock-two-questions-second-${engine}-${theme}-${window.width}`,
+          );
+
+          // The second answered: nothing waits, and the dock takes no room.
+          await dock(page)
+            .getByRole("button", { name: answerTo(next), exact: true })
+            .click();
+          await expectSettled(() => api.answers.length).toBe(2);
+          await expectSettled(() =>
+            page.locator('[data-slot="request-dock"]').count(),
+          ).toBe(0);
+          expect(api.answers.map((one) => one.body)).toEqual([
+            { version: 1, response: answerTo(shown) },
+            { version: 1, response: answerTo(next) },
+          ]);
+          await page.close();
+        }
+      }, 150_000);
+
     test(`an approval shows its tool's own body, as the conversation's card does, light and dark, in ${engine}`, async () => {
       // A settings change asked of the person carries its preview in the approval's target, as the
       // server writes it; the dock draws the same body the conversation's card draws for that tool.

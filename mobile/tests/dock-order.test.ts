@@ -45,6 +45,8 @@ const renewals = item("req_renewals", "2026-12-31T09:12:04Z");
 const slackPost = item("req_slack_post", "2026-12-31T09:14:40Z");
 const budget = item("req_budget_limit", "2026-12-31T09:02:11Z");
 const invoice = item("req_invoice", "2026-12-31T09:20:00Z");
+const offsiteCity = item("req_offsite_city", "2027-01-02T04:57:59.879Z");
+const offsiteDay = item("req_offsite_day", "2027-01-02T04:57:59.881Z");
 
 /** Every scenario: the steps the person and the server take, from an empty dock. */
 const SCENARIOS: Record<string, DockAction[]> = {
@@ -198,6 +200,14 @@ const SCENARIOS: Record<string, DockAction[]> = {
     { type: "sync", items: [renewals] },
     { type: "sync", items: [] },
   ],
+  // A Bot asked two questions in one step: both wait, raised a moment apart.
+  "two questions of one step: 1 of 2, each answered brings the next into its place":
+    [
+      { type: "sync", items: [offsiteCity, offsiteDay] },
+      // The one shown (the newer) is answered.
+      { type: "sync", items: [offsiteCity] },
+      { type: "sync", items: [] },
+    ],
 };
 
 const run = (reducer: typeof dockReducer, steps: DockAction[]) => {
@@ -303,6 +313,26 @@ describe("the dock's order", () => {
       ] ?? [],
     );
     expect(opened?.selectedId).toBe("req_budget_limit");
+  });
+
+  // The dock draws its counter ("1 / 2, show all requests") while more than one waits.
+  test("two questions of one step read 1 of 2; answered, the other takes its place and the counter goes", () => {
+    const [both, one, none] = run(
+      dockReducer,
+      SCENARIOS[
+        "two questions of one step: 1 of 2, each answered brings the next into its place"
+      ] ?? [],
+    );
+    expect(both?.order).toEqual(["req_offsite_day", "req_offsite_city"]);
+    expect(both?.selectedId).toBe("req_offsite_day");
+    expect(both && dockPaging(both)).toMatchObject({ position: 1, total: 2 });
+    expect(one?.order).toEqual(["req_offsite_city"]);
+    expect(one?.selectedId).toBe("req_offsite_city");
+    expect(one && dockPaging(one)).toMatchObject({ position: 1, total: 1 });
+    expect(none?.order).toEqual([]);
+    expect(countNews(0, 2, "Which day should the offsite start?")).toBe(
+      "2 requests pending. Which day should the offsite start?",
+    );
   });
 
   test("what is shown keeps its place; a new request joins after, never taking the selection", () => {
