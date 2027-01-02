@@ -79,6 +79,7 @@ import {
   BrowserWaitFor,
 } from "@/components/computer/help-request-card";
 import { STILL_STARTING_DETAIL } from "@/components/computer/terminal-block";
+import { ConnectorResultCards, InWorkFold } from "@/components/connector-cards";
 import { ChatFold } from "@/components/gallery/fold";
 import {
   ArgumentsArrivingContext,
@@ -3558,6 +3559,13 @@ export function drawnAsSteps(
   return openAmongRows && (name.startsWith("mcp__") || !isDrawn(name));
 }
 
+/** The calls among a folded line's rows, in order: a run of lines' steps, and a call drawn alone. */
+function callsIn(rows: readonly { item: TranscriptItem }[]) {
+  return rows.flatMap(({ item }) =>
+    item.kind === "tools" ? item.steps : item.kind === "tool" ? [item] : [],
+  );
+}
+
 /*
  * Exported for the lines of a shared conversation and a group (`BotTurnSteps`, turn-steps.tsx): every
  * conversation draws a Bot's tool calls through this one row, so a chart, a card or a file is the
@@ -3654,6 +3662,12 @@ export const ToolRow = memo(function ToolRow({
               />
             )}
           </Arriving>
+          {/*
+           * An app's answer, drawn as its card under the row that read it (`ConnectorResultCards`):
+           * a calendar's events as a day's agenda, emails as a mailbox's rows. Inside a turn's folded
+           * line none is drawn here: the line draws its steps' cards under itself.
+           */}
+          <ConnectorResultCards calls={steps} />
         </ToolRenderBoundary>
       </TurnInFlightContext.Provider>
     </CutOffWordContext.Provider>
@@ -5457,48 +5471,60 @@ export function ChatTranscript({
               ? { waiting: retryingWords }
               : {})}
           >
-            {work.rows.map((row, at) => {
-              // Steps the Bot's words had split into rows of their own sit as one list: its words
-              // are drawn outside this line, and the gap they left says nothing in here. Only rows
-              // drawn alike: a card is not a step. In a conversation every run of steps is drawn
-              // open, as a list (`drawnAsSteps`); in a task's thread, only an app's are joined.
-              const above = work.rows[at - 1];
-              const listOfSteps = (item: TranscriptItem) =>
-                item.kind === "tools" &&
-                drawnAsSteps(item.steps, isDrawn, {
-                  folds: true,
-                  openAmongRows: true,
-                });
-              const shape = taskThread ? stepsShape(row.item) : "list";
-              const joins =
-                above !== undefined &&
-                (taskThread
-                  ? stepsShape(above.item) === shape &&
-                    rowApps(above.item).last !== undefined &&
-                    rowApps(row.item).first !== undefined
-                  : listOfSteps(above.item) && listOfSteps(row.item));
-              const content = rowContent(row.item, row.index, !taskThread);
-              /*
-               * What the Bot said on the way, among its steps in a conversation's line: its own
-               * words, quieter than its answer, as the steps' rows are.
-               */
-              const drawn =
-                !taskThread &&
-                row.item.kind === "text" &&
-                row.item.role === "assistant" ? (
-                  <div className="text-muted-foreground text-sm [&_*]:text-inherit">
-                    {content}
-                  </div>
-                ) : (
-                  content
+            <InWorkFold.Provider value={true}>
+              {work.rows.map((row, at) => {
+                // Steps the Bot's words had split into rows of their own sit as one list: its words
+                // are drawn outside this line, and the gap they left says nothing in here. Only rows
+                // drawn alike: a card is not a step. In a conversation every run of steps is drawn
+                // open, as a list (`drawnAsSteps`); in a task's thread, only an app's are joined.
+                const above = work.rows[at - 1];
+                const listOfSteps = (item: TranscriptItem) =>
+                  item.kind === "tools" &&
+                  drawnAsSteps(item.steps, isDrawn, {
+                    folds: true,
+                    openAmongRows: true,
+                  });
+                const shape = taskThread ? stepsShape(row.item) : "list";
+                const joins =
+                  above !== undefined &&
+                  (taskThread
+                    ? stepsShape(above.item) === shape &&
+                      rowApps(above.item).last !== undefined &&
+                      rowApps(row.item).first !== undefined
+                    : listOfSteps(above.item) && listOfSteps(row.item));
+                const content = rowContent(row.item, row.index, !taskThread);
+                /*
+                 * What the Bot said on the way, among its steps in a conversation's line: its own
+                 * words, quieter than its answer, as the steps' rows are.
+                 */
+                const drawn =
+                  !taskThread &&
+                  row.item.kind === "text" &&
+                  row.item.role === "assistant" ? (
+                    <div className="text-muted-foreground text-sm [&_*]:text-inherit">
+                      {content}
+                    </div>
+                  ) : (
+                    content
+                  );
+                return (
+                  <Fragment key={row.item.id}>
+                    {joins ? (
+                      <div className={JOINED[shape]}>{drawn}</div>
+                    ) : (
+                      drawn
+                    )}
+                  </Fragment>
                 );
-              return (
-                <Fragment key={row.item.id}>
-                  {joins ? <div className={JOINED[shape]}>{drawn}</div> : drawn}
-                </Fragment>
-              );
-            })}
+              })}
+            </InWorkFold.Provider>
           </WorkedFor>
+          {/*
+           * WHAT THE APPS ANSWERED STAYS IN VIEW, FOLDED OR NOT. The steps fold into the line; the
+           * events, emails and files they read are part of the answer, drawn as their cards under it
+           * and above the Bot's words, as Claude and ChatGPT draw an app's card above its reply.
+           */}
+          <ConnectorResultCards calls={callsIn(work.rows)} />
           {replyEnded !== undefined && replyCopy !== undefined ? (
             <ReplyActions
               copy={replyCopy}

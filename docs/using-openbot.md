@@ -1587,6 +1587,16 @@ Every Bot, the ones you connect included, picks one of three ways to answer:
 Every drawn answer has a **Make this an artifact** button under it. Press it to keep that answer as
 an artifact you can edit and share.
 
+### What a Bot read from your apps
+
+When a Bot reads your apps, the conversation shows what it read as a card of its own, whichever Bot
+asked and whichever model it runs on: a calendar's events by day and time, emails, chat messages,
+files and folders, pages, tasks and issues, or contacts. The card sits above the Bot's answer,
+under the app's name and logo, and each row opens the item in its app. A card made from a change
+(an event the Bot added, say) is marked **Updated**. The Bot's own words then give you the takeaway,
+without listing the same things again. The card is there again when you come back to the
+conversation. In Slack and Teams, where no card is shown, the Bot answers in words.
+
 ### Turn drawings off
 
 Tell the Bot "answer in text". It answers in words for the rest of that conversation.
