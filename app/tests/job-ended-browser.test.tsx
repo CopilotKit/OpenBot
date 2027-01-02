@@ -537,12 +537,19 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
             running: 0,
           };
           // Shot first, its steps opened, so a build where they read otherwise is seen as well as failed.
-          const opened = () =>
-            page
-              .locator('[data-slot="worked-for"] details[open]')
+          const opened = async () => {
+            await page.evaluate(() => {
+              for (const fold of document.querySelectorAll(
+                '[data-slot="worked-for"] > details, [data-slot="worked-for"] details',
+              ))
+                if (fold instanceof HTMLDetailsElement) fold.open = true;
+            });
+            await page
+              .locator('[data-slot="worked-for"] [data-cut-off]')
               .first()
               .waitFor({ timeout: 4_000 })
               .catch(() => undefined);
+          };
           await reads();
           await opened();
           await styleConversation(page);
