@@ -98,8 +98,13 @@ export function useCoordinator() {
  * (shared/coordinator.ts). Today's design lists every Bot, as before, and reads nothing for this.
  *
  * `ready` is false until that answer is in: a list waits for it, so the Bot is never drawn and then
- * taken away. A read that fails counts as answered, and the list shows every Bot rather than none;
- * it stays answered while the failed read is asked again, so the list is never taken down for it.
+ * taken away. A read that fails counts as answered, and the list shows every Bot rather than none.
+ * Answered once stays answered: a failed read has no data, so reading it again puts it back in
+ * TanStack Query's `pending`, and every observer that mounts reads a failed read again
+ * (`retryOnMount`). A list whose rows read the rule too hid itself on each such read, which mounted
+ * its rows again, which read it again: Routines for all Bots never showed its routines while the
+ * read failed. So `ready` is `readSettled` (lib/settled-read.ts: answered or failed at least once),
+ * never `!isPending`.
  */
 export function useListedBot(): Listed {
   const redesign = useRedesign();
@@ -126,7 +131,6 @@ export function useListedBot(): Listed {
       ),
     [redesign, ids, conversationId],
   );
-  // Settled once answered or failed, and kept so while a failed read is asked again (settled-read.ts).
   const ready = !redesign || readSettled(state);
   return useMemo(
     () => ({
