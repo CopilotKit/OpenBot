@@ -6,6 +6,10 @@ import type { ComposerDraft } from "@/components/channels/composer/draft";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { problem } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
+import { signedInForEachTest } from "./signed-in";
+
+// Somebody signed in: what the page keeps of theirs is kept as theirs (tests/signed-in.ts).
+signedInForEachTest();
 
 /**
  * SEND NOW ON A QUEUED MESSAGE STOPS THE TURN AND SENDS THAT MESSAGE NEXT, ON ITS OWN.

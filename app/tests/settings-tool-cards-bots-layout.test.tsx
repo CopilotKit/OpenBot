@@ -11,6 +11,7 @@ import { teamBotOf } from "./bots-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
 import { style } from "./page-style";
 import { test } from "./renderer-crash";
@@ -95,8 +96,24 @@ const PUBLISHED = teamBotOf("bot_scout", "Scout", {
   assignedGroups: ["team:team_sales"],
 });
 
+/** The person's organizations, as the server lists them (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(
+  [
+    {
+      id: "default",
+      slug: "northwind",
+      name: "Northwind Freight",
+      role: "admin",
+      personal: false,
+    },
+  ],
+  { canCreate: true },
+);
+
 /** What the API answers for one read, or undefined for an address these screens never ask. */
 function answer(path: string): unknown {
+  const listed = ORGANIZATIONS.answer(path);
+  if (listed) return listed;
   if (path === `${ORGANIZATION}/deployment`) return deploymentBody();
   if (path === `${ORGANIZATION}/people/me`)
     return {
@@ -113,22 +130,6 @@ function answer(path: string): unknown {
         removable: one !== DANA,
         assignableRoles: [],
       })),
-      nextCursor: null,
-    };
-  if (path === "/api/v2/people/me/organizations")
-    return {
-      organizations: [
-        {
-          id: "default",
-          slug: "northwind",
-          name: "Northwind Freight",
-          role: "admin",
-          active: true,
-          personal: false,
-          joinedAt: "2026-11-01T09:00:00.000Z",
-        },
-      ],
-      canCreate: true,
       nextCursor: null,
     };
   if (path === `${ORGANIZATION}/teams`)

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import type { StartOutcome } from "./LocalIntelligence";
 import type { LocalConnection, LocalReport } from "./localEvalCli";
+import { mockModuleForThisFile } from "./moduleMock";
 
 type Invoke = (command: string, args?: unknown) => Promise<unknown>;
 
@@ -23,7 +24,7 @@ let localSteps: unknown = null;
 /** What the window told the log as each `run_local_eval` answer reached it. */
 const answerNotes: unknown[] = [];
 
-mock.module("@tauri-apps/api/core", () => ({
+await mockModuleForThisFile("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: unknown) => {
     // The engine already answers here: these tests are about the CLI calls after it. Waking a
     // stopped engine is App.test.tsx's "relaunch with Docker Desktop quit".

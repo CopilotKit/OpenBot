@@ -21,7 +21,6 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { authKeys, currentUserQueryOptions } from "@/lib/auth/queries";
 import { rememberSignedIn, wasSignedIn } from "@/lib/auth/was-signed-in";
 import { askWhetherOpenBotAnswers } from "@/lib/deployment/queries";
@@ -31,6 +30,7 @@ import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as SignRoute } from "@/routes/sign";
+import { OrganizationsServed } from "./organizations-served";
 import { nativeFetch, pageFetch } from "./page-fetch";
 import { settleReactWork } from "./settle-react-work";
 
@@ -79,8 +79,20 @@ const json = (status: number, body: unknown) =>
     headers: { "content-type": "application/problem+json" },
   });
 
+/** The person's organizations, as the server lists them (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(() => [
+  {
+    id: "org_acme",
+    slug: "acme",
+    name: "Acme",
+    role: "member",
+    personal: false,
+  },
+]);
+
 async function answer(request: Request): Promise<Response> {
   const path = new URL(request.url).pathname;
+  const listed = ORGANIZATIONS.answer(request);
   asked.push(path);
   if (answering === "portal")
     return new NativeResponse(
@@ -152,23 +164,7 @@ async function answer(request: Request): Promise<Response> {
       code: "AUTH_UNAUTHENTICATED",
       detail: "Authentication required.",
     });
-  if (path === "/api/v2/people/me/organizations")
-    return NativeResponse.json(
-      ListOrganizationsResponse.parse({
-        organizations: [
-          {
-            id: "org_acme",
-            slug: "acme",
-            name: "Acme",
-            role: "member",
-            active: true,
-            personal: false,
-          },
-        ],
-        canCreate: false,
-        nextCursor: null,
-      }),
-    );
+  if (listed) return NativeResponse.json(listed);
   if (path === "/api/v2/organizations/org_acme/people/me")
     return NativeResponse.json({
       person: {
@@ -262,9 +258,11 @@ beforeEach(async () => {
   asked = [];
   shellCalls = [];
   globalThis.fetch = networkFetch();
+  // A page just loaded: no organization is known until the person's list answers. The server here
+  // serves Acme alone, so the window never starts in another.
+  setCurrentOrganization(undefined);
   // Whatever an earlier test left, OpenBot answered the last request.
   await askWhetherOpenBotAnswers();
-  setCurrentOrganization(undefined);
   queryClient.clear();
   localStorage.clear();
   // Somebody who was signed in when this browser last used OpenBot.

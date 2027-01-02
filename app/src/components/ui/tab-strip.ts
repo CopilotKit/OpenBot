@@ -13,8 +13,8 @@ const BESIDE = 28;
  *
  * The strip is the list itself. Returns its ref, merged with the caller's own.
  *
- * It sits with the primitives, importing only React, so Tabs stays one of them and goes into the
- * artifacts kit a Bot's page is built from (app/scripts/build-artifacts-kit.ts).
+ * It sits beside the primitives, importing React alone, because Tabs uses it: a primitive that
+ * imports from the app's lib/ is left out of the artifacts kit (app/scripts/build-artifacts-kit.ts).
  */
 export function useTabStrip<T extends HTMLElement>(
   own?: Ref<T>,

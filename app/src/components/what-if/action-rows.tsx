@@ -313,17 +313,6 @@ function PickList({
   );
 }
 
-/**
- * A trigger's props without the trigger's own `data-slot`, for an `Item` drawn as the trigger: the
- * Item then keeps its own slot (`item`), as every row does (tests/item-keeps-its-slot.test.ts).
- */
-function withoutTriggerSlot<T extends object>({
-  "data-slot": _triggerSlot,
-  ...rest
-}: T & { "data-slot"?: string }) {
-  return rest;
-}
-
 /** One row that opens a search to choose from, naming what is chosen now. */
 function SearchRow({
   part,
@@ -347,17 +336,23 @@ function SearchRow({
     <PageRows className="what-if-picks">
       <Popover onOpenChange={onOpenChange} open={open}>
         <PopoverTrigger
-          render={(props) => (
-            <Item
-              // A row of the list, not the popover's own trigger: without the trigger's slot, the
-              // Item keeps its own, which is what the page lays its rows out by.
-              {...withoutTriggerSlot(props)}
-              data-empty={value ? undefined : "true"}
-              data-row={part}
-              render={<button type="button" />}
-              size="sm"
-            />
-          )}
+          render={(props) => {
+            // A row of the list, not the popover's own trigger: the trigger's slot is left out, so
+            // the row keeps the Item's own and the page draws it as its rows.
+            const { "data-slot": _triggerSlot, ...row } =
+              props as typeof props & {
+                "data-slot"?: string;
+              };
+            return (
+              <Item
+                {...row}
+                data-empty={value ? undefined : "true"}
+                data-row={part}
+                render={<button type="button" />}
+                size="sm"
+              />
+            );
+          }}
         >
           <ItemContent className="min-w-0">
             <ItemTitle>{value ?? label}</ItemTitle>

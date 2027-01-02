@@ -141,6 +141,11 @@ const serveAttention = (async (
   const url = String(input);
   const waiting = answerBotAttention(input, init, served ?? openedWith);
   if (waiting) return waiting;
+  // Every Bot here is the person's own: readBots names each one asked for, as the server does.
+  if (pathOf(url) === `${BOTS_PATH}/read`) {
+    const { ids } = JSON.parse(String(init?.body)) as { ids: string[] };
+    return Response.json({ bots: ids.map((id) => ({ id, name: id })) });
+  }
   const lifecycle = url.match(new RegExp(`^${BOTS_PATH}/([^/]+)/lifecycle$`));
   if (lifecycle?.[1]) {
     const botId = decodeURIComponent(lifecycle[1]);

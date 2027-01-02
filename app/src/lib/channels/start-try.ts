@@ -1,8 +1,7 @@
-import { personalKey } from "@/components/channels/composer/saved-draft";
 import { idempotencyKey } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { newId } from "@/lib/new-id";
-import { keptByThePage } from "@/lib/page-memory";
+import { personalMemory } from "@/lib/personal-memory";
 
 /**
  * A FIRST MESSAGE'S TRY AGAIN MAKES ITS CONVERSATION ONCE.
@@ -33,10 +32,10 @@ import { keptByThePage } from "@/lib/page-memory";
  * the start says so (`sayFirstRunWithoutPicks` in start.ts).
  *
  * A PERSON'S OWN. The try holds their words and the run built for them, with its context, so it is
- * kept under the organization and the person (`personalKey`, as their drafts are), and nothing is
+ * kept under the organization and the person (`personalMemory`, as their drafts are), and nothing is
  * kept while either is not known. Somebody else signed in on this tab, or the same person in another
  * organization, never reads it back or sends it. And it goes with everything else the page keeps when
- * they sign out (`keptByThePage`).
+ * they sign out.
  */
 type Try = {
   /** What was sent: the same again is the same try. */
@@ -48,10 +47,7 @@ type Try = {
   body?: { readonly value: unknown };
 };
 
-const tries = new Map<string, Try>();
-keptByThePage(() => tries.clear());
-
-const PREFIX = "openbot:start-try:";
+const tries = personalMemory<Try>("openbot:start-try:");
 
 export type StartTry = {
   /** The request's `Idempotency-Key`. */
@@ -76,16 +72,14 @@ export type StartTry = {
 export function startTry(box: string, of: unknown): StartTry {
   const said = JSON.stringify(of);
   // Whose it is: nobody known, nothing kept, and every press is a try of its own.
-  const owner = personalKey(PREFIX, box);
-  const kept = owner === undefined ? undefined : tries.get(owner);
+  const kept = tries.get(box);
   const current: Try =
     kept && kept.of === said
       ? kept
       : { of: said, key: idempotencyKey(), messageId: newId() };
-  if (owner !== undefined) tries.set(owner, current);
+  tries.set(box, current);
   const done = () => {
-    if (owner !== undefined && tries.get(owner) === current)
-      tries.delete(owner);
+    if (tries.get(box) === current) tries.delete(box);
   };
   return {
     key: current.key,

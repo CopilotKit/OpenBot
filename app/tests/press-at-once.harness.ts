@@ -4,6 +4,7 @@ import type { Browser, Page } from "playwright-core";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { problemResponse } from "./approvals-api";
 import { packageDir } from "./artifacts-screens.harness";
+import type { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
 import { style as styleApp } from "./page-style";
 
@@ -54,6 +55,11 @@ export abstract class HeldServer {
   latency = 0;
   /** The writes the server has received, as `METHOD path`. */
   written: string[] = [];
+  /**
+   * The person's organizations, where a test's server lists them: answered, and every request
+   * checked against them, before the test's own `read` and `write` (organizations-served.ts).
+   */
+  protected organizations: OrganizationsServed | undefined;
 
   /** What a write answers, having changed what later reads say. */
   abstract write(
@@ -76,6 +82,8 @@ export abstract class HeldServer {
     _bytes: Buffer | null = null,
   ): Promise<Response | undefined> {
     if (this.latency) await Bun.sleep(this.latency);
+    const listed = this.organizations?.answer(url, { method });
+    if (listed) return Response.json(listed);
     const parsed = body ? JSON.parse(body) : undefined;
     /*
      * A POST to a path ending in /read writes nothing: it names what it wants in its body because a

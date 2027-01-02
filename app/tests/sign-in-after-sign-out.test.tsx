@@ -22,13 +22,13 @@ import userEvent from "@testing-library/user-event";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { ReportedErrorComponent } from "@/lib/error-reporting";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as SignRoute } from "@/routes/sign";
+import { OrganizationsServed } from "./organizations-served";
 import { nativeFetch, pageFetch } from "./page-fetch";
 import { settleReactWork } from "./settle-react-work";
 
@@ -79,9 +79,24 @@ const deployment = () =>
     }),
   );
 
+/** The person's organizations, as the server lists them (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(
+  () => [
+    {
+      id: ORGANIZATION,
+      slug: "acme",
+      name: "Acme",
+      role: "admin",
+      personal: false,
+    },
+  ],
+  { canCreate: true },
+);
+
 async function answer(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(request);
   const session = request.headers.get("x-test-session") === "yes";
   requests.push(`${request.method} ${path}${session ? "" : " (as nobody)"}`);
   const deploymentOf = /^\/api\/v2\/organizations\/([^/]+)\/deployment$/.exec(
@@ -98,23 +113,7 @@ async function answer(request: Request): Promise<Response> {
     return NativeResponse.json({ success: true });
   }
   if (!signedIn) return problem(401, "UNAUTHENTICATED", "Sign in to OpenBot.");
-  if (path === "/api/v2/people/me/organizations")
-    return NativeResponse.json(
-      ListOrganizationsResponse.parse({
-        organizations: [
-          {
-            id: ORGANIZATION,
-            slug: "acme",
-            name: "Acme",
-            role: "admin",
-            active: true,
-            personal: false,
-          },
-        ],
-        canCreate: true,
-        nextCursor: null,
-      }),
-    );
+  if (listed) return NativeResponse.json(listed);
   if (path === `/api/v2/organizations/${ORGANIZATION}/people/me`)
     return NativeResponse.json({
       person: {

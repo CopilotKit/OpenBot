@@ -50,9 +50,8 @@ export function RequestReceipt({
 }) {
   if (!receipt) return null;
   const words = receiptWords(request, receipt);
-  // The server's sentence for what came of it, in the person's words: an outcome, never an error's
-  // words, so it is drawn as it is and not through failureSaid.
-  const cameOfIt = receipt.message;
+  // What came of it, in the person's words: the server's outcome sentence, never an error's.
+  const cameOf = receipt.message;
   // Closed unanswered with nothing known to have come of it: an open circle, not a question mark.
   const Mark =
     request.state !== "answered" && words.outcomeKind === "unknown"
@@ -115,7 +114,7 @@ export function RequestReceipt({
           </p>
           <p className="min-w-0 break-words ps-5.5">
             <span className="font-medium text-foreground">{words.outcome}</span>
-            {cameOfIt ? <span> · {cameOfIt}</span> : null}
+            {cameOf ? <span> · {cameOf}</span> : null}
           </p>
           {corrected ? <div className="ps-5.5">{corrected}</div> : null}
         </>
@@ -126,7 +125,7 @@ export function RequestReceipt({
             <span className="flex min-w-0 flex-wrap gap-x-1.5 break-words [&>*+*]:before:me-1.5 [&>*+*]:before:content-['·']">
               {facts}
               <span className="text-foreground">{words.outcome}</span>
-              {cameOfIt ? <span>{cameOfIt}</span> : null}
+              {cameOf ? <span>{cameOf}</span> : null}
             </span>
           </p>
           {corrected}
