@@ -27,6 +27,7 @@ import { CancelPlanPage } from "@/components/plan/cancel-plan-page";
 import { PlanInvoicesPage } from "@/components/plan/invoices-page";
 import type { Billing, OrganizationPlan } from "@/lib/api/generated/model";
 import { authKeys } from "@/lib/auth/queries";
+import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { organizationKeys } from "@/lib/organizations/queries";
 import { seatCost } from "@/lib/plan/words";
@@ -154,8 +155,15 @@ afterEach(async () => {
   global.fetch = originalFetch;
 });
 
-/** The app at `path`, as somebody with this role in the organization. */
-function openAt(path: string, role = "owner") {
+/**
+ * The app at `path`, as somebody with this role in the organization, in today's design or, with
+ * `redesign`, the new one (the server's answer, as `useRedesignAnswer` reads it).
+ */
+function openAt(path: string, role = "owner", redesign = false) {
+  queryClient.setQueryDefaults(deploymentKeys.redesign(ORG), {
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  queryClient.setQueryData(deploymentKeys.redesign(ORG), redesign);
   queryClient.setQueryData(authKeys.currentUser(), {
     id: "ana",
     email: "ana@example.com",
@@ -183,6 +191,8 @@ function openAt(path: string, role = "owner") {
       (
         [
           ["/settings/organization", OrganizationSettingsPage],
+          // Billing, where the new design keeps the plan's screens: only where they lead matters here.
+          ["/settings/billing", () => <h1>Billing</h1>],
           ["/settings/organization/cancel-plan", CancelPlanPage],
           ["/settings/organization/invoices", PlanInvoicesPage],
         ] as const
@@ -259,6 +269,57 @@ test("where no saved card pays, neither screen is there, and both are once the s
       await view.findByRole("link", { name: /^Cancel plan/ });
       cleanup();
     }
+});
+
+/*
+ * FOUND IN THE STAGING WALK OF THE NEW DESIGN: Cancel plan, opened from a link or a reload on an
+ * organization with no plan, sent the person to the Organization page (Organization lit, Back to
+ * Settings). The new design keeps every one of Billing's screens under Billing, as its design has
+ * them: each stays on its own address, says there is nothing there, goes back to Billing, and
+ * reads no invoices. One rule for them all (`leavesWithNoCard`, `planHome`).
+ */
+test("in the new design, where no saved card pays, each plan screen stays on its address under Billing", async () => {
+  const { cardOnFile: _card, billingUrl: _page, ...seatsFirst } = running();
+  const noPlan: OrganizationPlan = {
+    ...seatsFirst,
+    required: false,
+    status: "not_required",
+    renewsAt: null,
+  };
+  for (const [path, nothing] of [
+    ["cancel-plan", "There's no plan to cancel here"],
+    ["invoices", "No invoices yet"],
+  ] as const)
+    for (const off of [seatsFirst, noPlan]) {
+      queryClient.clear();
+      plan = off;
+      const view = openAt(`/settings/organization/${path}`, "owner", true);
+      await view.findByText(nothing);
+      expect(view.at()).toBe(`/settings/organization/${path}`);
+      // Back, by where it goes: Billing, never the Organization page.
+      const leads = [...view.container.querySelectorAll("a[href]")].map((a) =>
+        a.getAttribute("href"),
+      );
+      expect(leads).toContain("/settings/billing");
+      expect(leads).not.toContain("/settings/organization");
+      cleanup();
+    }
+  expect(asked).not.toContain(`GET ${PLAN}/invoices`);
+  expect(writes()).toEqual([]);
+});
+
+test("in the new design, keeping the plan and canceling it both go back to Billing", async () => {
+  const kept = openAt("/settings/organization/cancel-plan", "owner", true);
+  await press(await kept.findByRole("link", { name: "Keep plan" }));
+  await waitFor(() => expect(kept.at()).toBe("/settings/billing"));
+  expect(writes()).toEqual([]);
+  cleanup();
+
+  queryClient.clear();
+  const canceled = openAt("/settings/organization/cancel-plan", "owner", true);
+  await press(await canceled.findByRole("button", { name: "Cancel plan" }));
+  await waitFor(() => expect(canceled.at()).toBe("/settings/billing"));
+  expect(writes()).toEqual([`POST ${PLAN}/cancel`]);
 });
 
 test("canceling after a failed payment says the day Bots stop anyway, though the warning may be closed", async () => {

@@ -30,6 +30,10 @@ import {
 } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
 import { botComponentsPath, botComponentsResponse } from "./components-api";
+import { signedInForEachTest } from "./signed-in";
+
+// Somebody signed in: what the page keeps of theirs is kept as theirs (tests/signed-in.ts).
+signedInForEachTest();
 
 /**
  * A SKILL ON THE FIRST MESSAGE OF A NEW CONVERSATION, FROM THE `/` CHIP TO THE RUN THAT LEAVES THE

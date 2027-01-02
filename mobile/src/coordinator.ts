@@ -5,12 +5,15 @@
  */
 export {
   CHECKS_FROM,
+  CHECKS_SAID,
   type CoordinatorState,
   coordinatorBotIds,
   coordinatorConversationId,
   fromName,
   listedBots,
   listedConversations,
+  type ShownName,
+  shownName,
   showsBot,
   showsConversation,
 } from "./shared-copy/coordinator";

@@ -297,7 +297,7 @@ function useRequestOfCall(toolCallId: string | undefined, question: string) {
     ...openRequestsQueryOptions(null, null),
     enabled: dock === null,
   });
-  const open = dock?.requests ?? openList.data ?? [];
+  const open = dock?.requests ?? openList.data?.requests ?? [];
   const matches = (request: BotRequest) =>
     wantsFile(request) &&
     (toolCallId && request.toolCallId

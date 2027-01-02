@@ -1,5 +1,6 @@
+import { CHECKS_SAID } from "@openbot/shared/coordinator";
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import {
@@ -7,7 +8,7 @@ import {
   ArtifactPanelViewer,
   artifactPanelSearch,
 } from "@/components/artifacts/artifact-panel";
-import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewer";
+import { ArtifactPanelTitle } from "@/components/artifacts/viewer/panel-title";
 import { ConversationPrivacy } from "@/components/bot-admin/sharing/conversation-privacy";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { AccessLost } from "@/components/channels/access-lost";
@@ -26,17 +27,18 @@ import { GroupChat } from "@/components/channels/group-chat";
 import { GroupKnownBots } from "@/components/channels/group-known-bots";
 import { GroupPeopleButton } from "@/components/channels/group-people";
 import { HereNow } from "@/components/channels/here-now";
+import { IconArrowLeft } from "@/components/icons";
 import {
   DetailPanel,
   detailFitsBeside,
 } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
-import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import {
   BACK,
   BackFace,
   SubthreadHeading,
 } from "@/components/main-chat/main-chat-heading";
+import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { useInNewFrame } from "@/components/redesign-shell/side-panel/side-panel";
 import { PeopleLineOpener } from "@/components/shared-conversation/people-line-opener";
 import { agentListQueryOptions } from "@/lib/agents/queries";
@@ -49,6 +51,7 @@ import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
 import { useTitledChannel } from "@/lib/channels/use-titled-channel";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { ClientError } from "@/lib/client";
 import { useRedesign, useSharedConversations } from "@/lib/deployment/queries";
 import { groupQueryOptions } from "@/lib/groups";
@@ -356,15 +359,40 @@ function GroupHeading({
 }) {
   // Named as the list names it, or by the read itself on a direct visit (`useTitledChannel`).
   const channel = useTitledChannel(read);
-  const lead = useQuery(agentListQueryOptions()).data?.find(
+  const profile = useQuery(agentListQueryOptions()).data?.find(
     (bot) => bot.id === channel?.agentIds[0],
   );
+  // Named by the one rule every screen names a Bot by (`Listed.shown`), once that rule is known.
+  const listed = useListedBot();
+  const lead =
+    profile && listed.ready
+      ? listed.shown({
+          id: profile.id,
+          name: profile.name,
+          seed: profile.avatarSeed,
+          finish: profile.finish ?? null,
+        })
+      : undefined;
   const openMainChat = useOpenMainChat();
   if (!channel) return <div className="min-w-0 flex-1" />;
   return (
     <SubthreadHeading
       back={
-        lead ? (
+        lead?.checks ? (
+          // The checks across Bots have no chat to go back to: what they found is in the Inbox.
+          <Link
+            aria-label={CHECKS_SAID.back}
+            className={BACK}
+            data-phone-back=""
+            title={CHECKS_SAID.back}
+            to={CHECKS_SAID.backPath}
+          >
+            <IconArrowLeft
+              aria-hidden
+              className="size-4 text-muted-foreground phone:size-5"
+            />
+          </Link>
+        ) : lead ? (
           <button
             aria-label={`Back to ${lead.name}`}
             className={BACK}
@@ -375,13 +403,7 @@ function GroupHeading({
             title={`Back to ${lead.name}`}
             type="button"
           >
-            <BackFace
-              bot={{
-                name: lead.name,
-                seed: lead.avatarSeed,
-                finish: lead.finish ?? null,
-              }}
-            />
+            <BackFace bot={lead} />
           </button>
         ) : null
       }

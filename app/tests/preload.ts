@@ -38,6 +38,7 @@ import { forgetTranscripts } from "../src/lib/copilot/kept-transcripts";
 import { noteAnswer } from "../src/lib/desktop/reachability";
 import { setCurrentOrganization } from "../src/lib/organizations/current";
 import { forgetThePage } from "../src/lib/page-memory";
+import { takeNotServed } from "./organizations-served";
 import {
   changedSince,
   noteEveryClientsKeyDefaults,
@@ -50,6 +51,24 @@ noteEveryClientsKeyDefaults();
 
 setCurrentOrganization("default");
 beforeEach(() => setCurrentOrganization("default"));
+
+/*
+ * NO REQUEST WENT TO AN ORGANIZATION THE FAKE SERVER DOESN'T SERVE. A fake that lists the person's
+ * organizations through app/tests/organizations-served.ts notes every request it is given that is
+ * addressed to another one: the window moved, and the test's answers were no longer what it read,
+ * so it passed or failed by accident. Checked after every test, the real-browser ones too (their
+ * pages report through renderer-crash.ts's binding), and forgotten before the next.
+ */
+beforeEach(() => {
+  takeNotServed();
+});
+afterEach(() => {
+  const elsewhere = takeNotServed();
+  if (elsewhere.length > 0)
+    throw new Error(
+      `Requests went to an organization the fake server doesn't serve, so the window moved and the test read another organization's answers (app/tests/organizations-served.ts): ${elsewhere.join(", ")}`,
+    );
+});
 
 /*
  * NOTHING KEPT OF A CONVERSATION FROM ONE TEST TO THE NEXT. What a conversation showed is kept in

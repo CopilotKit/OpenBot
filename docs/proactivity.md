@@ -23,6 +23,11 @@ Asked about the Chief of Staff, a Bot answers the same way: what needs you is in
 checks across your Bots are under Settings → Notifications → Checks across Bots. Links to the old
 Chief of Staff pages open the Inbox or Checks across Bots.
 
+What your checks across Bots find, and work on, is theirs, never a Bot's: an Inbox row and a
+finding's page say **Checks across Bots**, and a subthread they work a finding in says **Run by your
+checks across Bots** in place of the message box, with **Take over**, and **Back to Inbox** above it.
+No Bot list, Bot picker or search shows a Chief of Staff Bot.
+
 ## Turn proactivity on or off
 
 Proactivity has one switch for all your Bots: **Settings → Notifications → Proactivity**. On, your
@@ -189,7 +194,10 @@ finding, says **Couldn't finish** with the reason above the message box, and off
 **A finding you started says where its work stands.** Open it again (from its Bot's **Findings**
 list, say) and its page says so: the Bot is working on it, needs your answer, has answered, is
 **Done**, or **Couldn't finish** with the reason and **Try again**. **Open conversation** takes you to
-its subthread. It only says **Done** once the work is done.
+its subthread. It only says **Done** once the work is done. Where the Bot's work on it couldn't
+finish, the finding is back in **For review**: its page says **Couldn't finish** with the reason,
+**Open conversation** goes to where the Bot tried, and **Try again** starts the Bot on it once more,
+in that same conversation, which says so too, with the same **Try again**.
 
 **Where it was found.** The source row names the app the Bot read it in and the site its link goes
 to ("Notion" over "notion.so"). It never shows what the Bot used to read it.

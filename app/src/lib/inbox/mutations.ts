@@ -16,6 +16,7 @@ import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { checkInItemKeys } from "@/lib/check-in-items/queries";
 import { inBackground } from "@/lib/in-background";
 import { proactiveKeys } from "@/lib/proactive";
+import { type OpenRequestList, withRequestNow } from "@/lib/requests/queries";
 import { type TasksList, tasksListKeys } from "@/lib/tasks-list/queries";
 import { inboxKeys } from "./queries";
 
@@ -256,8 +257,8 @@ export const laterMutationOptions = (queryClient: QueryClient) =>
         { fallback: "Couldn't save this for later. Try again." },
       ),
     onSuccess: (saved) => {
-      queryClient.setQueryData<BotRequest[]>(inboxKeys.open, (open) =>
-        open?.map((one) => (one.id === saved.id ? saved : one)),
+      queryClient.setQueryData<OpenRequestList>(inboxKeys.open, (open) =>
+        withRequestNow(open, saved),
       );
     },
     onSettled: () => settle(queryClient),
@@ -272,8 +273,8 @@ export const bringBackMutationOptions = (queryClient: QueryClient) =>
         fallback: "Couldn't bring this back. Try again.",
       }),
     onSuccess: (back) => {
-      queryClient.setQueryData<BotRequest[]>(inboxKeys.open, (open) =>
-        open?.map((one) => (one.id === back.id ? back : one)),
+      queryClient.setQueryData<OpenRequestList>(inboxKeys.open, (open) =>
+        withRequestNow(open, back),
       );
     },
     onSettled: () => settle(queryClient),

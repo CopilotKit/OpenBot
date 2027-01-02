@@ -333,6 +333,7 @@ import {
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
   type ForwardRefExoticComponent,
+  type ForwardRefRenderFunction,
   forwardRef,
   type RefAttributes,
   type SVGProps,
@@ -393,6 +394,23 @@ export function defineIcon(
       />
     ),
   );
+  Component.displayName = `Icon(${name})`;
+  return Component;
+}
+
+/**
+ * An icon of OpenBot's own that a glyph can't say (a mask with an id of its own), named as
+ * `defineIcon` names its icons. Like `defineIcon`, a call makes a component and nothing else: the
+ * artifacts kit marks both calls pure, so a page that doesn't draw the icon carries none of it
+ * (app/scripts/build-artifacts-kit.ts). A component made and named at the top of this file instead
+ * would be kept in every page that draws any icon.
+ */
+function drawIcon(
+  name: string,
+  render: ForwardRefRenderFunction<SVGSVGElement, IconProps>,
+): Icon {
+  // biome-ignore lint/correctness/noComponentHookFactories: called once per icon at module load, as defineIcon is; never during a render.
+  const Component = forwardRef<SVGSVGElement, IconProps>(render);
   Component.displayName = `Icon(${name})`;
   return Component;
 }
@@ -870,8 +888,12 @@ export const IconStickyNote = defineIcon("sticky-note", StickyNote01Icon);
  * row's face shows through the tick. Its own drawing rather than the set's, as the design draws it;
  * solid, so it has no line.
  */
-const ApprovalMark: Icon = forwardRef<SVGSVGElement, IconProps>(
-  ({ className, size = 24, stroke: _stroke, ...props }, ref) => {
+const ApprovalMark = drawIcon(
+  "approval-mark",
+  function ApprovalMarkGlyph(
+    { className, size = 24, stroke: _stroke, ...props },
+    ref,
+  ) {
     const cut = `approval-cut-${useId().replace(/[^\w-]/g, "")}`;
     return (
       <svg
@@ -913,10 +935,29 @@ const ApprovalMark: Icon = forwardRef<SVGSVGElement, IconProps>(
     );
   },
 );
-ApprovalMark.displayName = "Icon(approval-mark)";
+
+/*
+ * The list's glyphs that the groups below share, each made once and named, so a group takes it by
+ * its name and not by reading `ListIcon`. Everything at the top of this file is an icon call, a
+ * glyph or a group of those, with no spread and no property read: that is what lets a Bot's page,
+ * built from the artifacts kit, leave out every icon it doesn't draw (app/scripts/build-artifacts-kit.ts).
+ * For the same reason a glyph here writes the set's line out rather than spreading GLYPH_STROKE.
+ */
+const ListAdd = defineIcon("add-01", Add01Icon);
+const ListArchive = defineIcon("archive-01", Archive01Icon);
+const ListUnarchive = defineIcon("archive-restore", ArchiveRestoreIcon);
+const ListChoose = defineIcon("arrow-down-01", ArrowDown01Icon);
+const ListDisclose = defineIcon("arrow-right-01", ArrowRight01Icon);
+const ListOpen = defineIcon("arrow-up-right-01", ArrowUpRight01Icon);
+const ListRemove = defineIcon("delete-02", Delete02Icon);
+const ListChat = defineIcon("message-01", Message01Icon);
+const ListMore = defineIcon("more-horizontal", MoreHorizontalIcon);
+const ListDraft = defineIcon("pencil-edit-02", PencilEdit02Icon);
+const ListPin = defineIcon("pin-02", Pin02Icon);
+const ListDetails = defineIcon("sliders-horizontal", SlidersHorizontalIcon);
 
 export const ListIcon = {
-  add: defineIcon("add-01", Add01Icon),
+  add: ListAdd,
   /** What a row waits on (the design's `attention` marks): a solid shield, a solid bubble, an "i", a pause. */
   approvalMark: ApprovalMark,
   replyMark: defineIcon("reply-mark", [
@@ -939,7 +980,10 @@ export const ListIcon = {
       {
         d: "M3.99219 2V5.13219C3.99219 5.42605 4.35943 5.55908 4.54746 5.33333C6.37759 3.2875 9.03718 2 11.9973 2C17.5173 2 21.9922 6.47715 21.9922 12C21.9922 15.9582 19.6937 19.3793 16.3592 21",
         key: "turn",
-        ...GLYPH_STROKE,
+        stroke: "currentColor",
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+        strokeWidth: "1.5",
       },
     ],
     [
@@ -947,20 +991,23 @@ export const ListIcon = {
       {
         d: "M11.7269 22.0003C12.1938 22.0003 12.6533 21.9691 13.1033 21.9086M2.25756 8.66699C2.14516 9.06418 2.05696 9.4656 1.99219 9.86925M2.02676 13.5383C2.09706 13.9384 2.18863 14.3345 2.30071 14.7247M3.8251 17.9966C4.06343 18.35 4.32178 18.6902 4.59928 19.0149M7.42075 21.361C7.77446 21.5634 8.14261 21.7466 8.52446 21.9086",
         key: "dashes",
-        ...GLYPH_STROKE,
+        stroke: "currentColor",
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+        strokeWidth: "1.5",
       },
     ],
   ]),
-  archive: defineIcon("archive-01", Archive01Icon),
-  unarchive: defineIcon("archive-restore", ArchiveRestoreIcon),
+  archive: ListArchive,
+  unarchive: ListUnarchive,
   down: defineIcon("arrow-down-02", ArrowDown02Icon),
-  choose: defineIcon("arrow-down-01", ArrowDown01Icon),
+  choose: ListChoose,
   everyBot: defineIcon("grid-view", GridViewIcon),
   up: defineIcon("arrow-up-02", ArrowUp02Icon),
-  disclose: defineIcon("arrow-right-01", ArrowRight01Icon),
-  open: defineIcon("arrow-up-right-01", ArrowUpRight01Icon),
+  disclose: ListDisclose,
+  open: ListOpen,
   close: defineIcon("cancel-01", Cancel01Icon),
-  remove: defineIcon("delete-02", Delete02Icon),
+  remove: ListRemove,
   filter: defineIcon("filter", FilterIcon),
   grip: defineIcon("grip-vertical", GripVerticalIcon),
   newGroup: defineIcon("folder-add", FolderAddIcon),
@@ -968,11 +1015,11 @@ export const ListIcon = {
   leaveGroup: defineIcon("folder-open", FolderOpenIcon),
   /** Leave a conversation somebody else started (the design's Logout01). */
   leave: defineIcon("logout", Logout01Icon),
-  chat: defineIcon("message-01", Message01Icon),
-  more: defineIcon("more-horizontal", MoreHorizontalIcon),
-  draft: defineIcon("pencil-edit-02", PencilEdit02Icon),
-  pin: defineIcon("pin-02", Pin02Icon),
-  details: defineIcon("sliders-horizontal", SlidersHorizontalIcon),
+  chat: ListChat,
+  more: ListMore,
+  draft: ListDraft,
+  pin: ListPin,
+  details: ListDetails,
   check: defineIcon("tick-02", Tick02Icon),
 };
 
@@ -983,7 +1030,7 @@ export const MessageToolIcon = {
   more: defineIcon("more-horizontal", MoreHorizontalIcon),
   latest: defineIcon("arrow-down-02", ArrowDown02Icon),
   /** A finished job's Inspect work, the design's quiet Subthread action (its Message01). */
-  subthread: ListIcon.chat,
+  subthread: ListChat,
 };
 
 /**
@@ -991,14 +1038,14 @@ export const MessageToolIcon = {
  * its menu (prototype `mainActions.menu`), by the design's names.
  */
 export const WorkIcon = {
-  manage: ListIcon.choose,
-  review: ListIcon.chat,
-  reply: ListIcon.draft,
+  manage: ListChoose,
+  review: ListChat,
+  reply: ListDraft,
   later: IconClock,
   takeOver: defineIcon("user-switch", UserSwitchIcon),
   // The design's Redirect (`ArrowTurnDown` in its menu).
   redirect: defineIcon("arrow-turn-down", ArrowTurnDownIcon),
-  open: ListIcon.open,
+  open: ListOpen,
   stop: IconPlayerStop,
 };
 
@@ -1007,21 +1054,21 @@ export const WorkIcon = {
  * (prototype `conversationMenu`) and its call (`#startCall`, `#voicePanel`), by the design's names.
  */
 export const ChatIcon = {
-  newSubthread: ListIcon.add,
+  newSubthread: ListAdd,
   people: IconUsersGroup,
   tasks: IconChecklist,
   routines: IconRepeat,
   goals: IconTargetArrow,
-  botSettings: ListIcon.details,
+  botSettings: ListDetails,
   globalSettings: defineIcon("settings-02", Settings02Icon),
   home: IconHome,
   back: IconChevronLeft,
-  rename: ListIcon.draft,
-  pin: ListIcon.pin,
-  move: ListIcon.disclose,
-  archive: ListIcon.archive,
-  unarchive: ListIcon.unarchive,
-  remove: ListIcon.remove,
+  rename: ListDraft,
+  pin: ListPin,
+  move: ListDisclose,
+  archive: ListArchive,
+  unarchive: ListUnarchive,
+  remove: ListRemove,
   call: defineIcon("call-02", Call02Icon),
   computer: IconDeviceDesktop,
   canvas: IconCanvas,
@@ -1031,5 +1078,5 @@ export const ChatIcon = {
   captions: defineIcon("closed-caption", ClosedCaptionIcon),
   mic: IconMicrophone,
   micOff: IconMicrophoneOff,
-  more: ListIcon.more,
+  more: ListMore,
 };

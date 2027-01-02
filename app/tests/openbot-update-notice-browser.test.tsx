@@ -8,6 +8,7 @@ import { personBody } from "./accounts-api";
 import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
 import { style as styleApp } from "./page-style";
 import { test } from "./renderer-crash";
@@ -86,6 +87,12 @@ type Case = {
 type Answer = { status: number; json: unknown; type?: string };
 
 function answer(path: string, c: Case): Answer | undefined {
+  // Atai's one organization, as the server lists it (organizations-served.ts).
+  const listed = new OrganizationsServed(
+    [{ id: "default", slug: "default", name: "Acme Freight", role: c.role }],
+    { canCreate: true },
+  ).answer(path);
+  if (listed) return { status: 200, json: listed };
   switch (path) {
     case `${ORGANIZATION}/people/me`:
       return {
@@ -113,24 +120,6 @@ function answer(path: string, c: Case): Answer | undefined {
           ssoRequired: false,
           hostedSignIn: false,
           ...(c.looks === undefined ? {} : { openbotUpdates: c.looks }),
-        },
-      };
-    case "/api/v2/people/me/organizations":
-      return {
-        status: 200,
-        json: {
-          organizations: [
-            {
-              id: "default",
-              slug: "default",
-              name: "Acme Freight",
-              role: c.role,
-              personal: false,
-              active: true,
-            },
-          ],
-          canCreate: true,
-          nextCursor: null,
         },
       };
     case UPDATE_PATH:

@@ -1,4 +1,4 @@
-import { textHash } from "./context-summary";
+import { textHash } from "./text-hash";
 
 /**
  * WHICH VERSION OF A BOT'S OWN INTERRUPT A PERSON ANSWERED.

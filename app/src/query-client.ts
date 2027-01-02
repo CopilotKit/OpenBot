@@ -27,6 +27,7 @@ import {
   suspendedHere,
 } from "@/lib/auth/held-out";
 import { cancelledRead, withCancellationNoted } from "@/lib/cancelled-reads";
+import { ClientError } from "@/lib/client";
 import {
   askWhetherOpenBotAnswers,
   deploymentKeys,
@@ -44,6 +45,7 @@ import {
 import { inNoOrganization } from "@/lib/organizations/in-no-organization";
 import { refusedInOrganization } from "@/lib/organizations/left";
 import { askWhetherStillMember } from "@/lib/organizations/queries";
+import { askedIn, laneOfRead, withLane } from "@/lib/request-lanes";
 
 /**
  * What is the same whichever organization the person works in: the list of their organizations,
@@ -133,6 +135,16 @@ const LONGEST_ASK_AGAIN_MS = 60_000;
  * and is asked again quietly for as long as it is refused.
  */
 export const QUIET_WHILE_BUSY_MS = 30_000;
+
+/**
+ * NOT FOUND IS AN ANSWER, NOT A FAILURE: the Bot, the conversation or the thing read is not there for
+ * this person, and asking again at once only says the same. Every read the server answers 404 is
+ * given that answer once, and the screen draws it calmly (lib/load-failure.tsx); it is read again
+ * when something says it changed, as any answered read is. FOUND ON STAGING (1.5, E2E 337): a Bot
+ * read refused 404 BOT_NOT_FOUND was asked a second time by the default retry.
+ */
+const notFound = (error: unknown) =>
+  error instanceof ClientError && error.status === 404;
 
 /** One read's run of 429s since it was last answered: when it began, how many, and the wait after the last. */
 type Refusals = { since: number; times: number; waitMs: number };
@@ -267,6 +279,8 @@ class OpenBotQueryClient extends QueryClient {
         ? undefined
         : (cache.get(queryHash) as AnyQuery | undefined);
     const queryFn = resolved.queryFn;
+    // What this read shows goes out first, and what can wait after it (lib/request-lanes.ts).
+    const lane = laneOfRead(resolved.meta);
     const retries = retryWhileConnectionLost<TError>(
       this,
       (failureCount, error) => {
@@ -280,6 +294,7 @@ class OpenBotQueryClient extends QueryClient {
           );
         }
         if (
+          notFound(error) ||
           inNoOrganization(error) ||
           heldOutBySso(error) ||
           suspendedHere(error) ||
@@ -308,11 +323,17 @@ class OpenBotQueryClient extends QueryClient {
     );
     return {
       ...resolved,
-      // A read cancelled on purpose is never reported as an error (`lib/cancelled-reads.ts`).
+      /*
+       * A read cancelled on purpose is never reported as an error (`lib/cancelled-reads.ts`). A read
+       * that can wait sends its requests in the `later` lane, by its signal and, for one that never
+       * reads its signal, as it is asked (`lib/request-lanes.ts`).
+       */
       ...(typeof queryFn === "function"
         ? {
             queryFn: (context: Parameters<typeof queryFn>[0]) =>
-              queryFn(withCancellationNoted(context)),
+              askedIn(lane, () =>
+                queryFn(withLane(withCancellationNoted(context), lane)),
+              ),
           }
         : {}),
       /*

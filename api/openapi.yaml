@@ -4777,7 +4777,7 @@ paths:
         - Conversations
       operationId: deleteConversation
       summary: Delete a conversation
-      description: 'Remove the conversation from the caller''s list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. Nor can the caller''s main chat with a Bot (openMainConversation), whoever asks, a Bot included: the request is refused with 409 CONFLICT and nothing changes. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Its owner may delete it for everyone in it instead, with forEveryone: each of them loses it, with everything said in it and its files. Anybody else asking forEveryone is refused with 403 PERMISSION_DENIED and nothing changes. Only a conversation nobody else is in, or one its owner deletes for everyone, is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes.'
+      description: 'Remove the conversation from the caller''s list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. Nor can the caller''s main chat with a Bot (openMainConversation), whoever asks, a Bot included: the request is refused with 409 CONFLICT and nothing changes. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Only a conversation nobody else is in is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes.'
       security:
         - webSession: []
         - appOAuth:
@@ -4788,12 +4788,6 @@ paths:
         - name: discardFailedStart
           in: query
           description: true when the conversation is one whose first message failed to send, so it is removed only if nothing was ever said in it and no Bot started on it. Otherwise 409 CONVERSATION_HAS_MESSAGES.
-          schema:
-            type: boolean
-            default: false
-        - name: forEveryone
-          in: query
-          description: true when the conversation's owner deletes it for everyone in it, rather than taking only themselves out. Refused with 403 PERMISSION_DENIED for anybody who doesn't own it. In a conversation nobody else is in, it changes nothing.
           schema:
             type: boolean
             default: false
@@ -42211,6 +42205,8 @@ paths:
 
         Each step's input and output say what went in and came out without the content itself: a model call's tokens, a tool's name and call id, never a prompt, an answer, or a tool's arguments or results (OpenTelemetry's GenAI conventions record no content unless opted in). toolSteps says whether the run's tool steps could be read: unavailable where the conversation store couldn't say, and the trace then holds the run's model calls alone.
 
+        Each model call after the first of its conversation says where its prompt first changed against the previous call (prefixChange), beside its cache reads and writes. conversationRun names the runs before and after this one in its conversation, so every run of a conversation has its trace, not only the one that started it.
+
         Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization. A run that isn't this Bot's is not found.
       x-openbot-singleton: true
       security:
@@ -49176,7 +49172,7 @@ components:
       description: 'For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation). A person always drives a shared conversation. Absent for a conversation that isn''t shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.'
     ConversationOwnedByCaller:
       type: boolean
-      description: 'Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot, takes others out, and deletes a shared conversation for everyone in it (deleteConversation forEveryone); anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.'
+      description: 'Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot and takes others out; anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.'
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot that was asked and has not answered (handoff), a routine running into it (routine), or the person''s own turn, which the server is carrying on with no page open (turn).'
@@ -57214,6 +57210,26 @@ components:
         conversationId:
           type: string
           description: The task's own conversation.
+    CheckInItemWorkFailure:
+      type: object
+      description: Why the work Work on it started on an item couldn't finish.
+      required:
+        - reason
+        - at
+        - conversationId
+      properties:
+        reason:
+          type: string
+          description: Why, as the turn's failure said it.
+        at:
+          type: string
+          format: date-time
+          description: When it failed.
+        conversationId:
+          type:
+            - string
+            - 'null'
+          description: The item's own conversation, where the turn ran, or null once it is deleted.
     CheckInItem:
       type: object
       description: 'Something a Bot''s check-in found that needs the person: what it is, why, and where the Bot read it.'
@@ -57314,6 +57330,11 @@ components:
             - $ref: '#/components/schemas/CheckInItemTask'
             - type: 'null'
           description: 'Where Work on it made the item a task (a server that runs tasks in conversations of their own): the task, whose state getTask reads, and its conversation, where the work goes on. Null while it is open, where it became no task, and once that conversation is deleted. A server from before leaves it out.'
+        workFailure:
+          oneOf:
+            - $ref: '#/components/schemas/CheckInItemWorkFailure'
+            - type: 'null'
+          description: 'Where the turn Work on it started in the item''s own conversation couldn''t finish: why, when, and that conversation. The item is back on the person''s lists, open, and Work on it tries again there. Null while nothing failed, once Work on it is pressed again, and where the item became a task (the task says its own state). A server from before leaves it out.'
         nextSteps:
           type: array
           maxItems: 3
@@ -77949,6 +77970,51 @@ components:
           type: object
           additionalProperties: true
           description: What came out, without content, as input.
+        prefixChange:
+          type:
+            - string
+            - 'null'
+          x-extensible-enum:
+            - none
+            - model
+            - tools
+            - system
+            - params
+            - messages
+          description: 'For a model call after the first of its conversation, where its prompt first changed against the conversation''s previous call: none (it only grew at its end, so a prompt cache could be read whole), model, tools, system (the system prompt), params (the call''s settings) or messages (an earlier message changed or went, at prefixChangeAt, as when a conversation is compacted). Null for the first call, and where it couldn''t be told. Hashes are compared, never content. Read a value you don''t know as a change.'
+        prefixChangeAt:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          description: For prefixChange messages, the index of the first item of the conversation that changed or went.
+    BotRunTraceConversationRun:
+      type: object
+      description: Where a run sits among the Bot's runs in its conversation, over the trace window, oldest first.
+      required:
+        - number
+        - of
+        - previousRunId
+        - nextRunId
+      properties:
+        number:
+          type: integer
+          minimum: 1
+          description: The run's place in the conversation, from 1.
+        of:
+          type: integer
+          minimum: 1
+          description: How many runs of the Bot the conversation has in the window.
+        previousRunId:
+          type:
+            - string
+            - 'null'
+          description: The run before it, whose trace getBotRunTrace reads. Null for the first.
+        nextRunId:
+          type:
+            - string
+            - 'null'
+          description: The run after it. Null for the last.
     BotRunTrace:
       type: object
       description: One run of a Bot, step by step, without what anybody wrote.
@@ -78043,6 +78109,11 @@ components:
           type: integer
           minimum: 1
           description: How many days traces are kept.
+        conversationRun:
+          description: Where the run sits among the Bot's runs in its conversation, so each of them can be read in turn. Null where the run has no conversation.
+          oneOf:
+            - $ref: '#/components/schemas/BotRunTraceConversationRun'
+            - type: 'null'
     BotComplianceLearnedItem:
       type: object
       required:
@@ -99891,6 +99962,11 @@ components:
           codeRuns: 0
         toolSteps: complete
         retentionDays: 90
+        conversationRun:
+          number: 2
+          of: 3
+          previousRunId: run_7d10
+          nextRunId: run_9a41
         steps:
           - id: message
             kind: message
@@ -99934,6 +100010,8 @@ components:
               outputTokens: 212
               firstTokenMs: 640
               answer: hidden
+            prefixChange: system
+            prefixChangeAt: null
     BotComplianceExportExample:
       value:
         kind: openbot.bot_compliance_export

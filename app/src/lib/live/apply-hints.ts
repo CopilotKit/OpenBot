@@ -20,6 +20,7 @@ import { sharedUseKeys } from "@/lib/plugins/shared-use";
 import { proactiveKeys } from "@/lib/proactive";
 import { responsibilityKeys } from "@/lib/responsibilities";
 import { routineKeys } from "@/lib/routines/queries";
+import { tasksMayHaveMoved } from "@/lib/tasks/live";
 import { taskKeys } from "@/lib/tasks/queries";
 import { tasksListKeys } from "@/lib/tasks-list/queries";
 import { teamBotKeys } from "@/lib/team-bots";
@@ -115,11 +116,14 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
       ];
     case "needsYou":
       return [
-        // The task list and each task's card: not the reactions or the turns kept under the root.
+        /*
+         * The task list, not the reactions or the turns kept under the root. Each task's card is laid
+         * from the list's answer, or read itself where no screen reads the list (`applyHint`,
+         * lib/tasks/live.ts): never one read per card on each hint.
+         */
         {
           queryKey: taskKeys.all,
-          predicate: (query) =>
-            query.queryKey[1] === "list" || query.queryKey[1] === "one",
+          predicate: (query) => query.queryKey[1] === "list",
         },
         { queryKey: proactiveKeys.suggestions },
         { queryKey: checkInItemKeys.all },
@@ -260,6 +264,7 @@ export function applyHint(queryClient: QueryClient, hint: Hint): void {
       });
     }
   markStale({ predicate: fedButUnlisted(hint) });
+  if (hint.changed.includes("needsYou")) tasksMayHaveMoved(queryClient);
   tellHint(hint);
 }
 
