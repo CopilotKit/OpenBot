@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { HttpAgent } from "@ag-ui/client";
-import { NOT_SENT } from "@openbot/shared/unsent-words";
+import { NOT_SENT, unsentSentence } from "@openbot/shared/unsent-words";
 import { unsentSaid } from "@/lib/channels/unsent";
-import { ClientError } from "@/lib/client";
+import { ClientError, NoAnswerError } from "@/lib/client";
 import {
   BOT_CANNOT_RUN_MESSAGE_NOT_SENT,
   BOT_NOT_SHARED_MESSAGE_NOT_SENT,
@@ -245,6 +245,66 @@ describe("every other send, through the one rule", () => {
         unsentSaid(refused(status, "Sending is paused for a moment.")).ending
           .message,
       ]).toEqual([status, "Sending is paused for a moment."]);
+    }
+  });
+});
+
+/*
+ * A SEND NOTHING ANSWERED SAYS WHAT THE PERSON CAN DO WHERE THEY ARE. FOUND ON STAGING E2E
+ * (365/366): a browser tab said "Try again, or quit and reopen OpenBot.", where there is nothing to
+ * quit. ChatGPT ("A network error occurred.") and Claude name the connection for a send that went
+ * nowhere, with a retry, and never ask a web user to restart anything. OpenBot Desktop, whose own
+ * OpenBot may be what stopped, keeps quit and reopen.
+ */
+describe("a send nothing answered, where the person is", () => {
+  const IN_A_BROWSER =
+    "Couldn't reach OpenBot, so your message wasn't sent. Check your connection and try again.";
+  const IN_DESKTOP =
+    "Couldn't reach OpenBot, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
+  const OPENING_IN_A_BROWSER =
+    "Couldn't reach OpenBot. Check your connection and try again.";
+  const OPENING_IN_DESKTOP =
+    "Couldn't reach OpenBot. Try again, or quit and reopen OpenBot.";
+
+  /** Every way this page says a send nothing answered: a group's or Home's, a run's, a run's opening. */
+  const saidHere = () => [
+    unsentSaid(new NoAnswerError(new TypeError("Failed to fetch"))).ending
+      .message,
+    stoppedReason(new TypeError("Failed to fetch")),
+    stoppedReason(new Error("REST run request failed: Failed to fetch")),
+    stoppedReason(new Error("REST connect request failed: Failed to fetch")),
+  ];
+
+  test("the shared rule: a browser tab and OpenBot Mobile say check your connection, OpenBot Desktop says quit and reopen", () => {
+    expect(unsentSentence({ reached: false }, "browser")).toBe(IN_A_BROWSER);
+    expect(unsentSentence({ reached: false }, "phone")).toBe(IN_A_BROWSER);
+    expect(unsentSentence({ reached: false }, "desktop")).toBe(IN_DESKTOP);
+  });
+
+  test("in a browser tab, every send and opening says to check the connection, never to quit", () => {
+    expect(saidHere()).toEqual([
+      IN_A_BROWSER,
+      IN_A_BROWSER,
+      IN_A_BROWSER,
+      OPENING_IN_A_BROWSER,
+    ]);
+  });
+
+  test("in OpenBot Desktop's window, the same failures say quit and reopen OpenBot", () => {
+    const page = window as unknown as Record<string, unknown>;
+    page.__TAURI_INTERNALS__ = {
+      invoke: async () => null,
+      transformCallback: () => 0,
+    };
+    try {
+      expect(saidHere()).toEqual([
+        IN_DESKTOP,
+        IN_DESKTOP,
+        IN_DESKTOP,
+        OPENING_IN_DESKTOP,
+      ]);
+    } finally {
+      delete page.__TAURI_INTERNALS__;
     }
   });
 });

@@ -7,6 +7,7 @@ import { CANT_SEND_HERE, sendRefused } from "@/lib/channels/send-refused";
 import { ClientError, NoAnswerError } from "@/lib/client";
 import { FAILURE_WORDS } from "@/lib/copilot/failure-words";
 import type { RunFailure } from "@/lib/copilot/stopped-turn";
+import { pageSurface } from "@/lib/desktop/shell";
 import { isHeld } from "@/lib/load-failure";
 
 export { NOT_SENT, UNREACHED_NOT_SENT };
@@ -103,6 +104,7 @@ export function unsentSaid(
               ...(error.said ? { said: error.said } : {}),
             }
           : { reached },
+        pageSurface(),
       ),
     },
     sendsAgain: true,
