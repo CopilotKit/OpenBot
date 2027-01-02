@@ -100,10 +100,39 @@ const SIDEBAR_ONLY: Row[] = [
   row("bots-task", "Compare the venues", { driver: "bot" }),
 ];
 const MAIN_CHAT = row("main", "e2e ask panfk", { main: true });
+/**
+ * A shared conversation a colleague started with their own Bot first, then Courier, and the person
+ * in it, nobody having written in it yet: no name, no first words. As the server answers a search
+ * for one of its people (its conversation-called-by-others test): `others` names who else is in it.
+ */
+const CALLED_BY_OTHERS = row("called-by-others", "", {
+  summary: null,
+  opening: null,
+  agentIds: ["theirs", "courier"],
+  name: "Their Bot, Courier",
+  shared: true,
+  driver: "person",
+  others: { names: ["Jordan Rivera", "Courier"], more: 0 },
+});
+/** Whether the server has that conversation to list. */
+let withCalledByOthers = false;
 
-/** The title the server matches a row of the sidebar by (its `sidebarTitle`). */
-const sidebarTitleOf = (one: Row) =>
-  one.main ? `Chat with ${one.name}` : (one.summary ?? "");
+/**
+ * Whether the server finds a row of the sidebar by q (its `sidebarTitle` and `titleHolds`): the title
+ * the sidebar shows holds it, or, for a shared conversation or a group with no name and no first
+ * words, the name of anybody else in it does: the people and Bots it is called by, and its Bots.
+ */
+const sidebarHolds = (one: Row, q: string) =>
+  (one.main ? `Chat with ${one.name}` : (one.summary ?? ""))
+    .toLowerCase()
+    .includes(q) ||
+  (!one.main &&
+    (one.shared === true || one.agentIds.length > 1) &&
+    !one.summary?.trim() &&
+    !one.opening?.trim() &&
+    [...(one.others?.names ?? []), ...one.name.split(", ")].some((name) =>
+      name.toLowerCase().includes(q),
+    ));
 
 /** What the server does with the filters it reads (api/openapi.yaml, listConversations). */
 function serve(url: URL): Row[] {
@@ -116,11 +145,12 @@ function serve(url: URL): Row[] {
     return [
       ...CONVERSATIONS,
       ...SIDEBAR_ONLY,
+      ...(withCalledByOthers ? [CALLED_BY_OTHERS] : []),
       ...(q ? [MAIN_CHAT] : []),
     ].filter((one) => {
       if (botId && !one.agentIds.includes(botId)) return false;
       if (driver && (one.driver ?? "person") !== driver) return false;
-      if (q && !sidebarTitleOf(one).toLowerCase().includes(q)) return false;
+      if (q && !sidebarHolds(one, q)) return false;
       return true;
     });
   return [...CONVERSATIONS, MAIN_CHAT].filter((one) => {
@@ -139,6 +169,7 @@ const originalFetch = global.fetch;
 
 beforeEach(() => {
   conversationReads = [];
+  withCalledByOthers = false;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://localhost");
     if (url.pathname === CONVERSATIONS_PATH) {
@@ -432,6 +463,38 @@ test("searches what the sidebar lists, by the titles the sidebar shows", async (
   expect(lastRead().get("driver")).toBe("person");
   expect(options("Conversations")).toContain("Write the launch note");
   expect(options("Conversations")).not.toContain("New conversation");
+});
+
+/*
+ * FOUND IN REAL USE: a shared conversation the sidebar called "Jordan Rivera, Courier, and you" was
+ * not found by "Jordan". The server now finds one with no name and no first words by who else is in
+ * it, and the search lists it by the title the sidebar gives it (the phone's search too:
+ * mobile/tests/with-packages/subthread-scope.check.ts).
+ */
+test("a shared conversation nobody named or wrote in is found by a member's name, by the title the sidebar gives it", async () => {
+  withCalledByOthers = true;
+  await openSearch({ sidebar: true });
+  await waitFor(() => expect(options("Recent")).toHaveLength(4));
+  const typing = userEvent.setup({ document });
+  await typing.type(box(), "jordan");
+  await waitFor(
+    () =>
+      expect(options("Conversations")).toEqual([
+        "Jordan Rivera, Courier, and you",
+      ]),
+    { timeout: 2000 },
+  );
+  expect(lastRead().get("subthreads")).toBe("true");
+  expect(lastRead().get("q")).toBe("jordan");
+  // A Bot after its first is one of the names it is called by.
+  await typing.type(box(), "{Backspace>6/}courier");
+  await waitFor(
+    () =>
+      expect(options("Conversations")).toEqual([
+        "Jordan Rivera, Courier, and you",
+      ]),
+    { timeout: 2000 },
+  );
 });
 
 /*

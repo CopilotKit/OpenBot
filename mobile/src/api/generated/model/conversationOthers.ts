@@ -3,7 +3,7 @@
  */
 
 /**
- * For a shared conversation: who else is in it, as the caller may see them, so an app can call it after them until it has a name or anybody's first words (summary, opening), as group chats are called after their members. The people in it other than the caller, in the order they joined, each by name (their email where they have none), then its Bots after the one it was started with, each by the name it has now. Sent with shared, and only where somebody besides the caller and its first Bot is in it. Absent for any other conversation and from a server that predates it, where an app calls it what it calls any conversation with no name yet.
+ * For a shared or group conversation: who else is in it, as the caller may see them, so an app can call it after them until it has a name or anybody's first words (summary, opening), as group chats are called after their members. The people in it other than the caller, in the order they joined, each by name (their email where they have none), then its Bots after the one it was started with, each by the name it has now. Sent on a shared conversation (with shared) and on a group, one with more than one Bot, older groups included, and only where somebody besides the caller and its first Bot is in it; a shared one listed to a request that doesn't read shared conversations has none. A search (listConversations q) finds a conversation called by them by the name of anybody else in it: any of these, those past the ones named, and the Bot it was started with, as group chats are found by their members. Absent for any other conversation and from a server that predates it, where an app calls it what it calls any conversation with no name yet.
  */
 export interface ConversationOthers {
   /**

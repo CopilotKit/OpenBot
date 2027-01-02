@@ -195,8 +195,10 @@ usual.
 
 Search looks through everything your sidebar lists (your subthreads, the work your Bots handed out,
 group and shared conversations, and your chat with each Bot), and finds each one by the title the
-sidebar shows for it: a chat with a Bot is **Chat with** and the Bot's name, and a subthread nobody
-has named yet is **New subthread**.
+sidebar shows for it: a chat with a Bot is **Chat with** and the Bot's name, a shared conversation or
+a group nobody has named or written in yet is found by the name of anybody else in it ("Jordan
+Rivera, General Assistant, and you" by "Jordan"), and a subthread nobody has named yet is **New
+subthread**.
 
 The filter button beside the search box narrows the conversations, where your OpenBot offers it:
 
@@ -3703,8 +3705,8 @@ hides **For review**: a subthread that waits on you is there whoever drives it. 
 order: sort them with the grip, or **Move up** and **Move down** in a row's menu (up to 50 pins). Every row, on Home,
 under a Bot and on your phone, is called by the subthread's name: the one you gave it, or the one OpenBot wrote, or
 for work a Bot took on, the name of that work. Until it has one, it shows your first words, or, for a conversation
-you share with others, who else is in it and you ("Jordan Rivera, General Assistant, and you"), or **New subthread**,
-never a message a Bot sent. Swipe a row left to
+you share with others or a group of several Bots, who else is in it and you ("Jordan Rivera, General Assistant, and
+you"), or **New subthread**, never a message a Bot sent. Search finds that conversation by the name of anybody in it. Swipe a row left to
 show **Pin**, then tap it. **Archive**, in the row's menu, takes it off the list with **Undo** for a few seconds.
 Open search to see **Show only**: tick **Shared** for the conversations you share with other people or other Bots,
 and **Archived** for the ones you archived. On your phone, the search at the top of **Subthreads** (**Search Bots
