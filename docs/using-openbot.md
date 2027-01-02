@@ -880,9 +880,10 @@ latest message**) above the message box to return to the newest reply.
   queued (send it or remove it first), or while a message is still sending or a file is still
   uploading. Anything you typed and haven't sent stays in the message box.
 - **Requests above the message box.** When you answer one, the next takes its place, ready for the
-  keyboard; after the last, the keyboard goes back to the message box. Writing "yes" in the message
-  box never allows anything: it's a message to the Bot, and an approval still waiting comes forward
-  above the box for you to decide there. If OpenBot couldn't load the list, it says "Couldn't load
+  keyboard. After the last, the keyboard goes back to the message box. If you type just "yes" while
+  a request waits, the words stay in the box and the request comes forward. A longer message goes
+  to the Bot and leaves the decision open. Use the approval's own buttons to allow or deny it.
+  If OpenBot couldn't load the list, it says "Couldn't load
   all requests", keeps the ones it already had, and offers **Retry**. An answer you give in Inbox
   closes the same request in the Bot's chat too.
 
