@@ -3170,8 +3170,11 @@ number of days before ("+18% vs the 30 days before"):
 - **Routine and trigger runs**: the runs its routines, proactive checks and goals started, and the
   events that reached it but didn't meet their condition ("4 skipped by their condition").
 - **Estimated spend**: what its runs cost at each model's list price, and the model most of it went
-  to ("Mostly Claude Sonnet 5.5"). It is an estimate: what a provider bills can differ, and a model
-  with no known price adds nothing to it. If your company
+  to ("Mostly Claude Sonnet 5.5"). It is an estimate: what a provider bills can differ. Every model
+  Anthropic, OpenAI, Google and xAI sell is priced; one newer than OpenBot's price list counts at the
+  dearest price of its family. Your organization's own and self-hosted models have no known price:
+  their cost is your host's, so they add nothing to the estimate or to a spend limit, and where they
+  are all the Bot ran on, spend reads **Not priced**, never $0.00. If your company
   [pays for OpenBot by the month](#when-your-company-pays-for-openbot-by-the-month), OpenBot's own
   bill uses Claude Opus list prices where a model has no known price.
 
@@ -3196,8 +3199,9 @@ own, never one other people read.
 Where Bot Admin is on, a Bot's **Overview** shows **Spend this month**: what the Bot has spent since
 the first of the month, against its monthly limit ("$44.20 of $50.00"), with a bar. The bar turns
 amber past 85% of the limit, and red at the limit. Spend is estimated the same way as on the Activity
-tab, at each model's list price. Months are calendar months in UTC, and the spend counts from nothing
-again at 00:00 UTC on the first.
+tab, at each model's list price. Your organization's own and self-hosted models don't count toward the
+limit; a month only on them reads "Not priced · $50.00 limit". Months are calendar months in UTC, and
+the spend counts from nothing again at 00:00 UTC on the first.
 
 At the limit, the Bot starts nothing new until the first of next month, or until an admin raises the
 limit: no new conversation or message, and none of its routines, proactive checks, goals or triggers.

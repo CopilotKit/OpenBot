@@ -4,8 +4,13 @@ import type {
   QueryClient,
   QueryKey,
 } from "@tanstack/react-query";
-import { type ChannelPage, type ChannelSummary, channelKeys } from "./queries";
-import { noteUnreadChange, rowUnread } from "./unread";
+import {
+  type AgentChannel,
+  type ChannelPage,
+  type ChannelSummary,
+  channelKeys,
+} from "./queries";
+import { noteBotsChanged, noteUnreadChange, rowUnread } from "./unread";
 
 /*
  * ONE CONVERSATION'S ROW CHANGES THE SAME WAY IN EVERY LIST THAT HOLDS IT.
@@ -100,6 +105,9 @@ export function readAgain(queryClient: QueryClient, query: Query): void {
  * Brought back from the archive (`archivedAt: null`), a list that leaves archived ones out and no
  * longer holds the row is read again, once: where it goes in it is the server's order. Only a list
  * of every Bot's, or of one of `agentIds` (the conversation's Bots, where known).
+ *
+ * Carried on with another Bot (`agentIds` in the change), it leaves each list of a Bot it is no
+ * longer with, and each list of a Bot it is with now that doesn't hold it is read again for it.
  */
 export function patchRows(
   queryClient: QueryClient,
@@ -108,34 +116,41 @@ export function patchRows(
   { agentIds }: { agentIds?: readonly string[] } = {},
 ): void {
   const broughtBack = change !== null && change.archivedAt === null;
+  const bots = change?.agentIds;
   const before = rowUnread(queryClient, channelId);
   for (const queryKey of ROW_LISTS)
     for (const query of queryClient.getQueryCache().findAll({ queryKey })) {
       const data = query.state.data as InfiniteData<ChannelPage> | undefined;
       if (!Array.isArray(data?.pages)) continue;
+      const bot = botOfList(query.queryKey);
       const held = data.pages.some((page) =>
         page.channels.some((row) => row.id === channelId),
       );
       if (held) {
+        const leaves =
+          change === null ||
+          (bots !== undefined && bot !== null && !bots.includes(bot));
         queryClient.setQueryData<InfiniteData<ChannelPage>>(query.queryKey, {
           ...data,
           pages: data.pages.map((page) =>
             page.channels.some((row) => row.id === channelId)
               ? {
                   ...page,
-                  channels:
-                    change === null
-                      ? page.channels.filter((row) => row.id !== channelId)
-                      : page.channels.map((row) =>
-                          row.id === channelId ? { ...row, ...change } : row,
-                        ),
+                  channels: leaves
+                    ? page.channels.filter((row) => row.id !== channelId)
+                    : page.channels.map((row) =>
+                        row.id === channelId ? { ...row, ...change } : row,
+                      ),
                 }
               : page,
           ),
         });
         continue;
       }
-      const bot = botOfList(query.queryKey);
+      if (bots !== undefined && bot !== null && bots.includes(bot)) {
+        readAgain(queryClient, query);
+        continue;
+      }
       if (
         broughtBack &&
         leavesArchivedOut(query.queryKey) &&
@@ -145,4 +160,29 @@ export function patchRows(
     }
   // A deleted unread conversation is one fewer for each of its Bots (`lib/channels/unread.ts`).
   if (before !== null) noteUnreadChange(queryClient, channelId, before);
+}
+
+/**
+ * A conversation carried on with another Bot, here or in another tab: the Bots, thread and name it
+ * has now, on its screen (which starts over on the new Bot and thread), in every list (`patchRows`)
+ * and, unread, in the two Bots' unread counts (`noteBotsChanged`).
+ */
+export function carriedOn(
+  queryClient: QueryClient,
+  channelId: string,
+  now: { agentIds: string[]; threadId: string; name?: string },
+): void {
+  const change = {
+    agentIds: now.agentIds,
+    threadId: now.threadId,
+    ...(now.name === undefined ? {} : { name: now.name }),
+  };
+  const before = rowUnread(queryClient, channelId);
+  queryClient.setQueryData<AgentChannel>(
+    channelKeys.detail(channelId),
+    (channel) => channel && { ...channel, ...change },
+  );
+  patchRows(queryClient, channelId, change);
+  // Its unread leaves the Bot it left and joins the new one's count.
+  noteBotsChanged(queryClient, before);
 }
