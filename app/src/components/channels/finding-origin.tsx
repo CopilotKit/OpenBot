@@ -14,6 +14,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import type { CheckInItem } from "@/lib/api/generated/model";
 import { checkInItemQueryOptions } from "@/lib/check-in-items/queries";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { failureSaid } from "@/lib/load-failure";
@@ -23,6 +24,7 @@ import {
   replyMarkdownComponents,
 } from "@/lib/markdown";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
+import { resolveSuggestionMutationOptions } from "@/lib/proactive";
 import { tryTaskAgainMutationOptions } from "@/lib/tasks/mutations";
 import { senderBotId } from "@/lib/tasks/opened-by";
 import {
@@ -175,14 +177,63 @@ export function useFindingHead(
   messages: readonly { activityType?: string; content?: unknown }[],
   subthread: boolean,
   historyLoading: boolean,
-): { head: ReactNode; failure: ReactNode } {
+): {
+  head: ReactNode;
+  failure: ReactNode;
+  /**
+   * Work on it once more, where the item's own turn failed and the item is back on the lists:
+   * what the failed turn's row offers as Try again (`onSendUnsent`), in place of a new conversation.
+   */
+  tryAgain: (() => void) | null;
+} {
   const named = holdsFindingLine(messages);
   const ready = subthread && !historyLoading;
   const task = useFindingTask(channelId, ready);
-  if (!task || !ready) return { head: null, failure: null };
-  return named
-    ? { head: null, failure: <FindingFailure className="mb-2" task={task} /> }
-    : { head: <FindingHead task={task} />, failure: null };
+  // Where it became no task: the item the line names, whose own failed work it may carry.
+  const itemId = findingItemId(messages);
+  const item = useQuery({
+    ...checkInItemQueryOptions(itemId ?? ""),
+    enabled: ready && itemId !== null && !task,
+  }).data;
+  const work = useMutation(resolveSuggestionMutationOptions(queryClient));
+  if (!ready) return { head: null, failure: null, tryAgain: null };
+  if (task)
+    return named
+      ? {
+          head: null,
+          failure: <FindingFailure className="mb-2" task={task} />,
+          tryAgain: null,
+        }
+      : { head: <FindingHead task={task} />, failure: null, tryAgain: null };
+  const failed =
+    item?.status === "open" && item.workFailure?.conversationId === channelId
+      ? item.workFailure
+      : null;
+  if (!item || !failed) return { head: null, failure: null, tryAgain: null };
+  const run = () => work.mutate({ id: item.id, action: "start" });
+  return {
+    head: null,
+    failure: (
+      <ItemWorkFailure
+        className="mb-2"
+        failure={failed}
+        tryAgain={{ pending: work.isPending, error: work.error, run }}
+      />
+    ),
+    tryAgain: run,
+  };
+}
+
+/** The item a transcript's line names (`shared/turn-origin.ts`, kind `item`), or null. */
+function findingItemId(
+  messages: readonly { activityType?: string; content?: unknown }[],
+): string | null {
+  for (const message of messages) {
+    if (message.activityType !== TURN_ORIGIN_ACTIVITY) continue;
+    const origin = readTurnOrigin(message.content);
+    if (origin?.kind === "item") return origin.itemId;
+  }
+  return null;
 }
 
 /**
@@ -222,6 +273,57 @@ export function FindingFailure({
   const retry = useMutation(tryTaskAgainMutationOptions(queryClient));
   if (task.status !== "failed" || stoppedByYou(task)) return null;
   return (
+    <WorkFailure
+      className={className}
+      reason={task.failure}
+      {...(canTryAgain(task)
+        ? {
+            tryAgain: {
+              pending: retry.isPending,
+              error: retry.error,
+              run: () => retry.mutate(task.id),
+            },
+          }
+        : {})}
+    />
+  );
+}
+
+/**
+ * A FINDING'S WORK THAT COULDN'T FINISH, where it became no task: the turn Work on it started in the
+ * item's own conversation failed, and the server put the item back on the person's lists with why
+ * (`workFailure`). The same alert as a task's (`FindingFailure`), on the finding's page and in its
+ * subthread. Try again is Work on it once more, which starts the turn again in that conversation.
+ */
+export function ItemWorkFailure({
+  failure,
+  className,
+  tryAgain,
+}: {
+  failure: NonNullable<CheckInItem["workFailure"]>;
+  className?: string;
+  tryAgain: { pending: boolean; error: Error | null; run: () => void };
+}) {
+  return (
+    <WorkFailure
+      className={className}
+      reason={failure.reason}
+      tryAgain={tryAgain}
+    />
+  );
+}
+
+/** "Couldn't finish", why, and Try again: what every finding's failed work says, in one look. */
+function WorkFailure({
+  reason,
+  className,
+  tryAgain,
+}: {
+  reason: string | null | undefined;
+  className?: string | undefined;
+  tryAgain?: { pending: boolean; error: Error | null; run: () => void };
+}) {
+  return (
     <Alert
       className={cn("w-full", className)}
       data-slot="finding-turn-failed"
@@ -229,28 +331,28 @@ export function FindingFailure({
     >
       <IconAlertTriangle />
       <AlertTitle>{TASK_FAILED_LABEL}</AlertTitle>
-      {task.failure ? (
+      {reason ? (
         <AlertDescription className="[overflow-wrap:anywhere]">
-          {failureSentence(task.failure)}
+          {failureSentence(reason)}
         </AlertDescription>
       ) : null}
-      {retry.error ? (
+      {tryAgain?.error ? (
         <p className="col-start-2 text-sm" role="alert">
-          {failureSaid(retry.error)}
+          {failureSaid(tryAgain.error)}
         </p>
       ) : null}
-      {canTryAgain(task) ? (
+      {tryAgain ? (
         <div className="col-start-2 mt-2">
           <Button
-            disabled={retry.isPending}
+            disabled={tryAgain.pending}
             onClick={() => {
               // A run the person pays for: while Bots can't run, the dialog says why instead.
               if (stopIfNeedsCard()) return;
-              retry.mutate(task.id);
+              tryAgain.run();
             }}
             size="sm"
           >
-            {retry.isPending ? "Starting…" : "Try again"}
+            {tryAgain.pending ? "Starting…" : "Try again"}
           </Button>
         </div>
       ) : null}

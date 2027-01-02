@@ -190,7 +190,10 @@ finding, says **Couldn't finish** with the reason above the message box, and off
 **A finding you started says where its work stands.** Open it again (from its Bot's **Findings**
 list, say) and its page says so: the Bot is working on it, needs your answer, has answered, is
 **Done**, or **Couldn't finish** with the reason and **Try again**. **Open conversation** takes you to
-its subthread. It only says **Done** once the work is done.
+its subthread. It only says **Done** once the work is done. Where the Bot's work on it couldn't
+finish, the finding is back in **For review**: its page says **Couldn't finish** with the reason,
+**Open conversation** goes to where the Bot tried, and **Try again** starts the Bot on it once more,
+in that same conversation, which says so too, with the same **Try again**.
 
 **Where it was found.** The source row names the app the Bot read it in and the site its link goes
 to ("Notion" over "notion.so"). It never shows what the Bot used to read it.

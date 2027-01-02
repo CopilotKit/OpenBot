@@ -693,6 +693,21 @@ const STARTED: CheckInItem = {
   conversationId: null,
   task: WORK_TASK,
 };
+/** The item-work failure the server keeps, in the provider's words (not the 400 of E2E 297). */
+export const ITEM_WORK_FAILURE =
+  "your AI provider refused the request: prompt is too long";
+/** The finding back for review, its own conversation's turn having failed (`World.itemFailed`). */
+export const ITEM_WORK_FAILED: CheckInItem = {
+  ...FINDING,
+  status: "open",
+  conversationId: null,
+  task: null,
+  workFailure: {
+    reason: ITEM_WORK_FAILURE,
+    at: at("10:53"),
+    conversationId: "conv_fix_link",
+  },
+};
 export const TASK_WORK: CheckInItemWork = {
   checkInItem: STARTED,
   task: WORK_TASK,
@@ -892,6 +907,13 @@ export type World = {
    * that waits on nothing. None by default.
    */
   routines?: boolean;
+  /**
+   * Where the item became no task (a server without task threads, staging E2E 302): the turn Work
+   * on it started in the item's own conversation couldn't finish, and the server put the finding
+   * back on the lists with why (`ITEM_WORK_FAILED`). Work on it, pressed again, answers that
+   * conversation, started (`WORK`).
+   */
+  itemFailed?: boolean;
 };
 
 /** The routine whose run waits on "Send renewal reminders", and the times it skipped meanwhile. */
@@ -1129,9 +1151,11 @@ export function answerInbox(
         ? world.unnamed
           ? { ...FINDING, status: "started", conversationId: null }
           : STARTED
-        : world.served
-          ? { ...FINDING, excerpt: FINDING_EXCERPT, openedAt: null }
-          : FINDING,
+        : world.itemFailed
+          ? ITEM_WORK_FAILED
+          : world.served
+            ? { ...FINDING, excerpt: FINDING_EXCERPT, openedAt: null }
+            : FINDING,
     });
   // The finding's page says it was opened (markCheckInItemOpened): once, kept by the server.
   if (

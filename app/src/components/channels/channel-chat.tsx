@@ -6113,8 +6113,14 @@ export function ChannelChat({
                  * it — and they are independent, so neither is an `else` for the other.
                  */
                 <>
-                  {/* A finding's task that couldn't finish, with Try again, read from the task itself. */}
-                  {finding.failure}
+                  {/*
+                   * A finding's work that couldn't finish, with Try again, read from the task or the
+                   * item itself. Said once: where this page heard the item's turn fail, its own row
+                   * says so and offers Try again (`onSendUnsent` above).
+                   */}
+                  {finding.tryAgain && shownEnding !== null
+                    ? null
+                    : finding.failure}
                   {/*
                    * The new design says a paused Bot here, first in the notice zone, with Resume;
                    * the old one has its banner under the header (channel route).
@@ -6482,7 +6488,14 @@ export function ChannelChat({
               (shownEnding.message === NOT_SENT ||
                 (unsentTurn !== null && sendsAgain(shownEnding)))
                 ? { onSendUnsent: sendUnsentAgain }
-                : {})}
+                : /*
+                   * A FINDING'S TURN THAT COULDN'T FINISH, where the server put its item back on the
+                   * lists: Try again is Work on it once more, in this conversation, on the same row,
+                   * never a new conversation (staging, E2E 302).
+                   */
+                  shownEnding !== null && finding.tryAgain
+                  ? { onSendUnsent: finding.tryAgain }
+                  : {})}
               carryOn={
                 shownEnding !== null &&
                 // Nor one that goes on by itself at a usage limit's reset: there is nothing to press.
