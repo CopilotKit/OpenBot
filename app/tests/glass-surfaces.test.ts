@@ -5,7 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { stylesheet } from "./page-style";
+import { productionStylesheet } from "./page-style";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
 // It reads a directory tree and launches a browser (a BrowserType held in a variable, which
@@ -155,7 +155,7 @@ let css: string;
 beforeAll(async () => {
   if (!asked) return;
   script = await bundle();
-  css = await stylesheet();
+  css = await productionStylesheet();
   const playwright = await import("playwright-core");
   for (const engine of engines) {
     const type: BrowserType = playwright[engine];
@@ -191,14 +191,15 @@ async function open(engine: string, { theme, contrast }: Case): Promise<Page> {
     const at = new URL(route.request().url()).pathname;
     if (at === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
+    // Style Share before its first paint, as in the app. Adding CSS to an open dialog starts
+    // a transition from transparent whose intermediate colour WebKit can still report at rest.
     return route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
+      body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><style>${css}</style></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
     });
   });
   await page.goto(`${ORIGIN}/`);
   await page.getByRole("dialog").waitFor();
-  await page.addStyleTag({ content: css });
   await still(page);
   return page;
 }
