@@ -21,7 +21,10 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { BotPluginsSections } from "@/components/bot-settings/bot-plugins";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
-import { SidePanelProvider } from "@/components/redesign-shell/side-panel/side-panel";
+import {
+  SidePanelHost,
+  SidePanelProvider,
+} from "@/components/redesign-shell/side-panel/side-panel";
 import type { AgentProfile } from "@/lib/agents/queries";
 import type { AppAccess } from "@/lib/app-access/queries";
 import { authKeys } from "@/lib/auth/queries";
@@ -39,8 +42,8 @@ import {
   giveableAppsResponse,
 } from "./bot-grants-api";
 import { answerBotsList } from "./bots-api";
-import { CONNECTOR_BOTS } from "./connector-pages-api";
 import { connectionBody, MY_CONNECTIONS_PATH } from "./connections-api";
+import { CONNECTOR_BOTS } from "./connector-pages-api";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -60,7 +63,8 @@ import { settleReactWork } from "./settle-react-work";
 /** The Response a real `fetch` returns, read before happy-dom is registered. */
 const NativeResponse = globalThis.Response;
 
-beforeAll(() => GlobalRegistrator.register());
+// A wide window, so the connector's page opens beside the list, as on a desktop.
+beforeAll(() => GlobalRegistrator.register({ width: 1440, height: 900 }));
 afterEach(cleanup);
 afterAll(async () => {
   await settleReactWork();
@@ -198,6 +202,7 @@ function draw() {
       <ShellProvider>
         <SidePanelProvider>
           <Outlet />
+          <SidePanelHost />
         </SidePanelProvider>
       </ShellProvider>
     ),
@@ -223,23 +228,55 @@ const notionRow = () =>
 const notionStep = () =>
   notionRow()?.querySelector("[data-next-step]")?.textContent ?? null;
 
-test("the organization allows Notion and Avery has an account: Allow access gives it to Drafts, and Notion moves up", async () => {
+/*
+ * A ROW WITH A CHEVRON OPENS SOMETHING. The design draws each Add connector row as its mark, its
+ * name, its step and a chevron, and the row opens the connector's page for the Bot (`ws:connector`),
+ * where the step is taken. The rows drew the step's own button inline instead, with no chevron, so a
+ * press on the row's area gave, connected or asked at once. Here: the row is one press, named by the
+ * connector and its step, with the chevron and no button inside it; pressing it sends nothing and
+ * opens Notion's page, which holds the one button.
+ */
+async function openNotion(
+  view: ReturnType<typeof render>,
+  step: string,
+  writes: string[] = [],
+) {
+  await waitFor(() => expect(notionStep()).toBe(step), { timeout: 5000 });
+  const row = view.getByRole("button", { name: `Notion, ${step}` });
+  expect(row).toBe(notionRow() as HTMLElement);
+  expect(row.querySelector(".icon-chevron-right")).toBeTruthy();
+  expect(within(row).queryAllByRole("button")).toEqual([]);
+  // Its mark sits in the one connector tile, so its name starts where every other row's does.
+  expect(row.querySelector("[data-connector-tile]")).toBeTruthy();
+  const before = [...writes];
+  await userEvent.setup({ document }).click(row);
+  const page = await view.findByRole(
+    "complementary",
+    { name: "Notion" },
+    { timeout: 5000 },
+  );
+  expect(writes).toEqual(before);
+  return page;
+}
+
+test("the organization allows Notion and Avery has an account: its row opens Notion's page, whose Allow gives it to Drafts, and Notion moves up", async () => {
   const writes = serving(
     appAccess({ ...NOTION, state: "owner_grantable" }),
     true,
   );
   const view = draw();
-  await waitFor(() => expect(notionStep()).toBe("Allow access"));
-  // Its mark sits in the one connector tile, so its name starts where every other row's does.
-  expect(notionRow()?.querySelector("[data-connector-tile]")).toBeTruthy();
   // Nothing under the Bot's name yet.
+  await waitFor(() => expect(notionStep()).toBe("Allow access"), {
+    timeout: 5000,
+  });
   expect(
     view.queryByRole("switch", { name: "Let Drafts use Notion" }),
   ).toBeNull();
+  const page = await openNotion(view, "Allow access", writes);
 
   const person = userEvent.setup({ document });
   await person.click(
-    await within(notionRow() as HTMLElement).findByRole("button", {
+    await within(page).findByRole("button", {
       name: "Let Drafts use Notion",
     }),
   );
@@ -263,10 +300,9 @@ test("Avery has no Notion account: the step is Connect account", async () => {
     appAccess({ ...NOTION, state: "owner_grantable", needsConnect: true }),
     false,
   );
-  draw();
-  await waitFor(() => expect(notionStep()).toBe("Connect account"));
+  const page = await openNotion(draw(), "Connect account", writes);
   expect(
-    await within(notionRow() as HTMLElement).findByRole("button", {
+    await within(page).findByRole("button", {
       name: "Let Drafts use Notion after you connect it",
     }),
   ).toBeTruthy();
@@ -284,12 +320,9 @@ test("the organization only allows approved connectors: the step is Request acce
     }),
     true,
   );
-  draw();
-  await waitFor(() => expect(notionStep()).toBe("Request access"));
+  const page = await openNotion(draw(), "Request access");
   expect(
-    within(notionRow() as HTMLElement).getByRole("button", {
-      name: /Request access/,
-    }),
+    await within(page).findByRole("button", { name: /Request access/ }),
   ).toBeTruthy();
 });
 

@@ -41,6 +41,8 @@ import { settleReactWork } from "./settle-react-work";
 const NativeResponse = globalThis.Response;
 const MAIN = "main-ledger";
 const SUBTHREAD = "sub-new";
+/** A Bot the server refuses to add. */
+const STRANGER = "stranger";
 
 let writes: { method: string; path: string; body: unknown }[] = [];
 const reads: string[] = [];
@@ -92,6 +94,13 @@ beforeAll(() => {
           { id: (body as { id: string }).id, queued: true },
           { status: 202 },
         );
+      // A Bot the person can't bring in is refused, as the API refuses it.
+      if (
+        url.pathname.endsWith("/bots") &&
+        method === "POST" &&
+        (body as { botId?: string }).botId === STRANGER
+      )
+        return problem(404, "Couldn't find that conversation.");
       if (url.pathname.endsWith("/bots") && method === "POST")
         return noContent();
       return problem(404, "Not here.");
@@ -220,6 +229,31 @@ test("in a subthread, a message tagging a Bot not there adds it, then goes to it
   // Two Bots named: both answer, in turn.
   expect(writes[1]?.body).toMatchObject({ botId: null });
   expect(router.state.location.pathname).toBe(`/group/${SUBTHREAD}`);
+});
+
+/*
+ * The design's acceptance check for inviting a Bot to a subthread: a refused addition never sends the
+ * message. The send fails out loud (the screen keeps the words, with Try again), and the person stays.
+ */
+test("in a subthread, a Bot that can't be added fails the send: the message never goes", async () => {
+  const router = drawAt(`/channel/${SUBTHREAD}`);
+  const scope = sendScope({ kind: "subthread", lead: "ledger", partners: [] }, [
+    STRANGER,
+  ]);
+  expect(scope?.action).toBe("add");
+  await expect(
+    (await sender())({
+      scope,
+      conversationId: SUBTHREAD,
+      members: ["ledger"],
+      text: "@Stranger look at this",
+    }),
+  ).rejects.toThrow();
+  expect(writes.map(({ method, path }) => `${method} ${path}`)).toEqual([
+    `POST ${conversationPath(SUBTHREAD, "/bots")}`,
+  ]);
+  await settleReactWork();
+  expect(router.state.location.pathname).toBe(`/channel/${SUBTHREAD}`);
 });
 
 test("a message that tags nobody is left to the screen's own send", async () => {

@@ -56,6 +56,10 @@ import { routinesQueryOptions } from "@/lib/routines/queries";
 import { queryClient as appQueryClient } from "@/query-client";
 import { takeOptionsAsk } from "./conversation-options-request";
 import type { HeadFoldKey } from "./head-fold";
+import {
+  openParticipantsPanel,
+  PARTICIPANTS_WORDS,
+} from "./participants-panel";
 import { chatPlaceOf } from "./use-main-chat-view";
 import { useStartSubthread } from "./use-start-subthread";
 
@@ -66,6 +70,8 @@ import { useStartSubthread } from "./use-start-subthread";
  *
  * - Pin conversation lives here now that the gear opens Bot settings. Main chats never offer
  *   Delete or Move to….
+ * - A subthread's Participants opens its Bots in the side panel, each to mention there, with Mention
+ *   a Bot to bring in another (participants-panel.tsx).
  * - A subthread's Move to… is offered only where the design offers it (`maySubthreadMove`): one the
  *   person drives, alone with its Bot, idle, with no call on.
  * - Archive offers Undo through the frame's one Undo, the list's own (`useSharedUndo`). Pin has none,
@@ -397,6 +403,17 @@ export function ConversationOptions({
                   params: { channelId: place.lead },
                 })),
         },
+        // Who is in it, and Mention a Bot (the design's `team` row, left out of a group).
+        ...(group
+          ? []
+          : [
+              {
+                key: "participants",
+                label: PARTICIPANTS_WORDS.title,
+                icon: <ChatIcon.people />,
+                run: () => openParticipantsPanel(panel, channel.id),
+              },
+            ]),
         ...people,
         ...toolRows,
         ...(ownsConversation(summary) === true
@@ -542,8 +559,9 @@ export function ConversationOptions({
           })
         }
         onOpenChange={setDeleting}
+        // A group never has this menu (chatPlaceOf leaves it out), so what it deletes is a subthread.
+        kind="subthread"
         open={deleting}
-        subthread
         title={title}
       />
     </>

@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useEffect, useRef } from "react";
 import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
+import { useNamedBot } from "@/lib/chief-of-staff/coordinator";
 import { PLAN_TABS, setPlanTab, usePlanTab } from "@/lib/planning/plan-tab";
 import { PLAN_PANEL, type PlanBot } from "./openers";
 import { GoalsTabView, RoutinesTabView } from "./records-view";
@@ -14,12 +15,14 @@ import { TasksView } from "./tasks-view";
  * them and show the one moved to.
  */
 export function PlanPanel({
-  bot,
+  bot: given,
   chat,
 }: {
   bot: PlanBot;
   chat: string | null;
 }) {
+  // Named by the one rule: the coordinator's Bot is the checks across Bots in the new design.
+  const bot = useNamedBot(given);
   const { tab } = usePlanTab(bot.id);
   // The tab shown is in the panel's address, so a reload or a link opens this tab.
   // Only the side panel's plan of this Bot: the plan is drawn beside a main chat too.

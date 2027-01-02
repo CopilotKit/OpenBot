@@ -43,6 +43,7 @@ import {
   statusLine,
   summary,
 } from "@/lib/bot-routines/words";
+import { useNamedBot } from "@/lib/chief-of-staff/coordinator";
 import { useRedesign } from "@/lib/deployment/queries";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
@@ -145,12 +146,14 @@ export function AdminRoutinesRow({
 
 /** The list: the draft box and More triggers, then every item with its switch. */
 export function AdminRoutinesView({
-  bot,
+  bot: given,
   chat,
 }: {
   bot: Bot;
   chat: string | null;
 }) {
+  // Named by the one rule: the coordinator's Bot is the checks across Bots in the new design.
+  const bot = useNamedBot(given);
   const panel = useSidePanel();
   const items = useQuery(botRoutinesQueryOptions(bot.id));
   const me = useQuery(currentUserQueryOptions());

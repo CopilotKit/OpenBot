@@ -257,14 +257,23 @@ test("a late answer cannot replace a later person's read of the same request", a
     .catch(() => undefined);
   try {
     await waitFor(() => expect(written).toEqual([asking.id]));
+    // What the first person read of it is on the page as another person signs in.
+    queryClient.setQueryData(requestKeys.one(asking.id), asking);
     queryClient.setQueryData(authKeys.currentUser(), {
       ...SIGNED_IN,
       id: "ben",
     });
+    // The switch forgets every cached answer of the first person's: the next person reads it afresh.
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData<BotRequest>(requestKeys.one(asking.id)),
+      ).toBeUndefined(),
+    );
     const fresh = { ...asking, version: 2, askedFor: "ben" };
     queryClient.setQueryData(requestKeys.one(asking.id), fresh);
     pending.resolve();
     await result;
+    // The first person's late answer never takes the place of the next person's own read.
     expect(
       queryClient.getQueryData<BotRequest>(requestKeys.one(asking.id)),
     ).toEqual(fresh);

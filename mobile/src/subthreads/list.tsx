@@ -31,6 +31,7 @@ import { openConversationWith } from "../open-conversation";
 import { KINDS, queries } from "../queries";
 import { readAgain, writePinned } from "../query-client";
 import type { RedesignOffer } from "../redesign";
+import { deleteKindOf } from "../shared-copy/conversation-actions";
 import { INBOX_WORDS } from "../shared-copy/inbox-words";
 import { mentionsUnread, unseen } from "../shared-copy/unread";
 import { useListedConversation } from "../use-listed-bots";
@@ -363,7 +364,15 @@ export function SubthreadList({
       openRename(row.id, row.conversation.summary?.trim() ?? ""),
     remove: (row: ListRow) => {
       setError("");
-      confirmDelete({ id: row.id, title: row.title, failed: setError });
+      confirmDelete({
+        id: row.id,
+        title: row.title,
+        kind: deleteKindOf({
+          botCount: row.conversation.botIds.length,
+          shared: row.conversation.shared,
+        }),
+        failed: setError,
+      });
     },
   };
 

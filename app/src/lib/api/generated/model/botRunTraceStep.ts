@@ -66,4 +66,9 @@ export interface BotRunTraceStep {
    * @nullable
    */
   prefixChangeAt?: number | null;
+  /**
+   * For a model call, what it was for, as its usage record says: conversation (a step of the conversation), helper (a helper's run), compaction (the summary or compaction asked when the conversation reached its limit), prepared_summary (a summary prepared ahead, in the background, before the limit; the conversation is compacted only where it is later used) or side (the server's own one-off work, which may name itself more exactly). Null for other steps, and for a call recorded without one. Read a value you don't know as a model call.
+   * @nullable
+   */
+  purpose?: string | null;
 }

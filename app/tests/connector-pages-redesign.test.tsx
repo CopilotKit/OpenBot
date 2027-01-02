@@ -299,21 +299,17 @@ test("a Bot's Plugins page lists its connectors under its name, and the rest wit
   expect(view.getByText("Research")).toBeTruthy();
   expect(await view.findByText("Add connector")).toBeTruthy();
 
-  // The organization's connectors it wasn't given, each with its step and the button that takes it.
+  // The organization's connectors it wasn't given, each one row named by its step, which opens the
+  // connector's page where the step is taken (bot-plugins-add-connector.test.tsx).
   const step = (key: string) =>
     document.querySelector(`[data-add-connector="${key}"]`) as HTMLElement;
   await waitFor(() => expect(step("composio-gmail")).toBeTruthy());
-  expect(step("composio-gmail").textContent).toContain("Allow access");
-  expect(
-    await within(step("composio-gmail")).findByRole("button", {
-      name: "Let Research use Gmail",
-    }),
-  ).toBeTruthy();
-  expect(step("linear").textContent).toContain("Connect account");
-  expect(step("salesforce").textContent).toContain("Request access");
-  expect(
-    within(step("salesforce")).getByRole("button", { name: /Request access/ }),
-  ).toBeTruthy();
+  for (const [key, name] of [
+    ["composio-gmail", "Gmail, Allow access"],
+    ["linear", "Linear, Connect account"],
+    ["salesforce", "Salesforce, Request access"],
+  ] as const)
+    expect(view.getByRole("button", { name })).toBe(step(key));
   // What the Bot already uses isn't offered again.
   expect(step("notion")).toBeNull();
 });

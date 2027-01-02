@@ -116,20 +116,21 @@ export function BotAdminOverview({ agent }: { agent: AgentProfile }) {
  * `supported` false) opens the field that changes them, as before.
  */
 function Instructions({ agent }: { agent: AgentProfile }) {
-  const { text, fromFile, own } = useBotInstructionsText(agent);
-  const link: LinkProps = fromFile
-    ? ({
-        to: "/bot-admin/$botId/skills",
-        params: { botId: agent.id },
-        search: { file: INSTRUCTIONS },
-      } as LinkProps)
-    : ({
-        to: "/bots/$agentId/setup/$field",
-        params: {
-          agentId: agent.id,
-          field: own ? "instructions" : "what-it-does",
-        },
-      } as LinkProps);
+  const { text, home } = useBotInstructionsText(agent);
+  const link: LinkProps =
+    home === "file"
+      ? ({
+          to: "/bot-admin/$botId/skills",
+          params: { botId: agent.id },
+          search: { file: INSTRUCTIONS },
+        } as LinkProps)
+      : ({
+          to: "/bots/$agentId/setup/$field",
+          params: {
+            agentId: agent.id,
+            field: home === "own" ? "instructions" : "what-it-does",
+          },
+        } as LinkProps);
   return (
     <PageSection title="Instructions">
       <PageRows>

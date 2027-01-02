@@ -228,7 +228,7 @@ function FixedConnectionRow({
       <ProviderTile provider={providerById(connection.provider)} />
       <ItemContent>
         <ItemTitle>
-          {described?.provider ??
+          {described?.name ??
             (noKey ? "No AI connected yet" : "Not chosen yet")}
         </ItemTitle>
         <ItemDescription>
@@ -305,7 +305,7 @@ function ViewerAiRow({ personal }: { personal: PersonalAiConnection }) {
         <ItemContent>
           <ItemTitle>
             {described
-              ? described.provider
+              ? described.name
               : personal.uses === "organization"
                 ? "Your organization's AI"
                 : "Not connected"}
