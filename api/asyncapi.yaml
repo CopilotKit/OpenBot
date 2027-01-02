@@ -1524,6 +1524,19 @@ components:
           type: boolean
           const: true
           description: The conversation was removed for everybody in it.
+        membersChanged:
+          type: boolean
+          const: true
+          description: >-
+            Who is in the conversation changed: a person was added, taken out
+            or left, a Bot was added, taken out or changed, or its owner was
+            handed over, whether a person or a Bot's tool did it. Sent to
+            everybody in it after the change, whoever made it; anybody no
+            longer in it is sent deleted instead. A client reads the
+            conversation's people and Bots again (listConversationMembers),
+            even while a Bot's reply is still running. Absent on any other
+            message, and from a server older than this, which sends the same
+            message without it.
         pinned:
           type: boolean
           description: This person pinned or unpinned the conversation.
