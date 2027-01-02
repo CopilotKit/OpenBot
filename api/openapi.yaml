@@ -474,7 +474,7 @@ paths:
         - Bots
       operationId: updateBot
       summary: Change a Bot
-      description: 'Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a rename sends the name alone, and never writes back a title or description that changed since the app read it. An absent endpoint, key, isolated or default model leaves that setting as it is too, so an edit to a name never drops a key or moves a Bot between computers. A body with every field, as apps sent before, changes what it says. A server older than this needs name, title, roleDescription and visibility on every change, and says partialBotChanges in getDeployment once it doesn''t. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses.'
+      description: 'Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a rename sends the name alone, and never writes back a title or description that changed since the app read it. An absent endpoint, key, isolated or default model leaves that setting as it is too, so an edit to a name never drops a key or moves a Bot between computers. A body with every field, as apps sent before, changes what it says. A server older than this needs name, title, roleDescription and visibility on every change, and says partialBotChanges in getDeployment once it doesn''t. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses. A change to ownInstructions changes what any Bot the caller may change is told, apart from what it does.'
       security:
         - webSession: []
         - appOAuth:
@@ -493,6 +493,10 @@ paths:
                 summary: Only the name changes
                 value:
                   name: Expense Review Desk
+              ownInstructions:
+                summary: Only what the Bot is told changes
+                value:
+                  ownInstructions: Answer only from the receipts you are given. Say what is missing.
               everything:
                 summary: Every field, as apps sent before
                 value:
@@ -526,7 +530,7 @@ paths:
         '404':
           $ref: '#/components/responses/BotNotFound'
         '409':
-          $ref: '#/components/responses/IdempotencyConflict'
+          $ref: '#/components/responses/BotChangeConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -44850,6 +44854,14 @@ components:
         instructions:
           type: string
           description: What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.
+        ownInstructions:
+          type: string
+          readOnly: true
+          description: 'What the Bot is told, kept apart from what it does (roleDescription). Present only to a caller who may change the Bot (canManage), and only for a Bot that keeps instructions of its own: a Bot that runs inside OpenBot whose instructions differ from what it does, such as a copy of the starter Bot, or a connected Bot OpenBot sends standing instructions to. On the starter Bot they are its instructions. Absent where the Bot runs on what it does, as New Bot makes one, for a Bot that keeps its instructions elsewhere (the Chief of Staff), and from a server older than this field. Change them with updateBot''s ownInstructions. Unlike instructions, they never mark the starter Bot.'
+        ownInstructionsInUse:
+          type: boolean
+          readOnly: true
+          description: Sent with ownInstructions. False where the Bot's INSTRUCTIONS.md (Bot Admin, getBotDetermined) has taken over, so the Bot runs on that file and not on ownInstructions until it is gone; true everywhere else.
         framework:
           type: string
           description: What runs it, by the name a person reads ("LangChain", "OpenBot"). Absent when OpenBot doesn't know.
@@ -44868,7 +44880,7 @@ components:
           description: The person who owns it, on listBots with scope=organization only, so an admin's screens can tell one person's Bot from another's of the same name (each person's own copy of a Bot OpenBot starts with, for one). Absent on a Bot nobody owns (see ownerless), on every other list and read, and from a server older than this field, where a client names the Bot alone. Never accepted when a Bot is created or changed.
         withheld:
           type: boolean
-          description: 'Whether it is somebody else''s private Bot, listed for an admin''s screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller''s own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.'
+          description: 'Whether it is somebody else''s private Bot, listed for an admin''s screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller''s own state with it only: title and roleDescription are empty, endpoint is null, instructions, ownInstructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.'
         assignedToMe:
           type: boolean
           description: Whether an administrator assigned this Bot to the caller.
@@ -45121,6 +45133,8 @@ components:
           $ref: '#/components/schemas/BotComputer'
         instructions:
           $ref: '#/components/schemas/BotInstructions'
+        ownInstructions:
+          $ref: '#/components/schemas/BotOwnInstructionsInput'
         defaultModel:
           $ref: '#/components/schemas/BotDefaultModelInput'
           description: A model from the connected provider and its thinking level. Null resets to the deployment default. Omit to keep the current setting.
@@ -48431,6 +48445,13 @@ components:
         - browser
         - windows
       description: The computer it works on. browser unless set; windows, the Windows computer of the person it works for, wherever Windows computers are on. Absent leaves it as it is. Experimental.
+    BotOwnInstructionsInput:
+      type:
+        - string
+        - 'null'
+      minLength: 1
+      maxLength: 5000
+      description: What the Bot is told from now on, kept apart from what it does, 1 to 5000 characters once trimmed, for any Bot the caller may change. A string replaces the Bot's own instructions (Bot's ownInstructions), and from then on a change to roleDescription never carries into them. Null clears them, so the Bot runs on what it does again, as New Bot makes one. Absent leaves them as they are. On the starter Bot a string does what instructions does. A Bot that keeps its instructions elsewhere, such as the Chief of Staff, refuses (409 BOT_INSTRUCTIONS_UNSUPPORTED). Where the Bot's INSTRUCTIONS.md has taken over (Bot's ownInstructionsInUse false), the change is kept but the Bot follows the file.
     AuditVocabularyBotOwner:
       type: object
       description: The person a Bot belongs to.
@@ -79952,6 +79973,43 @@ components:
                 code: APP_SERVICE_FAILED
                 category: dependency
                 retryable: true
+                requestId: req_example
+                traceId: trace_example
+    BotChangeConflict:
+      description: The Bot keeps its instructions elsewhere, such as the Chief of Staff, so ownInstructions can't change them (BOT_INSTRUCTIONS_UNSUPPORTED), or the Idempotency-Key was used with another request or is still being answered, as IdempotencyConflict says.
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            instructionsElsewhere:
+              value:
+                type: https://open.bot/errors/bot-instructions-unsupported
+                title: This Bot keeps its instructions elsewhere.
+                status: 409
+                detail: This Bot keeps its instructions on its own screen. Change them there.
+                code: BOT_INSTRUCTIONS_UNSUPPORTED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
                 requestId: req_example
                 traceId: trace_example
     PersonRemovalConflict:
