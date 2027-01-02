@@ -58,6 +58,11 @@ let driver = "bot";
  */
 let listed = true;
 let asked: { path: string; body: unknown }[] = [];
+/** While set, the server holds its answer to a take over until it is let go (`answer`). */
+let held: Promise<void> | null = null;
+let answer = () => {};
+/** The requests whose work the dock's Stop was pressed for. */
+let stopped: string[] = [];
 let originalFetch: typeof fetch;
 
 const subthread = (id: string, name: string, driver: string, at: number) => ({
@@ -169,6 +174,15 @@ beforeAll(() => {
           expectedRun: number;
         };
         asked.push({ path: url.pathname, body });
+        if (held) await held;
+        // The caller drives it already: answered as it stands, whatever run it names (the API's own rule).
+        if (driver === "person")
+          return NativeResponse.json({
+            conversationId: DRIVEN,
+            driver: "person",
+            tookOver: true,
+            run,
+          });
         if (body.expectedRun !== run)
           return problem(
             409,
@@ -193,6 +207,8 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   asked = [];
+  held = null;
+  stopped = [];
   driver = "bot";
   listed = true;
   waiting = EVERY_REQUEST;
@@ -227,6 +243,9 @@ function MainChatDock() {
     savedFinishOf: () => null,
     active: true,
     onReplyMessage: async () => undefined,
+    onStop: (request) => {
+      stopped.push(request.id);
+    },
   });
   return <div>{dock.dock}</div>;
 }
@@ -288,6 +307,57 @@ test("from a main chat, Take over beside a subthread's request takes that subthr
   expect(asked).toEqual([
     { path: conversationPath(DRIVEN, "/take-over"), body: { expectedRun: 6 } },
   ]);
+});
+
+/*
+ * ONE PRESS (staging, 2 Jan 2027): a second press of the dock's Take over went to the server too,
+ * named the run read before the first, and came back "The subthread changed hands". Take over is busy
+ * from its press until the server answers: the rest of a double click, and a press made because
+ * nothing seemed to happen, send nothing. The Stop beside it waits with it, so the press that was
+ * aimed at Take over never ends the job the person is taking over.
+ */
+test("a double press of Take over sends one take over, and Stop beside it waits until the take over lands", async () => {
+  run = 6;
+  waiting = [
+    {
+      ...request("q-driven", DRIVEN, "Include the enterprise tier?"),
+      job: {
+        taskId: "task-pricing",
+        runId: null,
+        title: "Include the enterprise tier?",
+        state: "running",
+        canStop: true,
+      },
+    },
+  ];
+  held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const view = draw();
+  const user = userEvent.setup({ document });
+  await view.findByRole("heading", { name: "Include the enterprise tier?" });
+  const takeOver = await view.findByRole("button", { name: "Take over" });
+
+  await user.dblClick(takeOver);
+  await waitFor(() => expect(asked.length).toBe(1));
+  // Busy while the server holds its answer, and a press on it or on Stop beside it does nothing.
+  expect(takeOver.getAttribute("aria-busy")).toBe("true");
+  await user.click(takeOver);
+  await user.click(view.getByRole("button", { name: "Stop" }));
+  await settleReactWork();
+
+  answer();
+  await view.findByText(`Opened ${DRIVEN}`);
+  await settleReactWork();
+  expect({ asked, stopped }).toEqual({
+    asked: [
+      {
+        path: conversationPath(DRIVEN, "/take-over"),
+        body: { expectedRun: 6 },
+      },
+    ],
+    stopped: [],
+  });
 });
 
 /*

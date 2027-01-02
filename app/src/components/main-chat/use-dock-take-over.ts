@@ -29,7 +29,7 @@ import { useTakeOverWork } from "@/lib/main-chat/mutations";
 export function useDockTakeOver(channel: AgentChannel): {
   allWork?: boolean;
   ownAsksOnly?: boolean;
-  onTakeOver?: (request: BotRequest) => void;
+  onTakeOver?: (request: BotRequest) => unknown;
   canTakeOver?: (
     request: BotRequest,
     raisedIn: AgentChannel | undefined,
@@ -53,9 +53,10 @@ export function useDockTakeOver(channel: AgentChannel): {
       if (!request.conversationId) return;
       /*
        * A refusal is the server's, said in its words, as the work item's menu says it: the subthread
-       * is read again meanwhile (`rereadOnRefusal`) and the dock redraws for who drives it now.
+       * is read again meanwhile (`rereadOnRefusal`) and the dock redraws for who drives it now. The
+       * dock's Take over is busy until this settles (request-dock.tsx, `DOCK_SPOT`).
        */
-      work.takeOver(request.conversationId).catch((error: Error) =>
+      return work.takeOver(request.conversationId).catch((error: Error) =>
         toast.add({
           type: failureToastType(error),
           description: failureWords(error),

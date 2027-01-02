@@ -99,6 +99,7 @@ import {
 } from "@/lib/requests/queries";
 import { receiptWords } from "@/lib/requests/receipt";
 import { withdrawnSaid } from "@/lib/requests/which-job";
+import { DOCK_SPOT, useSwapPress } from "@/lib/swap-press";
 import { queryClient } from "@/query-client";
 import { RequestCard, RequestMark } from "./request-card";
 import { RequestReceipt } from "./request-receipt";
@@ -199,8 +200,12 @@ export type RequestDockOptions = {
   onReplyMessage: (request: BotRequest, text: string) => Promise<void>;
   /** Stop the work a request belongs to. The dock says Stopping until the server confirms. */
   onStop?: (request: BotRequest) => void;
-  /** Take the work over from the Bot (the main chat's `useTakeOver` for the request's conversation). */
-  onTakeOver?: (request: BotRequest) => void;
+  /**
+   * Take the work over from the Bot (the main chat's `useTakeOver` for the request's conversation).
+   * What it returns settles when the server has answered: until then Take over is busy, and a press
+   * of it is ignored (`DOCK_SPOT`).
+   */
+  onTakeOver?: (request: BotRequest) => unknown;
   /**
    * Whether Take over is offered beside this request, given the conversation it was raised in as the
    * server says it now (its own read, kept live by the socket; undefined until it is read): only work a
@@ -898,6 +903,35 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
         raisedIn !== null &&
         raisedInRow === undefined,
     }).data ?? raisedInRow;
+  /*
+   * TAKE OVER AND STOP, ONE PRESS EACH (lib/swap-press.ts, the dock's spot). Seen in real use: a
+   * second press of the dock's Take over went to the server too, named the run read before the first,
+   * and was refused as "The subthread changed hands". Take over is busy from its press until the
+   * server answers, and ignores a press meanwhile. Once it lands, an approval stays asked with Stop
+   * beside it, and Stop slides into Take over's spot: it stands somewhere new (its action), so it
+   * settles for the rest of that double click, never ending the job the person just took over.
+   */
+  const takeOverShown = Boolean(
+    selected &&
+      options.onTakeOver &&
+      (options.canTakeOver?.(selected, raisedInRead) ?? true),
+  );
+  const stopShown = Boolean(
+    selected &&
+      options.onStop &&
+      (selected.job?.canStop || selected.job?.state === "stopping"),
+  );
+  const takeOverPress = useSwapPress(takeOverShown ? "take-over" : undefined, {
+    place: DOCK_SPOT,
+  });
+  const stopPress = useSwapPress(
+    stopShown ? (takeOverShown ? "stop-after-take-over" : "stop") : undefined,
+    {
+      place: DOCK_SPOT,
+      pending: takeOverPress.busy,
+      disabled: selected?.job?.state === "stopping",
+    },
+  );
   const replying = state.replyId ? byId.get(state.replyId) : undefined;
   // A card drawn on this screen that the reply answers, in the person's own words (`live-cards.ts`).
   const replyCard = useLiveCard(
@@ -1285,12 +1319,16 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
             )}
             <span>{inLater ? "Bring back" : "Later"}</span>
           </button>
-          {options.onTakeOver &&
-          (options.canTakeOver?.(selected, raisedInRead) ?? true) ? (
+          {takeOverShown ? (
             <button
+              // Busy until the server answers, keeping its look and focus; a press meanwhile is ignored.
+              aria-busy={takeOverPress.busy || undefined}
+              aria-disabled={takeOverPress.inert || undefined}
               aria-label="Take over"
               className="rd-take-over"
-              onClick={() => options.onTakeOver?.(selected)}
+              onClick={() =>
+                takeOverPress.press(() => options.onTakeOver?.(selected))
+              }
               title="Take over"
               type="button"
             >
@@ -1298,13 +1336,14 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
               <span>Take over</span>
             </button>
           ) : null}
-          {options.onStop && (selected.job?.canStop || stopping) ? (
+          {stopShown ? (
             <button
               aria-busy={stopping || undefined}
+              aria-disabled={(!stopping && stopPress.inert) || undefined}
               aria-label={stopping ? "Stopping…" : "Stop"}
               className="rd-stop"
               disabled={stopping}
-              onClick={() => options.onStop?.(selected)}
+              onClick={() => stopPress.press(() => options.onStop?.(selected))}
               title={stopping ? "Stopping…" : "Stop"}
               type="button"
             >

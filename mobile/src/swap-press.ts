@@ -28,7 +28,7 @@ export type SwapPress = {
   press: (act: () => unknown) => void;
 };
 
-export { SEND_SPOT } from "./shared-copy/swap-press";
+export { DOCK_SPOT, SEND_SPOT } from "./shared-copy/swap-press";
 
 export function useSwapPress(
   action: string | undefined,

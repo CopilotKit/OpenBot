@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { type Failure, failureSaid } from "@/lib/load-failure";
+import { useSwapPress } from "@/lib/swap-press";
 import { PersonFace } from "./person-face";
 
 /**
@@ -76,7 +77,11 @@ export function AnsweringLine({
   );
 }
 
-/** Take over, on the choice face, as a subthread's driver bar draws it. */
+/**
+ * Take over, on the choice face, as a subthread's driver bar draws it, and pressed once as it is
+ * (lib/swap-press.ts): a second press landing before the first's answer is drawn is ignored where it
+ * lands.
+ */
 function TakeOverButton({
   describedBy,
   onTakeOver,
@@ -86,12 +91,15 @@ function TakeOverButton({
   onTakeOver: () => void;
   pending: boolean;
 }) {
+  const press = useSwapPress("take-over", { pending });
   return (
     <button
+      aria-busy={press.busy || undefined}
       aria-describedby={describedBy}
+      aria-disabled={press.inert || undefined}
       className="min-h-[38px] shrink-0 whitespace-nowrap rounded-full bg-bot-choice px-[17px] py-2 text-action font-[560] text-bot-choice-ink transition-colors hover:bg-bot-choice-hover active:bg-bot-choice-hover disabled:opacity-60 @max-[490px]/composer:px-[13px] @max-[370px]/composer:px-[11px] tap:min-h-11 tap:min-w-11 phone:px-3.5!"
       disabled={pending}
-      onClick={onTakeOver}
+      onClick={() => press.press(onTakeOver)}
       type="button"
     >
       Take over

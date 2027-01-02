@@ -67,6 +67,7 @@ import {
 } from "../icons";
 import { takeOver as takeOverSubthread } from "../main-chat/api";
 import { offersTakeOver } from "../main-chat/driver";
+import { DOCK_SPOT, useSwapPress } from "../swap-press";
 import { KINDS, openReadFailed, queries } from "../queries";
 import { readAgain } from "../query-client";
 import { heldAnnouncement } from "../shared-copy/affirmation-words";
@@ -404,6 +405,28 @@ export function RequestDockShown({
     ...queries.conversation(raisedIn ?? ""),
     enabled: raisedIn !== null,
   }).data?.conversation;
+  /*
+   * TAKE OVER AND STOP, ONE TAP EACH (../swap-press.ts, the dock's spot), as the web app's dock holds them. A second
+   * tap of Take over went to the server too, named the run read before the first, and was refused as changed hands.
+   * Take over is busy from its tap until the server answers; an approval stays asked after it, and its Stop slides into
+   * Take over's spot, so it settles for the rest of that double tap.
+   */
+  const takeOverShown = Boolean(
+    selected && raisedInRead && offersTakeOver(selected.conversationId, raisedInRead, []),
+  );
+  const stopShown = Boolean(
+    selected?.job &&
+      (selected.job.canStop ||
+        selected.job.state === "stopping" ||
+        stopping === selected.id),
+  );
+  const takeOverTap = useSwapPress(takeOverShown ? "take-over" : undefined, {
+    place: DOCK_SPOT,
+  });
+  const stopTap = useSwapPress(
+    stopShown ? (takeOverShown ? "stop-after-take-over" : "stop") : undefined,
+    { place: DOCK_SPOT, pending: takeOverTap.busy },
+  );
 
   const openReply = (request: BotRequest) => {
     setOrphan(null);
@@ -855,9 +878,7 @@ export function RequestDockShown({
     const inLater = laterIds.has(selected.id);
     const isStopping =
       selected.job?.state === "stopping" || stopping === selected.id;
-    const canTakeOver = raisedInRead
-      ? offersTakeOver(selected.conversationId, raisedInRead, [])
-      : false;
+    const canTakeOver = takeOverShown;
     const fraction = paging
       ? paging.total > 1
         ? `${paging.position} / ${paging.total}`
@@ -887,7 +908,11 @@ export function RequestDockShown({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Take over"
-              onPress={() => void takeOver(selected)}
+              accessibilityState={{
+                disabled: takeOverTap.inert,
+                busy: takeOverTap.busy,
+              }}
+              onPress={() => takeOverTap.press(() => takeOver(selected))}
               className={cn(HIT, "flex-row gap-1.5 px-1 active:opacity-70")}
             >
               <Icon icon={IconArrowsExchange} size={16} color="accent-muted" />
@@ -902,9 +927,12 @@ export function RequestDockShown({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={isStopping ? "Stopping" : "Stop"}
-              accessibilityState={{ disabled: isStopping, busy: isStopping }}
+              accessibilityState={{
+                disabled: isStopping || stopTap.inert,
+                busy: isStopping,
+              }}
               disabled={isStopping}
-              onPress={() => void stop(selected)}
+              onPress={() => stopTap.press(() => stop(selected))}
               className={cn(HIT, "flex-row gap-1.5 px-1 active:opacity-70")}
             >
               <Icon icon={IconPlayerStop} size={16} color="accent-muted" />
