@@ -2746,6 +2746,41 @@ async function sendAgainOnce(
 }
 
 /*
+ * ONLY AN ENDING THIS SCREEN WATCHED HAPPEN IS SCROLLED TO. A conversation opened on an ending it
+ * reads in with its history (the last turn refused, a message an earlier page never saw leave) opens
+ * where it opens: the notice arrives a moment after the screen, and was taken for a new one and
+ * scrolled to, moving the page the person had just opened.
+ */
+test("an ending read in with the conversation's history is not scrolled to; one from a send made here is", async () => {
+  const ASKED = "Summarise my inbox";
+  plans = [{ kind: "fails", message: REJECTED }];
+  const broughtIntoView: Element[] = [];
+  const scroll = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function (this: Element) {
+    broughtIntoView.push(this);
+  };
+  try {
+    const live = open();
+    await send(live, ASKED);
+    const said = await live.findByTestId("transcript-stopped");
+    await waitFor(() => expect(broughtIntoView).toContain(said));
+
+    cleanup();
+    queryClient.clear();
+    broughtIntoView.length = 0;
+    const back = open();
+    await settled(back, ASKED);
+    const read = await back.findByTestId("transcript-stopped");
+    await waitFor(() =>
+      expect(back.getAllByTestId("transcript-stopped")).toHaveLength(1),
+    );
+    expect(broughtIntoView).not.toContain(read);
+  } finally {
+    Element.prototype.scrollIntoView = scroll;
+  }
+});
+
+/*
  * FOUND ON A PERSON'S 1.1.2 DESKTOP. The server stopped and started again in the middle of a long
  * turn of file saves. The run that would have carried the last save's result back was never made,
  * and its failure was dropped as if the person had pressed Stop: the turn ended with nothing said.
