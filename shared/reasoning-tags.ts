@@ -207,10 +207,8 @@ export function chatCompletionsStream(
     return `data: ${JSON.stringify(chunk)}\n\n`;
   };
   const line = (text: string): string => {
-    const ending = text.endsWith("\r") ? "\r" : "";
-    const body = ending ? text.slice(0, -1) : text;
-    if (!body.startsWith("data:")) return text;
-    const payload = body.slice(5).trim();
+    if (!text.startsWith("data:")) return text;
+    const payload = text.slice(5).trim();
     if (payload === "[DONE]") return flushed() + text;
     let chunk: unknown;
     try {
@@ -243,15 +241,16 @@ export function chatCompletionsStream(
       choice.delta = target;
       changed = true;
     });
-    return changed ? `data: ${JSON.stringify(chunk)}${ending}` : text;
+    return changed ? `data: ${JSON.stringify(chunk)}` : text;
   };
   return new TransformStream<Uint8Array, Uint8Array>({
     transform(piece, controller) {
       pending += decoder.decode(piece, { stream: true });
-      const lines = pending.split("\n");
+      // SSE allows CR, LF and CRLF. Keep both bytes even when CRLF spans two pieces.
+      const lines = pending.split(/([\r\n])/);
       pending = lines.pop() ?? "";
       if (lines.length)
-        controller.enqueue(encoder.encode(`${lines.map(line).join("\n")}\n`));
+        controller.enqueue(encoder.encode(lines.map(line).join("")));
     },
     flush(controller) {
       pending += decoder.decode();

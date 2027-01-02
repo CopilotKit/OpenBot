@@ -250,11 +250,9 @@ class ChatCompletionsStream:
         return f"data: {_dumps(chunk)}\n\n"
 
     def _line(self, text: str) -> str:
-        ending = "\r" if text.endswith("\r") else ""
-        body = text[:-1] if ending else text
-        if not body.startswith("data:"):
+        if not text.startswith("data:"):
             return text
-        payload = body[5:].strip()
+        payload = text[5:].strip()
         if payload == "[DONE]":
             return self._flushed() + text
         try:
@@ -283,14 +281,15 @@ class ChatCompletionsStream:
             _apply(target, split, False)
             choice["delta"] = target
             changed = True
-        return f"data: {_dumps(chunk)}{ending}" if changed else text
+        return f"data: {_dumps(chunk)}" if changed else text
 
     def feed(self, piece: bytes) -> bytes:
         self._pending += self._decoder.decode(piece)
-        *lines, self._pending = self._pending.split("\n")
+        # SSE allows CR, LF and CRLF. Keep both bytes even when CRLF spans two pieces.
+        *lines, self._pending = re.split(r"([\r\n])", self._pending)
         if not lines:
             return b""
-        return ("\n".join(self._line(line) for line in lines) + "\n").encode("utf-8")
+        return "".join(self._line(line) for line in lines).encode("utf-8")
 
     def close(self) -> bytes:
         self._pending += self._decoder.decode(b"", final=True)
