@@ -716,7 +716,6 @@ mod stop_ipc {
             let moved = tauri::async_runtime::block_on(desktop_scv1_move::move_from_session(
                 &root,
                 updated,
-                Ok(()),
                 |_: &Path| None,
                 move |()| {
                     let mut native = desktop_move::local_api(&into)?;

@@ -140,12 +140,33 @@ A package built for the native profile, for Apple silicon (`aarch64-apple-darwin
 released yet. Once native releases start, a stable release is to sign both from its tag after it
 is published (`release-signing.yml` with `native`). Each build compiles
 in its target's committed stable parts policy and its release's container-images.json, and keeps
-its updater, which reads the native feed (`native/desktop/<target>/latest/latest.json`). So an
-update brings the next release's app and its images together. Windows needs Windows Hypervisor
+its updater. It has the same identifier (`ai.copilotkit.openbot.desktop`) and reads the same feeds
+as every other signed OpenBot: `https://downloads.copilotkit.ai/latest/latest.json`, then GitHub's.
+So an update brings the next release's app and its images together. Windows needs Windows Hypervisor
 Platform (`win::native_blocker`). The
 person-facing steps are in [Set up OpenBot Desktop with no container
 engine](using-openbot.md#set-up-openbot-desktop-with-no-container-engine).
 
+- **macOS 15 for the runtime, not for the app.** The app opens on the regular app's oldest macOS. The
+  runtime and the Computer need the version in `desktop/src-tauri/native-runtime-macos-minimum.txt`:
+  below it nothing is downloaded or started (`mac_runtime`), setup shows "OpenBot needs macOS 15",
+  and an app connected to OpenBot Cloud or a company stays connected.
+- **The earlier OpenBot is stopped first.** The update stops the earlier OpenBot's server and
+  database, and goes on even when that fails. So each Start here, and the move, looks whether they
+  are down and stops them (`desktop_scv1_move/earlier_server.rs`). If they can't be stopped, nothing
+  of this OpenBot starts and no move begins. The screen says "Your earlier OpenBot is still running
+  and couldn't be stopped, so OpenBot can't go on." with **Retry** and **Use the earlier version**.
+  OpenBot's own Podman machine that is off runs nothing, so Start goes on. Docker that doesn't answer
+  is started first. If it still doesn't answer, the screen asks the person to start it and select
+  **Retry**.
+- **Use the earlier version.** Beside Retry after a failed move or a failed Start, and on the screens
+  that say this computer can't run OpenBot, while an earlier OpenBot is here and its removal hasn't
+  begun (`scv1_can_go_back`). `scv1_use_earlier` puts back what the move left, then installs the
+  regular app of the latest release through the same updater and signature check, from
+  `regular.json` beside the regular `latest.json` (`desktop_scv1_move/earlier_version.rs`). An app
+  older than the running one is refused. After the download this OpenBot is stopped, and nothing is
+  installed until its server, database and Computer are seen down (`this_one_down`). Both OpenBots'
+  data stays where it is.
 - **Welcome's disk figure.** What this computer needs says "10 GB of free disk space for setup"
   when the native side reports `nativeMacFreshSetup` in `already_configured`, and "20 GB of free
   disk space" otherwise: stock Mac, Windows, and a native Mac whose installation is already

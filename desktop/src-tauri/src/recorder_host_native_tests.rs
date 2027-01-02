@@ -87,6 +87,65 @@ fn ask(root: &Path, message: Value) -> Value {
     )
 }
 
+/// The record of the folder last launched stays the earlier OpenBot's: a native build's host finds
+/// native in its own folder once it is set up, and never speaks for the earlier one.
+#[test]
+fn the_recorder_finds_native_and_never_the_earlier_openbot() {
+    if test_support::isolated_process(
+        "recorder_host_native_tests::the_recorder_finds_native_and_never_the_earlier_openbot",
+    ) {
+        return;
+    }
+    let home = test_support::temp_root("recorder-native-root");
+    let earlier = home.join("Work").join("OpenBot");
+    for folder in [
+        &earlier,
+        &home.join("AppData/Local/OpenBot"),
+        &home.join("Library/Application Support/OpenBot"),
+    ] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    std::env::set_var("HOME", &home);
+    std::env::set_var("USERPROFILE", &home);
+    std::env::set_var("LOCALAPPDATA", home.join("AppData/Local"));
+    std::env::set_var("APPDATA", home.join("AppData/Roaming"));
+    let config = recorder_host::app_config_dir(
+        recorder_os(),
+        &home,
+        None,
+        Some(&home.join("AppData/Roaming")),
+    );
+    preparation::save_selected_root(&config, &earlier).unwrap();
+    let host = || native_vnext::testing::host("embedded-postgres");
+    let regular = recorder_root(Ok(None));
+    let before = recorder_root(Ok(Some(host())));
+
+    let root = host().root(None).unwrap();
+    native_lifecycle::create_private(root.parent().unwrap(), true).unwrap();
+    native_lifecycle::create_private(&root, false).unwrap();
+    // A record counts only with its database folder beside it, as setup leaves them.
+    native_lifecycle::create_private(&root.join("postgres"), false).unwrap();
+    let record =
+        native_lifecycle::private_record(&root.join(".openbot-native-vnext.json")).unwrap();
+    serde_json::to_writer(
+        &record,
+        &json!({
+            "version": 1, "provider": "embedded-postgres", "manifest_sha256": "a".repeat(64),
+            "installation_id": uuid::Uuid::new_v4().to_string()
+        }),
+    )
+    .unwrap();
+    drop(record);
+    openbot_desktop_lib::vault::remember(&root, NATIVE_INSTALL_TOKEN, &"a".repeat(64)).unwrap();
+    let after = recorder_root(Ok(Some(host())));
+    println!("before native is set up {before:?}, after {after:?}");
+    let earlier = openbot_desktop_lib::paths::plain(earlier.canonicalize().unwrap());
+    std::fs::remove_dir_all(&home).unwrap();
+    assert_eq!(regular, Some(earlier));
+    assert_eq!(before, None);
+    assert_eq!(after, Some(root));
+}
+
 #[test]
 fn the_recorder_connects_to_the_native_front_with_the_install_token() {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();

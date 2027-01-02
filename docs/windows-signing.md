@@ -29,7 +29,8 @@ ref to validate, and set `signing-mode` to `keyvault`. The default `none` runs
 only credential-free regressions. Environment reviewers should check the exact
 source SHA and workflow changes before approving access to the publisher's key.
 
-A successful signing run extracts `openbot-desktop.exe` and the 1Password helper
+A successful signing run extracts `openbot-desktop.exe` (stored in the installer as
+`openbot-desktop.exe.new`, the name it is first written under) and the 1Password helper
 `openbot-1password.exe` from the NSIS installer with 7-Zip (an installer without
 the helper fails), then verifies those payloads and the single `*-setup.exe`
 installer using Windows Authenticode and

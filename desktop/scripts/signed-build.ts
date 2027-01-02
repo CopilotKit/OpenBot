@@ -25,15 +25,19 @@
  * - A native Self-Contained build (Apple silicon, or Windows x64) is named by its parts policy:
  *   OPENBOT_NATIVE_PARTS_POLICY (a path) and OPENBOT_NATIVE_PARTS_POLICY_SHA256. build.rs compiles
  *   the policy into the app; the installer carries no backend runtime and no Computer image, which
- *   the app downloads at setup. The build adds the native identifier and, for Windows, names
- *   `x86_64-pc-windows-msvc`, so a Mac can cross-build it.
+ *   the app downloads at setup. For Windows the build names `x86_64-pc-windows-msvc`, so a Mac
+ *   can cross-build it.
  * - A native stable release compiles in its own release's `container-images.json` too, since a
  *   native engine runs only from the images the build carries, and keeps its updater: an update is
  *   the next release's app with that release's images. Its record names them as `pinnedImages`,
- *   never `pinned`, which means "no updater" to the signing and attach scripts.
- * - A native build with the updater carries the stock key and archives, on a feed of its own
- *   (`native/desktop/<host_target>/latest/latest.json` on the downloads mirror), so native and
- *   stock never update into each other.
+ *   never `pinned`, which means "no updater" to the signing and attach scripts, with the
+ *   SHA-256 of that `container-images.json` as `pinnedImagesSha256`.
+ * - OPENBOT_RELEASE_IMAGES names a `container-images.json` already on this computer, for a build
+ *   whose release isn't published yet. It is read in place of the release's own, with the same
+ *   checks of its version and commit. Unset or empty, the release's is downloaded.
+ * - A native build keeps the stock identifier, updater key, archives and feeds, so an installed
+ *   OpenBot updates into it in place. It takes only an update signed with its version
+ *   (`requireSignedVersion`).
  *
  * Usage, from anywhere, after desktop-version.ts has written desktop/build-version.json:
  *
@@ -89,7 +93,6 @@ export const CLI_OVERLAY = "src-tauri/tauri.bundled-cli.conf.json";
 export const HELPER_OVERLAY = "src-tauri/tauri.onepassword-helper.conf.json";
 export const PINNED_OVERLAY = "src-tauri/tauri.signed-pinned.conf.json";
 const BUILD_VERSION_OVERLAY = "src-tauri/tauri.build-version.conf.json";
-const NATIVE_MAC_OVERLAY = "src-tauri/tauri.native-vnext-macos.conf.json";
 const NATIVE_WINDOWS_OVERLAY = "src-tauri/tauri.native-vnext-windows.conf.json";
 /** The parts policy a native build compiles in (build.rs `native_parts_policy`), and its pin. */
 const NATIVE_POLICY = "OPENBOT_NATIVE_PARTS_POLICY";
@@ -97,9 +100,6 @@ const NATIVE_POLICY_PIN = "OPENBOT_NATIVE_PARTS_POLICY_SHA256";
 const PROOF_BUILD = "OPENBOT_NATIVE_PROOF_BUILD";
 const NATIVE_TARGET = "aarch64-apple-darwin";
 const NATIVE_WINDOWS_TARGET = "x86_64-pc-windows-msvc";
-const NATIVE_PROVIDER = "embedded-postgres";
-// The Windows native build is the same native product, under the same identifier as the Mac one.
-const NATIVE_IDENTIFIER = `ai.copilotkit.openbot.desktop.native.${NATIVE_PROVIDER}`;
 const SHA256 = /^[0-9a-f]{64}$/;
 const UPDATER_KEYS = [
   "TAURI_SIGNING_PRIVATE_KEY",
@@ -261,45 +261,17 @@ export function withoutUpdater(overlay: Json): Json {
   return copy;
 }
 
-/** Where the downloads mirror keeps the stock feed (`app_update.rs`'s `STABLE_FEED`). */
-const STOCK_FEED = "/latest/latest.json";
-
 /**
- * The feed a native build updates from, on the same host as a stock feed, for one host target:
- * `native/desktop/<host_target>/latest/latest.json`. Its channel is `latest`, as the stock feed's
- * is, so a test build still finds its own channel beside it (`app_update::channel_feeds`).
+ * The overlay for a native build: the same updater as stock, with its key, feeds and archives, so
+ * an installed OpenBot and a native one read the same releases.
  */
-export function nativeFeed(stockFeed: string, hostTarget: string): string {
-  const url = new URL(stockFeed);
-  url.pathname = `${url.pathname.slice(0, -STOCK_FEED.length)}/native/desktop/${hostTarget}${STOCK_FEED}`;
-  return url.toString();
-}
-
-/**
- * The overlay for a native build: the same updater, key and archives as stock, reading only the
- * native feed (`nativeFeed`) beside each downloads-mirror feed, so a native app and a stock app
- * never update into each other. GitHub's feed names the stock archive, so it is left out.
- */
-export function withNativeUpdater(overlay: Json, hostTarget: string): Json {
+export function withNativeUpdater(overlay: Json): Json {
   const copy = structuredClone(overlay);
   const updater = object(copy.plugins) ? copy.plugins.updater : undefined;
   if (!object(updater)) return copy;
-  const feeds = Array.isArray(updater.endpoints) ? updater.endpoints : [];
-  const native = feeds.flatMap((feed) => {
-    const url = typeof feed === "string" ? URL.parse(feed) : null;
-    return url && !url.search && url.pathname.endsWith(STOCK_FEED)
-      ? [nativeFeed(url.href, hostTarget)]
-      : [];
-  });
-  if (native.length === 0) {
-    throw new Error(
-      `A native build updates from the downloads mirror, but the signing overlay names no ${STOCK_FEED} feed.`,
-    );
-  }
-  updater.endpoints = native;
   // latest.json is not signed. The native app takes an update only when its signature names the
   // version the feed announces (sign-update-archive.sh signs it so), so an older signed app is never
-  // offered as a newer one. Native has no installed base whose older signatures this would refuse.
+  // offered as a newer one.
   updater.requireSignedVersion = true;
   return copy;
 }
@@ -336,6 +308,11 @@ export function planSignedBuild(options: {
   run: Runner;
   /** A native Self-Contained build (`nativeBuild`), or undefined for a stock build. */
   native?: NativeBuild;
+  /**
+   * The `container-images.json` to read in place of the release's own (OPENBOT_RELEASE_IMAGES).
+   * Unset or empty, the release's is downloaded.
+   */
+  releaseImages?: string;
   /**
    * The Developer ID a Mac build signs with. The bundled CLI's binaries and the 1Password helper are
    * signed with it. Without one, or with one that is only whitespace, the helper is still signed,
@@ -398,34 +375,40 @@ export function planSignedBuild(options: {
   // named after its commit and has no release to pin to.
   if (record.channel === "release" && (prerelease || native)) {
     const tag = `v${version}`;
-    if (!repository) {
+    if (!repository && !options.releaseImages) {
       throw new Error(
         `${tag} is a release build, and pinning its images needs GITHUB_REPOSITORY to find its release.`,
       );
     }
-    mkdirSync(workDir, { recursive: true });
-    runGh(
-      run,
-      [
-        // retried: runGh, as scripts/gh.sh
-        "gh",
-        "release",
-        "download",
-        tag,
-        "--repo",
-        repository,
-        "--pattern",
-        "container-images.json",
-        "--dir",
-        workDir,
-        "--clobber",
-      ],
-      desktop,
-      options.wait,
-      options.random,
-    );
-    const manifestPath = join(workDir, "container-images.json");
-    const manifest = readJson(manifestPath);
+    let manifestPath = join(workDir, "container-images.json");
+    if (options.releaseImages) {
+      // build.rs reads the file from `src-tauri/`, so its path is absolute.
+      manifestPath = resolve(options.releaseImages);
+    } else {
+      mkdirSync(workDir, { recursive: true });
+      runGh(
+        run,
+        [
+          // retried: runGh, as scripts/gh.sh
+          "gh",
+          "release",
+          "download",
+          tag,
+          "--repo",
+          repository,
+          "--pattern",
+          "container-images.json",
+          "--dir",
+          workDir,
+          "--clobber",
+        ],
+        desktop,
+        options.wait,
+        options.random,
+      );
+    }
+    const manifestBytes = readFileSync(manifestPath);
+    const manifest = parseJson(manifestBytes.toString("utf8"), manifestPath);
     if (manifest.version !== tag) {
       throw new Error(
         `The container-images.json on ${tag} names ${String(manifest.version)}, not ${tag}.`,
@@ -449,7 +432,17 @@ export function planSignedBuild(options: {
     } else {
       writeFileSync(
         recordPath,
-        `${JSON.stringify({ ...record, pinnedImages: tag }, null, 2)}\n`,
+        `${JSON.stringify(
+          {
+            ...record,
+            pinnedImages: tag,
+            pinnedImagesSha256: createHash("sha256")
+              .update(manifestBytes)
+              .digest("hex"),
+          },
+          null,
+          2,
+        )}\n`,
       );
     }
   }
@@ -470,8 +463,9 @@ export function planSignedBuild(options: {
     );
     plan.configs.push(PINNED_OVERLAY);
   } else if (native) {
-    // The same generated file as a pinned build's: the signing overlay, here on the native feed.
-    const updating = withNativeUpdater(signing, native.target);
+    // The same generated file as a pinned build's: the signing overlay, here with
+    // `requireSignedVersion`.
+    const updating = withNativeUpdater(signing);
     writeFileSync(
       join(desktop, PINNED_OVERLAY),
       `${JSON.stringify(updating, null, 2)}\n`,
@@ -576,10 +570,9 @@ export function planSignedBuild(options: {
   }
   if (native) {
     plan.configs.push(
-      native.target === NATIVE_WINDOWS_TARGET
-        ? NATIVE_WINDOWS_OVERLAY
-        : NATIVE_MAC_OVERLAY,
-      JSON.stringify({ identifier: NATIVE_IDENTIFIER }),
+      ...(native.target === NATIVE_WINDOWS_TARGET
+        ? [NATIVE_WINDOWS_OVERLAY]
+        : []),
     );
   }
   return plan;
@@ -680,6 +673,7 @@ function build(
     bun,
     run: realRun,
     native,
+    releaseImages: process.env.OPENBOT_RELEASE_IMAGES,
     ...signingFromEnv(platform, process.env),
   });
   if (native) {

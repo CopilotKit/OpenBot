@@ -22,6 +22,7 @@ mod first_paint;
 mod intelligence_bridge;
 mod key_menu;
 mod local_openbot;
+mod mac_runtime;
 #[cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),
     all(target_os = "windows", target_arch = "x86_64")
@@ -2689,7 +2690,7 @@ fn windows_blocker_here(tell: &dyn Fn(win::Heard)) -> Result<Option<win::Blocker
     // Native Self-Contained runs no WSL, Docker or Podman: its Computer is QEMU on WHPX, so it
     // asks for Windows Hypervisor Platform instead (`win::native_blocker`).
     if cfg!(openbot_native) {
-        return win::native_blocker(tell);
+        return native_blocker_here(tell);
     }
     win::blocker(tell).map(|found| {
         found.or_else(|| {
@@ -2711,6 +2712,15 @@ fn windows_blocker_here(tell: &dyn Fn(win::Heard)) -> Result<Option<win::Blocker
                 .flatten()
         })
     })
+}
+
+/// What keeps native Self-Contained from running here: on a Mac, a macOS older than its runtime
+/// needs (`mac_runtime`); on Windows, `win::native_blocker`.
+fn native_blocker_here(tell: &dyn Fn(win::Heard)) -> Result<Option<win::Blocker>, Problem> {
+    if mac_runtime::too_old() {
+        return Ok(Some(win::Blocker::MacosTooOld));
+    }
+    win::native_blocker(tell)
 }
 
 /// The Windows check, given what to tell while it runs (`win::Heard`).
@@ -2793,7 +2803,8 @@ fn windows_stage_event(
                 B::WslAbsent
                 | B::WslNoKernel
                 | B::VirtualMachinePlatformDisabled
-                | B::NotAdministrator,
+                | B::NotAdministrator
+                | B::MacosTooOld,
             )) => return None,
             Err(_) => Outcome::CheckFailed,
         };
@@ -2808,7 +2819,7 @@ fn windows_stage_event(
         Ok(Some(B::VirtualizationDisabled)) => Outcome::VirtualizationDisabled,
         Ok(Some(B::NestedVirtualizationUnavailable)) => Outcome::NestedVirtualizationUnavailable,
         Ok(Some(B::NotAdministrator)) => Outcome::NotAdministrator,
-        Ok(Some(B::HypervisorPlatformDisabled)) => return None,
+        Ok(Some(B::HypervisorPlatformDisabled | B::MacosTooOld)) => return None,
         Err(_) => Outcome::CheckFailed,
     };
     Some(telemetry::EventData::WindowsStage { outcome })
@@ -3994,7 +4005,14 @@ fn kept_engine<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     root: &Path,
 ) -> Result<Option<engine::Address>, String> {
-    let Some(seen) = desktop_move::engine_seen(app, root) else {
+    regular_engine(desktop_move::engine_seen(app, root))
+}
+
+/// `kept_engine`, from what this computer says of the engine (`seen`).
+pub(crate) fn regular_engine(
+    seen: Option<desktop_move::EngineSeen>,
+) -> Result<Option<engine::Address>, String> {
+    let Some(seen) = seen else {
         return Ok(None);
     };
     if let Some(address) = seen.answering {
@@ -4822,13 +4840,19 @@ written out. A download that fails still leaves everything as it was.
 
 Nothing here decides whether the download is genuine: the updater refuses an archive whose
 minisign signature does not match the public key compiled into this build.
+
+`regular`: the regular app's feeds, for Use the earlier version (`desktop_scv1_move::earlier_version`).
+That app is installed the same way, when it is this version or a newer one (`app_updater`) and once
+this OpenBot is seen down (`desktop_scv1_move::earlier_version::this_one_down`): the app it starts
+knows nothing of this one's server.
 */
 async fn install_app_update_now<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
+    regular: Option<Vec<reqwest::Url>>,
 ) -> Result<(), Problem> {
     log::info!("[app update] asked to install the update");
     // Returns only when it failed: on success the app has restarted.
-    let installed = install_app_update_steps(app).await;
+    let installed = install_app_update_steps(app, regular).await;
     if let Err(problem) = &installed {
         log::error!(
             "[app update] install failed: {}",
@@ -4838,8 +4862,21 @@ async fn install_app_update_now<R: tauri::Runtime>(
     installed
 }
 
+/// Said when the regular app couldn't be downloaded, or wasn't the one that was signed.
+const EARLIER_NOT_DOWNLOADED: &str = "OpenBot couldn't download the earlier version. Nothing was \
+     changed. Check your internet connection, then try again.";
+
+/// Said when the regular app its feed names is older than this one.
+const EARLIER_TOO_OLD: &str =
+    "The earlier version offered for download is older than this OpenBot, \
+     so it wasn't installed. Nothing was changed. Try again later.";
+
+/// Said when the feed names nothing to install.
+const UP_TO_DATE: &str = "OpenBot is already up to date.";
+
 async fn install_app_update_steps<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
+    regular: Option<Vec<reqwest::Url>>,
 ) -> Result<(), Problem> {
     // The one condition the updater plugin is registered on (see `setup`).
     if !app.config().plugins.0.contains_key("updater") {
@@ -4848,7 +4885,11 @@ async fn install_app_update_steps<R: tauri::Runtime>(
     let _update = RuntimeUpdateGuard::begin(&app)?;
     let stopped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     // What was offered is what installs (`install_feeds`).
-    let (feeds, offered_from) = install_feeds(&app);
+    let earlier = regular.is_some();
+    let (feeds, offered_from) = match regular {
+        Some(feeds) => (feeds, None),
+        None => install_feeds(&app),
+    };
     // Usage data: started as the download begins, failed here when this version sees it fail. A
     // successful install is completed by the version it restarts into.
     let attempt = desktop_telemetry::AppUpdate::default();
@@ -4856,9 +4897,15 @@ async fn install_app_update_steps<R: tauri::Runtime>(
         let (update, bytes) = download_app_update_recorded(&app, &attempt, &feeds, |feed| {
             let handle = app.clone();
             let stopped_by_installer = stopped.clone();
+            let read = match feed.or_else(|| offered_from.clone()) {
+                Some(feed) => vec![feed],
+                None if earlier => feeds.clone(),
+                None => Vec::new(),
+            };
             app_updater(
                 &app,
-                feed.or_else(|| offered_from.clone()),
+                read,
+                earlier,
                 // Runs on Windows only, in place of the updater's own cleanup, which this
                 // ends with.
                 move || {
@@ -4867,7 +4914,19 @@ async fn install_app_update_steps<R: tauri::Runtime>(
                 },
             )
         })
-        .await?;
+        .await
+        .map_err(|problem| {
+            if !earlier {
+                return problem;
+            }
+            if problem.said == UP_TO_DATE {
+                return Problem::plain(EARLIER_TOO_OLD);
+            }
+            Problem::with(
+                EARLIER_NOT_DOWNLOADED,
+                problem.detail.unwrap_or(problem.said),
+            )
+        })?;
         if app
             .state::<Shell>()
             .update_cancelled
@@ -4877,6 +4936,18 @@ async fn install_app_update_steps<R: tauri::Runtime>(
             return Err(Problem::plain(
                 "OpenBot was stopped before the update was installed.",
             ));
+        }
+        if earlier {
+            let here = app.clone();
+            let down = tauri::async_runtime::spawn_blocking(move || {
+                desktop_scv1_move::earlier_version::this_one_down(&here)
+            })
+            .await
+            .unwrap_or_else(|error| Err(Problem::from(error.to_string())));
+            if let Err(problem) = down {
+                attempt.failed(&app, telemetry::UpdateFailureClass::Unknown);
+                return Err(problem);
+            }
         }
         app.state::<Shell>().app_update.restarting();
         match tauri::async_runtime::spawn_blocking(move || update.install(bytes)).await {
@@ -4940,18 +5011,25 @@ fn install_feeds<R: tauri::Runtime>(
     (feeds, offered_from)
 }
 
-/// The updater an install checks and downloads with: reading `feed` alone when there is one, and
-/// otherwise the feeds in its configuration. The signature is checked against the key compiled
-/// into this build either way.
+/// The updater an install checks and downloads with: reading `feeds` alone when there are any, and
+/// otherwise the feeds in its configuration. `same_version_too`: what they name is taken when it is
+/// this version as well, not only when it is newer; never an older one. The signature is checked
+/// against the key compiled into this build either way.
 fn app_updater<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
-    feed: Option<reqwest::Url>,
+    feeds: Vec<reqwest::Url>,
+    same_version_too: bool,
     on_before_exit: impl Fn() + Send + Sync + 'static,
 ) -> tauri_plugin_updater::Result<tauri_plugin_updater::Updater> {
     use tauri_plugin_updater::UpdaterExt;
     let mut builder = app.updater_builder().on_before_exit(on_before_exit);
-    if let Some(feed) = feed {
-        builder = builder.endpoints(vec![feed])?;
+    if !feeds.is_empty() {
+        builder = builder.endpoints(feeds)?;
+    }
+    if same_version_too {
+        builder = builder.version_comparator(|current, release| {
+            release.version.cmp_precedence(&current).is_ge()
+        });
     }
     builder.build()
 }
@@ -4990,7 +5068,7 @@ async fn download_app_update(
                 .await
                 .map_err(failed)?
                 .ok_or_else(|| DownloadFailed {
-                    problem: Problem::plain("OpenBot is already up to date."),
+                    problem: Problem::plain(UP_TO_DATE),
                     class: telemetry::UpdateFailureClass::Unknown,
                 })
         }
@@ -5261,19 +5339,29 @@ fn offer_move_at_launch(app: &tauri::AppHandle) {
 
 /**
 Every Update and restart: the banner and Settings > This computer in OpenBot's page, the gate for
-an OpenBot that needs a newer app, the setup window, and Check for Updates…. The one way to
-`install_app_update_now`.
+an OpenBot that needs a newer app, the setup window, and Check for Updates….
+*/
+async fn update_or_move<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), Problem> {
+    update_or_move_to(app, None).await
+}
+
+/**
+`update_or_move`, or with `regular` (the regular app's feeds) Use the earlier version. The one way
+to `install_app_update_now`.
 
 Where OpenBot can't install (`this_app_place`), it asks to move to Applications first
 (`offer_move_for_update`) and downloads nothing: from a disk image the download only ever ended in
 "Read-only file system". Everywhere else, the update installs as it always has.
 */
-async fn update_or_move<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), Problem> {
+async fn update_or_move_to<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    regular: Option<Vec<reqwest::Url>>,
+) -> Result<(), Problem> {
     let place = this_app_place(&app);
     if place.needs_move() {
         return offer_move_for_update(app, place).await;
     }
-    install_app_update_now(app).await
+    install_app_update_now(app, regular).await
 }
 
 /// Update and restart while OpenBot can't install where it is: the offer to move first, in a
@@ -7096,6 +7184,7 @@ async fn start_stack<R: tauri::Runtime>(
                         "This native preview uses OpenBot’s built-in Bot.",
                     ));
                 }
+                desktop_scv1_move::earlier_server::down_before_start(&app)?;
                 start_native_locked_with_folder_access(&app, &root, NativeConnection::Chosen(model))
             })
             .await;
@@ -14506,16 +14595,35 @@ fn last_launched_root() -> Option<PathBuf> {
     preparation::selected_root(&config)
 }
 
+/// The installation the Recorder's native host speaks for, in the build `native` is of. A native
+/// build's is its own folder, once it is set up: never the one last launched, which is the earlier
+/// OpenBot's (`initialize_local_installation`).
+fn recorder_root(native: Result<Option<native_vnext::NativeHost>, Problem>) -> Option<PathBuf> {
+    match native {
+        Ok(None) => last_launched_root(),
+        Ok(Some(host)) => host
+            .root(None)
+            .ok()
+            .filter(|root| native_installation(root)),
+        Err(problem) => {
+            eprintln!(
+                "[recorder-host] this native package can't run here: {}",
+                problem.detail.unwrap_or(problem.said)
+            );
+            None
+        }
+    }
+}
+
 /// What the Recorder's native host knows about this computer's OpenBot.
 ///
 /// The browser starts the host as a fresh process with no app around it, so it finds the deployment
-/// the way the app's setup does: the root last launched, read from Tauri's config directory.
+/// the way the app's setup does (`recorder_root`).
 fn recorder_host_environment() -> recorder_host::HostEnvironment {
-    let root = last_launched_root();
     if let Some(url) = recorder_host_test_app_url() {
         return recorder_host_test_environment(url);
     }
-    recorder_host_environment_at(root)
+    recorder_host_environment_at(recorder_root(native_vnext::NativeHost::from_build()))
 }
 
 // In its own file, beside the host's environment it drives. Built where the native front is
@@ -14622,10 +14730,11 @@ fn native_recorder_host_environment(root: PathBuf) -> recorder_host::HostEnviron
 }
 
 /// Whether `root` is a native Self-Contained installation: its vault holds the native server's
-/// install token, which only a native Start writes.
+/// install token, which only a native Start writes. Asking leaves nothing in `root`: native refuses to
+/// set up in a folder that holds anything.
 fn native_installation(root: &Path) -> bool {
     matches!(
-        openbot_desktop_lib::vault::recall(root, NATIVE_INSTALL_TOKEN),
+        openbot_desktop_lib::vault::recall_if_kept(root, NATIVE_INSTALL_TOKEN),
         Ok(Some(_))
     )
 }
@@ -16432,6 +16541,9 @@ async fn native_intelligence_command<R: tauri::Runtime>(
         ));
     }
     tauri::async_runtime::spawn_blocking(move || {
+        if action == local_eval::Action::Start {
+            desktop_scv1_move::earlier_server::down_before_start(&app)?;
+        }
         let shell = app.state::<Shell>();
         let _startup = shell.startup.lock().unwrap();
         // Again under the lock the floor's one stop takes: a floor that rose while this Start
@@ -19944,21 +20056,22 @@ fn initialize_local_installation<R: tauri::Runtime>(
             return Ok(None);
         }
     };
+    if let Some(host) = native {
+        host.check_bundle_id(&app.config().identifier)?;
+        // Its own folder, never the one on record: that is the earlier OpenBot's, which the move
+        // looks for there (`desktop_scv1_move::candidates`).
+        match host.root(None) {
+            Ok(root) => remember_selected_root(&app.state::<Shell>(), &root),
+            Err(problem) => log::warn!("[launch] {}", logging::Failure::described(&problem)),
+        }
+        return Ok(None);
+    }
     let selected = app
         .path()
         .app_config_dir()
         .ok()
         .filter(|_| !connected)
         .and_then(|config| preparation::selected_root(&config));
-    if let Some(host) = native {
-        host.check_bundle_id(&app.config().identifier)?;
-        match host.root(selected.as_deref()) {
-            Ok(root) if !connected => remember_selected_root(&app.state::<Shell>(), &root),
-            Ok(_) => {}
-            Err(problem) => log::warn!("[launch] {}", logging::Failure::described(&problem)),
-        }
-        return Ok(None);
-    }
     if let Some(root) = selected {
         remember_selected_root(&app.state::<Shell>(), &root);
     }
@@ -20278,6 +20391,8 @@ fn main() {
             // The move from the OpenBot installed before (scv1) into this one. See
             // `desktop_scv1_move`.
             desktop_scv1_move::scv1_move_pending,
+            desktop_scv1_move::earlier_version::scv1_can_go_back,
+            desktop_scv1_move::earlier_version::scv1_use_earlier,
             desktop_scv1_move::scv1_found,
             desktop_scv1_move::scv1_moved_to_cloud,
             desktop_scv1_move::scv1_leftovers,
@@ -21239,6 +21354,248 @@ mod update_download_fallback_tests {
     }
 
     /**
+    Use the earlier version, through the real updater: the feed of the regular app is read, never
+    this build's own, and its app is taken though its version is this build's own. A download that
+    isn't there, or isn't what was signed, is said in a sentence, and nothing is installed or
+    stopped: the next try, or an update, can begin at once.
+    */
+    #[test]
+    fn the_earlier_version_comes_from_the_regular_apps_feed_and_a_failed_download_changes_nothing()
+    {
+        for archive in ["genuine", "changed", "missing"] {
+            let base = Arc::new(Mutex::new(String::new()));
+            let at = base.clone();
+            let (address, asked) = serve(move |path| match (path, archive) {
+                ("/latest/regular.json", _) => Some(feed(&format!(
+                    "{}/latest/OpenBot.app.tar.gz",
+                    at.lock().unwrap()
+                ))),
+                ("/latest/OpenBot.app.tar.gz", "genuine") => Some(PACKAGE.to_vec()),
+                ("/latest/OpenBot.app.tar.gz", "changed") => {
+                    Some(b"not the archive that was signed\n".to_vec())
+                }
+                _ => None,
+            });
+            *base.lock().unwrap() = address.clone();
+            let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+            context.package_info_mut().version = semver::Version::new(99, 0, 0);
+            context.config_mut().plugins.0.insert(
+                "updater".into(),
+                serde_json::json!({
+                    "pubkey": PUBKEY,
+                    "endpoints": [format!("{address}/latest/latest.json")],
+                    "dangerousInsecureTransportProtocol": true,
+                }),
+            );
+            use tauri_plugin_updater as updater_plugin;
+            let app = tauri::test::mock_builder()
+                .plugin(updater_plugin::Builder::new().build())
+                .manage(Shell::default())
+                .build(context)
+                .unwrap();
+            let regular =
+                vec![reqwest::Url::parse(&format!("{address}/latest/regular.json")).unwrap()];
+            if archive == "genuine" {
+                // As far as the install, which would replace this test's own program.
+                let (update, bytes) = tauri::async_runtime::block_on(download_app_update(
+                    &regular,
+                    |_| app_updater(app.handle(), regular.clone(), true, || {}),
+                    |_| {},
+                    |_, _| {},
+                ))
+                .unwrap_or_else(|failed| panic!("{failed:?}"));
+                assert_eq!(update.version, "99.0.0");
+                assert_eq!(bytes, PACKAGE);
+            } else {
+                let failed = tauri::async_runtime::block_on(install_app_update_steps(
+                    app.handle().clone(),
+                    Some(regular),
+                ))
+                .unwrap_err();
+                assert_eq!(failed.said, EARLIER_NOT_DOWNLOADED, "{archive}");
+                assert!(failed.detail.is_some_and(|detail| !detail.is_empty()));
+                assert!(RuntimeUpdateGuard::begin(app.handle()).is_ok());
+            }
+            assert_eq!(
+                *asked.lock().unwrap(),
+                ["/latest/regular.json", "/latest/OpenBot.app.tar.gz"],
+                "{archive}"
+            );
+        }
+    }
+
+    /// The app Use the earlier version runs in at `version`, whose feed at `address` is the regular
+    /// app's own, and that feed.
+    fn with_earlier_version(
+        version: semver::Version,
+        address: &str,
+        shell: Shell,
+    ) -> (tauri::App<tauri::test::MockRuntime>, Vec<reqwest::Url>) {
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        context.package_info_mut().version = version;
+        context.config_mut().plugins.0.insert(
+            "updater".into(),
+            serde_json::json!({
+                "pubkey": PUBKEY,
+                "endpoints": [format!("{address}/latest/latest.json")],
+                "dangerousInsecureTransportProtocol": true,
+            }),
+        );
+        use tauri_plugin_updater as updater_plugin;
+        let app = tauri::test::mock_builder()
+            .plugin(updater_plugin::Builder::new().build())
+            .manage(shell)
+            .build(context)
+            .unwrap();
+        let regular = vec![reqwest::Url::parse(&format!("{address}/latest/regular.json")).unwrap()];
+        (app, regular)
+    }
+
+    /// The regular app's feed, naming 99.0.0, and its app as it was signed.
+    fn serve_regular() -> (String, Arc<Mutex<Vec<String>>>) {
+        let base = Arc::new(Mutex::new(String::new()));
+        let at = base.clone();
+        let (address, asked) = serve(move |path| match path {
+            "/latest/regular.json" => Some(feed(&format!(
+                "{}/latest/OpenBot.app.tar.gz",
+                at.lock().unwrap()
+            ))),
+            "/latest/OpenBot.app.tar.gz" => Some(PACKAGE.to_vec()),
+            _ => None,
+        });
+        *base.lock().unwrap() = address.clone();
+        (address, asked)
+    }
+
+    /**
+    Use the earlier version takes the regular app of this version or a newer one. One that is
+    older, though signed, isn't downloaded, and nothing is installed or stopped: the next try, or
+    an update, can begin at once.
+    */
+    #[test]
+    fn an_older_regular_app_is_refused_and_changes_nothing() {
+        let (address, asked) = serve_regular();
+        let (app, regular) =
+            with_earlier_version(semver::Version::new(99, 0, 1), &address, Shell::default());
+        let refused = tauri::async_runtime::block_on(install_app_update_steps(
+            app.handle().clone(),
+            Some(regular),
+        ))
+        .unwrap_err();
+        assert_eq!(*asked.lock().unwrap(), ["/latest/regular.json"]);
+        assert!(refused.said.contains("is older than"), "{refused:?}");
+        assert!(!app.state::<Shell>().app_update.installing());
+        assert!(RuntimeUpdateGuard::begin(app.handle()).is_ok());
+    }
+
+    /**
+    Use the earlier version with a part of this OpenBot still running after the stop, which knows
+    nothing of it and says all is stopped: nothing is installed, and the button can be pressed
+    again. Once that part is gone, the next press gets as far as the install, which refuses this
+    test's archive.
+    */
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    #[test]
+    fn the_earlier_version_waits_until_this_openbot_is_down() {
+        if test_support::isolated_process(
+            "update_download_fallback_tests::the_earlier_version_waits_until_this_openbot_is_down",
+        ) {
+            return;
+        }
+        let home = test_support::temp_root("earlier-version-down");
+        std::fs::create_dir_all(&home).unwrap();
+        let home = openbot_desktop_lib::paths::plain(home.canonicalize().unwrap());
+        std::env::set_var("HOME", &home);
+        std::env::set_var("USERPROFILE", &home);
+        std::env::set_var("LOCALAPPDATA", home.join("AppData/Local"));
+        for folder in [
+            "AppData/Local/OpenBot",
+            "AppData/Roaming",
+            "Library/Application Support/OpenBot",
+        ] {
+            std::fs::create_dir_all(home.join(folder)).unwrap();
+        }
+        let host = native_vnext::testing::host("embedded-postgres");
+        let root = host.root(None).unwrap();
+        // A prepared installation, as Prepare leaves it.
+        native_lifecycle::create_private(root.parent().unwrap(), true).unwrap();
+        native_lifecycle::create_private(&root, true).unwrap();
+        native_lifecycle::create_private(&root.join("postgres"), true).unwrap();
+        serde_json::to_writer(
+            native_lifecycle::private_record(&root.join(".openbot-native-vnext.json")).unwrap(),
+            &serde_json::json!({
+                "version": 1, "provider": "embedded-postgres",
+                "manifest_sha256": "a".repeat(64),
+                "installation_id": uuid::Uuid::new_v4().to_string()
+            }),
+        )
+        .unwrap();
+        assert_eq!(host.root(None).unwrap(), root);
+
+        // A program of this OpenBot's own, run from its parts, that no handle here holds.
+        #[cfg(windows)]
+        let mut left = {
+            let program = host.parts_root().unwrap().join("server.exe");
+            std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+            std::fs::copy(std::env::var_os("ComSpec").unwrap(), &program).unwrap();
+            // Waits for its input, which this test holds open.
+            std::process::Command::new(&program)
+                .args(["/d", "/q", "/k"])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+        };
+        // One on record as an app that was killed left it.
+        #[cfg(target_os = "macos")]
+        let mut left = {
+            let left = std::process::Command::new("/bin/sleep")
+                .arg("120")
+                .spawn()
+                .unwrap();
+            std::fs::create_dir(root.join("run")).unwrap();
+            std::fs::write(
+                root.join("run/children.json"),
+                serde_json::json!({ "children": [{
+                    "pid": left.id(), "executable": "/bin/sleep",
+                    "owner": { "pid": 1, "started": 0 }
+                }] })
+                .to_string(),
+            )
+            .unwrap();
+            left
+        };
+
+        let shell = Shell::default();
+        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+        let (address, asked) = serve_regular();
+        let (app, regular) = with_earlier_version(semver::Version::new(99, 0, 0), &address, shell);
+        let press = || {
+            tauri::async_runtime::block_on(install_app_update_steps(
+                app.handle().clone(),
+                Some(regular.clone()),
+            ))
+            .unwrap_err()
+        };
+        let held = press();
+        let still = left.try_wait();
+        let _ = left.kill();
+        let _ = left.wait();
+        assert!(matches!(still, Ok(None)), "nothing was running: {still:?}");
+        assert!(held.said.contains("may still be running"), "{held:?}");
+        assert!(held.detail.is_some_and(|detail| !detail.is_empty()));
+        assert!(!app.state::<Shell>().app_update.installing());
+
+        let next = press();
+        assert!(!next.said.contains("may still be running"), "{next:?}");
+        assert_eq!(asked.lock().unwrap().len(), 4, "downloaded at each press");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /**
     OpenBot updating itself, through the real updater, as `install_app_update_steps` downloads it:
     `update_started`, with this version and the one the feed names, as the download begins. An
     archive whose signature does not match is `update_failed` (`signature_invalid`), with both
@@ -21433,7 +21790,10 @@ mod update_download_fallback_tests {
             let (feeds, offered_from) = install_feeds(app.handle());
             let downloaded = tauri::async_runtime::block_on(download_app_update(
                 &feeds,
-                |feed| app_updater(app.handle(), feed.or_else(|| offered_from.clone()), || {}),
+                |feed| {
+                    let read = feed.or_else(|| offered_from.clone());
+                    app_updater(app.handle(), read.into_iter().collect(), false, || {})
+                },
                 |_| {},
                 |_, _| {},
             ))
@@ -21511,7 +21871,10 @@ mod update_download_fallback_tests {
             assert_eq!(feeds, std::slice::from_ref(&own_feed));
             let downloaded = tauri::async_runtime::block_on(download_app_update(
                 &feeds,
-                |feed| app_updater(app.handle(), feed.or_else(|| offered_from.clone()), || {}),
+                |feed| {
+                    let read = feed.or_else(|| offered_from.clone());
+                    app_updater(app.handle(), read.into_iter().collect(), false, || {})
+                },
                 |_| {},
                 |_, _| {},
             ));
@@ -33087,6 +33450,175 @@ fn main() {
         assert_eq!(launch, Some(said.clone()), "the launch's look let it go");
         assert_eq!(full, Err(said.clone()), "the full Start went past it");
         assert_eq!(backend, Err(said), "the backend's Start went past it");
+    }
+
+    /**
+    The update from the regular app stops its server first, and goes on when that stop fails: the
+    earlier OpenBot then still runs, with its schedules, as this one opens. Each Start of this
+    OpenBot, through the app's own commands, looks itself and stops it first. One that can't be
+    stopped, or whose engine can't say, keeps this OpenBot from starting, with nothing begun or
+    changed. An engine that is off runs nothing, and holds nobody up.
+    */
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    #[test]
+    fn the_earlier_openbot_is_down_before_this_one_starts() {
+        use openbot_desktop_lib::engine::Engine;
+        if crate::test_support::isolated_process(
+            "tests::the_earlier_openbot_is_down_before_this_one_starts",
+        ) {
+            return;
+        }
+        const STILL_RUNS: &str = "Your earlier OpenBot is still running and couldn't be stopped, \
+             so OpenBot can't go on. Nothing was moved or deleted. Select Retry. If that doesn't \
+             help, restart your computer, then open OpenBot again.";
+        const CANT_TELL: &str = "OpenBot couldn't tell whether your earlier OpenBot is still \
+             running, because Docker isn't answering. Nothing was moved or deleted. Start Docker, \
+             or restart your computer, then select Retry.";
+        let _path = SerializedPath::set_with("docker", "earlier-running");
+        let home = temp_root("native-start-earlier-home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::env::set_var("HOME", &home);
+        // Where this OpenBot's own folder is on Windows.
+        let local = home.join("local");
+        std::fs::create_dir_all(&local).unwrap();
+        std::env::set_var("LOCALAPPDATA", &local);
+        let record = home.join("commands.log");
+        let _engine = fake_engine(&record);
+        let native = native_vnext::testing::host("embedded-postgres")
+            .root(None)
+            .unwrap();
+        let app_with = |seen: Option<desktop_move::EngineSeen>| {
+            let shell = Shell::default();
+            let host = native_vnext::testing::host("embedded-postgres");
+            assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+            let app = tauri::test::mock_builder()
+                .manage(shell)
+                .manage(desktop_telemetry::DesktopTelemetry::for_tests(
+                    temp_root("native-start-earlier-telemetry"),
+                    true,
+                ))
+                .build(tauri::test::mock_context(tauri::test::noop_assets()))
+                .unwrap();
+            desktop_connected::use_for_test(
+                app.handle(),
+                temp_root("native-start-earlier-config"),
+                openbot_desktop_lib::connected::credentials::Store::of(
+                    keyring_core::mock::Store::new().unwrap(),
+                ),
+            );
+            if let Some(seen) = seen {
+                desktop_move::engine_seen_for_test(app.handle(), seen);
+            }
+            app
+        };
+        let full = |app: &tauri::App<tauri::test::MockRuntime>| {
+            start_through_the_command(app, &native)
+                .expect_err("nothing is prepared here")
+                .said
+        };
+        let backend = |app: &tauri::App<tauri::test::MockRuntime>| {
+            tauri::async_runtime::block_on(native_intelligence_command(
+                app.handle().clone(),
+                None,
+                local_eval::Action::Start,
+                None,
+            ))
+            .map(|_| ())
+            .expect_err("nothing is prepared here")
+            .said
+        };
+        // What this OpenBot's own Start says here, with no earlier OpenBot: it isn't prepared.
+        let own = full(&app_with(None));
+
+        let scv1 = stack::default_root();
+        write_installed_deployment(&scv1);
+        openbot_desktop_lib::preparation::save_engine(&scv1, Engine::Docker).unwrap();
+        let down = scv1.join(".fixture-down");
+        let asked = || std::fs::read_to_string(&record).unwrap_or_default();
+
+        // Left running by the update's stop that failed: stopped, then this OpenBot's own Start.
+        let stopped = (full(&app_with(None)), down.exists());
+        // It can't be stopped. What this OpenBot's own Starts above began is gone first.
+        let _ = std::fs::remove_dir_all(&native);
+        let _ = std::fs::remove_file(&down);
+        std::fs::write(scv1.join(".fixture-down-fails"), "").unwrap();
+        let app = app_with(None);
+        let stuck = (full(&app), backend(&app), down.exists());
+        std::fs::remove_file(scv1.join(".fixture-down-fails")).unwrap();
+        // Its Docker is here and doesn't answer, also after it was started.
+        std::fs::write(&record, "").unwrap();
+        let silent = |engine, own_machine| desktop_move::EngineSeen {
+            engine,
+            installed: true,
+            answering: None,
+            own_machine,
+        };
+        let cant_tell = (
+            full(&app_with(Some(silent(Engine::Docker, None)))),
+            asked().contains(" down"),
+        );
+        let begun =
+            native.exists() || openbot_desktop_lib::scv1_move::Journal::folder(&native).exists();
+        // OpenBot's own machine is off: nothing in it runs.
+        let off = (
+            full(&app_with(Some(silent(Engine::Podman, Some(false))))),
+            asked().contains(" down"),
+        );
+        println!(
+            "its own Start: {own:?}\nstopped: {stopped:?}\nstuck: {stuck:?}\ncan't tell: \
+             {cant_tell:?}\noff: {off:?}"
+        );
+        let kept = scv1.join("docker-compose.yml").is_file();
+        let _ = std::fs::remove_dir_all(&home);
+        assert_eq!(stopped, (own.clone(), true));
+        assert_eq!(stuck, (STILL_RUNS.to_owned(), STILL_RUNS.to_owned(), false));
+        assert_eq!(cant_tell, (CANT_TELL.to_owned(), false));
+        assert_eq!(off, (own, false));
+        assert!(kept, "something of the earlier OpenBot was deleted");
+        assert!(!begun, "something of this OpenBot, or the move, began");
+    }
+
+    /// An engine that doesn't answer is started before the earlier OpenBot counts as down, and one
+    /// that came up with its engine is stopped: never taken for down while it was off.
+    #[test]
+    fn earlier_server_comes_up_with_its_engine_and_is_stopped() {
+        use openbot_desktop_lib::engine::{Address, Engine};
+        if crate::test_support::isolated_process(
+            "tests::earlier_server_comes_up_with_its_engine_and_is_stopped",
+        ) {
+            return;
+        }
+        let _path = SerializedPath::set_with("docker", "earlier-running");
+        let root = temp_root("earlier-server-woken");
+        write_installed_deployment(&root);
+        let _engine = fake_engine(&root.join("commands.log"));
+        let app = tauri::test::mock_builder()
+            .manage(Shell::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let seen = |answering| {
+            desktop_move::engine_seen_for_test(
+                app.handle(),
+                desktop_move::EngineSeen {
+                    engine: Engine::Docker,
+                    installed: true,
+                    answering,
+                    own_machine: None,
+                },
+            )
+        };
+        seen(None);
+        let ended = desktop_scv1_move::earlier_server::down_with(app.handle(), &root, || {
+            seen(Some(Address::new(Engine::Docker, None)));
+            Ok(())
+        });
+        let down = root.join(".fixture-down").exists();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(ended.map_err(|problem| problem.said), Ok(true));
+        assert!(down, "it still runs");
     }
 
     /// By hand only: a native Start through the app's own command on a prepared, licensed

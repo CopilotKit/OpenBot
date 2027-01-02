@@ -1139,7 +1139,21 @@ Platform turned on: if it is off, setup says so and shows how to turn it on. The
 only OpenBot Desktop. OpenBot downloads and checks the rest at the first Start. These builds get
 their license the same way as other builds: you sign in to CopilotKit and accept the evaluation
 agreement, and OpenBot gets the free 30-day license for you. They update like other builds:
-**Update and restart** brings the new version of the app. Setup goes like this:
+**Update and restart** brings the new version of the app.
+
+On a Mac, running OpenBot natively needs macOS 15 or later. On an older macOS the app opens, says
+"OpenBot needs macOS 15", and downloads nothing. OpenBot Cloud and a company's OpenBot keep working
+there.
+
+**Use the earlier version.** If you updated from an OpenBot that ran in a container engine, and
+moving it here fails, or this computer can't run the new version, your earlier OpenBot is still on
+this computer. The screen that says so then has **Use the earlier version**. Press it: OpenBot
+downloads the app your earlier OpenBot runs in, installs it in place of this one, and restarts. Your
+earlier OpenBot is as you left it, and you can update again later. If the download fails, the screen
+says so and nothing is changed. Once OpenBot has begun to remove the earlier OpenBot, after a move
+you confirmed, the button no longer shows.
+
+Setup goes like this:
 
 1. **Where OpenBot runs.** Choose **OpenBot (Self-Contained)**. Under **What this computer needs**,
    these builds ask for **10 GB of free disk space for setup** on a first setup. Other builds,
