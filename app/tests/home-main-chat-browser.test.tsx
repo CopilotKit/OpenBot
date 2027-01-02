@@ -266,16 +266,18 @@ async function mainChatServer(request: Request): Promise<Response | undefined> {
   }
   if (path === `${ORGANIZATION}/conversations` && method === "GET")
     return json({
-      // A Bot's list (its subthreads) and a main chat's subthreads: the subthreads made here.
+      /*
+       * A Bot's list (its subthreads) and a main chat's subthreads: the subthreads made here. As the
+       * server lists them, a subthread is under the Bot it was started with alone, its first Bot,
+       * whoever was added to it later.
+       */
       conversations: [...conversations.values()].filter(
         (chat) =>
           chat.originConversationId &&
           (url.searchParams.get("subthreadsOf") ??
             url.searchParams.get("botId")) &&
           (chat.originConversationId === url.searchParams.get("subthreadsOf") ||
-            (chat.botIds as string[]).includes(
-              url.searchParams.get("botId") ?? "",
-            )),
+            (chat.botIds as string[])[0] === url.searchParams.get("botId")),
       ),
       nextCursor: null,
     });
@@ -1218,6 +1220,65 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
           await page.close();
         }
       });
+
+  /*
+   * FOUND ON STAGING (1.5, E2E 317): a person added a second Bot to a subthread they had started from
+   * a Bot's main chat, and it then opened under the Bot they added ("Chat with" it, Back to it). A
+   * subthread stays under the conversation and the Bot it was started from, whoever is added: the
+   * server lists that Bot first (botIds), and the heading, Back and the list beside it read it there.
+   * Started from Sales's chat, with General Assistant added, whose id and name both sort first.
+   */
+  for (const engine of engines)
+    test(`a subthread with a Bot added stays under the Bot it was started from, in ${engine}`, async () => {
+      for (const theme of ["light", "dark"] as const) {
+        freshScene();
+        const salesMain = mainOf(SALES.id);
+        conversations.set(salesMain.id, salesMain);
+        const together = {
+          ...subthreadOf("sub-with-added-bot", salesMain.id, [
+            SALES.id,
+            BOT_ID,
+          ]),
+          summary: "Plan the offsite",
+        };
+        conversations.set(together.id, together);
+        // Opened at its address; with two Bots it opens as the group it became.
+        const page = await open(
+          engine,
+          LAPTOP,
+          theme,
+          `/channel/${together.id}`,
+        );
+        // Its heading: Back to the Bot it was started from, then its title.
+        const back = page.getByLabel("Back to Sales", { exact: true });
+        await back.waitFor({ timeout: 30_000 });
+        await styleConversation(page);
+        await page.getByRole("heading", { name: "Plan the offsite" }).waitFor();
+        await expectSettled(() =>
+          page.getByLabel("Back to General Assistant", { exact: true }).count(),
+        ).toBe(0);
+        // The list beside it is Sales's, with the subthread in it: never the added Bot's.
+        await page.getByRole("button", { name: "Chat with Sales" }).waitFor();
+        await page
+          .locator("#topicList")
+          .getByText("Plan the offsite")
+          .waitFor();
+        await expectSettled(() =>
+          page
+            .getByRole("button", { name: "Chat with General Assistant" })
+            .count(),
+        ).toBe(0);
+        await shoot(
+          page,
+          shots,
+          `subthread-bot-added-laptop-${theme}-${engine}`,
+        );
+        // Back goes to the chat it was started from.
+        await back.click();
+        await page.waitForURL(new RegExp(`/channel/${salesMain.id}`));
+        await page.close();
+      }
+    });
 
   /*
    * An unlicensed OpenBot: CopilotKit's provider draws its badge ("Powered by CopilotKit · Get a

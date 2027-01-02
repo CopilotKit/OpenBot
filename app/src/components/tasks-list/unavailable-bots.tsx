@@ -2,6 +2,7 @@ import { offYourList } from "@openbot/shared/inbox-words";
 import { IconLock, IconTrash } from "@/components/icons";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import type { LostBotItems } from "@/lib/api/generated/model";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { cn } from "@/lib/utils";
 
 /**
@@ -22,13 +23,18 @@ export function UnavailableBots({
   bots: readonly LostBotItems[];
   className?: string;
 }) {
+  // Each Bot named by the one rule: the coordinator's is the checks across Bots in the new design.
+  const listed = useListedBot();
   if (bots.length === 0) return null;
   return (
     <div className={cn("flex flex-col gap-2", className)}>
       {bots.map((bot) => {
         const deleted = bot.reason === "deleted";
         const Icon = deleted ? IconTrash : IconLock;
-        const title = offYourList(bot.items, bot.botName);
+        const title = offYourList(
+          bot.items,
+          listed.from(bot.botId, bot.botName),
+        );
         return (
           <Alert
             data-reason={bot.reason}

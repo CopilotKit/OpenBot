@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { UNREACHED_NOT_SENT } from "@openbot/shared/unsent-words";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
@@ -219,9 +220,8 @@ describe.skipIf(!asked)("A message sent from home that gets no answer", () => {
           const said = await line.textContent();
           expect(said).not.toContain("Load failed");
           expect(said).not.toContain("Failed to fetch");
-          expect(said).toBe(
-            "Couldn't reach OpenBot. Check your connection and try again.",
-          );
+          // What every send says when nothing answered it, a chat's included.
+          expect(said).toBe(UNREACHED_NOT_SENT);
         } finally {
           await page.close();
         }

@@ -1,3 +1,4 @@
+import { callPurposeLabel } from "@openbot/shared/call-purposes";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { IconChevronDown, IconChevronLeft } from "@/components/icons";
@@ -11,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { BotRunTrace, BotRunTraceStep } from "@/lib/api/generated/model";
+import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
 import {
   type BotTraceFormat,
   botRunTraceQueryOptions,
@@ -25,7 +27,6 @@ import {
   traceMeta,
   traceStarter,
 } from "@/lib/bot-audit/words";
-import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
 import { loadFailureText } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
 import { TraceCache, TraceRunPager } from "./trace-cache";
@@ -200,7 +201,8 @@ function TraceStep({ step, total }: { step: BotRunTraceStep; total: number }) {
           <span className="font-medium text-sm">
             <span className="break-words">{title}</span>
             <span className="ml-2 font-normal text-muted-foreground text-xs">
-              {stepKindWords(step.kind)}
+              {(step.kind === "model" && callPurposeLabel(step.purpose)) ||
+                stepKindWords(step.kind)}
             </span>
           </span>
           <span

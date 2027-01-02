@@ -3,6 +3,7 @@ import {
   waitsOnPerson,
 } from "@openbot/shared/conversation-state";
 import type { TaskListEntry } from "@/lib/api/generated/model";
+import { botItSitsUnder } from "@/lib/channels/kind";
 import { subthreadTitle } from "@/lib/channels/label";
 import type { ChannelSummary } from "@/lib/channels/queries";
 import { finishAttributes } from "@/lib/finish";
@@ -14,7 +15,7 @@ export type ListRow = SubthreadRow & {
   channel: ChannelSummary;
   /** What the row says: the conversation's title, or "New subthread" for one nobody has named. */
   title: string;
-  /** The Bot it belongs to (its first), for its colours and, at Home, its name. */
+  /** The Bot it sits under (`botItSitsUnder`), for its colours and, at Home, its name. */
   botId: string | undefined;
   /** What it waits on the person for, from their Tasks list (`withWaits`). */
   wait?: RowWait;
@@ -72,7 +73,7 @@ export function listRow(channel: ChannelSummary): ListRow {
     shared: channel.shared === true,
     channel,
     title: subthreadTitle(channel),
-    botId: channel.agentIds[0],
+    botId: botItSitsUnder(channel),
   };
 }
 

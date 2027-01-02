@@ -16,6 +16,7 @@ import {
 } from "@/components/settings-frame/places";
 import { useConversationBackLabel } from "@/lib/channels/conversation-name";
 import { appPageBeforeSettings, goBackToApp } from "@/lib/history-trail";
+import { keepsPlace } from "@/lib/list-place";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
 import { PageIntro, type ShellWidth } from "./page-parts";
@@ -160,7 +161,7 @@ export function RedesignPage({
         ) : null}
         {action ? <div data-slot="page-action">{action}</div> : null}
       </div>
-      <div data-slot="page-scroll" ref={scroller}>
+      <div data-slot="page-scroll" ref={scroller} {...keepsPlace("page")}>
         <div className={className} data-slot="page-body">
           {description ? (
             <PageIntro learnMore={learnMore}>{description}</PageIntro>

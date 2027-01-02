@@ -3,6 +3,7 @@ import { BotOrb } from "@/components/agents/bot-orb";
 import { IconChevronRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import type { TaskListBot } from "@/lib/api/generated/model";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { useRedesign } from "@/lib/deployment/queries";
 
 /**
@@ -40,9 +41,21 @@ export function OpenTasksButton({
 
 /**
  * The Bots an entry belongs to, as orbs and names: the Bot that holds it first, then any it came
- * from ("Chief of Staff, from Sales and Support").
+ * from ("Scout, from Sales and Support"). In the new design the coordinator's Bot reads "Checks
+ * across Bots" with the neutral orb, never the server's name for it.
  */
-export function EntryBots({ bots }: { bots: TaskListBot[] }) {
+export function EntryBots({ bots: given }: { bots: TaskListBot[] }) {
+  // Each Bot the server names, said by the one rule: the coordinator's is the checks across Bots.
+  const listed = useListedBot();
+  const bots = given.map((bot) => {
+    const said = listed.shown({
+      id: bot.id,
+      name: bot.name,
+      seed: bot.avatarSeed || null,
+      finish: bot.finish ?? null,
+    });
+    return { ...bot, name: said.name, seed: said.seed, finish: said.finish };
+  });
   if (bots.length === 0) return null;
   const holder = bots.find((bot) => bot.role !== "origin") ?? bots[0];
   const from = bots.filter((bot) => bot !== holder);
@@ -55,7 +68,7 @@ export function EntryBots({ bots }: { bots: TaskListBot[] }) {
             finish={bot.finish}
             key={bot.id}
             name={bot.name}
-            seed={bot.avatarSeed || null}
+            seed={bot.seed}
             size={18}
           />
         ))}

@@ -8,7 +8,11 @@ import {
   segmentsToPlainText,
   text,
 } from "prompt-area/helpers";
-import { botLinkRuns, botTag } from "@/lib/shared-conversations/mention-parts";
+import {
+  botLinkRuns,
+  botsTagged,
+  botTag,
+} from "@/lib/shared-conversations/mention-parts";
 
 /**
  * Pure boundary between prompt-area segments and OpenBot's message draft model.
@@ -62,6 +66,28 @@ function taggedById(segments: Segment[]): Segment[] {
       ? text(botTag({ id: segment.value, name: segment.displayText }))
       : segment,
   );
+}
+
+/**
+ * EVERY BOT THE WORDS TAG, AS THE SERVER AND THE DESIGN READ A TAG: each chip picked from the @ list,
+ * in the order written, then each `@Name` typed by hand that exactly one of the Bots `@` offers here is
+ * called (`botsTagged`, shared/mention-words.ts, the rule the server reads a sent message by). A name
+ * two of them share tags nobody: which one was meant is the person's to say, never a guess.
+ *
+ * FOUND IN THE DESIGN (prototype `tagsIn`, `mentionParts`): "@Knowledge" typed in a subthread brings
+ * Knowledge in, as picked from the list does. Read from chips alone, a typed name was an ordinary
+ * message to the subthread's own Bot: Knowledge was never added and never answered.
+ */
+export function taggedBotIds(
+  draft: Pick<ComposerDraft, "text" | "agentIds">,
+  bots: readonly { id: string; name: string }[],
+): string[] {
+  const picked = draft.agentIds ?? [];
+  const typed = botsTagged(
+    draft.text,
+    bots.filter((bot) => !bot.id.startsWith(PERSON_MENTION)),
+  ).ids;
+  return [...new Set([...picked, ...typed])];
 }
 
 /**

@@ -165,7 +165,7 @@ export function AiConnectionRow({
       >
         <ProviderTile provider={providerById(connection.provider)} />
         <ItemContent>
-          <ItemTitle>{described?.provider ?? "Not chosen yet"}</ItemTitle>
+          <ItemTitle>{described?.name ?? "Not chosen yet"}</ItemTitle>
           {shared ? (
             // An admin's own sign-in, shared: whose, what it does, and whether it still works.
             <ItemDescription className="line-clamp-none">
@@ -406,7 +406,7 @@ function DesktopAiConnectionRow({
         size="sm"
       >
         <ItemContent>
-          <ItemTitle>{described?.provider ?? "Not chosen yet"}</ItemTitle>
+          <ItemTitle>{described?.name ?? "Not chosen yet"}</ItemTitle>
           <ItemDescription>
             {described?.summary ?? "Choose the AI your Bots use."}
           </ItemDescription>

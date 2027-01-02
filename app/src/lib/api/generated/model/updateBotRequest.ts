@@ -9,6 +9,7 @@ import type { BotInstructions } from "./botInstructions";
 import type { BotIsolated } from "./botIsolated";
 import type { BotKey } from "./botKey";
 import type { BotName } from "./botName";
+import type { BotOwnInstructionsInput } from "./botOwnInstructionsInput";
 import type { BotRoleDescription } from "./botRoleDescription";
 import type { BotTitle } from "./botTitle";
 import type { BotVisibility } from "./botVisibility";
@@ -26,6 +27,7 @@ export type UpdateBotRequest = {
   isolated?: BotIsolated;
   computer?: BotComputer;
   instructions?: BotInstructions;
+  ownInstructions?: BotOwnInstructionsInput | null;
   /** A model from the connected provider and its thinking level. Null resets to the deployment default. Omit to keep the current setting. */
   defaultModel?: BotDefaultModelInput | null;
   /** The finish it is drawn in from now on, for everybody who sees it. Only somebody who may change the Bot may set it, as with its name. Omit to keep the current finish. */
@@ -40,6 +42,7 @@ export type UpdateBotRequest = {
   | { isolated: BotIsolated }
   | { computer: BotComputer }
   | { instructions: BotInstructions }
+  | { ownInstructions: BotOwnInstructionsInput | null }
   | { defaultModel: BotDefaultModelInput | null }
   | { finish: BotFinishName }
 );

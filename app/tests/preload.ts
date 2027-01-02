@@ -39,6 +39,15 @@ import { noteAnswer } from "../src/lib/desktop/reachability";
 import { setCurrentOrganization } from "../src/lib/organizations/current";
 import { forgetThePage } from "../src/lib/page-memory";
 import { takeNotServed } from "./organizations-served";
+import {
+  changedSince,
+  noteEveryClientsKeyDefaults,
+  putSettingsBack,
+  settingsOf,
+} from "./query-client-settings";
+
+/* Before the app's query client is made below, so the key defaults it is given are noted too. */
+noteEveryClientsKeyDefaults();
 
 setCurrentOrganization("default");
 beforeEach(() => setCurrentOrganization("default"));
@@ -142,6 +151,31 @@ const { queryClient } = await import("../src/query-client");
  * deployment reads it through one query of this client (lib/deployment/queries.ts).
  */
 beforeEach(() => queryClient.clear());
+
+/*
+ * AND WITH THE CLIENT'S OWN SETTINGS. `setDefaultOptions` replaces them whole, so a file that set
+ * `{ queries: { retry: false } }` and never put them back took the app's `queryKeyHashFn` from every
+ * file after it: organizations.test.tsx, which holds each organization's answers apart, passed alone
+ * and failed after memory-paging.test.tsx or memory-prompt-import.test.tsx. They are read here as the
+ * app made them, and put back after every test (./query-client-settings.ts). A test sets what it
+ * wants in the test or in `beforeEach`; a change made at a file's top or in its `beforeAll` is put
+ * back too, and fails the test it would have reached, so it is moved rather than silently lost.
+ */
+const APP_SETTINGS = settingsOf(queryClient);
+// The app gives its client key defaults as it is made (lib/desktop/connection-lost.ts): none noted means the client was made before the noting began.
+if (APP_SETTINGS.queries.size === 0)
+  throw new Error(
+    "The app's query client was made before its key defaults were noted: call noteEveryClientsKeyDefaults() before anything loads src/query-client.ts.",
+  );
+beforeEach(() => {
+  const changed = changedSince(queryClient, APP_SETTINGS);
+  if (changed.length === 0) return;
+  putSettingsBack(queryClient, APP_SETTINGS);
+  throw new Error(
+    `The app's query client was changed outside a test (${changed.join(", ")}): its settings are put back after every test, so give them in the test or in beforeEach, never at a file's top or in beforeAll (app/tests/query-client-settings.ts).`,
+  );
+});
+afterEach(() => putSettingsBack(queryClient, APP_SETTINGS));
 
 /*
  * EVERY TEST STARTS WITH A BROWSER THAT HOLDS NOTHING: no cookies, nothing in local or session

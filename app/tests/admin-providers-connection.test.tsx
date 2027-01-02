@@ -696,7 +696,7 @@ describe.concurrent.skipIf(!asked)(
               ).not.toContain("Claude");
               const yours = section(page, "Your AI");
               const link = yours.getByRole("link", {
-                name: /Anthropic.*Signed in with your Claude plan\. Only you use it\./,
+                name: /Claude plan.*Signed in with your Claude plan\. Only you use it\./,
               });
               await link.waitFor();
               await expectSettled(() => link.getAttribute("href")).toBe(
@@ -948,7 +948,7 @@ describe.concurrent.skipIf(!asked)(
           const yours = section(page, "Your AI");
           await yours
             .getByRole("button", {
-              name: /Anthropic.*Signed in with your Claude plan\./,
+              name: /Claude plan.*Signed in with your Claude plan\./,
             })
             .waitFor();
           await style(page);
@@ -1030,7 +1030,7 @@ describe.concurrent.skipIf(!asked)(
                     .waitFor();
                 } else {
                   const provider = section(page, "AI provider");
-                  await provider.getByText("OpenAI", { exact: true }).waitFor();
+                  await provider.getByText(/^OpenAI( API key)?$/).waitFor();
                   await expectSettled(() =>
                     section(page, "Your AI").count(),
                   ).toBe(0);
@@ -1237,7 +1237,7 @@ describe.concurrent.skipIf(!asked)(
               const organization = section(page, "Organization's AI");
               await organization
                 .getByRole("button", {
-                  name: /Anthropic.*Shared from Dana Reyes's Claude plan\. Bots across the organization run on it for everyone who hasn't connected their own AI\./,
+                  name: /Claude plan.*Shared from Dana Reyes's Claude plan\. Bots across the organization run on it for everyone who hasn't connected their own AI\./,
                 })
                 .waitFor();
               expect(await measured(page)).toEqual(FINE);
@@ -1263,7 +1263,7 @@ describe.concurrent.skipIf(!asked)(
                 const row = section(again, "Organization's AI").getByRole(
                   "button",
                   {
-                    name: /Anthropic.*Shared from Dana Reyes's Claude plan\. It stopped working\. Change it to sign in again or use another provider\./,
+                    name: /Claude plan.*Shared from Dana Reyes's Claude plan\. It stopped working\. Change it to sign in again or use another provider\./,
                   },
                 );
                 await row.waitFor();

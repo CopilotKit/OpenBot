@@ -56,7 +56,10 @@ export type InboxEntry = Pick<
       | "waitingOn"
       | "jobState"
     >
-  >;
+  > & {
+    /** From the checks across Bots (the coordinator's Bot, in the new design), as {@link fromChecks} reads it. */
+    checks?: boolean;
+  };
 
 /** The screen's name, where Tasks was. */
 export const INBOX_TITLE = "Inbox";
@@ -208,8 +211,9 @@ export function holderOf(entry: Pick<InboxEntry, "bots">) {
 
 /**
  * An entry as a row says who it is from: a Bot the person's lists leave out (the coordinator's, in the new design) is
- * named by `from` ("Checks across Bots", ../use-listed-bots.ts), with no orb of its own, so no row names or paints it.
- * The row still opens in place on the finding.
+ * named by `from` ("Checks across Bots", ../use-listed-bots.ts), with no orb of its own, so no row names or paints it:
+ * the entry is marked `checks`, and its row leads with the checks' own mark (`rowLead`). The row still opens in place
+ * on the finding.
  */
 export function fromChecks(
   entry: InboxEntry,
@@ -219,6 +223,7 @@ export function fromChecks(
     return entry;
   return {
     ...entry,
+    checks: true,
     bots: entry.bots.map((bot) => {
       const name = from(bot.id, bot.name);
       return name === bot.name

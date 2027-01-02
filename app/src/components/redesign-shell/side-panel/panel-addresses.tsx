@@ -9,6 +9,7 @@ import {
   openFilesPanel,
 } from "@/components/channels/files-side-panel";
 import { useOpenComputerPanel } from "@/components/computer/redesign-computer";
+import { openParticipantsPanel } from "@/components/main-chat/participants-panel";
 import {
   openAdminItem,
   openAdminRoutines,
@@ -366,6 +367,17 @@ const People: PanelRestorer = (props) => {
   return null;
 };
 
+/** A subthread's Participants, in the conversation the address is on. */
+const Participants: PanelRestorer = (props) => {
+  const panel = useSidePanel();
+  const { chat } = props;
+  useOpenWhen(
+    props,
+    chat === null ? false : () => openParticipantsPanel(panel, chat),
+  );
+  return null;
+};
+
 /** The phone's Subthreads and Bots lists, as their tabs open them; nothing on a wide window. */
 const PhoneList: PanelRestorer = (props) => {
   const kind = props.address.name === "bots" ? "bots" : "chats";
@@ -408,6 +420,7 @@ export const PANEL_ADDRESSES: PanelAddresses = {
   artifacts: Artifacts,
   artifact: Artifacts,
   "shared-people": People,
+  participants: Participants,
   computer: Computer,
   canvas: Canvas,
   files: Files,

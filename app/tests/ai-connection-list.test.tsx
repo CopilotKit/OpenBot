@@ -521,7 +521,8 @@ async function disconnectConfirmed(
 
 test("404 for the list draws today's single row, for the organization", async () => {
   const { view } = renderAt("/settings/providers");
-  await view.findByText("Anthropic");
+  // Titled by the connection's name, as the list titles it: a Claude plan.
+  await view.findByText("Claude plan");
   expect(view.queryByText("Connect another AI")).toBeNull();
   expect(calls.some((call) => call.path === `${ORG}/ai-connections`)).toBe(
     true,
@@ -532,7 +533,7 @@ test("404 for the list draws today's single row, for a person's own AI", async (
   personal = PERSONAL;
   const { view } = renderAt("/settings/providers");
   await view.findByText("Your AI");
-  expect((await view.findAllByText("Anthropic")).length).toBeGreaterThan(0);
+  expect((await view.findAllByText("Claude plan")).length).toBeGreaterThan(0);
   expect(view.queryByText("Connect another AI")).toBeNull();
   expect(view.queryByText("Connect your AI")).toBeNull();
 });

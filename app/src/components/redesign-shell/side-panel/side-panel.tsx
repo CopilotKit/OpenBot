@@ -461,6 +461,8 @@ const CONVERSATION_PANELS: ReadonlySet<string> = new Set([
   "canvas",
   "files",
   "file",
+  // A subthread's Participants: its Bots, and the box its rows write in.
+  "participants",
 ]);
 
 /**

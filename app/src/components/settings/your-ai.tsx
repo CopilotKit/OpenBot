@@ -119,7 +119,7 @@ function YourAiRow({ personal }: { personal: PersonalAiConnection }) {
         <ItemContent>
           <ItemTitle>
             {described
-              ? described.provider
+              ? described.name
               : personal.uses === "organization"
                 ? "Your organization's AI"
                 : "Not connected"}
