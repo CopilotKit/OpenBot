@@ -3,6 +3,27 @@ import { join } from "node:path";
 import { browserBuild } from "./browser-bundle";
 
 /**
+ * The route tree a fixture loads only to give route files their app ids (./real-route-ids.ts), left out of what the
+ * page is counted as loading. The app's build splits every route file's page out of the tree (the router plugin's
+ * `autoCodeSplitting`, app/vite.config.ts), so the tree there costs the routes' small options; a test build doesn't
+ * split it, and counted whole it is every page of the app (22.9 MB), whatever page the fixture draws.
+ */
+const routeIdsOnly: Bun.BunPlugin = {
+  name: "route-ids-only",
+  setup(build) {
+    build.onResolve({ filter: /routeTree\.gen$/ }, (args) =>
+      args.importer.endsWith("real-route-ids.ts")
+        ? { path: "route-tree", namespace: "route-ids-only" }
+        : undefined,
+    );
+    build.onLoad({ filter: /.*/, namespace: "route-ids-only" }, () => ({
+      contents: "export {};",
+      loader: "js",
+    }));
+  },
+};
+
+/**
  * WHAT A SETTINGS PAGE AND THE CHAT PAGE LOAD AT ONCE STAYS NEAR WHAT THEY LOADED BEFORE.
  *
  * FOUND IN 1.5 (1 January 2027): Admin → AI providers loaded 14.0 MB with its entry point, where
@@ -53,6 +74,7 @@ describe("what a page loads with its entry point", () => {
           entrypoints: [join(import.meta.dir, fixture)],
           target: "browser",
           define: { "process.env.NODE_ENV": JSON.stringify("production") },
+          plugins: [routeIdsOnly],
         },
         budget,
       );
