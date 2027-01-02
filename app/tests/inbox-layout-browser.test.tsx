@@ -1328,6 +1328,43 @@ describe.skipIf(!asked)("the Inbox", () => {
     }, 120_000);
 
     /*
+     * FOUND ON STAGING (1.5, E2E 354): a subthread the checks across Bots worked a finding in opened
+     * in their Bot's own list, headed "Chat with Checks across Bots", a chat the new design has
+     * nowhere. Their Bot leads no list: the subthread opens in Home's, with no Bot's head over it.
+     */
+    test(`a subthread the checks across Bots work in opens in Home's list, never a list of their own${suffix}`, async () => {
+      const { page } = await open(
+        engine,
+        `/channel/${WORK_TASK.conversationId}`,
+        {
+          view: "desktop",
+          theme: "light",
+          world: {
+            ...WORLD,
+            acrossBots: true,
+            checksWork: true,
+            work: "working",
+            worked: true,
+          },
+          // The list is drawn: its New Subthread is there.
+          ready: "#newTopic",
+        },
+      );
+      // The conversation is read, and whose it is known: its message box, or the line in its
+      // place, names the checks across Bots. The list it opens in is decided by then.
+      await page
+        .locator(
+          '[placeholder*="Checks across Bots"], :text-matches("checks across Bots", "i")',
+        )
+        .first()
+        .waitFor();
+      await expectSettled(() => page.locator("#botConversation").count()).toBe(
+        0,
+      );
+      await expectSettled(() => page.locator("#railDetails").count()).toBe(0);
+    }, 120_000);
+
+    /*
      * FOUND ON STAGING (1.5, E2E 297): with task threads on, Work on it answers the task, and the page
      * stayed on the finding saying "This is done." with no way to the Bot's work, and said so again
      * once the run failed. Work on it opens the task's subthread, listed under its Bot; the finding
