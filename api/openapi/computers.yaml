@@ -3057,7 +3057,8 @@ components:
           description: >-
             When its files, browser sign-ins and saved copies are removed if
             nothing uses it first. Null while it runs, when there is no
-            computer, or when removeUnusedAfterDays is null.
+            computer, when removeUnusedAfterDays is null, or while its removal
+            is paused.
         removedAt:
           type:
             - string
