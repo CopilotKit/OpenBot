@@ -89,6 +89,49 @@ test("each decision is shown in turn, and the last sends them all as one answer"
 });
 
 /*
+ * A decision with options takes the person's own words through Other, as Claude Code's questions do:
+ * the field is drawn once asked for, takes the typing at once, and its words are the answer.
+ */
+test("Other opens a decision's own-words field, and what is typed there is its answer", async () => {
+  const sent: string[] = [];
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <QuestionNotice
+        avatarSeed="assistant"
+        finish={null}
+        botName="Personal Assistant"
+        onAnswered={async (answer) => {
+          sent.push(answer);
+        }}
+        question={question}
+      />
+    </QueryClientProvider>,
+  );
+
+  expect(
+    view.queryByRole("textbox", { name: "Tier name, in your own words" }),
+  ).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Other" }));
+  const field = await view.findByRole("textbox", {
+    name: "Tier name, in your own words",
+  });
+  expect(document.activeElement).toBe(field);
+  await userEvent.type(field, "Team");
+  fireEvent.click(view.getByRole("button", { name: "Next" }));
+
+  await view.findByText("Question 2 of 2");
+  await userEvent.type(
+    view.getByRole("textbox", { name: "Thursday, in your own words" }),
+    "Launch day",
+  );
+  fireEvent.click(view.getByRole("button", { name: "Send answers" }));
+
+  await waitFor(() =>
+    expect(sent).toEqual(["Tier name: Team\nThursday: Launch day"]),
+  );
+});
+
+/*
  * One decision is a question asked in parts too: a time zone, with the zones the Bot thinks
  * likely. The server used to refuse it, so nothing ever drew one; now the drawer and the step in
  * the transcript both have to read as a single question rather than a questionnaire of one.
