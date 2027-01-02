@@ -166,8 +166,7 @@ export function slackNamesFrom(
   return names;
 }
 
-/** A fenced code block, which keeps its text exactly. */
-const FENCE = /(^|\n)(```|~~~)[\s\S]*?(?:\n\2[^\n]*|$)/g;
+const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)/gm;
 
 /**
  * The text with each Slack mention carrying its name, the way Slack itself writes one it has a
@@ -195,9 +194,26 @@ export function labelSlackMentions(text: string, names: SlackNames): string {
     });
   let out = "";
   let at = 0;
-  for (const fence of text.matchAll(FENCE)) {
-    out += label(text.slice(at, fence.index)) + fence[0];
-    at = fence.index + fence[0].length;
+  let open: string | undefined;
+  for (const fence of text.matchAll(FENCE_LINE)) {
+    const [line, marker, rest = ""] = fence;
+    if (!marker) continue;
+    if (!open) {
+      if (marker[0] === "`" && rest.includes("`")) continue;
+      out += label(text.slice(at, fence.index));
+      at = fence.index;
+      open = marker;
+    } else if (
+      marker[0] === open[0] &&
+      marker.length >= open.length &&
+      /^[ \t]*$/.test(rest)
+    ) {
+      const end = fence.index + line.length;
+      out += text.slice(at, end);
+      at = end;
+      open = undefined;
+    }
   }
-  return out + label(text.slice(at));
+  const tail = text.slice(at);
+  return out + (open ? tail : label(tail));
 }
