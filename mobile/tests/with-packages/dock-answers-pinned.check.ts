@@ -299,6 +299,29 @@ const CARDS: [string, Request, string[]][] = [
     { ...SAMPLE_QUESTIONS[1], answeredIn: "conversation" } as Request,
     ["Answer in the conversation"],
   ],
+  /*
+   * A connected Bot's own question that lists its answers (the server fills its options from the schema of its
+   * answer): answered in its conversation, the way a card a built-in Bot drew there is, by the same rule.
+   */
+  [
+    "a connected Bot's own question with its answers",
+    {
+      ...SAMPLE_QUESTIONS[1],
+      answeredIn: "conversation",
+      canAnswer: false,
+      options: ["Lisbon", "Porto", "Madrid"],
+      interruptId: "int-venue",
+      responseSchema: {
+        type: "object",
+        properties: {
+          venue: { type: "string", enum: ["Lisbon", "Porto", "Madrid"] },
+        },
+        required: ["venue"],
+      },
+      source: { kind: "interrupt", id: "thread:run:int-venue" },
+    } as Request,
+    ["Answer in the conversation"],
+  ],
 ];
 
 for (const [kind, request, answers] of CARDS)
