@@ -766,9 +766,12 @@ describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
           await stopped.waitFor({ timeout: 15_000 });
           const box = await composer(page);
           await shoot(page, name("1-failed"));
+          // at once: the turn is over (Stop gone) and shot, so the page no longer changes.
           expect((await box.innerText()).trim()).toBe("");
+          // at once: the same settled page.
           expect(await page.getByText(ASKED).count()).toBe(1);
           const again = stopped.getByRole("button", { name: "Try again" });
+          // at once: the same settled page.
           expect(await again.count()).toBe(1);
 
           scene.finishes = true;
@@ -776,7 +779,9 @@ describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
           await page.getByText(ANSWERED).first().waitFor({ timeout: 15_000 });
           await composer(page);
           await shoot(page, name("2-tried-again"));
+          // at once: the answer is in and Stop is gone, so the page no longer changes.
           expect(await page.getByText(ASKED).count()).toBe(1);
+          // at once: the same settled page.
           expect(await page.getByTestId("transcript-stopped").count()).toBe(0);
           expect(
             scene.stored.filter(
