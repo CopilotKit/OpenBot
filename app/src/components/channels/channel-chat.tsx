@@ -369,7 +369,7 @@ import {
 import { useVoiceCall } from "@/lib/voice/use-voice-call";
 import { busyWaitMs, queryClient } from "@/query-client";
 import { newId } from "../../lib/new-id";
-import { useFindingHead } from "./finding-origin";
+import { useFindingHead, withOneFailureNotice } from "./finding-origin";
 
 /**
  * How long a stalled thread join is worth waiting for before it is ended.
@@ -5940,6 +5940,12 @@ export function ChannelChat({
     historyLoading,
   );
   const findingHead = finding.head;
+  // One failure, one notice: a finding's Couldn't finish is its only one (`withOneFailureNotice`).
+  const { ending: endingDrawn, refusals: refusalsDrawn } = withOneFailureNotice(
+    finding,
+    shownEnding,
+    shownRefusals,
+  );
   const introduces =
     findingHead === null && (head === "bot-intro" || head === "bot-first-view");
   // A new subthread's first view opens the Bot's pages in the side panel, where the new design has one.
@@ -6291,12 +6297,9 @@ export function ChannelChat({
                 <>
                   {/*
                    * A finding's work that couldn't finish, with Try again, read from the task or the
-                   * item itself. Said once: where this page heard the item's turn fail, its own row
-                   * says so and offers Try again (`onSendUnsent` above).
+                   * item itself: the failure's only notice (`endingDrawn`).
                    */}
-                  {finding.tryAgain && shownEnding !== null
-                    ? null
-                    : finding.failure}
+                  {finding.failure}
                   {/*
                    * The new design says a paused Bot here, first in the notice zone, with Resume;
                    * the old one has its banner under the header (channel route).
@@ -6593,9 +6596,9 @@ export function ChannelChat({
                * streaming says so, because the deployment's stall watchdog writes that sentence into the
                * run before closing it; see the server.
                */
-              stopped={shownEnding ?? undefined}
+              stopped={endingDrawn ?? undefined}
               // Each turn the server refused, under its own message, kept as later turns are sent.
-              refusals={shownRefusals}
+              refusals={refusalsDrawn}
               /*
                * A run on a connection that stopped working is refused, so this is drawn under the
                * latest refusal as well as under `stopped`; it draws nothing unless the server says
@@ -6604,13 +6607,13 @@ export function ChannelChat({
                * sentence: OpenBot's gateway refuses its model calls in those words.
                */
               stoppedNotice={
-                shownEnding !== null || shownRefusals.size > 0 ? (
+                endingDrawn !== null || refusalsDrawn.size > 0 ? (
                   <>
                     {/*
                      * The Bot's agent refused its key: the way to the key, under the turn, for
                      * whoever manages the Bot. The run that ended is this conversation's Bot's.
                      */}
-                    {shownEnding?.code === BOT_KEY_REFUSED ? (
+                    {endingDrawn?.code === BOT_KEY_REFUSED ? (
                       <BotKeyRefusedNotice botId={runtimeAgentId} />
                     ) : null}
                     <StoppedConnectionNotice
@@ -6621,8 +6624,8 @@ export function ChannelChat({
                       }
                       onlyWhenSaid={!picksModel}
                       said={[
-                        ...(shownEnding !== null ? [shownEnding.message] : []),
-                        ...shownRefusals.values(),
+                        ...(endingDrawn !== null ? [endingDrawn.message] : []),
+                        ...refusalsDrawn.values(),
                       ]}
                     />
                   </>

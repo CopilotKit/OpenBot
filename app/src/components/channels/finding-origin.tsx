@@ -174,12 +174,21 @@ export function useFindingTask(
  */
 export function useFindingHead(
   channelId: string,
-  messages: readonly { activityType?: string; content?: unknown }[],
+  messages: readonly { id?: string; activityType?: string; content?: unknown }[],
   subthread: boolean,
   historyLoading: boolean,
 ): {
   head: ReactNode;
+  /**
+   * The finding's Couldn't finish, where its work failed. ONE FAILURE, ONE NOTICE: while this is
+   * drawn it is the failure's only notice, and the transcript draws none of its own for the
+   * finding's ask (`asks`) or the turn's end (staging, E2E 358).
+   */
   failure: ReactNode;
+  /** Whether a Couldn't finish is drawn, here or in `head`: then it is the failure's only notice. */
+  failed: boolean;
+  /** The lines that asked the Bot to work on the finding (`shared/turn-origin.ts`, kind `item`). */
+  asks: ReadonlySet<string>;
   /**
    * Work on it once more, where the item's own turn failed and the item is back on the lists:
    * what the failed turn's row offers as Try again (`onSendUnsent`), in place of a new conversation.
@@ -196,23 +205,36 @@ export function useFindingHead(
     enabled: ready && itemId !== null && !task,
   }).data;
   const work = useMutation(resolveSuggestionMutationOptions(queryClient));
-  if (!ready) return { head: null, failure: null, tryAgain: null };
+  const asks = findingAsks(messages);
+  const none = { head: null, failure: null, failed: false, asks, tryAgain: null };
+  if (!ready) return none;
   if (task)
     return named
       ? {
           head: null,
           failure: <FindingFailure className="mb-2" task={task} />,
+          failed: findingFailed(task),
+          asks,
           tryAgain: null,
         }
-      : { head: <FindingHead task={task} />, failure: null, tryAgain: null };
+      : {
+          // Its Couldn't finish is drawn in the head (`FindingHead`).
+          head: <FindingHead task={task} />,
+          failure: null,
+          failed: findingFailed(task),
+          asks,
+          tryAgain: null,
+        };
   const failed =
     item?.status === "open" && item.workFailure?.conversationId === channelId
       ? item.workFailure
       : null;
-  if (!item || !failed) return { head: null, failure: null, tryAgain: null };
+  if (!item || !failed) return none;
   const run = () => work.mutate({ id: item.id, action: "start" });
   return {
     head: null,
+    failed: true,
+    asks,
     failure: (
       <ItemWorkFailure
         className="mb-2"
@@ -222,6 +244,48 @@ export function useFindingHead(
     ),
     tryAgain: run,
   };
+}
+
+/**
+ * ONE FAILURE, ONE NOTICE. FOUND ON STAGING (1.5, E2E 358): a finding's work refused by its provider
+ * showed its Couldn't finish with Try again over the box, and the transcript's own notice under the
+ * ask as well, with New conversation: two notices for one failure, offering two ways on. Where the
+ * finding says Couldn't finish (`failed`), that is the failure's only notice: the transcript draws
+ * none for the turn's end (`ending`), nor under the finding's asks. A refusal of anything the person
+ * sent after it keeps its own, as Claude and ChatGPT keep one error per failed reply.
+ */
+export function withOneFailureNotice<E>(
+  finding: { failed: boolean; asks: ReadonlySet<string> },
+  ending: E | null,
+  refusals: ReadonlyMap<string, string>,
+): { ending: E | null; refusals: ReadonlyMap<string, string> } {
+  if (!finding.failed) return { ending, refusals };
+  if (![...refusals.keys()].some((id) => finding.asks.has(id)))
+    return { ending: null, refusals };
+  return {
+    ending: null,
+    refusals: new Map([...refusals].filter(([id]) => !finding.asks.has(id))),
+  };
+}
+
+/** Whether a finding's task shows Couldn't finish: as `FindingFailure` decides it. */
+function findingFailed(task: BotTask): boolean {
+  return task.status === "failed" && !stoppedByYou(task);
+}
+
+/** The ids of the lines that asked the Bot to work on a finding (kind `item`). */
+function findingAsks(
+  messages: readonly { id?: string; activityType?: string; content?: unknown }[],
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const message of messages)
+    if (
+      message.id !== undefined &&
+      message.activityType === TURN_ORIGIN_ACTIVITY &&
+      readTurnOrigin(message.content)?.kind === "item"
+    )
+      ids.add(message.id);
+  return ids;
 }
 
 /** The item a transcript's line names (`shared/turn-origin.ts`, kind `item`), or null. */
@@ -271,7 +335,7 @@ export function FindingFailure({
   className?: string;
 }) {
   const retry = useMutation(tryTaskAgainMutationOptions(queryClient));
-  if (task.status !== "failed" || stoppedByYou(task)) return null;
+  if (!findingFailed(task)) return null;
   return (
     <WorkFailure
       className={className}
