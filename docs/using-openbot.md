@@ -242,10 +242,11 @@ someone from the organization, who then sees everything said in it so far. The p
 the group can take others out, and anyone else can leave. The person who started it stays while
 others are in it.
 
-Everyone in a group sees every Bot in it, and the count at the top includes them all, as Slack,
-Microsoft Teams and Google Chat list every member of a conversation to everyone in it. A private Bot
-someone else brought in is listed too, but it stays theirs: you read its replies, and you can't
-mention it, pick it or open its page. It answers when the person it belongs to asks it.
+Everyone in a group sees every Bot taking part in it, and the count at the top includes them all, as
+Slack, Microsoft Teams and Google Chat list every member of a conversation to everyone in it. A private
+Bot someone else brought in is listed once it has answered there, but it stays theirs: you read its
+replies, and you can't mention it, pick it or open its page. It answers when the person it belongs to
+asks it.
 
 Where your OpenBot shows its new look, a group or a shared conversation is headed by its title, with
 **Back to** its first Bot you can use before it, or **Back to Home** when none of its Bots is yours:

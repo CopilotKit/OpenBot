@@ -12,6 +12,7 @@ import { GroupChat } from "@/components/channels/group-chat";
 import { PeopleContextLine } from "@/components/shared-conversation/people-context-line";
 import { SharedPeoplePanel } from "@/components/shared-conversation/people-panel";
 import { useStartedFrom } from "@/lib/channels/started-from";
+import { groupQueryOptions, namedBots } from "@/lib/groups";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
@@ -266,6 +267,59 @@ test("a member reads another member's private Bot's turns under its name, never 
       expect(view.getAllByText("General Assistant").length).toBeGreaterThan(1),
     );
     expect(view.queryByText(/no longer here/i)).toBeNull();
+  } finally {
+    group.messages = [];
+  }
+});
+
+/*
+ * The server lists another member's private Bot only once it has a line in the group, so its first
+ * line, read while another reply streams, comes from a Bot the members don't name yet: the members are
+ * read again at once, and the line is named, never "A Bot no longer here" until the minute's read.
+ */
+test("a private Bot's first line, read while a reply streams, brings its name with it", async () => {
+  const ask = {
+    id: "m-1",
+    ownerUserId: AVERY.userId,
+    agentId: null,
+    text: "@General Assistant @Knowledge what's on today?",
+    status: "completed",
+    // Just now, so the reply is still owed and the transcript reads only what is new.
+    createdAt: new Date(Date.now() - 2_000).toISOString(),
+  };
+  const knowledgeThinking = {
+    id: "m-1:knowledge",
+    ownerUserId: AVERY.userId,
+    agentId: "knowledge",
+    text: "",
+    status: "running",
+    createdAt: new Date(Date.now() - 1_000).toISOString(),
+  };
+  // General Assistant hasn't said anything yet, so the server doesn't list it to Jordan.
+  group.bots = TO_JORDAN.filter((bot) => bot.id !== "assistant");
+  group.messages = [ask, knowledgeThinking];
+  try {
+    const options = groupQueryOptions(CHANNEL);
+    const first = await queryClient.fetchQuery(options);
+    expect(first.bots.map((bot) => bot.id)).toEqual(["knowledge", "research"]);
+
+    // Its first line comes in, and the server lists it from then on.
+    group.bots = TO_JORDAN;
+    group.messages = [
+      ask,
+      knowledgeThinking,
+      {
+        id: "m-1:assistant",
+        ownerUserId: AVERY.userId,
+        agentId: "assistant",
+        text: "",
+        status: "running",
+        createdAt: new Date().toISOString(),
+      },
+    ];
+    const next = await queryClient.fetchQuery({ ...options, staleTime: 0 });
+    expect(next.messages.map((line) => line.id)).toContain("m-1:assistant");
+    expect(namedBots(next).get("assistant")).toBe("General Assistant");
   } finally {
     group.messages = [];
   }

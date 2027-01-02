@@ -606,13 +606,21 @@ export function groupQueryOptions(
       const messages = withNewLines(now.messages, anchor.id, newer.messages);
       if (messages) {
         const named = new Set(people.people.map((person) => person.userId));
-        const stranger = newer.messages.some(
-          (line) =>
-            line.agentId === null &&
-            line.ownerUserId !== "" &&
-            !named.has(line.ownerUserId),
-        );
         const former = withFormer(now.former, newer.former);
+        /*
+         * A Bot is named too: a group lists another member's private Bot only once it has a line
+         * there, so its first line (still thinking, as often as not) comes from a Bot the members
+         * don't name yet, and would read "A Bot no longer here" until the next read of them.
+         */
+        const botsNamed = new Set([
+          ...people.bots.map((bot) => bot.id),
+          ...(former?.bots ?? []).map((bot) => bot.id),
+        ]);
+        const stranger = newer.messages.some((line) =>
+          line.agentId === null
+            ? line.ownerUserId !== "" && !named.has(line.ownerUserId)
+            : !botsNamed.has(line.agentId),
+        );
         if (!members && stranger) {
           const everyone = await everyMember(channelId, signal);
           return {
