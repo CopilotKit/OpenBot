@@ -24,11 +24,14 @@ setDefaultTimeout(15_000);
 /** Scripts a first screen may load before it draws: 8 once grouped (vite.config.ts, signedInFrameChunk). */
 const MOST_SCRIPTS = 12;
 /**
- * Its bytes, unzipped: 9.9 MB once grouped (Home's and a conversation's own code arrive together),
- * where Home loaded 11.2 MB and a conversation 9.9 MB before. What the first screen doesn't draw comes
- * out next, and this comes down with it.
+ * Its bytes, unzipped: 9.35 MB (Home's and a conversation's own code arrive together), where Home
+ * loaded 11.2 MB and a conversation 9.9 MB before they were grouped. It had grown to 10.1 MB with a
+ * page's helper imported from the file of a panel it doesn't draw: Bot settings' address took Bot
+ * settings' pages and their usage charts, an interrupt's hash the whole model-call policy, and the
+ * artifact panel the viewer (about 0.8 MB, each now a file of its own or a lazy import). The room
+ * above is for ordinary growth, and well under what one such import adds.
  */
-const MOST_BYTES = 10_000_000;
+const MOST_BYTES = 9_600_000;
 
 /** The routes drawn on the way to each first screen, under src/routes. */
 const FIRST_SCREENS = {

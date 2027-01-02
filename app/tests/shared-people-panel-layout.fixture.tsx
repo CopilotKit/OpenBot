@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { DeleteForEveryoneDialog } from "@/components/channels/delete-for-everyone-dialog";
+import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
 import { LeaveConversationDialog } from "@/components/shared-conversation/leave-conversation";
 import { PeopleContextLine } from "@/components/shared-conversation/people-context-line";
 import { SharedPeoplePanel } from "@/components/shared-conversation/people-panel";
@@ -127,7 +127,8 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 
 /**
  * What other screens open over a shared conversation, each behind a plain button: Start a group
- * (a one-Bot chat's Add people), and a row's Leave conversation and Delete for everyone.
+ * (a one-Bot chat's Add people), and a row's Leave conversation and Delete, which takes only the
+ * owner out of a shared conversation.
  */
 function Openers() {
   const [open, setOpen] = useState<"start" | "leave" | "delete" | null>(null);
@@ -141,7 +142,7 @@ function Openers() {
         Leave conversation
       </button>
       <button onClick={() => setOpen("delete")} type="button">
-        Delete for everyone
+        Delete subthread
       </button>
       <StartGroupDialog
         bot={{ id: "atlas", name: "Atlas" }}
@@ -154,10 +155,11 @@ function Openers() {
         open={open === "leave"}
         title="Launch plan"
       />
-      <DeleteForEveryoneDialog
+      <DeleteConversationDialog
         channelId={CHANNEL}
         onOpenChange={shut}
         open={open === "delete"}
+        subthread
         title="Launch plan"
       />
     </div>

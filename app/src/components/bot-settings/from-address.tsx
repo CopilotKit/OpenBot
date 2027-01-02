@@ -13,11 +13,11 @@ import {
   useSidePanel,
 } from "@/components/redesign-shell/side-panel/side-panel";
 import { botDeterminedQueryOptions } from "@/lib/bot-determined/queries";
+import { type BotSettingsAt, botSettingsAtAddress } from "./address";
 import type { BotPageScreen } from "./bot-pages";
 import { openRunTrace } from "./bot-run-trace";
 import { openNewSkill, openSkill, openSkillFile } from "./instructions-files";
 import { type BotAt, openBotPage, openBotSettings } from "./open-bot-settings";
-import { type BotSettingsAt, botSettingsAtAddress } from "./panel-address";
 
 /*
  * A PAGE OF BOT SETTINGS OPENED FROM AN ADDRESS (shared/bot-settings-addresses.ts and the panel's own

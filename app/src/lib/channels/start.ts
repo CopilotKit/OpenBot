@@ -397,12 +397,7 @@ export function failedStart(
   messageId: string,
   signal = organizationSignal(),
 ) {
-  const discard = deleteChannelMutationOptions(
-    queryClient,
-    true,
-    false,
-    signal,
-  );
+  const discard = deleteChannelMutationOptions(queryClient, true, signal);
   return {
     arrived: (channelId: string) => holdsMessage(channelId, messageId, signal),
     discard: async (channelId: string) => {
@@ -449,7 +444,7 @@ export function useStartChannel(
     createGroupMutationOptions(queryClient, signal),
   );
   const discardFailedStart = useMutation(
-    deleteChannelMutationOptions(queryClient, true, false, signal),
+    deleteChannelMutationOptions(queryClient, true, signal),
   );
   const source = useFirstRunSource();
 

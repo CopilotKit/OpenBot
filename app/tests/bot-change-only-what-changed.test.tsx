@@ -258,6 +258,34 @@ test("a rename pressed while the page loads never sends back who the Bot is for"
 });
 
 /*
+ * Saving only "What it does" on a Bot whose form also holds its instructions (the starter Bot's
+ * Setup) sends what it does alone: the instructions the form read stay out of the body, so the
+ * server keeps them as it holds them (reported on staging, 1 January 2027, as a save of What it
+ * does wiping a new Bot's instructions).
+ */
+test("saving only what a Bot does never sends its instructions", async () => {
+  stored = { ...BOT, instructions: "Keep every answer to three bullets." };
+  const view = await openTabB();
+  expect(
+    (view.getByLabelText("Instructions") as HTMLTextAreaElement).value,
+  ).toBe("Keep every answer to three bullets.");
+  const does = view.getByLabelText("What it does");
+  const user = userEvent.setup({ document: does.ownerDocument, delay: null });
+  await user.clear(does);
+  await user.type(does, "Checks receipts.");
+  await act(async () => {
+    fireEvent.click(
+      within(does.closest("form") as HTMLElement).getByRole("button", {
+        name: "Save",
+      }),
+    );
+  });
+  await settleReactWork();
+
+  expect(patches).toEqual([{ roleDescription: "Checks receipts." }]);
+});
+
+/*
  * A server older than partialBotChanges needs the name, title, what it does and visibility on every
  * change, and refuses one without them. There a change still sends all four, as the Bot was last
  * read, so a save keeps working against every server a released app may meet.

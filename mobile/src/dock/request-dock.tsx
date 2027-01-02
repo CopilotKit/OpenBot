@@ -65,7 +65,7 @@ import {
 } from "../icons";
 import { takeOver as takeOverSubthread } from "../main-chat/api";
 import { offersTakeOver } from "../main-chat/driver";
-import { KINDS, queries } from "../queries";
+import { KINDS, openReadFailed, queries } from "../queries";
 import { readAgain } from "../query-client";
 import { heldAnnouncement } from "../shared-copy/affirmation-words";
 import { INBOX_WORDS } from "../shared-copy/inbox-words";
@@ -195,7 +195,7 @@ export function RequestDockShown({
     queries.openRequests(botId, isMain ? null : conversationId),
   );
   const bots = useLoad(queries.bots()).data;
-  const requests = useMemo(() => open.data ?? [], [open.data]);
+  const requests = useMemo(() => open.data?.requests ?? [], [open.data]);
   const byId = useMemo(
     () => new Map(requests.map((request) => [request.id, request])),
     [requests],
@@ -464,9 +464,11 @@ export function RequestDockShown({
 
   /*
    * The list couldn't be read (R49): what was read before stays (the query keeps it), the dock says some may be
-   * missing and offers Retry. A failed read is never an all-clear, so with nothing known the dock stands to say so.
+   * missing and offers Retry. A failed read is never an all-clear, so with nothing known the dock stands to say so. A
+   * read that stopped after its first page (`complete: false`) is said the same way: what it read is shown, with what
+   * was known, and Retry reads every page again.
    */
-  const loadFailed = open.isError;
+  const loadFailed = openReadFailed(open);
   const loadLine = loadFailed ? (
     <View
       accessibilityRole="alert"

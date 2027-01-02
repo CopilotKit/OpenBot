@@ -102,8 +102,9 @@ export function offersLeave(row: ListRow): boolean {
 }
 
 /**
- * Whether Delete is in its menu: never for somebody who doesn't own it (which would only take them
- * out, as Leave says plainly); for the owner of a shared conversation it deletes it for everyone.
+ * Whether Delete is in its menu: never for somebody who doesn't own it (Leave says plainly what that
+ * does). In a shared conversation its owner's Delete, like anybody's, takes only them out: the others
+ * keep it (deleteConversation). Nobody deletes a shared conversation for everyone in it.
  */
 function offersDelete(row: ListRow): boolean {
   return !ownedByOther(row) && mayDeleteConversation(row.channel);
@@ -203,7 +204,7 @@ export function rowOptions({
       ruleBefore: true,
     },
     // Leave, asking first (the design's row and Subthread options menus for a group somebody else
-    // owns), and for a shared conversation's owner beside Delete for everyone.
+    // owns), and for a shared conversation's owner beside Delete.
     offersLeave(row) && {
       key: "leave",
       icon: <ListIcon.leave />,
@@ -215,8 +216,8 @@ export function rowOptions({
     offersDelete(row) && {
       key: "remove",
       icon: <ListIcon.remove />,
-      // A shared conversation its owner deletes goes for everyone in it, and says so.
-      label: row.channel.shared === true ? "Delete for everyone" : "Delete",
+      // One Delete for every conversation: in a shared one it takes only the person out.
+      label: "Delete",
       run: () => actions.remove(row),
       danger: true,
       ruleBefore: !archive && !offersLeave(row),

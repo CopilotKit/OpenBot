@@ -5,8 +5,14 @@ import {
 } from "@openbot/shared/bot-settings-addresses";
 import type { PanelAddress } from "@/lib/sidebar-layout/panel-address";
 
-// A chat route only needs to translate the URL. The panel restorer imports the run viewer and
-// charts and is lazy-loaded by panel-addresses.tsx when the panel is opened.
+/*
+ * THE ADDRESS OF A PAGE OF BOT SETTINGS, AND NOTHING THAT DRAWS ONE. A conversation's page writes the
+ * panel's address as it opens (routes/_authed/_app/channel/$channelId.tsx), and it loads what this
+ * file imports before it draws: the pages themselves (from-address.tsx) load only when the panel
+ * opens one. Imported from there, the address took Bot settings' pages, a run's trace and its usage
+ * charts into a conversation's first screen, about 1 MB (app/tests/first-screen-requests.test.ts).
+ */
+
 /** The views of Bot settings that aren't pages of the shared list: a skill, its file, New skill. */
 const SKILL_VIEW = "botSkill";
 const SKILL_FILE_VIEW = "botSkillFile";

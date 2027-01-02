@@ -3,11 +3,16 @@
  * by kind (../queries.ts), so ../live-updates.ts reads each again when the socket says it changed: a `bots` change reads
  * the order again, a `requests` change what waits.
  */
-import { everyPage, ME, ORGANIZATION_ID } from "../api";
+import type { QueryFunctionContext } from "@tanstack/react-query";
+import { everyPage, ORGANIZATION_ID } from "../api";
 import { listBots } from "../api/generated/bots/bots";
 import type { BotRequest } from "../api/generated/model";
-import { listRequests } from "../api/generated/requests/requests";
-import { KINDS, queries } from "../queries";
+import {
+  KINDS,
+  type OpenRequestList,
+  queries,
+  readOpenRequestsFor,
+} from "../queries";
 
 /** The order's key: under `bots`, so a Bot changing anywhere reads it again. */
 export const BOT_ORDER_KEY = [...KINDS.bots, "order"] as const;
@@ -17,9 +22,6 @@ export const HIDDEN_BOTS_KEY = [...KINDS.bots, "hidden"] as const;
 
 /** The key of the requests still open, by Bot: under `requests`. */
 export const OPEN_REQUESTS_KEY = [...KINDS.requests, "open", "byBot"] as const;
-
-/** Which Bots have a request still open on the person, put off for later or not. */
-export type OpenRequests = { asks: Map<string, number> };
 
 /** The ones that count for a Bot's mark: a request put off for later doesn't light it. */
 export function asksByBot(
@@ -51,17 +53,13 @@ export const orderQueries = {
         (page) => page.bots,
       ),
   }),
-  /** Every request still open on the person, counted by Bot. Only where getDeployment says requests. */
+  /**
+   * Every request still open on the person, for counting by Bot (`asksByBot`). Only where getDeployment says
+   * requests. A later page that fails keeps what was read (`readOpenRequestsFor`).
+   */
   openRequests: () => ({
     queryKey: OPEN_REQUESTS_KEY,
-    queryFn: async (): Promise<OpenRequests> => ({
-      asks: asksByBot(
-        await everyPage(
-          (page) =>
-            listRequests(ORGANIZATION_ID, ME, { state: "open", ...page }),
-          (page) => page.requests,
-        ),
-      ),
-    }),
+    queryFn: (context: QueryFunctionContext): Promise<OpenRequestList> =>
+      readOpenRequestsFor({}, context),
   }),
 };

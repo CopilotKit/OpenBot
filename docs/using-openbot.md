@@ -211,9 +211,9 @@ people are in, deleting takes only you out, as leaving does: everyone else keeps
 said in it, and is told you left.
 
 Where your OpenBot shows its new look, **Delete** is last in a subthread row's **...** (or a
-right-click on the row), and only on a subthread you own. A shared conversation you own has **Delete
-for everyone** instead, which first names everyone who loses it, then deletes it for all of them. One
-someone else owns has **Leave conversation** and no Delete. See [Leave or delete a shared
+right-click on the row), and only on a subthread you own. In a shared conversation you own, **Delete**
+takes it off your list only: everyone else keeps it. One someone else owns has **Leave
+conversation** and no Delete. See [Leave or delete a shared
 conversation](#leave-or-delete-a-shared-conversation).
 
 Your main chat with a Bot has no **Delete**, and a Bot can't delete it for you either. Resetting the
@@ -340,8 +340,9 @@ the list to continue from the first new row.
   **Leave conversation** asks first; everyone else keeps it, with everything said in it, and it goes
   from your list.
 - A shared conversation you own, whether you started it or were made its owner, has **Rename**,
-  **Leave conversation** and **Delete for everyone**. **Delete for everyone** first names everyone
-  who loses it with you, then deletes it and all its messages for all of them. You can't undo it.
+  **Leave conversation** and **Delete**. **Delete** asks first, then takes it off your list only:
+  everyone else keeps it, with everything said in it, and someone else in it owns it from then on.
+  You can't undo it. Nobody can delete a shared conversation for everyone in it.
   **Leave conversation** asks first, and while others are in it, tells you to make someone else the
   owner in **People in this conversation** first.
 
@@ -807,7 +808,10 @@ latest message**) above the message box to return to the newest reply.
 - **Take over.** A subthread a Bot started for its work is the Bot's: the message box says the Bot
   **is driving**. Press **Take over** to write in it yourself. Every message, file and Bot stays, and
   anything the Bot asked you stays open until you answer it on its card. Your chat with the Bot lists,
-  above the message box, everything its work is waiting on you for, its subthreads' included. Beside
+  above the message box, everything its work is waiting on you for, its subthreads' included. A
+  question from a Bot it handed part of the work to (shown as "Research via Ledger") is answered
+  there and in Inbox, never in the subthread's own list, which holds only what the subthread's Bot
+  asks. Beside
   a question from a subthread the Bot is driving, **Take over** takes that subthread over and opens
   it. While you drive, the Bot does nothing there: what it was about to do, and carrying on from an
   answer you give to something it asked before you took over, waits until you hand the subthread
@@ -2394,7 +2398,7 @@ renaming it) may ask you to **Confirm it's you to continue**. You're still signe
 stays where it is, with what you typed. Press **Continue**: your CopilotKit sign-in opens in a small
 window of its own. If you're still signed in there, it closes by itself; otherwise sign in, and it
 closes. Your change then goes through on its own, and the page shows it, for example **Invitation
-sent**. Close the notice instead and nothing changes. If your browser blocks the window, the page
+sent**. Press **Cancel** instead and nothing changes. If your browser blocks the window, the page
 goes to the sign-in and comes back, and your change goes through then.
 
 ## Report a bug

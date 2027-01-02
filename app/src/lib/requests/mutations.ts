@@ -22,7 +22,13 @@ import {
   noteAnsweredHere,
   requestNames,
 } from "@/lib/requests/answered-here";
-import { type BotRequest, ME, requestKeys } from "@/lib/requests/queries";
+import {
+  type BotRequest,
+  ME,
+  type OpenRequestList,
+  requestKeys,
+  withRequestNow,
+} from "@/lib/requests/queries";
 import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
 
 /**
@@ -46,16 +52,9 @@ const keyFor = (write: string, request: BotRequest) => {
 
 /** The request, as the server now has it, in every list of open requests that holds it. */
 function settle(queryClient: QueryClient, request: BotRequest) {
-  queryClient.setQueriesData<BotRequest[]>(
+  queryClient.setQueriesData<OpenRequestList>(
     { queryKey: ["requests", "open"] },
-    (list) =>
-      list?.flatMap((one) =>
-        one.id !== request.id
-          ? [one]
-          : request.state === "open"
-            ? [request]
-            : [],
-      ),
+    (list) => withRequestNow(list, request),
   );
   queryClient.setQueryData(requestKeys.one(request.id), request);
   // And in a card drawn from what raised it (`which-job.ts`), so the chat says the answer at once.
