@@ -2,6 +2,8 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { MutationObserver } from "@tanstack/react-query";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
+// Loaded with the app (routes/_authed.tsx): another person answered as signed in forgets the page.
+import "@/lib/auth/person-change";
 import { authKeys } from "@/lib/auth/queries";
 import {
   stashFailedStart,

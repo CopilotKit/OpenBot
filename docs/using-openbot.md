@@ -2432,7 +2432,9 @@ stays where it is, with what you typed. Press **Continue**: your CopilotKit sign
 window of its own. If you're still signed in there, it closes by itself; otherwise sign in, and it
 closes. Your change then goes through on its own, and the page shows it, for example **Invitation
 sent**. Press **Cancel** instead and nothing changes. If your browser blocks the window, the page
-goes to the sign-in and comes back, and your change goes through then.
+goes to the sign-in and comes back, and your change goes through then. If you sign in there as a
+different account, your change isn't made, what you typed is cleared, and OpenBot says a different
+account is signed in.
 
 ## Report a bug
 
