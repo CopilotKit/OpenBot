@@ -43,6 +43,7 @@ import {
   proactivityUsageQueryOptions,
 } from "@/lib/chief-of-staff/queries";
 import { loadFailure } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import { type Coordinator, useCoordinator } from "./coordinator";
 import { BACK_TO_CHECKS } from "./parts";
 
@@ -130,7 +131,14 @@ export function RecentChecksPage() {
         description="Newest first."
         title="Activity"
       >
-        {activity.isPending ? null : activity.error ? (
+        {activity.isPending ? (
+          <NotReadYet
+            className="mt-4"
+            loading="Loading the activity"
+            read={activity}
+            said="Couldn't load the activity. Try again in a moment."
+          />
+        ) : activity.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {loadFailure(
               activity.error,
@@ -209,7 +217,14 @@ function UsageSection() {
       }
       title="Usage"
     >
-      {usage.isPending ? null : usage.error ? (
+      {usage.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading how many checks were used"
+          read={usage}
+          said="Couldn't load how many checks were used. Try again in a moment."
+        />
+      ) : usage.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {loadFailure(
             usage.error,

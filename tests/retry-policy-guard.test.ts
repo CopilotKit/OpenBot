@@ -54,6 +54,38 @@ describe("no retry loop outside the one retry policy", () => {
     expect(flagged("agent-x/src/name.ts", policy)).toEqual([]);
   });
 
+  /*
+   * A loop can meet a failure without try/catch or `.catch(`: a rejection handler in `.then(read,
+   * failed)`, raced against a deadline. A read at the start of a run asked again so, with settings of
+   * its own, was seen only because one of them carried the policy's own name.
+   */
+  test("a loop that meets a failure in a promise's rejection handler is a retry loop too", () => {
+    const own = [
+      "export async function read(work: () => Promise<string>) {",
+      "  for (;;) {",
+      "    const outcome = await work().then(",
+      '      (value) => ({ kind: "read", value }),',
+      '      (error) => ({ kind: "failed", error }),',
+      "    );",
+      '    if (outcome.kind === "read") return outcome.value;',
+      "    retries += 1;",
+      "  }",
+      "}",
+    ];
+    expect(flagged("shared/read.ts", own)).toEqual([
+      { line: 2, kind: "retry-loop" },
+    ]);
+    // A `.then` with no rejection handler catches nothing.
+    const passes = [
+      "for (;;) {",
+      "  const value = await work().then((read) => read.trim());",
+      "  if (value) return value;",
+      "  retries += 1;",
+      "}",
+    ];
+    expect(flagged("shared/read.ts", passes)).toEqual([]);
+  });
+
   test("a loop that is no model call says why, in four words or more", () => {
     const loop = (marker: string) => [
       marker,

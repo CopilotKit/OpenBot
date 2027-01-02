@@ -49,7 +49,10 @@ const PIECE_HOMES: Record<string, Home> = {
   },
   // Done this week: the Bot's plan panel, Tasks, Done.
   DoneTasks: { file: "components/planning/tasks-view.tsx", draws: "Done" },
-  NotificationsOfferRow: { file: BOT_PAGES, draws: "useNotificationsOffer" },
+  NotificationsOfferRow: {
+    file: BOT_PAGES,
+    draws: '<BrowserNotifications look="panel" />',
+  },
   SharedAppNotice: {
     file: "components/bot-settings/bot-settings-panel.tsx",
     draws: "SharedAppNotice",

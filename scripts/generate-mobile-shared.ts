@@ -121,6 +121,12 @@
  *   trial in the web app's words ("212 of 500 Bot runs used", "42% used"), from what the server sent.
  * - retry-wait.ts: shared/retry-wait.ts, word for word, so every retry and poll on the phone waits a
  *   random time drawn as the web app draws it (full, equal or poll jitter), never on a fixed beat.
+ * - search-covers.ts: shared/search-covers.ts, word for word, so the phone's Subthreads and Bots searches cover what
+ *   every search in the web app covers (a Bot by name, its main chat, every subthread) in the same groups. The
+ *   phone's Subthreads search dropped a Bot's main chat, which a search on the phone had always found (1 Jan 2027).
+ *   It imports only search-words.ts, copied beside it.
+ * - conversation-title.ts: shared/conversation-title.ts, word for word, so a conversation a search on the phone finds
+ *   is called what the web app's search calls it: a main chat "Chat with {Bot}", any other its name.
  * - search-words.ts: shared/search-words.ts, word for word, so the phone's Inbox search finds a row by its title by the
  *   rule the web app's search finds it by (trimmed, lower-cased, anywhere in the title), never a matcher of its own.
  * - sign-in-wait.ts: shared/sign-in-wait.ts, word for word, so a sign-in to an AI provider that is waiting for
@@ -179,6 +185,7 @@ export const COPIED = [
   "conversation-actions.ts",
   "conversation-names.ts",
   "conversation-state.ts",
+  "conversation-title.ts",
   "coordinator.ts",
   "feature-gates.ts",
   "hand-back-words.ts",
@@ -201,6 +208,7 @@ export const COPIED = [
   "plan-meter-words.ts",
   "reply-model.ts",
   "retry-wait.ts",
+  "search-covers.ts",
   "search-words.ts",
   "sign-in-wait.ts",
   "template-skills.ts",

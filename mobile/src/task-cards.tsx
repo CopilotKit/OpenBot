@@ -38,6 +38,7 @@ import {
   pausedOutcomeOf,
   pausedOutcomeSaid,
 } from "./run-paused";
+import { answerSaid } from "./unsent";
 
 /**
  * The cards a person answers what waits on them with: an approval, a question, and a run paused at its limit, and
@@ -108,12 +109,9 @@ export function useAnswering({
     if (outcome) {
       setPausedSaid((said) => ({ ...said, [id]: pausedOutcomeSaid(outcome) }));
       await refreshList();
-    } else
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Couldn't send your answer. Try again.",
-      );
+    }
+    // Said as every answer says it (src/unsent.ts): the server's sentence, never a status.
+    else setError(answerSaid(failure));
     setBusy("");
   }
   async function respond(id: string) {
