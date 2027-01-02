@@ -338,6 +338,7 @@ import { usePacedReveal } from "./paced-reveal";
 import { PartsNotLoadedNotice } from "./parts-not-loaded-notice";
 import { latestPlanPerTurn } from "./plan-turns";
 import { ProgressLine } from "./progress-line";
+import { settleEndedSteps } from "./ended-steps";
 import { recoveredSteps } from "./recovered-steps";
 import { ResearchResults } from "./research-results";
 import { ModelFallbackNotice, RunStatusLine } from "./run-status";
@@ -730,17 +731,6 @@ const READ_ONLY_ROW = {
 } as const;
 const LIVE_ROW = {} as const;
 
-/**
- * A ROW THAT DRAWS NOTHING TAKES NO ROOM: its wrapper is left out of the column, so no gap is drawn
- * for it. Only its own content decides (the row's one child, `Arriving`, empty), never its words, so
- * every card that can draw nothing is covered: a job's link once the job succeeded (`retireOnSuccess`),
- * a card whose renderer drew an empty fragment. SEEN IN REAL USE: a finished job's
- * link left the main chat and left an empty gap between the rows around it, as a drawing that drew
- * nothing once did (`render_ui`, fixed for that one tool only).
- */
-const DREW_NOTHING =
-  "[&:has(>[data-slot=message-arriving]:only-child:empty)]:hidden";
-
 /** The person's message a row is part of: a message's attachments row is `<id>:attachments`. */
 function personMessageOf(rowId: string): string {
   return rowId.endsWith(":attachments")
@@ -915,8 +905,14 @@ function Stopped({
   onDismiss,
   notice,
   history = false,
+  bringIntoView = false,
 }: {
   reason: Failure;
+  /**
+   * Scrolled into view as it appears: an ending that arrived while the person watched, never one a
+   * conversation opened on, nor one under a message the screen was asked to show.
+   */
+  bringIntoView?: boolean;
   /** A message that never reached the server can be sent again from here. See the transcript's. */
   onSendUnsent?: () => void;
   /** The way on for a message refused for good. See `stoppedWay` on the transcript. */
@@ -1061,8 +1057,23 @@ function Stopped({
    * phone, under it). Drawn as plain red text it read as a fault in the screen, not as something the
    * person could act on.
    */
+  /*
+   * SEEN, WHEREVER THE TRANSCRIPT WAS LEFT. A send that failed says so here, under the person's
+   * message, and the person is looking at the box. Seen in real use, in WebKit: the transcript had
+   * scrolled the new turn up out of the window as it aligned it, and "your message wasn't sent" sat
+   * above the dock, out of view, over an empty box. So an ending that arrives is scrolled into view
+   * (the least it takes: nothing moves when it shows already), as Claude says "Your previous message
+   * wasn't sent" with Resend where the person is looking.
+   */
+  const rowRef = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new ending under the same row is brought into view again.
+  useEffect(() => {
+    if (!bringIntoView || taken) return;
+    rowRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [bringIntoView, taken, reason.message]);
   const row = (
     <Item
+      ref={rowRef}
       aria-label="How the turn ended"
       className="w-full bg-card"
       data-ending={ending}
@@ -4431,24 +4442,17 @@ export function ChatTranscript({
   // One plan per turn, filling in where it first appeared and drawn done once the Bot has answered
   // (`latestPlanPerTurn`), and one card per artifact per turn, showing the newest version the turn
   // reached (`oneCardPerArtifact`).
-  const visible = latestPlanPerTurn(
+  const drawnSoFar = latestPlanPerTurn(
     oneCardPerArtifact(
       dropRepeatedAppCards(toVisibleChatItems(messages, isComponent)),
     ),
     busy || Boolean(stopped),
   );
-  const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
-  // A send that delivered nothing and that its reply then made good is drawn as work (`mendedSends`).
-  const mended = mendedSends(visible);
-  // A step that didn't work and that its finished turn got past is not counted as an issue (`recoveredSteps`).
-  const recovered = recoveredSteps(visible, busy);
-  // Task threads and conversations alike fold only steps: what the Bot writes stays in view.
   const queryClient = useContext(QueryClientContext);
-  const taskThread = isTaskThread(threadId, items, queryClient);
   // What waits on the person's approval, or they answered, stays out of the fold, its card with it.
   const approvalsWaiting = useWaitingToolCalls(queryClient, threadId);
   // The step the Bot's computer waits on the person for, drawn as a card under its line, and kept out of the fold with it.
-  const browserWait = useBrowserWait(visible);
+  const browserWait = useBrowserWait(drawnSoFar);
   const waiting = useMemo(
     () =>
       browserWait
@@ -4456,6 +4460,23 @@ export function ChatTranscript({
         : approvalsWaiting,
     [approvalsWaiting, browserWait],
   );
+  /*
+   * NOTHING IN A TURN THAT HAS ENDED IS DRAWN UNDER WAY (`settleEndedSteps`): a step it left with no
+   * answer is cut off, said with what ended it, live and after a reload. Not what waits on the person,
+   * nor what the server carries on.
+   */
+  const visible = settleEndedSteps(drawnSoFar, {
+    live: busy || carriesOn,
+    ended: Boolean(stopped),
+    keepOpen: carriedCalls.length ? [...waiting, ...carriedCalls] : waiting,
+  });
+  const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
+  // A send that delivered nothing and that its reply then made good is drawn as work (`mendedSends`).
+  const mended = mendedSends(visible);
+  // A step that didn't work and that its finished turn got past is not counted as an issue (`recoveredSteps`).
+  const recovered = recoveredSteps(visible, busy);
+  // Task threads and conversations alike fold only steps: what the Bot writes stays in view.
+  const taskThread = isTaskThread(threadId, items, queryClient);
   /*
    * A turn that failed has no answer: what the Bot said is the work it got to, folded under its last
    * line as a turn still going is. A turn that was stopped keeps what it had said and done in view,
@@ -4468,6 +4489,13 @@ export function ChatTranscript({
   // The job at work carries on the step its conversation ends on: its turn reads as working.
   const endsOn = items.at(-1);
   const heldSteps = useContext(JobHeldSteps).steps;
+  /*
+   * The person's Stop ended the latest turn, a conversation's as a job's: a step it cut off there says
+   * "stopped", never "interrupted" (`cutOffWordFor`).
+   */
+  const stoppedByPerson =
+    useContext(JobStoppedByYou) ||
+    (Boolean(stopped) && (stopped as TurnEnding).ending === "stopped");
   const carriedAtEnd =
     carriesOn &&
     (endsOn?.kind === "tools" || endsOn?.kind === "tool") &&
@@ -4482,6 +4510,8 @@ export function ChatTranscript({
         busy || unanswered || carriedAtEnd,
         waiting,
         "conversation",
+        // A failed turn folds as one still going does, but nothing of it is under way (`settleEndedSteps`).
+        busy || carriedAtEnd,
       );
   // What the task read and made, for its Details pane beside the thread (`thread-work.ts`).
   useEffect(() => {
@@ -4741,6 +4771,8 @@ export function ChatTranscript({
       ? (retryingWords ?? "Thinking")
       : undefined;
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  // The ending this transcript opened on, which is not scrolled to (`Stopped`'s `bringIntoView`).
+  const openedOnEnding = useRef(stopped?.message);
   // The new design, on a touch screen: a tap on a message shows its tools (message-tools.tsx).
   useTapShowsTools(viewportRef, redesign);
   // A screen whose header steps aside while reading on a phone is told the scroller (`useConversationReading`).
@@ -5641,7 +5673,6 @@ export function ChatTranscript({
           openingProps(item.id).className,
           // The row is the hover that brings out an earlier drawn answer's action.
           (offersArtifact || cardCopy !== undefined) && "group/message",
-          DREW_NOTHING,
         )}
         {...rowGuard}
       >
@@ -5883,6 +5914,11 @@ export function ChatTranscript({
                               onStopResume={onStopResume}
                               onDismiss={onDismissStopped}
                               reason={stopped}
+                              bringIntoView={
+                                stopped.message !== openedOnEnding.current &&
+                                jumpTo === null &&
+                                !showing
+                              }
                             />
                           )
                         ) : (waitingOnTheModel || reconnectingNow) &&
@@ -6011,12 +6047,16 @@ export function ChatTranscript({
       </BrowserWaitContext.Provider>
     </ArrivalsLive>
   );
-  const withModels = replyModels ? (
-    <ReplyModels.Provider value={replyModels}>
-      {transcript}
-    </ReplyModels.Provider>
-  ) : (
-    transcript
+  const withModels = (
+    <JobStoppedByYou.Provider value={stoppedByPerson}>
+      {replyModels ? (
+        <ReplyModels.Provider value={replyModels}>
+          {transcript}
+        </ReplyModels.Provider>
+      ) : (
+        transcript
+      )}
+    </JobStoppedByYou.Provider>
   );
   // Previews without the app's query client draw the same transcript without reading reactions.
   if (!queryClient) return withModels;

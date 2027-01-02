@@ -15,7 +15,6 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentType } from "react";
 import { type AuditEvent, botIdOf } from "@/components/audit/audit-cells";
 import { agentKeys } from "@/lib/agents/queries";
 import { outcomeOf, startedByKindOf } from "@/lib/audit/outcome";
@@ -27,6 +26,7 @@ import {
   auditExport,
   auditPage,
 } from "./audit-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -159,10 +159,9 @@ async function activity(auditFacets: boolean | undefined) {
     { id: "planner", name: "Planner" },
   ]);
   queryClient.setQueryData(agentKeys.list(true), []);
-  const Page = ActivityRoute.options.component as ComponentType;
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => <Page /> }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: routeTreeWith(createRootRoute(), [real(ActivityRoute)]),
+    history: createMemoryHistory({ initialEntries: ["/settings/activity"] }),
   });
   const view = render(
     <QueryClientProvider client={queryClient}>

@@ -2,7 +2,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRouteWithContext,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -18,6 +17,7 @@ import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as SignRoute } from "@/routes/sign";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * The signed-in gate, the sign-in screen and the API keys page, for sign-in-returns-there.test.tsx
@@ -34,26 +34,6 @@ setCurrentOrganization("default");
 const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: () => <Outlet />,
 });
-
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  // The app's own gate, as it runs in front of every signed-in page.
-  beforeLoad: async (options) => {
-    await (
-      AuthedRoute.options.beforeLoad as unknown as (
-        given: typeof options,
-      ) => Promise<void>
-    )(options);
-  },
-  component: () => <Outlet />,
-});
-
-const signRoute = (
-  SignRoute as unknown as {
-    update: (options: unknown) => typeof SignRoute;
-  }
-).update({ id: "/sign", path: "/sign", getParentRoute: () => rootRoute });
 
 // As the app's router does before it is made (router.tsx).
 restoreParkedReturn();
@@ -75,20 +55,12 @@ const router = createRouter({
   history: createBrowserHistory(),
   context: { queryClient },
   parseSearch: parseSearchText,
-  routeTree: rootRoute.addChildren([
-    signRoute as never,
-    authedRoute.addChildren([
-      createRoute({
-        getParentRoute: () => authedRoute,
-        path: "/settings/api-keys",
-        component: ApiKeysPage,
-      }),
-      createRoute({
-        getParentRoute: () => authedRoute,
-        path: "/",
-        component: Home,
-      }),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    real(SignRoute, { take: "all" }),
+    // The app's own gate, as it runs in front of every signed-in page.
+    real(AuthedRoute, { take: ["beforeLoad"], component: () => <Outlet /> }),
+    under(AuthedRoute, { path: "/settings/api-keys", component: ApiKeysPage }),
+    under(AuthedRoute, { path: "/", component: Home }),
   ]),
 });
 

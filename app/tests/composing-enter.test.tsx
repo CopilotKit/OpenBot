@@ -16,7 +16,7 @@ import {
 } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentType, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
 import { BotSetupFieldPage } from "@/components/bot-profile/setup-fields";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
@@ -24,6 +24,7 @@ import { computerKeys } from "@/lib/computers/queries";
 import { Route as NewRuleRoute } from "@/routes/_authed/admin/boundaries_.new";
 import { DEPLOYMENT_PATH, deploymentResponse } from "./admin-settings-api";
 import { BOTS_PATH, botPath } from "./bots-api";
+import { type RealRoute, real, routeTreeWith } from "./real-route-ids";
 
 /**
  * The Enter that confirms a character an input method is composing is not an Enter.
@@ -127,14 +128,23 @@ afterEach(() => {
 });
 
 /** A screen drawn inside a router of one route, for the `Link` and `useNavigate` it holds. */
-function draw(screen: ReactNode, seed?: (client: QueryClient) => void) {
+function draw(
+  screen: ReactNode | RealRoute,
+  seed?: (client: QueryClient) => void,
+  at = "/",
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   seed?.(queryClient);
+  const page = screen as RealRoute;
   const router = createRouter({
-    history: createMemoryHistory({ initialEntries: ["/"] }),
-    routeTree: createRootRoute({ component: () => screen }),
+    history: createMemoryHistory({ initialEntries: [at] }),
+    // A route file's page, at its real id and address (tests/real-route-ids.ts).
+    routeTree:
+      page?.kind === "real"
+        ? routeTreeWith(createRootRoute(), [page])
+        : createRootRoute({ component: () => screen as ReactNode }),
   });
   return render(
     <QueryClientProvider client={queryClient}>
@@ -213,9 +223,10 @@ test("the New Bot sheet does not create from the Enter that confirms a composed 
 });
 
 test("a boundary rule is not added by the Enter that confirms a composed character", async () => {
-  const NewRule = NewRuleRoute.options.component as ComponentType;
-  const view = draw(<NewRule />, (client) =>
-    client.setQueryData(computerKeys.policy(), POLICY),
+  const view = draw(
+    real(NewRuleRoute),
+    (client) => client.setQueryData(computerKeys.policy(), POLICY),
+    "/admin/boundaries/new",
   );
 
   fireEvent.click(await view.findByText("Write your own"));

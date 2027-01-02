@@ -8,7 +8,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -24,6 +23,7 @@ import { carryOnInConversation } from "@/lib/channels/mutations";
 import { ConversationProvider } from "@/lib/copilot/conversation";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as ConnectionsAppRoute } from "@/routes/_authed/_app/connections.$key";
 import { Route as ConnectingRoute } from "@/routes/connecting";
 import { ME_PATH, meResponse } from "./accounts-api";
@@ -46,6 +46,7 @@ import {
   myConnectionPath,
   startResponse,
 } from "./connections-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * A conversation in which a Bot asked for Slack, which the person hasn't connected, for
@@ -239,42 +240,7 @@ const resume = (apps: string[], toolCallIds: string[]) =>
   });
 
 const root = createRootRoute({ component: Outlet });
-const connecting = (
-  ConnectingRoute as unknown as { update: (options: unknown) => unknown }
-).update({
-  id: "/connecting",
-  path: "/connecting",
-  getParentRoute: () => root,
-});
-const authed = createRoute({
-  id: "/_authed",
-  getParentRoute: () => root,
-  component: Outlet,
-});
-const app = createRoute({
-  id: "/_app",
-  getParentRoute: () => authed,
-  component: Outlet,
-});
-const connections = createRoute({
-  path: "/connections",
-  getParentRoute: () => app,
-  component: () => (
-    <div className="min-h-svh bg-background text-foreground">
-      <Outlet />
-    </div>
-  ),
-});
-const connectionsIndex = createRoute({
-  path: "/",
-  getParentRoute: () => connections,
-  component: () => <p>Connections</p>,
-});
-const appPage = (
-  ConnectionsAppRoute as unknown as { update: (options: unknown) => unknown }
-).update({ id: "/$key", path: "/$key", getParentRoute: () => connections });
-const conversation = createRoute({
-  getParentRoute: () => app,
+const conversation = under(AppRoute, {
   path: "/",
   component: () => (
     <div className="flex h-svh flex-col bg-background text-foreground">
@@ -295,14 +261,23 @@ const conversation = createRoute({
 const router = createRouter({
   // The /connecting loader reads the sign-in design through the router's query client.
   context: { queryClient },
-  routeTree: root.addChildren([
-    connecting as never,
-    authed.addChildren([
-      app.addChildren([
-        conversation,
-        connections.addChildren([connectionsIndex, appPage as never]),
-      ]),
-    ]),
+  routeTree: routeTreeWith(root, [
+    real(ConnectingRoute, { take: "all" }),
+    // The pages on the app's background, as the frame draws them.
+    real(AppRoute, {
+      take: [],
+      component: () => (
+        <div className="min-h-svh bg-background text-foreground">
+          <Outlet />
+        </div>
+      ),
+    }),
+    conversation,
+    under(AppRoute, {
+      path: "/connections/",
+      component: () => <p>Connections</p>,
+    }),
+    real(ConnectionsAppRoute, { take: "all" }),
   ]),
   history: createBrowserHistory(),
 });

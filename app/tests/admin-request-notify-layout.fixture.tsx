@@ -3,12 +3,10 @@ import {
   createBrowserHistory,
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
@@ -18,7 +16,9 @@ import { authKeys } from "@/lib/auth/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as PluginsIndexRoute } from "@/routes/_authed/admin/plugins/index";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { Route as NotificationsRoute } from "@/routes/_authed/settings/notifications";
+import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
 import { PREFERENCES_PATH, preferencesResponse } from "./accounts-api";
 import {
   APPS_SETTING_PATH,
@@ -34,6 +34,7 @@ import {
   appAccessRequestBody,
 } from "./bot-grants-api";
 import { notificationsResponse } from "./notifications-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { CHECK_INS_PATH } from "./schedules-api";
 
 /**
@@ -164,36 +165,32 @@ queryClient.setQueryData(authKeys.currentUser(), {
   onboarding: null,
 });
 
-const Notifications = NotificationsRoute.options.component as ComponentType;
-const Apps = PluginsIndexRoute.options.component as ComponentType;
-
 const root = createRootRoute({ component: Outlet });
-const notifications = createRoute({
-  getParentRoute: () => root,
-  path: "/settings/notifications",
-  component: () => (
-    <div className="flex h-svh flex-col bg-background text-foreground">
-      <Notifications />
-    </div>
-  ),
-});
-// Admin's frame, as `admin/route.tsx` draws it.
-const admin = createRoute({
-  getParentRoute: () => root,
-  path: "/admin/plugins",
-  component: () => (
-    <SidebarShell className="h-svh overflow-hidden">
-      <AdminSidebar />
-      <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
-        <Apps />
-      </SidebarInset>
-    </SidebarShell>
-  ),
-});
 // `?at=<path>` opens that path, for a server that answers only the page's own address.
 const at = params.get("at");
 const router = createRouter({
-  routeTree: root.addChildren([notifications, admin]),
+  routeTree: routeTreeWith(root, [
+    real(SettingsRoute, {
+      component: () => (
+        <div className="flex h-svh flex-col bg-background text-foreground">
+          <Outlet />
+        </div>
+      ),
+    }),
+    real(NotificationsRoute),
+    // Admin's frame, as `admin/route.tsx` draws it.
+    real(AdminRoute, {
+      component: () => (
+        <SidebarShell className="h-svh overflow-hidden">
+          <AdminSidebar />
+          <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+            <Outlet />
+          </SidebarInset>
+        </SidebarShell>
+      ),
+    }),
+    real(PluginsIndexRoute),
+  ]),
   history: at
     ? createMemoryHistory({ initialEntries: [at] })
     : createBrowserHistory(),

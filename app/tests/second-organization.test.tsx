@@ -15,7 +15,6 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
-import type { ComponentType } from "react";
 import { agentKeys } from "@/lib/agents/queries";
 import { ListIdentityProvidersResponse } from "@/lib/api/generated/identity-providers/identity-providers.zod";
 import { authKeys, signedInUser } from "@/lib/auth/queries";
@@ -34,6 +33,7 @@ import {
   MY_ORGANIZATIONS_PATH,
   OrganizationsServed,
 } from "./organizations-served";
+import { real, routeTreeWith } from "./real-route-ids";
 import { seedAuditPage } from "./seed-audit-page";
 import { settleReactWork } from "./settle-react-work";
 
@@ -163,16 +163,14 @@ function freshClient() {
 function identityProviders() {
   const client = freshClient();
   client.setQueryData(deploymentKeys.capabilities(), FACTS);
-  return show(
-    IdentityProvidersRoute.options.component as ComponentType,
-    client,
-  );
+  return show(IdentityProvidersRoute, "/admin/identity-providers", client);
 }
 
-function show(Page: ComponentType, client = freshClient()) {
+/** A route file's page at its real id and address (tests/real-route-ids.ts). */
+function show(page: unknown, at: string, client = freshClient()) {
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => <Page /> }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: routeTreeWith(createRootRoute(), [real(page)]),
+    history: createMemoryHistory({ initialEntries: [at] }),
   });
   return render(
     <QueryClientProvider client={client}>
@@ -588,7 +586,7 @@ test("Activity names the person a Bot acted for, and the reader as you", async (
       action("by-somebody-gone", 10, "somebody-who-left"),
     ],
   });
-  const view = show(AdminAuditRoute.options.component as ComponentType, client);
+  const view = show(AdminAuditRoute, "/admin/audit", client);
   await view.findByText("Decision");
   const startedBy = [
     ...view.container.querySelectorAll("tbody tr [data-column=bot]"),

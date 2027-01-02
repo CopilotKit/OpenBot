@@ -7,7 +7,6 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { SettingsSidebar } from "@/components/settings/settings-sidebar";
@@ -19,6 +18,8 @@ import type { RouterContext } from "@/router-context";
 import { Route as ProvidersRoute } from "@/routes/_authed/admin/providers";
 import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { Route as SettingsProvidersRoute } from "@/routes/_authed/settings/providers";
+import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * Admin → AI providers in Admin's real frame and behind Admin's own gate (`admin/route.tsx`), and
@@ -30,58 +31,28 @@ import { Route as SettingsProvidersRoute } from "@/routes/_authed/settings/provi
  */
 setCurrentOrganization("default");
 
-const component = (route: { options: { component?: unknown } }) =>
-  route.options.component as () => ReactNode;
-
 const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: () => <Outlet />,
-});
-
-const adminRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/admin",
-  // Admin's own gate: an admin, or back to Home.
-  beforeLoad: async (options) => {
-    await (
-      AdminRoute.options.beforeLoad as unknown as (
-        given: typeof options,
-      ) => Promise<void>
-    )(options);
-  },
-  component: component(AdminRoute),
-});
-
-const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "settings-frame",
-  component: () => (
-    <SidebarShell className="h-svh overflow-hidden">
-      <SettingsSidebar />
-      <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
-        <Outlet />
-      </SidebarInset>
-    </SidebarShell>
-  ),
 });
 
 const router = createRouter({
   history: createBrowserHistory(),
   context: { queryClient },
-  routeTree: rootRoute.addChildren([
-    adminRoute.addChildren([
-      createRoute({
-        getParentRoute: () => adminRoute,
-        path: "/providers",
-        component: component(ProvidersRoute),
-      }),
-    ]),
-    settingsRoute.addChildren([
-      createRoute({
-        getParentRoute: () => settingsRoute,
-        path: "/settings/providers",
-        component: component(SettingsProvidersRoute),
-      }),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    // Admin's own gate: an admin, or back to Home.
+    real(AdminRoute, { take: ["beforeLoad", "component"] }),
+    real(ProvidersRoute),
+    real(SettingsRoute, {
+      component: () => (
+        <SidebarShell className="h-svh overflow-hidden">
+          <SettingsSidebar />
+          <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+            <Outlet />
+          </SidebarInset>
+        </SidebarShell>
+      ),
+    }),
+    real(SettingsProvidersRoute),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/",

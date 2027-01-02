@@ -7,7 +7,6 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import {
@@ -22,6 +21,8 @@ import { providerSearch, scopeOf } from "@/lib/ai-connection/paths";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as SettingsProvidersRoute } from "@/routes/_authed/settings/providers";
+import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * Settings → AI providers and its own screens (provider-pages.tsx: Connect another AI, a provider's
@@ -32,22 +33,23 @@ import { Route as SettingsProvidersRoute } from "@/routes/_authed/settings/provi
  */
 setCurrentOrganization("default");
 
-const component = (route: { options: { component?: unknown } }) =>
-  route.options.component as () => ReactNode;
-
-const rootRoute = createRootRoute({ component: () => <Outlet /> });
-
-const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "settings-frame",
-  component: () => (
+function SettingsFrame() {
+  return (
     <SidebarShell className="h-svh overflow-hidden">
       <SettingsSidebar />
       <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
         <Outlet />
       </SidebarInset>
     </SidebarShell>
-  ),
+  );
+}
+
+const rootRoute = createRootRoute({ component: () => <Outlet /> });
+
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: "settings-frame",
+  component: SettingsFrame,
 });
 
 const connectRoute = createRoute({
@@ -94,17 +96,11 @@ const changeRoute = createRoute({
 
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    settingsRoute.addChildren([
-      createRoute({
-        getParentRoute: () => settingsRoute,
-        path: "/settings/providers",
-        component: component(SettingsProvidersRoute),
-      }),
-      connectRoute,
-      providerRoute,
-      changeRoute,
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    // The AI providers page in the app's settings layout, at its real id, in the same frame.
+    real(SettingsRoute, { component: SettingsFrame }),
+    real(SettingsProvidersRoute),
+    settingsRoute.addChildren([connectRoute, providerRoute, changeRoute]),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/",

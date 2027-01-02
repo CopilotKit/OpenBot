@@ -40,6 +40,9 @@ const HERE = ORGANIZATION_PATH.split("/").at(-1) as string;
 const OPS = "bot_ops";
 const SUCCESS = "bot_success";
 const SHARED = "office_move";
+const ASSISTANT = "bot_assistant";
+const THEIR_BOT = "bot_theirs";
+const UNNAMED = "just_shared";
 const now = Date.parse("2026-12-30T12:00:00Z");
 const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
 
@@ -65,6 +68,7 @@ type Wire = {
   task: boolean;
   work: never[];
   shared?: true;
+  others?: { names: string[]; more: number };
   unreadMentions?: number;
 };
 
@@ -110,14 +114,32 @@ const conversations: Wire[] = [
   row("ops_older", [OPS], 5),
   row("ops_bot_driven", [OPS], 2, { driver: "bot" }),
   row("success_one", [SUCCESS], 4),
+  // Started by a colleague with their own private Bot first and the reader's General Assistant
+  // second, and the reader in it: nobody has written in it yet, so it has no name and no first words.
+  // The server names who else is in it, as the reader may see them (`others`).
+  row(UNNAMED, [THEIR_BOT, ASSISTANT], 6, {
+    shared: true,
+    summary: null,
+    opening: null,
+    lastMessage: null,
+    lastMessageBotId: null,
+    lastMessageAt: null,
+    others: { names: ["Jordan Rivera", "General Assistant"], more: 0 },
+  }),
+  row("assistant_own", [ASSISTANT], 7, { summary: null, opening: null }),
 ];
 
 const bots = [
   { id: OPS, name: "Operations", avatarSeed: "operations" },
   { id: SUCCESS, name: "Success", avatarSeed: "success" },
+  { id: ASSISTANT, name: "General Assistant", avatarSeed: "assistant" },
 ];
 const attention = {
-  bots: [attentionOf(OPS, "Operations"), attentionOf(SUCCESS, "Success")],
+  bots: [
+    attentionOf(OPS, "Operations"),
+    attentionOf(SUCCESS, "Success"),
+    attentionOf(ASSISTANT, "General Assistant"),
+  ],
 };
 
 const originalFetch = globalThis.fetch;
@@ -349,6 +371,23 @@ test("a shared conversation shows under each of its Bots, newest first, and open
   await waitFor(() =>
     expect(router.state.location.pathname).toBe(`/group/${SHARED}`),
   );
+  cleanup();
+});
+
+test("a shared conversation nobody has written in is listed under Subthreads by who else is in it, never as a new subthread of the reader's own", async () => {
+  // FOUND IN REAL USE: it read "New subthread", like the reader's own empty one beside it.
+  const { container } = view(`/bot?agent=${ASSISTANT}`);
+  await waitFor(
+    () => expect(subthreadIds(container)).toEqual([UNNAMED, "assistant_own"]),
+    { timeout: 3000 },
+  );
+  const titleOf = (id: string) =>
+    container
+      .querySelector(`[data-group="rest"] [data-topic][data-ref="${id}"]`)
+      ?.querySelector(".topic-title")?.textContent;
+  expect(titleOf(UNNAMED)).toBe("Jordan Rivera, General Assistant, and you");
+  // The reader's own subthread with nothing in it keeps the neutral default.
+  expect(titleOf("assistant_own")).toBe("New subthread");
   cleanup();
 });
 

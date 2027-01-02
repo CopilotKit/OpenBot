@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -12,6 +11,7 @@ import {
 import { cleanup, render, waitFor } from "@testing-library/react";
 import type { GrantState } from "@/lib/plugins/grants";
 import { Route as ConnectedAccountRoute } from "@/routes/_authed/_app/connections.$key";
+import { Route as ConnectionsIndexRoute } from "@/routes/_authed/_app/connections.index";
 import { ME_PATH } from "./accounts-api";
 import { type AppsFixture, answerAppsApi, type TodayServer } from "./apps-api";
 import {
@@ -21,6 +21,7 @@ import {
   disconnectPreviewResponse,
   MY_CONNECTIONS_PATH,
 } from "./connections-api";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * `?action=` IS DROPPED FROM THE URL AFTER ITS ONE READ, AND THE GRANT LIST STILL MARKS ITS ROW.
@@ -138,33 +139,11 @@ type TestRouter = { state: { location: { search: unknown } } };
 
 function renderScreen(search: string) {
   const rootRoute = createRootRoute({ component: Outlet });
-  const authedRoute = createRoute({
-    id: "/_authed",
-    getParentRoute: () => rootRoute,
-    component: Outlet,
-  });
-  const appRoute = createRoute({
-    id: "/_app",
-    getParentRoute: () => authedRoute,
-    component: Outlet,
-  });
-  const indexRoute = createRoute({
-    path: "/connections/",
-    getParentRoute: () => appRoute,
-    component: () => null,
-  });
-  const wired = (
-    ConnectedAccountRoute as unknown as {
-      update: (options: unknown) => typeof ConnectedAccountRoute;
-    }
-  ).update({
-    id: "/connections/$key",
-    path: "/connections/$key",
-    getParentRoute: () => appRoute,
-  });
+  // The app page, whole, beside an empty list, under their real ids (tests/real-route-ids.ts).
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([appRoute.addChildren([indexRoute, wired])]),
+    routeTree: routeTreeWith(rootRoute, [
+      real(ConnectionsIndexRoute, { component: () => null }),
+      real(ConnectedAccountRoute, { take: "all" }),
     ]),
     history: createMemoryHistory({
       initialEntries: [`/connections/${APP}${search}`],

@@ -69,7 +69,8 @@ Auto is on by default for one person and for teams. On an enterprise plan it is 
 turns it on, as in Claude Cowork. In the team edition, **Admin → Approvals** sets the **Default mode
 for members**, and **Let members use Auto mode** turns Auto off for everybody. While
 it is off, everybody's Bots ask on a card, your own Approval mode row is greyed out and says an
-admin turned Auto off, and choosing Auto is refused.
+admin turned Auto off (in the new design, **Manual** is the only choice under Approval mode, and it
+says so), and choosing Auto is refused.
 
 A Bot can read and change these for you: `update_my_settings` (`approvals.mode`) for your own mode,
 and, for an admin, `manage_approval_rules` with `settings` (`defaultMode`, `autoModeAvailable`).
@@ -251,7 +252,9 @@ Every action run under one of these answers is still on the audit trail. A conve
 row says **Allowed for this conversation**.
 
 **A link the Bot found itself** asks before the Bot opens it, with **Allow once**, **Allow all for
-this website** and **Deny**, as Claude Cowork asks about a website. Allow all for this website lets
+this website** and **Deny**, as Claude Cowork asks about a website. In the new design the card shows
+**Allow once** and **Deny**, and **Allow all for this website** is behind **More approval options**
+on the card. Allow all for this website lets
 the Bot open links to that website (the same host name: `docs.example.com`, not
 `www.example.com`) for the rest of the conversation without asking. A link to any other website
 still asks, and nothing is saved past the conversation. A file a connector handed back as a download
