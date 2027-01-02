@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
@@ -256,6 +257,9 @@ describe.skipIf(!asked)("Share over a page, in the new design", () => {
               ),
             );
             await still(page);
+            // This preference changes while Share is open. WebKit can report the last
+            // translucent frame after the transition finishes, even at rest.
+            await expectSettled(async () => (await drawn(page)).face).toBe(1);
           }
           if (shots) {
             mkdirSync(shots, { recursive: true });
