@@ -1328,6 +1328,7 @@ export * from "./createSignInRequestHeaders";
 export * from "./createSignInRequestRequest";
 export * from "./createSubthreadHeaders";
 export * from "./createSubthreadRequest";
+export * from "./createSubthreadRequestRun";
 export * from "./createTeamHeaders";
 export * from "./createTeamRequest";
 export * from "./createTranscriptionHeaders";

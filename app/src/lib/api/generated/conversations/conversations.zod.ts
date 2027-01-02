@@ -805,7 +805,7 @@ export const ListConversationsResponse = zod.object({
 });
 
 /**
- * Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. With `run`, where the deployment says `firstRunInCreate`, the conversation's first run starts in the same request, and the answer's `run` says how; a retry starts no second run. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot's group and task conversations, so check each one's `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to. With `shared` set to `true`, from a request that names the `shared-conversations` capability, it starts a shared conversation: the Bots work for the conversation, and the people named in `people` are in it from the start. Only a caller shared conversations are offered to (sharedConversations in getDeployment) may start one: anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. Each person must be offered them too: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, its problems naming each person who isn't, and nothing is started. `startedFrom` names the group or shared conversation the new one was started from, as when a person adds somebody to a group: the caller still names every Bot and person in `botIds` and `people`, and nothing is copied from it (no people, Bots or history). The server checks the caller is in it and records it; one they are not in is not found. The conversation named is not changed: a group is never made shared in place.
+ * Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. With `run`, where the deployment says `firstRunInCreate`, the conversation's first run starts in the same request, and the answer's `run` says how; a retry starts no second run. With `model`, where the deployment says `firstRunWithPicks`, the caller's pick for the new conversation is saved before that run starts. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot's group and task conversations, so check each one's `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to. With `shared` set to `true`, from a request that names the `shared-conversations` capability, it starts a shared conversation: the Bots work for the conversation, and the people named in `people` are in it from the start. Only a caller shared conversations are offered to (sharedConversations in getDeployment) may start one: anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. Each person must be offered them too: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, its problems naming each person who isn't, and nothing is started. `startedFrom` names the group or shared conversation the new one was started from, as when a person adds somebody to a group: the caller still names every Bot and person in `botIds` and `people`, and nothing is copied from it (no people, Bots or history). The server checks the caller is in it and records it; one they are not in is not found. The conversation named is not changed: a group is never made shared in place.
  * @summary Start a conversation
  */
 export const createConversationPathOrganizationIdMin = 1;
@@ -840,6 +840,20 @@ export const createConversationBodyBotIdsMin = 1;
 export const createConversationBodyBotIdsMax = 20;
 
 export const createConversationBodyGroupDefault = false;
+export const createConversationBodyModelModelMin = 1;
+export const createConversationBodyModelModelMax = 500;
+
+export const createConversationBodyModelModelRegExp = new RegExp("\\S");
+export const createConversationBodyModelEffortMin = 1;
+export const createConversationBodyModelEffortMax = 40;
+
+export const createConversationBodyModelEffortRegExp = new RegExp("\\S");
+export const createConversationBodyModelConnectionMin = 1;
+export const createConversationBodyModelConnectionMax = 200;
+
+export const createConversationBodyModelConnectionRegExp = new RegExp(
+  "^[A-Za-z0-9_.:-]+$",
+);
 export const createConversationBodySharedDefault = false;
 export const createConversationBodyPeopleItemMin = 3;
 export const createConversationBodyPeopleItemMax = 320;
@@ -875,6 +889,46 @@ export const CreateConversationBody = zod.object({
     .optional()
     .describe(
       "The conversation's first run, started here, in the same request, where the deployment says `firstRunInCreate`. It is the body the caller would post to the chat runtime's run (`/api/copilotkit/agent/{botId}/run`) for the conversation's first message, in either form the runtime takes (whole, or with its parts by reference where `runPartsByReference`), with no `threadId`: the server sets the new conversation's thread. The run goes through the runtime exactly as that request would, with the caller's own credentials, so every Bot, built in or connected over AG-UI, gets the same run. Only for one Bot, never with `group`. The answer's `run` says how it went. Leave it out to post the first run yourself, as before.",
+    ),
+  model: zod
+    .object({
+      model: zod
+        .string()
+        .min(createConversationBodyModelModelMin)
+        .max(createConversationBodyModelModelMax)
+        .regex(createConversationBodyModelModelRegExp)
+        .nullable()
+        .describe(
+          "A model the catalogue offers, or null for the default. Trimmed.",
+        ),
+      effort: zod
+        .string()
+        .min(createConversationBodyModelEffortMin)
+        .max(createConversationBodyModelEffortMax)
+        .regex(createConversationBodyModelEffortRegExp)
+        .nullable()
+        .describe(
+          "An effort the model takes, or null for its own. Trimmed, and read in lower case.",
+        ),
+      pinModel: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Keep an explicitly named model as an override even when it is the deployment's default. Omit to use the default as a reset.",
+        ),
+      connection: zod
+        .string()
+        .min(createConversationBodyModelConnectionMin)
+        .max(createConversationBodyModelConnectionMax)
+        .regex(createConversationBodyModelConnectionRegExp)
+        .nullish()
+        .describe(
+          "The AI connection the model is on, by id, one the catalogue lists in connections. Absent or null: the default connection.",
+        ),
+    })
+    .optional()
+    .describe(
+      "The model and effort the caller picked for the new conversation, saved as replaceModelChoice saves them, before its first run (`run`) starts, where the deployment says `firstRunWithPicks`. Only for one Bot, never with `group` or `shared`. One the server refuses is not saved and starts no run: the answer then has no `run`, and the caller saves the pick and posts the first run itself, as before.",
     ),
   shared: zod
     .boolean()
@@ -2102,7 +2156,7 @@ export const OpenMainConversationResponse = zod.object({
 });
 
 /**
- * Start a subthread from the caller's main chat with a Bot: a conversation of its own with that Bot, and any other Bots named in botIds, that the caller drives (driver person). Its originConversationId is the main chat. A subthread is listed with listConversations and subthreadsOf. Work the Bot hands out from the main chat is a subthread too, which the Bot drives (driver bot). A conversation that is not the caller's main chat is refused with 409 NOT_A_MAIN_CONVERSATION. A retry with the same Idempotency-Key returns the first subthread.
+ * Start a subthread from the caller's main chat with a Bot: a conversation of its own with that Bot, and any other Bots named in botIds, that the caller drives (driver person). Its originConversationId is the main chat. A subthread is listed with listConversations and subthreadsOf. Work the Bot hands out from the main chat is a subthread too, which the Bot drives (driver bot). A conversation that is not the caller's main chat is refused with 409 NOT_A_MAIN_CONVERSATION. A retry with the same Idempotency-Key returns the first subthread. With `run`, where the deployment says `firstRunWithPicks`, the subthread's first run starts in the same request, as createConversation's does, after the pick in `model` is saved; the answer's `run` says how, and a retry starts no second run.
  * @summary Start a subthread from a main chat
  */
 export const createSubthreadPathOrganizationIdMin = 1;
@@ -2146,6 +2200,21 @@ export const createSubthreadBodyBotIdsMax = 19;
 export const createSubthreadBodyTitleMin = 1;
 export const createSubthreadBodyTitleMax = 200;
 
+export const createSubthreadBodyModelModelMin = 1;
+export const createSubthreadBodyModelModelMax = 500;
+
+export const createSubthreadBodyModelModelRegExp = new RegExp("\\S");
+export const createSubthreadBodyModelEffortMin = 1;
+export const createSubthreadBodyModelEffortMax = 40;
+
+export const createSubthreadBodyModelEffortRegExp = new RegExp("\\S");
+export const createSubthreadBodyModelConnectionMin = 1;
+export const createSubthreadBodyModelConnectionMax = 200;
+
+export const createSubthreadBodyModelConnectionRegExp = new RegExp(
+  "^[A-Za-z0-9_.:-]+$",
+);
+
 export const CreateSubthreadBody = zod.object({
   botIds: zod
     .array(
@@ -2165,6 +2234,52 @@ export const CreateSubthreadBody = zod.object({
     .max(createSubthreadBodyTitleMax)
     .optional()
     .describe("What the subthread is called, until its Bot names it."),
+  run: zod
+    .record(zod.string(), zod.unknown())
+    .optional()
+    .describe(
+      "The subthread's first run, started here, in the same request, where the deployment says `firstRunWithPicks`: the same body, and the same rules, as createConversation's `run`. Only for a subthread with the main chat's Bot alone (no botIds). The answer's `run` says how it went. Leave it out to post the first run yourself, as before.",
+    ),
+  model: zod
+    .object({
+      model: zod
+        .string()
+        .min(createSubthreadBodyModelModelMin)
+        .max(createSubthreadBodyModelModelMax)
+        .regex(createSubthreadBodyModelModelRegExp)
+        .nullable()
+        .describe(
+          "A model the catalogue offers, or null for the default. Trimmed.",
+        ),
+      effort: zod
+        .string()
+        .min(createSubthreadBodyModelEffortMin)
+        .max(createSubthreadBodyModelEffortMax)
+        .regex(createSubthreadBodyModelEffortRegExp)
+        .nullable()
+        .describe(
+          "An effort the model takes, or null for its own. Trimmed, and read in lower case.",
+        ),
+      pinModel: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Keep an explicitly named model as an override even when it is the deployment's default. Omit to use the default as a reset.",
+        ),
+      connection: zod
+        .string()
+        .min(createSubthreadBodyModelConnectionMin)
+        .max(createSubthreadBodyModelConnectionMax)
+        .regex(createSubthreadBodyModelConnectionRegExp)
+        .nullish()
+        .describe(
+          "The AI connection the model is on, by id, one the catalogue lists in connections. Absent or null: the default connection.",
+        ),
+    })
+    .optional()
+    .describe(
+      "The model and effort the caller picked for the new subthread, saved as replaceModelChoice saves them, before its first run (`run`) starts, where the deployment says `firstRunWithPicks`. One the server refuses is not saved and starts no run: the answer then has no `run`, and the caller saves the pick and posts the first run itself, as before.",
+    ),
 });
 
 export const createSubthreadResponseConversationImportedFromSourceNameMin = 1;
@@ -2176,6 +2291,9 @@ export const createSubthreadResponseConversationOthersMoreMin = 0;
 export const createSubthreadResponseConversationAudienceSharedByMax = 100;
 
 export const createSubthreadResponseConversationRunMin = 0;
+
+export const createSubthreadResponseRunStatusMin = 100;
+export const createSubthreadResponseRunStatusMax = 599;
 
 export const CreateSubthreadResponse = zod.object({
   conversation: zod
@@ -2429,6 +2547,19 @@ export const CreateSubthreadResponse = zod.object({
         ),
     })
     .describe("A conversation between the caller and one or more Bots."),
+  run: zod
+    .object({
+      status: zod
+        .int()
+        .min(createSubthreadResponseRunStatusMin)
+        .max(createSubthreadResponseRunStatusMax)
+        .describe("The HTTP status the runtime answered the run with."),
+      body: zod.unknown().describe("The runtime's JSON answer, as it gave it."),
+    })
+    .optional()
+    .describe(
+      "How the first run sent with the conversation (`run`) started: the status and JSON body the chat runtime answered its run request with, as they are. A 200 carries what joins the run (`threadId`, `runId`, `joinToken` and `realtime`, as the runtime answers every run); any other status is the runtime's refusal, and nothing runs. Hand it to your run client as the answer to the run it would have posted, so a refusal reads exactly as it would have. The conversation is made either way.",
+    ),
 });
 
 /**

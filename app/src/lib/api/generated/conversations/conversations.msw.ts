@@ -165,7 +165,7 @@ export const getOpenMainConversationResponseMock = (): MainConversation => ({
   created: false,
 });
 
-export const getCreateSubthreadResponseMock = (): ConversationResponse => ({
+export const getCreateSubthreadResponseMock = (): CreatedConversation => ({
   conversation: {
     id: "channel_7d1c",
     name: "Research Assistant",
@@ -920,7 +920,7 @@ export const getOpenMainConversationMockHandler = (
 
 export const getCreateSubthreadMockHandler = (
   overrideResponse?:
-    | ConversationResponse
+    | CreatedConversation
     | ((
         info: Parameters<
           HttpResponseResolver<
@@ -928,7 +928,7 @@ export const getCreateSubthreadMockHandler = (
             CreateSubthreadRequest
           >
         >[0],
-      ) => Promise<ConversationResponse> | ConversationResponse),
+      ) => Promise<CreatedConversation> | CreatedConversation),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<

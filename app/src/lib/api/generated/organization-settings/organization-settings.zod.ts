@@ -387,6 +387,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether createConversation takes `run`: the conversation's first run, started on the server in the same request that makes the conversation, so the Bot starts answering without a second round trip (as ChatGPT and the AI SDK's chat template start a new chat's answer with the request that creates it). Absent or false, an OpenBot from before this refuses `run` (400): create the conversation, then post its first run to the chat runtime.",
       ),
+    firstRunWithPicks: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether createSubthread takes `run` as createConversation does, and both take `model`: the model and effort picked before the conversation existed, saved before its first run starts. So a new subthread, and a new conversation with a model picked first, start answering in the request that makes them. Absent or false, an OpenBot from before this refuses either (400): make the conversation, save the pick (replaceModelChoice), then post its first run.",
+      ),
     managedWindowsComputers: zod
       .boolean()
       .optional()

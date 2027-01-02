@@ -4579,7 +4579,7 @@ paths:
         - Conversations
       operationId: createConversation
       summary: Start a conversation
-      description: 'Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. With `run`, where the deployment says `firstRunInCreate`, the conversation''s first run starts in the same request, and the answer''s `run` says how; a retry starts no second run. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot''s group and task conversations, so check each one''s `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to. With `shared` set to `true`, from a request that names the `shared-conversations` capability, it starts a shared conversation: the Bots work for the conversation, and the people named in `people` are in it from the start. Only a caller shared conversations are offered to (sharedConversations in getDeployment) may start one: anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. Each person must be offered them too: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, its problems naming each person who isn''t, and nothing is started. `startedFrom` names the group or shared conversation the new one was started from, as when a person adds somebody to a group: the caller still names every Bot and person in `botIds` and `people`, and nothing is copied from it (no people, Bots or history). The server checks the caller is in it and records it; one they are not in is not found. The conversation named is not changed: a group is never made shared in place.'
+      description: 'Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. With `run`, where the deployment says `firstRunInCreate`, the conversation''s first run starts in the same request, and the answer''s `run` says how; a retry starts no second run. With `model`, where the deployment says `firstRunWithPicks`, the caller''s pick for the new conversation is saved before that run starts. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot''s group and task conversations, so check each one''s `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to. With `shared` set to `true`, from a request that names the `shared-conversations` capability, it starts a shared conversation: the Bots work for the conversation, and the people named in `people` are in it from the start. Only a caller shared conversations are offered to (sharedConversations in getDeployment) may start one: anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. Each person must be offered them too: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, its problems naming each person who isn''t, and nothing is started. `startedFrom` names the group or shared conversation the new one was started from, as when a person adds somebody to a group: the caller still names every Bot and person in `botIds` and `people`, and nothing is copied from it (no people, Bots or history). The server checks the caller is in it and records it; one they are not in is not found. The conversation named is not changed: a group is never made shared in place.'
       security:
         - webSession: []
         - appOAuth:
@@ -4921,7 +4921,7 @@ paths:
         - Conversations
       operationId: createSubthread
       summary: Start a subthread from a main chat
-      description: 'Start a subthread from the caller''s main chat with a Bot: a conversation of its own with that Bot, and any other Bots named in botIds, that the caller drives (driver person). Its originConversationId is the main chat. A subthread is listed with listConversations and subthreadsOf. Work the Bot hands out from the main chat is a subthread too, which the Bot drives (driver bot). A conversation that is not the caller''s main chat is refused with 409 NOT_A_MAIN_CONVERSATION. A retry with the same Idempotency-Key returns the first subthread.'
+      description: 'Start a subthread from the caller''s main chat with a Bot: a conversation of its own with that Bot, and any other Bots named in botIds, that the caller drives (driver person). Its originConversationId is the main chat. A subthread is listed with listConversations and subthreadsOf. Work the Bot hands out from the main chat is a subthread too, which the Bot drives (driver bot). A conversation that is not the caller''s main chat is refused with 409 NOT_A_MAIN_CONVERSATION. A retry with the same Idempotency-Key returns the first subthread. With `run`, where the deployment says `firstRunWithPicks`, the subthread''s first run starts in the same request, as createConversation''s does, after the pick in `model` is saved; the answer''s `run` says how, and a retry starts no second run.'
       security:
         - webSession: []
         - appOAuth:
@@ -4937,7 +4937,7 @@ paths:
               $ref: '#/components/schemas/CreateSubthreadRequest'
       responses:
         '201':
-          description: The new subthread.
+          description: The new subthread, and how its first run started where it came with it.
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -4946,7 +4946,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ConversationResponse'
+                $ref: '#/components/schemas/CreatedConversation'
               examples:
                 subthread:
                   value:
@@ -46462,6 +46462,9 @@ components:
         firstRunInCreate:
           type: boolean
           description: 'Whether createConversation takes `run`: the conversation''s first run, started on the server in the same request that makes the conversation, so the Bot starts answering without a second round trip (as ChatGPT and the AI SDK''s chat template start a new chat''s answer with the request that creates it). Absent or false, an OpenBot from before this refuses `run` (400): create the conversation, then post its first run to the chat runtime.'
+        firstRunWithPicks:
+          type: boolean
+          description: 'Whether createSubthread takes `run` as createConversation does, and both take `model`: the model and effort picked before the conversation existed, saved before its first run starts. So a new subthread, and a new conversation with a model picked first, start answering in the request that makes them. Absent or false, an OpenBot from before this refuses either (400): make the conversation, save the pick (replaceModelChoice), then post its first run.'
         managedWindowsComputers:
           type: boolean
           description: 'Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can''t make one right now, which the list''s creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn''t ask.'
@@ -49612,6 +49615,9 @@ components:
           type: object
           additionalProperties: true
           description: 'The conversation''s first run, started here, in the same request, where the deployment says `firstRunInCreate`. It is the body the caller would post to the chat runtime''s run (`/api/copilotkit/agent/{botId}/run`) for the conversation''s first message, in either form the runtime takes (whole, or with its parts by reference where `runPartsByReference`), with no `threadId`: the server sets the new conversation''s thread. The run goes through the runtime exactly as that request would, with the caller''s own credentials, so every Bot, built in or connected over AG-UI, gets the same run. Only for one Bot, never with `group`. The answer''s `run` says how it went. Leave it out to post the first run yourself, as before.'
+        model:
+          $ref: '#/components/schemas/ModelChoiceInput'
+          description: 'The model and effort the caller picked for the new conversation, saved as replaceModelChoice saves them, before its first run (`run`) starts, where the deployment says `firstRunWithPicks`. Only for one Bot, never with `group` or `shared`. One the server refuses is not saved and starts no run: the answer then has no `run`, and the caller saves the pick and posts the first run itself, as before.'
         shared:
           type: boolean
           default: false
@@ -49909,6 +49915,13 @@ components:
           minLength: 1
           maxLength: 200
           description: What the subthread is called, until its Bot names it.
+        run:
+          type: object
+          additionalProperties: true
+          description: 'The subthread''s first run, started here, in the same request, where the deployment says `firstRunWithPicks`: the same body, and the same rules, as createConversation''s `run`. Only for a subthread with the main chat''s Bot alone (no botIds). The answer''s `run` says how it went. Leave it out to post the first run yourself, as before.'
+        model:
+          $ref: '#/components/schemas/ModelChoiceInput'
+          description: 'The model and effort the caller picked for the new subthread, saved as replaceModelChoice saves them, before its first run (`run`) starts, where the deployment says `firstRunWithPicks`. One the server refuses is not saved and starts no run: the answer then has no `run`, and the caller saves the pick and posts the first run itself, as before.'
     TakeOverConversationRequest:
       type: object
       additionalProperties: false
@@ -91014,6 +91027,7 @@ components:
         runStateByReference: true
         runHistoryByReference: true
         firstRunInCreate: true
+        firstRunWithPicks: true
         managedWindowsComputers: false
         windowsComputerSelfService: false
         attachmentLimits:

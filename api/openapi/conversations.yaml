@@ -859,7 +859,9 @@ paths:
         `Idempotency-Key` and body returns the first result. With `run`, where the
         deployment says `firstRunInCreate`, the conversation's first run starts in
         the same request, and the answer's `run` says how; a retry starts no second
-        run. To resume an existing
+        run. With `model`, where the deployment says `firstRunWithPicks`, the
+        caller's pick for the new conversation is saved before that run starts.
+        To resume an existing
         conversation, call `listConversations` with `botId` and reuse the ID of
         the conversation you want; that list also holds the Bot's group and task
         conversations, so check each one's `botIds` and `task`. With `group` set
@@ -1068,7 +1070,10 @@ paths:
         main chat is a subthread too, which the Bot drives (driver bot). A
         conversation that is not the caller's main chat is refused with 409
         NOT_A_MAIN_CONVERSATION. A retry with the same Idempotency-Key returns
-        the first subthread.
+        the first subthread. With `run`, where the deployment says
+        `firstRunWithPicks`, the subthread's first run starts in the same
+        request, as createConversation's does, after the pick in `model` is
+        saved; the answer's `run` says how, and a retry starts no second run.
       security:
         - webSession: []
         - appOAuth:
@@ -1084,7 +1089,7 @@ paths:
               $ref: '#/components/schemas/CreateSubthreadRequest'
       responses:
         '201':
-          description: The new subthread.
+          description: The new subthread, and how its first run started where it came with it.
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
@@ -1093,7 +1098,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ConversationResponse'
+                $ref: '#/components/schemas/CreatedConversation'
               examples:
                 subthread:
                   value:
@@ -5709,6 +5714,25 @@ components:
           minLength: 1
           maxLength: 200
           description: What the subthread is called, until its Bot names it.
+        run:
+          type: object
+          additionalProperties: true
+          description: >-
+            The subthread's first run, started here, in the same request,
+            where the deployment says `firstRunWithPicks`: the same body, and
+            the same rules, as createConversation's `run`. Only for a subthread
+            with the main chat's Bot alone (no botIds). The answer's `run` says
+            how it went. Leave it out to post the first run yourself, as
+            before.
+        model:
+          $ref: './common.yaml#/components/schemas/ModelChoiceInput'
+          description: >-
+            The model and effort the caller picked for the new subthread,
+            saved as replaceModelChoice saves them, before its first run
+            (`run`) starts, where the deployment says `firstRunWithPicks`.
+            One the server refuses is not saved and starts no run: the answer
+            then has no `run`, and the caller saves the pick and posts the
+            first run itself, as before.
     TakeOverConversationRequest:
       type: object
       additionalProperties: false
@@ -5904,6 +5928,16 @@ components:
             the same run. Only for one Bot, never with `group`. The answer's
             `run` says how it went. Leave it out to post the first run
             yourself, as before.
+        model:
+          $ref: './common.yaml#/components/schemas/ModelChoiceInput'
+          description: >-
+            The model and effort the caller picked for the new conversation,
+            saved as replaceModelChoice saves them, before its first run
+            (`run`) starts, where the deployment says `firstRunWithPicks`.
+            Only for one Bot, never with `group` or `shared`. One the server
+            refuses is not saved and starts no run: the answer then has no
+            `run`, and the caller saves the pick and posts the first run
+            itself, as before.
         shared:
           type: boolean
           default: false
