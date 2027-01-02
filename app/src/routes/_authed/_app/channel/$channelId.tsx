@@ -461,7 +461,6 @@ function RouteComponent() {
                 {botAdmin && channel.data?.audience?.private ? (
                   <ConversationPrivacy
                     audience={channel.data.audience}
-                    botName={named?.name ?? ""}
                     conversationId={channelId}
                     starter={false}
                   />
