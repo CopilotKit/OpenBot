@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { CANT_SEND_HERE, SEND_REFUSED_SAID } from "@/lib/channels/send-refused";
+import * as unsent from "@/lib/channels/unsent";
 import * as brokenStream from "@/lib/copilot/broken-stream";
 import { FAILURE_WORDS, type FailureWay } from "@/lib/copilot/failure-words";
 import * as quietRun from "@/lib/copilot/quiet-run";
@@ -59,6 +60,7 @@ const SAYS_THE_WAY: Record<FailureWay, RegExp> = {
   "carry-on": /\b(?:ask|tell) (?:it|the Bot) to carry on\b|\bContinue once\b/i,
   "ask-someone": /\bask an admin\b|\bowner or an admin can\b|\bask someone\b/i,
   "new-conversation": /\bstart a new conversation\b/i,
+  "check-first": /\bcheck (?:the conversation )?before sending again\b/i,
 };
 
 /** A sentence a person reads: a capital, a space, and a full stop at the end. */
@@ -88,11 +90,14 @@ describe("the chat's failure notices", () => {
   });
 
   test("every failure sentence the chat exports comes from the map", () => {
-    const exported = [stoppedTurn, quietRun, brokenStream].flatMap((module) =>
-      Object.values(module).filter(
-        (value): value is string =>
-          typeof value === "string" && SENTENCE.test(value),
-      ),
+    // Every module that exports a sentence the chat says when a send or a reply fails, the unsent
+    // notices' included: a sentence added beside the map in any of them is held to it.
+    const exported = [stoppedTurn, quietRun, brokenStream, unsent].flatMap(
+      (module) =>
+        Object.values(module).filter(
+          (value): value is string =>
+            typeof value === "string" && SENTENCE.test(value),
+        ),
     );
     expect(exported.length).toBeGreaterThan(10);
     // Plain, whether or not they come from the map.
