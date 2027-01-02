@@ -48,6 +48,7 @@ export function SearchBotFilter(props: Filter) {
         aria-label="Conversations with a Bot"
         className="search-menu-bot-menu"
         ref={trigger}
+        variant="filter"
       >
         <SelectValue />
       </SelectTrigger>
