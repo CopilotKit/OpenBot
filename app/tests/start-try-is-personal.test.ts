@@ -42,6 +42,9 @@ test("nobody else signed in on the tab reads a person's try back, nor do they in
   signIn("northwind", "dana");
   const dana = startTry("home", OF);
   await dana.body(async () => ({ context: "Dana's calendar" }));
+  // Her send came back with no answer: only then may Send pressed again be its try again.
+  dana.failed(new TypeError("Failed to fetch"));
+  dana.settled();
 
   signIn("northwind", "priya");
   const priya = startTry("home", OF);
