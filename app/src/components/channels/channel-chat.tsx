@@ -6767,6 +6767,7 @@ export function ChannelChat({
                   : {
                       reading: olderRead === "reading",
                       failed: olderRead === "failed",
+                      before: olderThan,
                       load: loadOlder,
                     }
               }

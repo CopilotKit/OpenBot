@@ -7,7 +7,9 @@ import {
   fireEvent,
   render,
   renderHook,
+  waitFor,
 } from "@testing-library/react";
+import { useState } from "react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import {
   earlierFrom,
@@ -247,6 +249,52 @@ test("one trigger at the very top draws one page, not the whole history", () => 
   fireEvent.scroll(element);
 
   expect(rows(view.container).length).toBe(40);
+});
+
+/*
+ * A PAGE ANSWERED BEFORE THE SCREEN DREW THAT IT WAS BEING READ STILL ASKS FOR THE NEXT ONE. React
+ * draws "reading" and the answer together then, so the transcript never sees the read go by. Seen in
+ * WebKit on a busy machine: a reader at the very top got one older page and no more, until they
+ * scrolled again.
+ */
+test("older pages keep coming to a reader at the very top, however fast each is answered", async () => {
+  const all = conversation(50);
+  const PAGE = 10;
+  function Reader() {
+    const [from, setFrom] = useState(all.length - PAGE);
+    return (
+      <ChatTranscript
+        messages={all.slice(from)}
+        older={
+          from === 0
+            ? undefined
+            : {
+                reading: false,
+                failed: false,
+                before: all[from]?.id ?? "",
+                load: () => setFrom((now) => Math.max(0, now - PAGE)),
+              }
+        }
+        restoring={false}
+      />
+    );
+  }
+  const view = render(<Reader />);
+  const element = viewport(view.container);
+  Object.defineProperty(element, "scrollHeight", {
+    configurable: true,
+    value: 5000,
+  });
+  Object.defineProperty(element, "scrollTop", {
+    configurable: true,
+    value: 0,
+    writable: true,
+  });
+
+  // Once: nothing scrolls after this, as for a reader resting at the top.
+  fireEvent.scroll(element);
+
+  await waitFor(() => expect(view.container.textContent).toContain("m text 0"));
 });
 
 /* A jump from the rail to a turn several pages up draws everything down to it, in one go. */
