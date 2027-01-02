@@ -158,6 +158,10 @@ import {
 } from "../src/live-run";
 import { type LiveStore, liveStore, useLive } from "../src/live-store";
 import { sendTagged } from "../src/main-chat/api";
+import {
+  ConversationMenu,
+  drawsConversationMenu,
+} from "../src/main-chat/conversation-menu";
 import { HandRows } from "../src/main-chat/hand-row-view";
 import { withoutHidden } from "../src/main-chat/hidden-messages";
 import {
@@ -208,10 +212,10 @@ import { readLiveCheckIn, TOLD_IT } from "../src/shared-copy/tool-name";
 import { transcriptHead } from "../src/shared-copy/transcript-head";
 import { isSteerLine, shownMessages } from "../src/shown-messages";
 import { useSkipApprovals } from "../src/skip-approvals";
-import { unsentSaid } from "../src/unsent";
 import { StepCard } from "../src/step-card";
 import { useToolNames } from "../src/tool-names";
 import { originLine, sentFrom } from "../src/turn-origin-line";
+import { unsentSaid } from "../src/unsent";
 import { useBrowserWaits } from "../src/use-browser-wait";
 import { useListedConversation } from "../src/use-listed-bots";
 import { useLoad } from "../src/use-load";
@@ -1925,6 +1929,24 @@ function PlainConversation({
             trailing={mainChat.actions}
           >
             {mainChat.title}
+          </HidingHeader>
+        ) : drawsConversationMenu(conversation, redesign.on) ? (
+          /*
+           * The new design's chat bar on any other conversation (an older chat or group, a task's own): the way back,
+           * its title, and its options at the end, Add people among them, as a subthread's bar
+           * (src/main-chat/conversation-menu.tsx).
+           */
+          <HidingHeader
+            shown={hiding.shown}
+            back={!inPane}
+            trailing={
+              <ConversationMenu
+                conversation={conversation}
+                addPeople={addPeople}
+              />
+            }
+          >
+            {mainChat.title ?? heading}
           </HidingHeader>
         ) : (
           <HidingHeader shown={hiding.shown} back={!inPane && !mainChat.back}>

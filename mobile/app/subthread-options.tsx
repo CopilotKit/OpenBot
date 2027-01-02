@@ -1,7 +1,11 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { authClient } from "../src/auth";
 import { Notice, ScrollScreen, SheetTitle } from "../src/components";
-import { chatMenuLabel, chatMenuRows } from "../src/main-chat/chat-menu";
+import {
+  barMenuKind,
+  chatMenuLabel,
+  chatMenuRows,
+} from "../src/main-chat/chat-menu";
 import { chatPlaceOf } from "../src/main-chat/place";
 import { backToBot, runChatRow } from "../src/main-chat/run-chat-row";
 import { queries } from "../src/queries";
@@ -29,15 +33,24 @@ export default function SubthreadOptions() {
   const conversation = read.data?.conversation;
   const place = conversation ? chatPlaceOf(conversation) : null;
   const leadId = place?.lead ?? conversation?.botIds[0];
+  /*
+   * A subthread, or any other conversation on the list (a shared one started from New chat, an older chat or group):
+   * every one has its own rows here, as on its bar (src/main-chat/chat-menu.ts `barMenuKind`).
+   * FOUND (1.5 restore, Jan 2027): this sheet drew its own rows only for a subthread, so a shared conversation's had
+   * no Leave group, Pin, Rename or Archive.
+   */
+  const kind = conversation ? barMenuKind(conversation) : "subthread";
   const own = useSubthreadMenu({
     conversation,
     leadId,
-    enabled: place?.kind === "subthread",
+    enabled: kind !== "main",
     leave: () => {
-      if (conversation && leadId) backToBot(conversation, leadId);
+      if (!conversation || !leadId) return;
+      if (kind === "subthread") backToBot(conversation, leadId);
+      else router.dismissTo("/");
     },
   });
-  const label = chatMenuLabel("subthread");
+  const label = chatMenuLabel(kind);
   if (!conversation || !leadId)
     return (
       <ScrollScreen>
@@ -45,13 +58,15 @@ export default function SubthreadOptions() {
         <Notice message={read.error || bots.error} />
       </ScrollScreen>
     );
-  const group = opensAs(conversation, false) === "group";
+  const opens = opensAs(conversation, offered);
+  const group = opens !== "one";
   const rows = chatMenuRows({
-    kind: "subthread",
+    kind,
     botName: bots.data?.find((bot) => bot.id === leadId)?.name ?? "the Bot",
     addPeople: offered && !group && own.input?.task !== true,
     files: deployment?.conversationFiles === true,
     group,
+    shared: opens === "shared",
     ...(own.input ? { subthread: own.input } : {}),
   });
   return (
@@ -68,6 +83,7 @@ export default function SubthreadOptions() {
             runOwn: own.run,
             appUrl: deployment?.appUrl,
             organizationId,
+            shared: opens === "shared",
           });
         }}
       />
