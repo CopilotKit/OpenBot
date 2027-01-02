@@ -118,11 +118,13 @@ export function BotWordsGallery({
         holding={false}
         onTakeControl={() => {}}
       />
-      <ComputerWaitEnded
-        title="Taken over and handed back"
-        done
-        reason={HELP}
-      />
     </View>
+  );
+}
+
+/** Where only one line fits: the note left under a step once the computer's request is over. */
+export function BotWordsLine() {
+  return (
+    <ComputerWaitEnded title="Taken over and handed back" done reason={HELP} />
   );
 }

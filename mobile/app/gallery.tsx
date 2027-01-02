@@ -75,7 +75,7 @@ import {
   SAMPLE_PAUSED,
   SAMPLE_QUESTIONS,
 } from "../src/dock/samples";
-import { BotWordsGallery } from "../src/dock/words-gallery";
+import { BotWordsGallery, BotWordsLine } from "../src/dock/words-gallery";
 import {
   type Answer,
   DrawnCard,
@@ -1081,6 +1081,9 @@ export default function Gallery() {
         </Part>
         <Part only={params.only} title="Bot words, computer" redesign>
           <BotWordsGallery show="computer" />
+        </Part>
+        <Part only={params.only} title="Bot words, one line" redesign>
+          <BotWordsLine />
         </Part>
 
         <Part only={params.only} title="Sheet title (Android)">
