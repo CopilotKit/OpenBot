@@ -361,7 +361,7 @@ async function guard({ context, location, preload }: GuardArgs) {
    * is open, where the app keeps no socket (`LiveUpdates`).
    */
   if (!preload && !needsOnboarding(user))
-    openEventsSocketEarly(user.id, context.queryClient);
+    openEventsSocketEarly(context.queryClient);
   /*
    * The last model list, Bots and apps this browser saw for this person, back in the cache before
    * any screen asks for them, so the composer and its model picker draw at once and refresh quietly
