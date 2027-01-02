@@ -505,7 +505,7 @@ test("a subtask its turn left behind says it never finished, and one the server 
 });
 
 /*
- * NOT STARTED IS NEVER BLOCKED. FOUND IN CANDIDATE 3 (EBNX14, 12 Dec 2026): helpers OpenBot's own
+ * NOT STARTED IS NEVER BLOCKED. SEEN IN REAL USE (EBNX14, 12 Dec 2026): helpers OpenBot's own
  * one-round rule declined read "Blocked" in red. Every reason the server codes, and an answer from a
  * server before the codes, reads "Not started" in the line's muted colour, opens to a sentence in the
  * person's words instead of the words written for the Bot, has no step count (it never ran), and

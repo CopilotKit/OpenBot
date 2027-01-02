@@ -10,7 +10,7 @@ setDefaultTimeout(15_000);
  * Guard: every virtualized list takes its scroll element from `useScrollParent`
  * (app/src/hooks/use-scroll-parent.ts), never from a ref's `.current`.
  *
- * FOUND ON STAGING (the 1.5 redesign, build 293): a phone's list showed For review and nothing
+ * SEEN IN REAL USE: a phone's list showed For review and nothing
  * under Subthreads, while a computer listed the same five subthreads from the same read. The rows'
  * virtualizer read its scroller from the list's ref, which React sets only after the layout effects
  * of what is inside it. Opened with its rows already read, the list bound to no scroller, measured a

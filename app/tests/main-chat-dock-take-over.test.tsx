@@ -291,7 +291,7 @@ test("from a main chat, Take over beside a subthread's request takes that subthr
 });
 
 /*
- * Staging builds 261 and 262 lost Take over in the main chat's dock: it was decided from the first page
+ * In real use the dock lost Take over in the main chat's dock: it was decided from the first page
  * of the main chat's subthreads, which leaves out older work and work handed out since the page was
  * read. Who drives is read from the subthread the request was raised in, by its id, as the driver
  * bar and the work item's menu read it.

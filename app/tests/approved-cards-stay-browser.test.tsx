@@ -25,7 +25,7 @@ import { test } from "./renderer-crash";
 /**
  * APPROVED CARDS STAY IN THE CONVERSATION, WITH THEIR ANSWER, THROUGH THE RESUME AND AFTER A RELOAD.
  *
- * Found on candidate 5 (staging, 12 Dec 2026), on GPT and on Claude alike, after a person allowed
+ * Seen in real use (12 Dec 2026), on GPT and on Claude alike, after a person allowed
  * several Slack posts at once (six on PX-51):
  * - every card left the conversation, with no "Allowed once" line where it had been: the answers
  *   folded into the turn's line with the Bot's own steps, and stayed folded after the answer;

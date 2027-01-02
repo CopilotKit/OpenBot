@@ -184,7 +184,7 @@ const seen = window as unknown as {
 };
 /*
  * `?deployment=503`: THE DEPLOYMENT READ ANSWERS 503 until the test lets it answer
- * (`window.answerDeployment()`), as the end-to-end run on staging build 311 had it: a plain 503, no
+ * (`window.answerDeployment()`), as it was seen in real use: a plain 503, no
  * sentence of OpenBot's and no Retry-After, as a proxy in front of a server that is down answers.
  * `window.deploymentRefused` counts the refusals, so a test sees the app ask again.
  */

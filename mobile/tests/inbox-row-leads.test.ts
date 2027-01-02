@@ -1,6 +1,6 @@
 /**
  * EVERY INBOX ROW ON THE PHONE HAS A MARK WHERE ITS BOT'S ORB GOES, never an empty slot or a neutral orb standing in
- * (staging, 1.5 build 351: the checks across Bots' rows had none). The Inbox's entries go through the phone's own
+ * (seen in real use: the checks across Bots' rows had none). The Inbox's entries go through the phone's own
  * pipeline (`fromChecks`, as ./use-inbox.ts reads them) and the rule every row reads (`rowLead`, shared with the web):
  * each kind the checks across Bots raise leads with their mark, each kind with no Bot named leads with the mark of
  * what it is, and the person's own Bot's leads with its orb. Every row the phone draws leads through `RowLead`.

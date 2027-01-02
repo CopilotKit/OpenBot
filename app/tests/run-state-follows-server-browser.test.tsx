@@ -20,7 +20,7 @@ import { test } from "./renderer-crash";
 /**
  * THE PAGE'S RUN STATE FOLLOWS THE SERVER'S, WHEN A RUN'S EVENTS STALL OR COME LATE.
  *
- * FOUND ON CANDIDATE 4, 12 DEC 2026, while the service that carries a run's events stalled for five
+ * SEEN IN REAL USE, 12 DEC 2026, while the service that carries a run's events stalled for five
  * minutes (13:54 to 13:59 PT) and the server failed the runs it could not deliver ("Timed out trying
  * to durably deliver runner events"). The page fell out of step with the run four ways:
  * - it stayed on "Thinking", with nothing said, while nothing of the run reached it;
@@ -635,8 +635,8 @@ describe.skipIf(!asked)(
         }, 90_000);
 
         /*
-         * A RUN GOING THAT SAYS NOTHING, ON A SOCKET THAT ANSWERS, IS A BOT THINKING. Found on
-         * candidate 5 (12 Dec 2026): "Reconnecting…" stood on the turn's line through every model call
+         * A RUN GOING THAT SAYS NOTHING, ON A SOCKET THAT ANSWERS, IS A BOT THINKING. Seen in
+         * real use (12 Dec 2026): "Reconnecting…" stood on the turn's line through every model call
          * over the quiet period, and for half a minute after six approvals, with nothing dropped.
          */
         test(`a run going that says nothing on a socket that answers is never said as reconnecting, then streams on, in ${engine}, ${window.width}px`, async () => {

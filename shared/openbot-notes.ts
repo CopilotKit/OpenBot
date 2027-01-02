@@ -2,7 +2,10 @@
  * The notes OpenBot writes onto a tool's result for the model, and every app's way of reading a
  * result without them.
  *
- * Four notes reach a result today, and one result can be a pointer instead (below):
+ * Five notes reach a result today, and one result can be a pointer instead (below):
+ * - on an app's answer the person's app draws as a card of its own (a calendar's events, emails):
+ *   "Shown to the person as a card above your reply: 3 calendar events. …" (`SHOWN_CARD_OPENING`,
+ *   the server), at the end of OpenBot's outcome line, as an answer's `openbot_note` field, or last;
  * - after the screen guide's answer, the definitions of the tools it named that the Bot doesn't hold
  *   ("The tools this answer names are not among the tools you can call directly: …",
  *   `GUIDE_TOOLS_OPENING`, the backend's `withGuideDefinitions`), to the end of the result;
@@ -40,6 +43,14 @@ export const STEER_MARK = "[OpenBot: you are repeating yourself]";
 export const UNSEEN_CARD_OPENING = "No card is shown to the person for this.";
 
 /**
+ * What the note on an app's answer that the person's app draws as its own card starts with
+ * (`connector-results.ts`): what the card shows, so the Bot's words give the takeaway and don't list
+ * it again, as ChatGPT's apps guidelines ask of a reply beside a widget.
+ */
+export const SHOWN_CARD_OPENING =
+  "Shown to the person as a card above your reply:";
+
+/**
  * What the definitions after the screen guide's answer start with: the tools it named that the Bot
  * holds no definition of, and how to call them (`withGuideDefinitions` in the backend's
  * tool-search.ts). They run to the end of the result.
@@ -56,6 +67,12 @@ const STEER_NOTE = /\s*\[OpenBot: you are repeating yourself\][^\n]*\s*$/;
 /** One line, last, after a blank line. */
 const UNSEEN_CARD_NOTE =
   /\s*No card is shown to the person for this\.[^\n]*\s*$/;
+/** At the end of OpenBot's outcome line, where `withNote` puts it on an app's answer. */
+const SHOWN_CARD_ON_OUTCOME =
+  /^((?:Ran|Partly ran|Already done): [^\n]*?) Shown to the person as a card above your reply:[^\n]*/;
+/** Or one line, last, after a blank line, on an answer with no outcome line. */
+const SHOWN_CARD_NOTE =
+  /\s*Shown to the person as a card above your reply:[^\n]*\s*$/;
 
 /** The field the server gives the card's note in an answer that is a JSON object (`withNote`). */
 const NOTE_FIELD = "openbot_note";
@@ -70,7 +87,13 @@ function withoutNotes(text: string, card = true): string {
     .replace(STEER_NOTE, "")
     .replace(GUIDE_TOOLS_NOTE, "");
   if (!card) return outer;
-  return withoutNoteField(outer) ?? outer.replace(UNSEEN_CARD_NOTE, "");
+  return (
+    withoutNoteField(outer) ??
+    outer
+      .replace(SHOWN_CARD_ON_OUTCOME, "$1")
+      .replace(SHOWN_CARD_NOTE, "")
+      .replace(UNSEEN_CARD_NOTE, "")
+  );
 }
 
 /**
@@ -95,7 +118,9 @@ function withoutNoteField(text: string): string | undefined {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
     return undefined;
   const { [NOTE_FIELD]: note, ...answer } = parsed as Record<string, unknown>;
-  return typeof note === "string" && note.startsWith(UNSEEN_CARD_OPENING)
+  return typeof note === "string" &&
+    (note.startsWith(UNSEEN_CARD_OPENING) ||
+      note.startsWith(SHOWN_CARD_OPENING))
     ? JSON.stringify(answer)
     : text;
 }
@@ -127,6 +152,7 @@ export function withoutOpenBotNotes(text: string): string {
     !text.includes(ALREADY_FETCHED_OPENING) &&
     !text.includes(STEER_MARK) &&
     !text.includes(UNSEEN_CARD_OPENING) &&
+    !text.includes(SHOWN_CARD_OPENING) &&
     !text.includes(GUIDE_TOOLS_OPENING)
   )
     return text;

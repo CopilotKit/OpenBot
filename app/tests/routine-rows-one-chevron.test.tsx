@@ -34,7 +34,7 @@ import { settleReactWork } from "./settle-react-work";
  * EVERY ROUTINE ROW ENDS IN ITS ONE CHEVRON, IN ONE COLUMN. A routine whose run waits on the person
  * says so in its line ("Waiting for your decision · 2 runs skipped") and opens its view, where Review
  * run is. Before, it drew a second icon after its chevron (Review run as an arrow), so its chevron sat
- * left of every other row's (post-ready E2E on staging 356). The design's list row has no quick
+ * left of every other row's (seen in real use). The design's list row has no quick
  * action beside it while a run waits (the prototype's `recordRow`).
  *
  * Drawn in the app's own views, Routines for all Bots and a Bot's Routines tab, against a stand-in

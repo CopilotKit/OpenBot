@@ -176,7 +176,7 @@ export function useScopeFromUrl(): ShellScope {
   )
     return { kind: "bot", botId: agent };
   /*
-   * FOUND ON STAGING (1.5, E2E 354): a subthread the checks across Bots worked a finding in opened in
+   * SEEN IN REAL USE: a subthread the checks across Bots worked a finding in opened in
    * their Bot's own list, headed "Chat with Checks across Bots" with New Subthread, a chat the new
    * design has nowhere. Their Bot leads no list (`listed.shows`), so it opens in Home's. Until
    * whose Bot that is has been read, no Bot leads: the shell keeps the list it had (`last`), and

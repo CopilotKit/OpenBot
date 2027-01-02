@@ -9,7 +9,7 @@ import type { Conversation } from "../api/generated/model";
 import { serverUrl } from "../auth";
 import type { SubthreadMenuId } from "../subthreads/menu";
 import { chatExtraPlace } from "./chat-extras";
-import type { ChatMenuRowId } from "./chat-menu";
+import { type ChatMenuRowId, peopleRowScreen } from "./chat-menu";
 import { newSubthreadHref } from "./new-subthread";
 
 const OWN: readonly ChatMenuRowId[] = [
@@ -41,8 +41,11 @@ export function runChatRow(
     runOwn,
     appUrl,
     organizationId,
+    shared = false,
   }: {
     conversation: Conversation;
+    /** It opens as a shared conversation for this person: People in this group is its people, not a group's details. */
+    shared?: boolean;
     /** The chat's own Bot. */
     leadId: string;
     /** The subthread's own rows (src/subthreads/use-subthread-menu.ts). */
@@ -64,9 +67,9 @@ export function runChatRow(
       params: { channelId: conversation.id },
     });
   else if (row === "people-in-group")
-    // A group's details, as its header opens them: the Bots in it, and starting a shared conversation with them.
+    // As its heading opens them (./chat-menu.ts `peopleRowScreen`).
     router.push({
-      pathname: "/conversation-info",
+      pathname: peopleRowScreen(shared),
       params: { channelId: conversation.id },
     });
   else if (

@@ -13,8 +13,16 @@
  * with its count and why: a file may only go down from there, and every other file holds none. A change that adds one fails scripts/public-text.test.ts; say what
  * the code does instead (the server, its API, the published image).
  *
+ * RUN NUMBERS. Nor does its text carry the number of a test deploy or a test run of the closed back
+ * end: a staging build ("build 358"), an end-to-end run ("E2E 360"), a release candidate ("candidate
+ * 237", "rc 239") or a build's stamp. They say nothing a reader here can use. Say what was seen
+ * instead ("Seen in real use: ..."). Dates, versions ("1.5", "1.5.0-rc.2") and "E2E" alone are fine.
+ * No file holds one, and neither does the message of a commit not yet on any remote branch, so a
+ * branch is checked before it is pushed and pushed history is never in question.
+ *
  * Usage:
- *   bun scripts/public-text.ts             each file over its baseline, and the line; exits 1 on any
+ *   bun scripts/public-text.ts             each file over its baseline, each run number in the tree
+ *                                          and in new commits' messages, and the line; exits 1 on any
  *   bun scripts/public-text.ts baseline    writes the baseline from the tree as it is (only to shrink it)
  *   bun scripts/public-text.ts text        the pull request's title and description (CI's `release note`
  *                                          job): exits 1 on any
@@ -63,31 +71,113 @@ export function mentions(text: string): number[] {
   return lines;
 }
 
+const MONTH = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b";
+/**
+ * A run's or a build's number, never a date's, a version's, a count's or a size's: "358", "36x",
+ * "#3632", never "2026-12-07", "1.5", "3,352", "12 Dec".
+ */
+const number = (least: number) =>
+  `#?(?!\\d{4}-\\d{2})\\d{${least},4}x?\\b(?![.,:/]\\d)(?!\\s+${MONTH})`;
+const RUN_NUMBERS = [
+  // A staging build: "build 358", "BUILD 305", "builds 332 to 340", "build 36x".
+  new RegExp(`\\bbuilds?\\s+${number(2)}`, "i"),
+  // An end-to-end run: "E2E 360", "staging E2E 309-310".
+  new RegExp(`\\be2e\\b[\\s,(]*${number(2)}`, "i"),
+  // Staging by its number: "staging 361", "staging (1.5, 244)", "staging (#3632".
+  new RegExp(`\\bstaging\\b[\\s,(]*(?:1\\.\\d+[\\s,]+)?${number(2)}`, "i"),
+  // A release candidate: "candidate 237", "Candidate 2 on staging", "rc 239".
+  new RegExp(`\\bcandidates?\\s+${number(1)}`, "i"),
+  new RegExp(`\\brc\\s+${number(2)}`, "i"),
+  // A build's stamp: "staging-20261205-79", "candidate-20261213-123".
+  /\b(?:staging|candidate)-\d{8}-\d+\b/i,
+];
+
+/** The lines of a text with a staging build's or a test run's number in them, by line number (from 1). */
+export function runNumbers(text: string): number[] {
+  const lines: number[] = [];
+  text.split("\n").forEach((line, index) => {
+    if (RUN_NUMBERS.some((pattern) => pattern.test(line)))
+      lines.push(index + 1);
+  });
+  return lines;
+}
+
 export const ROOT = join(import.meta.dir, "..");
 export const BASELINE = ".github/public-text-baseline.json";
 /** The check's own files: the hashes, and the baseline's paths. */
 const SELF = new Set(["scripts/public-text.ts", BASELINE]);
+/**
+ * Files the run-number check leaves to others: its own test, whose examples must carry one, and the
+ * changelog, which the release writes from pull requests' descriptions (checked by `text`).
+ */
+const NUMBERS_SELF = new Set([
+  ...SELF,
+  "scripts/public-text.test.ts",
+  "CHANGELOG.md",
+]);
 
 /** Binary as git judges it: a NUL in the first 8000 bytes. A NUL further in is still text. */
 const binary = (text: string) => text.slice(0, 8000).includes("\u0000");
 
-/** Every tracked file's count of mentions, text files only, the check's own left out. */
-export function count(root = ROOT): Record<string, number> {
+/** Every tracked text file and its text, those in `skip` left out. */
+function* trackedText(
+  root: string,
+  skip: Set<string>,
+): Generator<[string, string]> {
   const listed = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: root });
-  const counts: Record<string, number> = {};
   for (const path of listed.stdout.toString().split("\0").filter(Boolean)) {
-    if (SELF.has(path)) continue;
+    if (skip.has(path)) continue;
     let text: string;
     try {
       text = readFileSync(join(root, path), "utf8");
     } catch {
       continue; // a submodule or a path git lists that is not a file here
     }
-    if (binary(text)) continue;
+    if (!binary(text)) yield [path, text];
+  }
+}
+
+/** Every tracked file's count of mentions, text files only, the check's own left out. */
+export function count(root = ROOT): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const [path, text] of trackedText(root, SELF)) {
     const found = mentions(text).length;
     if (found) counts[path] = found;
   }
   return counts;
+}
+
+/** Every tracked file with a run number, and its lines: `path:line`. None is allowed. */
+export function numbered(root = ROOT): string[] {
+  const found: string[] = [];
+  for (const [path, text] of trackedText(root, NUMBERS_SELF))
+    for (const line of runNumbers(text)) found.push(`${path}:${line}`);
+  return found;
+}
+
+/**
+ * The commits on HEAD not yet on any remote branch, each with what is wrong with its message: a run
+ * number, or a name that is not public. A pushed commit is never listed, so nothing here asks for
+ * pushed history to be rewritten; reword a listed one (`git commit --amend`, or a rebase) before
+ * pushing.
+ */
+export function newCommitMessages(root = ROOT): string[] {
+  const log = Bun.spawnSync(
+    ["git", "log", "--format=%H%x00%B%x01", "HEAD", "--not", "--remotes"],
+    { cwd: root },
+  );
+  if (log.exitCode !== 0) return []; // no commits yet
+  const found: string[] = [];
+  for (const entry of log.stdout.toString().split("\u0001")) {
+    const [sha, message] = entry.trim().split("\u0000") as [string, string?];
+    if (!sha || message === undefined) continue;
+    const why = [
+      ...(runNumbers(message).length ? ["a run number"] : []),
+      ...(mentions(message).length ? ["a name that is not public"] : []),
+    ];
+    if (why.length) found.push(`${sha.slice(0, 12)}: ${why.join(" and ")}`);
+  }
+  return found;
 }
 
 /** A file allowed its mentions, how many, and why they cannot go. */
@@ -141,12 +231,18 @@ if (import.meta.main) {
     const event = JSON.parse(
       readFileSync(process.env.GITHUB_EVENT_PATH ?? "", "utf8"),
     );
-    const lines = mentions(
-      pullRequestText(event, process.env.GITHUB_REPOSITORY ?? ""),
-    );
+    const text = pullRequestText(event, process.env.GITHUB_REPOSITORY ?? "");
+    const lines = mentions(text);
     if (lines.length) {
       console.log(
         `::error title=Public text::The pull request's title or description names something that is not public (lines ${[...new Set(lines)].join(", ")}). A squash merge makes it the commit message on main: say what the change does instead, and edit the description.`,
+      );
+      process.exit(1);
+    }
+    const numbers = runNumbers(text);
+    if (numbers.length) {
+      console.log(
+        `::error title=Public text::The pull request's title or description carries a staging build's or a test run's number (lines ${numbers.join(", ")}). Say in words what was seen instead, and edit the description.`,
       );
       process.exit(1);
     }
@@ -185,5 +281,17 @@ if (import.meta.main) {
       `::error file=${path},line=${lines[0]}::Names something that is not public (lines ${lines.join(", ")}): say what the code does instead.`,
     );
   }
-  process.exit(problems.length ? 1 : 0);
+  const inTree = numbered();
+  for (const place of inTree) {
+    const [path, line] = place.split(":") as [string, string];
+    console.log(
+      `::error file=${path},line=${line}::Carries a staging build's or a test run's number: say what was seen instead ("Seen in real use: ...").`,
+    );
+  }
+  const commits = newCommitMessages();
+  for (const commit of commits)
+    console.log(
+      `::error title=Commit message::${commit}. Reword the commit before pushing: say what changed and why, in words.`,
+    );
+  process.exit(problems.length || inTree.length || commits.length ? 1 : 0);
 }
