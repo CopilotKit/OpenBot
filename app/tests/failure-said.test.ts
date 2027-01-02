@@ -1,6 +1,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { type Offence, offenceList } from "../../tests/support/offences";
 
 // It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
@@ -121,16 +122,37 @@ function bypasses(text: string): number[] {
   return [...new Set(lines)].sort((a, b) => a - b);
 }
 
+/** Every place in every file that draws or keeps an error's words around the shared rule. */
+function raw(texts: Record<string, string>): Offence[] {
+  return Object.entries(texts).flatMap(([file, text]) => {
+    const lines = text.split("\n");
+    return bypasses(text).map((line) => ({
+      file,
+      line,
+      rule: `${lines[line - 1]?.trim()}  (say it through failureSaid(error), keep the error itself)`,
+    }));
+  });
+}
+
 describe("an error's own words", () => {
   test("are drawn through failureSaid on every page, and kept whole until then", () => {
-    const raw: string[] = [];
-    for (const file of sources(SRC)) {
-      const text = readFileSync(file, "utf8");
-      const lines = text.split("\n");
-      for (const line of bypasses(text))
-        raw.push(`${relative(SRC, file)}:${line}: ${lines[line - 1]?.trim()}`);
-    }
-    expect(raw).toEqual([]);
+    const texts = Object.fromEntries(
+      sources(SRC).map((file) => [
+        relative(SRC, file),
+        readFileSync(file, "utf8"),
+      ]),
+    );
+    expect(offenceList(raw(texts))).toEqual([]);
+  });
+
+  test("it names every place in every file, sorted", () => {
+    const twice =
+      "<p>{delivery.error.message}</p>\nconst a = 1;\n<p>{failure.message}</p>";
+    expect(
+      offenceList(raw({ "z.tsx": twice, "a.tsx": twice })).map(
+        (offence) => offence.split(": ")[0],
+      ),
+    ).toEqual(["a.tsx:1", "a.tsx:3", "z.tsx:1", "z.tsx:3"]);
   });
 
   test("the scan finds the shapes it is meant to", () => {

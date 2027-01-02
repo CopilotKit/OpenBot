@@ -1,6 +1,11 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  linesOf,
+  type Offence,
+  offenceList,
+} from "../../tests/support/offences";
 
 // It runs git to list the sources, then reads each one (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
@@ -291,26 +296,99 @@ function sources(): string[] {
     );
 }
 
-describe("browser storage is written only when something changes", () => {
-  test("no persister that saves on every change to the app's data", () => {
-    const using = sources().filter((file) =>
-      SAVE_ON_EVERY_CHANGE.test(readFileSync(join(ROOT, file), "utf8")),
+/** Every import of a persister that saves on every change, with its line. */
+function persisters(texts: Record<string, string>): Offence[] {
+  return Object.entries(texts).flatMap(([file, text]) =>
+    linesOf(text, new RegExp(SAVE_ON_EVERY_CHANGE.source, "g")).map((line) => ({
+      file,
+      line,
+      rule: "imports a persister that saves on every change to the app's data: save a kept list when its answer changes (lib/persisted-reads.ts)",
+    })),
+  );
+}
+
+/**
+ * Every file whose Web Storage writes differ from WRITERS: one not listed, one with more or fewer
+ * calls than listed (with the line of each call), and one listed that writes no more.
+ */
+function unlistedWrites(
+  texts: Record<string, string>,
+  writers: Record<string, { calls: number }> = WRITERS,
+): Offence[] {
+  const found: Offence[] = [];
+  for (const [file, text] of Object.entries(texts)) {
+    const lines = linesOf(text, /\.setItem\(/g);
+    const listed = writers[file]?.calls ?? 0;
+    // A listed file that writes none is named once, below.
+    if (lines.length === listed || lines.length === 0) continue;
+    const calls = `${lines.length} .setItem( call${lines.length === 1 ? "" : "s"} (line${lines.length === 1 ? "" : "s"} ${lines.join(", ")})`;
+    found.push(
+      listed === 0
+        ? {
+            file,
+            rule: `writes Web Storage, ${calls}, and is not listed: list it in WRITERS with what makes it write`,
+          }
+        : {
+            file,
+            rule: `${calls}, ${listed} listed in WRITERS: list the new one with what makes it write, or bring the count down`,
+          },
     );
-    expect(using).toEqual([]);
+  }
+  for (const file of Object.keys(writers))
+    if (!(file in texts) || !/\.setItem\(/.test(texts[file] ?? ""))
+      found.push({
+        file,
+        rule: "is listed in WRITERS but writes no Web Storage: take it off the list",
+      });
+  return found;
+}
+
+/** Each source's text, by its path from the root. */
+function texts(): Record<string, string> {
+  return Object.fromEntries(
+    sources()
+      .filter((file) => file !== "shared/browser-storage.ts")
+      .map((file) => [file, readFileSync(join(ROOT, file), "utf8")]),
+  );
+}
+
+describe("browser storage is written only when something changes", () => {
+  const read = texts();
+
+  test("no persister that saves on every change to the app's data", () => {
+    expect(offenceList(persisters(read))).toEqual([]);
   });
 
   test("every place that writes localStorage or sessionStorage is listed with what makes it write", () => {
-    const found: Record<string, number> = {};
-    for (const file of sources()) {
-      if (file === "shared/browser-storage.ts") continue;
-      const calls = readFileSync(join(ROOT, file), "utf8").match(
-        /\.setItem\(/g,
-      );
-      if (calls) found[file] = calls.length;
-    }
-    const listed = Object.fromEntries(
-      Object.entries(WRITERS).map(([file, { calls }]) => [file, calls]),
-    );
-    expect(found).toEqual(listed);
+    expect(offenceList(unlistedWrites(read))).toEqual([]);
+  });
+
+  test("it names every file that breaks either rule, with the line of each write, sorted", () => {
+    const persister = `import { persistQueryClient } from "@tanstack/react-query-persist-client";\n`;
+    expect(
+      offenceList(
+        persisters({ "app/src/z.ts": persister, "app/src/a.ts": persister }),
+      ).map((offence) => offence.split(": ")[0]),
+    ).toEqual(["app/src/a.ts:1", "app/src/z.ts:1"]);
+    const writes = `const a = 1;\nlocalStorage.setItem("a", "1");\nsessionStorage.setItem("b", "2");\n`;
+    expect(
+      offenceList(
+        unlistedWrites(
+          {
+            "app/src/z-unlisted.ts": writes,
+            "app/src/a-more.ts": writes,
+            "app/src/b-gone.ts": "const a = 1;\n",
+          },
+          {
+            "app/src/a-more.ts": { calls: 1 },
+            "app/src/b-gone.ts": { calls: 1 },
+          },
+        ),
+      ).map((offence) => offence.split(" listed")[0]),
+    ).toEqual([
+      "app/src/a-more.ts: 2 .setItem( calls (lines 2, 3), 1",
+      "app/src/b-gone.ts: is",
+      "app/src/z-unlisted.ts: writes Web Storage, 2 .setItem( calls (lines 2, 3), and is not",
+    ]);
   });
 });

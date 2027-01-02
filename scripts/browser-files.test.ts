@@ -8,12 +8,16 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { type Offence, offenceList } from "../tests/support/offences";
 import {
   BROWSER_JOBS,
   browserFilesAt,
   browserJobOf,
   CHROMIUM_ONLY,
+  crossBrowserOffences,
+  harnessClockOffences,
   IN_NO_JOB,
+  listedJobOffences,
 } from "./browser-files";
 import { LONG_BY_DESIGN } from "./browser-timings";
 import { resolver } from "./ci-affected";
@@ -62,21 +66,9 @@ describe("each real-browser job's files, found in this tree", () => {
     // The list runs once per engine. A file that ignored the selection ran in full in both runs:
     // artifacts-screens, the slowest file, twice. And WebKit on Linux crashes its own renderer under
     // CI's load: every file it runs takes `test` from renderer-crash.ts, which runs such a test again.
-    for (const file of lists["app-browser-webkit"]) {
-      const source = read(file) ?? "";
-      expect({
-        file,
-        selects:
-          /OPENBOT_APP_ENGINES|launchBrowserEngines|ownBrowsersAsked/.test(
-            source,
-          ),
-        retries:
-          file === "app/tests/renderer-crash.test.ts" ||
-          /^import\s*\{[^}]*\btest\b[^}]*\}\s*from\s*"\.\/renderer-crash";/m.test(
-            source,
-          ),
-      }).toEqual({ file, selects: true, retries: true });
-    }
+    expect(
+      offenceList(crossBrowserOffences(lists["app-browser-webkit"], read)),
+    ).toEqual([]);
   });
 
   test("every job's file runs its tests on the harness's clock: `test` and `setDefaultTimeout` from it, never from bun:test", () => {
@@ -92,29 +84,11 @@ describe("each real-browser job's files, found in this tree", () => {
     };
     // The browser extension's tests are left on bun's own `test`: that extension is not worked on.
     const leftAsTheyAre = (file: string) => file.startsWith("extension/");
-    const names = (source: string, from: RegExp) =>
-      [...source.matchAll(/^import\s*\{([^}]*)\}\s*from\s*"([^"]+)";/gm)]
-        .filter(([, , path]) => from.test(path ?? ""))
-        .flatMap(([, list]) => (list ?? "").split(","))
-        .map((name) => name.trim().split(/\s+as\s+/)[0])
-        .filter(Boolean);
     const checked = BROWSER_JOBS.flatMap(fromRoot).filter(
       (file) => !(file in EXEMPT) && !leftAsTheyAre(file),
     );
     expect(checked.length).toBeGreaterThan(300);
-    for (const file of checked) {
-      const source = read(file) ?? "";
-      expect({
-        file,
-        fromBun: names(source, /^bun:test$/).filter((name) =>
-          ["test", "it", "setDefaultTimeout"].includes(name ?? ""),
-        ),
-        harnessTest: names(
-          source,
-          /(^|\/)(renderer-crash|tests\/support\/browser-test)$/,
-        ).includes("test"),
-      }).toEqual({ file, fromBun: [], harnessTest: true });
-    }
+    expect(offenceList(harnessClockOffences(checked, read))).toEqual([]);
     // Each exemption is a file a job runs.
     const all = BROWSER_JOBS.flatMap(fromRoot);
     expect(Object.keys(EXEMPT).filter((file) => !all.includes(file))).toEqual(
@@ -123,25 +97,8 @@ describe("each real-browser job's files, found in this tree", () => {
   });
 
   test("Chromium only holds files that are here and could choose their engines, so it only shrinks", () => {
-    for (const file of CHROMIUM_ONLY) {
-      expect({ file, job: browserJobOf(file, read) }).toEqual({
-        file,
-        job: "app-browser",
-      });
-      expect({
-        file,
-        selects:
-          /OPENBOT_APP_ENGINES|launchBrowserEngines|ownBrowsersAsked/.test(
-            read(file) ?? "",
-          ),
-      }).toEqual({ file, selects: true });
-    }
+    expect(offenceList(listedJobOffences(read))).toEqual([]);
     expect(CHROMIUM_ONLY.size).toBeLessThanOrEqual(25);
-    for (const file of Object.keys(IN_NO_JOB))
-      expect({ file, job: browserJobOf(file, read) }).toEqual({
-        file,
-        job: undefined,
-      });
   });
 
   test("a test that runs through the browser switch is found as a browser test", () => {
@@ -213,12 +170,65 @@ describe("each real-browser job's files, found in this tree", () => {
     );
     // Name the switch where the file says how to run it, as every browser test does:
     //   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test <file>
-    expect(missed).toEqual([]);
-    for (const file of Object.keys(NOT_BROWSER))
-      expect({ file, job: browserJobOf(file, read) }).toEqual({
-        file,
-        job: undefined,
-      });
+    const offences: Offence[] = missed.map((file) => ({
+      file,
+      rule: "runs through the browser switch but no browser job runs it: name OPENBOT_APP_BROWSER where it says how to run it, or list it in NOT_BROWSER with why",
+    }));
+    for (const file of Object.keys(NOT_BROWSER)) {
+      const job = browserJobOf(file, read);
+      if (job !== undefined)
+        offences.push({
+          file,
+          rule: `is listed in NOT_BROWSER but runs in ${job}: take it off the list`,
+        });
+    }
+    expect(offenceList(offences)).toEqual([]);
+  });
+});
+
+describe("each rule names every file that breaks it, not only the first", () => {
+  // Two files break each rule: a loop that asserted file by file stopped at the first.
+  const onBun = `import { expect, setDefaultTimeout, test } from "bun:test";\n`;
+  const fixtures: Record<string, string> = {
+    "app/tests/a-card.test.tsx": `${onBun}process.env.OPENBOT_APP_BROWSER;\n`,
+    "app/tests/b-card.test.tsx": `${onBun}process.env.OPENBOT_APP_BROWSER;\n`,
+  };
+  const fixture = (path: string) => fixtures[path];
+  const files = Object.keys(fixtures);
+
+  test("the cross-browser list", () => {
+    const found = offenceList(crossBrowserOffences(files, fixture));
+    expect(found.filter((o) => o.includes("opens every engine"))).toHaveLength(
+      2,
+    );
+    expect(found.filter((o) => o.includes("renderer-crash"))).toHaveLength(2);
+    expect(found.map((o) => o.split(":")[0])).toEqual([
+      "app/tests/a-card.test.tsx",
+      "app/tests/a-card.test.tsx",
+      "app/tests/b-card.test.tsx",
+      "app/tests/b-card.test.tsx",
+    ]);
+  });
+
+  test("the harness's clock, with the line each takes bun's from", () => {
+    const found = offenceList(harnessClockOffences(files, fixture));
+    expect(
+      found
+        .filter((o) => o.includes(" from bun:test:"))
+        .map((o) => o.split(" from bun:test:")[0]),
+    ).toEqual([
+      "app/tests/a-card.test.tsx:1: takes setDefaultTimeout, test",
+      "app/tests/b-card.test.tsx:1: takes setDefaultTimeout, test",
+    ]);
+    expect(found).toHaveLength(4);
+  });
+
+  test("the written lists", () => {
+    const found = offenceList(listedJobOffences(fixture, files, files));
+    // Listed as Chromium only, neither could choose its engines; listed in no job, both run in one.
+    expect(found.filter((o) => o.includes("cannot choose"))).toHaveLength(2);
+    expect(found.filter((o) => o.includes("IN_NO_JOB"))).toHaveLength(2);
+    expect(found).toHaveLength(4);
   });
 });
 

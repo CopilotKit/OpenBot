@@ -2,6 +2,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { type Offence, offenceList } from "../tests/support/offences";
 import { readsOnce } from "./browser-settle";
 
 /**
@@ -19,12 +20,16 @@ const ROOT = join(import.meta.dir, "..");
 const DRIVES_A_BROWSER =
   /playwright-core|from "playwright"|@playwright\/test|OPENBOT_APP_BROWSER/;
 
-/** Each unexplained read taken once in `text`, as `file:line method`. */
-function unexplained(file: string, text: string): string[] {
+/** Each unexplained read taken once in `text`. */
+function unexplained(file: string, text: string): Offence[] {
   if (!DRIVES_A_BROWSER.test(text)) return [];
   return readsOnce(file, text)
     .filter((read) => !read.explained)
-    .map((read) => `${file}:${read.line} ${read.method}`);
+    .map((read) => ({
+      file,
+      line: read.line,
+      rule: `${read.method}() read once and judged: await expectSettled(() => ...) reads until it holds, or say why one moment is the point on an "// at once:" comment above it`,
+    }));
 }
 
 test("no assertion in browser code judges a read of the page taken once, unless it says why", () => {
@@ -35,7 +40,7 @@ test("no assertion in browser code judges a read of the page taken once, unless 
   )
     .split("\0")
     .filter((file) => file && !file.startsWith("scripts/browser-settle"));
-  const found: string[] = [];
+  const found: Offence[] = [];
   for (const file of tracked) {
     let text: string;
     try {
@@ -45,7 +50,23 @@ test("no assertion in browser code judges a read of the page taken once, unless 
     }
     found.push(...unexplained(file, text));
   }
-  expect(found).toEqual([]);
+  expect(offenceList(found)).toEqual([]);
+});
+
+test("it names every read taken once, in every file, sorted", () => {
+  const browser = `import { chromium } from "playwright-core";\n`;
+  const twice = `${browser}expect(await a.count()).toBe(0);\nexpect(await b.isVisible()).toBe(true);\n`;
+  expect(
+    offenceList([
+      ...unexplained("z.test.ts", twice),
+      ...unexplained("a.test.ts", twice),
+    ]).map((offence) => offence.split(" read once")[0]),
+  ).toEqual([
+    "a.test.ts:2: count()",
+    "a.test.ts:3: isVisible()",
+    "z.test.ts:2: count()",
+    "z.test.ts:3: isVisible()",
+  ]);
 });
 
 test("the rule, on the shapes it meets", () => {

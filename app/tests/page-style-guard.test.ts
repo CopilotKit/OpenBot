@@ -1,6 +1,12 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import {
+  lineAt,
+  linesOf,
+  type Offence,
+  offenceList,
+} from "../../tests/support/offences";
 
 // It reads directory trees, which grow with the repository (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
@@ -41,35 +47,52 @@ const READS_A_BOX_AT_ONCE = /\.boundingBox\(/;
 const CALLS_ITSELF =
   /function\s+([A-Za-z_$][\w$]*)\s*\([^)]*\)[^{]*\{\s*(?:return\s+)?(?:await\s+)?\1\s*\(/;
 
-/** The source without its comments, so a comment that names one is not counted. */
+/**
+ * The source without its comments, so a comment that names one is not counted. A comment's line
+ * breaks stay, so a line found in what is left is the file's own line.
+ */
 function code(text: string): string {
   return text
-    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ""))
     .replace(/(^|[^:])\/\/.*$/gm, "$1");
 }
 
-/** What's wrong with a file's source, if anything. */
-function faults(source: string): string[] {
+/** The line each match of `pattern` in `text` starts on. */
+const at = (text: string, pattern: RegExp) =>
+  linesOf(text, new RegExp(pattern.source, "g"));
+
+/** What's wrong with a file's source, if anything, each with its line. */
+function faults(source: string): { line: number; rule: string }[] {
   const text = code(source);
-  const found: string[] = [];
-  if (GATHERS_PAGE_CLASSES.test(text))
-    found.push("gathers the page's classes: style(page) from ./page-style");
+  const found: { line: number; rule: string }[] = [];
+  for (const line of at(text, GATHERS_PAGE_CLASSES))
+    found.push({
+      line,
+      rule: "gathers the page's classes: style(page) from ./page-style",
+    });
   if (COMPILES_THE_APP(text))
-    found.push("compiles the app's stylesheet: stylesheet() from ./page-style");
-  if (STYLES_THROUGH_THE_HELPER.test(text) && READS_A_BOX_AT_ONCE.test(text))
-    found.push(
-      "reads boundingBox() at once: drawnBox(locator) from ./page-style",
-    );
+    for (const line of at(text, /from\s+["']tailwindcss["']/))
+      found.push({
+        line,
+        rule: "compiles the app's stylesheet: stylesheet() from ./page-style",
+      });
+  if (STYLES_THROUGH_THE_HELPER.test(text))
+    for (const line of at(text, READS_A_BOX_AT_ONCE))
+      found.push({
+        line,
+        rule: "reads boundingBox() at once: drawnBox(locator) from ./page-style",
+      });
   const itself = CALLS_ITSELF.exec(text);
   if (itself)
-    found.push(
-      `${itself[1]}() calls itself: import the helper under another name (style as styleApp)`,
-    );
+    found.push({
+      line: lineAt(text, itself.index),
+      rule: `${itself[1]}() calls itself: import the helper under another name (style as styleApp)`,
+    });
   return found;
 }
 
 function faulty(): string[] {
-  const found: string[] = [];
+  const found: Offence[] = [];
   for (const root of ROOTS) {
     const dir = join(REPO, root);
     for (const name of readdirSync(dir, {
@@ -81,10 +104,10 @@ function faulty(): string[] {
       const file = relative(REPO, path);
       if (file === HELPER || path === import.meta.path) continue;
       for (const fault of faults(readFileSync(path, "utf8")))
-        found.push(`${file}: ${fault}`);
+        found.push({ file, ...fault });
     }
   }
-  return found.sort();
+  return offenceList(found);
 }
 
 test("every browser test styles the page and reads its boxes through page-style.ts", () => {
@@ -116,11 +139,23 @@ test("the rule finds the old local style(page), and not a comment or the helper'
       await style(page);
     }`;
   expect(faults(shadowed)).toEqual([
-    "style() calls itself: import the helper under another name (style as styleApp)",
+    {
+      line: 1,
+      rule: "style() calls itself: import the helper under another name (style as styleApp)",
+    },
   ]);
   const wrapped = `import { style as styleApp } from "./page-style";
     async function style(page: Page) {
       await styleApp(page);
     }`;
   expect(faults(wrapped)).toEqual([]);
+});
+
+test("it names every read of a box at once, with its line, past a comment over two lines", () => {
+  const twice = `import { style } from "./page-style";
+    /* styled
+       first */
+    const a = await page.getByRole("radio").boundingBox();
+    const b = await page.getByRole("button").boundingBox();`;
+  expect(faults(twice).map(({ line }) => line)).toEqual([4, 5]);
 });

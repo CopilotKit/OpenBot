@@ -28,6 +28,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Offence } from "../tests/support/offences";
 import { LONG_BY_DESIGN } from "./browser-timings";
 import { isBrowserTest, isBunTest } from "./ci-changes";
 
@@ -142,6 +143,127 @@ export function browserFilesAt(job: BrowserJob, root = "."): string[] {
       return undefined;
     }
   });
+}
+
+/*
+ * The rules scripts/browser-files.test.ts holds every job's files to, each as a list of every file
+ * that breaks it (tests/support/offences.ts), so one run names all of them, not only the first.
+ */
+
+/** The line an import from `from` starts on, or undefined when there is none. */
+function importLine(source: string, from: RegExp): number | undefined {
+  for (const match of source.matchAll(
+    /^import\s*\{[^}]*\}\s*from\s*"([^"]+)";/gm,
+  ))
+    if (from.test(match[1] ?? ""))
+      return source.slice(0, match.index).split("\n").length;
+  return undefined;
+}
+
+/** The names a file imports from a module whose path matches `from`. */
+function importedNames(source: string, from: RegExp): string[] {
+  return [...source.matchAll(/^import\s*\{([^}]*)\}\s*from\s*"([^"]+)";/gm)]
+    .filter(([, , path]) => from.test(path ?? ""))
+    .flatMap(([, list]) => (list ?? "").split(","))
+    .map((name) => name.trim().split(/\s+as\s+/)[0] ?? "")
+    .filter(Boolean);
+}
+
+/**
+ * The cross-browser list runs once per engine, so each of its files opens only the engine its run
+ * selects, and takes `test` from renderer-crash.ts, which runs a test again when WebKit crashes its
+ * own renderer under CI's load.
+ */
+export function crossBrowserOffences(
+  files: readonly string[],
+  read: (path: string) => string | undefined,
+): Offence[] {
+  return files.flatMap((file) => {
+    const source = read(file) ?? "";
+    const found: Offence[] = [];
+    if (!choosesEngines(source))
+      found.push({
+        file,
+        rule: "runs in both engines' lists but opens every engine: open only the ones its run selects (OPENBOT_APP_ENGINES, launchBrowserEngines)",
+      });
+    if (
+      file !== "app/tests/renderer-crash.test.ts" &&
+      !/^import\s*\{[^}]*\btest\b[^}]*\}\s*from\s*"\.\/renderer-crash";/m.test(
+        source,
+      )
+    )
+      found.push({
+        file,
+        rule: 'runs in WebKit but does not take `test` from "./renderer-crash", which runs a test again when WebKit crashes its renderer',
+      });
+    return found;
+  });
+}
+
+/** The browser test harness: renderer-crash.ts in app/tests, tests/support/browser-test.ts elsewhere. */
+const HARNESS = /(^|\/)(renderer-crash|tests\/support\/browser-test)$/;
+
+/**
+ * Every job's file runs its tests on the harness's clock: `test` from the harness, and neither
+ * `test`, `it` nor `setDefaultTimeout` from bun:test, whose clock the harness cannot read.
+ */
+export function harnessClockOffences(
+  files: readonly string[],
+  read: (path: string) => string | undefined,
+): Offence[] {
+  return files.flatMap((file) => {
+    const source = read(file) ?? "";
+    const found: Offence[] = [];
+    const fromBun = importedNames(source, /^bun:test$/).filter((name) =>
+      ["test", "it", "setDefaultTimeout"].includes(name),
+    );
+    if (fromBun.length)
+      found.push({
+        file,
+        line: importLine(source, /^bun:test$/),
+        rule: `takes ${fromBun.join(", ")} from bun:test: take them from the browser test harness ("./renderer-crash" in app/tests, tests/support/browser-test.ts elsewhere), which keeps each test's time`,
+      });
+    if (!importedNames(source, HARNESS).includes("test"))
+      found.push({
+        file,
+        rule: 'does not take `test` from the browser test harness ("./renderer-crash" in app/tests, tests/support/browser-test.ts elsewhere)',
+      });
+    return found;
+  });
+}
+
+/**
+ * CHROMIUM_ONLY holds only files that are here, run in `app-browser` and could choose their engines;
+ * IN_NO_JOB only files no job runs.
+ */
+export function listedJobOffences(
+  read: (path: string) => string | undefined,
+  chromiumOnly: Iterable<string> = CHROMIUM_ONLY,
+  inNoJob: Iterable<string> = Object.keys(IN_NO_JOB),
+): Offence[] {
+  const found: Offence[] = [];
+  for (const file of chromiumOnly) {
+    const job = browserJobOf(file, read);
+    if (job !== "app-browser")
+      found.push({
+        file,
+        rule: `is listed in CHROMIUM_ONLY but runs in ${job ?? "no job"}: take it off the list`,
+      });
+    if (!choosesEngines(read(file)))
+      found.push({
+        file,
+        rule: "is listed in CHROMIUM_ONLY but cannot choose its engines: take it off the list",
+      });
+  }
+  for (const file of inNoJob) {
+    const job = browserJobOf(file, read);
+    if (job !== undefined)
+      found.push({
+        file,
+        rule: `is listed in IN_NO_JOB but runs in ${job}: take it off the list`,
+      });
+  }
+  return found;
 }
 
 /** The files of every list run from the root: all of BROWSER_JOBS but the desktop's. */

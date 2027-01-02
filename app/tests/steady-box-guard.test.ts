@@ -1,6 +1,11 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import {
+  linesOf,
+  type Offence,
+  offenceList,
+} from "../../tests/support/offences";
 
 // It reads directory trees, which grow with the repository (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
@@ -26,15 +31,29 @@ const PRESSES_AT_A_POINT =
 /** A box read as it is this moment. */
 const READS_A_BOX_AT_ONCE = /\.boundingBox\(/;
 
-/** The source without its comments, so a comment that names one is not counted. */
+/**
+ * The source without its comments, so a comment that names one is not counted. A comment's line
+ * breaks stay, so a line found in what is left is the file's own line.
+ */
 function code(text: string): string {
   return text
-    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ""))
     .replace(/(^|[^:])\/\/.*$/gm, "$1");
 }
 
+/** Each box a file reads at once, with its line, when the file presses at points. */
+function boxesReadAtOnce(file: string, text: string): Offence[] {
+  const source = code(text);
+  if (!PRESSES_AT_A_POINT.test(source)) return [];
+  return linesOf(source, /\.boundingBox\(/g).map((line) => ({
+    file,
+    line,
+    rule: "reads boundingBox() at once in a file that presses at points: steadyBox(locator) from tests/support/steady-box.ts",
+  }));
+}
+
 function readingBoxesAtOnce(): string[] {
-  const found: string[] = [];
+  const found: Offence[] = [];
   for (const root of ROOTS) {
     const dir = join(REPO, root);
     for (const name of readdirSync(dir, {
@@ -45,16 +64,28 @@ function readingBoxesAtOnce(): string[] {
       const path = join(dir, name);
       const file = relative(REPO, path);
       if (file === HELPER || path === import.meta.path) continue;
-      const source = code(readFileSync(path, "utf8"));
-      if (PRESSES_AT_A_POINT.test(source) && READS_A_BOX_AT_ONCE.test(source))
-        found.push(file);
+      found.push(...boxesReadAtOnce(file, readFileSync(path, "utf8")));
     }
   }
-  return found.sort();
+  return offenceList(found);
 }
 
 test("a test that presses at a point reads its boxes through steadyBox", () => {
   expect(readingBoxesAtOnce()).toEqual([]);
+});
+
+test("it names every box read at once, in every file, with its line, sorted", () => {
+  const twice = `await page.touchscreen.tap(1, 2);
+    /* read
+       then pressed */
+    const a = await one.boundingBox();
+    const b = await two.boundingBox();`;
+  expect(
+    offenceList([
+      ...boxesReadAtOnce("z.test.tsx", twice),
+      ...boxesReadAtOnce("a.test.tsx", twice),
+    ]).map((offence) => offence.split(": ")[0]),
+  ).toEqual(["a.test.tsx:4", "a.test.tsx:5", "z.test.tsx:4", "z.test.tsx:5"]);
 });
 
 test("the rule finds the touch test's old reading, and not a comment or the helper's way", () => {

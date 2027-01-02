@@ -459,8 +459,9 @@ export function timeoutProblems(path: string): string[] {
     ts.forEachChild(node, visit);
   };
   visit(source);
+  // Every line, never the first few and "...": one run names all there is to fix.
   const lines = (at: number[]) =>
-    `line ${at.slice(0, 5).join(", ")}${at.length > 5 ? ", ..." : ""}`;
+    `line${at.length === 1 ? "" : "s"} ${at.join(", ")}`;
   if (bare.length) {
     const ms = starts.browser ? "30_000" : "15_000";
     const does = starts.browser
@@ -496,8 +497,9 @@ export function testFiles(): string[] {
     .map((file) => join(ROOT, file));
 }
 
+/** Every problem in every file, sorted by file: all of them, so one run names all there is to fix. */
 export function allTimeoutProblems(files = testFiles()): string[] {
-  return [...new Set(files.flatMap((file) => timeoutProblems(file)))];
+  return [...new Set(files.flatMap((file) => timeoutProblems(file)))].sort();
 }
 
 if (import.meta.main) {

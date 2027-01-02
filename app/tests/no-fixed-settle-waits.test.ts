@@ -1,6 +1,11 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import {
+  linesOf,
+  type Offence,
+  offenceList,
+} from "../../tests/support/offences";
 
 // It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
@@ -197,37 +202,52 @@ function files(dir = TESTS): string[] {
   });
 }
 
-/** How many fixed waits each file holds. */
-function fixedWaits(): Record<string, number> {
+/** The lines of each file's fixed waits, for the files that hold any. */
+function fixedWaits(): Record<string, number[]> {
   const self = relative(TESTS, import.meta.path);
   return Object.fromEntries(
     files()
       .filter((file) => file !== self)
-      .map((file) => [
+      .map((file): [string, number[]] => [
         file,
-        (
-          readFileSync(join(TESTS, file), "utf8").match(
-            /\.waitForTimeout\(/g,
-          ) ?? []
-        ).length,
+        linesOf(readFileSync(join(TESTS, file), "utf8"), /\.waitForTimeout\(/g),
       ])
-      .filter(([, count]) => Number(count) > 0),
+      .filter(([, lines]) => lines.length > 0),
   );
+}
+
+/** Every file holding more fixed waits than it is allowed, with the line of each. */
+function overAllowed(waits: Record<string, number[]>): Offence[] {
+  return Object.entries(waits)
+    .filter(([file, lines]) => lines.length > (ALLOWED[file]?.most ?? 0))
+    .map(([file, lines]) => ({
+      file,
+      rule: `${lines.length} fixed wait${lines.length === 1 ? "" : "s"} (line${lines.length === 1 ? "" : "s"} ${lines.join(", ")}), ${ALLOWED[file]?.most ?? 0} allowed: wait with \`await still(page)\` from ./page-still, or list a wait that proves something does not happen in ALLOWED with why`,
+    }));
 }
 
 describe("browser tests wait for the page, not the clock", () => {
   test("no file waits a fixed time unless it is listed with why", () => {
-    const over = Object.entries(fixedWaits())
-      .filter(([file, count]) => count > (ALLOWED[file]?.most ?? 0))
-      .map(
-        ([file, count]) =>
-          `${file}: ${count} fixed wait${count === 1 ? "" : "s"}, ${ALLOWED[file]?.most ?? 0} allowed`,
-      )
-      .sort();
     expect(
-      over,
+      offenceList(overAllowed(fixedWaits())),
       "A fixed wait for the page to settle flakes under load. Wait with `await still(page)` from ./page-still. A wait that proves something does not happen goes in ALLOWED with why.",
     ).toEqual([]);
+  });
+
+  test("it names every file over its allowance, with each wait's line, sorted", () => {
+    expect(
+      offenceList(
+        overAllowed({
+          "z-panel.test.tsx": [12, 40],
+          "a-card.test.tsx": [7],
+          // Listed for one: within its allowance.
+          "licence-browser.test.tsx": [3],
+        }),
+      ).map((offence) => offence.split(", 0 allowed")[0]),
+    ).toEqual([
+      "a-card.test.tsx: 1 fixed wait (line 7)",
+      "z-panel.test.tsx: 2 fixed waits (lines 12, 40)",
+    ]);
   });
 
   test("every listed file is still there", () => {

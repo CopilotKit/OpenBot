@@ -90,6 +90,33 @@ test.each([1])("runs %d", () => { spawnSync("git", ["status"]); }, { timeout: 30
     ).toBeUndefined();
   });
 
+  test("every untimed test is named, never the first five and '...', and every file, sorted", () => {
+    const seven = Array.from(
+      { length: 7 },
+      (_, i) => `test("runs ${i}", () => { Bun.spawnSync(["true"]); });`,
+    ).join("\n");
+    const other = mkdtempSync(join(tmpdir(), "openbot-test-timeouts-every-"));
+    try {
+      const write = (name: string) => {
+        const path = join(other, name);
+        writeFileSync(path, `import { test } from "bun:test";\n${seven}`);
+        return path;
+      };
+      // Handed in the wrong order: the list comes back sorted.
+      const problems = allTimeoutProblems([
+        write("z.test.ts"),
+        write("a.test.ts"),
+      ]);
+      expect(problems).toHaveLength(2);
+      expect(problems[0]).toContain("a.test.ts:");
+      expect(problems[1]).toContain("z.test.ts:");
+      for (const problem of problems)
+        expect(problem).toContain("7 test(s) (lines 2, 3, 4, 5, 6, 7, 8)");
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
+  });
+
   test("one test without a timeout among timed ones still fails", () => {
     expect(
       check(`import * as cp from "node:child_process";

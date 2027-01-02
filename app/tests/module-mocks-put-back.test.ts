@@ -2,6 +2,11 @@ import { expect, test } from "bun:test";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
+import {
+  linesOf,
+  type Offence,
+  offenceList,
+} from "../../tests/support/offences";
 
 /**
  * EVERY MODULE A TEST FILE REPLACES IS PUT BACK WHEN THAT FILE ENDS.
@@ -57,14 +62,46 @@ async function sourceFiles(dir: string): Promise<string[]> {
   return found;
 }
 
-/** The file's code without its comments, so a comment that names `mock.module` is not a call. */
+/**
+ * The file's code without its comments, so a comment that names `mock.module` is not a call. A
+ * comment's line breaks stay, so a line found in what is left is the file's own line.
+ */
 function withoutComments(text: string): string {
-  return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ""))
+    .replace(/^\s*\/\/.*$/gm, "");
+}
+
+/**
+ * Every file that breaks either rule, with the line, both rules in one list: a file that breaks the
+ * second is named in the same run as one that breaks the first.
+ */
+function replacements(files: { name: string; text: string }[]): Offence[] {
+  const found: Offence[] = [];
+  for (const { name, text } of files) {
+    const code = withoutComments(text);
+    if (!(name in MAY_CALL_MOCK_MODULE))
+      for (const line of linesOf(code, /\bmock\.module\(/g))
+        found.push({
+          file: name,
+          line,
+          rule: "calls mock.module, which stays for every file after it: use mockModuleForThisFile from ./module-mock",
+        });
+    // A fixture or helper that replaces a module when it is imported does it for the first file
+    // that imports it only: a module is evaluated once per process.
+    const isTestFile = /\.(test|probe)\.tsx?$/.test(name);
+    if (!isTestFile && !HELPERS.has(name))
+      for (const line of linesOf(code, /^await mockModuleForThisFile\(/gm))
+        found.push({
+          file: name,
+          line,
+          rule: "replaces a module when it is imported, so only for the first file that imports it: call mockModuleForThisFile from the test file itself",
+        });
+  }
+  return found;
 }
 
 test("no app or desktop test file replaces a module except through mockModuleForThisFile, called from the test file itself", async () => {
-  const callsMockModule: string[] = [];
-  const replacesOnImport: string[] = [];
   const files = (
     await Promise.all(
       TEST_FOLDERS.map((folder) => sourceFiles(join(ROOT, folder))),
@@ -72,23 +109,36 @@ test("no app or desktop test file replaces a module except through mockModuleFor
   ).flat();
   // It read the folders at all.
   expect(files.length).toBeGreaterThan(100);
-  for (const path of files) {
-    const name = relative(ROOT, path);
-    const code = withoutComments(await readFile(path, "utf8"));
-    if (/\bmock\.module\(/.test(code) && !(name in MAY_CALL_MOCK_MODULE))
-      callsMockModule.push(name);
-    // A fixture or helper that replaces a module when it is imported does it for the first file
-    // that imports it only: a module is evaluated once per process.
-    const isTestFile = /\.(test|probe)\.tsx?$/.test(name);
-    if (
-      !isTestFile &&
-      !HELPERS.has(name) &&
-      /^await mockModuleForThisFile\(/m.test(code)
-    )
-      replacesOnImport.push(name);
-  }
-  expect(callsMockModule).toEqual([]);
-  expect(replacesOnImport).toEqual([]);
+  const read = await Promise.all(
+    files.map(async (path) => ({
+      name: relative(ROOT, path),
+      text: await readFile(path, "utf8"),
+    })),
+  );
+  expect(offenceList(replacements(read))).toEqual([]);
+}, 15_000);
+
+test("it names every file that breaks either rule, not only the first", () => {
+  // Put together, so this file's own text holds neither call for the rule above to find.
+  const call = ["mock", "module"].join(".");
+  const replaces = `import { mock } from "bun:test";\n${call}("a", () => ({}));\n`;
+  // A comment over two lines above it: the line named is still the file's own.
+  const onImport = `/* a\nfixture */\nawait mockModuleForThisFile("a", () => ({}));\n`;
+  expect(
+    offenceList(
+      replacements([
+        { name: "app/tests/z-second.test.ts", text: replaces },
+        { name: "app/tests/a-first.test.ts", text: replaces },
+        { name: "app/tests/helper-b.ts", text: onImport },
+        { name: "app/tests/helper-a.ts", text: onImport },
+      ]),
+    ).map((offence) => offence.split(": ")[0]),
+  ).toEqual([
+    "app/tests/a-first.test.ts:2",
+    "app/tests/helper-a.ts:3",
+    "app/tests/helper-b.ts:3",
+    "app/tests/z-second.test.ts:2",
+  ]);
 }, 15_000);
 
 test("a module one file replaced is back as it was for the next file in the same process", async () => {

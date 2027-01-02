@@ -1337,6 +1337,17 @@ test("an allowance survives reformatting and line shifts but not a second copy",
   expect(unmatched(twice, one)).toHaveLength(1);
 });
 
+test("the report names every offence, in every file, sorted by file and line", () => {
+  const two =
+    'test("t", () => {\n  expect(Date.now() - s).toBeLessThan(9);\n  expect(Date.now() - t).toBeLessThan(9);\n});';
+  expect(
+    report([
+      ...offencesIn("z.test.ts", two),
+      ...offencesIn("a.test.ts", two),
+    ]).map((line) => line.split("  ")[0]),
+  ).toEqual(["a.test.ts:2", "a.test.ts:3", "z.test.ts:2", "z.test.ts:3"]);
+});
+
 /*
  * THE GUARD READS A FILE IN TIME THAT GROWS WITH ITS SIZE, NOT ITS SQUARE. A literal blanked to
  * spaces (a recorded answer, a stand-in's script) is one long run of them in the code the guard

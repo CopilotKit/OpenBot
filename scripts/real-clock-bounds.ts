@@ -2918,10 +2918,15 @@ export function unmatched<
   });
 }
 
+/** Every offence, one a line, sorted by file and line: all of them, so one run names all to fix. */
 export const report = (offences: Offence[]) =>
-  offences.map(
-    (o) => `${o.file}:${o.line}  (${o.role}, ${o.matcher})  ${o.expression}`,
-  );
+  [...offences]
+    .sort((a, b) =>
+      a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1,
+    )
+    .map(
+      (o) => `${o.file}:${o.line}  (${o.role}, ${o.matcher})  ${o.expression}`,
+    );
 
 /** A repository's own settings for the guard (.github/real-clock-bounds.json). */
 export type Config = {
