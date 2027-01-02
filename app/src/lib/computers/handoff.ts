@@ -120,6 +120,21 @@ export async function awaitHandoff(
         continue;
       }
       failures = 0;
+      /*
+       * Another request is the computer's open one now: this one was replaced (another conversation
+       * asked for the computer), said in the server's own shape for that ending, so the card says so.
+       */
+      if (state.request && state.request.id !== requestId) {
+        answered.add(identity);
+        return {
+          ok: false,
+          requestId,
+          handoffStatus: "interrupted",
+          replaced: true,
+          reason:
+            "Another request for the computer replaced this one before the person handed it back. Nothing has been marked complete.",
+        };
+      }
       if (state.request?.id !== requestId)
         return {
           ok: false,

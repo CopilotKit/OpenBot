@@ -15,6 +15,7 @@ import type {
   TeamBot,
 } from "@/lib/api/generated/model";
 import { queryClient } from "@/query-client";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * Bot settings' Sharing page in the new design's frame, for bot-settings-sharing.test.tsx to bundle
@@ -27,6 +28,9 @@ import { queryClient } from "@/query-client";
  * with Ana as a User and the Sales team as Bot admins, published to one person, and assigned to Sales.
  */
 const ORG = { id: "org_acme", slug: "acme", name: "Acme" };
+const ORGANIZATIONS = new OrganizationsServed([{ ...ORG, role: "owner" }], {
+  canCreate: true,
+});
 
 const BOT = {
   id: "growth",
@@ -197,6 +201,8 @@ async function answer(
   const body: unknown = text ? JSON.parse(text) : undefined;
   // The path under the organization, whichever id the client names it by.
   const path = url.pathname.replace(/^\/api\/v2\/organizations\/[^/]+/, "");
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   if (method !== "GET") window.sharingWrites.push({ method, path, body });
 
   if (url.pathname === "/api/v2/organizations/default/deployment")
@@ -210,12 +216,6 @@ async function answer(
       personalOrder: true,
       listFilters: true,
       botAdmin: true,
-    });
-  if (url.pathname === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [{ ...ORG, role: "owner", active: true }],
-      canCreate: true,
-      nextCursor: null,
     });
   if (url.pathname === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });

@@ -19,6 +19,8 @@ import {
 } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
+import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
 import { authKeys } from "@/lib/auth/queries";
 import { appConfig } from "@/lib/generated/application-config";
@@ -38,6 +40,7 @@ import {
   useSkinId,
 } from "@/skins/store";
 import { PREFERENCES_PATH, preferencesResponse } from "./accounts-api";
+import { DEPLOYMENT_PATH } from "./admin-settings-api";
 import { BOT_ATTENTION_PATH, BOTS_PATH } from "./bots-api";
 import { CONVERSATIONS_PATH } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
@@ -113,6 +116,15 @@ beforeEach(() => {
       return Response.json({ error: "not served" }, { status: 404 });
     },
     { preconnect: originalFetch.preconnect },
+  );
+  // Which design to draw: OpenBot answers the organization's deployment as it always does. The
+  // skins are today's design's; a read that failed would draw neither frame (design-unknown.ts).
+  serve(
+    `GET ${DEPLOYMENT_PATH}`,
+    GetDeploymentResponse.parse({
+      ...getGetDeploymentResponseMock(),
+      redesign: false,
+    }),
   );
 });
 afterEach(async () => {

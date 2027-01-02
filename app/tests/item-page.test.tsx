@@ -22,6 +22,10 @@ import { queryClient } from "@/query-client";
 import { answerBotsList, problemResponse } from "./bots-api";
 import { ORGANIZATION_PATH } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
+import { signedInForEachTest } from "./signed-in";
+
+// Somebody signed in: what the page keeps of theirs is kept as theirs (tests/signed-in.ts).
+signedInForEachTest();
 
 /*
  * SOMETHING A BOT FOUND, ON A PAGE OF ITS OWN (docs/proactivity.md, "Your Tasks list"). It reads as
