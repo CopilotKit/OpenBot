@@ -19,7 +19,12 @@ import {
   type ChannelPage,
   channelKeys,
 } from "@/lib/channels/queries";
-import { setCurrentOrganization } from "@/lib/organizations/current";
+import { withClientName } from "@/lib/client";
+import {
+  currentOrganizationId,
+  organizationHeaders,
+  setCurrentOrganization,
+} from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
 /**
@@ -125,7 +130,11 @@ const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
     <QueryClientProvider client={queryClient}>
-      <CopilotKitProvider credentials="include" runtimeUrl="/api/copilotkit">
+      <CopilotKitProvider
+        credentials="include"
+        runtimeUrl="/api/copilotkit"
+        headers={withClientName(organizationHeaders(currentOrganizationId()))}
+      >
         <TooltipProvider>
           <RouterProvider router={router as never} />
         </TooltipProvider>
