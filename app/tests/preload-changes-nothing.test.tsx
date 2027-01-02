@@ -15,7 +15,6 @@ import {
   createRouter,
   Outlet,
 } from "@tanstack/react-router";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import {
   rememberInvitationLink,
@@ -25,6 +24,10 @@ import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
+import {
+  MY_ORGANIZATIONS_PATH,
+  OrganizationsServed,
+} from "./organizations-served";
 import { nativeFetch, pageFetch } from "./page-fetch";
 import { settleReactWork } from "./settle-react-work";
 
@@ -42,31 +45,27 @@ let openbot: ReturnType<typeof Bun.serve>;
 let signedIn: boolean;
 let asked: string[];
 
+/** The person's organizations, as the server lists them (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(() => [
+  {
+    id: "org_acme",
+    slug: "acme",
+    name: "Acme",
+    role: "member",
+    personal: false,
+  },
+]);
+
 async function answer(request: Request): Promise<Response> {
   const path = new URL(request.url).pathname;
+  const listed = ORGANIZATIONS.answer(request);
   asked.push(path);
   if (!signedIn)
     return NativeResponse.json(
       { status: 401, code: "UNAUTHENTICATED", detail: "Sign in to OpenBot." },
       { status: 401, headers: { "content-type": "application/problem+json" } },
     );
-  if (path === "/api/v2/people/me/organizations")
-    return NativeResponse.json(
-      ListOrganizationsResponse.parse({
-        organizations: [
-          {
-            id: "org_acme",
-            slug: "acme",
-            name: "Acme",
-            role: "member",
-            active: true,
-            personal: false,
-          },
-        ],
-        canCreate: false,
-        nextCursor: null,
-      }),
-    );
+  if (listed) return NativeResponse.json(listed);
   if (path === "/api/v2/organizations/org_acme/people/me")
     return NativeResponse.json({
       person: {
@@ -162,7 +161,7 @@ test("preloading home leaves a pending invitation for the visit", async () => {
   const router = memoryRouter();
   rememberInvitationLink("/invitations/inv_1");
   await router.preloadRoute({ to: "/" } as never);
-  expect(asked).toContain("/api/v2/people/me/organizations");
+  expect(asked).toContain(MY_ORGANIZATIONS_PATH);
   expect(takeInvitationLink()).toBe("inv_1");
 });
 
@@ -170,6 +169,6 @@ test("preloading while signed out remembers no invitation", async () => {
   signedIn = false;
   const router = memoryRouter();
   await router.preloadRoute({ to: "/invitations/inv_2" } as never);
-  expect(asked).toContain("/api/v2/people/me/organizations");
+  expect(asked).toContain(MY_ORGANIZATIONS_PATH);
   expect(takeInvitationLink()).toBeUndefined();
 });

@@ -60,6 +60,7 @@ import {
 import type { Approval, Task } from "../src/api/generated/model";
 import { appPromptOf } from "../src/app-access";
 import { ApprovalLines } from "../src/approval-lines";
+import { ApprovalPictures } from "../src/approval-pictures";
 import {
   approvalCard,
   approvalChoices,
@@ -68,7 +69,6 @@ import {
   decisionLabel,
   type PhoneDecision,
 } from "../src/approval-words";
-import { ApprovalPictures } from "../src/approval-pictures";
 import { authClient } from "../src/auth";
 import { type BrowserWait, waitStepsOf } from "../src/browser-wait";
 import { CarryOnGroup } from "../src/carry-on";
@@ -101,9 +101,15 @@ import {
   AppCardsContext,
   TeamBotConsentCard,
 } from "../src/components/app-access-card";
+import { MentionableContext } from "../src/components/mention-words";
 import { formerIn, namedBots, namedPeople } from "../src/conversation-names";
 import { readConversation } from "../src/conversation-read";
-import { RequestDock, useDockReply } from "../src/dock";
+import {
+  bringHeldForward,
+  heldForSent,
+  RequestDock,
+  useDockReply,
+} from "../src/dock";
 import {
   type Answer,
   answersIn,
@@ -143,6 +149,7 @@ import {
   liveAnswers,
   liveStep,
   liveStepCall,
+  REPLY_STOPPED,
   reduce,
   sentAgain,
   settle,
@@ -152,7 +159,6 @@ import { type LiveStore, liveStore, useLive } from "../src/live-store";
 import { sendTagged } from "../src/main-chat/api";
 import { withoutHidden } from "../src/main-chat/hidden-messages";
 import { SentLine, SentLook } from "../src/main-chat/sent-bubble";
-import { MentionableContext } from "../src/components/mention-words";
 import { BelowUnreadLine } from "../src/main-chat/unread-line";
 import { useMainChat } from "../src/main-chat/use-main-chat";
 import { joined, moved, type Seam } from "../src/message-pages";
@@ -164,6 +170,8 @@ import { suggestedItemOf } from "../src/proactivity";
 import { KINDS, queries } from "../src/queries";
 import { queryClient, readAgain } from "../src/query-client";
 import { unlessRefused, withRefusedTurns } from "../src/refused-turns";
+import { ReplyMenu, ReplyModelLines } from "../src/reply-menu";
+import { useReplyModels } from "../src/reply-models";
 import {
   CONTINUE_STOPPED,
   continueOn,
@@ -179,7 +187,9 @@ import { connectAiRouteFor } from "../src/setup";
 import { useShareDetails } from "../src/share-details";
 import { savedCards } from "../src/shared-conversation/line-draws";
 import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
+import { MessageFiles } from "../src/shared-conversation/message-files";
 import { SharedConversation } from "../src/shared-conversation/shared-conversation";
+import { filesOn } from "../src/shared-conversation/shared-files";
 import { senderSaid } from "../src/shared-copy/conversation-names";
 import {
   GROUP_PROMPT,
@@ -192,6 +202,7 @@ import { useSkipApprovals } from "../src/skip-approvals";
 import { StepCard } from "../src/step-card";
 import { originLine, sentFrom } from "../src/turn-origin-line";
 import { useBrowserWaits } from "../src/use-browser-wait";
+import { useListedConversation } from "../src/use-listed-bots";
 import { useLoad } from "../src/use-load";
 import { usePickableBots } from "../src/use-pickable-bots";
 import { useRedesign } from "../src/use-redesign";
@@ -313,6 +324,7 @@ type MessageItem = Extract<Item, { kind: "message" }>;
 
 const NO_ITEMS: Item[] = [];
 const NO_BOTS: readonly string[] = [];
+const NO_BOTS_NAMED: readonly { id: string; name: string }[] = [];
 const NO_MESSAGES: readonly ConversationMessage[] = [];
 const NO_PAGES: readonly { messages: readonly ConversationMessage[] }[] = [];
 
@@ -1108,6 +1120,12 @@ function PlainConversation({
   useEffect(() => {
     if (read.length) void refreshRefused();
   }, [read.length, refreshRefused]);
+  // Which model wrote each reply, in a Bot's chat: said when a reply is held (../src/reply-models.ts).
+  const replyModelLines = useReplyModels(
+    channelId,
+    read,
+    !isGroup && Boolean(person),
+  );
   // What a run records for itself (system messages) is never drawn (../src/shown-messages.ts).
   const refusedIn = useMemo(
     () => withRefusedTurns(shownMessages(read), refusedTurns.data ?? []),
@@ -1134,7 +1152,10 @@ function PlainConversation({
   const addPeople = Boolean(offered && conversation && !isGroup && !aTasksOwn);
   // Whether a Bot's computer here waits on the person now, set where that is read (`useBrowserWaits`, below).
   const computerWaits = useRef(false);
+  // How this screen names a Bot: the one rule, so the coordinator's is the checks across Bots in the new design.
+  const botNames = useListedConversation(redesign.on, Boolean(session));
   const mainChat = useMainChat({
+    shown: botNames.shown,
     computerStep: () => computerWaits.current,
     look: redesign.on,
     addPeople,
@@ -1562,6 +1583,8 @@ function PlainConversation({
           conversationId: channelId,
           members: conversation?.botIds ?? NO_BOTS,
           text: pendingText,
+          // Each Bot tagged goes in the words by its id (`withBotTags`).
+          named: mainChat.tags?.tagged ?? NO_BOTS_NAMED,
           // The files held here go with it, to the subthread it starts.
           files: chatFiles.held(),
         });
@@ -1575,12 +1598,24 @@ function PlainConversation({
         return;
       }
       const id = Crypto.randomUUID();
-      await sendConversationMessage(ORGANIZATION_ID, channelId, {
+      const sent = await sendConversationMessage(ORGANIZATION_ID, channelId, {
         id,
         text: pendingText,
         // A group's message goes to every Bot in it; another conversation's to its one Bot.
         ...(isGroup ? {} : { botId: agentId }),
       });
+      /*
+       * HELD FOR A REQUEST (../src/dock/held-for.ts): a message that only agrees, while a Bot waits on the person here.
+       * Nothing was posted and nothing runs: the words stay in the box, nothing is said as a failure, and the dock
+       * brings the request forward, where only its own control answers or grants.
+       */
+      const held = heldForSent(sent);
+      if (held) {
+        if (given === undefined) setText(pendingText);
+        if (!drawnAnything) setRevealed(false);
+        bringHeldForward(channelId, held);
+        return;
+      }
       setDelivered({ id, text: pendingText });
       setAwaiting(id);
       mainChat.onSent();
@@ -1637,39 +1672,41 @@ function PlainConversation({
           <View className="flex-1">
             <SentLook.Provider value={sentLook}>
               <MentionableContext.Provider value={mentionable}>
-                <Transcript
-                  store={store}
-                  list={list}
-                  newest={shownNewest}
-                  readRows={readRowsNow}
-                  mineItems={mineItems}
-                  approvalItems={approvalItems}
-                  readAnswers={readAnswers}
-                  readReport={readReport}
-                  botName={botName}
-                  botIds={botIds ?? NO_BOTS}
-                  computerWaits={computerWaits}
-                  signedIn={Boolean(session)}
-                  renderItem={renderItem}
-                  header={header}
-                  footer={footer}
-                  onLoadOlder={loadOlder}
-                  sending={Boolean(sending)}
-                  calls={calls}
-                  carryOn={carryOn}
-                  botId={agentId}
-                  me={person}
-                  people={people}
-                  refusals={refusedIn.refusals}
-                  speaker={
-                    speakers.get(agentId) ??
-                    speakers.get(botsHere[0]?.id ?? "") ??
-                    NO_SPEAKER
-                  }
-                  scroll={scroll}
-                  side={side}
-                  stopped={stopped}
-                />
+                <ReplyModelLines.Provider value={replyModelLines}>
+                  <Transcript
+                    store={store}
+                    list={list}
+                    newest={shownNewest}
+                    readRows={readRowsNow}
+                    mineItems={mineItems}
+                    approvalItems={approvalItems}
+                    readAnswers={readAnswers}
+                    readReport={readReport}
+                    botName={botName}
+                    botIds={botIds ?? NO_BOTS}
+                    computerWaits={computerWaits}
+                    signedIn={Boolean(session)}
+                    renderItem={renderItem}
+                    header={header}
+                    footer={footer}
+                    onLoadOlder={loadOlder}
+                    sending={Boolean(sending)}
+                    calls={calls}
+                    carryOn={carryOn}
+                    botId={agentId}
+                    me={person}
+                    people={people}
+                    refusals={refusedIn.refusals}
+                    speaker={
+                      speakers.get(agentId) ??
+                      speakers.get(botsHere[0]?.id ?? "") ??
+                      NO_SPEAKER
+                    }
+                    scroll={scroll}
+                    side={side}
+                    stopped={stopped}
+                  />
+                </ReplyModelLines.Provider>
               </MentionableContext.Provider>
             </SentLook.Provider>
             {/* An empty conversation opens on the Bot: its orb, its name and what it does, in the middle of the page. */}
@@ -2269,12 +2306,23 @@ const MessageLine = memo(function MessageLine({
         text="Looking across your connectors and Bots for what needs your input."
       />
     );
-  if (message.role === "person")
-    return named ? (
+  if (message.role === "person") {
+    const said = named ? (
       <PersonHere message={message} />
     ) : (
       <SentLine text={message.text} />
     );
+    // The files the message carries, a file given in answer to a Bot's question included, as the
+    // shared conversation draws them (MessageFiles); none on a server from before it served them.
+    const files = filesOn(message);
+    if (!files.length) return said;
+    return (
+      <View className="items-end" style={{ gap: 5 }}>
+        <MessageFiles files={files} />
+        {message.text ? said : null}
+      </View>
+    );
+  }
   // OpenBot's own note on a run it stopped: the app's notice, never more of what the Bot said, in a group too.
   if (message.role === "bot" && isRunGuardNotice(message.id))
     return message.text ? <StoppedNote message={message} /> : null;
@@ -2401,7 +2449,7 @@ const MessageLine = memo(function MessageLine({
           <MessageEvent
             icon={IconAlertCircle}
             tone="danger"
-            text="This reply stopped before it finished."
+            text={REPLY_STOPPED}
           />
           <ConnectAi reasons={[message.text, message.reason]} />
           <FailedReplyDetails message={message} />
@@ -2413,6 +2461,13 @@ const MessageLine = memo(function MessageLine({
           <MessageEvent text={message.text} />
           <ConnectAi reasons={[message.text, message.reason]} />
         </View>
+      );
+    // A finished reply in a Bot's chat: a long press says which model wrote it (../src/reply-menu.tsx).
+    if (said && !named && !unfinished && message.text)
+      return (
+        <ReplyMenu id={message.id} text={message.text}>
+          {said}
+        </ReplyMenu>
       );
     return said ?? <ToolLine count={0} />;
   }

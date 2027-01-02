@@ -113,6 +113,7 @@ export default function Home() {
         id: messageId.current,
         mainConversations: offer.mainConversations,
         tagged,
+        named: choices,
         files: homeBox.files,
         ...homeBox.attempt(bot.id),
       });

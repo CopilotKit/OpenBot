@@ -16,6 +16,7 @@ import {
 import { ApprovalBody } from "@/components/approvals/approval-body";
 import { ApprovalPictures } from "@/components/approvals/approval-pictures";
 import { shareOf } from "@/components/approvals/share-details";
+import { RequestReceipt } from "@/components/channels/requests/request-receipt";
 import { ToolLine } from "@/components/channels/tool-line";
 import { DecisionCard } from "@/components/decisions/decision-card";
 import type { Tone } from "@/components/gallery/frame";
@@ -34,6 +35,12 @@ import { LeftSaidUnderTurn } from "@/lib/copilot/left-said-under-turn";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import { EASE_OUT } from "@/lib/motion";
+import { noteAnsweredHere } from "@/lib/requests/answered-here";
+import {
+  closedRequestOf,
+  closedRequestsQueryOptions,
+  requestsServedQueryOptions,
+} from "@/lib/requests/queries";
 
 /**
  * Whether a waiting approval's card is drawn somewhere else on this page, so a step's own line keeps
@@ -128,8 +135,11 @@ function InlineApprovalDrawn({
    */
   const [answered, setAnswered] = useState<ApprovalDecision | null>(null);
   const decision = useMutation({
-    mutationFn: (choice: ApprovalDecision) =>
-      decideApproval(request?.id ?? "", choice),
+    mutationFn: (choice: ApprovalDecision) => {
+      // Answered from this tab: the dock knows not to say it closed somewhere else.
+      noteAnsweredHere(`approval:${request?.id ?? ""}`);
+      return decideApproval(request?.id ?? "", choice);
+    },
     /*
      * Answered once the server says so, and not a refetch later: the server's answer goes into the
      * lists the card is drawn from, and they are read again behind the screen.
@@ -209,6 +219,26 @@ function InlineApprovalDrawn({
     request && !pending && request.decision
       ? doneWords(request.decision)
       : undefined;
+  /*
+   * HOW IT CLOSED, where the server serves requests: who answered it, where (a phone, Slack, a rule),
+   * when, and what came of it, from the receipt the server wrote. Under the answered line, or alone
+   * where nobody answered (its work was stopped, its time ran out).
+   */
+  const answeredHere = Boolean(request) && !pending;
+  const requestsRead = requestsServedQueryOptions();
+  const served =
+    useQuery({
+      ...requestsRead,
+      enabled: requestsRead.enabled !== false && answeredHere,
+    }).data === true;
+  const closedList = useQuery({
+    ...closedRequestsQueryOptions(),
+    enabled: served && answeredHere,
+  }).data;
+  const closed =
+    request && !pending
+      ? closedRequestOf(closedList, "approval", request.id)
+      : undefined;
   // Once answered, the screenshots it sent stay under the answer's card: each says it wasn't kept.
   const pictures = request?.action.pictures?.length ? (
     <ApprovalPictures request={request} />
@@ -275,6 +305,13 @@ function InlineApprovalDrawn({
           />
           {pictures}
         </ToolLine>
+      ) : null}
+      {closed ? (
+        <RequestReceipt
+          className="mt-1"
+          request={closed}
+          {...(said ? { variant: "line" as const } : { subject: heading })}
+        />
       ) : null}
       {pending ? null : fallback}
       {/*

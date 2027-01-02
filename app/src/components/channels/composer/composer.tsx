@@ -27,6 +27,7 @@ import {
   useState,
 } from "react";
 import { attachmentModality } from "@/components/channels/chat-messages";
+import { listenForHeldWords } from "@/components/channels/composer/put-back";
 import type { ComposerCall } from "@/components/channels/voice-call-slot";
 import {
   IconArrowUp,
@@ -103,6 +104,7 @@ import {
   canSendDraft,
   enforceSingleAgent,
   toDraft,
+  wordsToSegments,
 } from "./draft";
 import { CONTROLS_ROW, MESSAGE_BOX_FRAME } from "./frame";
 import { type PutBack, recordPutBack, sentUnderOf } from "./kept-first-message";
@@ -415,6 +417,12 @@ export type ComposerProps = {
    */
   onSendHeld?: () => void;
   /**
+   * Asked of every message before it is sent or parked, busy or not: true when it is held for a
+   * request waiting on the person (lib/requests/held-for.ts), and the caller has brought that request
+   * forward. Nothing is cleared, sent or queued, and the keyboard stays in the box.
+   */
+  holdsForRequest?: (draft: ComposerDraft) => boolean;
+  /**
    * A turn is in flight. It gates sending, not writing: a channel is `pending` while it is still
    * connecting and restoring its history, and the composer is on screen throughout.
    */
@@ -440,6 +448,11 @@ export type ComposerProps = {
    * poster, the start placeholder and a group conversation.
    */
   channelId?: string;
+  /**
+   * The conversation whose Try again presses this box's Send (`sendBoxAgain`), for a box that has no
+   * `channelId` because it takes no files: a group's. Defaults to `channelId`.
+   */
+  sendAgainKey?: string;
   /**
    * For a screen whose conversation is created by its first message: `/channel/new` and the home
    * screen. Picked, pasted and dropped files are held in this tab and shown on the strip exactly as
@@ -755,9 +768,11 @@ function MessageBox({
   onStop,
   disabled = false,
   onSendHeld,
+  holdsForRequest,
   pending = false,
   autoFocus = false,
   channelId,
+  sendAgainKey = channelId,
   holdsFilesUntilSent = false,
   startsConversation: startsConversationAsked = false,
   dropArea,
@@ -805,9 +820,8 @@ function MessageBox({
       : undefined;
   });
   const [value, setValue] = useState<Segment[]>(() =>
-    initialValue
-      ? [{ type: "text", text: initialValue }]
-      : (saved?.segments ?? []),
+    // A Bot link in words put back is its chip again (`wordsToSegments`).
+    initialValue ? wordsToSegments(initialValue) : (saved?.segments ?? []),
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submitInFlight = useRef(false);
@@ -2387,8 +2401,11 @@ function MessageBox({
       // `overCap` is asked here as well as at the button, and not only there: Enter reaches this
       // function through prompt-area's own `onSubmit`, which has never looked at `canSend`. A gate
       // drawn on the button alone would refuse the press and accept the keystroke.
+      // In the new design a Bot picked from the @ list is sent by its id (`botTags`).
       const submitted = lockedTo(
-        toDraft(withoutLocked(segments, lockedAgent), staged),
+        toDraft(withoutLocked(segments, lockedAgent), staged, {
+          botTags: redesign,
+        }),
         lockedAgent,
       );
       if (
@@ -2409,6 +2426,14 @@ function MessageBox({
         onSendHeld();
         return;
       }
+
+      /*
+       * HELD FOR A REQUEST WAITING HERE, BUSY OR NOT (the design's R50): a message that only agrees
+       * is never sent and never queued. Queued while the Bot's run waited on an approval, a "yes"
+       * went out as a message once the approval was decided (staging, 1 Jan 2027). The words stay,
+       * the keyboard stays, and the request comes forward.
+       */
+      if (holdsForRequest?.(submitted)) return;
 
       // The message is going, sent or parked: on a touch keyboard the box lets go of the caret, so
       // the keyboard drops and the answer has the screen. See `touchTyping` above.
@@ -2584,17 +2609,39 @@ function MessageBox({
       dictation.session,
       dictation.live.session,
       dismissRejections,
+      holdsForRequest,
       isBusy,
       lockedAgent,
       onQueue,
       onSendHeld,
       onSubmit,
+      redesign,
       releaseStagedRows,
       removeAttachment,
       staged,
       touchTyping,
     ],
   );
+
+  /*
+   * WORDS HELD FOR A REQUEST COME BACK HERE (`putHeldWordsInBox`, put-back.ts): a queued "yes" the
+   * page held as the Bot's turn ended, when a request waited. Ahead of anything typed since, as a
+   * failed send's words come back; once, if the box already begins with them.
+   */
+  useEffect(() => {
+    if (channelId === undefined) return;
+    return listenForHeldWords(channelId, (words) => {
+      const held = words.trim();
+      if (!held) return;
+      setValue((current) => {
+        if (isSegmentsEmpty(current)) return [text(held)];
+        if (segmentsToPlainText(current).trimStart().startsWith(held))
+          return current;
+        return mergeAdjacentTextSegments([text(held), text(" "), ...current]);
+      });
+      if (!touchTyping) wantsFocus.current = true;
+    });
+  }, [channelId, touchTyping]);
 
   // Submit after the transcript has been committed to the latest draft. The ref is consumed
   // before invoking the normal send path, so rerenders and StrictMode cannot submit twice.
@@ -2669,9 +2716,9 @@ function MessageBox({
     return true;
   };
   useEffect(() => {
-    if (channelId === undefined) return;
-    return listenForSendAgain(channelId, () => sendAgainRef.current());
-  }, [channelId]);
+    if (sendAgainKey === undefined) return;
+    return listenForSendAgain(sendAgainKey, () => sendAgainRef.current());
+  }, [sendAgainKey]);
 
   /**
    * SEND WHILE LIVE DICTATION LISTENS STOPS IT AND SENDS, IN ONE PRESS.

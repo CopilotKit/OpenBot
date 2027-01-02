@@ -12,6 +12,10 @@ import type {
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
+import {
+  cutOffSentence,
+  useCutOffWord,
+} from "@/components/channels/cut-off-word";
 import { SentFileCard } from "@/components/channels/sent-file-card";
 import { ToolLine } from "@/components/channels/tool-line";
 import {
@@ -67,6 +71,7 @@ import {
 } from "@/lib/artifacts/tool-view";
 import { kindName } from "@/lib/artifacts/words";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { CUT_OFF_SENTENCE } from "@/lib/plugins/tool-result";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -1049,6 +1054,8 @@ export function ArtifactNotice({
 
 /** One artifact tool call, as the conversation draws it. */
 export function ArtifactToolCard({ view }: { view: ArtifactToolView }) {
+  // A cut-off call says what happened to it: the person's Stop, or a cut-off nobody chose.
+  const cutOffWord = useCutOffWord();
   switch (view.view) {
     case "running":
       return <ToolLine detail={view.detail} label={view.label} running />;
@@ -1056,7 +1063,11 @@ export function ArtifactToolCard({ view }: { view: ArtifactToolView }) {
       return (
         <ToolLine attempted={view.attempted} interrupted label={view.label}>
           {view.why ? (
-            <p className="text-muted-foreground">{view.why}</p>
+            <p className="text-muted-foreground">
+              {view.why === CUT_OFF_SENTENCE
+                ? cutOffSentence(cutOffWord)
+                : view.why}
+            </p>
           ) : undefined}
         </ToolLine>
       );

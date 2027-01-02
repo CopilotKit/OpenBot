@@ -4,11 +4,11 @@ import {
   beforeAll,
   beforeEach,
   expect,
-  mock,
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, waitFor, within } from "@testing-library/react";
+import { mockModuleForThisFile } from "./moduleMock";
 
 /*
  * FOUND ON 1.2.0-rc.3, a Mac, after an update: the setup window stayed a plain ground with nothing
@@ -21,7 +21,7 @@ import { act, waitFor, within } from "@testing-library/react";
 
 const calls: Array<{ command: string; args?: unknown }> = [];
 
-mock.module("@tauri-apps/api/core", () => ({
+await mockModuleForThisFile("@tauri-apps/api/core", () => ({
   invoke: async (command: string, args?: unknown) => {
     calls.push({ command, args });
     if (command === "app_update_offer")
@@ -35,11 +35,11 @@ mock.module("@tauri-apps/api/core", () => ({
   },
 }));
 
-mock.module("@tauri-apps/api/event", () => ({
+await mockModuleForThisFile("@tauri-apps/api/event", () => ({
   listen: async () => () => {},
 }));
 
-mock.module("./Mark", () => ({
+await mockModuleForThisFile("./Mark", () => ({
   Mark: ({ name }: { name: string }) => <span>{name}</span>,
   ButtonMark: () => null,
   MarkImage: ({ id, name }: { id: string; name: string }) => (

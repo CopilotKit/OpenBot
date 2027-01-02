@@ -1,9 +1,11 @@
 import type { Message } from "@ag-ui/core";
 import type { AbstractAgent } from "@copilotkit/react-core/v2";
+import { CHECKS_SAID } from "@openbot/shared/coordinator";
 import {
   type TranscriptHead,
   transcriptHead,
 } from "@openbot/shared/transcript-head";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type ReactNode,
   useCallback,
@@ -16,6 +18,7 @@ import { BotOrb } from "@/components/agents/bot-orb";
 import type { ComposerMenuRow } from "@/components/channels/composer/message-options";
 import { useOpenedUnread } from "@/lib/channels/mark-read";
 import type { AgentChannel } from "@/lib/channels/queries";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { useMainChats } from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
 import { failureSaid } from "@/lib/load-failure";
@@ -45,6 +48,13 @@ import {
   dividerRow,
   nextDivider,
 } from "@/lib/main-chat/unread-divider";
+import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
+import {
+  jobKeepsItsBotDriving,
+  jobUnderWay,
+  stoppedByYou,
+  taskListQueryOptions,
+} from "@/lib/tasks/queries";
 import { DriverBar } from "./driver-bar";
 import { HandBackDialog } from "./hand-back-dialog";
 import { MainChatStack } from "./main-chat-stack";
@@ -108,6 +118,11 @@ export type MainChatView = {
    * a Bot started.
    */
   head?: TranscriptHead;
+  /**
+   * The person stopped this subthread's job: the step their Stop cut off says "Stopped", the job's
+   * own word, in place of "interrupted" (`JobStoppedByYou`).
+   */
+  jobStoppedByYou?: boolean;
 };
 
 const OFF: MainChatView = {};
@@ -172,9 +187,40 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
   const place = on ? chatPlaceOf(input.channel) : null;
   const tags = useWorkTags(input.agent, input.channel.id, place !== null);
   const takeOver = useTakeOver(input.channel.id);
+  /*
+   * THE JOB THE BOT DOES IN THIS SUBTHREAD, while it is under way (`jobUnderWay`): what the bar's Stop
+   * stops, the same server stop as its row's Stop in the conversation that handed it out (stopTask),
+   * so every run of that job ends, its helpers with it, and nothing else. With none under way, the
+   * subthread's newest job (`latest`): once it has ended its Bot no longer drives here
+   * (`jobKeepsItsBotDriving`), so there is no driver bar at all and the message box is the person's;
+   * and where the person stopped it, the step their Stop cut off says "Stopped", not "interrupted".
+   *
+   * FOUND ON STAGING (1.5): a job whose request at the Bot's browser had ended, and then one the
+   * person stopped, still read "{Bot} is driving" with Take over, because the bar read who drives
+   * the subthread and never whether its job was still going.
+   */
+  const jobs = useQuery({
+    ...taskListQueryOptions(),
+    enabled: place?.kind === "subthread",
+    select: (tasks) => {
+      const here = tasks.filter((task) => task.channelId === input.channel.id);
+      const live = here.find(jobUnderWay) ?? null;
+      const latest = here.reduce<(typeof here)[number] | null>(
+        (last, task) =>
+          last === null || task.updatedAt > last.updatedAt ? task : last,
+        null,
+      );
+      return { live, latest: live ?? latest };
+    },
+  }).data;
+  const job = jobs?.live ?? null;
+  const latestJob = jobs?.latest ?? null;
+  const queryClient = useQueryClient();
+  const stopJob = useMutation(stopTaskMutationOptions(queryClient));
   const [handingBack, setHandingBack] = useState(false);
   // What Hand back waits on and what it keeps, read from the conversation itself.
   const handBack = useHandBackBlockers(input.channel.id, input.inCall === true);
+  const listed = useListedBot();
   // Read as the dialog opens: the box is behind it until it closes.
   const [unsent, setUnsent] = useState(false);
   const [announcement, setAnnouncement] = useState("");
@@ -258,13 +304,23 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
 
   if (place === null) return OFF;
 
-  const lead = input.bots.get(place.lead) ?? {
-    id: place.lead,
-    name: input.channel.name,
-    // Not in the person's list of Bots, so no record of it: the neutral orb, never its id's colour.
-    seed: null,
-    finish: null,
-  };
+  /*
+   * Named by the one rule every screen names a Bot by (`Listed.shown`): the coordinator's Bot, in the
+   * new design, is the checks across Bots, never "Chief of Staff", in the driver line, Hand back and
+   * the transcript's name.
+   */
+  const lead = listed.shown(
+    input.bots.get(place.lead) ?? {
+      id: place.lead,
+      name: input.channel.name,
+      // Not in the person's list of Bots, so no record of it: the neutral orb, never its id's colour.
+      seed: null,
+      finish: null,
+    },
+  );
+  const handBackLabel = lead.checks
+    ? CHECKS_SAID.handBack
+    : `Hand back to ${lead.name}`;
   const chat: DrivenChat = {
     main: place.kind === "main",
     driver: driverOf(input.channel.driver),
@@ -327,7 +383,11 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
             blocked={handBack.blocked}
             conversationId={input.channel.id}
             onHandedBack={() =>
-              setAnnouncement(`${lead.name} is driving this subthread.`)
+              setAnnouncement(
+                lead.checks
+                  ? CHECKS_SAID.handedBack
+                  : `${lead.name} is driving this subthread.`,
+              )
             }
             onOpenChange={setHandingBack}
             open={handingBack}
@@ -349,7 +409,10 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
      * in their own words too. The box is then that reply's alone (its own draft, sent by the request's
      * id); closing the reply brings the bar back. Nothing else gets round the lock.
      */
-    ...(composerLocked(chat) && input.replying !== true
+    ...(stoppedByYou(latestJob ?? undefined) ? { jobStoppedByYou: true } : {}),
+    ...(composerLocked(chat) &&
+    jobKeepsItsBotDriving(latestJob) &&
+    input.replying !== true
       ? {
           inPlaceOfComposer: (
             <DriverBar
@@ -365,6 +428,20 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
                   }
                 : {})}
               pending={takeOver.pending}
+              {...(job
+                ? {
+                    stop: {
+                      name: job.title,
+                      pending: stopJob.isPending,
+                      onStop: () => {
+                        stopJob.mutate(job.id, {
+                          onSuccess: () =>
+                            setAnnouncement(`You stopped ${job.title}.`),
+                        });
+                      },
+                    },
+                  }
+                : {})}
               waiting={waiting}
             />
           ),
@@ -375,7 +452,7 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
           composerMenuRows: [
             {
               id: "hand-back",
-              label: `Hand back to ${lead.name}`,
+              label: handBackLabel,
               icon: (
                 <BotOrb
                   finish={lead.finish}

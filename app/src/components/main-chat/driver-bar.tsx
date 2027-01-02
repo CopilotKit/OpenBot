@@ -1,7 +1,11 @@
+import { CHECKS_SAID } from "@openbot/shared/coordinator";
 import { useId } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { IconArrowUp } from "@/components/icons";
-import { MessageBoxStack } from "@/components/message-box/message-box";
+import {
+  MessageBoxStack,
+  MessageBoxStop,
+} from "@/components/message-box/message-box";
 import { reviewLabel, type Waiting } from "@/lib/main-chat/driver";
 import { cn } from "@/lib/utils";
 import {
@@ -13,7 +17,8 @@ import {
 } from "./type";
 
 /**
- * In place of the message box, in a subthread its Bot drives: who is driving, and Take over.
+ * In place of the message box, in a subthread its Bot drives: who is driving, Take over, and while the
+ * Bot's job here is open, its Stop, where the box's own Stop sits.
  *
  * The design's `#driverBar` and its `status`: the Bot's 24px orb and "{Bot} is driving" in 14px muted
  * words with the name in ink, and Take over as a 38px pill on the choice face.
@@ -35,8 +40,19 @@ export function DriverBar({
   pending = false,
   onTakeOver,
   onReview,
+  stop,
 }: {
-  bot: { name: string; seed: string | null; finish: string | null | undefined };
+  /**
+   * The Bot as `Listed.shown` names it. `checks`: the coordinator's Bot in the new design, whose work
+   * is the Inbox's: the line says "Run by your checks across Bots", with no orb, never "{Bot} is
+   * driving".
+   */
+  bot: {
+    name: string;
+    seed: string | null;
+    finish: string | null | undefined;
+    checks?: boolean;
+  };
   waiting: Waiting;
   /** The Bot is working on its computer: the bar names the subthread, which is all Take over takes. */
   computerStep?: boolean;
@@ -44,6 +60,11 @@ export function DriverBar({
   onTakeOver: () => void;
   /** Brings the waiting request forward. Absent, no Review button. */
   onReview?: () => void;
+  /**
+   * Stops the job the Bot is doing here, named for it: the subthread's own Stop, as a background
+   * subagent has its own (Claude Code's `x` on its row). Absent while nothing here can be stopped.
+   */
+  stop?: { name: string; pending: boolean; onStop: () => void };
 }) {
   const labelId = useId();
   const review = onReview && !computerStep ? reviewLabel(waiting) : null;
@@ -76,16 +97,18 @@ export function DriverBar({
           >
             {question ? (
               <span className={cn("min-w-0 truncate", DRIVER_INFO_NARROW_TYPE)}>
-                {bot.name} is driving
+                {bot.checks ? CHECKS_SAID.driving : `${bot.name} is driving`}
               </span>
             ) : (
               <>
-                <BotOrb
-                  finish={bot.finish ?? null}
-                  name={bot.name}
-                  seed={bot.seed}
-                  size={24}
-                />
+                {bot.checks ? null : (
+                  <BotOrb
+                    finish={bot.finish ?? null}
+                    name={bot.name}
+                    seed={bot.seed}
+                    size={24}
+                  />
+                )}
                 <span
                   className={cn(
                     "min-w-0",
@@ -93,10 +116,14 @@ export function DriverBar({
                     DRIVER_INFO_NARROW_TYPE,
                   )}
                 >
-                  <bdi className={cn("text-foreground", DRIVER_NAME_TYPE)}>
-                    {bot.name}
-                  </bdi>
-                  {review ? (
+                  {bot.checks && !review ? (
+                    CHECKS_SAID.driving
+                  ) : (
+                    <bdi className={cn("text-foreground", DRIVER_NAME_TYPE)}>
+                      {bot.name}
+                    </bdi>
+                  )}
+                  {bot.checks && !review ? null : review ? (
                     <button
                       // The Bot's colour, kept readable (`bot-signal`).
                       className={cn(
@@ -142,6 +169,17 @@ export function DriverBar({
           >
             {computerStep ? "Take over subthread" : "Take over"}
           </button>
+          {stop ? (
+            // Where Send and Stop sit in the message box, the same square.
+            <MessageBoxStop
+              aria-label={`Stop ${stop.name}`}
+              className="shrink-0"
+              data-slot="driver-stop"
+              disabled={stop.pending}
+              onClick={stop.onStop}
+              title={`Stop ${stop.name}`}
+            />
+          ) : null}
         </div>
       </div>
     </MessageBoxStack>

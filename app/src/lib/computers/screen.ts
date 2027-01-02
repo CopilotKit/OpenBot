@@ -35,6 +35,8 @@ export type Screenshot = {
 export type ScreenshotRead = {
   frame?: Screenshot;
   error?: string;
+  /** What the failed read threw, beside `error`: how long before it is asked again (`failure-wait.ts`). */
+  thrown?: unknown;
   /** `failed` carries why it can't start (`reasonCode`) and whether starting it again may work (`recoverable`). */
   notReady?: {
     state: ComputerState;
@@ -100,6 +102,7 @@ export async function readScreenshot(
     // The server's own sentence when it said why; otherwise the screen is simply not there.
     return {
       error: error instanceof ClientError ? error.message : unavailable,
+      thrown: error,
     };
   }
 }

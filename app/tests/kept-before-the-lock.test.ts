@@ -9,12 +9,15 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { localStore } from "@openbot/shared/browser-storage";
 import {
+  forgetFirstMessage,
   forgetSendingHere,
   forgetUnsent,
+  handBackUnsent,
   keepFirstMessage,
   keepUnsent,
 } from "@/components/channels/composer/kept-first-message";
 import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
+import { forgetLeaving, pageLeaving } from "@/lib/cancelled-reads";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
@@ -144,6 +147,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  forgetLeaving();
   forgetUnsent(CONVERSATION);
   await granted();
   forgetSendingHere();
@@ -180,6 +184,55 @@ test("the box sending before Home's copy holds its lock still keeps the message 
   keepUnsent(CONVERSATION, WORDS, [], "message-1");
   // at once: both asked in the same moment; the copy under the id is there.
   expect(keptWith(WORDS)).toHaveLength(1);
+});
+
+/*
+ * FOUND ON STAGING (1.5, build 323), WebKit: a message sent from Home and reloaded a moment later
+ * was deleted by the page being reloaded. The reload stopped its requests, WebKit rejected them in
+ * that page's script after `pagehide`, and its send took that for a failure of its own: it handed
+ * the message back to a box never drawn again, or took it for queued, and let the copy go. So a page
+ * that is going lets go of nothing it keeps; the next page decides on it from the thread.
+ */
+test("a page that is going keeps every copy, whatever its send makes of its stopped requests", async () => {
+  keepUnsent(CONVERSATION, WORDS, [], "message-1");
+  keepFirstMessage("first-conversation", "Plan the offsite.");
+  await granted();
+  // Listening for the page going, as the page is from its first read on.
+  expect(pageLeaving()).toBe(false);
+  window.dispatchEvent(new Event("pagehide"));
+  // Its send fails as its requests are stopped: handed back, then let go as queued.
+  handBackUnsent(CONVERSATION);
+  forgetUnsent(CONVERSATION);
+  forgetFirstMessage("first-conversation");
+  // Still on its way, under its id, for the next page: never handed back to a box nobody sees.
+  const kept = keptWith(WORDS);
+  expect(kept).toHaveLength(1);
+  expect(kept[0]).toContain(encodeURIComponent("unsent:"));
+  expect(keptWith("Plan the offsite.")).toHaveLength(1);
+  // Kept after all (the back-forward cache brought it back): the page lets go as before.
+  window.dispatchEvent(new Event("pageshow"));
+  forgetUnsent(CONVERSATION);
+  forgetFirstMessage("first-conversation");
+  expect(keptWith(WORDS)).toHaveLength(0);
+  expect(keptWith("Plan the offsite.")).toHaveLength(0);
+});
+
+/*
+ * The leaving check listens on the page there is, whichever page was listened on before: a test file
+ * run after another in one process has a page of its own, put on the same global object, and the
+ * test above failed there as its page's `pagehide` reached only the earlier page's listener.
+ */
+test("a page made after another was listened on hears its own going", () => {
+  expect(pageLeaving()).toBe(false);
+  GlobalRegistrator.unregister();
+  GlobalRegistrator.register({ url: "https://localhost/" });
+  Object.defineProperty(navigator, "locks", {
+    value: webLocks(),
+    configurable: true,
+  });
+  expect(pageLeaving()).toBe(false);
+  window.dispatchEvent(new Event("pagehide"));
+  expect(pageLeaving()).toBe(true);
 });
 
 test("a new conversation's first message is kept from the moment its conversation exists", async () => {

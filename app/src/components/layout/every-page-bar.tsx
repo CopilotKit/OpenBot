@@ -17,8 +17,9 @@ import {
  * gets it from `Layer`, above itself. So no page can leave it out, and none draws it twice.
  *
  * A bar drawn by each frame alone leaves out every page outside those frames:
- * `app/tests/support-session-every-page.test.tsx` and `app/tests/billing-every-page.test.tsx` walk
- * every route, and `app/tests/billing-every-page-redesign.test.tsx` walks them in the new design.
+ * `app/tests/support-session-every-page.test.tsx` and the billing walks
+ * (`app/tests/billing-every-page*.test.tsx`) walk every route in both designs, through one walk
+ * (`app/tests/every-page-walk.tsx`).
  */
 export function everyPageBar(Bar: ComponentType): {
   Layer: (props: { children: ReactNode }) => ReactNode;

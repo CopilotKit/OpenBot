@@ -14,6 +14,7 @@ import { organizationKeys } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
 import { Route } from "@/routes/_authed/admin/people";
 import { ME_PATH, meResponse, PEOPLE_PATH, personBody } from "./accounts-api";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * Admin's People page and Identity providers' SCIM row on a self-hosted OpenBot that keeps one
@@ -32,23 +33,13 @@ queryClient.setQueryData(deploymentKeys.capabilities(), {
   localEvaluation: false,
   edition: "team",
 });
-const MINE = {
-  organizations: [
-    {
-      id: "default",
-      slug: "acme",
-      name: "Acme Freight",
-      role: "admin",
-      personal: false,
-      active: true,
-    },
-  ],
-  canCreate: true,
-  nextCursor: null,
-};
+const ORGANIZATIONS = new OrganizationsServed(
+  [{ id: "default", slug: "acme", name: "Acme Freight", role: "admin" }],
+  { canCreate: true },
+);
 // As the app keeps it: the list, and which of them this window works in.
 queryClient.setQueryData(organizationKeys.mine(), {
-  ...MINE,
+  ...ORGANIZATIONS.page(),
   currentId: "default",
 });
 queryClient.setQueryData(enterpriseKeys.overview(), {
@@ -76,10 +67,11 @@ const sam = {
 };
 const lee = { id: "lee", email: "lee@acme.test", role: "member" as const };
 
-window.fetch = (async (input: RequestInfo | URL) => {
+window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const path = new URL(String(input), location.origin).pathname;
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   if (path === ME_PATH) return meResponse({ user: dana });
-  if (path === "/api/v2/people/me/organizations") return Response.json(MINE);
   if (path === PEOPLE_PATH)
     return Response.json({
       people: [dana, sam, lee].map((one) => ({

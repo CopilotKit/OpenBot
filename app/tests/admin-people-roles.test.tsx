@@ -23,6 +23,7 @@ import {
 import { queryClient } from "@/query-client";
 import { Route } from "@/routes/_authed/admin/people";
 import { ME_PATH, meResponse, PEOPLE_PATH, personBody } from "./accounts-api";
+import { OrganizationsServed } from "./organizations-served";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -61,6 +62,25 @@ let signedInThrough: Record<string, string[]> = {};
 /** The organization Dana works in, as the list of her organizations says; null lists none. */
 let working: { id: string; personal: boolean } | null = null;
 const sent: unknown[] = [];
+/**
+ * That one organization, as the server lists it (organizations-served.ts). With none listed, the
+ * server answers for `default`, the one organization an OpenBot without a list keeps.
+ */
+const ORGANIZATIONS = new OrganizationsServed(
+  () =>
+    working
+      ? [
+          {
+            id: working.id,
+            slug: working.id,
+            name: working.personal ? "Sam's organization" : "Acme Freight",
+            role: "admin",
+            personal: working.personal,
+          },
+        ]
+      : [],
+  { canCreate: true, others: ["default"] },
+);
 
 beforeEach(() => {
   roles.dana = "admin";
@@ -78,22 +98,9 @@ beforeEach(() => {
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).split("?")[0];
     const method = init?.method ?? "GET";
+    const listed = ORGANIZATIONS.answer(path, { method });
     if (path === ME_PATH) return meResponse({ user: dana });
-    if (path === "/api/v2/people/me/organizations" && working)
-      return Response.json({
-        organizations: [
-          {
-            id: working.id,
-            slug: working.id,
-            name: working.personal ? "Sam's organization" : "Acme Freight",
-            role: "admin",
-            personal: working.personal,
-            active: true,
-          },
-        ],
-        canCreate: true,
-        nextCursor: null,
-      });
+    if (listed && working) return Response.json(listed);
     // People in whichever organization is being worked in.
     if (
       path === PEOPLE_PATH ||

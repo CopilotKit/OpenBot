@@ -1,5 +1,10 @@
 import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import {
+  type ReplyAnchors,
+  type ReplyRunModel,
+  replyRunModel,
+} from "@openbot/shared/reply-model";
+import {
   type InfiniteData,
   infiniteQueryOptions,
   type QueryClient,
@@ -9,6 +14,7 @@ import { everyPage } from "@/lib/api/every-page";
 import {
   getConversation,
   getGetAttachmentUrl,
+  listConversationReplyModels,
   listConversations,
   listRefusedTurns,
 } from "@/lib/api/generated/conversations/conversations";
@@ -24,6 +30,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
 import { client } from "@/lib/client";
+import { afterFirstContent } from "@/lib/request-lanes";
 import { keepHeldBusy } from "./held-busy";
 
 /**
@@ -266,6 +273,13 @@ export const channelKeys = {
     match
       ? (["channels", "search", { query, limit, match }] as const)
       : (["channels", "search", { query, limit }] as const),
+  /**
+   * The conversations where something of one Bot's waits on the person, as the server narrows them
+   * (`waitingOnQueryOptions`). Among the searches: rows the server matched, patched in place by every
+   * event, never read in or read again for a line said.
+   */
+  waitingOn: (botId: string) =>
+    ["channels", "search", "waiting-on", botId] as const,
   /** Every channel read by id, to refetch them together. */
   details: () => ["channels", "detail"] as const,
   detail: (channelId: string) => ["channels", "detail", channelId] as const,
@@ -281,6 +295,9 @@ export const channelKeys = {
   /** The caller's turns in one conversation that were refused before they ran. */
   refusedTurns: (channelId: string) =>
     ["channels", "refused-turns", channelId] as const,
+  /** The model that wrote one reply of a conversation, by the reply's last words. */
+  replyModel: (channelId: string, replyId: string) =>
+    ["channels", "reply-model", channelId, replyId] as const,
   /** The text of one attached file, by the attachment's id. */
   attachmentText: (attachmentId: string) =>
     ["channels", "attachment-text", attachmentId] as const,
@@ -366,6 +383,44 @@ export function refusedTurnsQueryOptions(channelId: string) {
         );
         return { items: page.refusedTurns, nextCursor: page.nextCursor };
       }),
+  });
+}
+
+/**
+ * The model that wrote one reply in a conversation (`listConversationReplyModels`), as its run
+ * recorded it: the run found by the reply's own messages, else by the person's message it answered
+ * (`replyRunModel`). Read when the reply's options open, a page at a time from the newest, until the
+ * reply's run is found or the list ends. Null where none is known, as a connected Bot that never
+ * says its model: the options then say nothing of it.
+ *
+ * Kept once found, since a run's model never changes after it. Not found, it is asked again the next
+ * time the options open: a run that just ended may not have recorded it yet.
+ */
+export function replyModelQueryOptions(
+  channelId: string,
+  replyId: string,
+  anchors: () => ReplyAnchors,
+) {
+  return queryOptions({
+    queryKey: channelKeys.replyModel(channelId, replyId),
+    queryFn: async ({ signal }): Promise<ReplyRunModel | null> => {
+      const reply = anchors();
+      let cursor: string | undefined;
+      for (;;) {
+        const page = await listConversationReplyModels(
+          organizationId(),
+          channelId,
+          { limit: 50, ...(cursor ? { cursor } : {}) },
+          { signal, fallback: "Couldn't say which model wrote this reply." },
+        );
+        const found = replyRunModel(reply, page.replyModels);
+        if (found) return found;
+        if (!page.nextCursor) return null;
+        cursor = page.nextCursor;
+      }
+    },
+    staleTime: (query) => (query.state.data ? Number.POSITIVE_INFINITY : 0),
+    retry: false,
   });
 }
 
@@ -690,6 +745,50 @@ export function subthreadListInfiniteQueryOptions(
   });
 }
 
+/** The most conversations one page of listConversations holds. */
+const WAITING_ON_PAGE = 200;
+
+/**
+ * Every conversation of one Bot's where something waits on the person (listConversations
+ * `subthreads` and `needsInput`, one page of the most it holds): the request dock's way to know who
+ * drives each conversation a request was raised in, in one read. Sent only where getDeployment says
+ * `listFilters`. A request saved for Later, or past this page, leaves its conversation off it: the
+ * dock reads that one by its id.
+ *
+ * FOUND ON STAGING (build 345, 1 Jan 2027): a Bot's main chat, opened cold with requests from eight
+ * older subthreads, read each of them by its id, eight reads on top of the screen's own.
+ *
+ * Under the searches' key (`channelKeys.waitingOn`), so every event patches its rows in place (a take
+ * over's new driver, a name, a deletion, `applyToSearches`) and every write of the person's does
+ * (`patchRows`), and a line said never reads it again. Sent after what the screen shows (the read
+ * lanes' `later`): nobody looks at the order until the dock is drawn.
+ */
+export function waitingOnQueryOptions(botId: string) {
+  return infiniteQueryOptions({
+    queryKey: channelKeys.waitingOn(botId),
+    staleTime: CONVERSATION_LIST_FRESH_MS,
+    meta: { readLane: "later" },
+    initialPageParam: "",
+    queryFn: async ({ signal }): Promise<ChannelPage> =>
+      channelPageOf(
+        await listConversations(
+          organizationId(),
+          {
+            subthreads: true,
+            botId,
+            needsInput: true,
+            limit: WAITING_ON_PAGE,
+          },
+          { fallback: "Couldn't load your requests' conversations.", signal },
+        ),
+      ),
+    // One page: a conversation past it is read by its id.
+    getNextPageParam: () => undefined,
+    select: (data): ChannelSummary[] =>
+      data.pages.flatMap((page) => page.channels),
+  });
+}
+
 /** How many results one page of a search asks for: the server's own default. */
 export const CHANNEL_SEARCH_PAGE = 20;
 
@@ -760,9 +859,22 @@ export function channelSearchInfiniteQueryOptions(
   });
 }
 
+/**
+ * How long a conversation's own read stands for every part of a screen that shows it: read once as
+ * a screen opens, not once by each of the dozen parts that mount. The socket keeps it current after
+ * that (`use-channel-events.ts`), a reconnect reads it again, and so does every change made here.
+ *
+ * FOUND ON STAGING (build 332, 1 Jan 2027): opening a conversation read it 14 to 16 times in its
+ * first three seconds, one read for each part that showed it, with no time set for it to stand.
+ * TanStack Query reads again each time a part mounts unless a time is set (its "important
+ * defaults"), and sets that time as the way to stop it.
+ */
+export const CONVERSATION_FRESH_MS = 30_000;
+
 export function channelQueryOptions(channelId: string) {
   return queryOptions({
     queryKey: channelKeys.detail(channelId),
+    staleTime: CONVERSATION_FRESH_MS,
     queryFn: async ({ signal }): Promise<AgentChannel> =>
       channelOf(
         (
@@ -773,6 +885,15 @@ export function channelQueryOptions(channelId: string) {
         ).conversation,
       ),
   });
+}
+
+/**
+ * A conversation read only to rank what it raised, not to show it: the request dock's read of each
+ * conversation a request came from that no list holds. After what the screen shows, as a Bot's main
+ * chat opens with requests from a dozen of them (lib/request-lanes.ts).
+ */
+export function rankingConversationQueryOptions(channelId: string) {
+  return queryOptions(afterFirstContent(channelQueryOptions(channelId)));
 }
 
 /**
@@ -814,7 +935,8 @@ export function listedChannel(
 
 /**
  * A conversation's row in any list the app already holds: every Bot's list (the Bots panel's, a
- * Bot's subthreads in each driver filter) and the roster (Home's). Nothing is asked. Where several
+ * Bot's subthreads in each driver filter), the new design's lists of subthreads, and the roster
+ * (Home's). Nothing is asked. Where several
  * hold it, a row with a title (`summary`) first, so a list the socket has named it in wins over one
  * read before it was named.
  *
@@ -833,6 +955,9 @@ export function heldRow(
     }),
     ...queryClient.getQueriesData<InfiniteData<ChannelPage>>({
       queryKey: channelKeys.byBots(),
+    }),
+    ...queryClient.getQueriesData<InfiniteData<ChannelPage>>({
+      queryKey: channelKeys.subthreadLists(),
     }),
   ].flatMap(([, data]) =>
     Array.isArray(data?.pages)

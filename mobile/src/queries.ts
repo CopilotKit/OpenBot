@@ -6,6 +6,7 @@
  * That first part is how ./live-updates.ts finds what to read again. A screen's own read keys itself the same way
  * (`["bots", botId, "grants"]`), so it is read again with its kind.
  */
+import type { QueryFunctionContext } from "@tanstack/react-query";
 import {
   ApiError,
   everyBot,
@@ -43,6 +44,7 @@ import {
 } from "./api/generated/conversations/conversations";
 import { listEventWakeUps } from "./api/generated/event-wake-ups/event-wake-ups";
 import type {
+  BotRequest,
   ConversationSummary,
   OrganizationPlan,
 } from "./api/generated/model";
@@ -68,6 +70,10 @@ import { type LoadPages, PAGE_SIZE } from "./load-pages";
 import type { NewestLoad } from "./newest-pages";
 import { readOrder } from "./personal-order/rail-order";
 import type { PlanStanding } from "./shared-copy/account-places";
+import {
+  type OpenRequests,
+  readOpenRequests,
+} from "./shared-copy/open-requests-read";
 import { ASKED_WAITING, STOPPED, waitingTasks } from "./tasks";
 
 /** The kinds of data the socket names, and the first part of every key that holds one. */
@@ -82,6 +88,62 @@ export const KINDS = {
   // What the person's Bots wait on them for (getDeployment `requests`): one record each, for the dock and Inbox.
   requests: ["requests"],
 } as const;
+
+/** The open requests a read found, and whether it read every page (./shared-copy/open-requests-read.ts). */
+export type OpenRequestList = OpenRequests<BotRequest>;
+
+/**
+ * Every open request one listRequests filter finds, every page, as the server orders them. A later page that fails
+ * keeps what was read, with what the query held before, and says the read isn't complete; a first page that fails
+ * fails the read, as before. Every phone read of the open requests goes through here.
+ */
+export function readOpenRequestsFor(
+  filter: { botId?: string; conversationId?: string },
+  { client, queryKey, signal }: QueryFunctionContext,
+): Promise<OpenRequestList> {
+  return readOpenRequests<BotRequest>(
+    (cursor) =>
+      listRequests(ORGANIZATION_ID, ME, {
+        limit: 100,
+        ...(cursor ? { cursor } : {}),
+        ...filter,
+        state: "open",
+      }),
+    client.getQueryData<OpenRequestList>(queryKey),
+    signal,
+  );
+}
+
+/**
+ * Whether a read of the open requests left some out: it failed, or a page after the first did (`complete: false`).
+ * Either way the dock keeps what it knows and says some may be missing, with Retry; never an all-clear (R49).
+ */
+export const openReadFailed = (read: {
+  isError: boolean;
+  data?: OpenRequestList | undefined;
+}) => read.isError || read.data?.complete === false;
+
+/** A list of open requests with one request as the server now has it: in its place while open, gone once not. */
+export function withRequestNow(
+  held: unknown,
+  id: string,
+  now: BotRequest | undefined,
+): unknown {
+  // Only a list of open requests: a count kept under the same key (the Bots list's) is read again instead.
+  if (
+    typeof held !== "object" ||
+    held === null ||
+    !Array.isArray((held as Partial<OpenRequestList>).requests)
+  )
+    return held;
+  const list = held as OpenRequestList;
+  return {
+    ...list,
+    requests: list.requests.flatMap((one) =>
+      one.id !== id ? [one] : now?.state === "open" ? [now] : [],
+    ),
+  };
+}
 
 /** getRoutine's answer for a routine that isn't there, or isn't the person's. */
 const ROUTINE_NOT_FOUND = "ROUTINE_NOT_FOUND";
@@ -280,20 +342,16 @@ export const queries = {
   /**
    * Every request a Bot waits on the person for, still open: its own and those of Bots it handed work to, every page.
    * With a conversation, only that conversation's; without, the Bot's whole work (its main chat's dock). Read again
-   * when the socket says `requests` changed (./live-updates.ts).
+   * when the socket says `requests` changed (./live-updates.ts). A later page that fails never drops what was read:
+   * it is kept with what was known, and the read says it isn't complete (./shared-copy/open-requests-read.ts), which
+   * the dock says as it says a read that failed.
    */
   openRequests: (botId: string, conversationId: string | null) => ({
     queryKey: [...KINDS.requests, "open", botId, conversationId],
-    queryFn: () =>
-      everyPage(
-        (page) =>
-          listRequests(ORGANIZATION_ID, ME, {
-            ...page,
-            state: "open",
-            botId,
-            ...(conversationId ? { conversationId } : {}),
-          }),
-        (page) => page.requests,
+    queryFn: (context: QueryFunctionContext) =>
+      readOpenRequestsFor(
+        { botId, ...(conversationId ? { conversationId } : {}) },
+        context,
       ),
   }),
   /** One request as the server has it now: after an answer may have been lost on the way, or refused as changed. */

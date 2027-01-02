@@ -5,8 +5,11 @@ import {
   RELEASE,
 } from "@openbot/shared/client-version";
 import {
+  isCancelledError,
+  type Query,
   QueryClient,
   QueryClientContext,
+  type QueryKey,
   queryOptions,
   useQuery,
 } from "@tanstack/react-query";
@@ -22,6 +25,15 @@ import {
 } from "@/lib/channels/attachments";
 import { askServedBuild, thisBuild } from "@/lib/chunk-recovery";
 import { ClientError } from "@/lib/client";
+import {
+  DesignUnknownError,
+  designAnswered,
+  designOf,
+} from "@/lib/deployment/design-unknown";
+import {
+  rememberDesign,
+  rememberedDesign,
+} from "@/lib/deployment/remembered-design";
 import { desktopShell } from "@/lib/desktop/shell";
 import { inDesktopCookieMode } from "@/lib/desktop/window-sign-in";
 import { noteKindsSent } from "@/lib/live/hinted";
@@ -506,7 +518,12 @@ function cameInThroughEntryAddress(): boolean {
     .some((pair) => pair.trim().startsWith(`${INSTALL_ENTERED_COOKIE}=`));
 }
 
-export async function readDeployment(options: {
+/**
+ * The API's `deployment`, asked of the server once. Only the shared read ({@link deploymentReadQueryOptions})
+ * and the connection check (`askWhetherOpenBotAnswers`) call it: every answer taken from the deployment
+ * reads it through {@link askDeployment}.
+ */
+async function readDeployment(options: {
   signal?: AbortSignal;
   fallback: string;
 }): Promise<Deployment> {
@@ -534,6 +551,137 @@ export async function readDeployment(options: {
   }
 }
 
+/**
+ * THE ONE READ OF THE DEPLOYMENT, SHARED BY EVERY ANSWER TAKEN FROM IT: the design, the capabilities,
+ * the attachment limits, what the server offers the person, the sign-in options and the rest. Each of
+ * those is its own query, with its own freshness, and each asks through this one
+ * ({@link askDeployment}), so callers asking at the same moment, and while it waits to try again, are
+ * one request, and it is retried on one schedule: the app's (query-client.ts), once, after an
+ * exponential wait drawn at random. Past that, the page that says OpenBot isn't answering asks again
+ * (components/layout/unavailable-page.tsx), and that too is one request.
+ *
+ * FOUND ON STAGING, 1 JAN 2027, with the read answering 503: about 21 requests in 10 seconds where the
+ * design's wait says 2 s, doubling. Each answer read the deployment itself and retried on its own, so
+ * every step of the wait asked the server once per answer on the page.
+ *
+ * Never fresh: an answer that is read again (a minute on, the tab looked at again, a refusal that says
+ * it changed) asks the server again, whatever freshness the client gives queries by default. Keyed by
+ * the organization it is asked in (`readDeployment`): signed out, `default`.
+ */
+export function deploymentReadQueryOptions() {
+  return queryOptions({
+    queryKey: deploymentKeys.read(currentOrganizationId()),
+    staleTime: 0,
+    queryFn: ({ signal }) =>
+      readDeployment({
+        signal,
+        fallback: "Couldn't load what OpenBot can do.",
+      }),
+  });
+}
+
+/** A count that moves on at each invalidation and each read begun, to tell which came first. */
+let moment = 0;
+/** When each query was last invalidated, and when each read of the deployment began, as `moment`s. */
+const invalidatedAt = new WeakMap<Query, number>();
+const begunAt = new WeakMap<Query, number>();
+const noting = new WeakSet<QueryClient>();
+
+/** Keep, for `client`, when each query is invalidated and each read of the deployment begins. */
+function noteChanges(client: QueryClient): void {
+  if (noting.has(client)) return;
+  noting.add(client);
+  client.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated") return;
+    if (event.action.type === "invalidate")
+      invalidatedAt.set(event.query, ++moment);
+    else if (
+      event.action.type === "fetch" &&
+      event.query.queryKey[0] === deploymentKeys.all[0] &&
+      event.query.queryKey[1] === "read"
+    )
+      begunAt.set(event.query, ++moment);
+  });
+}
+
+/**
+ * AN ANSWER READ AGAIN BECAUSE IT CHANGED IS NEVER TAKEN FROM A READ BEGUN BEFORE THE CHANGE. An
+ * answer is invalidated when the server has just said it changed (a refusal for Bot Admin,
+ * query-client.ts and lib/bot-admin/refused.ts). Joined to the read already on its way, it took the
+ * old answer and kept it as fresh. Here it waits for that read to land, and the read after it is
+ * begun afresh, one read shared by every answer waiting the same way.
+ *
+ * FOUND IN REVIEW (1 Jan 2027). The one read stays shared at every other time, as page loads ask.
+ */
+async function readBegunSince(
+  client: QueryClient,
+  readKey: QueryKey,
+  asker: QueryKey | undefined,
+): Promise<void> {
+  if (asker === undefined) return;
+  const cache = client.getQueryCache();
+  const asking = cache.find({ queryKey: asker, exact: true });
+  const read = cache.find({ queryKey: readKey, exact: true });
+  const changed = asking ? invalidatedAt.get(asking) : undefined;
+  if (
+    !read ||
+    changed === undefined ||
+    read.state.fetchStatus !== "fetching" ||
+    (begunAt.get(read) ?? 0) > changed
+  )
+    return;
+  await new Promise<void>((landed) => {
+    const stop = cache.subscribe((event) => {
+      if (event.query !== read || read.state.fetchStatus === "fetching") return;
+      stop();
+      landed();
+    });
+  });
+}
+
+/**
+ * The deployment, for one answer's query: the shared read ({@link deploymentReadQueryOptions}),
+ * joined while it is on its way or waiting to try again, else asked afresh. A failure the server put
+ * no sentence to is said in the asker's words (`fallback`), as when each asked on its own.
+ *
+ * The asker's own query sets `retry: false`: the shared read has already tried again, and an answer
+ * retrying on its own would ask the server once more for each answer on the page.
+ */
+export async function askDeployment(
+  client: QueryClient,
+  fallback: string,
+  /** The asking query's own key, from its `queryFn`'s context: read afresh once it was invalidated. */
+  asker?: QueryKey,
+): Promise<Deployment> {
+  noteChanges(client);
+  const options = deploymentReadQueryOptions();
+  try {
+    await readBegunSince(client, options.queryKey, asker);
+    try {
+      return await client.fetchQuery(options);
+    } catch (error) {
+      // The shared read was called off (`cancelQueries`) before it answered: it is asked afresh.
+      if (!isCancelledError(error)) throw error;
+      return await client.fetchQuery(options);
+    }
+  } catch (error) {
+    if (
+      error instanceof ClientError &&
+      error.said === undefined &&
+      error.message !== fallback
+    )
+      throw new ClientError(
+        fallback,
+        error.status,
+        error.code,
+        error.body,
+        error.retryAfterMs,
+        error.authenticate,
+      );
+    throw error;
+  }
+}
+
 /** An app as `compatibility` reads it: its kind, its release, and the API versions it speaks. */
 export type CompatibleApp = {
   kind: ClientKind;
@@ -546,6 +694,9 @@ export const THIS_APP: CompatibleApp = { kind: "web", version: RELEASE };
 
 export const deploymentKeys = {
   all: ["deployment"] as const,
+  /** The one read of the server's `deployment` every answer below is taken from. */
+  read: (organizationId: string | undefined) =>
+    ["deployment", "read", organizationId ?? null] as const,
   capabilities: () => ["deployment", "capabilities"] as const,
   attachmentLimits: () => ["deployment", "attachment-limits"] as const,
   sharedConversations: (organizationId: string | undefined) =>
@@ -590,12 +741,15 @@ export function deploymentCompatibilityQueryOptions(
     queryKey: deploymentKeys.compatibility(app),
     staleTime: 60_000,
     refetchOnWindowFocus: true,
-    queryFn: async ({ signal }): Promise<Compatibility> =>
+    // The shared read retries, once for every answer (`askDeployment`).
+    retry: false,
+    queryFn: async ({ client, queryKey }): Promise<Compatibility> =>
       compatibility(
-        await readDeployment({
-          signal,
-          fallback: "Couldn't load which apps OpenBot serves.",
-        }),
+        await askDeployment(
+          client,
+          "Couldn't load which apps OpenBot serves.",
+          queryKey,
+        ),
         app,
       ),
   });
@@ -649,11 +803,16 @@ export function sharedConversationsQueryOptions() {
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
-    queryFn: async ({ signal }): Promise<SharedConversationsOffer> => {
-      const deployment = await readDeployment({
-        signal,
-        fallback: "Couldn't load what OpenBot offers you.",
-      });
+    retry: false,
+    queryFn: async ({
+      client,
+      queryKey,
+    }): Promise<SharedConversationsOffer> => {
+      const deployment = await askDeployment(
+        client,
+        "Couldn't load what OpenBot offers you.",
+        queryKey,
+      );
       const offered = deployment.sharedConversations === true;
       return {
         offered,
@@ -716,12 +875,14 @@ export function botAdminQueryOptions() {
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
-    queryFn: async ({ signal }): Promise<boolean> =>
+    retry: false,
+    queryFn: async ({ client, queryKey }): Promise<boolean> =>
       (
-        await readDeployment({
-          signal,
-          fallback: "Couldn't load what OpenBot offers you.",
-        })
+        await askDeployment(
+          client,
+          "Couldn't load what OpenBot offers you.",
+          queryKey,
+        )
       ).botAdmin === true,
   });
 }
@@ -732,6 +893,11 @@ export function botAdminQueryOptions() {
  * Admin has one: it is the organization's, offered to named organizations first, and can be turned
  * off while the tab stays open. Absent is no: an older server, or a person not offered it, keeps
  * today's design.
+ *
+ * STARTS FROM THE ANSWER THIS BROWSER KEPT for the person in this organization
+ * (lib/deployment/remembered-design.ts), as stale, so it is drawn at once and read again from the
+ * server behind it, as a feature switch service starts from its cached flags. The server's answer
+ * always wins, and is kept for the next visit.
  */
 export function redesignQueryOptions() {
   const organization = currentOrganizationId();
@@ -742,13 +908,24 @@ export function redesignQueryOptions() {
     gcTime: KEPT_WHILE_OPEN,
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
-    queryFn: async ({ signal }): Promise<boolean> =>
-      (
-        await readDeployment({
-          signal,
-          fallback: "Couldn't load what OpenBot offers you.",
-        })
-      ).redesign === true,
+    initialData: () =>
+      organization === undefined ? undefined : rememberedDesign(organization),
+    // Kept from an earlier visit: read again from the server as soon as anything asks.
+    initialDataUpdatedAt: 0,
+    retry: false,
+    queryFn: async ({ client, queryKey }): Promise<boolean> => {
+      const offered =
+        (
+          await askDeployment(
+            client,
+            "Couldn't load what OpenBot offers you.",
+            queryKey,
+          )
+        ).redesign === true;
+      if (organization !== undefined) rememberDesign(organization, offered);
+      designAnswered();
+      return offered;
+    },
   });
 }
 
@@ -773,10 +950,12 @@ export function useRedesign(): boolean {
  * somewhere else in one design (a page only the new design has, sent to its place in today's): it
  * decides where to go on this, never on `useRedesign` or `useRedesignDrawn`, which both say "no"
  * while the answer is on its way, so a page opened from a link or a reload sent itself away before
- * the answer came. Undefined until the server answers, so the page waits (draws nothing) rather than
- * leave; a read that failed, or none to make (no organization, no query client), is no, as
- * `useRedesign` has it, so the page never waits for ever. The signed-in gate reads it before the
- * first page draws (routes/_authed.tsx), so a page under it has the answer from its first draw.
+ * the answer came. Undefined until the server answers (or while this browser has an answer kept for
+ * the person, that one), so the page waits (draws nothing) rather than leave. A read that failed is
+ * not known either, never no: the frame around the page says OpenBot isn't answering and asks again
+ * (`useFrameDesign`), so no page waits for ever. None to make (no organization, no query client) is
+ * no, as `useRedesign` has it. The signed-in gate reads it before the first page draws
+ * (routes/_authed.tsx), so a page under it has the answer from its first draw.
  *
  * THE FRAME WAITS FOR IT TOO (routes/_authed/_app.tsx), for an answer asked after the gate (another
  * organization's). Drawn in today's frame while it was on its way and then in the new design's,
@@ -788,6 +967,64 @@ export function useRedesign(): boolean {
  * on the answer is drawn before it.
  */
 export function useRedesignAnswer(): boolean | undefined {
+  const { design } = useDesignReads();
+  return design === "waiting" || design === "failed" ? undefined : design;
+}
+
+/**
+ * WHICH DESIGN A WHOLE FRAME IS DRAWN IN: `_app`'s, Admin's and Settings' (their routes). As
+ * `useRedesignAnswer`, undefined while the answer is on its way (draw neither design's frame,
+ * `AppFrameSkeleton`); and where the read failed with no answer kept, it throws
+ * `DesignUnknownError`, so the route's error page says OpenBot isn't answering and asks again by
+ * itself, never today's frame in its place. FOUND ON STAGING BUILD 311, 1 JAN 2027: the deployment
+ * read answered 503, and Admin was drawn whole in today's design and stayed so.
+ */
+export function useFrameDesign(): boolean | undefined {
+  const { design, error, failedAt } = useDesignReads();
+  if (design === "failed") throw new DesignUnknownError(error, failedAt);
+  return design === "waiting" ? undefined : design;
+}
+
+/**
+ * The design, by the one rule (`designOf`, lib/deployment/design-unknown.ts): the server's answer;
+ * else the one this browser kept (lib/deployment/remembered-design.ts: before the organization is
+ * known, the last one kept, for the frame's placeholder while the signed-in check runs); else waiting,
+ * or failed. Nothing to ask (no organization, no query client) is no.
+ */
+function useDesignReads(): {
+  design: boolean | "waiting" | "failed";
+  error: unknown;
+  failedAt: number;
+} {
+  const client = useContext(QueryClientContext);
+  const options = redesignQueryOptions();
+  const query = useQuery(
+    { ...options, enabled: client !== undefined && options.enabled },
+    client ?? NO_CLIENT,
+  );
+  const design = designOf({
+    answer: query.data,
+    kept:
+      client === undefined
+        ? undefined
+        : rememberedDesign(currentOrganizationId()),
+    asked: client !== undefined && options.enabled === true,
+    failed: query.status === "error" && query.fetchStatus === "idle",
+  });
+  return { design, error: query.error, failedAt: query.errorUpdatedAt };
+}
+
+/**
+ * WHICH DESIGN A PLACEHOLDER IS DRAWN IN, BEFORE ANY PAGE IS: the server's answer when it is in, else
+ * the one this browser kept for the person (lib/deployment/remembered-design.ts; before the signed-in
+ * check knows who this is, the last one kept), else undefined: draw neither design's frame.
+ *
+ * Unlike `useRedesignAnswer`, not knowing is never "today's design". FOUND ON STAGING BUILD 305, 1 JAN
+ * 2027, with every answer held for 5 s: a returning person in the new design saw today's frame's
+ * placeholder (its Conversations panel, square strip tiles, avatar rows) for the whole wait, because
+ * the placeholder drew today's frame whenever the answer wasn't a yes.
+ */
+export function useDesignToDraw(): boolean | undefined {
   const client = useContext(QueryClientContext);
   const options = redesignQueryOptions();
   const query = useQuery(
@@ -795,8 +1032,8 @@ export function useRedesignAnswer(): boolean | undefined {
     client ?? NO_CLIENT,
   );
   if (query.data !== undefined) return query.data;
-  // Asked and not answered yet (its retries after a failure, or waiting for the network): not decided.
-  return query.fetchStatus === "idle" ? false : undefined;
+  // The browser's own storage: read with no query client around too, as the placeholder may be.
+  return rememberedDesign(currentOrganizationId());
 }
 
 /** For a component drawn with no query client around it: it asks nothing. */
@@ -813,12 +1050,14 @@ export function sharedConversationAttachmentsQueryOptions() {
     queryKey: deploymentKeys.sharedConversationAttachments(),
     staleTime: 60_000,
     refetchOnWindowFocus: true,
-    queryFn: async ({ signal }): Promise<boolean> =>
+    retry: false,
+    queryFn: async ({ client, queryKey }): Promise<boolean> =>
       (
-        await readDeployment({
-          signal,
-          fallback: "Couldn't load what OpenBot offers you.",
-        })
+        await askDeployment(
+          client,
+          "Couldn't load what OpenBot offers you.",
+          queryKey,
+        )
       ).sharedConversationAttachments === true,
   });
 }
@@ -840,12 +1079,14 @@ export function personalOrderQueryOptions() {
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
-    queryFn: async ({ signal }): Promise<boolean> =>
+    retry: false,
+    queryFn: async ({ client, queryKey }): Promise<boolean> =>
       (
-        await readDeployment({
-          signal,
-          fallback: "Couldn't load what OpenBot offers you.",
-        })
+        await askDeployment(
+          client,
+          "Couldn't load what OpenBot offers you.",
+          queryKey,
+        )
       ).personalOrder === true,
   });
 }
@@ -867,12 +1108,14 @@ export function subthreadListQueryOptions() {
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
-    queryFn: async ({ signal }): Promise<boolean> =>
+    retry: false,
+    queryFn: async ({ client, queryKey }): Promise<boolean> =>
       (
-        await readDeployment({
-          signal,
-          fallback: "Couldn't load what OpenBot offers you.",
-        })
+        await askDeployment(
+          client,
+          "Couldn't load what OpenBot offers you.",
+          queryKey,
+        )
       ).subthreadList === true,
   });
 }
@@ -899,11 +1142,13 @@ export function attachmentLimitsQueryOptions() {
     queryKey: deploymentKeys.attachmentLimits(),
     staleTime: 60_000,
     refetchOnWindowFocus: true,
-    queryFn: async ({ signal }): Promise<AttachmentReading> => {
-      const body = await readDeployment({
-        signal,
-        fallback: "Couldn't load how large a file may be.",
-      });
+    retry: false,
+    queryFn: async ({ client, queryKey }): Promise<AttachmentReading> => {
+      const body = await askDeployment(
+        client,
+        "Couldn't load how large a file may be.",
+        queryKey,
+      );
       return {
         limits: attachmentLimitsFrom(body.attachmentLimits),
         readsWhole: body.attachmentsReadWhole === true,
@@ -927,11 +1172,13 @@ export function desktopSignInsQueryOptions() {
     queryKey: deploymentKeys.desktopSignIns(),
     staleTime: 60_000,
     refetchOnWindowFocus: true,
-    queryFn: async ({ signal }): Promise<readonly string[]> => {
-      const body = await readDeployment({
-        signal,
-        fallback: "Couldn't load which sign-ins OpenBot serves.",
-      });
+    retry: false,
+    queryFn: async ({ client, queryKey }): Promise<readonly string[]> => {
+      const body = await askDeployment(
+        client,
+        "Couldn't load which sign-ins OpenBot serves.",
+        queryKey,
+      );
       return body.desktopSignIns ?? [];
     },
   });
@@ -1046,11 +1293,13 @@ export function deploymentCapabilitiesQueryOptions() {
     staleTime: Number.POSITIVE_INFINITY,
     // The gate decides on it at every move, so it is never dropped and asked for again (route-data.ts).
     gcTime: KEPT_WHILE_OPEN,
-    queryFn: async ({ signal }): Promise<DeploymentCapabilities> => {
-      const body = await readDeployment({
-        signal,
-        fallback: "Couldn't load what OpenBot can do.",
-      });
+    retry: false,
+    queryFn: async ({ client, queryKey }): Promise<DeploymentCapabilities> => {
+      const body = await askDeployment(
+        client,
+        "Couldn't load what OpenBot can do.",
+        queryKey,
+      );
       const dataChanged = Array.isArray(body.dataChanged)
         ? body.dataChanged.filter(
             (kind): kind is string => typeof kind === "string",

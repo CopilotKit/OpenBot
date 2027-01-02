@@ -38,6 +38,7 @@ import {
   LINK_TOOL,
   REACT_TOOL,
   STOP_TOOL,
+  WHICH_JOB_TOOL,
 } from "./orchestration";
 import { UPDATE_PLAN_TOOL } from "./plan";
 import { READ_ATTACHMENT_TOOL } from "./read-attachment";
@@ -831,6 +832,21 @@ export function settingsAsk(
           bring_back_request: "bring a request back from Later",
         }[String(asked)] ?? "change your Inbox"
       );
+    // "Stop everything": the jobs of this conversation the Bot names, asked about once as a set.
+    case "stop_jobs": {
+      const named =
+        args && typeof args === "object"
+          ? (args as { tasks?: unknown }).tasks
+          : undefined;
+      const count = Array.isArray(named)
+        ? new Set(named.filter((id) => typeof id === "string" && id.trim()))
+            .size
+        : 0;
+      if (count === 1) return "stop a job in this conversation";
+      return count > 1
+        ? `stop ${count} jobs in this conversation`
+        : "stop jobs in this conversation";
+    }
     case "manage_morning_brief":
       return "change your morning brief";
     // The Proactivity Activity tab's Raise, as its card says it.
@@ -1084,7 +1100,7 @@ function determinedFileAsk(
 /**
  * What `manage_agents` asks to do, naming the agent by its preview's name (`change.before.name`)
  * and the Bot whose agents change by `change.bot`: "remove the agent Researcher", "change which
- * agents Scout works with".
+ * agents Scout works with", "put Scout back to how it works by default".
  */
 function manageAgentsAsk(
   asked: unknown,
@@ -1098,10 +1114,10 @@ function manageAgentsAsk(
   const name =
     typeof change?.before?.name === "string" ? change.before.name.trim() : "";
   const agent = name ? `the agent ${name}` : "an agent";
-  const visibility =
+  const { visibility, mode } =
     args && typeof args === "object"
-      ? (args as { visibility?: unknown }).visibility
-      : undefined;
+      ? (args as { visibility?: unknown; mode?: unknown })
+      : { visibility: undefined, mode: undefined };
   switch (asked) {
     case "change":
       return visibility === "public"
@@ -1110,8 +1126,10 @@ function manageAgentsAsk(
     case "delete":
       return `remove ${agent}`;
     case "set_delegation": {
-      const bot = botNamed(target);
-      return `change which agents ${bot || "a Bot"} works with`;
+      const bot = botNamed(target) || "a Bot";
+      return mode === "default"
+        ? `put ${bot} back to how it works by default`
+        : `change which agents ${bot} works with`;
     }
     default:
       return "change your agents";
@@ -2556,6 +2574,16 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Told a task more",
   },
   [STOP_TOOL]: { running: "Stopping a task", done: "Stopped a task" },
+  // The tasks this conversation handed out that are still open, read before the Bot decides whether a
+  // message is new work or more for one of them (`openbot_read_open_jobs`, offered while any is open).
+  openbot_read_open_jobs: {
+    running: "Checking open tasks",
+    done: "Checked open tasks",
+  },
+  [WHICH_JOB_TOOL]: {
+    running: "Asking which task you mean",
+    done: "Asked which task you mean",
+  },
   [REACT_TOOL]: { running: "Reacting", done: "Reacted" },
   [LINK_TOOL]: {
     running: "Finding the task thread",

@@ -31,6 +31,7 @@ import {
 import { approvalInboxResponse } from "./approvals-api";
 import { answerBotAttention, answerBotsList, answerTeamBots } from "./bots-api";
 import { CONVERSATIONS_PATH, TASKS_PATH } from "./conversations-api";
+import { OrganizationsServed } from "./organizations-served";
 import { CHECK_IN_ITEMS_PATH, pathOf } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
@@ -69,7 +70,6 @@ afterEach(() => {
 });
 beforeEach(() => setCurrentOrganization("default"));
 
-const ORGANIZATIONS_PATH = "/api/v2/people/me/organizations";
 const MEMBERS_PATH = "/api/v2/organizations/default/members";
 
 /** The General Assistant OpenBot seeds into a new organization: public, nobody's, from the package. */
@@ -153,9 +153,24 @@ function member(index: number) {
 
 /** The server for one place, where no Bot can have a computer of its own. */
 function serving(place: Place, bots: AgentProfile[]) {
+  // The place's one organization, as the server lists it (organizations-served.ts).
+  const organizations = new OrganizationsServed(
+    [
+      {
+        id: "default",
+        slug: "own",
+        name: place.organizationName,
+        personal: place.hostedSignIn,
+        role: "owner",
+      },
+    ],
+    { canCreate: true },
+  );
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const path = url.split("?")[0];
+    const mine = organizations.answer(url, init);
+    if (mine) return Response.json(mine);
     if (path === DEPLOYMENT_PATH)
       return Response.json({
         ...deploymentBody({
@@ -164,21 +179,6 @@ function serving(place: Place, bots: AgentProfile[]) {
           isolatedBots: false,
         }),
         hostedSignIn: place.hostedSignIn,
-      });
-    if (path === ORGANIZATIONS_PATH)
-      return Response.json({
-        organizations: [
-          {
-            id: "default",
-            slug: "own",
-            name: place.organizationName,
-            personal: place.hostedSignIn,
-            role: "owner",
-            active: true,
-          },
-        ],
-        canCreate: true,
-        nextCursor: null,
       });
     if (path === MEMBERS_PATH) {
       const limit = Number(

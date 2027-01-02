@@ -18,8 +18,9 @@ import {
 } from "@/lib/hotkeys/type-to-focus";
 import { type Arrivals, dayStarts, withArrivalTimes } from "@/lib/message-time";
 import { recordResultAction } from "@/lib/product-telemetry";
+import { plainWords } from "@/lib/shared-conversations/mention-parts";
 import { cn } from "@/lib/utils";
-import { ChatReportAction } from "./chat-report-action";
+import { ChatReportAction, type ReplyModelAsk } from "./chat-report-action";
 
 /*
  * THE NEW DESIGN'S MESSAGE TOOLS (the design's `.replyTools` and `.ownTools`), drawn under a reply
@@ -86,8 +87,8 @@ export const REPLY_BUBBLE = {
  * the new design, the incoming bubble on the left (`REPLY_BUBBLE`), with what belongs to the reply
  * and not to its words (its tools, steps, cards, files) drawn outside it by the caller, as the design
  * places them. Today's design draws the words bare across the column, as before. Words not yet
- * arrived draw no bubble, so a reply about to stream is never an empty pill, and words framed by a
- * card of their own (a task's report) keep that card's layout.
+ * arrived draw no bubble, so a reply about to stream is never an empty pill. A job's report is a
+ * reply like any other in the new design, in the bubble with its tools (job-report.tsx).
  *
  * THE REPLY'S TOOLS (`tools`, its `ReplyToolsRow`), where the design puts them in a conversation: on
  * the bubble's line (the design's `.replyLine`), beside it with a mouse, floating over it on a touch
@@ -292,16 +293,19 @@ async function copy(text: string): Promise<boolean> {
  * - Quote reply puts the reply's first line in the message box as a quote (`quoteInMessageBox`,
  *   `quoted`), only while there
  *   is a box the person can write in: not in a subthread a Bot drives, nor one they can only read.
- * - More reply options holds Report a problem with this response, as today's Response options did.
+ * - More reply options holds Report a problem with this response, as today's Response options did,
+ *   and, in a conversation, which model wrote the reply (`model`, `ReplyModelLine`).
  */
 export function ReplyTools({
   copy: words,
   messageId,
   threadId,
+  model,
 }: {
   copy: string;
   messageId: string;
   threadId: string | undefined;
+  model?: ReplyModelAsk | undefined;
 }) {
   const canQuote = useMessageBoxTakesQuotes();
   return (
@@ -328,6 +332,7 @@ export function ReplyTools({
           messageId={messageId}
           threadId={threadId}
           triggerClassName={MESSAGE_TOOL}
+          {...(model ? { model } : {})}
         />
       ) : null}
     </>
@@ -335,12 +340,13 @@ export function ReplyTools({
 }
 
 /**
- * Beside the person's own message: Copy your message, what they typed as they typed it. Copying their
- * own words is not copying an answer, so nothing is recorded.
+ * Beside the person's own message: Copy your message, what they typed as they typed it, a Bot they
+ * picked as "@Name" (`plainWords`). Copying their own words is not copying an answer, so nothing is
+ * recorded.
  */
 export function OwnMessageTools({ text }: { text: string }) {
   return (
-    <Tool label="Copy your message" onPress={() => void copy(text)}>
+    <Tool label="Copy your message" onPress={() => void copy(plainWords(text))}>
       <MessageToolIcon.copy />
     </Tool>
   );
@@ -362,6 +368,8 @@ export function ReplyToolsRow({
   messageId,
   threadId,
   settled = true,
+  lead,
+  model,
   children,
 }: {
   copy: string;
@@ -369,6 +377,13 @@ export function ReplyToolsRow({
   /** The thread the reply is in, where there is one: its copy is counted and its menu reports it. */
   threadId: string | undefined;
   settled?: boolean;
+  /**
+   * Before the tools: a job's report's Inspect work, the design's finished source joining the
+   * reply's actions ahead of them (`InspectWork`).
+   */
+  lead?: ReactNode;
+  /** Which model wrote the reply, asked for when its menu opens. Absent, the menu doesn't say. */
+  model?: ReplyModelAsk | undefined;
   children?: ReactNode;
 }) {
   return (
@@ -382,7 +397,13 @@ export function ReplyToolsRow({
       data-reply-actions=""
       inert={!settled}
     >
-      <ReplyTools copy={words} messageId={messageId} threadId={threadId} />
+      {lead}
+      <ReplyTools
+        copy={words}
+        messageId={messageId}
+        model={model}
+        threadId={threadId}
+      />
       {children}
     </div>
   );

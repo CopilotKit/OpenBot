@@ -1,3 +1,6 @@
+import { personalMemory } from "@/lib/personal-memory";
+import { plainWords } from "@/lib/shared-conversations/mention-parts";
+
 /**
  * The words this page started each conversation with, until the server's own `opening` for it is in
  * the conversation lists (`untitledLine`, lib/channels/label.ts).
@@ -9,11 +12,15 @@
  *
  * Only this page's own starts, in memory: a reload reads the server's lines, which by then have them.
  */
-const openings = new Map<string, string>();
+// The person's words: theirs alone (`personalMemory`), and forgotten with the page when they sign out.
+const openings = personalMemory<string>("openbot:started-opening:");
 
-/** Note the words a conversation was started with. Blank words, a file alone, note nothing. */
+/**
+ * Note the words a conversation was started with, a Bot picked by id as "@Name", as the server's
+ * opening reads it (`plainWords`). Blank words, a file alone, note nothing.
+ */
 export function noteStartedOpening(channelId: string, words: string): void {
-  const opening = words.trim();
+  const opening = plainWords(words).trim();
   if (opening) openings.set(channelId, opening);
 }
 

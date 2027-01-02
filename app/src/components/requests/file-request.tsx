@@ -32,7 +32,6 @@ import {
 } from "@/lib/requests/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
-import "./file-request.css";
 
 /*
  * A BOT'S REQUEST FOR A FILE, AND THE PRIVATE PICKER IT OPENS.
@@ -298,7 +297,7 @@ function useRequestOfCall(toolCallId: string | undefined, question: string) {
     ...openRequestsQueryOptions(null, null),
     enabled: dock === null,
   });
-  const open = dock?.requests ?? openList.data ?? [];
+  const open = dock?.requests ?? openList.data?.requests ?? [];
   const matches = (request: BotRequest) =>
     wantsFile(request) &&
     (toolCallId && request.toolCallId

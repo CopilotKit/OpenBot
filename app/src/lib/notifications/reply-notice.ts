@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
+import { usableBotRead } from "@/lib/agents/usable";
 import {
   type AttentionBody,
   type BotAttention,
@@ -227,11 +228,14 @@ async function announce(
   if (!speaksNow(body, activity)) return;
   // The Bot's own setting, read fresh: it may have been changed in another tab.
   let notify: BotNotify | null = null;
-  if (activity.lastMessageAgentId)
+  // A colleague's Bot in a shared conversation has no setting of this person's to read, and the
+  // server refuses its state to them: no notice, and no read of it (lib/agents/usable.ts).
+  const speaker = activity.lastMessageAgentId;
+  if (speaker && (await usableBotRead(queryClient, speaker)))
     try {
       notify = (
         await queryClient.fetchQuery({
-          ...botLifecycleQueryOptions(activity.lastMessageAgentId),
+          ...botLifecycleQueryOptions(speaker),
           staleTime: 0,
         })
       ).notify;

@@ -13,6 +13,7 @@ import { useOpenPhoneList } from "@/components/redesign-shell/side-panel/phone-l
 import type { WrapRow } from "@/components/redesign-shell/subthread-list/row";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * The whole app as main.tsx mounts it, on the real route tree, for redesign-list.test.tsx to bundle
@@ -24,7 +25,8 @@ import { router } from "@/router";
  * query in `window.reads`, and anything it doesn't answer in `window.unanswered`.
  *
  * `?frame=phone` mounts the real frame around a page with one button, which opens the phone's
- * Subthreads full screen in the side panel as the Subthreads tab will, each row in a stand-in swipe.
+ * Subthreads full screen in the side panel as the Subthreads tab will, each row in a stand-in swipe;
+ * another opens the phone's Bots in its place. `window.appNavigate(href)` moves within the app.
  */
 const ACME = { id: "org_acme", slug: "acme", name: "Acme" };
 type Wire = {
@@ -220,6 +222,17 @@ function place(
 }
 
 const realFetch = globalThis.fetch;
+const ORGANIZATIONS = new OrganizationsServed(
+  [
+    {
+      ...ACME,
+      name: longNames ? "Personal workspace" : ACME.name,
+      role: "owner",
+    },
+  ],
+  { canCreate: true },
+);
+
 globalThis.fetch = Object.assign(answer, { preconnect: realFetch.preconnect });
 
 async function answer(
@@ -234,6 +247,8 @@ async function answer(
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   const text =
     typeof init?.body === "string"
       ? init.body
@@ -251,19 +266,6 @@ async function answer(
       personalOrder: true,
       ...(reviewScene ? { inbox: true } : {}),
       ...(servedScene ? { subthreadList: true } : {}),
-    });
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [
-        {
-          ...ACME,
-          name: longNames ? "Personal workspace" : ACME.name,
-          role: "owner",
-          active: true,
-        },
-      ],
-      canCreate: true,
-      nextCursor: null,
     });
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });
@@ -512,6 +514,13 @@ function PhonePage() {
         Subthreads, as the phone shell opens them
       </button>
       <button
+        id="open-phone-bots"
+        onClick={() => openPhoneList("bots")}
+        type="button"
+      >
+        Bots
+      </button>
+      <button
         id="open-phone-tab"
         onClick={() =>
           openPhoneList("chats", {
@@ -547,6 +556,17 @@ const frameRouter = createRouter({
     }),
   ]),
 });
+
+/*
+ * Moves within the app as a link does, with nothing read again that is still fresh: how a list is
+ * left and opened again with its rows already read.
+ */
+declare global {
+  interface Window {
+    appNavigate?: (href: string) => Promise<void>;
+  }
+}
+window.appNavigate = (href) => router.navigate({ href });
 
 const root = document.getElementById("root");
 if (root)

@@ -5,11 +5,10 @@ import {
 } from "@/lib/api/generated/capabilities/capabilities";
 import { getCheckInUsage } from "@/lib/api/generated/check-ins/check-ins";
 import type {
+  NetworkPolicy as ApiNetworkPolicy,
   AppsLockDownPreview,
   AppsNarrowing,
   AppsSetting,
-  WindowsAllowlist,
-  NetworkPolicy as ApiNetworkPolicy,
   BotCheckInUsage,
   Capability,
   CapabilityId,
@@ -18,6 +17,7 @@ import type {
   NetworkMode as NetworkModeName,
   NetworkPolicyCandidateScopeKind,
   OrganizationSettingsContextComputerMode,
+  WindowsAllowlist,
 } from "@/lib/api/generated/model";
 import {
   listNetworkPolicies,
@@ -25,14 +25,15 @@ import {
 } from "@/lib/api/generated/network-policies/network-policies";
 import {
   getAppsSetting,
-  getWindowsAllowlist,
   getModelUsage,
   getOrganizationSettings,
+  getWindowsAllowlist,
   listComputerActions,
   previewAppsLockDown,
   previewAppsNarrowing,
 } from "@/lib/api/generated/organization-settings/organization-settings";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { AFTER_FIRST_CONTENT } from "@/lib/request-lanes";
 
 /** A permission switch's id: the API's `CapabilityId`. */
 export type CapabilityKey = CapabilityId;
@@ -219,6 +220,8 @@ export function appsSettingQueryOptions() {
         signal,
         fallback: "Couldn't load how connectors are given.",
       }),
+    // After what a screen shows: it words what giving an app will do (lib/request-lanes.ts).
+    meta: AFTER_FIRST_CONTENT,
   });
 }
 

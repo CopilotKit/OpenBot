@@ -38,6 +38,7 @@ import {
   MY_CONNECTIONS_PATH,
   startResponse,
 } from "./connections-api";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * The server onboarding talks to, as one of the setups a person can be in. A test picks a setup,
@@ -56,7 +57,6 @@ export const PERSONAL_AI_PATH = `${ORGANIZATION}/people/me/ai-connection`;
 export const ORGANIZATION_AI_PATH = `${ORGANIZATION}/ai-connection`;
 export const ORGANIZATION_PROFILE_PATH = `${ORGANIZATION}/profile`;
 export const ONBOARDING_EVENTS_PATH = `${ORGANIZATION}/onboarding-events`;
-export const MY_ORGANIZATIONS_PATH = "/api/v2/people/me/organizations";
 
 export type OnboardingSetup =
   | "cloud-owner"
@@ -311,6 +311,16 @@ export function serveOnboarding(
     failing: new Set(),
     requests: [],
   };
+  // The person's one organization, as the server lists it (organizations-served.ts).
+  const organizations = new OrganizationsServed(() => [
+    {
+      id: "default",
+      slug: "default",
+      name: state.organizationName,
+      role: state.user.role,
+      personal: state.organizationPersonal ?? false,
+    },
+  ]);
   const original = globalThis.fetch;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -318,6 +328,8 @@ export function serveOnboarding(
       const path = url.pathname;
       const method = (init?.method ?? "GET").toUpperCase();
       server.requests.push(`${method} ${path}`);
+      const listed = organizations.answer(url, { method });
+      if (listed) return NativeResponse.json(listed);
       const body = () =>
         JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
       const person = () => ({
@@ -534,13 +546,6 @@ export function serveOnboarding(
       // Nobody's account is being deleted: the gate reads this before anything else.
       if (path === "/api/v2/people/me/account-deletion" && method === "GET")
         return NativeResponse.json({ status: "none" });
-      if (path === MY_ORGANIZATIONS_PATH && method === "GET") {
-        return NativeResponse.json({
-          organizations: [organization()],
-          canCreate: false,
-          nextCursor: null,
-        });
-      }
       if (path === ORGANIZATION_PROFILE_PATH && method === "PATCH") {
         const name = String(body().name);
         server.renames.push(name);

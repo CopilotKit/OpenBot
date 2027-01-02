@@ -1,4 +1,8 @@
+import type { ComposerDraft } from "@/components/channels/composer";
 import type { Failure } from "@/lib/load-failure";
+import type { FirstTaskRun } from "@/lib/onboarding/first-task";
+import { keptByThePage } from "@/lib/page-memory";
+import { personalKey, personalMemory } from "@/lib/personal-memory";
 
 /**
  * A conversation that has been asked for and does not exist yet.
@@ -18,7 +22,7 @@ export type PendingStart = {
   agentId: string | null;
 };
 
-const pendingStarts = new Map<string, PendingStart>();
+const pendingStarts = personalMemory<PendingStart>("openbot:pending-start:");
 
 export function beginPendingStart(id: string, start: PendingStart): void {
   pendingStarts.set(id, start);
@@ -45,7 +49,7 @@ export function endPendingStart(id: string): void {
  * Kept apart from `pendingStarts` and never deleted with it: the start forgets itself when it is
  * done, a beat before the placeholder is replaced, and the Bot must not go blank in that beat.
  */
-const pickedBots = new Map<string, string>();
+const pickedBots = personalMemory<string>("openbot:picked-bot:");
 const pickListeners = new Set<() => void>();
 
 export function notePendingStartBot(id: string, agentId: string): void {
@@ -90,7 +94,7 @@ export function pendingStartPath(id: string): string {
  * Kept for the life of the tab, like the pending starts: one id and one channel id per message
  * sent from home.
  */
-const startedChannels = new Map<string, string>();
+const startedChannels = personalMemory<string>("openbot:started-channel:");
 
 export function settlePendingStart(id: string, channelId: string): void {
   startedChannels.set(id, channelId);
@@ -114,11 +118,32 @@ export type FailedStart = {
    * now is said calmly under the box, not as a failure (lib/load-failure.tsx).
    */
   error: Failure;
+  /**
+   * What was thrown, so the home page says it as every send that failed says it (the app's notice,
+   * with Try again where sending again can pass: components/channels/unsent-notice.tsx).
+   */
+  caught: unknown;
   /** The files the message carried, put back on the strip with its words. */
   files?: readonly File[];
+  /**
+   * A starter task's: its words were never in the box, so Try again sends them again itself. What the
+   * home page's send takes (`send(draft, true, firstTaskRun)`).
+   */
+  again?: {
+    readonly draft: ComposerDraft;
+    readonly firstTaskRun?: FirstTaskRun;
+  };
 };
 
-let failedStart: FailedStart | null = null;
+/**
+ * The start that failed, with whose it is (`personalKey`): the person's words and files, taken back
+ * only by a Home page of the same person in the same organization, never by anybody else signed in
+ * on this tab after them.
+ */
+let failedStart: { failed: FailedStart; owner: string | undefined } | null =
+  null;
+
+const FAILED_START = "openbot:failed-start:";
 
 /**
  * Home pages that are open while a start fails behind them.
@@ -130,7 +155,7 @@ let failedStart: FailedStart | null = null;
 const failedStartListeners = new Set<() => void>();
 
 export function stashFailedStart(failed: FailedStart): void {
-  failedStart = failed;
+  failedStart = { failed, owner: personalKey(FAILED_START, "") };
   for (const listener of failedStartListeners) listener();
 }
 
@@ -142,8 +167,22 @@ export function onFailedStart(listener: () => void): () => void {
   };
 }
 
+/** The start that failed, for the person signed in now, once; anybody else's stays where it is. */
 export function takeFailedStart(): FailedStart | null {
-  const taken = failedStart;
+  const kept = failedStart;
+  if (!kept) return null;
+  if (personalKey(FAILED_START, "") !== kept.owner) return null;
   failedStart = null;
-  return taken;
+  return kept.failed;
 }
+
+/*
+ * WHAT A START LEFT IN THIS PAGE IS THE PERSON'S, AND GOES WITH THEM. The message a placeholder
+ * shows, the Bot picked for it, the conversation it became and a start that failed all hold their
+ * words or where they went: kept as theirs (`personalMemory`, and the failed start's owner), and
+ * forgotten with everything else the page keeps, as a sign-out forgets it, so the next person on this
+ * tab never opens them from the browser's history.
+ */
+keptByThePage(() => {
+  failedStart = null;
+});

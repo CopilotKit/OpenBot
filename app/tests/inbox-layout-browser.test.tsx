@@ -1062,16 +1062,22 @@ describe.skipIf(!asked)("the Inbox", () => {
           );
           await still(page);
           await shoot(page, `work-on-subthread-${name}`);
-          // Listed under its Bot, where the driver rule puts a Bot's own subthread.
-          if (view === "desktop")
-            await expectSettled(() =>
-              page
-                .locator(`a[href="/channel/${WORK_TASK.conversationId}"]`)
-                .count(),
-            ).not.toBe(0);
-          expect(writesIn(await requests())).toEqual([
+          /*
+           * One Work on it. Everything else written is the opened conversation's own (it is marked
+           * read and joined, as any conversation opened is), never a second start.
+           */
+          const writes = writesIn(await requests());
+          expect(
+            writes.filter((one) => !one.includes("/conversations/")),
+          ).toEqual([
             `POST /api/v2/organizations/default/check-in-items/${FINDING_ID}/work-on (workOnCheckInItem: starts a paid run)`,
           ]);
+          for (const one of writes.filter((each) =>
+            each.includes("/conversations/"),
+          ))
+            expect(one).toContain(
+              `/conversations/${WORK_TASK.conversationId}/`,
+            );
           // The finding, opened again, says its Bot is on it and leads to the conversation.
           await page.goBack();
           await page.waitForURL(/\/inbox(\?.*)?$/);
@@ -1086,10 +1092,12 @@ describe.skipIf(!asked)("the Inbox", () => {
             work.getAttribute("data-finding-work"),
           ).toBe("working");
           const link = work.getByRole("link", { name: "Open conversation" });
-          expect(await link.getAttribute("href")).toBe(
+          await expectSettled(() => link.getAttribute("href")).toBe(
             `/channel/${WORK_TASK.conversationId}`,
           );
-          expect(await page.getByText("This is done.").count()).toBe(0);
+          await expectSettled(() =>
+            page.getByText("This is done.").count(),
+          ).toBe(0);
           await still(page);
           /*
            * FOUND ON STAGING (1.5, E2E 309): the shell's rails toggle sat over the finding's Back, so
@@ -1146,13 +1154,17 @@ describe.skipIf(!asked)("the Inbox", () => {
           ).toBe("failed");
           const alert = work.locator('[data-slot="finding-turn-failed"]');
           await alert.waitFor();
-          expect(await alert.getByText("Couldn't finish").count()).toBe(1);
-          expect(await alert.textContent()).toContain(
+          await expectSettled(() =>
+            alert.getByText("Couldn't finish").count(),
+          ).toBe(1);
+          await expectSettled(() => alert.textContent()).toContain(
             "Your AI provider refused the request",
           );
-          expect(await page.getByText("This is done.").count()).toBe(0);
-          expect(
-            await work
+          await expectSettled(() =>
+            page.getByText("This is done.").count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            work
               .getByRole("link", { name: "Open conversation" })
               .getAttribute("href"),
           ).toBe(`/channel/${WORK_TASK.conversationId}`);
@@ -1165,6 +1177,54 @@ describe.skipIf(!asked)("the Inbox", () => {
           ).toBe("working");
           expect(writesIn(await requests())).toEqual([
             `POST /api/v2/organizations/default/tasks/${WORK_TASK.id}/retry`,
+          ]);
+        }, 120_000);
+
+        /*
+         * FOUND ON STAGING (1.5, E2E 302), where the item becomes no task: its turn failed, and the
+         * finding said "This is done.", gone from For review. Back for review, from its row in the
+         * Inbox: Couldn't finish, why, the way to its conversation, and Try again, which is Work on
+         * it once more and opens that conversation.
+         */
+        test(`a finding whose own conversation's turn couldn't finish is back for review, with Try again, ${name}`, async () => {
+          const { page, asked: requests } = await open(engine, "/inbox", {
+            view,
+            theme,
+            world: { ...WORLD, itemFailed: true },
+          });
+          await rowsDrawn(page);
+          await page
+            .locator(
+              `${REGION} article.inbox-row[data-entry-key="${FINDING_ENTRY}"] .inbox-row-main`,
+            )
+            .click();
+          await page.waitForURL(`${ORIGIN}/inbox/findings/${FINDING_ID}`);
+          const work = page.locator(`${REGION} [data-finding-work="failed"]`);
+          const alert = work.locator('[data-slot="finding-turn-failed"]');
+          await alert.waitFor();
+          expect(await alert.getByText("Couldn't finish").count()).toBe(1);
+          expect(await alert.textContent()).toContain(
+            "Your AI provider refused the request: prompt is too long.",
+          );
+          expect(await page.getByText("This is done.").count()).toBe(0);
+          // Try again is Work on it here: offered once.
+          expect(
+            await page.getByRole("button", { name: "Work on it" }).count(),
+          ).toBe(0);
+          expect(
+            await work
+              .getByRole("link", { name: "Open conversation" })
+              .getAttribute("href"),
+          ).toBe("/channel/conv_fix_link");
+          await still(page);
+          await shoot(page, `work-on-item-failed-${name}`);
+          await alert.getByRole("button", { name: "Try again" }).click();
+          await page.waitForURL(`${ORIGIN}/channel/conv_fix_link`);
+          const writes = writesIn(await requests());
+          expect(
+            writes.filter((one) => !one.includes("/conversations/")),
+          ).toEqual([
+            `POST /api/v2/organizations/default/check-in-items/${FINDING_ID}/work-on (workOnCheckInItem: starts a paid run)`,
           ]);
         }, 120_000);
       }

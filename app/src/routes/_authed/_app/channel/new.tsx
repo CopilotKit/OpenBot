@@ -31,6 +31,7 @@ import { useDraftPicks } from "@/components/channels/composer/use-draft-picks";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { ToField } from "@/components/channels/to-field";
 import { seedMessage } from "@/components/channels/transcript-messages";
+import { useUnsentNotice } from "@/components/channels/unsent-notice";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
 import {
@@ -213,6 +214,22 @@ function NewConversation({ composition }: { composition: string }) {
   /** Who OpenBot can send to when nobody is in To:. Undefined only when the person has no Bot. */
   const fallback = fallbackBot(offered);
   const [error, setError] = useState<Failure | null>(null);
+  /*
+   * A first message that wasn't sent: the app's notice over the box, with Try again, as a
+   * conversation says it (lib/channels/unsent.ts). A suggestion's words were never in the box, so its
+   * Try again sends them itself (`sentOffBox`).
+   */
+  const unsent = useUnsentNotice(draftKey);
+  const sentOffBox = useRef<ComposerDraft | null>(null);
+  /** `words`: this screen's own sentence for it, as it always said it. */
+  const sayUnsent = (caught: unknown, words: string) => {
+    const draft = sentOffBox.current;
+    unsent.say(
+      caught,
+      failureOf(caught, words),
+      draft ? () => void submit(draft, true).catch(() => undefined) : undefined,
+    );
+  };
   /** Enter or Send was pressed with no Bot to send to at all. Said until a Bot is chosen. */
   const [askedForBot, setAskedForBot] = useState(false);
   const pickerInput = useRef<HTMLInputElement>(null);
@@ -433,6 +450,7 @@ function NewConversation({ composition }: { composition: string }) {
       throw new Error(SHARED_NEEDS_A_BOT);
     }
     setError(null);
+    unsent.clear();
     setSent(seedMessage(draft.text, newId()));
     try {
       await startShared(
@@ -444,9 +462,7 @@ function NewConversation({ composition }: { composition: string }) {
       );
     } catch (caught) {
       setSent(null);
-      setError(
-        failureOf(caught, "Couldn't start the shared conversation. Try again."),
-      );
+      sayUnsent(caught, "Couldn't start the shared conversation. Try again.");
       throw caught;
     }
   };
@@ -455,6 +471,7 @@ function NewConversation({ composition }: { composition: string }) {
   const submitToPicked = async (draft: ComposerDraft) => {
     if (!draft.text.trim() && draft.attachments.length === 0) return;
     setError(null);
+    unsent.clear();
     setSent(seedMessage(draft.text, newId()));
     const { pickFor } = pickedBotModel;
     try {
@@ -478,16 +495,16 @@ function NewConversation({ composition }: { composition: string }) {
           pickFor,
         });
     } catch (caught) {
-      // The words stay in the box, with the reason under them.
+      // The words stay in the box, with the notice over it.
       setSent(null);
-      setError(
-        failureOf(caught, "Couldn't start the conversation. Try again."),
-      );
+      sayUnsent(caught, "Couldn't start the conversation. Try again.");
       throw caught;
     }
   };
 
-  const submit = async (draft: ComposerDraft) => {
+  /** `offBox`: a suggestion's words, never in the box (`sentOffBox`). */
+  const submit = async (draft: ComposerDraft, offBox = false) => {
+    sentOffBox.current = offBox ? draft : null;
     const recipient = recipients[0];
     if (!recipient) {
       if (shared) await submitSharedToNamed(draft);
@@ -502,6 +519,7 @@ function NewConversation({ composition }: { composition: string }) {
         throw new Error(GROUP_TAKES_NO_FILES);
       }
       setError(null);
+      unsent.clear();
       setSent(seedMessage(draft.text, newId()));
       try {
         // To: is who the first message is to: the Bots in it answer, or only the ones it names.
@@ -516,12 +534,7 @@ function NewConversation({ composition }: { composition: string }) {
         );
       } catch (caught) {
         setSent(null);
-        setError(
-          failureOf(
-            caught,
-            "Couldn't start the shared conversation. Try again.",
-          ),
-        );
+        sayUnsent(caught, "Couldn't start the shared conversation. Try again.");
         throw caught;
       }
       return;
@@ -534,6 +547,7 @@ function NewConversation({ composition }: { composition: string }) {
         throw new Error(GROUP_TAKES_NO_FILES);
       }
       setError(null);
+      unsent.clear();
       // The message, and "Thinking" under it, while the group is made and the message sent to it.
       setSent(seedMessage(draft.text, newId()));
       try {
@@ -545,13 +559,14 @@ function NewConversation({ composition }: { composition: string }) {
         );
       } catch (caught) {
         setSent(null);
-        setError(failureOf(caught, "Couldn't start the group. Try again."));
+        sayUnsent(caught, "Couldn't start the group. Try again.");
         throw caught;
       }
       return;
     }
 
     setError(null);
+    unsent.clear();
     setSent(seedMessage(draft.text, newId()));
 
     try {
@@ -571,11 +586,9 @@ function NewConversation({ composition }: { composition: string }) {
         draft.attachments,
       );
     } catch (caught) {
-      // Preserve the unsent draft when channel creation fails.
+      // Preserve the unsent draft when channel creation fails, with the notice over it.
       setSent(null);
-      setError(
-        failureOf(caught, "Couldn't start the conversation. Try again."),
-      );
+      sayUnsent(caught, "Couldn't start the conversation. Try again.");
       throw caught;
     }
   };
@@ -744,22 +757,29 @@ function NewConversation({ composition }: { composition: string }) {
               bot={selected[0]}
               disabled={pending || Boolean(loadError) || waitingForUrlAgent}
               onSelect={(text) =>
-                submit({
-                  text,
-                  commandIds: [],
-                  attachments: [],
-                  agentId: recipients[0]?.id ?? null,
-                  isEmpty: false,
-                })
+                submit(
+                  {
+                    text,
+                    commandIds: [],
+                    attachments: [],
+                    agentId: recipients[0]?.id ?? null,
+                    isEmpty: false,
+                  },
+                  true,
+                )
               }
             />
           ) : undefined
         }
+        // Try again on a first message that wasn't sent presses this box's Send (`useUnsentNotice`).
+        sendAgainKey={draftKey}
         notice={
           loadError || error ? (
             <p className="px-3.5 pb-2 text-sm text-destructive" role="alert">
               {loadError ?? failureSaid(error)}
             </p>
+          ) : unsent.notice ? (
+            unsent.notice
           ) : askedForBot && recipients.length === 0 ? (
             <p
               className="px-3.5 pb-2 text-sm text-muted-foreground"
