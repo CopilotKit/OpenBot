@@ -937,13 +937,11 @@ describe.skipIf(!asked)(
                   // The job has ended: the box is the person's, with no bar and nothing to take over.
                   await box(page).waitFor({ timeout: 20_000 });
                   await expectSettled(() => bar.count()).toBe(0);
-                  expect(
-                    await page
-                      .getByRole("button", { name: /Take over/ })
-                      .count(),
+                  await expectSettled(() =>
+                    page.getByRole("button", { name: /Take over/ }).count(),
                   ).toBe(0);
-                  expect(
-                    await page.getByRole("button", { name: /^Stop / }).count(),
+                  await expectSettled(() =>
+                    page.getByRole("button", { name: /^Stop / }).count(),
                   ).toBe(0);
                 }
                 if (state.thread) {
@@ -953,10 +951,17 @@ describe.skipIf(!asked)(
                       "Stopped, as you asked. It hadn't finished a step yet.",
                     )
                     .waitFor({ timeout: 20_000 });
+                  // Opened, the run lists the step, marked as its Stop left it.
+                  await page
+                    .getByText(/^Worked through|^Searched/)
+                    .first()
+                    .click();
                   await expectSettled(() =>
                     page.getByText(/, stopped$|^1 stopped$|^Stopped$/).count(),
                   ).toBeGreaterThan(0);
-                  expect(await page.getByText(/interrupted/i).count()).toBe(0);
+                  await expectSettled(() =>
+                    page.getByText(/interrupted/i).count(),
+                  ).toBe(0);
                 }
               } finally {
                 await styleConversation(page);
