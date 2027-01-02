@@ -234,8 +234,7 @@ const GENERATIVE_UI = {
  * the visit, and every message sent meanwhile went without the catalog: the Bot drew nothing
  * (tests/generative-ui-every-turn.test.tsx). Sending it while the answer isn't in is safe where
  * generated interfaces are off: the server switches its half off explicitly, so a run's catalog can't
- * turn it back on (`generativeUiMiddlewares`, openbot-backend server/src/copilot.ts), and without that
- * half no interface reaches the browser to draw.
+ * turn it back on, and without that half no interface reaches the browser to draw.
  */
 export function generativeUiProviderOptions(enabled: boolean | undefined) {
   return enabled === false ? {} : { generativeUI: GENERATIVE_UI };
