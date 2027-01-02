@@ -1227,25 +1227,48 @@ export function watchStoppedTurn(
   let run = 0;
   // Whether this run began (RUN_STARTED heard): a failure after that is a turn cut off, not one unsent.
   let begun = false;
+  // Whether it did something before it ended (`didSomething`), so may have started on the work.
+  let did = false;
+  /*
+   * Each failure keeps what is known of whether its run started (`RunFailure.mayHaveStarted`), so the
+   * Bot page says it by the same rule a conversation does (`failedTurnWords`).
+   */
   const subscription = agent.subscribe?.({
     onRunInitialized: () => {
       run += 1;
       begun = false;
+      did = false;
       setStopped(null);
     },
     onRunStartedEvent: () => {
       begun = true;
+      did = false;
+    },
+    onEvent: ({ event }) => {
+      if (didSomething(event)) did = true;
     },
     onRunErrorEvent: ({ event }) => {
       const sentence = stoppedReason(event?.message);
-      setStopped({ message: sentence });
+      const code = runErrorCode(event);
+      // Known to have done nothing only where the run's start was heard here.
+      const started = mayHaveStarted(event, did)
+        ? true
+        : begun
+          ? false
+          : undefined;
+      setStopped({
+        message: sentence,
+        ...(code ? { code } : {}),
+        ...(started !== undefined ? { mayHaveStarted: started } : {}),
+      } as RunFailure);
       recordFailedRun(sentence, event?.message);
     },
     onRunFailed: ({ error }) => {
       if (begun || !requestNotMade(error)) {
         const sentence =
           (begun ? laterRunFailure(error) : null) ?? stoppedReason(error);
-        setStopped({ message: sentence });
+        // Cut off after it began: nobody heard what it went on to do. Before: it never began.
+        setStopped({ message: sentence, mayHaveStarted: begun } as RunFailure);
         recordFailedRun(sentence, error);
         return;
       }
@@ -1255,7 +1278,13 @@ export function watchStoppedTurn(
       void failedRunReason(error, agentId, noLongerUsable).then((reason) => {
         // A hold is not a failure, and is not kept as one.
         if (!isHeld(reason)) recordFailedRun(reason.message, error);
-        if (failed === run) setStopped(reason);
+        // The run request itself was not made: it did nothing. An Error keeps its class.
+        if (failed === run)
+          setStopped(
+            reason instanceof Error
+              ? reason
+              : ({ ...reason, mayHaveStarted: false } as RunFailure),
+          );
       });
     },
   });
