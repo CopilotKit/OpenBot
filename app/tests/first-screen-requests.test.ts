@@ -30,6 +30,13 @@ const MOST_SCRIPTS = 12;
  * settings' pages and their usage charts, an interrupt's hash the whole model-call policy, and the
  * artifact panel the viewer (about 0.8 MB, each now a file of its own or a lazy import). The room
  * above is for ordinary growth, and well under what one such import adds.
+ *
+ * What stays, and why (measured 1 Jan 2027, sizes before minifying): CopilotKit's provider brings its
+ * generative-UI renderer, @a2ui/web_core, katex and redos-detector, about 0.9 MB. @copilotkit/react-core
+ * 1.93.2 exports the provider only from its main entries, whose module imports all of them, and its
+ * subpaths (`v2/headless`, `v2/context`) have no provider; so nothing on our side moves them. Our own
+ * generative-UI catalog (lib/copilot/a2ui.ts, about 0.2 MB) and the icon set (about 0.35 MB, one
+ * module every page draws from) stay too: each would save about 1% for a much larger change.
  */
 const MOST_BYTES = 9_600_000;
 
