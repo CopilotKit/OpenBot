@@ -5,6 +5,7 @@ import {
   beforeEach,
   describe,
   expect,
+  setDefaultTimeout,
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -27,6 +28,9 @@ import {
 } from "./every-page-walk";
 import { OrganizationsServed } from "./organizations-served";
 import { settleReactWork } from "./settle-react-work";
+
+// The walk reads the route files, a directory tree, to name the pages it visits.
+setDefaultTimeout(15_000);
 
 /*
  * A SUPPORT SESSION'S BAR IS ON EVERY PAGE IT CAN REACH, IN EITHER DESIGN.

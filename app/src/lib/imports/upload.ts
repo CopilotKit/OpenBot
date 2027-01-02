@@ -1,3 +1,8 @@
+import {
+  partsToSend,
+  TAKING_PARTS,
+  unfinishedImportOf,
+} from "@openbot/shared/assistant-import";
 import { fullJitter } from "@openbot/shared/retry-wait";
 import {
   createAssistantImport,
@@ -36,9 +41,6 @@ const TRIES = 4;
 
 const FALLBACK = "Couldn't upload your file. Try again.";
 
-/** The statuses an import is still taking parts in. */
-const TAKING_PARTS = new Set(["waiting-for-file", "receiving", "ready"]);
-
 export type ExportUpload = {
   file: File;
   /** Where the file is from, when the screen knows. Left out, the server tells from the file. */
@@ -71,29 +73,11 @@ export function importKeyOf(
   );
 }
 
-/** An unfinished import of this same file, to carry on rather than start again. */
-export function unfinishedImportOf(
-  file: Pick<File, "name" | "size">,
-  earlier: readonly AssistantImport[],
-): AssistantImport | undefined {
-  return earlier.find(
-    (one) =>
-      TAKING_PARTS.has(one.status) &&
-      one.sizeBytes === file.size &&
-      one.fileName === file.name,
-  );
-}
-
-/** The part numbers still to send, 1-based as the API numbers them. */
-export function partsToSend(
-  one: Pick<AssistantImport, "partCount" | "receivedParts">,
-): number[] {
-  const arrived = new Set(one.receivedParts);
-  const missing: number[] = [];
-  for (let part = 1; part <= one.partCount; part += 1)
-    if (!arrived.has(part)) missing.push(part);
-  return missing;
-}
+/**
+ * An unfinished import of this same file to carry on, and the parts still to send: the one rule both apps follow
+ * (shared/assistant-import.ts).
+ */
+export { partsToSend, unfinishedImportOf };
 
 /** The bytes one part holds: `partBytes`, and what is left for the last. */
 function partRange(

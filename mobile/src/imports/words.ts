@@ -39,16 +39,11 @@ export const KIND_TITLES: Record<SummaryKind, string> = {
   apps: "Connectors",
 };
 
-/** The statuses an import ends in. Every other one, known or not, is still on its way. */
-const SETTLED = new Set(["imported", "failed"]);
-
-/** The statuses an import still takes parts in. */
-export const TAKING_PARTS = new Set(["waiting-for-file", "receiving", "ready"]);
-
-/** Whether an import is still going: uploading, waiting to start, or being brought in. */
-export function isRunning(one: Pick<AssistantImport, "status">): boolean {
-  return !SETTLED.has(one.status);
-}
+/**
+ * Whether an import is still going, and the statuses it still takes parts in: the web app's rule, from the one source
+ * both apps read (shared/assistant-import.ts).
+ */
+export { isRunning, TAKING_PARTS } from "../shared-copy/assistant-import";
 
 function counted(count: number, one: string, many: string): string {
   return `${count.toLocaleString()} ${count === 1 ? one : many}`;
