@@ -15,6 +15,9 @@ import { cn } from "@/lib/utils";
  * and saved copies, and the next Bot that needs it starts on a fresh one. The page warns in the last
  * `WARN_DAYS` days, and says so for a while after it happened. Where this OpenBot never removes unused
  * computers, nothing is drawn.
+ *
+ * After a reset or a failed restore there may be no computer, only saved copies of the one before. When
+ * those are to be deleted, the page names that day instead.
  */
 
 /** How far ahead the page warns that a computer's files will be removed. */
@@ -26,13 +29,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export function retentionNotice(
   retention: ComputerRetention | undefined,
   now: number = Date.now(),
-): "warning" | "removed" | null {
+): "warning" | "copies" | "removed" | null {
   if (!retention || retention.removeUnusedAfterDays === null) return null;
   if (
     retention.removesAt !== null &&
     new Date(retention.removesAt).getTime() - now <= WARN_DAYS * DAY_MS
   )
     return "warning";
+  if (retention.removesSavedCopiesAt) return "copies";
   if (retention.removedAt !== null) return "removed";
   return null;
 }
@@ -76,6 +80,25 @@ export function ComputerRetentionNotice({
             ? `No Bot has used it since ${copyDay(data.unusedSince)}. `
             : null}
           If a Bot uses it before then, everything stays.
+        </AlertDescription>
+      </Alert>
+    );
+
+  if (notice === "copies" && data.removesSavedCopiesAt)
+    return (
+      <Alert
+        className={cn(className)}
+        data-slot="computer-retention"
+        variant="warning"
+      >
+        <IconAlertTriangle />
+        <AlertTitle>
+          Saved copies of this computer's earlier files will be deleted on{" "}
+          {copyDay(data.removesSavedCopiesAt)}.
+        </AlertTitle>
+        <AlertDescription>
+          If a Bot uses the computer before then, they're kept until newer daily
+          copies replace them.
         </AlertDescription>
       </Alert>
     );

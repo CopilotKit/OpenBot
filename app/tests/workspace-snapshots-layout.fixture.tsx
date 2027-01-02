@@ -138,21 +138,30 @@ const retention: ComputerRetention =
         removesAt: daysFromNow(5),
         removedAt: null,
       }
-    : retentionScene === "removed"
+    : retentionScene === "copies"
       ? {
           computer: "person:ana",
           removeUnusedAfterDays: 30,
           unusedSince: null,
           removesAt: null,
-          removedAt: daysFromNow(-3),
-        }
-      : {
-          computer: "person:ana",
-          removeUnusedAfterDays: null,
-          unusedSince: null,
-          removesAt: null,
           removedAt: null,
-        };
+          removesSavedCopiesAt: daysFromNow(6),
+        }
+      : retentionScene === "removed"
+        ? {
+            computer: "person:ana",
+            removeUnusedAfterDays: 30,
+            unusedSince: null,
+            removesAt: null,
+            removedAt: daysFromNow(-3),
+          }
+        : {
+            computer: "person:ana",
+            removeUnusedAfterDays: null,
+            unusedSince: null,
+            removesAt: null,
+            removedAt: null,
+          };
 
 const seat = (id: string, name: string, email: string) => ({
   computer: `person:${id}`,

@@ -207,6 +207,24 @@ describe("when an unused computer is removed", () => {
     expect(notice(view)).toBeNull();
   });
 
+  test("with no computer, names the day its saved copies are deleted, also after an earlier removal", async () => {
+    const removesSavedCopiesAt = daysFromNow(6);
+    const server = serve(
+      retention({ removesSavedCopiesAt, removedAt: daysFromNow(-20) }),
+    );
+    const view = draw();
+    await settled(view, server);
+
+    const shownNotice = view.getByRole("alert", {
+      name: `Saved copies of this computer's earlier files will be deleted on ${shown(removesSavedCopiesAt)}.`,
+    });
+    expect(shownNotice).toBe(notice(view) as HTMLElement);
+    expect(shownNotice.getAttribute("data-variant")).toBe("warning");
+    expect(shownNotice.textContent).toContain(
+      "If a Bot uses the computer before then, they're kept until newer daily copies replace them.",
+    );
+  });
+
   test("says when OpenBot removed it, why, and that Bots start on a fresh one", async () => {
     const removedAt = daysFromNow(-3);
     const server = serve(retention({ removedAt }));

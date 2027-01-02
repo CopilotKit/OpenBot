@@ -815,6 +815,11 @@ to and waits for you to allow it, every time. A Bot never restores a computer on
 routine, a goal or a hand-off. Only an admin, or the person whose computer it is when they own the
 Bot, can restore it.
 
+After a reset, or a restore that failed, there may be no computer any more, only its saved copies.
+Where your OpenBot deletes such copies, the **Computer** page names the day ahead of time, normally at
+least 7 days. If a Bot uses the computer before then, they're kept until newer daily copies replace
+them.
+
 ## Stop a task a Bot handed to another Bot
 
 When a Bot hands part of your work to another Bot, the task shows on the Bot's **Activity** tab
