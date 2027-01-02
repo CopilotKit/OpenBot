@@ -1,3 +1,4 @@
+import { linkButtonTitle } from "@openbot/shared/company-sign-in-words";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { CompanySignInProvidersItem } from "@/lib/api/generated/model";
@@ -5,7 +6,8 @@ import { linkCompanyAccount } from "@/lib/auth/client";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
 
-export const LINK_COMPANY_ACCOUNT = "Link your company account";
+// The words live in shared/, so OpenBot Mobile's copy is generated from them (scripts/generate-mobile-shared.ts).
+export { LINK_COMPANY_ACCOUNT } from "@openbot/shared/company-sign-in-words";
 
 /**
  * Link the person's company account, through one of their organization's identity providers: the browser goes to the
@@ -56,9 +58,7 @@ export function LinkCompanyAccount({
         >
           {linking === provider.id
             ? "Opening your company's sign-in…"
-            : providers.length === 1
-              ? LINK_COMPANY_ACCOUNT
-              : `Link through ${provider.domain}`}
+            : linkButtonTitle(provider.domain, providers.length)}
         </Button>
       ))}
       {problem ? (

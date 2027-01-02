@@ -7,8 +7,8 @@ import {
 } from "../api/generated/imports/imports";
 import type { AssistantImport, ImportReminder } from "../api/generated/model";
 import { queryClient } from "../query-client";
+import { isRunning, RUNNING_POLL_MS } from "../shared-copy/assistant-import";
 import { pollJitter } from "../shared-copy/retry-wait";
-import { isRunning } from "./words";
 
 /**
  * The phone's reads of the person's imports, the same reads the web app's Import screens make
@@ -25,10 +25,10 @@ export const importKeys = {
   reminder: () => ["imports", "reminder"] as const,
 };
 
-/** How often a screen with an import still going asks again. */
-export const RUNNING_POLL_MS = 2000;
-
-/** The pace to ask again at: while `one` runs, every couple of seconds, spread; otherwise never. */
+/**
+ * The pace to ask again at: while `one` runs, every couple of seconds (the web app's pace, shared/assistant-import.ts),
+ * spread; otherwise never.
+ */
 export function pollWhileRunning(
   one: AssistantImport | AssistantImport[] | undefined,
 ): number | false {

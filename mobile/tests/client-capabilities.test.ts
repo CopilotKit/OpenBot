@@ -1,7 +1,7 @@
 /**
- * What the phone tells OpenBot it understands (src/release.ts, `OpenBot-Capabilities`): its copies of the header's
- * name and of each token are the ones the server reads (shared/client-capabilities.ts), and every request carries
- * them.
+ * What the phone tells OpenBot it understands (src/release.ts, `OpenBot-Capabilities`): the header's name is the one
+ * the server reads, generated from shared/client-capabilities.ts, each token is one the server knows, and every
+ * request carries them.
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -13,6 +13,10 @@ import {
   SHARED_CONVERSATIONS,
 } from "../../shared/client-capabilities";
 import { TIME_ZONE_HEADER } from "../../shared/person-time-zone";
+import {
+  CAPABILITIES_HEADER as PHONE_CAPABILITIES_HEADER,
+  TIME_ZONE_HEADER as PHONE_TIME_ZONE_HEADER,
+} from "../src/shared-copy/tool-name";
 
 // src/release.ts reads the built app's config, which needs a phone: its source is read.
 const release = readFileSync(
@@ -28,10 +32,17 @@ const listed = (): string[] => {
   );
 };
 
-test("the header is the one the server reads", () => {
-  expect(release).toContain(
-    `export const CAPABILITIES_HEADER = "${CAPABILITIES_HEADER}";`,
+/** The names src/release.ts takes from the generated copy of shared/. */
+const fromCopy = (): string[] => {
+  const imported = /import \{([^}]*)\} from "\.\/shared-copy\/tool-name";/.exec(
+    release,
   );
+  return (imported?.[1] ?? "").split(",").map((name) => name.trim());
+};
+
+test("the header is the one the server reads, taken from the generated copy", () => {
+  expect(PHONE_CAPABILITIES_HEADER).toBe(CAPABILITIES_HEADER);
+  expect(fromCopy()).toContain("CAPABILITIES_HEADER");
 });
 
 test("every token the phone names is one the server knows, and the working turn is among them", () => {
@@ -55,9 +66,8 @@ test("every request carries them, whether or not the build names a release", () 
  * the header the server reads.
  */
 test("every request names the phone's zone, in the header the server reads", () => {
-  expect(release).toContain(
-    `export const TIME_ZONE_HEADER = "${TIME_ZONE_HEADER}";`,
-  );
+  expect(PHONE_TIME_ZONE_HEADER).toBe(TIME_ZONE_HEADER);
+  expect(fromCopy()).toContain("TIME_ZONE_HEADER");
   expect(release).toContain("[TIME_ZONE_HEADER]: zone");
   expect(release).toContain("const zone = deviceTimeZone();");
 });

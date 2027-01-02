@@ -141,12 +141,8 @@ export type ApprovalRuleRow = ApprovalRuleInput & {
    */
   moveHold?: boolean;
 };
-export const BEHAVIOUR_LABELS: Record<RuleBehaviour, string> = {
-  allow: "Take action without asking",
-  pre_approved: "Take action if pre-approved",
-  ask: "Ask before taking action",
-  hand_off: "Hand off to you",
-};
+/** What each way a rule behaves says, from the one list every app reads (shared/approval-rule-words.ts). */
+export { BEHAVIOUR_LABELS } from "@openbot/shared/approval-rule-words";
 /**
  * What waits on the person and what they decided lately: the live half of the inbox, read again on
  * the server's `approvals` hint ({@link approvalQueueOptions}).

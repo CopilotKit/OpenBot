@@ -38,6 +38,13 @@ export const BLANK_INSTRUCTIONS =
 export const NAME_MISSING = "Give your Bot a name.";
 export const NAME_TAKEN = "That name is in use. Choose a different one.";
 
+/**
+ * Tries for each app given once a new Bot exists, with backoff between: enough for a dropped request or a busy moment
+ * to pass, few enough that the hand-over, which waits for them, is never held for long. The same on the phone as on
+ * the web, which each kept as a number of its own.
+ */
+export const APP_CHOICE_TRIES = 3;
+
 /** A name as it is saved: no space at either end, and one space between words. */
 export function tidyName(name: string): string {
   return name.trim().replace(/\s+/g, " ");
