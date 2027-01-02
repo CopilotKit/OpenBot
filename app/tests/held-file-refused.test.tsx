@@ -41,6 +41,7 @@ import {
   ROUTE_PATH,
 } from "./conversations-api";
 import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 await drawHomeWithoutSidebarToggle();
@@ -278,27 +279,11 @@ afterAll(async () => {
 });
 
 const rootRoute = createRootRoute({ component: Outlet });
-type TestFileRouteWiring = Parameters<typeof ChannelNewRoute.update>[0] & {
-  id: string;
-  path: string;
-  getParentRoute: () => typeof rootRoute;
-};
-const homeRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/",
-  validateSearch: HomeRoute.options.validateSearch,
-  component: HomeRoute.options.component,
-});
 const startRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/start/$startId",
   component: () => <p>Starting</p>,
 });
-const testChannelNewRoute = ChannelNewRoute.update({
-  id: "/channel/new",
-  path: "/channel/new",
-  getParentRoute: () => rootRoute,
-} as TestFileRouteWiring);
 
 /** The channel screen, as far as sending goes: the channel record and `ChannelChat` on it. */
 function ChannelScreen() {
@@ -311,10 +296,10 @@ const channelRoute = createRoute({
   getParentRoute: () => rootRoute,
   component: ChannelScreen,
 });
-const routeTree = rootRoute.addChildren([
-  homeRoute,
+const routeTree = routeTreeWith(rootRoute, [
+  real(HomeRoute, { take: ["validateSearch", "component"] }),
   startRoute,
-  testChannelNewRoute,
+  real(ChannelNewRoute, { take: "all" }),
   channelRoute,
 ]);
 

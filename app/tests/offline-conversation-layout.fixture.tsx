@@ -16,6 +16,7 @@ import { type ChannelPage, channelKeys } from "@/lib/channels/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as ChannelRoute } from "@/routes/_authed/_app/channel/$channelId";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * A conversation opened inside OpenBot Desktop while the OpenBot it is connected to can't be
@@ -74,22 +75,10 @@ const rootRoute = createRootRoute({
     </SidebarShell>
   ),
 });
-/*
- * TanStack's generated tree wires a file route with update({ id, path, getParentRoute })
- * (app/src/routeTree.gen.ts); the update type leaves those fields out, hence the cast.
- */
-const conversationRoute = ChannelRoute.update({
-  id: "/channel/$channelId",
-  path: "/channel/$channelId",
-  getParentRoute: () => rootRoute,
-} as Parameters<typeof ChannelRoute.update>[0] & {
-  id: string;
-  path: string;
-  getParentRoute: () => typeof rootRoute;
-});
+// The conversation's real route at its real id (tests/real-route-ids.ts).
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([conversationRoute]),
+  routeTree: routeTreeWith(rootRoute, [real(ChannelRoute, { take: "all" })]),
 });
 
 const root = document.getElementById("root");

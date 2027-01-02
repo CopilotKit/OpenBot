@@ -4,13 +4,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import { Route as ConnectedAccountRoute } from "@/routes/_authed/_app/connections.$key";
+import { Route as ConnectionsIndexRoute } from "@/routes/_authed/_app/connections.index";
 import { Route as AdminAppRoute } from "@/routes/_authed/admin/plugins/$key";
 import { ME_PATH } from "./accounts-api";
 import { type AppsFixture, answerAppsApi, type TodayServer } from "./apps-api";
@@ -21,6 +21,7 @@ import {
   disconnectPreviewResponse,
   MY_CONNECTIONS_PATH,
 } from "./connections-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { answerNoTeamGrants } from "./team-grants-api";
 
 /**
@@ -128,49 +129,16 @@ type TestRouter = { state: { location: { search: unknown; href: string } } };
 
 function renderAt(where: "settings" | "admin", returned = RETURN) {
   const rootRoute = createRootRoute({ component: Outlet });
-  const authedRoute = createRoute({
-    id: "/_authed",
-    getParentRoute: () => rootRoute,
-    component: Outlet,
-  });
-  const appRoute = createRoute({
-    id: "/_app",
-    getParentRoute: () => authedRoute,
-    component: Outlet,
-  });
-  const listRoute = createRoute({
-    path: "/connections/",
-    getParentRoute: () => appRoute,
-    component: () => null,
-  });
-  const accountRoute = (
-    ConnectedAccountRoute as unknown as {
-      update: (options: unknown) => typeof ConnectedAccountRoute;
-    }
-  ).update({
-    id: "/connections/$key",
-    path: "/connections/$key",
-    getParentRoute: () => appRoute,
-  });
-  const adminRoute = (
-    AdminAppRoute as unknown as {
-      update: (options: unknown) => typeof AdminAppRoute;
-    }
-  ).update({
-    id: "/admin/plugins/$key",
-    path: "/admin/plugins/$key",
-    getParentRoute: () => authedRoute,
-  });
   const start =
     where === "settings"
       ? `/connections/${APP}${returned}`
       : `/admin/plugins/${APP}${returned}`;
+  // Both landing pages, whole, under their real ids (tests/real-route-ids.ts).
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([
-        appRoute.addChildren([listRoute, accountRoute]),
-        adminRoute,
-      ]),
+    routeTree: routeTreeWith(rootRoute, [
+      real(ConnectionsIndexRoute, { component: () => null }),
+      real(ConnectedAccountRoute, { take: "all" }),
+      real(AdminAppRoute, { take: "all" }),
     ]),
     history: createMemoryHistory({ initialEntries: [start] }),
   });

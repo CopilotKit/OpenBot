@@ -34,6 +34,7 @@ import {
   appAccessRequestPath,
   appAccessRequestResponse,
 } from "./bot-grants-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -148,16 +149,22 @@ function serving(options: {
   return sent;
 }
 
-function draw(Page: () => ReactNode, at = "/") {
+/** Admin, Apps itself (the real page, at its own address), or a piece of it drawn at `/`. */
+const APPS_PAGE = "apps page";
+
+function draw(Page: (() => ReactNode) | typeof APPS_PAGE, at = "/") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const root = createRootRoute({ component: Outlet });
-  const page = createRoute({
-    getParentRoute: () => root,
-    path: "/",
-    component: Page,
-  });
+  const page =
+    Page === APPS_PAGE
+      ? real(PluginsIndexRoute, { take: ["validateSearch", "component"] })
+      : createRoute({
+          getParentRoute: () => root,
+          path: "/",
+          component: Page,
+        });
   const app = createRoute({
     getParentRoute: () => root,
     path: "/admin/plugins/$key",
@@ -174,7 +181,7 @@ function draw(Page: () => ReactNode, at = "/") {
     component: () => null,
   });
   const router = createRouter({
-    routeTree: root.addChildren([page, app, composio, bot]),
+    routeTree: routeTreeWith(root, [page, app, composio, bot]),
     history: createMemoryHistory({ initialEntries: [at] }),
   });
   return Object.assign(
@@ -477,8 +484,7 @@ test("the Plugins list puts every request first and counts them on each app's ro
       }),
     ],
   });
-  const Page = PluginsIndexRoute.options.component as () => ReactNode;
-  const view = draw(Page);
+  const view = draw(APPS_PAGE, "/admin/plugins");
   expect(
     await view.findByRole("heading", { name: "Connector requests" }),
   ).toBeTruthy();
@@ -498,8 +504,7 @@ test("the inbox reads every page of waiting requests, and counts them all", asyn
     ],
     pageSize: 1,
   });
-  const Page = PluginsIndexRoute.options.component as () => ReactNode;
-  const view = draw(Page);
+  const view = draw(APPS_PAGE, "/admin/plugins");
   expect(await view.findByText("Give Notion to Expenses")).toBeTruthy();
   const gmail = within(await view.findByTestId("plugin-composio-gmail"));
   expect(gmail.getByText("2 requests")).toBeTruthy();
@@ -523,8 +528,7 @@ test("a notice's link opens Apps at its request: scrolled to, marked and focused
         request({ id: "req_2", appKey: "notion", appTitle: "Notion" }),
       ],
     });
-    const Page = PluginsIndexRoute.options.component as () => ReactNode;
-    const view = draw(Page, "/?request=req_2");
+    const view = draw(APPS_PAGE, "/admin/plugins?request=req_2");
     const row = (await view.findByText("Give Notion to Expenses")).closest(
       "[data-request]",
     ) as HTMLElement;
@@ -545,8 +549,7 @@ test("a notice's link opens Apps at its request: scrolled to, marked and focused
 
 test("a notice's link to a request no longer waiting says so, above whatever is", async () => {
   serving({ requests: [request()] });
-  const Page = PluginsIndexRoute.options.component as () => ReactNode;
-  const view = draw(Page, "/?request=req_gone");
+  const view = draw(APPS_PAGE, "/admin/plugins?request=req_gone");
   expect((await view.findByRole("status")).textContent).toBe(
     "That request isn't waiting anymore. It was approved, dismissed, or closed.",
   );
@@ -555,8 +558,7 @@ test("a notice's link to a request no longer waiting says so, above whatever is"
 
 test("with nothing waiting at all, the link still says its request isn't", async () => {
   serving({ requests: [] });
-  const Page = PluginsIndexRoute.options.component as () => ReactNode;
-  const view = draw(Page, "/?request=req_1");
+  const view = draw(APPS_PAGE, "/admin/plugins?request=req_1");
   expect((await view.findByRole("status")).textContent).toBe(
     "That request isn't waiting anymore. It was approved, dismissed, or closed.",
   );
@@ -567,8 +569,7 @@ test("with nothing waiting at all, the link still says its request isn't", async
 
 test("a request answered here, after its link opened it, is not then called gone", async () => {
   serving({ requests: [request()] });
-  const Page = PluginsIndexRoute.options.component as () => ReactNode;
-  const view = draw(Page, "/?request=req_1");
+  const view = draw(APPS_PAGE, "/admin/plugins?request=req_1");
   await view.findByText("Give Gmail to Expenses");
   // Answered here: the list reads again and is empty.
   serving({ requests: [] });

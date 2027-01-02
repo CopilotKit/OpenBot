@@ -35,9 +35,11 @@ import { briefDuration, useSecondsSince } from "@/lib/elapsed";
 import { FolderNamesContext } from "@/lib/folders/folder-steps";
 import { researchRoleOfCall } from "@/lib/plugins/research-results";
 import { subscribeToQueryCache } from "@/lib/query-cache-store";
+import { useConversationJobs } from "@/lib/tasks/conversation-jobs";
 import {
   type BotTask,
   jobHeld,
+  subthreadJob,
   type TaskTurn,
   taskKeys,
   taskListQueryOptions,
@@ -244,10 +246,22 @@ function TimedWork({
   last: boolean;
   children: ReactNode;
 }) {
-  const { data: task } = useQuery({
+  /*
+   * The thread's newest turn, the only one that can be the job's work under way, reads the job as its
+   * own read holds it, not as a row of the whole list (`useConversationJobs`). An older turn only
+   * needs which job it was, for its runs, and the list says that.
+   */
+  const ownJobs = useConversationJobs({ threadId }, last);
+  const listedTask = useQuery({
     ...taskListQueryOptions(),
+    enabled: !last,
     select: (tasks) => tasks.find((one) => one.threadId === threadId),
-  });
+  }).data;
+  const task = last
+    ? ownJobs?.length
+      ? (subthreadJob(ownJobs).latest ?? undefined)
+      : undefined
+    : listedTask;
   /*
    * A job the person took over is held, not working: nothing runs until they hand it back
    * (`jobHeld`). Its status stays "working" for apps that predate held, so it is read from the job's

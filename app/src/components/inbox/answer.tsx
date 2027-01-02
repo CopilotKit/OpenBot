@@ -29,6 +29,7 @@ import { inboxKeys } from "@/lib/inbox/queries";
 import { ASK_WORDS } from "@/lib/inbox/words";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
+import { plainMarkdown } from "@/lib/plain-markdown";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { sourceSite } from "@/lib/proactive";
 import {
@@ -304,9 +305,11 @@ function QuestionBody({
     : question !== undefined;
   const parts = request ? request.question?.parts : question?.parts;
   const record = request ?? closed;
-  const asked = record
-    ? record.message?.trim() || record.subject
+  // The question whole (a Bot's comes as the request's subject, list and bold and all), and its reason.
+  const words = record
+    ? record.subject
     : (question?.question ?? entry.detail ?? "");
+  const reason = record?.message?.trim();
   const choices = request?.options?.length
     ? request.options
     : parts?.length === 1
@@ -322,9 +325,15 @@ function QuestionBody({
     else if (question) viaQuestion.mutate({ id: question.id, response: text });
   };
 
-  // The row's title is right above: the question takes the keyboard's focus where it adds to it, and a
-  // heading for a screen reader where the title already says it.
-  const said = asked && asked.trim() !== entry.title.trim() ? asked : null;
+  // The row's title is right above, in one line: the question is said again in full where it adds to
+  // that (a list or bold the line can't draw, or more words), then its reason. It takes the keyboard's
+  // focus where it adds, and a heading for a screen reader where the title already says it all.
+  const plain = plainMarkdown(words);
+  const addsToTitle =
+    plain !== words.trim() || plain !== plainMarkdown(entry.title);
+  const said =
+    [addsToTitle ? words.trim() : "", reason].filter(Boolean).join("\n\n") ||
+    null;
   return (
     <>
       {said ? (

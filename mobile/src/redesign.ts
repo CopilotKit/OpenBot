@@ -11,6 +11,7 @@
  * - `personalOrder`: the person's own Bot order and groups, pin order, archive and restore.
  * - `requests`: what the person's Bots wait on them for, one record each, for the dock and Inbox.
  * - `inbox`: Inbox's dismiss, its history of finished and dismissed work, the day and Later on the task list.
+ * - `listFilters`: search's Show only choices the server narrows by, Shared among them.
  *
  * A capability without the switch shows nothing new; the switch without a capability shows the new look over today's
  * behaviour for that part. Nothing is ever reconstructed from the existence of an address.
@@ -28,6 +29,7 @@ export type RedesignOffer = {
   personalOrder: boolean;
   requests: boolean;
   inbox: boolean;
+  listFilters: boolean;
 };
 
 /** Nothing of the new design: an older server, nobody signed in, or a person outside the test group. */
@@ -37,6 +39,7 @@ export const REDESIGN_OFF: RedesignOffer = {
   personalOrder: false,
   requests: false,
   inbox: false,
+  listFilters: false,
 };
 
 /** Whether this answer offers the person the new design. Only an exact `true` does. */
@@ -57,5 +60,6 @@ export function redesignOffer(
     personalOrder: deployment.personalOrder === true,
     requests: deployment.requests === true,
     inbox: deployment.inbox === true,
+    listFilters: deployment.listFilters === true,
   };
 }

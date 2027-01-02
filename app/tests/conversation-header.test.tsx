@@ -12,7 +12,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -20,6 +19,7 @@ import {
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { queryClient } from "@/query-client";
 import { Route as ChannelRoute } from "@/routes/_authed/_app/channel/$channelId";
+import { real, routeTreeWith } from "./real-route-ids";
 
 const originalFetch = globalThis.fetch;
 /** Held until released, to look at the header before the conversation's answer. */
@@ -51,36 +51,15 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-/*
- * TanStack's generated tree wires a file route with update({ id, path, getParentRoute })
- * (app/src/routeTree.gen.ts); the update type tests see leaves those fields out, hence the cast.
- */
+/* The conversation's route file, everything it gives, under its real id. */
 const rootRoute = createRootRoute({ component: Outlet });
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  component: Outlet,
-});
-const appRoute = createRoute({
-  id: "/_app",
-  getParentRoute: () => authedRoute,
-  component: Outlet,
-});
-const conversationRoute = ChannelRoute.update({
-  id: "/channel/$channelId",
-  path: "/channel/$channelId",
-  getParentRoute: () => appRoute,
-} as Parameters<typeof ChannelRoute.update>[0] & {
-  id: string;
-  path: string;
-  getParentRoute: () => typeof appRoute;
-});
+const routeTree = routeTreeWith(rootRoute, [
+  real(ChannelRoute, { take: "all" }),
+]);
 
 function opened() {
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([appRoute.addChildren([conversationRoute])]),
-    ]),
+    routeTree,
     history: createMemoryHistory({ initialEntries: ["/channel/c-unreached"] }),
   });
   return render(

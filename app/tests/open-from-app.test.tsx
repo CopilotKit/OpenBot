@@ -9,10 +9,8 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
-  type AnyRoute,
   createMemoryHistory,
   createRootRouteWithContext,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -22,6 +20,7 @@ import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { connectionsProblem } from "./connections-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -67,24 +66,15 @@ function open() {
   const rootRoute = createRootRouteWithContext<RouterContext>()({
     component: Outlet,
   });
-  /*
-   * The real sign-in gate's own steps, on a route of this test's own: re-parenting the app's route
-   * object would take it out of the app's route tree for every test that runs after this one.
-   */
-  const gate = AuthedRoute.options as unknown as Record<string, unknown>;
-  const authed = createRoute({
-    id: "_authed",
-    getParentRoute: () => rootRoute,
-    component: Outlet,
-    ...{ beforeLoad: gate.beforeLoad, errorComponent: gate.errorComponent },
-  } as never) as unknown as AnyRoute;
-  const home = createRoute({
-    path: "/",
-    getParentRoute: () => authed,
-    component: () => <p>Home</p>,
-  });
+  // The real sign-in gate's own steps, on the helper's copy of the gate's route.
   const router = createRouter({
-    routeTree: rootRoute.addChildren([authed.addChildren([home])]),
+    routeTree: routeTreeWith(rootRoute, [
+      real(AuthedRoute, {
+        take: ["beforeLoad", "errorComponent"],
+        component: Outlet,
+      }),
+      under(AuthedRoute, { path: "/", component: () => <p>Home</p> }),
+    ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
     context: { queryClient },
   });
