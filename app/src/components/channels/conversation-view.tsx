@@ -62,6 +62,7 @@ import {
   NOT_HELD,
 } from "@/components/channels/cut-off-word";
 import type { ComposerCall } from "@/components/channels/voice-call-slot";
+import { JobEndedHere } from "@/components/computer/job-ended-ask";
 import { BannerStrip } from "@/components/layout/top-banner";
 import {
   type JobEndedView,
@@ -1334,66 +1335,73 @@ export function ConversationView({
         <SendAsPersonContext.Provider value={sendAsPerson}>
           <JobStoppedByYou.Provider value={jobStoppedByYou === true}>
             <JobHeldSteps.Provider value={jobHeld ?? NOT_HELD}>
-              <BotMentionable>
-                <ChatTranscript
-                  mainChat={mainChat}
-                  {...(hiddenMessages ? { hiddenMessages } : {})}
-                  {...(divider ? { divider } : {})}
-                  {...(onFollowing ? { onFollowing } : {})}
-                  {...(transcriptLabel ? { label: transcriptLabel } : {})}
-                  threadId={threadId}
-                  {...(channelId ? { conversationId: channelId } : {})}
-                  busy={busy}
-                  commandLabels={skillLabels(commands ?? [])}
-                  {...(firstView
-                    ? { intro: firstView }
-                    : orbs && intro
-                      ? { intro }
+              {/* Once the job ended, no step of it asks the person at the browser (`JobEndedHere`). */}
+              <JobEndedHere.Provider value={jobEnded?.end ?? null}>
+                <BotMentionable>
+                  <ChatTranscript
+                    mainChat={mainChat}
+                    {...(hiddenMessages ? { hiddenMessages } : {})}
+                    {...(divider ? { divider } : {})}
+                    {...(onFollowing ? { onFollowing } : {})}
+                    {...(transcriptLabel ? { label: transcriptLabel } : {})}
+                    threadId={threadId}
+                    {...(channelId ? { conversationId: channelId } : {})}
+                    busy={busy}
+                    commandLabels={skillLabels(commands ?? [])}
+                    {...(firstView
+                      ? { intro: firstView }
+                      : orbs && intro
+                        ? { intro }
+                        : {})}
+                    messages={drawn}
+                    onRemoveQueued={removeQueued}
+                    onSendQueuedNow={disabled ? undefined : sendQueuedNow}
+                    queued={queued}
+                    restoring={restoring}
+                    unreadOnOpen={unreadOnOpen}
+                    readThroughOnOpen={readThroughOnOpen}
+                    onReadThrough={onReadThrough}
+                    readOnly={readOnly}
+                    kept={kept}
+                    {...(carriedCalls ? { carriedCalls } : {})}
+                    {...(jobCarriesOn ? { carriesOn: true } : {})}
+                    older={older}
+                    {...(newer ? { newer } : {})}
+                    {...(stopped ? { stopped } : {})}
+                    {...(refusals ? { refusals } : {})}
+                    {...((stopped || refusals) && stoppedNotice
+                      ? { stoppedNotice }
                       : {})}
-                  messages={drawn}
-                  onRemoveQueued={removeQueued}
-                  onSendQueuedNow={disabled ? undefined : sendQueuedNow}
-                  queued={queued}
-                  restoring={restoring}
-                  unreadOnOpen={unreadOnOpen}
-                  readThroughOnOpen={readThroughOnOpen}
-                  onReadThrough={onReadThrough}
-                  readOnly={readOnly}
-                  kept={kept}
-                  {...(carriedCalls ? { carriedCalls } : {})}
-                  {...(jobCarriesOn ? { carriesOn: true } : {})}
-                  older={older}
-                  {...(newer ? { newer } : {})}
-                  {...(stopped ? { stopped } : {})}
-                  {...(refusals ? { refusals } : {})}
-                  {...((stopped || refusals) && stoppedNotice
-                    ? { stoppedNotice }
-                    : {})}
-                  {...(stopped && pressCarryOn && !disabled
-                    ? { onCarryOn: pressCarryOn }
-                    : {})}
-                  {...(stopped && onSendUnsent && !disabled && !readOnly
-                    ? { onSendUnsent }
-                    : {})}
-                  {...(stopped && stoppedWay && !disabled && !readOnly
-                    ? { stoppedWay }
-                    : {})}
-                  {...(pressContinueStopped && !disabled && !readOnly
-                    ? { onContinueStopped: pressContinueStopped }
-                    : {})}
-                  {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
-                  {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
-                  {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
-                  {...(stopped && onStopResume && !readOnly
-                    ? { onStopResume }
-                    : {})}
-                  working={working}
-                  {...transcriptClosing(jobEnded, busy)}
-                  reconnecting={reconnecting}
-                  {...(modelFallbacks ? { modelFallbacks } : {})}
-                  {...(partsNotLoaded ? { partsNotLoaded } : {})}
-                />
-              </BotMentionable>
+                    {...(stopped && pressCarryOn && !disabled
+                      ? { onCarryOn: pressCarryOn }
+                      : {})}
+                    {...(stopped && onSendUnsent && !disabled && !readOnly
+                      ? { onSendUnsent }
+                      : {})}
+                    {...(stopped && stoppedWay && !disabled && !readOnly
+                      ? { stoppedWay }
+                      : {})}
+                    {...(pressContinueStopped && !disabled && !readOnly
+                      ? { onContinueStopped: pressContinueStopped }
+                      : {})}
+                    {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
+                    {...(stopped && stoppedDismissed
+                      ? { stoppedDismissed }
+                      : {})}
+                    {...(stopped && onDismissStopped
+                      ? { onDismissStopped }
+                      : {})}
+                    {...(stopped && onStopResume && !readOnly
+                      ? { onStopResume }
+                      : {})}
+                    working={working}
+                    {...transcriptClosing(jobEnded, busy)}
+                    reconnecting={reconnecting}
+                    {...(modelFallbacks ? { modelFallbacks } : {})}
+                    {...(partsNotLoaded ? { partsNotLoaded } : {})}
+                  />
+                </BotMentionable>
+              </JobEndedHere.Provider>
             </JobHeldSteps.Provider>
           </JobStoppedByYou.Provider>
         </SendAsPersonContext.Provider>

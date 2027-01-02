@@ -6485,6 +6485,7 @@ export function ChannelChat({
                   <HandoffResumeNotice
                     botId={runtimeAgentId}
                     agent={agent}
+                    jobEnded={mainChat.jobEnded !== undefined}
                     ready={
                       isReady && !restoring && !copyShown && channel.active
                     }
