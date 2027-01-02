@@ -3560,8 +3560,8 @@ fn fresh_container_name(operation_id: &str) -> String {
     format!("openbot-host-{safe}-{}", std::process::id())
 }
 
-/// How a sandbox that ran to its end went: what it printed (stdout, then stderr, the last
-/// `output_limit` bytes of them) and how it exited.
+/// How a sandbox that ran to its end went: what it printed (stdout, then stderr, within
+/// `output_limit`: see `both_ends`) and how it exited.
 #[derive(Debug)]
 pub struct Ran {
     pub exit_code: i64,
@@ -3569,7 +3569,8 @@ pub struct Ran {
     /// How long the sandbox ran, from before it started until it ended.
     pub ran_for: Duration,
     pub output: Vec<u8>,
-    /// Whether anything was dropped from the start of `output` to keep it under the limit.
+    /// Whether anything was left out of `output` to keep it under the limit: its middle, marked
+    /// where it was, or (from an older Computer guest) its start.
     pub truncated: bool,
 }
 
@@ -3600,75 +3601,233 @@ impl ContainerEnd {
 const TIMEOUT_EXIT: i64 = 124;
 const KILLED_EXIT: i64 = 137;
 
-/// What a running command prints, read from its two pipes on threads of their own.
-struct Printed {
-    stdout: thread::JoinHandle<HostAccessResult<(Vec<u8>, bool)>>,
-    stderr: thread::JoinHandle<HostAccessResult<(Vec<u8>, bool)>>,
-    limit: usize,
+/*
+A LONG OUTPUT IS KEPT FROM BOTH ENDS, THE MIDDLE COUNTED BETWEEN THEM.
+
+FOUND ON STAGING (1 Jan 2027): a failing command printed 3,000 lines and the Bot read only their end,
+so the first error, usually the one that matters, was lost. This sandbox kept only the last
+`output_limit` bytes too, and said "only the end is shown". The end says how a command finished; the
+start says what went wrong first. Both are kept now: the first half and the last half of
+`output_limit`, and between them Claude Code's marker, `... [N characters truncated] ...`, N the
+characters left out.
+
+WHAT THE LEADERS DO. Claude Code keeps the real start: measured on this Mac (its own transcripts, 1 Jan
+2027), every failed Bash result past its cap (362 in two days) shows the start, then
+`... [N characters truncated] ...`, then the end (code.claude.com/docs/en/tools-reference, "Output
+limits", read 1 Jan 2027). Codex keeps the head and the tail of a long output with the middle marked
+(github.com/openai/codex, `tool_output_token_limit`). OpenBot's own server keeps both ends of a
+command on the Bot's computer with the same marker, and reads that marker when it cuts a result again,
+so the Bot sees one marker with the true count.
+*/
+
+/// What the Bot reads in place of a long output's middle: `characters` are not there.
+fn cut_marker(characters: usize) -> String {
+    format!("\n\n... [{characters} characters truncated] ...\n\n")
 }
 
-impl Printed {
-    /// Drained to the end, keeping the last `limit` bytes. A reader that stopped at the cap left
-    /// the command blocked on a full pipe until the timeout stopped it.
-    fn read<O, E>(stdout: O, stderr: E, limit: usize) -> Self
-    where
-        O: Read + Send + 'static,
-        E: Read + Send + 'static,
-    {
+/// What a Computer guest whose agent is older than 4 sends for a long output, said first: it keeps
+/// only the end, so the Bot never reads that end as where the output began. The words OpenBot's
+/// server uses for a computer that keeps only the end.
+pub const EARLIER_OUTPUT_NOT_KEPT: &str =
+    "[... earlier output not kept: this computer keeps only the end of a long output ...]\n\n";
+
+/// A continuation byte of UTF-8: never where a character starts.
+fn continues(byte: u8) -> bool {
+    byte & 0xC0 == 0x80
+}
+
+/// The characters `bytes` holds as UTF-8: every byte that is not a continuation byte.
+fn characters(bytes: &[u8]) -> usize {
+    bytes.iter().filter(|byte| !continues(**byte)).count()
+}
+
+/// Where `start` ends without half a character at its end.
+fn whole_characters_end(start: &[u8]) -> usize {
+    for back in 1..=start.len().min(4) {
+        let byte = start[start.len() - back];
+        if continues(byte) {
+            continue;
+        }
+        let length = match byte {
+            0xF0.. => 4,
+            0xE0.. => 3,
+            0xC0.. => 2,
+            _ => 1,
+        };
+        return if length > back {
+            start.len() - back
+        } else {
+            start.len()
+        };
+    }
+    start.len()
+}
+
+/// Where `end` starts without half a character at its start.
+fn whole_characters_start(end: &[u8]) -> usize {
+    end.iter()
+        .take(3)
+        .take_while(|byte| continues(**byte))
+        .count()
+}
+
+/// What one stream printed, as kept: its first bytes, the characters left out after them, and its
+/// last bytes. With nothing left out, `start` then `end` is all of it.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Kept {
+    pub start: Vec<u8>,
+    pub left_out: usize,
+    pub end: Vec<u8>,
+    /// Only the end was kept, and what came before it is not known.
+    pub start_lost: bool,
+}
+
+impl Kept {
+    /// A stream of which only the end may have been kept (a Computer guest's agent older than 4):
+    /// all of it, unless `cut`.
+    pub fn end_only(end: Vec<u8>, cut: bool) -> Self {
         Self {
-            stdout: thread::spawn(move || read_tail(stdout, limit)),
-            stderr: thread::spawn(move || read_tail(stderr, limit)),
-            limit,
+            end,
+            start_lost: cut,
+            ..Self::default()
         }
     }
 
-    /// Once the command ended: stdout then stderr, within `limit`, and whether any was cut.
-    fn join(self) -> HostAccessResult<(Vec<u8>, bool)> {
-        let (mut combined, stdout_cut) = self
-            .stdout
-            .join()
-            .map_err(|_| HostAccessError::Runtime("Host stdout reader panicked.".into()))??;
-        let (stderr_bytes, stderr_cut) = self
-            .stderr
-            .join()
-            .map_err(|_| HostAccessError::Runtime("Host stderr reader panicked.".into()))??;
-        combined.extend(stderr_bytes);
-        let (output, combined_cut) = keep_tail(combined, self.limit);
-        Ok((output, stdout_cut || stderr_cut || combined_cut))
+    /// Keeps at most `keep` bytes of the end, counting the characters that go.
+    fn trim_end(&mut self, keep: usize) {
+        if self.end.len() > keep {
+            let excess = self.end.len() - keep;
+            self.left_out += characters(&self.end[..excess]);
+            self.end.drain(..excess);
+        }
     }
 }
 
-/// Read to the end, keeping only the last `limit` bytes. Never stops early: a command whose output
-/// is not read blocks on a full pipe.
-fn read_tail<R: Read>(mut reader: R, limit: usize) -> HostAccessResult<(Vec<u8>, bool)> {
-    let mut output = Vec::new();
-    let mut truncated = false;
+/// Read to the end, keeping the first half and the last half of `limit` bytes and counting the
+/// characters between them. Never stops early: a command whose output is not read blocks on a full
+/// pipe.
+fn read_ends<R: Read>(mut reader: R, limit: usize) -> HostAccessResult<Kept> {
+    let start_size = limit / 2;
+    let end_size = limit - start_size;
+    let mut kept = Kept::default();
     let mut buffer = [0_u8; 8192];
     loop {
         let read = reader.read(&mut buffer).map_err(|error| {
             HostAccessError::Runtime(format!("Could not read host output: {error}"))
         })?;
         if read == 0 {
-            let (kept, cut) = keep_tail(output, limit);
-            return Ok((kept, truncated || cut));
+            kept.trim_end(end_size);
+            return Ok(kept);
         }
-        output.extend_from_slice(&buffer[..read]);
+        let mut chunk = &buffer[..read];
+        let room = start_size.saturating_sub(kept.start.len()).min(chunk.len());
+        kept.start.extend_from_slice(&chunk[..room]);
+        chunk = &chunk[room..];
+        kept.end.extend_from_slice(chunk);
         // Trimmed in batches rather than on every read, so a long stream is not copied each time.
-        if output.len() > limit.saturating_mul(2).max(limit + buffer.len()) {
-            let excess = output.len() - limit;
-            output.drain(..excess);
-            truncated = true;
+        if kept.end.len() > end_size.saturating_mul(2).max(end_size + buffer.len()) {
+            kept.trim_end(end_size);
         }
     }
 }
 
-fn keep_tail(mut bytes: Vec<u8>, limit: usize) -> (Vec<u8>, bool) {
-    if bytes.len() <= limit {
-        return (bytes, false);
+/// Streams printed one after the other (stdout, then stderr) within `limit` bytes: whole, or the
+/// first half and the last half of `limit`, with one marker counting every character between them.
+/// Whether anything was left out.
+pub fn both_ends(parts: Vec<Kept>, limit: usize) -> (Vec<u8>, bool) {
+    if parts.iter().any(|part| part.start_lost) {
+        let mut all = Vec::new();
+        for part in parts {
+            all.extend(part.start);
+            all.extend(part.end);
+        }
+        let from = all.len().saturating_sub(limit);
+        let from = from + whole_characters_start(&all[from..]);
+        let mut output = EARLIER_OUTPUT_NOT_KEPT.as_bytes().to_vec();
+        output.extend_from_slice(&all[from..]);
+        return (output, true);
     }
-    let excess = bytes.len() - limit;
-    bytes.drain(..excess);
-    (bytes, true)
+    let bytes: usize = parts
+        .iter()
+        .map(|part| part.start.len() + part.end.len())
+        .sum();
+    if bytes <= limit && parts.iter().all(|part| part.left_out == 0) {
+        let mut all = Vec::with_capacity(bytes);
+        for part in parts {
+            all.extend(part.start);
+            all.extend(part.end);
+        }
+        return (all, false);
+    }
+    let all_characters: usize = parts
+        .iter()
+        .map(|part| characters(&part.start) + part.left_out + characters(&part.end))
+        .sum();
+    // What is known before the first gap and after the last one: the start comes from the one, the
+    // end from the other. With no gap both are all of it, longer than `limit`, so they never meet.
+    let mut before = Vec::new();
+    for part in &parts {
+        before.extend_from_slice(&part.start);
+        if part.left_out > 0 {
+            break;
+        }
+        before.extend_from_slice(&part.end);
+    }
+    let mut after_pieces = Vec::new();
+    for part in parts.iter().rev() {
+        after_pieces.push(part.end.as_slice());
+        if part.left_out > 0 {
+            break;
+        }
+        after_pieces.push(part.start.as_slice());
+    }
+    let after: Vec<u8> = after_pieces.into_iter().rev().flatten().copied().collect();
+    let start_size = limit / 2;
+    let head = &before[..whole_characters_end(&before[..start_size.min(before.len())])];
+    let from = after.len() - (limit - start_size).min(after.len());
+    let tail = &after[from + whole_characters_start(&after[from..])..];
+    let left_out = all_characters - characters(head) - characters(tail);
+    let mut output = head.to_vec();
+    output.extend_from_slice(cut_marker(left_out).as_bytes());
+    output.extend_from_slice(tail);
+    (output, true)
+}
+
+/// What a running command prints, read from its two pipes on threads of their own.
+struct Printed {
+    stdout: JoinHandle<HostAccessResult<Kept>>,
+    stderr: JoinHandle<HostAccessResult<Kept>>,
+    limit: usize,
+}
+
+impl Printed {
+    /// Drained to the end, keeping both ends of each. A reader that stopped at the cap left the
+    /// command blocked on a full pipe until the timeout stopped it.
+    fn read<O, E>(stdout: O, stderr: E, limit: usize) -> Self
+    where
+        O: Read + Send + 'static,
+        E: Read + Send + 'static,
+    {
+        Self {
+            stdout: thread::spawn(move || read_ends(stdout, limit)),
+            stderr: thread::spawn(move || read_ends(stderr, limit)),
+            limit,
+        }
+    }
+
+    /// Once the command ended: stdout then stderr within `limit` (`both_ends`), and whether any
+    /// was left out.
+    fn join(self) -> HostAccessResult<(Vec<u8>, bool)> {
+        let stdout = self
+            .stdout
+            .join()
+            .map_err(|_| HostAccessError::Runtime("Host stdout reader panicked.".into()))??;
+        let stderr = self
+            .stderr
+            .join()
+            .map_err(|_| HostAccessError::Runtime("Host stderr reader panicked.".into()))??;
+        Ok(both_ends(vec![stdout, stderr], self.limit))
+    }
 }
 
 /**
@@ -3764,30 +3923,25 @@ fn command_answer(ran: Ran, config: &HostAccessConfig, writable: bool) -> HostAc
         return Err(stopped);
     }
     let text = String::from_utf8_lossy(&ran.output).into_owned();
-    let mut notes = Vec::new();
-    if ran.truncated {
-        notes.push(format!(
-            "It printed more than {} KB, so only the end is shown.",
-            config.output_limit / 1024
-        ));
-    }
-    if std::str::from_utf8(&ran.output).is_err() {
-        notes.push("Some of what it printed is not text and is shown as \u{FFFD}.".into());
-    }
+    // A long output says itself where its middle was left out, and how much (`both_ends`), as a
+    // command on the Bot's computer does: no second note about it.
+    let not_text = std::str::from_utf8(&ran.output)
+        .is_err()
+        .then_some("Some of what it printed is not text and is shown as \u{FFFD}.");
     if ran.exit_code == 0 {
-        if notes.is_empty() {
-            return Ok(text);
-        }
-        return Ok(format!("{}\n{text}", notes.join(" ")));
+        return Ok(match not_text {
+            Some(note) => format!("{note}\n{text}"),
+            None => text,
+        });
     }
     let mut answer = format!("The command exited with code {}.", ran.exit_code);
     if let Some(hint) = command_hint(ran.exit_code, &text, writable) {
         answer.push(' ');
         answer.push_str(&hint);
     }
-    for note in notes {
+    if let Some(note) = not_text {
         answer.push(' ');
-        answer.push_str(&note);
+        answer.push_str(note);
     }
     if text.trim().is_empty() {
         answer.push_str(" It printed nothing.");
@@ -7608,18 +7762,49 @@ mod tests {
         assert_eq!(container_path(Path::new("nested\\file.txt")), expected);
     }
 
+    /// Output above the cap keeps its start and its end, one marker counting the characters
+    /// between them, never half a character either side; output within it is kept whole.
     #[test]
-    fn output_above_the_cap_keeps_its_end_and_says_so() {
-        let mut data = vec![b'x'; DEFAULT_OUTPUT_LIMIT * 3];
-        data.extend_from_slice(b"the end");
-        let (kept, truncated) =
-            read_tail(std::io::Cursor::new(data), DEFAULT_OUTPUT_LIMIT).unwrap();
-        assert!(truncated);
-        assert_eq!(kept.len(), DEFAULT_OUTPUT_LIMIT);
-        assert!(kept.ends_with(b"the end"));
-        let (kept, truncated) = read_tail(std::io::Cursor::new(b"short".to_vec()), 64).unwrap();
+    fn output_above_the_cap_keeps_both_ends_and_counts_the_middle() {
+        let read = |bytes: Vec<u8>| read_ends(std::io::Cursor::new(bytes), 16).unwrap();
+        let (output, truncated) = both_ends(vec![read(b"short".to_vec()), read(vec![])], 16);
         assert!(!truncated);
-        assert_eq!(kept, b"short");
+        assert_eq!(output, b"short");
+
+        // 14 on stdout and 12 on stderr: longer than 16 together, with neither stream cut alone.
+        let (output, truncated) = both_ends(
+            vec![
+                read(b"the start 0123".to_vec()),
+                read(b"4567 the end".to_vec()),
+            ],
+            16,
+        );
+        assert!(truncated);
+        assert_eq!(
+            String::from_utf8(output).unwrap(),
+            "the star\n\n... [10 characters truncated] ...\n\n the end"
+        );
+
+        // "é" is two bytes: a cut never splits one, and the count is in characters.
+        // Odd either side, so both the start's cut and the end's fall inside an "é".
+        let whole = format!("start{}end", "é".repeat(DEFAULT_OUTPUT_LIMIT));
+        let (output, truncated) = both_ends(
+            vec![
+                read_ends(std::io::Cursor::new(whole.clone()), DEFAULT_OUTPUT_LIMIT).unwrap(),
+                Kept::default(),
+            ],
+            DEFAULT_OUTPUT_LIMIT,
+        );
+        assert!(truncated);
+        let shown = String::from_utf8(output).unwrap();
+        let (head, rest) = shown.split_once("\n\n... [").unwrap();
+        let (count, tail) = rest.split_once(" characters truncated] ...\n\n").unwrap();
+        assert!(whole.starts_with(head) && head.starts_with("start"));
+        assert!(whole.ends_with(tail) && tail.ends_with("éend"));
+        assert_eq!(
+            head.chars().count() + count.parse::<usize>().unwrap() + tail.chars().count(),
+            whole.chars().count()
+        );
     }
 
     /// FOUND ON STAGING (1 Jan 2027): a failing command printed 3,000 lines and the Bot read only
@@ -7629,7 +7814,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_long_failing_output_keeps_its_real_start_and_end_with_the_middle_counted() {
-        const LINE: &str = "assertion failed: expected the build to pass, but it failed at this step";
+        const LINE: &str =
+            "assertion failed: expected the build to pass, but it failed at this step";
         let mut child = Command::new("sh")
             .args([
                 "-c",
@@ -9512,16 +9698,13 @@ mod live {
 
     #[test]
     #[ignore = "runs docker"]
-    fn long_output_keeps_its_end_instead_of_failing() {
+    fn long_output_keeps_its_start_and_end_instead_of_failing() {
         let sandbox = Sandbox::new(|_| {});
         let answer = sandbox
-            .run("head -c 200000 /dev/zero | tr '\\0' x; echo; echo the end")
+            .run("echo the start; head -c 200000 /dev/zero | tr '\\0' x; echo; echo the end")
             .unwrap();
-        assert!(
-            answer.starts_with("It printed more than 64 KB, so only the end is shown.\n"),
-            "{}",
-            &answer[..80]
-        );
+        assert!(answer.starts_with("the start\n"), "{}", &answer[..80]);
+        assert_eq!(answer.matches(" characters truncated] ...").count(), 1);
         assert!(answer.ends_with("the end\n"));
     }
 
