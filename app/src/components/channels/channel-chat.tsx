@@ -185,6 +185,10 @@ import {
   NOT_SENT_AGAIN,
   unsentSaid,
 } from "@/lib/channels/unsent";
+import {
+  recordNeverLeft,
+  recordUnsentError,
+} from "@/lib/channels/unsent-record";
 import { readWorkAgain } from "@/lib/channels/work-read-again";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { publishedPlaygroundQueryOptions } from "@/lib/components/queries";
@@ -2085,6 +2089,8 @@ export function ChannelChat({
               unsentTurnRef.current = unsent.id;
               setUnsentTurn(unsent.id);
               setRunError((shown) => shown ?? { message: NOT_SENT });
+              // The server never had it: nothing there says so (`recordNeverLeft`).
+              recordNeverLeft("earlier_page_lost");
             }
             /*
              * One read said it never arrived, but a request that left just before its page went can
@@ -3734,6 +3740,7 @@ export function ChannelChat({
         if (agentRef.current.isRunning) throw new StillWorkingError();
         turnFailure.current = NOT_SENT;
         setRunError({ message: NOT_SENT });
+        recordNeverLeft("join_timeout");
         throw markSaid(new Error(NOT_SENT));
       }
     }
@@ -4476,6 +4483,7 @@ export function ChannelChat({
       );
       turnFailure.current = NOT_SENT;
       setRunError({ message: NOT_SENT });
+      recordNeverLeft("run_never_started");
     }
 
     /*
@@ -4787,6 +4795,8 @@ export function ChannelChat({
       setComposerOpenings((count) => count + 1);
     if (typeof error === "object" && error !== null && saidOnScreen.has(error))
       return;
+    // One OpenBot never answered leaves nothing on the server: recorded by name (`recordUnsentError`).
+    recordUnsentError(error);
     // Said as every screen that sends a message says it (lib/channels/unsent.ts).
     const said = unsentSaid(error);
     if (!said.sendsAgain) {

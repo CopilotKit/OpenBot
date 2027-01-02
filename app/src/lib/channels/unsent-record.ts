@@ -1,0 +1,98 @@
+import { openBotAnswered } from "@openbot/shared/unsent-words";
+import { ClientError, NoAnswerError } from "@/lib/client";
+import { reportAppError } from "@/lib/error-reporting";
+import { isHeld } from "@/lib/load-failure";
+
+/**
+ * A SEND THAT NEVER LEFT THIS BROWSER, RECORDED BY NAME.
+ *
+ * A message the server never received leaves no trace on the server: nothing to count, and nothing
+ * to say which rule turned it away. SEEN IN REAL USE: a subthread's first message said "Something
+ * went wrong, so your message wasn't sent" with no model call, no run and no server line at all, and
+ * the browser's console, the only place that said why, was gone before anyone looked.
+ *
+ * So each way the chat says a message wasn't sent without its request reaching OpenBot is recorded
+ * here, by name, through the app's own error report (`message_not_sent`, `error-reporting.tsx`),
+ * which OpenBot counts with the rest of its product telemetry. Never the message's words: only the
+ * reason, and the runtime client's own error code where it said one just before.
+ *
+ * What the person reads is the shared rule's (shared/unsent-words.ts): the general sentence for a
+ * fault, as ChatGPT ("Something went wrong") and Claude say one, and a named sentence wherever the
+ * person can act on it. The reason is for whoever counts and fixes it.
+ */
+export type NeverLeft =
+  /** The conversation never finished joining its thread in time, so the run was never asked for. */
+  | "join_timeout"
+  /** The runtime client turned the run down before it left this browser (no run was initialized). */
+  | "run_never_started"
+  /** An earlier page held the message and went before it was sent; the server shows it never had it. */
+  | "earlier_page_lost"
+  /** A step of the send threw in this browser before any request of it was answered (its class named). */
+  | "threw_before_sending"
+  /** A request of the send had no answer from OpenBot: nothing answered, or only a gateway in front. */
+  | "unreached";
+
+/** How recent the runtime client's own error must be to be this send's cause. */
+const CAUSE_WITHIN_MS = 5_000;
+
+let lastRuntimeError: { code: string; at: number } | null = null;
+
+/** A fixed name (an error code or class), never free text that could carry what somebody wrote. */
+const NAME = /^[A-Za-z0-9_.:-]{1,64}$/;
+
+/**
+ * The runtime client (CopilotKit) reported an error: kept a moment, so a send it turned down is
+ * recorded with the client's own code, and the error's class name, beside its reason. Both are fixed
+ * names; the error's message is never kept. The client turns down a run before it leaves (anything
+ * thrown while it builds the run, such as a tool whose schema it can't write) by reporting it as
+ * AGENT_RUN_FAILED and answering as if the run had gone (`runAgent` in @copilotkit/core).
+ */
+export function noteRuntimeError(code: string, errorName?: string): void {
+  if (!NAME.test(code)) return;
+  const name = errorName && NAME.test(errorName) ? errorName : null;
+  lastRuntimeError = {
+    code: name && name !== "Error" ? `${code}/${name}` : code,
+    at: Date.now(),
+  };
+}
+
+/** The record's message for a reason: the reason, and the runtime's code when it said one just now. */
+export function neverLeftSaid(reason: NeverLeft, now = Date.now()): string {
+  const cause =
+    reason === "run_never_started" &&
+    lastRuntimeError &&
+    now - lastRuntimeError.at <= CAUSE_WITHIN_MS
+      ? lastRuntimeError.code
+      : null;
+  return cause ? `${reason}: ${cause}` : reason;
+}
+
+/** Record a send that never left this browser. Never throws, never waits. */
+export function recordNeverLeft(reason: NeverLeft, cause?: string): void {
+  const said = neverLeftSaid(reason);
+  const record = new Error(cause && NAME.test(cause) ? `${said}: ${cause}` : said);
+  record.name = "MessageNotSent";
+  reportAppError("message_not_sent", record);
+}
+
+/**
+ * EVERY STEP OF EVERY SEND, BY THE SAME RULE. A send's failure the chat says (`sayUnsaid`) is recorded
+ * here when OpenBot never answered it: it threw in this browser (a `NotSentError` from a renewal that
+ * couldn't tell whose the session is, a client error building the request, anything), or nothing
+ * answered its request. A refusal OpenBot answered is not: the server writes its own line for it
+ * (`run-request-refused`), and a hold (too many requests, a 503 with a wait) is a status, not a fault.
+ */
+export function recordUnsentError(error: unknown): void {
+  if (isHeld(error)) return;
+  if (error instanceof NoAnswerError) return recordNeverLeft("unreached");
+  if (error instanceof ClientError) {
+    if (!openBotAnswered(error.status, error.body ?? null))
+      recordNeverLeft("unreached", `HTTP_${error.status}`);
+    return;
+  }
+  const name =
+    typeof error === "object" && error !== null && "name" in error
+      ? String((error as { name: unknown }).name)
+      : typeof error;
+  recordNeverLeft("threw_before_sending", name);
+}
