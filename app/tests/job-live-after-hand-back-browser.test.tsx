@@ -329,12 +329,13 @@ async function openJobThread(
 /**
  * Each command's state as its terminal says it (`data-state`: running, stopped, exited), with the
  * word a cut-off one reads (`data-cut-off`), and whether a turn of the thread reads as under way.
- * The folded rows are opened first, as a person opens them to look: they are drawn once opened.
+ * The folded rows are opened first, as a person opens them to look: they are drawn once opened. A
+ * turn under way folds its steps under "Worked for"; a finished one, under its group of steps.
  */
 async function steps(page: Page) {
   return page.evaluate(() => {
     for (const fold of document.querySelectorAll(
-      '[data-slot="worked-for"] details',
+      '[data-slot="message-scroller-content"] details',
     ))
       if (fold instanceof HTMLDetailsElement && !fold.open) fold.open = true;
     const commands: Record<string, string> = {};
@@ -431,7 +432,12 @@ describe.skipIf(!asked)("a job's thread after Hand back", () => {
           thread = [
             BRIEF,
             called(FIRST, "a-ls"),
-            { id: "r-ls", role: "tool", toolCallId: FIRST.id, content: CUT_OFF },
+            {
+              id: "r-ls",
+              role: "tool",
+              toolCallId: FIRST.id,
+              content: CUT_OFF,
+            },
             called(NEXT, "a-pwd"),
             { id: "r-pwd", role: "tool", toolCallId: NEXT.id, content: RAN },
             { id: "done", role: "assistant", content: ANSWER },
@@ -444,7 +450,11 @@ describe.skipIf(!asked)("a job's thread after Hand back", () => {
               content: RAN,
               role: "tool",
             },
-            { type: "TEXT_MESSAGE_START", messageId: "done", role: "assistant" },
+            {
+              type: "TEXT_MESSAGE_START",
+              messageId: "done",
+              role: "assistant",
+            },
             { type: "TEXT_MESSAGE_CONTENT", messageId: "done", delta: ANSWER },
             { type: "TEXT_MESSAGE_END", messageId: "done" },
           ]);
