@@ -50,6 +50,7 @@ import {
   MY_CONNECTIONS_PATH,
   startResponse,
 } from "./connections-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -337,27 +338,9 @@ function drawAppPage(drawn: TodayServer[]) {
 function drawAppsList() {
   const client = clientFor();
   const root = createRootRoute({ component: Outlet });
-  const authed = createRoute({
-    id: "/_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-  });
-  const admin = createRoute({
-    path: "/admin",
-    getParentRoute: () => authed,
-    component: Outlet,
-  });
-  const apps = (
-    AdminAppsRoute as unknown as { update: (o: unknown) => unknown }
-  ).update({
-    id: "/plugins/",
-    path: "/plugins/",
-    getParentRoute: () => admin,
-  });
   const router = createRouter({
-    routeTree: root.addChildren([
-      authed.addChildren([admin.addChildren([apps as never])]),
-    ]),
+    // Admin's Apps, the real route under its real id (real-route-ids.ts).
+    routeTree: routeTreeWith(root, [real(AdminAppsRoute, { take: "all" })]),
     history: createMemoryHistory({ initialEntries: ["/admin/plugins"] }),
   });
   return render(

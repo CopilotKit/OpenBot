@@ -2,10 +2,10 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
+  redirect,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { SharedUseRequests } from "@/components/approvals/shared-use-requests";
@@ -20,11 +20,13 @@ import { identityKeys } from "@/lib/identity/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { organizationKeys } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
+import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as BrowseRoute } from "@/routes/_authed/_app/connections.browse.composio";
 import { Route as ComponentRoute } from "@/routes/_authed/admin/components/$name";
 import { Route as PeopleRoute } from "@/routes/_authed/admin/people";
 import { PauseControl } from "@/skins/opendots/frame";
 import { EXPENSES } from "./own-row-presses.bot";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * The screens whose presses wait on their own row, or say why the server refused them, as pages of
@@ -85,81 +87,64 @@ const rootRoute = createRootRoute({
     </div>
   ),
 });
-const authed = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "_authed",
-  component: Outlet,
-});
 
-/** One of the app's file routes, placed as the generated tree places it. */
-const placed = (route: unknown, id: string, path: string) =>
-  (route as { update: (options: unknown) => never }).update({
-    id,
-    path,
-    getParentRoute: () => authed,
-  });
-
-/** A screen of this fixture's own, at `path`. */
+/** A screen of this fixture's own, at `path`, behind the signed-in layout. */
 const screen = (path: string, component: () => React.JSX.Element) =>
-  createRoute({ getParentRoute: () => authed, path, component });
+  under(AuthedRoute, { path, component });
 
 /** A page these screens link to and never open. */
 const elsewhere = (path: string) =>
-  createRoute({ getParentRoute: () => authed, path, component: () => null });
-
-const People = PeopleRoute.options.component as () => React.JSX.Element;
+  under(AuthedRoute, { path, component: () => null });
 
 const router = createRouter({
   history: createBrowserHistory(),
   context: { queryClient },
-  routeTree: rootRoute.addChildren([
-    authed.addChildren([
-      screen("/people", () => <People />),
-      screen("/organization", () => <OrganizationSettingsPage />),
-      screen("/shared-use", () => (
-        <PageShell title="Approvals">
-          <SharedUseRequests />
-        </PageShell>
-      )),
-      placed(
-        BrowseRoute,
-        "/connections/browse/composio",
-        "/connections/browse/composio",
-      ),
-      screen("/bot", () => (
-        <PageShell title={EXPENSES.name}>
-          <BotProfile agent={EXPENSES} />
-        </PageShell>
-      )),
-      screen("/pause", () => (
-        <header className="flex h-16 items-center justify-end gap-4 border-b px-[22px]">
-          <PauseControl botId={EXPENSES.id} name={EXPENSES.name} />
-        </header>
-      )),
-      placed(
-        ComponentRoute,
-        "/admin/components/$name",
-        "/admin/components/$name",
-      ),
-      screen("/artifact", () => (
-        <div className="flex h-dvh flex-col">
-          <ArtifactViewer
-            artifactId={search.get("artifact") ?? ""}
-            onVersionChange={() => {}}
-            place="page"
-            version={undefined}
-          />
-        </div>
-      )),
-      elsewhere("/admin/components"),
-      elsewhere("/admin/components/$name/bots"),
-      elsewhere("/connections"),
-      elsewhere("/connections/$key"),
-      elsewhere("/channel/new"),
-      elsewhere("/channel/$channelId"),
-      elsewhere("/bots/$agentId/activity"),
-      elsewhere("/admin/organization"),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    // The app's file routes, each under its real id.
+    real(PeopleRoute),
+    real(BrowseRoute, { take: "all" }),
+    real(ComponentRoute, { take: "all" }),
+    // The fixture's short address for Admin, People opens the real page at its own.
+    under(AuthedRoute, {
+      path: "/people",
+      beforeLoad: () => {
+        throw redirect({ href: "/admin/people" });
+      },
+    }),
+    screen("/organization", () => <OrganizationSettingsPage />),
+    screen("/shared-use", () => (
+      <PageShell title="Approvals">
+        <SharedUseRequests />
+      </PageShell>
+    )),
+    screen("/bot", () => (
+      <PageShell title={EXPENSES.name}>
+        <BotProfile agent={EXPENSES} />
+      </PageShell>
+    )),
+    screen("/pause", () => (
+      <header className="flex h-16 items-center justify-end gap-4 border-b px-[22px]">
+        <PauseControl botId={EXPENSES.id} name={EXPENSES.name} />
+      </header>
+    )),
+    screen("/artifact", () => (
+      <div className="flex h-dvh flex-col">
+        <ArtifactViewer
+          artifactId={search.get("artifact") ?? ""}
+          onVersionChange={() => {}}
+          place="page"
+          version={undefined}
+        />
+      </div>
+    )),
+    elsewhere("/admin/components"),
+    elsewhere("/admin/components/$name/bots"),
+    elsewhere("/connections"),
+    elsewhere("/connections/$key"),
+    elsewhere("/channel/new"),
+    elsewhere("/channel/$channelId"),
+    elsewhere("/bots/$agentId/activity"),
+    elsewhere("/admin/organization"),
   ]),
 });
 

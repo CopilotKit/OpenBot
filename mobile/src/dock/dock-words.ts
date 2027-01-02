@@ -10,6 +10,7 @@ import {
   decisionLabel,
   type PhoneDecision,
 } from "../approval-words";
+import { leadOf, plainMarkdown } from "../plain-markdown";
 import {
   isPauseVerdict,
   PAUSE_ANSWERS,
@@ -44,6 +45,23 @@ export const loadFailedWords = (known: boolean) =>
     ? "Couldn't load all requests. Some may be missing."
     : "Couldn't load all requests.";
 
+/**
+ * A request's subject in one line, as a row, a title or a screen reader says it: the plain words of
+ * what the Bot wrote, never its `**` or its "- ". The server gives a question's words whole as the
+ * subject, markdown and all.
+ */
+export const subjectLine = (request: Pick<BotRequest, "subject">) =>
+  plainMarkdown(request.subject);
+
+/**
+ * What a request says under its heading, in markdown: the subject's words past its first paragraph
+ * (a list of the choices, say), then the message. A card heads itself with the first paragraph.
+ */
+export const askedUnder = (request: Pick<BotRequest, "subject" | "message">) =>
+  [leadOf(request.subject).rest, request.message?.trim()]
+    .filter(Boolean)
+    .join("\n\n");
+
 /** A row's title in the list: its subject, with its work's title when another row has the same subject. */
 export function rowTitle(
   request: Pick<BotRequest, "subject" | "job">,
@@ -51,8 +69,8 @@ export function rowTitle(
 ): string {
   return subjects.filter((one) => one === request.subject).length > 1 &&
     request.job?.title
-    ? `${request.subject} · ${request.job.title}`
-    : request.subject;
+    ? `${subjectLine(request)} · ${request.job.title}`
+    : subjectLine(request);
 }
 
 export type DecisionWords = { decision: PhoneDecision; label: string };

@@ -2,7 +2,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -17,6 +16,7 @@ import { Route as AdminIndexRoute } from "@/routes/_authed/admin/index";
 import { ManagementPage } from "@/routes/_authed/admin/management";
 import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * Admin's overview and Managed updates, in Admin's real frame, and Settings' real frame with its
@@ -31,52 +31,23 @@ setCurrentOrganization("default");
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
-const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/settings",
-  component: SettingsRoute.options.component,
-});
-
-const adminRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/admin",
-  component: AdminRoute.options.component,
-});
-
 const router = createRouter({
   context: { queryClient },
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    settingsRoute.addChildren([
-      createRoute({
-        getParentRoute: () => settingsRoute,
-        path: "/",
-        component: () => (
-          <PageShell title="General">
-            <p data-page="General">The page</p>
-          </PageShell>
-        ),
-      }),
-    ]),
-    adminRoute.addChildren([
-      createRoute({
-        getParentRoute: () => adminRoute,
-        path: "/",
-        // The overview's own loader, with the router's context as the app hands it over.
-        loader: ({ context }) =>
-          (
-            AdminIndexRoute.options.loader as unknown as (args: {
-              context: unknown;
-            }) => Promise<void>
-          )({ context }),
-        component: AdminIndexRoute.options.component,
-      }),
-      createRoute({
-        getParentRoute: () => adminRoute,
-        path: "/management",
-        component: ManagementPage,
-      }),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    real(SettingsRoute),
+    under(SettingsRoute, {
+      path: "/",
+      component: () => (
+        <PageShell title="General">
+          <p data-page="General">The page</p>
+        </PageShell>
+      ),
+    }),
+    real(AdminRoute),
+    // The overview's own loader, with the router's context as the app hands it over.
+    real(AdminIndexRoute, { take: ["loader", "component"] }),
+    under(AdminRoute, { path: "/management", component: ManagementPage }),
   ]),
 });
 

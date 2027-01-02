@@ -1,4 +1,3 @@
-import { IconPlayerPause } from "@/components/icons";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
@@ -9,11 +8,11 @@ import {
   RouterProvider,
   useParams,
 } from "@tanstack/react-router";
-import type { ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { Composer } from "@/components/channels/composer";
 import { ComposerColumn } from "@/components/channels/conversation-columns";
 import { WebPushKeeper } from "@/components/delivery/web-push-keeper";
+import { IconPlayerPause } from "@/components/icons";
 import {
   PageRows,
   PageSection,
@@ -34,6 +33,7 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { useServiceWorkerOpenRequests } from "@/lib/web-push/open-requests";
 import { queryClient } from "@/query-client";
 import { Route as NotificationsRoute } from "@/routes/_authed/settings/notifications";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * Settings, Notifications, as a page of its own for web-push-browser.test.tsx to bundle and load in
@@ -54,8 +54,6 @@ queryClient.setQueryData(deploymentKeys.capabilities(), {
   localEvaluation: false,
   edition: "team",
 });
-
-const Notifications = NotificationsRoute.options.component as ComponentType;
 
 function Conversation() {
   const { channelId } = useParams({ strict: false }) as { channelId: string };
@@ -109,12 +107,8 @@ function Root() {
 
 const rootRoute = createRootRoute({ component: Root });
 const router = createRouter({
-  routeTree: rootRoute.addChildren([
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/settings/notifications",
-      component: () => <Notifications />,
-    }),
+  routeTree: routeTreeWith(rootRoute, [
+    real(NotificationsRoute),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/channel/$channelId",

@@ -18,6 +18,7 @@ import { ActiveBotProvider } from "@/lib/copilot/active-bot";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as BotRoute } from "@/routes/_authed/_app/bot";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * A Bot's own page, the real one, for bot-not-synced-browser.test.tsx to bundle and load in a
@@ -49,17 +50,6 @@ const rootRoute = createRootRoute({
     </main>
   ),
 });
-type FileRouteWiring = Parameters<typeof BotRoute.update>[0] & {
-  id: string;
-  path: string;
-  getParentRoute: () => typeof rootRoute;
-};
-// Wired the way the generated route tree wires a file route (app/src/routeTree.gen.ts).
-const botRoute = BotRoute.update({
-  id: "/bot",
-  path: "/bot",
-  getParentRoute: () => rootRoute,
-} as FileRouteWiring);
 const elsewhere = createRoute({
   getParentRoute: () => rootRoute,
   path: "$",
@@ -67,7 +57,11 @@ const elsewhere = createRoute({
 });
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([botRoute, elsewhere]),
+  // The Bot's page under its real id, everything the route file gives it.
+  routeTree: routeTreeWith(rootRoute, [
+    real(BotRoute, { take: "all" }),
+    elsewhere,
+  ]),
 });
 (window as unknown as { go: (to: string) => Promise<void> }).go = (to) =>
   router.navigate({ href: to } as never);

@@ -30,6 +30,7 @@ import { queryClient } from "@/query-client";
 import { Route } from "@/routes/_authed/admin/people";
 import { ME_PATH, meResponse, PEOPLE_PATH, personBody } from "./accounts-api";
 import { OrganizationsServed } from "./organizations-served";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -170,11 +171,10 @@ beforeEach(() => {
 });
 
 async function draw() {
+  const routeTree = routeTreeWith(createRootRoute(), [real(Route)]);
   const router = createRouter({
-    routeTree: createRootRoute({
-      component: Route.options.component as () => React.JSX.Element,
-    }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree,
+    history: createMemoryHistory({ initialEntries: [Route.fullPath] }),
   });
   await router.load();
   return render(

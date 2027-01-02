@@ -8,11 +8,11 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import type { ComponentType } from "react";
 import { agentKeys } from "@/lib/agents/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { Route as ActivityRoute } from "@/routes/_authed/settings/_personal/activity";
 import { AUDIT_PATH, auditPage } from "./audit-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -99,10 +99,9 @@ test("Activity names what it shows as the newest events, and Show older events r
     { id: "personal-assistant", name: "Personal Assistant" },
   ]);
   queryClient.setQueryData(agentKeys.list(true), []);
-  const Page = ActivityRoute.options.component as ComponentType;
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => <Page /> }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: routeTreeWith(createRootRoute(), [real(ActivityRoute)]),
+    history: createMemoryHistory({ initialEntries: ["/settings/activity"] }),
   });
   const view = render(
     <QueryClientProvider client={queryClient}>

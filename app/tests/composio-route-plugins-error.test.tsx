@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -12,6 +11,7 @@ import {
 import { cleanup, render } from "@testing-library/react";
 import { Route as ComposioRoute } from "@/routes/_authed/admin/plugins/composio";
 import { APP_DIRECTORY_PATH, APP_SETUP_PATH } from "./apps-api";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * A FAILED getAppSetup READ SAYS SO, rather than drawing a blank page.
@@ -32,48 +32,10 @@ afterEach(() => {
 
 const requested: string[] = [];
 
-/*
- * Capture and restore of the exported `Route` singleton, verbatim from `agent-roster-error.test.tsx`
- * and `brokered-account-row.test.tsx` and for the reason recorded there: `.update()` merges into the
- * live object, `createRouter()` derives `_id`/`parentRoute` off it, and nothing re-runs `init()` on
- * a replay — so a render here would otherwise leave the real router pointed at a decoy parent.
- */
-const originalOptions = { ...ComposioRoute.options };
-afterEach(() => {
-  Object.assign(ComposioRoute.options, originalOptions);
-});
-
 function renderPicker() {
   const rootRoute = createRootRoute({ component: Outlet });
-  const authedRoute = createRoute({
-    id: "/_authed",
-    getParentRoute: () => rootRoute,
-    component: Outlet,
-  });
-  const adminRoute = createRoute({
-    path: "/admin",
-    getParentRoute: () => authedRoute,
-    component: Outlet,
-  });
-  const pluginsRoute = createRoute({
-    path: "/plugins/",
-    getParentRoute: () => adminRoute,
-    component: () => null,
-  });
-  const wired = (
-    ComposioRoute as unknown as {
-      update: (options: unknown) => typeof ComposioRoute;
-    }
-  ).update({
-    id: "/plugins/composio",
-    path: "/plugins/composio",
-    getParentRoute: () => adminRoute,
-  });
-  const tree = rootRoute.addChildren([
-    authedRoute.addChildren([adminRoute.addChildren([pluginsRoute, wired])]),
-  ]);
   const router = createRouter({
-    routeTree: tree,
+    routeTree: routeTreeWith(rootRoute, [real(ComposioRoute, { take: "all" })]),
     history: createMemoryHistory({
       initialEntries: ["/admin/plugins/composio"],
     }),

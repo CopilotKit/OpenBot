@@ -18,13 +18,19 @@ import {
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentType } from "react";
 import { ThemeProvider } from "@/components/theme-provider";
 import type { DesktopUsageData } from "@/lib/desktop/queries";
 import { queryClient } from "@/query-client";
 import { Route as GeneralRoute } from "@/routes/_authed/settings/index";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 let usageData: DesktopUsageData;
@@ -77,12 +83,16 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
+/** Settings → General, at its real id and address (tests/real-route-ids.ts). */
 function renderGeneral() {
-  const Page = GeneralRoute.options.component as ComponentType;
+  const router = createRouter({
+    routeTree: routeTreeWith(createRootRoute(), [real(GeneralRoute)]),
+    history: createMemoryHistory({ initialEntries: ["/settings"] }),
+  });
   return render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <Page />
+        <RouterProvider router={router as never} />
       </ThemeProvider>
     </QueryClientProvider>,
   );

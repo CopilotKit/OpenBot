@@ -30,6 +30,7 @@ import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { Route as StartRoute } from "@/routes/_authed/_app/start.$startId";
 import { CONVERSATIONS_PATH } from "./conversations-api";
 import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 import { signedInForEachTest } from "./signed-in";
 
@@ -118,22 +119,15 @@ function renderAt(path: string, { home = false } = {}) {
   });
 
   const rootRoute = createRootRoute({ component: Outlet });
-  type TestFileRouteWiring = Parameters<typeof StartRoute.update>[0] & {
-    id: string;
-    path: string;
-    getParentRoute: () => typeof rootRoute;
-  };
-  const routeTree = rootRoute.addChildren([
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/",
-      component: home ? HomeRoute.options.component : () => <p>Home</p>,
-    }),
-    StartRoute.update({
-      id: "/start/$startId",
-      path: "/start/$startId",
-      getParentRoute: () => rootRoute,
-    } as TestFileRouteWiring),
+  const routeTree = routeTreeWith(rootRoute, [
+    home
+      ? real(HomeRoute)
+      : createRoute({
+          getParentRoute: () => rootRoute,
+          path: "/",
+          component: () => <p>Home</p>,
+        }),
+    real(StartRoute, { take: "all" }),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/channel/$channelId",

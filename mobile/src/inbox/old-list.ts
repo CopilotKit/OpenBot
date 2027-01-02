@@ -5,6 +5,7 @@
  */
 import type { CheckInItem, Task, TaskListBot } from "../api/generated/model";
 import { type ApprovalActionWords, approvalTitle } from "../approval-words";
+import { plainMarkdown } from "../plain-markdown";
 import {
   type ApprovalLike,
   buildTaskList,
@@ -94,7 +95,8 @@ function rowOf(
       kind: "question",
       sourceId: record.id,
       ask: "answer",
-      title: record.question,
+      // The Bot's words, markdown and all, as a row says them: in one line, plain.
+      title: plainMarkdown(record.question),
       detail: record.why ?? null,
       bots: [botOf(bots, record.botId)],
       raisedAt: record.createdAt,

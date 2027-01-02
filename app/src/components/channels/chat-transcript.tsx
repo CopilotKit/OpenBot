@@ -728,17 +728,6 @@ const READ_ONLY_ROW = {
 } as const;
 const LIVE_ROW = {} as const;
 
-/**
- * A ROW THAT DRAWS NOTHING TAKES NO ROOM: its wrapper is left out of the column, so no gap is drawn
- * for it. Only its own content decides (the row's one child, `Arriving`, empty), never its words, so
- * every card that can draw nothing is covered: a job's link once the job succeeded (`retireOnSuccess`),
- * a card whose renderer drew an empty fragment. SEEN IN REAL USE: a finished job's
- * link left the main chat and left an empty gap between the rows around it, as a drawing that drew
- * nothing once did (`render_ui`, fixed for that one tool only).
- */
-const DREW_NOTHING =
-  "[&:has(>[data-slot=message-arriving]:only-child:empty)]:hidden";
-
 /** The person's message a row is part of: a message's attachments row is `<id>:attachments`. */
 function personMessageOf(rowId: string): string {
   return rowId.endsWith(":attachments")
@@ -5675,7 +5664,6 @@ export function ChatTranscript({
           openingProps(item.id).className,
           // The row is the hover that brings out an earlier drawn answer's action.
           (offersArtifact || cardCopy !== undefined) && "group/message",
-          DREW_NOTHING,
         )}
         {...rowGuard}
       >

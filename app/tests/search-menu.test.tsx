@@ -30,8 +30,9 @@ import {
   openCommandMenu,
 } from "@/components/navigation/command-menu";
 import { authKeys } from "@/lib/auth/queries";
+import { closeBotMaker, useBotMakerRequest } from "@/lib/bot-maker";
 import type { ChannelSummary } from "@/lib/channels/queries";
-import { deploymentKeys } from "@/lib/deployment/queries";
+import { botAdminQueryOptions, deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { answerBotsList } from "./bots-api";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
@@ -157,15 +158,23 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  closeBotMaker();
   global.fetch = originalFetch;
   setCurrentOrganization(undefined);
 });
+
+/** Says whether New Bot is open, as its one dialog for the app reads it (lib/bot-maker.ts). */
+function BotMakerProbe() {
+  return useBotMakerRequest() ? <output data-bot-maker="open" /> : null;
+}
 
 async function openSearch({
   listFilters = true,
   sidebar = false,
   at = "/",
   bugReports = false,
+  role = "user",
+  botAdmin = false,
 } = {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -173,9 +182,11 @@ async function openSearch({
   setCurrentOrganization("default");
   client.setQueryData(deploymentKeys.redesign("default"), true);
   client.setQueryData(deploymentKeys.personalOrder("default"), true);
+  // Where this OpenBot offers Bot admin, whose Monthly spend and Support access an admin has.
+  client.setQueryData(botAdminQueryOptions().queryKey, botAdmin);
   client.setQueryData(authKeys.currentUser(), {
     id: "me",
-    role: "user",
+    role,
     email: "me@example.test",
   });
   client.setQueryData(deploymentKeys.capabilities(), {
@@ -191,6 +202,7 @@ async function openSearch({
     component: () => (
       <>
         <CommandMenu />
+        <BotMakerProbe />
         <Outlet />
       </>
     ),
@@ -483,6 +495,58 @@ test("with a Bot's chip on, the words offer every action they offer without it, 
     ).toBeNull(),
   );
   expect(await actionsFor()).toEqual(withChip);
+});
+
+/*
+ * FOUND ON STAGING (1.5): the design's Search reaches Settings' and Admin settings' pages and New Bot,
+ * and the app's found none of them. A Settings page opens from its words, an admin's page is found
+ * only by an admin (never offered to a member, whose press the page would refuse), and New Bot opens.
+ */
+const option = (label: string) =>
+  screen().queryByRole("option", { name: new RegExp(`^${label}`) });
+
+test("a member finds a Settings page, not an admin's", async () => {
+  const router = await openSearch();
+  const typing = userEvent.setup({ document });
+  await typing.type(box(), "monthly spend");
+  await waitFor(() => expect(lastRead().get("q")).toBe("monthly spend"), {
+    timeout: 2000,
+  });
+  expect(option("Monthly spend")).toBeNull();
+  await typing.type(box(), "{Backspace>13/}push");
+  await waitFor(() => expect(option("Notifications")).not.toBeNull(), {
+    timeout: 2000,
+  });
+  fireEvent.click(option("Notifications") as HTMLElement);
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/settings/notifications"),
+  );
+  expect(screen().queryByRole("dialog")).toBeNull();
+});
+
+test("an admin finds Monthly spend by the design's words, and it opens", async () => {
+  const router = await openSearch({ role: "admin", botAdmin: true });
+  await userEvent.setup({ document }).type(box(), "budget");
+  await waitFor(() => expect(option("Monthly spend")).not.toBeNull(), {
+    timeout: 2000,
+  });
+  fireEvent.click(option("Monthly spend") as HTMLElement);
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/admin/spend"),
+  );
+});
+
+test("New Bot opens New Bot from the search", async () => {
+  await openSearch();
+  await userEvent.setup({ document }).type(box(), "create bot");
+  await waitFor(() => expect(option("New Bot")).not.toBeNull(), {
+    timeout: 2000,
+  });
+  fireEvent.click(option("New Bot") as HTMLElement);
+  await waitFor(() =>
+    expect(document.querySelector('[data-bot-maker="open"]')).not.toBeNull(),
+  );
+  expect(screen().queryByRole("dialog", { name: "Search" })).toBeNull();
 });
 
 test("a found conversation opens on Enter, a group one as a group", async () => {

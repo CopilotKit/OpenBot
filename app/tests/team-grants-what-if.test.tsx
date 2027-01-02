@@ -4,14 +4,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { Route as WhatIfRoute } from "@/routes/_authed/admin/what-if";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 import answers from "./what-if.fixture.json";
 
@@ -60,23 +61,6 @@ function serve(routes: Record<string, unknown>) {
 /** The page at its own route, starting from an action handed over in the address. */
 function renderWhatIf(action: Record<string, string>) {
   const root = createRootRoute({ component: Outlet });
-  const authed = createRoute({
-    id: "/_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-  });
-  const admin = createRoute({
-    path: "/admin",
-    getParentRoute: () => authed,
-    component: Outlet,
-  });
-  const page = (
-    WhatIfRoute as unknown as { update: (options: unknown) => never }
-  ).update({
-    id: "/what-if",
-    path: "/what-if",
-    getParentRoute: () => admin,
-  });
   const pages = [
     "plugins",
     "permissions",
@@ -84,17 +68,15 @@ function renderWhatIf(action: Record<string, string>) {
     "boundaries",
     "approvals",
   ].map((name) =>
-    createRoute({
-      getParentRoute: () => admin,
-      path: `/${name}`,
-      component: () => null,
-    }),
+    under(AdminRoute, { path: `/${name}`, component: () => null }),
   );
   // The address carries the action as a string, the way "Try a change" on an Audit row writes it.
   const search = encodeURIComponent(JSON.stringify(JSON.stringify(action)));
   const router = createRouter({
-    routeTree: root.addChildren([
-      authed.addChildren([admin.addChildren([page, ...pages])]),
+    routeTree: routeTreeWith(root, [
+      real(AdminRoute, { component: Outlet }),
+      real(WhatIfRoute, { take: "all" }),
+      ...pages,
     ]),
     history: createMemoryHistory({
       initialEntries: [`/admin/what-if?action=${search}`],
