@@ -114,7 +114,8 @@ const STOP_ALL = waiting(
     before: { "task-signup": "at_work", "task-billing": "waiting_for_you" },
     after: { "task-signup": "stopped", "task-billing": "stopped" },
     pins: { tasks: ["task-billing", "task-signup"] },
-    summary: "Stop 2 jobs in this conversation. Work they already finished stays done",
+    summary:
+      "Stop 2 jobs in this conversation. Work they already finished stays done",
     changes: [
       { label: "Review the signup flow", before: "Working", after: "Stopped" },
       {
