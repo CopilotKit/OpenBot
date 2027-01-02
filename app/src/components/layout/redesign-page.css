@@ -25,7 +25,10 @@
 .redesign-page {
   /* The column: 688px of words, centred, never closer than 32px to the edges. */
   --page-measure: 688px;
-  --pad: max(32px, calc((100% - var(--page-measure)) / 2));
+  --page-edge: 32px;
+  /* Measure the same inset in the fixed bar and inside its scrolling sibling. */
+  container-type: inline-size;
+  --pad: max(var(--page-edge), calc((100cqi - var(--page-measure)) / 2));
 
   position: relative;
   display: grid;
@@ -142,8 +145,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  /* Reserve only the scrollbar's own edge. A matching gutter at the start
-     indents every row from the fixed heading on systems with classic scrollbars. */
+  /* Reserve only the scrollbar's own edge so the rows start under the title. */
   scrollbar-gutter: stable;
   padding: 8px var(--pad) max(44px, env(safe-area-inset-bottom));
 }
@@ -152,6 +154,10 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /* A classic scrollbar takes space inside the padding. Let the column use
+     the spare trailing inset up to its full measure, keeping the minimum edge. */
+  max-inline-size: var(--page-measure);
+  margin-inline-end: min(0px, calc(var(--page-edge) - var(--pad)));
 }
 
 .redesign-page[data-width="full"] [data-slot="page-body"] {

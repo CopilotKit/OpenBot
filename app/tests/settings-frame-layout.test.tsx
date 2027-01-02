@@ -8,7 +8,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { headOverlaps } from "./head-overlaps";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
-import { style } from "./page-style";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -756,6 +756,29 @@ describe.skipIf(!asked)("Settings in the new design", () => {
               await expectSettled(() =>
                 page.locator("[data-slot=page-action]").count(),
               ).toBe(1);
+            if (path === "/settings/usage/tokens" && size === WIDE) {
+              // A classic scrollbar occupies the trailing gutter. It must neither
+              // push the rows off the title nor take width from the column.
+              const body = await drawnBox(
+                page.locator("[data-slot=page-body]"),
+              );
+              const title = await drawnBox(
+                page.locator("[data-slot=page-title]"),
+              );
+              const action = await drawnBox(
+                page.locator("[data-slot=page-action]"),
+              );
+              const overflow = await page
+                .locator("[data-slot=page-scroll]")
+                .evaluate((view) => view.scrollWidth - view.clientWidth);
+              expect(overflow).toBe(0);
+              expect(body.width).toBe(688);
+              expect(body.x).toBeCloseTo(title.x, 0);
+              expect(body.x + body.width).toBeCloseTo(
+                action.x + action.width,
+                0,
+              );
+            }
             if (shots)
               await page.screenshot({
                 path: join(
