@@ -3,7 +3,10 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { FetchQueryOptions } from "@tanstack/react-query";
 import { approvalSettingsOptions } from "@/lib/approvals";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
-import { channelQueryOptions } from "@/lib/channels/queries";
+import {
+  channelQueryOptions,
+  rankingConversationQueryOptions,
+} from "@/lib/channels/queries";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import { REQUESTS_AT_ONCE } from "@/lib/client";
 import { componentListQueryOptions } from "@/lib/components/queries";
@@ -13,6 +16,10 @@ import {
   importReminderQueryOptions,
 } from "@/lib/imports/queries";
 import { workHistoryQueryOptions } from "@/lib/main-chat/live-work";
+import {
+  importListInQueryOptions,
+  importListQueryOptions as movesHereQueryOptions,
+} from "@/lib/moves/queries";
 import { receivedInvitationsQueryOptions } from "@/lib/organizations/queries";
 import { agentSkillsQueryOptions } from "@/lib/plugins/queries";
 import { skillListQueryOptions } from "@/lib/skills/queries";
@@ -114,6 +121,11 @@ function askWhatCanWait() {
     componentListQueryOptions(),
     botAttentionQueryOptions(),
     chiefOfStaffQueryOptions(),
+    // The "moved elsewhere" bar's reads, here and in another of the person's organizations.
+    movesHereQueryOptions(),
+    importListInQueryOptions("org_other"),
+    // The dock's read of a conversation a request was raised in, only to rank it.
+    rankingConversationQueryOptions("channel_raised_elsewhere"),
   ])
     ask(options);
 }
