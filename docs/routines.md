@@ -139,8 +139,8 @@ This is how a scheduled task that belongs to a conversation runs in Claude Code 
 session, or a project's thread), ChatGPT (a task scheduled in a chat) and Codex (a thread
 automation): each run returns to the same conversation with its context.
 
-Routine runs are not in your Inbox: **Done today** in your Inbox is what on that list was finished
-today, and it links here.
+Routine runs are not in your Inbox: **Done today** in your Inbox is what on that list you marked
+done today, and it links here.
 
 ## When a run has nothing to report
 

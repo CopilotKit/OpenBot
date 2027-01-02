@@ -159,7 +159,9 @@ picture. A link to an item opens it in place, even far down the list. Inbox has 
   last changed, the time each row shows. Under it, **Later** keeps what you put off.
 - **In progress**: what a Bot is working on, and what it is waiting on.
 - **Done today**: what you marked done today, counted in your own time zone. A Bot finishing its
-  work doesn't put it here: that waits in **For review** until you mark it done.
+  work never puts it here. Work you started on something a Bot found, and a task its Bot says looks
+  done, wait in **For review** until you mark them done. Other work a Bot handed out from your chat
+  reports its result in that chat and in its subthread, not in **For review**.
 
 **Open Inbox** from the rail. Its count is the number of things for your review, each counted once,
 from every Bot. Pressing it while you're in Inbox returns you to the top. In the list of

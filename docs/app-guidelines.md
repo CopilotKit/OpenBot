@@ -344,8 +344,8 @@ getDeployment, and each part that needs the server shows only where its own capa
 - **The same rules as the web app.** Where a phone part follows a rule the web app also follows (the work shown in a
   main chat, the dock's order, the Bot order and its moves, the Subthreads sections), the phone keeps its own copy and
   a parity test in `mobile/tests` holds it to the web app's answers.
-- **The Inbox's words.** What waits on the person is For review, what a Bot is on is In progress, what finished today is
-  Done today, and a row that waits on the person says "Needs your input"; the values (`needs_you`, `being_handled`,
+- **The Inbox's words.** What waits on the person is For review, what a Bot is on is In progress, what the person marked
+  done today is Done today, and a row that waits on the person says "Needs your input"; the values (`needs_you`, `being_handled`,
   `done`) keep their names. The Chief of Staff is no longer a place: what it did across Bots is Checks across Bots,
   under Account, Notifications. A screen shown in both designs takes those words from `checksWords(on)`
   (`mobile/src/checks-words.ts`); the old design's own names are only in `mobile/src/old-design-words.ts`, which goes
