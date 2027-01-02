@@ -879,7 +879,11 @@ latest message**) above the message box to return to the newest reply.
   too. A question you answered stays, as what was asked. Each piece of work reports on its own, in a
   reply of its own, as soon as it's done or can't go on; when other work of the chat ran at the same
   time, the reply starts with the work's title. A result that could only be done in part says what's
-  done and what's on hold, and what you can do to let the rest go ahead. When you stop a piece of
+  done and what's on hold, and what you can do to let the rest go ahead. While a step of the work
+  waits for your approval, the work says it waits for you, even while the Bot goes on with the
+  rest of it, and never that it's done. The step is listed once, under **For review** in Inbox, and the
+  work points at it. Allow it and the step runs. Its card then says what came of it, and the work
+  goes on to finish. When you stop a piece of
   work, the Bot says at once that it got your Stop, then, in another reply, what stopped and what had
   already happened before it did.
 - **What's new.** Come back to the chat and a line marks **New since you left**. Something that arrives
