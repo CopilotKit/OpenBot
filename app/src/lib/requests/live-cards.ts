@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { type ReactNode, useSyncExternalStore } from "react";
 
 /**
  * THE CARDS A BOT DREW IN A CONVERSATION THAT WAIT ON THE PERSON NOW, BY THEIR TOOL CALL, so the
@@ -19,8 +19,17 @@ export type LiveCard = {
   options: readonly { value: string; label: string }[];
   /** Whether it takes the person's own words instead of one of its answers. */
   takesWords: boolean;
-  /** Send an answer the card's own way: one of its values, or `other` with the person's words. */
-  submit: (answer: { value: string } | { words: string }) => void;
+  /**
+   * Send an answer the card's own way: one of its values, or `other` with the person's words. A card
+   * whose answer can fail on the way (a Bot's own wait, answered as the next run's `resume`) returns
+   * its promise: the dock says the failure and offers the answers again, as the card itself did.
+   */
+  submit: (answer: { value: string } | { words: string }) => void | Promise<void>;
+  /**
+   * What the card shows of what it asks beyond the request's own words, for the dock to show too: a
+   * Bot's own wait names the call it is about and what it would be given ("Use shell", "Command: ls").
+   */
+  detail?: ReactNode;
 };
 
 const cards = new Map<string, LiveCard>();

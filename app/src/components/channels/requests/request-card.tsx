@@ -24,7 +24,7 @@ import {
 import { noteAnswered } from "@/lib/computers/activity";
 import { edgeFades } from "@/lib/edge-fades";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
-import { failureSaid } from "@/lib/load-failure";
+import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { noteAnsweredHere, requestNames } from "@/lib/requests/answered-here";
 import { handedOn } from "@/lib/requests/asker";
 import {
@@ -174,11 +174,21 @@ function RequestCardDrawn({
    */
   const inConversation = request.answeredIn !== "here";
   const live = useLiveCard(inConversation ? liveCardKey(request) : null);
-  // What was pressed on a drawn card, and what it offered: held until the request leaves the list.
-  const [sentToCard, setSentToCard] = useState<{
+  /*
+   * What was pressed on a drawn card, and what it offered: held until the request leaves the list.
+   * Let go of when the card offers itself again (what it offers changed before the answer went: a
+   * Bot's own wait that ran out of time offers Continue without it instead), or when the answer
+   * failed on the way, which the card says here with its answers back, as the card itself did.
+   */
+  const [pressed, setSentToCard] = useState<{
     picked: string;
     options: LiveCard["options"];
+    card: LiveCard;
   } | null>(null);
+  const sentToCard = pressed && (!live || live === pressed.card) ? pressed : null;
+  const [cardFailure, setCardFailure] = useState<Failure | null>(null);
+  // What the card shows beyond the request's words, still shown while its answer is on its way.
+  const cardDetail = (live ?? sentToCard?.card)?.detail;
   const answersByMessage =
     inConversation &&
     !live &&
@@ -284,6 +294,12 @@ function RequestCardDrawn({
               {request.subject}
             </h3>
             {asked ? <p>{asked}</p> : null}
+            {/* What a drawn card shows of what it asks: a Bot's own wait, the call and what it is given. */}
+            {cardDetail ? (
+              <div className="rd-body" data-slot="card-detail">
+                {cardDetail}
+              </div>
+            ) : null}
             {whichJob?.words ? (
               <figure className="rd-words">
                 <figcaption className="sr-only">Your words</figcaption>
@@ -310,9 +326,18 @@ function RequestCardDrawn({
                   setSentToCard({
                     picked: option.value,
                     options: live.options,
+                    card: live,
                   });
+                  setCardFailure(null);
                   noteAnsweredHere(...requestNames(request));
-                  live.submit({ value: option.value });
+                  const going = live.submit({ value: option.value });
+                  if (going)
+                    going.catch((error: unknown) => {
+                      setSentToCard(null);
+                      setCardFailure(
+                        failureOf(error, "Couldn't send your answer. Try again."),
+                      );
+                    });
                 };
                 const busy = sentToCard?.picked === option.value || undefined;
                 // An approval card as the dock draws an approval: yes in the Bot's colour, no beside it.
@@ -517,6 +542,10 @@ function RequestCardDrawn({
         ) : conflict?.code === "REQUEST_CHANGED" ? (
           <p className="rd-alert" role="alert">
             This request changed. Review it again.
+          </p>
+        ) : cardFailure ? (
+          <p className="rd-alert" role="alert">
+            {failureSaid(cardFailure)}
           </p>
         ) : answer.error && !conflict ? (
           <p className="rd-alert" role="alert">

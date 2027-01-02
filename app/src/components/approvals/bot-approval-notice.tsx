@@ -65,6 +65,45 @@ function CallArguments({ args }: { args: string }) {
 }
 
 /**
+ * One wait, as the card shows it: the call itself when the conversation has it, its name and what it
+ * was given, as the person would check them. A harness words its question for a terminal (`Approve
+ * "shell"? Input: {...}`), so its words (`words`) are only for a wait that names no call. `said`:
+ * why only Continue without it is offered, where nothing heads it (the dock).
+ */
+function WaitDetails({
+  call,
+  said,
+  words,
+}: {
+  call: { args: string; named: ReturnType<typeof readToolName> } | undefined;
+  said: string | null;
+  words: string | null;
+}) {
+  if (!call && !words && !said) return null;
+  return (
+    <div className="flex min-w-0 flex-col gap-1" data-slot="wait-details">
+      {said ? <p>{said}</p> : null}
+      {call ? (
+        <>
+          <p>
+            {/*
+             * In the words its step in the conversation uses ("Send email" on Gmail), never the
+             * name it was offered as (`mcp__composio-gmail__GMAIL_SEND_EMAIL`).
+             */}
+            Use{" "}
+            <span className="font-medium">{lowerFirst(call.named.label)}</span>
+            {call.named.detail ? ` on ${connectorName(call.named.detail)}` : null}
+          </p>
+          <CallArguments args={call.args} />
+        </>
+      ) : words ? (
+        <p className="break-words">{words}</p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
  * What a Bot stopped its own run to ask, with the person's answer to it.
  *
  * Only for a wait the Bot raised itself; OpenBot's own approvals have their cards
@@ -77,11 +116,19 @@ export function BotApprovalNotice({
   botName,
   ready,
   run,
+  docked = false,
 }: {
   agent: InterruptedAgent;
   botName: string;
   ready: boolean;
   run: (input: InterruptRunInput) => Promise<unknown>;
+  /**
+   * The decision dock is in charge here (the new design, on a server that serves requests): the
+   * server lists each of these waits as a request, and the dock draws and answers it, with this
+   * card's answers, its call and its failure (`offerCard`). The card draws nothing of its own then,
+   * so one wait is never drawn twice, in two designs.
+   */
+  docked?: boolean;
 }) {
   const [, redraw] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -111,29 +158,69 @@ export function BotApprovalNotice({
       : pending.filter((interrupt) => !expired(interrupt, renderedAt));
 
   /*
-   * THE DOCK ANSWERS IT TOO, the card's own way (`lib/requests/live-cards.ts`): the server lists the
-   * Bot's interrupt as a request, and the dock shows Allow and Don't allow for it, sent as this card
-   * sends them, in the next run's `resume`. Offered under the call it is about, or its own id when it
-   * names none, as the request names it.
+   * What the card says of one wait beyond the Bot's question: the call itself when the conversation
+   * has it, its name and what it was given, as the person would check them.
    */
-  const answerRef = useRef<(approved: boolean) => Promise<void>>(
+  const callOf = (interrupt: HeldInterrupt) => {
+    const found = interruptedCall(interrupt, agent.messages);
+    return found ? { ...found, named: readToolName(found.name) } : undefined;
+  };
+  // Why only Continue without it is offered: said where the card's heading would say it.
+  const letGoWords =
+    approvals.length > 0
+      ? `${botName} waited too long for this answer and no longer takes it`
+      : `${botName} is waiting for an answer this app can't give`;
+
+  /*
+   * THE DOCK ANSWERS IT TOO, the card's own way (`lib/requests/live-cards.ts`): the server lists each
+   * of the Bot's waits as a request, and the dock offers this card's answers for it, sent as this card
+   * sends them, in the next run's `resume`: Allow and Don't allow while one may still be decided,
+   * else Continue without it, with the call each is about and the failure of an answer that didn't
+   * go. Offered under the call it is about, or its own id when it names none, as the request names it.
+   * Every wait this card draws is offered, so none is left in the dock with no way to answer it.
+   */
+  const sendRef = useRef<(approved: boolean) => Promise<void>>(
     async () => undefined,
   );
-  const offered = open.map((asked) => asked.toolCallId ?? asked.id).join(" ");
-  useEffect(() => {
-    if (!offered) return;
-    const card = {
-      options: [
-        { value: "allow", label: "Allow" },
-        { value: "deny", label: "Don't allow" },
-      ],
-      takesWords: false,
-      submit: (given: { value: string } | { words: string }) => {
-        if ("value" in given)
-          void answerRef.current(given.value === "allow").catch(() => {});
-      },
+  const deciding = open.length > 0;
+  const offers = (deciding ? open : pending).map((interrupt) => {
+    const call = callOf(interrupt);
+    return {
+      key: interrupt.toolCallId ?? interrupt.id,
+      detail: (
+        <WaitDetails
+          call={call}
+          said={deciding ? null : letGoWords}
+          // A wait that names no call is headed by its own words already (the request's subject).
+          words={null}
+        />
+      ),
+      // What the card says of it: a new offer whenever that changes.
+      signature: `${interrupt.toolCallId ?? interrupt.id}\u0000${call?.name ?? ""}\u0000${call?.args ?? ""}`,
     };
-    const withdraw = offered.split(" ").map((key) => offerCard(key, card));
+  });
+  const offersRef = useRef(offers);
+  offersRef.current = offers;
+  const offered = `${deciding ? "decide" : "let-go"}\u0001${offers.map((one) => one.signature).join("\u0001")}\u0001${deciding ? "" : letGoWords}`;
+  useEffect(() => {
+    if (offersRef.current.length === 0) return;
+    const options = offered.startsWith("decide")
+      ? [
+          { value: "allow", label: "Allow" },
+          { value: "deny", label: "Don't allow" },
+        ]
+      : [{ value: "let-go", label: "Continue without it" }];
+    const withdraw = offersRef.current.map((one) =>
+      offerCard(one.key, {
+        options,
+        takesWords: false,
+        detail: one.detail,
+        submit: (given) =>
+          "value" in given
+            ? sendRef.current(given.value === "allow")
+            : undefined,
+      }),
+    );
     return () => {
       for (const one of withdraw) one();
     };
@@ -143,8 +230,12 @@ export function BotApprovalNotice({
   const shownRef = useRef<readonly HeldInterrupt[]>([]);
   shownRef.current = pending;
 
-  const answer = async (approved: boolean) => {
-    if (busy) return;
+  /**
+   * Send the answer as the next run's `resume`. Nothing goes when what waits is no longer what was
+   * shown (a displayed approval ran out of time, or the Bot asks something the card didn't show): the
+   * card draws again, and the person answers what they see. Throws when the run failed on the way.
+   */
+  const send = async (approved: boolean) => {
     const now = new Date();
     // If a displayed approval expired, redraw the card before taking the decision.
     if (approved && open.some((asked) => expired(asked, now))) {
@@ -162,25 +253,30 @@ export function BotApprovalNotice({
       redraw((count) => count + 1);
       return;
     }
-    setBusy(true);
-    setProblem(null);
     noteAnsweredHere(
       ...input.resume.map((one) => `interrupt:${one.interruptId}`),
       ...shownRef.current.map((one) =>
         one.toolCallId ? `call:${one.toolCallId}` : null,
       ),
     );
+    await run(input);
+  };
+  sendRef.current = send;
+
+  const answer = async (approved: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    setProblem(null);
     try {
-      await run(input);
+      await send(approved);
     } catch (error) {
       setProblem(failureOf(error, "Couldn't send your answer. Try again."));
     } finally {
       setBusy(false);
     }
   };
-  answerRef.current = answer;
 
-  if (pending.length === 0) return null;
+  if (docked || pending.length === 0) return null;
 
   return (
     <div
@@ -199,43 +295,15 @@ export function BotApprovalNotice({
           {botName} is waiting for an answer this app can't give
         </p>
       )}
-      {waiting.map((interrupt) => {
-        const found = interruptedCall(interrupt, agent.messages);
-        const call = found
-          ? { ...found, named: readToolName(found.name) }
-          : undefined;
-        // What the Bot asks, in its own words. Not an error's: nothing here failed.
-        const asked = interrupt.message;
-        return (
-          <div className="flex min-w-0 flex-col gap-1" key={interrupt.id}>
-            {/*
-             * The call itself when the conversation has it: its name and what it was given, as the
-             * person would check them. A harness words its question for a terminal (`Approve
-             * "shell"? Input: {...}`), so its words are only for a wait that names no call.
-             */}
-            {call ? (
-              <>
-                <p>
-                  {/*
-                   * In the words its step in the conversation uses ("Send email" on Gmail), never
-                   * the name it was offered as (`mcp__composio-gmail__GMAIL_SEND_EMAIL`).
-                   */}
-                  Use{" "}
-                  <span className="font-medium">
-                    {lowerFirst(call.named.label)}
-                  </span>
-                  {call.named.detail
-                    ? ` on ${connectorName(call.named.detail)}`
-                    : null}
-                </p>
-                <CallArguments args={call.args} />
-              </>
-            ) : asked ? (
-              <p className="break-words">{asked}</p>
-            ) : null}
-          </div>
-        );
-      })}
+      {waiting.map((interrupt) => (
+        <WaitDetails
+          call={callOf(interrupt)}
+          key={interrupt.id}
+          said={null}
+          // What the Bot asks, in its own words. Not an error's: nothing here failed.
+          words={interrupt.message ?? null}
+        />
+      ))}
       {problem ? (
         <p className="text-destructive" role="alert">
           {failureSaid(problem)}

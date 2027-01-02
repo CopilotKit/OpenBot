@@ -6463,17 +6463,25 @@ export function ChannelChat({
                   {channel.active ? (
                     <ConversationAllowances threadId={channel.threadId} />
                   ) : null}
-                  {/* What its Bot asked in a run with no conversation of its own (a Chief of Staff's look). */}
-                  {channel.active ? (
+                  {/*
+                   * What its Bot asked in a run with no conversation of its own (a Chief of Staff's
+                   * look). Under the dock, the server files each under this conversation and the dock
+                   * draws and answers it (lib/requests/wait-surfaces.ts).
+                   */}
+                  {channel.active && !requestDock.on ? (
                     <FiledApprovals
                       channelId={channel.id}
                       threadId={channel.threadId}
                     />
                   ) : null}
-                  {/* What the Bot stopped its own run to ask; the answer is the next run's `resume`. */}
+                  {/*
+                   * What the Bot stopped its own run to ask; the answer is the next run's `resume`.
+                   * Under the dock, the dock draws it with this card's answers (`docked`).
+                   */}
                   <BotApprovalNotice
                     agent={agent}
                     botName={botName}
+                    docked={requestDock.on}
                     ready={isReady && !restoring && channel.active}
                     run={answerBotWait}
                   />
