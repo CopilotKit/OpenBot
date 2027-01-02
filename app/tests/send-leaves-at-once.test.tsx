@@ -16,11 +16,15 @@ import { botComponentsPath, botComponentsResponse } from "./components-api";
 import { conversationOf, conversationPath } from "./conversations-api";
 import { mockModuleForThisFile } from "./module-mock";
 import { settleReactWork } from "./settle-react-work";
+import { signedInForEachTest } from "./signed-in";
+
+// Somebody signed in: what the page keeps of theirs is kept as theirs (tests/signed-in.ts).
+signedInForEachTest();
 
 /**
  * A MESSAGE SENT INTO A CONVERSATION WITH A HISTORY LEAVES AT ONCE, NOT AFTER THE JOIN.
  *
- * Home's Send into a Bot's main chat, measured on staging (1 Jan 2027): the run left 1.8 s after
+ * Home's Send into a Bot's main chat, measured in real browsers (1 Jan 2027): the run left 1.8 s after
  * Send in Chromium and 2 s in WebKit. The message waited, one after another, for the conversation's
  * join to replay a long thread until its 1.5 s deadline, then for the store to be read, then (with
  * a call left unanswered in the dock) for the store to be read again. Claude and ChatGPT send the
@@ -104,7 +108,6 @@ const voiceCall = {
 /** The run requests that left, as sent, and how many store reads had been asked for by then. */
 let runs: { body: string; readsBefore: number }[] = [];
 let storeReads = 0;
-let joins = 0;
 let originalFetch: typeof fetch;
 
 function sse(events: unknown[]) {
@@ -162,7 +165,6 @@ beforeAll(() => {
           telemetryDisabled: true,
         });
       if (url.pathname.endsWith("/connect")) {
-        joins += 1;
         return replayStillComing(signal);
       }
       if (/\/threads\/[^/]+\/messages$/.test(url.pathname)) {
@@ -212,7 +214,6 @@ afterEach(() => {
   forgetAgents();
   runs = [];
   storeReads = 0;
-  joins = 0;
   deadline = "never";
 });
 
