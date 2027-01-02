@@ -13,7 +13,7 @@ OpenBot ships three public-web research providers in the plugin catalogue: **Par
 
 ## Reading a page by its address
 
-Every Bot, built-in or connected, can also read a web page by its address without any research connector and without its browser. Give it an address ("read https://example.com/pricing", "what does this page say?") and it reads the page's text, so the answer comes back in seconds. In the conversation the step reads "Read a web page" and opens to the page it read.
+Every Bot, built-in or connected, can also read a web page by its address without any research connector and without its browser. Give it an address ("read https://example.com/pricing", "what does this page say?") and it reads the page's text, so the answer comes back in seconds. In the conversation the step reads "Read a web page" with the page's title and its site beside it ("Download Python | Python.org · python.org"), and opens to the page it read. While the page is being read, and for a page with no title (a file or a diff), it names the site.
 
 - **Long pages** are read in parts. The Bot reads on when it needs more.
 - **A page that fails** (it doesn't exist, the site refuses readers, or it's busy) tells the Bot why and what to try next, so it moves on rather than trying the same address again.
@@ -35,7 +35,7 @@ A skill names the research tools it needs as `@research/search` and `@research/f
 
 ## Choice and controls
 
-In a conversation, research calls are labelled for what they did, "Search the web" and "Read web pages", whichever provider made them, and the Bot does not name the provider unless asked. Which provider a Bot holds is shown on its access page, except in the personal edition, where the free entries run in the background and are kept out of every list.
+In a conversation, research calls are labelled for what they did, "Search the web" and "Read web pages", whichever provider made them, and the Bot does not name the provider unless asked. A read of one page names that page by its title and site, as the Bot's own page read does. Which provider a Bot holds is shown on its access page, except in the personal edition, where the free entries run in the background and are kept out of every list.
 
 A Bot holding more than one provider is told about each and uses the one the person asks for; otherwise it picks one (Parallel, where the server has `PARALLEL_API_KEY`) and keeps to it for the conversation. Administrators can revoke tools, remove a connector or grant another provider. Every call goes through `PluginStore.callTool`, with the usual grants, action policies and audit records; no raw MCP server is added to the agent configuration.
 

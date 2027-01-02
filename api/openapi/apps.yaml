@@ -1892,6 +1892,15 @@ components:
             maxLength: 64
           additionalProperties:
             type: string
+        titles:
+          type: object
+          description: >-
+            Each app action that gave itself a name for people (its title), by
+            its whole name, with that title. A step shows the title, as the
+            action's approval does. Actions with no title are left out.
+          additionalProperties:
+            type: string
+            maxLength: 81
   responses:
     AppNotFound:
       description: No app has that id here, or the organization does not exist.
@@ -2441,6 +2450,8 @@ components:
       value:
         names:
           mcp__acme-wiki__search_pages_by_title_and_last_editor_i_a2c87460: mcp__acme-wiki__search_pages_by_title_and_last_editor_in_a_shared_space
+        titles:
+          mcp__acme-wiki__open_page: Open a page
     AppAccountModePreviewExample:
       summary: What switching to shared would do.
       value:

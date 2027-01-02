@@ -67,6 +67,7 @@ export function SpendBar({
   state,
   className,
   label = "Spend this month",
+  unpricedRequests = 0,
 }: {
   spentUsd: number;
   limitUsd: number | null;
@@ -74,6 +75,8 @@ export function SpendBar({
   className?: string;
   /** What a screen reader calls the bar: the new design's limit page names it "Monthly spend". */
   label?: string;
+  /** Requests this month with no known price: with nothing priced, the bar reads "Not priced". */
+  unpricedRequests?: number;
 }) {
   if (limitUsd === null) return null;
   return (
@@ -82,7 +85,7 @@ export function SpendBar({
       className={cn("w-full", className)}
       data-slot="spend-bar"
       data-spend-state={state}
-      getAriaValueText={() => spendLine(spentUsd, limitUsd)}
+      getAriaValueText={() => spendLine(spentUsd, limitUsd, unpricedRequests)}
       value={spentPercent(spentUsd, limitUsd)}
     >
       <ProgressTrack className="h-1.5">
@@ -137,6 +140,7 @@ export function BotSpendRow({
           limitUsd={limit.monthlyLimitUsd}
           spentUsd={limit.spentUsd}
           state={state}
+          unpricedRequests={limit.unpricedRequests}
         />
         <ItemDescription
           // The sentence is the point (when the Bot can start again): never cut.
@@ -150,7 +154,11 @@ export function BotSpendRow({
       </ItemContent>
       <ItemActions className="shrink-0">
         <span className="font-medium text-sm tabular-nums">
-          {spendLine(limit.spentUsd, limit.monthlyLimitUsd)}
+          {spendLine(
+            limit.spentUsd,
+            limit.monthlyLimitUsd,
+            limit.unpricedRequests,
+          )}
         </span>
         {opens ? (
           <IconChevronRight className="size-4 text-muted-foreground" />
