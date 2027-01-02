@@ -2722,7 +2722,7 @@ export const SignalConversationBusyBody = zod.object({
 export const SignalConversationBusyResponse = zod.void();
 
 /**
- * Return one page of a group conversation's members: every Bot taking part in it, in the order they answer, then its people, in the order they joined. The first person started the group. A plain group lists every Bot the caller may use, and a Bot only another member may use once it has a line of its own in the group, so the list names no Bot the caller hasn't seen there; a shared conversation lists every Bot in it. Each Bot's canUse says whether the caller may use it themselves. Servers before canUse listed a plain group only the Bots the caller can use. A shared conversation answers its members whatever its number of Bots. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of a group conversation's members: every Bot in it now, in the order they answer, then its people, in the order they joined. The first person started the group. Every member is listed every Bot in it, a Bot only another member may use included, whether or not it has said anything yet, and each Bot's canUse says whether the caller may use it themselves. A Bot added to or taken out of a group is said in its transcript too (ConversationMembershipEvent bot_added, bot_removed). Servers before canUse listed a plain group only the Bots the caller can use. A shared conversation answers its members whatever its number of Bots. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List who is in a group conversation
  */
 export const listConversationMembersPathOrganizationIdMin = 1;
@@ -4332,7 +4332,7 @@ export const SharePrivateAnswerResponse = zod
     role: zod
       .enum(["person", "bot", "tool", "system"])
       .describe(
-        "Who it is from. tool and system are what a Bot's run recorded beside its reply, in a conversation that is not a group. In a shared conversation, system is also a change to who is in it (see event), with personId the person who made it, botId the Bot for a Bot added or taken out (else null), status completed, and text one plain sentence for an app that doesn't read event.",
+        "Who it is from. tool and system are what a Bot's run recorded beside its reply, in a conversation that is not a group. In a shared conversation, system is also a change to who is in it (see event), and in a group a Bot added or taken out, with personId the person who made it, botId the Bot for a Bot added or taken out (else null), status completed, and text one plain sentence for an app that doesn't read event.",
       ),
     personId: zod
       .string()
@@ -4547,7 +4547,7 @@ export const SharePrivateAnswerResponse = zod
       })
       .optional()
       .describe(
-        "On a system line of a shared conversation, the change to who is in it. It arrives like any new line, on the conversation events socket and in listConversationMessages. Absent on every other message.",
+        "On a system line of a shared conversation, the change to who is in it; in a group, a Bot added or taken out (bot_added, bot_removed), so everyone in it sees who brought a Bot in. It arrives like any new line, on the conversation events socket and in listConversationMessages. Absent on every other message.",
       ),
     stoppedBy: zod
       .string()
@@ -4805,7 +4805,7 @@ export const ListConversationMessagesResponse = zod.object({
         role: zod
           .enum(["person", "bot", "tool", "system"])
           .describe(
-            "Who it is from. tool and system are what a Bot's run recorded beside its reply, in a conversation that is not a group. In a shared conversation, system is also a change to who is in it (see event), with personId the person who made it, botId the Bot for a Bot added or taken out (else null), status completed, and text one plain sentence for an app that doesn't read event.",
+            "Who it is from. tool and system are what a Bot's run recorded beside its reply, in a conversation that is not a group. In a shared conversation, system is also a change to who is in it (see event), and in a group a Bot added or taken out, with personId the person who made it, botId the Bot for a Bot added or taken out (else null), status completed, and text one plain sentence for an app that doesn't read event.",
           ),
         personId: zod
           .string()
@@ -5038,7 +5038,7 @@ export const ListConversationMessagesResponse = zod.object({
           })
           .optional()
           .describe(
-            "On a system line of a shared conversation, the change to who is in it. It arrives like any new line, on the conversation events socket and in listConversationMessages. Absent on every other message.",
+            "On a system line of a shared conversation, the change to who is in it; in a group, a Bot added or taken out (bot_added, bot_removed), so everyone in it sees who brought a Bot in. It arrives like any new line, on the conversation events socket and in listConversationMessages. Absent on every other message.",
           ),
         stoppedBy: zod
           .string()
