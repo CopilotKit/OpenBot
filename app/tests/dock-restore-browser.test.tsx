@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe } from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import { getListTaskListEntriesResponseMock } from "@/lib/api/generated/tasks/tasks.msw";
 import { expectSettled } from "../../tests/support/settled-read";
@@ -419,9 +419,11 @@ describe.skipIf(!asked)(
             .getByRole("button", { name: /1 \/ 2, show all requests/ })
             .waitFor();
           // Neither old card draws beside the dock.
-          expect(await page.locator("[data-bot-approval]").count()).toBe(0);
-          expect(
-            await page.locator('[data-slot="filed-approvals"]').count(),
+          await expectSettled(() =>
+            page.locator("[data-bot-approval]").count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            page.locator('[data-slot="filed-approvals"]').count(),
           ).toBe(0);
           // The built-in Bot's wait names its call, and what the call would be given.
           if (kind === "built-in")
@@ -466,8 +468,10 @@ describe.skipIf(!asked)(
           name: "Continue without it",
         });
         await letGo.waitFor();
-        expect(await pressable(page, "Allow").count()).toBe(0);
-        expect(await pressable(page, "Write a reply").count()).toBe(0);
+        await expectSettled(() => pressable(page, "Allow").count()).toBe(0);
+        await expectSettled(() =>
+          pressable(page, "Write a reply").count(),
+        ).toBe(0);
         await letGo.click();
         await expectSettled(() => api.resumes).toEqual([
           [{ interruptId: "agui-wait", status: "cancelled" }],
@@ -488,7 +492,7 @@ describe.skipIf(!asked)(
         await styleConversation(page);
         const card = page.locator("[data-bot-approval]");
         await card.waitFor({ timeout: 20_000 });
-        expect(await dock(page).count()).toBe(0);
+        await expectSettled(() => dock(page).count()).toBe(0);
         await shoot(page, shots, `dockrestore-today-${engine}-light-1440`);
         await card.getByRole("button", { name: "Allow", exact: true }).click();
         await expectSettled(() => api.resumes).toEqual([
