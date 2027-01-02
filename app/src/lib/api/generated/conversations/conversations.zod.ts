@@ -2722,7 +2722,7 @@ export const SignalConversationBusyBody = zod.object({
 export const SignalConversationBusyResponse = zod.void();
 
 /**
- * Return one page of a group conversation's members: every Bot in it, in the order they answer, then its people, in the order they joined. The first person started the group. Every member is listed every Bot in it, a Bot only another member may use included, and each Bot's canUse says whether the caller may use it themselves. Servers before canUse listed a plain group only the Bots the caller can use. A shared conversation answers its members whatever its number of Bots. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of a group conversation's members: every Bot taking part in it, in the order they answer, then its people, in the order they joined. The first person started the group. A plain group lists every Bot the caller may use, and a Bot only another member may use once it has a line of its own in the group, so the list names no Bot the caller hasn't seen there; a shared conversation lists every Bot in it. Each Bot's canUse says whether the caller may use it themselves. Servers before canUse listed a plain group only the Bots the caller can use. A shared conversation answers its members whatever its number of Bots. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List who is in a group conversation
  */
 export const listConversationMembersPathOrganizationIdMin = 1;
