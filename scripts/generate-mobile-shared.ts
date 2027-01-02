@@ -51,6 +51,8 @@
  * - approval-outcomes.ts: shared/approval-outcomes.ts, word for word, so a step the person declined, or one
  *   skipped for nobody to approve, reads on the phone as it does in the web app. The phone kept its own copy of
  *   one sentence, which went stale the day the sentence changed.
+ * - bot-prompt/unsent.ts: approval-outcomes recognizes the Bot's next step after a refused send
+ *   and leaves it out of the words on the phone, as on the web.
  * - approval-settings-words.ts: shared/approval-settings-words.ts, word for word, so Skip approvals means and still
  *   asks about the same things on the phone as it does in the web app.
  * - bot-list-words.ts: shared/bot-list-words.ts, word for word, so the Bots list's folded Hidden section and its
@@ -143,6 +145,7 @@ export const COPIED = [
   "approval-settings-words.ts",
   "bot-link.ts",
   "bot-list-words.ts",
+  "bot-prompt/unsent.ts",
   "bot-templates.ts",
   "bot-templates/business-intelligence.ts",
   "bot-templates/deep-research.ts",
