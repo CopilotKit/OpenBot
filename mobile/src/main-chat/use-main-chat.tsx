@@ -10,7 +10,7 @@
  *   screen, and in a subthread its Bot drives the bar with Take over in place of the box, or in one the person took
  *   over, Hand back on the box's + menu.
  */
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import {
   type ReactNode,
   useCallback,
@@ -31,13 +31,20 @@ import type {
 } from "../components/composer";
 import { CHECKS_SAID, type ShownName } from "../coordinator";
 import { queries } from "../queries";
+import { takeMention } from "../shared-conversation/mention-request";
 import { opensAs } from "../shared-conversation/offered";
 import { useSubthreadMenu } from "../subthreads/use-subthread-menu";
 import { useLoad } from "../use-load";
 import { readThroughOf, refusalSaid, takeOver } from "./api";
 import type { ChatMenuRowId } from "./chat-menu";
-import { canHandBack, composerLocked, type Waiting } from "./driver";
+import {
+  canHandBack,
+  composerLocked,
+  handBackWork,
+  type Waiting,
+} from "./driver";
 import { DriverBar } from "./driver-bar";
+import { handRowsUnder } from "./hand-row";
 import { BackToBot, ChatMenu, MainChatTitle, SubthreadTitle } from "./heading";
 import { type ChatPaint, useChatPaint } from "./paint";
 import { chatPlaceOf, drivenChat } from "./place";
@@ -115,6 +122,11 @@ export type MainChat = {
   paint?: ChatPaint;
   /** Left out of the transcript. */
   hidden?: ReadonlySet<string>;
+  /** The hand-off rows under a message (the jobs it is the live mention of), and whether its tool count goes. */
+  handRows?: (message: ConversationMessage) => {
+    jobs: readonly string[];
+    noCount: boolean;
+  };
   /** The message the unread line is drawn above, and its words. */
   divider?: { at: string; label: DividerLabel };
   /** What Send does with the tagged Bots, or null for an ordinary message. */
@@ -192,6 +204,17 @@ export function useMainChat(input: MainChatInput): MainChat {
     queries.organizations(),
     on && Boolean(session),
   ).data?.currentId;
+  // The job done in this subthread, newest first, for the name Hand back gives the work (`handBackWork`).
+  const jobTitle = useLoad(
+    queries.tasks(),
+    place?.kind === "subthread" && Boolean(session),
+  )
+    .data?.filter((task) => task.conversationId === conversation?.id)
+    .reduce<{ title: string; updatedAt: string } | null>(
+      (last, task) =>
+        last === null || task.updatedAt > last.updatedAt ? task : last,
+      null,
+    )?.title;
 
   // Oldest first, as the rules read them: the people's and the Bots' messages, each with its work tag.
   const read = useMemo(
@@ -217,9 +240,20 @@ export function useMainChat(input: MainChatInput): MainChat {
         : [],
     [on, input.messages, tags],
   );
-  const hidden = useMemo(
-    () => hiddenIds(shownWork(entries, ALWAYS_OPEN, NEVER)),
+  const shown = useMemo(
+    () => shownWork(entries, ALWAYS_OPEN, NEVER),
     [entries],
+  );
+  const hidden = useMemo(() => hiddenIds(shown), [shown]);
+  // The hand-off rows under a message, and whether its tool count goes (./hand-row.ts).
+  const handRows = useCallback(
+    (message: ConversationMessage) =>
+      handRowsUnder(
+        message,
+        tags.get(message.id) ?? null,
+        shown.get(message.id),
+      ),
+    [tags, shown],
   );
 
   // The unread line, in a main chat: placed once as it opens, moved only by what arrives while the person reads
@@ -265,6 +299,17 @@ export function useMainChat(input: MainChatInput): MainChat {
     setTagged([]);
     setDivider((held) => nextDivider(held, { type: "sent" }));
   }, []);
+  // Back from a subthread's Participants with a Bot to mention (app/participants.tsx): it is tagged in the box, as
+  // the web app's row puts it there. Taken only where the box takes tags, so a shared conversation's pick stays its own.
+  const channelId = input.channelId;
+  useFocusEffect(
+    useCallback(() => {
+      if (!on) return;
+      const pick = takeMention(channelId);
+      if (pick?.kind !== "bot") return;
+      setTagged((held) => (held.includes(pick.id) ? held : [...held, pick.id]));
+    }, [on, channelId]),
+  );
 
   const off: MainChat = {
     on: false,
@@ -347,6 +392,7 @@ export function useMainChat(input: MainChatInput): MainChat {
     leadId: place.lead,
     isMain: place.kind === "main",
     hidden,
+    handRows,
     ...(divider
       ? (() => {
           const at = dividerRow(
@@ -391,14 +437,19 @@ export function useMainChat(input: MainChatInput): MainChat {
                 ? CHECKS_SAID.handBack
                 : `Hand back to ${lead.name}`,
               image: "arrow.uturn.backward",
+              // The + says so: "Attach a file or hand back to {Bot}", as the web app's does.
+              named: true,
               onPress: () =>
                 router.push({
                   pathname: "/hand-back",
                   params: {
                     channelId: conversation.id,
                     bot: lead.name,
-                    // The Bot and the work first (shared/hand-back-words.ts).
-                    work: conversation.name,
+                    // The Bot and the work first: the job's own name, else the subthread's, never the Bot's
+                    // (`handBackWork`, shared/hand-back-words.ts).
+                    work:
+                      handBackWork(lead.name, jobTitle, conversation.name) ??
+                      "",
                     waiting:
                       input.waiting.kind === "none" ? "" : input.waiting.kind,
                     // The work waits at the Bot's computer: Hand back leaves it, and says so.

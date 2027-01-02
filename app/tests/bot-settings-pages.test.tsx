@@ -146,7 +146,10 @@ function serving(
     instructionsFile,
     botAdmin = false,
     role = "member",
+    instructionsElsewhere = false,
   }: {
+    /** Whether the Bot keeps its instructions elsewhere (the Chief of Staff): a change to them is refused. */
+    instructionsElsewhere?: boolean;
     /** The person's role in the organization: only an admin reads a Bot's audit log. */
     role?: "admin" | "member";
     /** Whether Bot Admin is offered, which Share conversations is part of. */
@@ -159,7 +162,13 @@ function serving(
     reads?: string[];
   } = {},
 ) {
-  let current = { ...bot };
+  // An edited INSTRUCTIONS.md is what the Bot runs on, and the server says so on its own instructions.
+  let current: AgentProfile =
+    botAdmin &&
+    instructionsFile !== undefined &&
+    typeof bot.ownInstructions === "string"
+      ? { ...bot, ownInstructionsInUse: false }
+      : { ...bot };
   let teamBots = [...published];
   let sharing = {
     botId: bot.id,
@@ -236,21 +245,56 @@ function serving(
       return botResponse(current);
     if (path === botPath(bot.id) && sent.method === "PATCH") {
       writes.push(sent);
-      current = { ...current, ...(sent.body as Partial<AgentProfile>) };
+      const change = sent.body as Partial<AgentProfile>;
+      // updateBot's 409, as the spec gives it, for ownInstructions on such a Bot.
+      if (instructionsElsewhere && "ownInstructions" in change)
+        return Response.json(
+          {
+            type: "https://open.bot/errors/bot-instructions-unsupported",
+            title: "This Bot keeps its instructions elsewhere.",
+            status: 409,
+            detail:
+              "This Bot keeps its instructions on its own screen. Change them there.",
+            code: "BOT_INSTRUCTIONS_UNSUPPORTED",
+            category: "conflict",
+            retryable: false,
+            requestId: "req_test",
+            traceId: "trace_test",
+          },
+          {
+            status: 409,
+            headers: { "content-type": "application/problem+json" },
+          },
+        );
+      current = { ...current, ...change };
       return botResponse(current);
     }
     if (path === BOTS_PATH && sent.method === "GET")
       return Response.json({ bots: [current], nextCursor: null });
-    if (path === `${botPath(bot.id)}/determined` && instructionsFile)
+    /*
+     * getBotDetermined as the server answers it wherever Bot Admin is offered: every Bot that runs
+     * inside OpenBot has an INSTRUCTIONS.md (`supported`). Until somebody edits it, nothing is stored
+     * and it shows what the Bot runs on today (`edited` false); once edited, it is what the Bot runs
+     * on. Staging answered General Assistant so on 2 Jan 2027, with `ownInstructionsInUse` true.
+     */
+    if (path === `${botPath(bot.id)}/determined` && botAdmin)
       return Response.json({
         botId: bot.id,
         instructions: {
           path: "INSTRUCTIONS.md",
           supported: true,
-          text: instructionsFile,
-          edited: false,
-          editedBy: null,
-          editedAt: null,
+          text:
+            instructionsFile ??
+            current.ownInstructions ??
+            current.instructions ??
+            current.roleDescription,
+          edited: instructionsFile !== undefined,
+          editedBy:
+            instructionsFile === undefined
+              ? null
+              : { id: "maya", name: "Maya Chen" },
+          editedAt:
+            instructionsFile === undefined ? null : "2026-12-29T15:30:00Z",
           maxLength: 20000,
         },
         skills: [],
@@ -400,7 +444,11 @@ test("Setup shows what the Bot is told in Bot Admin's order: INSTRUCTIONS.md, th
     return setup.querySelector("[data-instructions]");
   };
 
-  serving(BOT, [], { instructionsFile: "Read the funnel weekly." });
+  // INSTRUCTIONS.md is Bot Admin's: the server serves it only where Bot Admin is offered.
+  serving(BOT, [], {
+    botAdmin: true,
+    instructionsFile: "Read the funnel weekly.",
+  });
   let shown = await told();
   await waitFor(() =>
     expect(shown?.textContent).toBe("Read the funnel weekly."),
@@ -420,6 +468,160 @@ test("Setup shows what the Bot is told in Bot Admin's order: INSTRUCTIONS.md, th
   serving(without, []);
   shown = await told();
   expect(shown?.textContent).toBe("Signups, activation and retention");
+});
+
+/*
+ * A copy of the starter Bot, as the server answers it to its owner: instructions of its own, kept
+ * apart from What it does, and no `instructions`, which mark the starter alone. Before updateBot took
+ * `ownInstructions`, Setup showed What it does for it and Edit setup had no Instructions field, so
+ * what it is told couldn't be read or changed outside Bot Admin.
+ */
+const COPY: AgentProfile = (() => {
+  const copy: AgentProfile = {
+    ...BOT,
+    builtIn: false,
+    ownInstructions: "Compare equal periods.",
+    ownInstructionsInUse: true,
+  };
+  delete copy.instructions;
+  return copy;
+})();
+
+/**
+ * Open Setup, let `onSetup` look at it while it is drawn (Edit setup takes its place), then open Edit
+ * setup and wait for its form.
+ */
+async function openEditSetup(
+  view: ReturnType<typeof render>,
+  onSetup: (setup: HTMLElement) => Promise<void> = async () => {},
+) {
+  const setup = await openPage(view, "Setup", "Setup");
+  await onSetup(setup);
+  fireEvent.click(
+    await within(setup).findByRole("button", { name: /^Edit setup/ }),
+  );
+  const page = await view.findByRole("complementary", { name: "Edit setup" });
+  await within(page).findByRole("textbox", { name: "Name" });
+  return page;
+}
+
+/** What Setup says the Bot is told, once it says `text`. */
+const tells = (text: string) => async (setup: HTMLElement) =>
+  waitFor(() =>
+    expect(setup.querySelector("[data-instructions]")?.textContent).toBe(text),
+  );
+
+test("Setup shows a copy's own instructions, Edit setup has them in Instructions, and a save sends only them", async () => {
+  const writes: SentRequest[] = [];
+  serving(COPY, writes);
+  const view = draw();
+  const page = await openEditSetup(view, tells("Compare equal periods."));
+  const field = (await within(page).findByRole("textbox", {
+    name: "Instructions",
+  })) as HTMLTextAreaElement;
+  expect(field.value).toBe("Compare equal periods.");
+  expect(
+    (
+      within(page).getByRole("textbox", { name: "What it does" }) as
+        | HTMLTextAreaElement
+        | HTMLInputElement
+    ).value,
+  ).toBe("Signups, activation and retention");
+
+  const user = userEvent.setup({ document });
+  await user.clear(field);
+  await user.type(field, "Compare the same weekdays.");
+  await user.click(within(page).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]).toMatchObject({ method: "PATCH", path: botPath(BOT.id) });
+  expect(writes[0]?.body).toEqual({
+    ownInstructions: "Compare the same weekdays.",
+  });
+});
+
+test("a What it does edit in Edit setup sends only What it does, and leaves the instructions as they are", async () => {
+  const writes: SentRequest[] = [];
+  serving(COPY, writes);
+  const view = draw();
+  const page = await openEditSetup(view);
+  await within(page).findByRole("textbox", { name: "Instructions" });
+  const does = within(page).getByRole("textbox", { name: "What it does" });
+  const user = userEvent.setup({ document });
+  await user.clear(does);
+  await user.type(does, "Retention only");
+  await user.click(within(page).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]?.body).toEqual({ roleDescription: "Retention only" });
+});
+
+test("where INSTRUCTIONS.md has taken over, Edit setup has no second Instructions field and the file keeps its row", async () => {
+  serving(COPY, [], {
+    botAdmin: true,
+    instructionsFile: "Read the funnel weekly.",
+  });
+  const view = draw();
+  const page = await openEditSetup(view, tells("Read the funnel weekly."));
+  expect(
+    within(page).queryByRole("textbox", { name: "Instructions" }),
+  ).toBeNull();
+});
+
+/*
+ * Where Bot Admin is offered, every Bot that runs inside OpenBot has an INSTRUCTIONS.md, shown with
+ * what the Bot runs on until somebody edits it. Only an edited file takes over. Found on staging,
+ * 2 Jan 2027: Edit setup took any INSTRUCTIONS.md for one that had taken over, so General Assistant
+ * (its own instructions, in use) and a Bot running on What it does both had no Instructions field.
+ */
+test("under Bot Admin, a Bot whose INSTRUCTIONS.md nobody has edited keeps Instructions in Edit setup", async () => {
+  const writes: SentRequest[] = [];
+  serving(COPY, writes, { botAdmin: true });
+  let view = draw();
+  let page = await openEditSetup(view, tells("Compare equal periods."));
+  const field = (await within(page).findByRole("textbox", {
+    name: "Instructions",
+  })) as HTMLTextAreaElement;
+  expect(field.value).toBe("Compare equal periods.");
+  const user = userEvent.setup({ document });
+  await user.type(field, " Always.");
+  await user.click(within(page).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]?.body).toEqual({
+    ownInstructions: "Compare equal periods. Always.",
+  });
+  cleanup();
+  queryClient.clear();
+
+  // A Bot that runs on What it does, which the person may change: its Instructions start from it.
+  const plain: AgentProfile = { ...BOT, builtIn: false };
+  delete plain.instructions;
+  serving(plain, [], { botAdmin: true });
+  view = draw();
+  page = await openEditSetup(view, tells("Signups, activation and retention"));
+  expect(
+    (
+      (await within(page).findByRole("textbox", {
+        name: "Instructions",
+      })) as HTMLTextAreaElement
+    ).value,
+  ).toBe("Signups, activation and retention");
+});
+
+test("a Bot that keeps its instructions elsewhere refuses them, and the refusal is on the Instructions field", async () => {
+  const writes: SentRequest[] = [];
+  serving(COPY, writes, { instructionsElsewhere: true });
+  const view = draw();
+  const page = await openEditSetup(view);
+  const field = await within(page).findByRole("textbox", {
+    name: "Instructions",
+  });
+  const user = userEvent.setup({ document });
+  await user.type(field, " Always.");
+  await user.click(within(page).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(field.getAttribute("aria-invalid")).toBe("true"));
+  const said = field.getAttribute("aria-describedby");
+  expect(said).toBeTruthy();
+  expect(page.querySelector(`[id="${said}"]`)?.textContent).toBeTruthy();
+  expect(writes).toHaveLength(1);
 });
 
 test("Sharing's choices: Everyone makes the Bot public, Only you makes it private and takes back its publication", async () => {

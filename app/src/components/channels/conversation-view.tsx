@@ -1,5 +1,6 @@
 import type { Message } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
+import { midTurnMessageId } from "@openbot/shared/mid-turn-message";
 import { equalJitter } from "@openbot/shared/retry-wait";
 import { QueryClientContext } from "@tanstack/react-query";
 import {
@@ -7,6 +8,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -41,14 +43,24 @@ import {
   StillWorkingError,
 } from "@/components/channels/composer/queue";
 import {
+  forgetReadByTheBot,
+  keepReadByTheBot,
+  letGoReadByTheBot,
   onQueuedInChanged,
+  placeReadByTheBot,
   queuedIn,
   queueShown,
+  type ReadByTheBot,
+  readByTheBotIn,
   setQueuedIn,
   showingQueue,
 } from "@/components/channels/composer/queue-store";
 import { ComposerColumn } from "@/components/channels/conversation-columns";
-import { JobStoppedByYou } from "@/components/channels/cut-off-word";
+import {
+  JobHeldSteps,
+  JobStoppedByYou,
+  NOT_HELD,
+} from "@/components/channels/cut-off-word";
 import type { ComposerCall } from "@/components/channels/voice-call-slot";
 import { BannerStrip } from "@/components/layout/top-banner";
 import {
@@ -157,6 +169,7 @@ export function ConversationView({
   stoppable,
   queueWhileBusy = false,
   queueKey,
+  onReadAgain,
   midTurnMessages = false,
   freeToSend,
   restoring = false,
@@ -187,11 +200,17 @@ export function ConversationView({
   finish,
   transcriptLabel,
   jobStoppedByYou,
+  jobHeld,
   jobCarriesOn,
   jobEnded,
 }: {
   /** Only an orchestrating Bot's main chat frames its replies in bubbles in the new design. */
   mainChat?: boolean;
+  /**
+   * This conversation's job as far as the person's take over goes: held by them now, and the steps a
+   * take over cut (`JobHeldSteps`). Redesign only.
+   */
+  jobHeld?: { now: boolean; steps: ReadonlySet<string> };
   /**
    * The person stopped this conversation's job: the step their Stop cut off says "Stopped"
    * (`JobStoppedByYou`). Redesign only.
@@ -376,6 +395,12 @@ export function ConversationView({
    */
   queueKey?: string;
   /**
+   * Read the conversation again: a message the Bot read out of the queue is drawn where it was read
+   * until the conversation's messages hold it, and this brings it in its true place
+   * (`keepReadByTheBot`).
+   */
+  onReadAgain?: () => void;
+  /**
    * The server hands a message typed while the Bot works to the Bot at its next step
    * (`useMidTurnMessages`). With `queueKey`, a queued message of words alone is handed to it, and
    * leaves the queue once the Bot has read it (`lib/channels/mid-turn.ts`).
@@ -467,6 +492,63 @@ export function ConversationView({
     ),
     () => queuedIn(key),
   );
+  /*
+   * WHAT THE BOT READ OF THE QUEUE IS ON SCREEN AS SENT, under the id the conversation keeps it by
+   * (`mid-turn-<id>`), where it was read, until the conversation's messages hold that id
+   * (`keepReadByTheBot`). Only while this view is open: opened again, the conversation has it.
+   */
+  const readHere = useSyncExternalStore(
+    useCallback(
+      (changed: () => void) => onQueuedInChanged(key, changed),
+      [key],
+    ),
+    () => readByTheBotIn(key),
+  );
+  useEffect(() => {
+    forgetReadByTheBot(key);
+    return () => forgetReadByTheBot(key);
+  }, [key]);
+  const drawn = useMemo(
+    () => withReadByTheBot(messages, readHere),
+    [messages, readHere],
+  );
+  const readAgainFor = useRef(new Set<string>());
+  const readAgainTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const onReadAgainRef = useRef(onReadAgain);
+  onReadAgainRef.current = onReadAgain;
+  useEffect(() => {
+    if (readHere.length === 0) return;
+    const held = new Set(messages.map((message) => message.id));
+    const arrived = new Set(
+      readHere
+        .filter((read) => held.has(midTurnMessageId(read.message.id)))
+        .map((read) => read.message.id),
+    );
+    if (arrived.size > 0) letGoReadByTheBot(key, arrived);
+    // Placed after the message last on screen as the Bot read it, before anything said after.
+    placeReadByTheBot(key, messages.at(-1)?.id ?? null);
+    // And the conversation read again for it, once, a moment later: that brings its true place.
+    const unread = readHere.filter(
+      (read) =>
+        !arrived.has(read.message.id) &&
+        !readAgainFor.current.has(read.message.id),
+    );
+    if (unread.length === 0) return;
+    for (const read of unread) readAgainFor.current.add(read.message.id);
+    readAgainTimers.current.add(
+      setTimeout(
+        () => onReadAgainRef.current?.(),
+        equalJitter(READ_AGAIN_AFTER_MS),
+      ),
+    );
+  }, [key, messages, readHere]);
+  useEffect(() => {
+    const timers = readAgainTimers.current;
+    return () => {
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
 
   /**
    * Files the queue left behind AND the reason it did, forwarded to the composer so it can say so
@@ -1251,66 +1333,68 @@ export function ConversationView({
          */}
         <SendAsPersonContext.Provider value={sendAsPerson}>
           <JobStoppedByYou.Provider value={jobStoppedByYou === true}>
-            <BotMentionable>
-              <ChatTranscript
-                mainChat={mainChat}
-                {...(hiddenMessages ? { hiddenMessages } : {})}
-                {...(divider ? { divider } : {})}
-                {...(onFollowing ? { onFollowing } : {})}
-                {...(transcriptLabel ? { label: transcriptLabel } : {})}
-                threadId={threadId}
-                {...(channelId ? { conversationId: channelId } : {})}
-                busy={busy}
-                commandLabels={skillLabels(commands ?? [])}
-                {...(firstView
-                  ? { intro: firstView }
-                  : orbs && intro
-                    ? { intro }
+            <JobHeldSteps.Provider value={jobHeld ?? NOT_HELD}>
+              <BotMentionable>
+                <ChatTranscript
+                  mainChat={mainChat}
+                  {...(hiddenMessages ? { hiddenMessages } : {})}
+                  {...(divider ? { divider } : {})}
+                  {...(onFollowing ? { onFollowing } : {})}
+                  {...(transcriptLabel ? { label: transcriptLabel } : {})}
+                  threadId={threadId}
+                  {...(channelId ? { conversationId: channelId } : {})}
+                  busy={busy}
+                  commandLabels={skillLabels(commands ?? [])}
+                  {...(firstView
+                    ? { intro: firstView }
+                    : orbs && intro
+                      ? { intro }
+                      : {})}
+                  messages={drawn}
+                  onRemoveQueued={removeQueued}
+                  onSendQueuedNow={disabled ? undefined : sendQueuedNow}
+                  queued={queued}
+                  restoring={restoring}
+                  unreadOnOpen={unreadOnOpen}
+                  readThroughOnOpen={readThroughOnOpen}
+                  onReadThrough={onReadThrough}
+                  readOnly={readOnly}
+                  kept={kept}
+                  {...(carriedCalls ? { carriedCalls } : {})}
+                  {...(jobCarriesOn ? { carriesOn: true } : {})}
+                  older={older}
+                  {...(newer ? { newer } : {})}
+                  {...(stopped ? { stopped } : {})}
+                  {...(refusals ? { refusals } : {})}
+                  {...((stopped || refusals) && stoppedNotice
+                    ? { stoppedNotice }
                     : {})}
-                messages={messages}
-                onRemoveQueued={removeQueued}
-                onSendQueuedNow={disabled ? undefined : sendQueuedNow}
-                queued={queued}
-                restoring={restoring}
-                unreadOnOpen={unreadOnOpen}
-                readThroughOnOpen={readThroughOnOpen}
-                onReadThrough={onReadThrough}
-                readOnly={readOnly}
-                kept={kept}
-                {...(carriedCalls ? { carriedCalls } : {})}
-                {...(jobCarriesOn ? { carriesOn: true } : {})}
-                older={older}
-                {...(newer ? { newer } : {})}
-                {...(stopped ? { stopped } : {})}
-                {...(refusals ? { refusals } : {})}
-                {...((stopped || refusals) && stoppedNotice
-                  ? { stoppedNotice }
-                  : {})}
-                {...(stopped && pressCarryOn && !disabled
-                  ? { onCarryOn: pressCarryOn }
-                  : {})}
-                {...(stopped && onSendUnsent && !disabled && !readOnly
-                  ? { onSendUnsent }
-                  : {})}
-                {...(stopped && stoppedWay && !disabled && !readOnly
-                  ? { stoppedWay }
-                  : {})}
-                {...(pressContinueStopped && !disabled && !readOnly
-                  ? { onContinueStopped: pressContinueStopped }
-                  : {})}
-                {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
-                {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
-                {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
-                {...(stopped && onStopResume && !readOnly
-                  ? { onStopResume }
-                  : {})}
-                working={working}
-                {...transcriptClosing(jobEnded, busy)}
-                reconnecting={reconnecting}
-                {...(modelFallbacks ? { modelFallbacks } : {})}
-                {...(partsNotLoaded ? { partsNotLoaded } : {})}
-              />
-            </BotMentionable>
+                  {...(stopped && pressCarryOn && !disabled
+                    ? { onCarryOn: pressCarryOn }
+                    : {})}
+                  {...(stopped && onSendUnsent && !disabled && !readOnly
+                    ? { onSendUnsent }
+                    : {})}
+                  {...(stopped && stoppedWay && !disabled && !readOnly
+                    ? { stoppedWay }
+                    : {})}
+                  {...(pressContinueStopped && !disabled && !readOnly
+                    ? { onContinueStopped: pressContinueStopped }
+                    : {})}
+                  {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
+                  {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
+                  {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
+                  {...(stopped && onStopResume && !readOnly
+                    ? { onStopResume }
+                    : {})}
+                  working={working}
+                  {...transcriptClosing(jobEnded, busy)}
+                  reconnecting={reconnecting}
+                  {...(modelFallbacks ? { modelFallbacks } : {})}
+                  {...(partsNotLoaded ? { partsNotLoaded } : {})}
+                />
+              </BotMentionable>
+            </JobHeldSteps.Provider>
           </JobStoppedByYou.Provider>
         </SendAsPersonContext.Provider>
       </div>
@@ -1482,6 +1566,45 @@ export function queueBehindTurn(key: string, text: string): void {
   );
 }
 
+/** How long after a message the Bot read goes unseen the conversation is read again for it, at most. */
+const READ_AGAIN_AFTER_MS = 1_500;
+
+/**
+ * The conversation's messages with every message the Bot read out of the queue that they don't hold
+ * yet, as the person's message under its id in the conversation (`mid-turn-<id>`), drawn after the
+ * message it was read after (`ReadByTheBot.after`). Not drawn where that message isn't on screen: the
+ * page that holds it has it. Matched by id alone: the same words already on screen are another
+ * message. The same array when there is nothing to add.
+ */
+function withReadByTheBot(
+  messages: readonly Message[],
+  read: readonly ReadByTheBot[],
+): readonly Message[] {
+  if (read.length === 0) return messages;
+  const held = new Set(messages.map((message) => message.id));
+  const missing = read.filter(
+    (one) =>
+      !held.has(midTurnMessageId(one.message.id)) &&
+      (one.after === undefined || one.after === null || held.has(one.after)),
+  );
+  if (missing.length === 0) return messages;
+  const drawnAs = (one: ReadByTheBot): Message => ({
+    id: midTurnMessageId(one.message.id),
+    role: "user",
+    content: one.message.text,
+  });
+  const atStart = missing.filter((one) => one.after === null).map(drawnAs);
+  const atEnd = missing.filter((one) => one.after === undefined).map(drawnAs);
+  return [
+    ...atStart,
+    ...messages.flatMap((message) => [
+      message,
+      ...missing.filter((one) => one.after === message.id).map(drawnAs),
+    ]),
+    ...atEnd,
+  ];
+}
+
 /**
  * A HELD MESSAGE'S WORDS GO BACK IN THE BOX, NOT THE QUEUE (`holdsForRequest`): the queue would send
  * them with the next turn, after the request is decided, and the box is where the person says what
@@ -1517,6 +1640,13 @@ function applyToQueue(
   action: QueueAction,
   keep: boolean,
 ): QueueTransition {
+  // What a step of the Bot's read leaves the queue for the conversation, drawn as sent until the
+  // conversation's messages hold it (`keepReadByTheBot`): never gone from the screen in between.
+  if (action.type === "read")
+    keepReadByTheBot(
+      key,
+      queuedIn(key).filter((message) => action.ids.has(message.id)),
+    );
   const next = reduceQueue(queuedIn(key), action);
   setQueuedIn(key, next.queue, { keep });
   for (const attachment of next.droppedAttachments) {

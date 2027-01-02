@@ -399,6 +399,52 @@
   scrollbar-width: thin;
 }
 
+/*
+ * A BODY CUT SHORT SAYS SO: while more of it lies below (or above, scrolled), that edge fades out, the
+ * design's `--edge-mask` as the Bot rail draws it (lib/edge-fades.ts sets `data-more-above` and
+ * `data-more-below`). It is a mask, not a paint, so it is right on the glass in light and dark, and a
+ * body that fits, or is scrolled to its end, is drawn exactly as before. Every scrolling body of a
+ * card: what it says, Keep going?'s summary and findings, each part of a questionnaire.
+ */
+.request-dock
+  :is(
+    .rd-said,
+    .run-limit-said,
+    .run-limit-found,
+    [data-slot="questionnaire-item"]
+  )[data-more-above] {
+  --fade-top: 18px;
+}
+
+.request-dock
+  :is(
+    .rd-said,
+    .run-limit-said,
+    .run-limit-found,
+    [data-slot="questionnaire-item"]
+  )[data-more-below] {
+  --fade-bottom: 22px;
+}
+
+.request-dock
+  :is(
+    .rd-said,
+    .run-limit-said,
+    .run-limit-found,
+    [data-slot="questionnaire-item"]
+  ):is([data-more-above], [data-more-below]) {
+  /* A mask reads only how opaque each stop is, so it is written in keywords, never a colour. */
+  --edge-mask: linear-gradient(
+    to bottom,
+    transparent,
+    black var(--fade-top, 0px),
+    black calc(100% - var(--fade-bottom, 0px)),
+    transparent
+  );
+  mask-image: var(--edge-mask);
+  -webkit-mask-image: var(--edge-mask);
+}
+
 .request-dock [data-kind="approval"] .rd-choices button {
   height: auto;
   min-height: 36px;

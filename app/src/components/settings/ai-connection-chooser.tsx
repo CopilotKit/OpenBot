@@ -2296,7 +2296,7 @@ export function ConnectedRow({
         provider={providerById(connection.provider)}
       />
       <ItemContent>
-        <ItemTitle>{described?.provider}</ItemTitle>
+        <ItemTitle>{described?.name}</ItemTitle>
         <ItemDescription>{described?.summary}</ItemDescription>
       </ItemContent>
       <ItemActions>

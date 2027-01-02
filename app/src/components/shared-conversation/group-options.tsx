@@ -2,14 +2,21 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { openBotSettings } from "@/components/bot-settings/open-bot-settings";
+import { privacyChangeSaid } from "@/components/bot-admin/sharing/conversation-privacy";
+import { FILES_AND_LINKS } from "@/components/channels/conversation-files";
 import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
 import { RenameConversationDialog } from "@/components/channels/rename-conversation-dialog";
-import { ChatIcon } from "@/components/icons";
+import { ChatIcon, IconLock, IconUsers } from "@/components/icons";
 import {
   said,
   useListedSummary,
 } from "@/components/main-chat/conversation-options";
 import { takeOptionsAsk } from "@/components/main-chat/conversation-options-request";
+import type { HeadFoldKey } from "@/components/main-chat/head-fold";
+import {
+  openParticipantsPanel,
+  PARTICIPANTS_WORDS,
+} from "@/components/main-chat/participants-panel";
 import { useShell } from "@/components/redesign-shell/shell-state";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import {
@@ -27,6 +34,7 @@ import {
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { subthreadTitle } from "@/lib/channels/label";
+import { setConversationAudienceMutationOptions } from "@/lib/bot-sharing/mutations";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import type { AgentChannel } from "@/lib/channels/queries";
 import { groupQueryOptions } from "@/lib/groups";
@@ -34,6 +42,8 @@ import { useOpenMainChat } from "@/lib/main-chat/mutations";
 import { queryClient } from "@/query-client";
 import { LeaveConversationDialog } from "./leave-conversation";
 import { openPeoplePanel } from "./people-line-opener";
+
+const NOTHING_FOLDED: ReadonlySet<HeadFoldKey> = new Set();
 
 type Row = {
   key: string;
@@ -58,16 +68,29 @@ type Row = {
  * - Leave and Delete go through the one Leave dialog and the one Delete dialog, which end what the
  *   conversation was waiting on the person for on the server, as leaving from the People panel does.
  * - Back to its lead Bot and Bot settings only where the person can use that Bot.
+ * - A subthread a Bot was added to (a plain group with an origin) has Participants, as any subthread
+ *   does: its Bots, each to mention there, and Mention a Bot. A shared conversation has People in
+ *   this group instead.
  * - Left out, as 1.5 has no way to do them in a group yet: Move to… (never in a group, P:9558) and
  *   Schedule a routine (a routine runs into a conversation with one Bot).
+ * - What the head folded for want of room (head-fold.tsx) is a row here, as in Chat options.
  */
 export function GroupOptions({
   channel,
   shared,
+  folded = NOTHING_FOLDED,
+  openFiles,
+  privacyChange,
 }: {
   channel: AgentChannel;
   /** A shared conversation; false for a plain group. */
   shared: boolean;
+  /** What the head folded into here for want of room; each is a row. */
+  folded?: ReadonlySet<HeadFoldKey>;
+  /** Opens Files and links beside it, for the row that stands for the head's button once folded. */
+  openFiles?: () => void;
+  /** Bot Admin: Keep private or Share again is the reader's to make, with whether it is private now. */
+  privacyChange?: { private: boolean };
 }) {
   const navigate = useNavigate();
   const panel = useSidePanel();
@@ -95,6 +118,9 @@ export function GroupOptions({
     if (takeOptionsAsk(channel.id)) setOpen(true);
   }, [channel.id]);
   const setPinned = useMutation(setChannelPinnedMutationOptions(queryClient));
+  const setAudience = useMutation(
+    setConversationAudienceMutationOptions(queryClient),
+  );
   const archive = useArchive({
     offer: undo ?? ((text) => shell.announce(text)),
     announce: shell.announce,
@@ -115,12 +141,38 @@ export function GroupOptions({
       icon: <ChatIcon.back />,
       run: () => void openMainChat.open(lead.id),
     },
+    // A subthread that grew a Bot: who is in it, and Mention a Bot. Never in a shared one (P:9560).
+    !shared &&
+      Boolean(channel.originConversationId) && {
+        key: "participants",
+        label: PARTICIPANTS_WORDS.title,
+        icon: <ChatIcon.people />,
+        run: () => openParticipantsPanel(panel, channel.id),
+      },
     {
       key: "people",
       label: "People in this group",
       icon: <ChatIcon.people />,
       run: () => openPeoplePanel(panel, channel.id, shared),
     },
+    folded.has("privacy") &&
+      privacyChange !== undefined && {
+        key: "privacy",
+        label: privacyChangeSaid(privacyChange.private),
+        icon: privacyChange.private ? <IconUsers /> : <IconLock />,
+        run: () =>
+          setAudience.mutate(
+            { conversationId: channel.id, private: !privacyChange.private },
+            { onError: said },
+          ),
+      },
+    folded.has("files") &&
+      openFiles !== undefined && {
+        key: "files",
+        label: FILES_AND_LINKS,
+        icon: <ChatIcon.files />,
+        run: openFiles,
+      },
     owner === true && {
       key: "rename",
       label: "Rename",
@@ -235,8 +287,8 @@ export function GroupOptions({
         channelId={channel.id}
         leave={goAway}
         onOpenChange={setDeleting}
+        kind="group"
         open={deleting}
-        subthread
         title={title}
       />
     </>

@@ -1,6 +1,8 @@
 import { CAPABILITIES_QUERY } from "@openbot/shared/client-capabilities";
 import { equalJitter } from "@openbot/shared/retry-wait";
+import type { QueryClient } from "@tanstack/react-query";
 import { CAPABILITIES, CLIENT_NAME } from "@/lib/client";
+import { liveNow, noteReadStarts } from "@/lib/live/resync";
 import { keptByThePage } from "@/lib/page-memory";
 import { apiSocketPath, socketUrl as buildSocketUrl } from "@/lib/socket-url";
 
@@ -11,8 +13,8 @@ import { apiSocketPath, socketUrl as buildSocketUrl } from "@/lib/socket-url";
  * The socket was opened by the screen that keeps the lists live (`useChannelEvents`), in the same
  * commit as the page's first reads. A socket goes live a round trip or more after it is opened, so
  * every first read went out before it, and anything said in between (a take over, a new request, a
- * hint) was never heard: the first opening read the conversation lists again for it, and left out
- * every other list the socket keeps current.
+ * hint) was never heard: the first opening read the conversations and their lists again for it
+ * (lib/live/resync.ts), and no other list the socket keeps current.
  *
  * So the sign-in gate (routes/_authed.tsx) opens it here as soon as it knows somebody is signed in,
  * while its other questions are out, and waits for it to go live before it lets the page draw, for
@@ -20,6 +22,12 @@ import { apiSocketPath, socketUrl as buildSocketUrl } from "@/lib/socket-url";
  * Subscribe, keep what arrives, read, then apply: as Ably says to attach before reading history
  * (`untilAttach`), Pusher to read once `pusher:subscription_succeeded` is heard, Centrifugo to
  * subscribe and keep publications until the state is read, and as Firebase's listener does in one.
+ *
+ * Which reads were asked before the socket was live is the one rule resync.ts keeps for every opening:
+ * reads are noted from this socket's opening on (`noteReadStarts`), and its opening is kept with where
+ * in that order it went live. On a load the page's reads all start after, so the first opening reads
+ * nothing again. Where the wait ran out or the socket failed, some were asked before, and the first
+ * opening reads those again, as it does for a socket the screen opened itself.
  *
  * The screen then takes this socket as its own (`takeEarlySocket`), with everything it heard until
  * then, in order, so its own handling of an opening, a refusal, a close and a reconnect is the same as
@@ -30,7 +38,8 @@ import { apiSocketPath, socketUrl as buildSocketUrl } from "@/lib/socket-url";
 
 /** What the socket heard before the screen took it, in the order it heard it. */
 export type Heard =
-  | { kind: "open" }
+  /** It went live: `live` is where in the order of reads started it did (`liveNow`). */
+  | { kind: "open"; live: number }
   | { kind: "message"; data: unknown }
   | { kind: "close"; code: number; reason: string; wasClean: boolean };
 
@@ -38,11 +47,6 @@ export type Heard =
 export type EarlySocket = {
   socket: WebSocket;
   heard: Heard[];
-  /**
-   * Whether the page's reads were let go only after this socket was live. Then nothing they answered
-   * can predate it, and its first opening reads nothing again.
-   */
-  readsAfterLive: boolean;
 };
 
 type Held = EarlySocket & {
@@ -52,6 +56,7 @@ type Held = EarlySocket & {
   waiters: (() => void)[];
   settled: boolean;
   forgetTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Stops listening, and noting reads for it (the screen that takes it notes its own). */
   stopListening: () => void;
 };
 
@@ -59,7 +64,7 @@ type Held = EarlySocket & {
  * The longest the gate waits for the socket to go live, drawn between half of this and all of it
  * (`equalJitter`): 250 to 500 ms. The socket is opened while the gate's own questions are out, so on
  * a load it is live before they are answered and the wait is nothing. Slower than this, or refused,
- * and the page draws anyway, the first opening reading the lists again as before.
+ * and the page draws anyway, the first opening reading again what was asked before it was live.
  */
 export const EVENTS_SOCKET_WAIT_MS = 500;
 
@@ -95,22 +100,29 @@ function settle(socket: Held): void {
 }
 
 /**
- * Open the socket now, for the page about to draw, for `personId`: once somebody is known to be
- * signed in, never on a hover. Nothing when one is open for them already, or a screen holds its own.
- * One opened for somebody else (the tab signed in again as another person) goes first.
+ * Open the socket now, for the page about to draw, for `personId`, noting the reads of `queryClient`
+ * from now on: once somebody is known to be signed in, never on a hover. Nothing when one is open for
+ * them already, or a screen holds its own. One opened for somebody else (the tab signed in again as
+ * another person) goes first.
  */
-export function openEventsSocketEarly(personId: string): void {
+export function openEventsSocketEarly(
+  personId: string,
+  queryClient: QueryClient,
+): void {
   if (held && held.personId !== personId) letGoOfEarlySocket();
   if (held || screensHolding > 0 || typeof WebSocket !== "function") return;
+  // Noted before the socket is asked for, as the screen notes them for its own (`resync`).
+  const stopNoting = noteReadStarts(queryClient);
   let socket: WebSocket;
   try {
     socket = new WebSocket(conversationEventsUrl());
   } catch {
+    stopNoting();
     return;
   }
   const heard: Heard[] = [];
   const opened = () => {
-    heard.push({ kind: "open" });
+    heard.push({ kind: "open", live: liveNow() });
     settle(early);
   };
   const message = (event: MessageEvent) => {
@@ -133,7 +145,6 @@ export function openEventsSocketEarly(personId: string): void {
     personId,
     socket,
     heard,
-    readsAfterLive: false,
     waiters: [],
     settled: false,
     forgetTimer: setTimeout(letGoOfEarlySocket, UNTAKEN_MS),
@@ -141,6 +152,7 @@ export function openEventsSocketEarly(personId: string): void {
       socket.removeEventListener("open", opened);
       socket.removeEventListener("message", message);
       socket.removeEventListener("close", closed);
+      stopNoting();
     },
   };
   held = early;
@@ -148,27 +160,17 @@ export function openEventsSocketEarly(personId: string): void {
 
 /**
  * Wait for the socket opened early to go live, for at most `waitMs`: at once when there is none, when
- * it was refused or closed before opening, or when it is live already. Reads let go after this, with
- * the socket live, are marked so (`readsAfterLive`).
+ * it was refused or closed before opening, or when it is live already.
  */
 export function waitForEventsSocket(
   waitMs: number = equalJitter(EVENTS_SOCKET_WAIT_MS),
 ): Promise<void> {
   const early = held;
-  if (!early) return Promise.resolve();
-  const live = () => {
-    if (held === early && early.socket.readyState === WebSocket.OPEN)
-      early.readsAfterLive = true;
-  };
-  if (early.settled) {
-    live();
-    return Promise.resolve();
-  }
+  if (!early || early.settled) return Promise.resolve();
   return new Promise((resolve) => {
     const timer = setTimeout(done, waitMs);
     function done() {
       clearTimeout(timer);
-      live();
       resolve();
     }
     early.waiters.push(done);
@@ -186,11 +188,7 @@ export function takeEarlySocket(): EarlySocket | undefined {
   clearTimeout(early.forgetTimer);
   early.stopListening();
   settle(early);
-  return {
-    socket: early.socket,
-    heard: early.heard,
-    readsAfterLive: early.readsAfterLive,
-  };
+  return { socket: early.socket, heard: early.heard };
 }
 
 /**

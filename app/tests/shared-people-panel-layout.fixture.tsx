@@ -142,7 +142,7 @@ function Openers() {
         Leave conversation
       </button>
       <button onClick={() => setOpen("delete")} type="button">
-        Delete subthread
+        Delete group
       </button>
       <StartGroupDialog
         bot={{ id: "atlas", name: "Atlas" }}
@@ -158,8 +158,8 @@ function Openers() {
       <DeleteConversationDialog
         channelId={CHANNEL}
         onOpenChange={shut}
+        kind="group"
         open={open === "delete"}
-        subthread
         title="Launch plan"
       />
     </div>

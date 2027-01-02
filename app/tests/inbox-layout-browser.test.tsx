@@ -734,28 +734,36 @@ describe.skipIf(!asked)("the Inbox", () => {
       for (const theme of ["light", "dark"] as const) {
         const key = `${view}-${theme}`;
 
-        test(`a finding from Checks across Bots starts at the section edge, without a missing avatar, ${key}, in ${engine}`, async () => {
+        // Every row has a mark where the design draws its Bot's orb (staging, 1.5 builds 351 and 355:
+        // the checks' rows had a blank, then no slot at all, their titles out of line).
+        test(`a finding from Checks across Bots leads with their mark at the orb's place, its title in line with a Bot's row, ${key}, in ${engine}`, async () => {
           const { page } = await open(engine, "/inbox", {
             view,
             theme,
             world: { ...WORLD, acrossBots: true },
           });
           await rowsDrawn(page);
-          const finding = page.locator(
-            `[data-entry-key="${FINDING_ENTRY}"] .inbox-row-words`,
-          );
+          const row = page.locator(`[data-entry-key="${FINDING_ENTRY}"]`);
+          const finding = row.locator(".inbox-row-words");
           await finding.getByText(/Checks across Bots/).waitFor();
           await restyle(page);
           await shoot(page, `inbox-checks-${key}${suffix}`);
-          const heading = await drawnBox(
-            page.locator(".inbox-subhead[data-now]"),
+          const botRow = page
+            .locator(`${REGION} article.inbox-row`)
+            .filter({ has: page.locator('[data-lead="orb"]') })
+            .first();
+          const mark = await drawnBox(
+            row.locator('[data-lead="checks"] [data-slot="item-media"]'),
           );
-          const nextOrb = await drawnBox(
-            page.locator(".inbox-orb:not(:empty)").first(),
-          );
+          const orb = await drawnBox(botRow.locator('[data-lead="orb"]'));
           const words = await drawnBox(finding);
-          expect(words.x).toBeCloseTo(heading.x, 0);
-          expect(words.x).toBeCloseTo(nextOrb.x, 0);
+          const botWords = await drawnBox(botRow.locator(".inbox-row-words"));
+          // The mark fills the orb's slot, at its size and place.
+          expect(mark.x).toBeCloseTo(orb.x, 0);
+          expect(mark.width).toBeCloseTo(orb.width, 0);
+          expect(mark.height).toBeCloseTo(orb.height, 0);
+          // Both titles start in one column.
+          expect(words.x).toBeCloseTo(botWords.x, 0);
         }, 120_000);
 
         test(`the list measures as the design does, ${key}, in ${engine}`, async () => {
@@ -1210,6 +1218,63 @@ describe.skipIf(!asked)("the Inbox", () => {
           ),
         ),
       ).toEqual([]);
+    }, 120_000);
+
+    /*
+     * Back from a finding opened far down the Inbox comes back to the same place in the list, with
+     * focus on the row that was opened (lib/list-place.ts): before, it landed at the top, focus
+     * nowhere. As Gmail's Back to the thread list and Linear's list after an issue do.
+     */
+    test(`Back from a finding opened far down the Inbox keeps the list's place and focuses its row, in ${engine}`, async () => {
+      const { page } = await open(engine, "/inbox", {
+        view: "desktop",
+        theme: "light",
+        world: { ...WORLD, additionalTasks: 30, additionalNow: true },
+      });
+      await rowsDrawn(page);
+      const body = page.locator(`${REGION} .inbox-body`);
+      const row = page.locator(
+        `${REGION} article.inbox-row[data-entry-key="${FINDING_ENTRY}"]`,
+      );
+      const link = row.locator(".inbox-row-main");
+      // Down the list to the finding, below the first screen of rows.
+      await body.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await link.waitFor();
+      await link.scrollIntoViewIfNeeded();
+      await still(page);
+      // at once: the place the list was left at, once it is still, to come back to.
+      const top = await body.evaluate((el) => el.scrollTop);
+      expect(top).toBeGreaterThan(200);
+      await link.click();
+      await page.waitForURL(`${ORIGIN}/inbox/findings/${FINDING_ID}`);
+      await page.locator(`${REGION} .inbox-finding`).waitFor();
+      await still(page);
+      await page.goBack();
+      await page.waitForURL(/\/inbox(\?.*)?$/);
+      await rowsDrawn(page);
+      await expectSettled(() =>
+        body.evaluate((el) => Math.round(el.scrollTop)),
+      ).toBeWithin(Math.round(top) - 2, Math.round(top) + 3);
+      await expectSettled(() =>
+        row
+          .locator(".inbox-row-main")
+          .evaluate((el) => el === document.activeElement),
+      ).toBe(true);
+      // The row is on screen, inside the list's own visible part.
+      await expectSettled(() =>
+        page.evaluate((key) => {
+          const list = document.querySelector(".inbox-body");
+          const opened = document.querySelector(
+            `article.inbox-row[data-entry-key="${key}"]`,
+          );
+          if (!list || !opened) return false;
+          const a = opened.getBoundingClientRect();
+          const b = list.getBoundingClientRect();
+          return a.top >= b.top && a.bottom <= b.bottom;
+        }, FINDING_ENTRY),
+      ).toBe(true);
     }, 120_000);
 
     test(`Work on it, with the free trial used up and no card, stops at the card and sends nothing, in ${engine}`, async () => {

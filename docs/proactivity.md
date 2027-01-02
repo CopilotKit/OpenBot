@@ -188,7 +188,9 @@ their previews.
 
 **Work on it.** On something a Bot found, **Work on it** is the only thing that starts work. OpenBot
 checks your plan first, then starts a new conversation with that Bot for this one thing, takes you
-straight into it, and the finding leaves **For review**. This is the same wherever **Work on it**
+straight into it, and the finding moves from **For review** to **In progress** while the Bot works on
+it, then to **Done today** once the Bot has answered. Press it there to go back to its conversation.
+If the work couldn't finish, it comes back to **For review**. This is the same wherever **Work on it**
 shows: the finding's page, a card in a conversation, or a Bot's page. A reply you pick or write does the same, with your words in it: the
 Bot answers your reply with the item in front of it. For something your checks across Bots brought
 from one other Bot, you reply to that Bot, which does the work.
@@ -212,8 +214,8 @@ in that same conversation, which says so too, with the same **Try again**.
 to ("Notion" over "notion.so"). It never shows what the Bot used to read it.
 
 The Bot drives that subthread: it is listed under **Bots are driving**, and above the message box it
-says **{Bot} is driving** with **Take over**. Take over to write in it yourself; the Bot stops, and
-waits while you drive. **Hand back to {Bot}**, in the message box's **+** menu, gives it back, and
+says **{Bot} is driving** with **Take over**. Take over to write in it yourself; the Bot pauses (the work
+says **You took over**, never stopped) and waits while you drive. **Hand back to {Bot}**, in the message box's **+** menu, gives it back, and
 the Bot carries on from where you left it.
 
 **Now or Today.** A Bot says how soon something needs you. **Now** is a decision or a risk that

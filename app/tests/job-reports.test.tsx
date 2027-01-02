@@ -10,6 +10,10 @@ import {
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import {
+  shapedReportOnce,
+  taskReportMessageId,
+} from "@openbot/shared/orchestration";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -24,10 +28,6 @@ import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { useState } from "react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
-import {
-  shapedReportOnce,
-  taskReportMessageId,
-} from "@openbot/shared/orchestration";
 import { REPLY_TOOLS_SHOWN } from "@/components/channels/message-tools";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { OrchestrationTools } from "@/lib/copilot/orchestration-tools";
@@ -46,10 +46,13 @@ import {
   CORRECTED_WORDS,
   DONE,
   FAILED,
+  HELD,
   handedOut,
+  heldHistory,
+  heldTask,
   history,
-  type Job,
   JOBS,
+  type Job,
   OUTCOME_ID,
   OUTCOME_WORDS,
   PARTIAL,
@@ -426,6 +429,62 @@ describe("a job's report in the new design", () => {
           `[data-message-id="${OUTCOME_ID}"] [data-slot=stop-receipt][data-state=outcome]`,
         ).length,
       ).toBe(1);
+    },
+    TEST_MS,
+  );
+
+  /*
+   * FOUND ON STAGING (1.5, build 358): a job the person took over was drawn in the main chat as their
+   * Stop: its link read "Stopped" and its take-over word sat in a Stop's receipt. A take over holds the
+   * job; it ends nothing. Its word is a reply of its own (shape `held`), no Stop receipt, and its link
+   * says the person holds it, neither stopped nor at work, live and on a reload.
+   */
+  test(
+    "a job taken over is held, never stopped: its word is no Stop receipt, and its link says the person holds it",
+    async () => {
+      server.use(
+        http.get(`${ORG}/tasks/${HELD.id}`, () =>
+          HttpResponse.json({ task: heldTask() }),
+        ),
+      );
+      const messages = heldHistory();
+      const heldNow = () => {
+        const row = document.querySelector(
+          `[data-slot=hand-row][data-title="${HELD.title}"]`,
+        );
+        return {
+          held: row?.hasAttribute("data-job-held") ?? false,
+          state: row?.getAttribute("data-state") ?? null,
+          // The held job's report: no Stop receipt (the stopped job above keeps its own).
+          receipts: document.querySelectorAll(
+            `[data-slot=task-report][data-task-id="${HELD.id}"] [data-slot=stop-receipt]`,
+          ).length,
+          shape:
+            document
+              .querySelector(
+                `[data-slot=task-report][data-task-id="${HELD.id}"]`,
+              )
+              ?.getAttribute("data-shape") ?? null,
+        };
+      };
+      const expected = {
+        held: true,
+        state: "working",
+        receipts: 0,
+        shape: "held",
+      };
+      draw(messages);
+      await waitFor(() => expect(heldNow()).toEqual(expected), {
+        timeout: SETTLE_MS,
+      });
+      cleanup();
+      queryClient.clear();
+      await settleReactWork();
+      // Opened again: drawn fresh from history, with nothing cached.
+      draw(messages);
+      await waitFor(() => expect(heldNow()).toEqual(expected), {
+        timeout: SETTLE_MS,
+      });
     },
     TEST_MS,
   );

@@ -1,3 +1,7 @@
+import {
+  DELETE_BY_KIND,
+  deleteKindOf,
+} from "@openbot/shared/conversation-actions";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { type Range, useVirtualizer } from "@tanstack/react-virtual";
@@ -67,6 +71,7 @@ import {
   restoreEntriesMutationOptions,
 } from "@/lib/inbox/mutations";
 import { INBOX_WORDS } from "@/lib/inbox/words";
+import { keepsPlace } from "@/lib/list-place";
 import {
   failureToastType,
   loadFailure,
@@ -531,8 +536,15 @@ export function ScopedList({
   const [deleting, setDeleting] = useState<ListRow | null>(null);
   const [moving, setMoving] = useState<ListRow | null>(null);
   const [leaving, setLeaving] = useState<ListRow | null>(null);
+  // What a row's Delete deletes: a group or a subthread, which its question and what the list says name.
+  const kindOf = (row: ListRow) =>
+    deleteKindOf({
+      botCount: row.channel.agentIds.length,
+      shared: row.channel.shared,
+    });
   // Said once the server has deleted it, as the design's list says it (its `remove`).
-  const deleted = () => shell.announce("Subthread deleted.");
+  const deleted = (row: ListRow) =>
+    shell.announce(DELETE_BY_KIND[kindOf(row)].deleted);
 
   const open = (row: ListRow) => {
     void navigate({
@@ -881,6 +893,7 @@ export function ScopedList({
           id="phoneTopics"
           ref={list}
           {...SCROLL_ROOT}
+          {...keepsPlace("subthreads")}
         >
           {botTools ? (
             <PhoneBotTools
@@ -945,7 +958,7 @@ export function ScopedList({
       {deleting && mayDeleteConversation(deleting.channel) ? (
         <DeleteConversationDialog
           channelId={deleting.id}
-          onDeleted={deleted}
+          onDeleted={() => deleted(deleting)}
           leave={
             deleting.id === openId
               ? () =>
@@ -960,8 +973,8 @@ export function ScopedList({
             setDeleting(null);
             if (lastPressWasKey()) focusAfter(gone.id, neighbour(gone));
           }}
+          kind={kindOf(deleting)}
           open
-          subthread
           title={deleting.title}
         />
       ) : null}

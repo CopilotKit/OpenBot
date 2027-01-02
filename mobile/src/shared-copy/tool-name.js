@@ -6710,7 +6710,8 @@ function readTaskReport(messageId) {
 var REPORT_SHAPES = [
   "stop-received",
   "stop",
-  "partial"
+  "partial",
+  "held"
 ];
 function readReportShape(messageId) {
   if (!readTaskReport(messageId))
@@ -7177,10 +7178,20 @@ var SEARCH_TOOLS = "search_tools";
 var CALL_FOUND_TOOL = "call_found_tool";
 
 var wholeNames = new Map;
+function knowShortenedToolNames(names) {
+  for (const [shortened, whole] of Object.entries(names))
+    if (typeof whole === "string" && whole)
+      wholeNames.set(shortened, whole);
+}
 function wholeToolName(name) {
   return wholeNames.get(name) ?? name;
 }
 var toolTitles = new Map;
+function knowToolTitles(titles) {
+  for (const [name, title] of Object.entries(titles))
+    if (typeof title === "string" && title.trim())
+      toolTitles.set(name, title);
+}
 function readToolName(given, running = false) {
   const name = wholeToolName(given);
   const own = ownToolLabel(name, running);
@@ -7552,8 +7563,9 @@ function settingsAsk(tool, args, target) {
         bring_back_request: "bring a request back from Later"
       }[String(asked)] ?? "change your Inbox";
     case "stop_jobs": {
+      const given = target && typeof target === "object" ? target.change?.count : undefined;
       const named = args && typeof args === "object" ? args.tasks : undefined;
-      const count = Array.isArray(named) ? new Set(named.filter((id) => typeof id === "string" && id.trim())).size : 0;
+      const count = typeof given === "number" && Number.isInteger(given) && given >= 0 ? given : Array.isArray(named) ? new Set(named.filter((id) => typeof id === "string" && id.trim())).size : 0;
       if (count === 1)
         return "stop a job in this conversation";
       return count > 1 ? `stop ${count} jobs in this conversation` : "stop jobs in this conversation";
@@ -11329,6 +11341,8 @@ export {
   formatDate,
   formatDateTime,
   formatTime,
+  knowShortenedToolNames,
+  knowToolTitles,
   lookRunning,
   lookSentences,
   lookWaitsOnYou,

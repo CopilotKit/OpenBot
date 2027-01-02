@@ -1,5 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { IconLock, IconUsers } from "@/components/icons";
+import { HeadFold } from "@/components/main-chat/head-fold";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { ConversationAudience } from "@/lib/api/generated/model";
@@ -16,8 +17,9 @@ export function sharedWithSaid(botName: string): string {
  * WHO A CONVERSATION REACHES, where it is named (Bot Admin): a small lock and "Private" on one no
  * Bot shares with its audience; "Shared with people who use <Bot>" on a shared conversation its
  * Bot shares. Its starter, on one started while its Bot shared conversations, gets Keep private, or
- * Share again once kept private. In a narrow conversation the badge is its icon alone, its words
- * still its accessible name and its tooltip, as the imported-from badge is.
+ * Share again once kept private. In a narrow conversation, or wherever the head is crowded, the badge
+ * is its icon alone, its words still its accessible name and its tooltip, as the imported-from badge
+ * is; and Keep private or Share again moves into the conversation's options.
  */
 export function ConversationPrivacy({
   conversationId,
@@ -45,10 +47,10 @@ export function ConversationPrivacy({
   const offersChange = starter && audience.shareable;
   if (withPeople && audience.private && !offersChange) return null;
   return (
-    <span className="flex shrink-0 items-center gap-1">
+    <div className="flex shrink-0 items-center gap-1">
       {withPeople && audience.private ? null : (
         <Badge
-          className="shrink-0 @max-lg/conversation-header:w-5 @max-lg/conversation-header:px-0!"
+          className="shrink-0 @max-lg/conversation-header:w-5 @max-lg/conversation-header:px-0! has-[[data-folded]]:w-5 has-[[data-folded]]:px-0!"
           data-private={audience.private ? "" : undefined}
           data-slot="conversation-privacy"
           title={said}
@@ -59,26 +61,43 @@ export function ConversationPrivacy({
           ) : (
             <IconUsers aria-hidden="true" data-icon="inline-start" />
           )}
-          <span className="@max-lg/conversation-header:sr-only">{said}</span>
+          {/*
+           * Its words give way where the head is crowded, as Keep private does (head-fold.tsx), and
+           * stay its accessible name and tooltip.
+           */}
+          <span
+            className="@max-lg/conversation-header:sr-only data-folded:sr-only"
+            data-head-fold="privacy"
+          >
+            {said}
+          </span>
         </Badge>
       )}
       {offersChange ? (
-        <Button
-          disabled={change.isPending}
-          onClick={() =>
-            change.mutate({ conversationId, private: !audience.private })
-          }
-          size="xs"
-          variant="ghost"
-        >
-          {audience.private ? "Share again" : "Keep private"}
-        </Button>
+        // Where the head is too narrow it folds into the conversation's options (head-fold.tsx).
+        <HeadFold name="privacy">
+          <Button
+            disabled={change.isPending}
+            onClick={() =>
+              change.mutate({ conversationId, private: !audience.private })
+            }
+            size="xs"
+            variant="ghost"
+          >
+            {privacyChangeSaid(audience.private)}
+          </Button>
+        </HeadFold>
       ) : null}
       {change.error ? (
         <span className="text-destructive text-xs" role="alert">
           {failureSaid(change.error)}
         </span>
       ) : null}
-    </span>
+    </div>
   );
+}
+
+/** What the starter's change is called: Share again on a private one, else Keep private. */
+export function privacyChangeSaid(isPrivate: boolean): string {
+  return isPrivate ? "Share again" : "Keep private";
 }

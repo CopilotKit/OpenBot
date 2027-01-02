@@ -26,11 +26,17 @@ import { embedSocketRenewal } from "@/lib/embed/session";
 import { groupKeys } from "@/lib/groups";
 import { inBackground } from "@/lib/in-background";
 import {
-  applyEveryHint,
   applyHint,
   parseDataChanged,
   retimeReads,
 } from "@/lib/live/apply-hints";
+import {
+  liveNow,
+  noteReadStarts,
+  readBeforeLive,
+  resync,
+  resyncDelayMs,
+} from "@/lib/live/resync";
 import { deliverSharedLive, parseSharedLive } from "@/lib/live/shared-live";
 import { mainChatKeys } from "@/lib/main-chat/queries";
 import { modelKeys } from "@/lib/models/queries";
@@ -273,6 +279,27 @@ export function applyDriverFrame<
       : {}),
     run: activity.run,
   } as C;
+}
+
+/**
+ * Somebody took a conversation over or handed it back, here or in another tab or device: who drives
+ * it, on its read, at once (`applyDriverFrame`). The event names the driver and the run, not whether
+ * the person took it over, which is what offers Hand back (`canHandBack`): so the conversation is read
+ * again, and every tab offers Hand back the moment the person drives what they took over, never only
+ * after a reload.
+ */
+export function driverChanged(
+  queryClient: QueryClient,
+  activity: ChannelActivityEvent,
+) {
+  queryClient.setQueryData(
+    channelKeys.detail(activity.channelId),
+    (channel: AgentChannel | undefined) => applyDriverFrame(channel, activity),
+  );
+  void queryClient.invalidateQueries({
+    queryKey: channelKeys.detail(activity.channelId),
+    exact: true,
+  });
 }
 
 /** The infinite query's cache, which holds pages rather than one array. */
@@ -1015,18 +1042,6 @@ export function reconnectDelayMs(
 }
 
 /**
- * The longest a socket that came back waits, at random, before it reads the lists again: a
- * reconnect after a deploy, or the server's word that it may have missed something (`resync`), which
- * every open tab hears at once. Spread over two seconds, those reads don't all land together.
- */
-export const RECOVERY_READ_SPREAD_MS = 2_000;
-
-/** A random moment within {@link RECOVERY_READ_SPREAD_MS}. */
-export function recoveryReadDelayMs(random: number = Math.random()): number {
-  return Math.round(RECOVERY_READ_SPREAD_MS * random);
-}
-
-/**
  * How seldom a socket that goes on being refused before it opens asks again who is signed in, once
  * OpenBot said somebody is: as seldom as the slowest reconnect.
  */
@@ -1119,38 +1134,32 @@ export function useChannelEvents() {
       }, retryLater);
     };
 
-    /** Read the lists, as nothing patched while the socket was not heard can be trusted. */
-    const readLists = () => {
-      // An artifact open on screen reads its comments and viewers again, as the roster does.
-      resyncArtifacts();
-      // The roster's first page, laid over what is held: not every page in a row (`refreshRoster`).
-      void refreshRoster(queryClient, { settleBusy: true });
-      void queryClient.invalidateQueries({ queryKey: channelKeys.details() });
-      void queryClient.invalidateQueries({ queryKey: channelKeys.byBots() });
-      void queryClient.invalidateQueries({
-        queryKey: channelKeys.subthreadLists(),
-      });
-    };
+    /** Where in the order of reads started the socket was last live (`liveNow`). */
+    let live = 0;
+    /** Whether the read waiting follows a reconnect or the server's resync, not the first opening. */
+    let missed = false;
     /**
-     * After a reconnect or a resync, hints sent meanwhile were never heard either: every hint-fed
-     * read is marked stale too (`lib/live/apply-hints.ts`), and those on screen read again, with
-     * the lists. Not on the first opening, which follows the page's own first reads.
+     * Nothing said while the socket wasn't live was heard: everything it keeps current that was read
+     * before it was live is read again (`lib/live/resync.ts`). After a reconnect or the server's resync,
+     * an artifact open on screen is read again with it, and the hint listeners are told.
      */
     const readAgain = () => {
       readTimer = undefined;
-      applyEveryHint(queryClient);
-      readLists();
-      // An open shared transcript too: a turn frame sent while the socket was down was never heard.
-      void queryClient.invalidateQueries({ queryKey: ["groups"] });
+      if (missed) resyncArtifacts();
+      void resync(queryClient, live, { missed });
+      missed = false;
     };
     /**
-     * That read, after a random moment (`recoveryReadDelayMs`): what every open tab does at once,
-     * after a deploy or a resync, is spread out rather than sent together, hint-fed reads among
-     * them. One wait at a time.
+     * That read, after a random moment (`resyncDelayMs`): what every open tab does at once, after a
+     * deploy or a resync, is spread out rather than sent together. One wait at a time, so a socket that
+     * drops and comes back again before it reads, or does so before its first opening's read, reads
+     * once, as of the latest time it was live.
      */
-    const readAgainSoon = () => {
+    const readAgainSoon = (after: { missed: boolean; live?: number }) => {
+      live = after.live ?? liveNow();
+      missed ||= after.missed;
       if (readTimer !== undefined) return;
-      readTimer = window.setTimeout(readAgain, recoveryReadDelayMs());
+      readTimer = window.setTimeout(readAgain, resyncDelayMs());
     };
 
     const connect = () => {
@@ -1165,13 +1174,14 @@ export function useChannelEvents() {
       firstConnect = false;
       socket = early?.socket ?? new WebSocket(conversationEventsUrl());
       /*
-       * Its first opening reads nothing again when the page's reads all went out after it was live:
-       * nothing they answered can predate it (`readsAfterLive`).
+       * Where in the order of reads started the socket went live, for an opening heard before this
+       * screen took it (`Heard`): the moment it went live, not the moment it is handled here.
        */
-      const readsAfterLive = early?.readsAfterLive ?? false;
+      let heardLive: number | undefined;
 
       const opening = socket;
       socket.onopen = () => {
+        const liveAt = heardLive ?? liveNow();
         opened = true;
         renewal.opened();
         attempts = 0;
@@ -1195,12 +1205,18 @@ export function useChannelEvents() {
          */
         forgetHeardBusy();
         /*
-         * Recover events missed while the socket was disconnected. On the first opening at once, as
-         * the page loads, unless the page's reads all started after it was live; on a reconnect after
-         * a random moment, since a deploy brings every tab back.
+         * Recover events missed while the socket was not live, after a random moment, since a deploy
+         * brings every tab back. On the first opening, only the conversations and their lists, and
+         * only if one was read before it went live: the sign-in gate lets the page's reads go once
+         * the socket it opened early is live (`early-socket.ts`), so on a load they all start after,
+         * and nothing is read again. An artifact open on screen reads again as it always has.
          */
-        if (wasOpen) readAgainSoon();
-        else if (!readsAfterLive) readLists();
+        if (wasOpen) readAgainSoon({ missed: true });
+        else {
+          resyncArtifacts();
+          if (readBeforeLive(queryClient, liveAt))
+            readAgainSoon({ missed: false, live: liveAt });
+        }
         wasOpen = true;
       };
 
@@ -1244,7 +1260,7 @@ export function useChannelEvents() {
         // `channelId`, because this message has none.
         if (isResync(parsed)) {
           // The server may have missed telling what changed, hints among it.
-          readAgainSoon();
+          readAgainSoon({ missed: true });
           return;
         }
 
@@ -1298,14 +1314,8 @@ export function useChannelEvents() {
           );
         }
 
-        // Somebody took a shared conversation over: who drives it, on its read, at once.
-        if (activity.driver !== undefined) {
-          queryClient.setQueryData(
-            channelKeys.detail(activity.channelId),
-            (channel: AgentChannel | undefined) =>
-              applyDriverFrame(channel, activity),
-          );
-        }
+        // Somebody took a conversation over or handed it back (`driverChanged`).
+        if (activity.driver !== undefined) driverChanged(queryClient, activity);
 
         /*
          * What a conversation waits on moved with no turn starting or ending: a task it started
@@ -1380,8 +1390,11 @@ export function useChannelEvents() {
        */
       for (const one of early?.heard ?? []) {
         if (stopped) return;
-        if (one.kind === "open") opening.onopen?.(new Event("open"));
-        else if (one.kind === "message")
+        if (one.kind === "open") {
+          heardLive = one.live;
+          opening.onopen?.(new Event("open"));
+          heardLive = undefined;
+        } else if (one.kind === "message")
           opening.onmessage?.({ data: one.data } as MessageEvent);
         else {
           opening.onclose?.({
@@ -1396,11 +1409,17 @@ export function useChannelEvents() {
 
     // While this screen holds a socket, the sign-in gate opens none: one socket a tab.
     const release = holdingEventsSocket();
+    /*
+     * Noted before the socket is asked for, so a read asked once it is live is known to be (`resync`).
+     * A socket the gate opened early was noted from its opening on, and this takes over from it.
+     */
+    const stopNoting = noteReadStarts(queryClient);
     connect();
 
     return () => {
       release();
       stopped = true;
+      stopNoting();
       stopWaiting?.();
       stopTellingView?.();
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);

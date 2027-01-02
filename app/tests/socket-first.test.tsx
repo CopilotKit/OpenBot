@@ -1,6 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { waitFor, within } from "@testing-library/react";
 import { EVENTS_SOCKET_WAIT_MS } from "@/lib/channels/early-socket";
+import { RESYNC_SPREAD_MS } from "@/lib/live/resync";
 import { CHANNEL, CHANNEL_ID, coldLoadScene } from "./cold-load-scene";
 import {
   CONVERSATIONS_PATH,
@@ -32,6 +33,15 @@ import {
  */
 const HANDSHAKE_MS = 150;
 
+/** A handshake slower than the gate's longest wait, so the page's reads go before it is live. */
+const LATE_HANDSHAKE_MS = EVENTS_SOCKET_WAIT_MS * 2;
+
+/**
+ * Past the latest a first opening could read again after going live: a resync's longest random wait
+ * (`RESYNC_SPREAD_MS`), and then some.
+ */
+const PAST_FIRST_OPENING_MS = RESYNC_SPREAD_MS + EVENTS_SOCKET_WAIT_MS;
+
 const MAIN = "main_cold";
 
 /** Who drives the opened subthread, as the server has it. */
@@ -58,6 +68,8 @@ class EventsSocket {
   static made: EventsSocket[] = [];
   /** Whether a socket opened from now on ever goes live. */
   static goesLive = true;
+  /** How long a socket opened from now on takes to go live. */
+  static handshakeMs = HANDSHAKE_MS;
   readonly CONNECTING = 0;
   readonly OPEN = 1;
   readonly CLOSING = 2;
@@ -86,7 +98,7 @@ class EventsSocket {
         this.readyState = 1;
         this.liveAt = scene.since();
         this.fire("open", new Event("open"));
-      }, HANDSHAKE_MS);
+      }, EventsSocket.handshakeMs);
   }
   addEventListener(type: string, listener: (event: Event) => void) {
     const all = this.listeners.get(type) ?? new Set();
@@ -192,16 +204,26 @@ beforeAll(() => {
 function fresh({
   goesLive,
   takesOver = false,
+  handshakeMs = HANDSHAKE_MS,
 }: {
   goesLive: boolean;
   takesOver?: boolean;
+  handshakeMs?: number;
 }) {
+  EventsSocket.handshakeMs = handshakeMs;
   driver = { driver: "bot", run: 6 };
   heardTakeOver = undefined;
   takeOverAfterRead = takesOver;
   EventsSocket.made = [];
   EventsSocket.goesLive = goesLive;
 }
+
+/** The roster's reads: the conversation list itself, no filter. */
+const rosterReads = () =>
+  scene.readsOf(
+    new RegExp(`${CONVERSATIONS_PATH}$`),
+    (query) => [...query.keys()].length === 0,
+  );
 
 /** The subthread's own reads: what it is, who drives it. */
 const conversationReads = () =>
@@ -227,9 +249,14 @@ test("a take over made after the conversation was read shows from the socket, wi
     { timeout: 10_000 },
   );
   await page.findByRole("textbox", {}, { timeout: 10_000 });
-  // Past every wait a first opening could read after: the conversation was read once, as the page drew it.
-  await scene.sleep(EVENTS_SOCKET_WAIT_MS * 2);
-  expect(conversationReads()).toBe(1);
+  /*
+   * Past every wait a first opening could read after: the conversation was read as the page drew it,
+   * and once more for the frame itself (`driverChanged` reads who may hand back); the first opening
+   * read nothing again, the roster among it.
+   */
+  await scene.sleep(PAST_FIRST_OPENING_MS);
+  expect(conversationReads()).toBe(2);
+  expect(rosterReads()).toBe(1);
 }, 60_000);
 
 test("a cold load's reads of what the socket keeps current start once the socket is live", async () => {
@@ -254,14 +281,33 @@ test("a cold load's reads of what the socket keeps current start once the socket
   for (const one of fed) expect(one.at).toBeGreaterThanOrEqual(live);
   expect(scene.asked().some((one) => one.at < socket.madeAt)).toBe(true);
   // So its first opening read nothing again: the list and the conversation once each.
-  await scene.sleep(EVENTS_SOCKET_WAIT_MS * 2);
+  await scene.sleep(PAST_FIRST_OPENING_MS);
   expect(conversationReads()).toBe(1);
-  expect(
-    scene.readsOf(
-      new RegExp(`${CONVERSATIONS_PATH}$`),
-      (query) => [...query.keys()].length === 0,
-    ),
-  ).toBe(1);
+  expect(rosterReads()).toBe(1);
+}, 60_000);
+
+test("a socket live only after the wait ran out: its first opening reads again what was asked before, once, later", async () => {
+  fresh({ goesLive: true, handshakeMs: LATE_HANDSHAKE_MS });
+  await scene.openCold();
+  const socket = EventsSocket.made[0] as EventsSocket;
+  await waitFor(() => expect(socket.liveAt).toBeDefined(), {
+    timeout: 10_000,
+  });
+  // The page didn't wait for it: its first reads went before it was live.
+  const first = scene
+    .asked()
+    .find((one) => one.path === conversationPath(CHANNEL_ID));
+  expect(first?.at ?? Number.POSITIVE_INFINITY).toBeLessThan(
+    socket.liveAt as number,
+  );
+  // Read again, once, after the socket was live, as resync reads the first opening's (lib/live/resync.ts).
+  await scene.sleep(PAST_FIRST_OPENING_MS);
+  expect(conversationReads()).toBe(2);
+  const again = scene
+    .asked()
+    .filter((one) => one.path === conversationPath(CHANNEL_ID))
+    .at(-1);
+  expect(again?.at ?? 0).toBeGreaterThanOrEqual(socket.liveAt as number);
 }, 60_000);
 
 test("a socket that never goes live still lets the page load, its first reads after a bounded wait", async () => {

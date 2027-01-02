@@ -17,6 +17,7 @@ import { BotLookProvider } from "../components/agents/bot-look";
 import { AppOpenedReport } from "../components/auth/app-opened";
 import { BeingDeletedGate } from "../components/auth/being-deleted-page";
 import { HeldOutGate } from "../components/auth/company-sign-in-page";
+import { PersonBoundary } from "../components/auth/person-boundary";
 import { SignedOutWatch } from "../components/auth/signed-out-watch";
 import { UsagePixel } from "../components/auth/usage-pixel";
 import { WebPushKeeper } from "../components/delivery/web-push-keeper";
@@ -49,6 +50,8 @@ import {
   connectedThroughDesktop,
   signInRefusedThroughDesktop,
 } from "../lib/auth/mutations";
+// Loaded with the app, so every answer to who is signed in is heard: another person forgets the page.
+import "../lib/auth/person-change";
 import {
   type AuthenticatedUser,
   authKeys,
@@ -75,7 +78,9 @@ import {
 import { noteUnreachable } from "../lib/desktop/reachability";
 import { embedConfig } from "../lib/embed/config";
 import {
+  EMBED_ANOTHER_PERSON,
   EMBED_REFUSED_DEFAULT_MESSAGE,
+  EMBED_UNCONFIRMED,
   type EmbedRefusal,
   embeddedSignedOut,
   renewEmbedSession,
@@ -256,7 +261,16 @@ async function guard({ context, location, preload }: GuardArgs) {
     if (preload) throw refused(EMBED_NO_SESSION, location.href);
     forgetSignedIn();
     const renewed = await authedGuardDeps.renew();
-    if (renewed !== "ok") throw refused(renewed, location.href);
+    /*
+     * Renewed as another person than the page's: it was forgotten for them, and they go on in.
+     * Renewed when OpenBot never said whose it is: the gate asks who is signed in itself, below.
+     */
+    if (
+      renewed !== "ok" &&
+      renewed.code !== EMBED_ANOTHER_PERSON &&
+      renewed.code !== EMBED_UNCONFIRMED
+    )
+      throw refused(renewed, location.href);
     // Only the answers read as nobody are dropped, so the person is asked for again under the new session.
     await Promise.all([
       context.queryClient.resetQueries({ queryKey: organizationKeys.mine() }),
@@ -346,7 +360,8 @@ async function guard({ context, location, preload }: GuardArgs) {
    * the page's first read (lib/channels/early-socket.ts): not on a hover, and not while onboarding
    * is open, where the app keeps no socket (`LiveUpdates`).
    */
-  if (!preload && !needsOnboarding(user)) openEventsSocketEarly(user.id);
+  if (!preload && !needsOnboarding(user))
+    openEventsSocketEarly(user.id, context.queryClient);
   /*
    * The last model list, Bots and apps this browser saw for this person, back in the cache before
    * any screen asks for them, so the composer and its model picker draw at once and refresh quietly
@@ -494,7 +509,7 @@ async function guard({ context, location, preload }: GuardArgs) {
    * (lib/channels/early-socket.ts). Opened while the questions above were out, it is live by now on
    * a load, and this waits for nothing. Never long: at most a moment (`EVENTS_SOCKET_WAIT_MS`), and
    * not at all when it was refused or closed, or the connection is lost. The page draws anyway, and
-   * the socket's first opening reads the lists again as before.
+   * the socket's first opening reads again what was asked before it was live (lib/live/resync.ts).
    */
   if (!preload && !connectionLost(context.queryClient))
     await waitForEventsSocket();
@@ -570,63 +585,66 @@ async function whoIsSignedIn(
 
 function AuthedApp() {
   return (
-    // Built again for each organization the person works in, the conversation that was running too.
-    <OrganizationBoundary>
-      <CopilotProvider>
-        {/*
-         * Around everything, the command palette included. It sat outside, so it drew every Bot as a
-         * face in the colors of another palette while the sidebar and the Bots list drew its orb.
-         */}
-        <SkinBotLook>
-          <AppHotkeys />
-          {/* Nobody signed in any more, found out by a socket or a read refused: the gate again, so the tab signs in. */}
-          <SignedOutWatch />
+    // Built again for each person the page is for: nothing a screen held stays for the next one.
+    <PersonBoundary>
+      {/* Built again for each organization the person works in, the conversation that was running too. */}
+      <OrganizationBoundary>
+        <CopilotProvider>
           {/*
-           * Every screen kept live (the conversation events socket) and the browser's notices, once,
-           * above every frame: no frame has to remember them, and changing frames never drops them.
+           * Around everything, the command palette included. It sat outside, so it drew every Bot as a
+           * face in the colors of another palette while the sidebar and the Bots list drew its orb.
            */}
-          <LiveUpdates />
-          {/* That the person opened the signed-in app, once per load, session new or kept. */}
-          <AppOpenedReport />
-          {/* The same load, counted with the usage pixel: OpenBot Cloud and OpenBot Desktop only, as the server says. */}
-          <UsagePixel />
-          {/* This browser's push subscription, saved again in each organization OpenBot starts in. */}
-          <WebPushKeeper />
-          {/* For an admin: requests for apps kept counted, and a notice for a new one while OpenBot is out of sight. */}
-          <AccessRequestWatch />
-          {/* The skin saved on the account, drawn over the browser's cached one once it loads. */}
-          <SkinAccountSync />
-          {/* The new design, marked on the page only where the server offers it to this person. */}
-          <RedesignRoot />
-          {/* How the model picker offers models, kept on the account and drawn over this browser's copy. */}
-          <PickerModeAccountSync />
-          {/* Opened by the "OpenBot for Business" entry (personal edition and OpenBot Cloud), from whichever skin draws it. */}
-          <TeamFeaturesDialog />
-          {/*
-           * Opened when the free trial is used up, and on every try at something that uses the AI
-           * after that, from whichever skin it is tried in (components/plan/card-needed-dialog.tsx).
-           */}
-          <CardNeededDialog />
-          {/*
-           * Opened once at 100 free Bot runs to go and once at 50, on OpenBot Cloud: a heads-up that
-           * stops nothing (components/plan/free-runs-heads-up-dialog.tsx).
-           */}
-          <FreeRunsHeadsUpDialog />
-          {/* Opened by New organization in the account menu, for somebody who may create one. */}
-          <NewOrganizationDialog />
-          {/* The command palette, from Cmd/Ctrl+K and from the skins' menus. */}
-          <CommandMenu />
-          {/* Back from signing in again to delete the account: General settings, where the dialog opens again. */}
-          <ResumeAccountDeletion />
-          {/* A link into an organization the person isn't in says so, with the way home, wherever it opens. */}
-          <OtherOrganizationGate>
-            <LastConversationProvider>
-              <Outlet />
-            </LastConversationProvider>
-          </OtherOrganizationGate>
-        </SkinBotLook>
-      </CopilotProvider>
-    </OrganizationBoundary>
+          <SkinBotLook>
+            <AppHotkeys />
+            {/* Nobody signed in any more, found out by a socket or a read refused: the gate again, so the tab signs in. */}
+            <SignedOutWatch />
+            {/*
+             * Every screen kept live (the conversation events socket) and the browser's notices, once,
+             * above every frame: no frame has to remember them, and changing frames never drops them.
+             */}
+            <LiveUpdates />
+            {/* That the person opened the signed-in app, once per load, session new or kept. */}
+            <AppOpenedReport />
+            {/* The same load, counted with the usage pixel: OpenBot Cloud and OpenBot Desktop only, as the server says. */}
+            <UsagePixel />
+            {/* This browser's push subscription, saved again in each organization OpenBot starts in. */}
+            <WebPushKeeper />
+            {/* For an admin: requests for apps kept counted, and a notice for a new one while OpenBot is out of sight. */}
+            <AccessRequestWatch />
+            {/* The skin saved on the account, drawn over the browser's cached one once it loads. */}
+            <SkinAccountSync />
+            {/* The new design, marked on the page only where the server offers it to this person. */}
+            <RedesignRoot />
+            {/* How the model picker offers models, kept on the account and drawn over this browser's copy. */}
+            <PickerModeAccountSync />
+            {/* Opened by the "OpenBot for Business" entry (personal edition and OpenBot Cloud), from whichever skin draws it. */}
+            <TeamFeaturesDialog />
+            {/*
+             * Opened when the free trial is used up, and on every try at something that uses the AI
+             * after that, from whichever skin it is tried in (components/plan/card-needed-dialog.tsx).
+             */}
+            <CardNeededDialog />
+            {/*
+             * Opened once at 100 free Bot runs to go and once at 50, on OpenBot Cloud: a heads-up that
+             * stops nothing (components/plan/free-runs-heads-up-dialog.tsx).
+             */}
+            <FreeRunsHeadsUpDialog />
+            {/* Opened by New organization in the account menu, for somebody who may create one. */}
+            <NewOrganizationDialog />
+            {/* The command palette, from Cmd/Ctrl+K and from the skins' menus. */}
+            <CommandMenu />
+            {/* Back from signing in again to delete the account: General settings, where the dialog opens again. */}
+            <ResumeAccountDeletion />
+            {/* A link into an organization the person isn't in says so, with the way home, wherever it opens. */}
+            <OtherOrganizationGate>
+              <LastConversationProvider>
+                <Outlet />
+              </LastConversationProvider>
+            </OtherOrganizationGate>
+          </SkinBotLook>
+        </CopilotProvider>
+      </OrganizationBoundary>
+    </PersonBoundary>
   );
 }
 

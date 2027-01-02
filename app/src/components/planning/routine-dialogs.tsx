@@ -1,11 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import { GoalDetailsForm } from "@/components/responsibilities/goal-details-form";
 import { EditRoutinePage } from "@/components/routines/edit-routine-page";
 import { NewRoutinePage } from "@/components/routines/new-routine-page";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { RoutineDraft } from "@/lib/api/generated/model";
+import { useNamedBotList } from "@/lib/chief-of-staff/coordinator";
 import type { ResponsibilityRecord } from "@/lib/responsibilities";
 import type { RoutineRecord } from "@/lib/routines/queries";
 import { type PlanBot, usePlanPanel } from "./openers";
@@ -49,7 +48,8 @@ export function NewRoutineDialog({
 }) {
   const panel = useSidePanel();
   const plan = usePlanPanel();
-  const agents = useQuery(agentListQueryOptions());
+  // Named by the one rule: the coordinator's Bot is the checks across Bots in the new design.
+  const agents = useNamedBotList();
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent className="routine-dialog shadow-dialog">

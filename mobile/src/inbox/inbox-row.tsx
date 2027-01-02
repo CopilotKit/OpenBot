@@ -11,20 +11,58 @@ import {
   IconInbox,
   IconMessage,
   IconShieldCheck,
+  IconStack2,
   type TablerIcon,
 } from "../icons";
+import { type KindMark, kindMark, rowLead } from "../shared-copy/coordinator";
 import { holderOf, type InboxEntry, reviewVerb, rowMeta } from "./inbox-model";
 import { SweepRow } from "./sweep-row";
+
+/** Each kind's glyph (`kindMark`, shared with the web's rows). */
+const KIND_GLYPHS: Record<KindMark, TablerIcon> = {
+  done: IconCircleCheck,
+  approval: IconShieldCheck,
+  question: IconMessage,
+  computer: IconDeviceDesktop,
+  finding: IconInbox,
+};
 
 /** The glyph on a row's review button: what kind of thing it is. */
 export function kindIcon(
   entry: Pick<InboxEntry, "kind" | "state" | "looksDone">,
 ): TablerIcon {
-  if (entry.state === "done" || entry.looksDone) return IconCircleCheck;
-  if (entry.kind === "approval") return IconShieldCheck;
-  if (entry.kind === "question") return IconMessage;
-  if (entry.kind === "computer") return IconDeviceDesktop;
-  return IconInbox;
+  return KIND_GLYPHS[kindMark(entry)];
+}
+
+/**
+ * What leads a row, by the rule the web's rows read too (`rowLead`): its Bot's orb; or, with no Bot of the person's
+ * behind it, a mark on the rows' icon tile at the orb's size: the checks across Bots' stacked layers (the design's
+ * glyph for Every Bot), or the glyph of what it is. Never an empty slot, and never a neutral orb standing in.
+ */
+export function RowLead({ entry }: { entry: InboxEntry }) {
+  const holder = holderOf(entry);
+  const lead = rowLead(entry, holder, entry.checks === true);
+  if (lead.lead === "orb" && holder)
+    return (
+      <BotOrb
+        seed={holder.avatarSeed || null}
+        finish={holder.finish}
+        name={holder.name}
+        size={22}
+      />
+    );
+  return (
+    <View
+      testID={`inbox-row-lead-${lead.lead}`}
+      className="size-[22px] items-center justify-center rounded-md border border-border bg-background"
+    >
+      <Icon
+        icon={lead.lead === "kind" ? KIND_GLYPHS[lead.mark] : IconStack2}
+        size={14}
+        color="accent-muted"
+      />
+    </View>
+  );
 }
 
 /**
@@ -107,12 +145,7 @@ export function InboxRow({
           : {})}
       >
         <View className="min-h-[66px] flex-row items-center gap-2.5 py-2 pr-1.5 pl-3">
-          <BotOrb
-            seed={seed}
-            finish={holder?.finish}
-            name={holder?.name ?? "Bot"}
-            size={22}
-          />
+          <RowLead entry={entry} />
           <View className="flex-1 gap-0.5">
             <Text
               numberOfLines={2}

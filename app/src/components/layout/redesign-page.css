@@ -325,9 +325,16 @@
   color: var(--muted-foreground);
 }
 
-/* A row's leading glyph: bare, 17px, muted; not a tile. */
+/*
+ * A row's leading mark: bare, muted, not a tile, in ONE SLOT THE SIZE OF THE DESIGN'S GLYPH (17px,
+ * 18px on a phone), whatever it holds: a line glyph, a brand's logo or an app's initial, centred in
+ * it. So every title in a list starts in one column. FOUND ON STAGING (1.5, E2E 356): the slot took
+ * its content's width, and Admin > Connectors started its titles at three places, by whether a row
+ * drew an initial, a glyph or a logo. The design draws a connector's mark at the glyph's size.
+ */
 .redesign-page [data-slot="item-media"][data-variant="icon"] {
-  width: auto;
+  --row-mark: 17px;
+  width: var(--row-mark);
   height: auto;
   background: none;
   box-shadow: none;
@@ -336,9 +343,9 @@
   --tw-ring-shadow: 0 0 #0000;
 }
 
-.redesign-page [data-slot="item-media"][data-variant="icon"] svg {
-  width: 17px;
-  height: 17px;
+.redesign-page [data-slot="item-media"][data-variant="icon"] :is(svg, img) {
+  width: var(--row-mark);
+  height: var(--row-mark);
 }
 
 /* A row's trailing count and chevron. */
@@ -693,9 +700,8 @@
     min-height: 48px;
   }
 
-  .redesign-page [data-slot="item-media"][data-variant="icon"] svg {
-    width: 18px;
-    height: 18px;
+  .redesign-page [data-slot="item-media"][data-variant="icon"] {
+    --row-mark: 18px;
   }
 
   /* Three choices beside a row's title fit a phone's width as words alone. */

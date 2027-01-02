@@ -97,11 +97,17 @@
  * - new-conversation-words.ts: shared/new-conversation-words.ts, word for word, so New chat's note on a shared
  *   conversation and its started-from line read on the phone as in the web app. The phone kept its own copy of the
  *   note, which went stale the day the web's changed.
+ * - live-join.ts: shared/live-join.ts, word for word, so the phone reads a conversation's run status before asking
+ *   for a join token, and joins only once a Bot's run has begun, as the web app does. Both asked too early, and the
+ *   server refused with 409 (staging, 1 Jan 2027).
  * - open-requests-read.ts: shared/open-requests-read.ts, word for word, so the phone reads the person's open requests
  *   as the web app does: a later page that fails keeps what was read, with what was known, and says some may be
  *   missing. Both dropped every page read when a later one failed.
  * - outside-steps.ts: shared/outside-steps.ts, word for word, so a step in another product's screens (turning
  *   on ChatGPT's device code sign-in) reads on the phone as it does in the web app, held to the same docs.
+ * - participants.ts: shared/participants.ts, word for word, so a subthread's Participants on the phone lists the Bots
+ *   the web app's panel lists, each row saying and doing what it does there (Mention in this subthread, Open chat),
+ *   with Mention a Bot or Take over after the list. It imports only mention-words.ts, copied beside it.
  * - people-actions.ts: shared/people-actions.ts, word for word, so a shared conversation's People sheet offers
  *   Leave, Remove and Make owner on the same rows as the web app's people panel, only where the server would do it.
  *   The web app offered Make owner to somebody who only reads, which the phone hid (31 Dec 2026).
@@ -113,9 +119,15 @@
  *   rule the web app's search finds it by (trimmed, lower-cased, anywhere in the title), never a matcher of its own.
  * - sign-in-wait.ts: shared/sign-in-wait.ts, word for word, so a sign-in to an AI provider that is waiting for
  *   the person outlasts a dropped connection on the phone as it does in the web app.
+ * - title-once.ts: shared/title-once.ts, word for word, so the line under an approval's title on the phone leaves out
+ *   a first sentence that says the title again, by the rule the web app's card, dock and Inbox use. The stop-all card
+ *   said "Stop 2 jobs in this conversation" twice, once as its title and again as its body's first line (1 Jan 2027).
  * - transcript-head.ts: shared/transcript-head.ts, word for word, so what heads a conversation (a Bot's first view, its
  *   introduction, or nothing in a subthread a Bot started) is decided on the phone as in the web app. The web app drew
  *   the Bot's introduction above a subthread a Bot started (staging, 1 Jan 2027).
+ * - unsent-words.ts: shared/unsent-words.ts, word for word, so a message that wasn't sent says the same on the phone
+ *   as in the web app: the server's own sentence where it gave one, one sentence for nothing answering, and never a
+ *   status. The phone's sends said the platform's "Network request failed" and "Request failed (503)." in their place.
  * - unread.ts: shared/unread.ts, word for word, so a conversation is unread on the phone exactly when it is
  *   in the web app and in the server's count: a Bot said the last thing after the person last read it. The
  *   phone kept a rule of its own that left out who spoke last.
@@ -167,6 +179,7 @@ export const COPIED = [
   "home-recipient.ts",
   "job-end-words.ts",
   "inbox-words.ts",
+  "live-join.ts",
   "membership-words.ts",
   "mention-words.ts",
   "mentionable.ts",
@@ -176,6 +189,7 @@ export const COPIED = [
   "old-design-words.ts",
   "open-requests-read.ts",
   "outside-steps.ts",
+  "participants.ts",
   "people-actions.ts",
   "plan-meter-words.ts",
   "reply-model.ts",
@@ -183,7 +197,9 @@ export const COPIED = [
   "search-words.ts",
   "sign-in-wait.ts",
   "template-skills.ts",
+  "title-once.ts",
   "transcript-head.ts",
+  "unsent-words.ts",
   "unread.ts",
   "web-address.ts",
 ] as const;
@@ -269,7 +285,7 @@ export async function toolNameFile(): Promise<string> {
 /** What tool-name.js exports, each from its file in shared/. */
 const TOOL_NAME_ENTRY = [
   'export { researchRoleOfToolName } from "../../../shared/research";',
-  'export { approvalPhrase, ownToolAttempt, ownToolFailedLabel, readToolName, routinesAsk, settingsAsk, shareWords } from "../../../shared/tool-name";',
+  'export { approvalPhrase, knowShortenedToolNames, knowToolTitles, ownToolAttempt, ownToolFailedLabel, readToolName, routinesAsk, settingsAsk, shareWords } from "../../../shared/tool-name";',
   'export { desktopStepEnding } from "../../../shared/desktop-step";',
   'export { appName } from "../../../shared/app-name";',
   'export { eventName, eventWords } from "../../../shared/event-name";',

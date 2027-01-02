@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ComponentType } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { finishAttributes } from "@/lib/finish";
 
 /**
@@ -16,6 +17,9 @@ import { finishAttributes } from "@/lib/finish";
  * up in the person's own Bots list, which the app already holds (`agentListQueryOptions`), and drawn
  * from that Bot's seed and finish. A Bot the list doesn't have (deleted since, or not theirs to see)
  * is drawn as the neutral orb, never from its id: an id seeds a colour the Bot doesn't have.
+ *
+ * THE COORDINATOR'S BOT IS THE CHECKS ACROSS BOTS in the new design: drawn as the neutral orb, under
+ * the name the one rule gives the answer (settings-tool-card.tsx, `useNamedAnswer`).
  */
 
 /** A Bot a card names: its id and name, and what its orb is drawn from where the result says. */
@@ -108,12 +112,15 @@ export type BotColour = { seed: string; finish: string | null };
  * A result with a seed but no word on its finish (an older server) takes the finish from the list.
  */
 export function useBotColour(bot: CardBot): BotColour | null {
+  // The coordinator's Bot is the checks across Bots in the new design: no orb of its own.
+  const checks = !useListedBot().shows(bot.id);
   const answered = bot.avatarSeed !== undefined;
   const { data: listed } = useQuery({
     ...agentListQueryOptions(),
     select: (agents) => agents.find((agent) => agent.id === bot.id) ?? null,
-    enabled: !answered || bot.finish === undefined,
+    enabled: !checks && (!answered || bot.finish === undefined),
   });
+  if (checks) return null;
   if (bot.avatarSeed !== undefined)
     return {
       seed: bot.avatarSeed,

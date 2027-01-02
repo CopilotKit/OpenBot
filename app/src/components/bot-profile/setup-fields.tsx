@@ -29,6 +29,13 @@ import {
 import { updateAgentMutationOptions } from "@/lib/agents/mutations";
 import { type AgentProfile, agentQueryOptions } from "@/lib/agents/queries";
 import { shownSubtitle } from "@/lib/agents/subtitle";
+import {
+  INSTRUCTIONS_ELSEWHERE_SAID,
+  type InstructionsHome,
+  instructionsElsewhere,
+  ownInstructionsOf,
+  useBotInstructionsText,
+} from "@/lib/bot-determined/instructions-text";
 import { isComposing } from "@/lib/composing";
 import {
   type Failure,
@@ -91,7 +98,8 @@ export const IDENTITY_FIELDS: readonly SetupField[] = [
     schema: agentFormSchema.shape.roleDescription,
   },
   {
-    // Only the starter Bot has this row. See `AgentProfile.instructions`.
+    // What the Bot is told, kept apart from What it does, for any Bot the person may change: the
+    // starter Bot's row, and the same row on every other Bot (`identityFieldsOf`).
     slug: "instructions",
     field: "instructions",
     label: "Instructions",
@@ -121,27 +129,49 @@ export function hasConnection(agent: AgentProfile): boolean {
   return Boolean(agent.endpoint) && !agent.builtIn;
 }
 
-/** The Identity rows this Bot has: Instructions only where the Bot carries them (the starter Bot). */
-export function identityFieldsOf(agent: AgentProfile): readonly SetupField[] {
+/** Where a Bot keeps what it is told, once known (`useBotInstructionsText`). */
+type Told = { home: InstructionsHome; known: boolean };
+
+/**
+ * The Identity rows this Bot has. Instructions, kept apart from What it does, for any Bot the person
+ * may change, and for anybody else where the Bot's own instructions are sent to them. None where its
+ * INSTRUCTIONS.md has taken over (Bot Admin): the file and its editor are where they change, and a
+ * second field for the same thing would change nothing the Bot follows. None until that is known.
+ */
+export function identityFieldsOf(
+  agent: AgentProfile,
+  told: Told,
+): readonly SetupField[] {
+  const instructions =
+    told.known &&
+    told.home !== "file" &&
+    agent.ownInstructionsInUse !== false &&
+    (agent.canManage || ownInstructionsOf(agent) !== undefined);
   return IDENTITY_FIELDS.filter(
-    ({ field }) =>
-      field !== "instructions" || typeof agent.instructions === "string",
+    ({ field }) => field !== "instructions" || instructions,
   );
 }
 
 /** The field at `slug` for this Bot, or undefined when it has none there. */
-function fieldOf(agent: AgentProfile, slug: string): SetupField | undefined {
+function fieldOf(
+  agent: AgentProfile,
+  slug: string,
+  told: Told,
+): SetupField | undefined {
   if (slug === AGENT_URL_FIELD.slug)
     return hasConnection(agent) ? AGENT_URL_FIELD : undefined;
-  return identityFieldsOf(agent).find((entry) => entry.slug === slug);
+  return identityFieldsOf(agent, told).find((entry) => entry.slug === slug);
 }
 
 /**
  * What a field holds, as a person reads it. The subtitle as it reads everywhere else
- * (lib/agents/subtitle.ts): saved back unchanged, it stays as stored (`savedPatch`).
+ * (lib/agents/subtitle.ts): saved back unchanged, it stays as stored (`savedPatch`). Instructions are
+ * what the Bot is told: its own, else What it does, which a Bot that has none of its own runs on.
  */
 export function shownValue(agent: AgentProfile, entry: SetupField): string {
   if (entry.field === "title") return shownSubtitle(agent.title);
+  if (entry.field === "instructions")
+    return ownInstructionsOf(agent) ?? agent.roleDescription;
   return agent[entry.field] ?? "";
 }
 
@@ -194,14 +224,15 @@ export function BotSetupFieldPage({
 }) {
   const bot = useQuery(agentQueryOptions(agentId));
   const agent = bot.data;
-  const entry = agent ? fieldOf(agent, slug) : undefined;
+  const told = useBotInstructionsText(agent);
+  const entry = agent ? fieldOf(agent, slug, told) : undefined;
   return (
     <PageShell
       backButton={{ label: "Setup", linkProps: setupLink(agentId) }}
       description={entry?.description}
       title={entry?.label ?? "Setup"}
     >
-      {bot.isPending ? null : bot.error ? (
+      {bot.isPending || (agent && !told.known) ? null : bot.error ? (
         <p className="text-destructive text-sm" role="alert">
           {loadFailure(
             bot.error,
@@ -304,7 +335,11 @@ export function SetupFieldForm({
         });
       await back();
     } catch (failure) {
-      refuse(failureOf(failure, "Couldn't save. Try again."));
+      refuse(
+        instructionsElsewhere(failure)
+          ? { message: INSTRUCTIONS_ELSEWHERE_SAID }
+          : failureOf(failure, "Couldn't save. Try again."),
+      );
     }
   };
   const invalid = error
@@ -386,7 +421,10 @@ export function SetupFieldForm({
 
 /**
  * Who a Bot is, as fields you edit in place, with one Save: Name, Title, What it does, and
- * Instructions where the Bot carries them. For whoever manages the Bot; anybody else reads the rows.
+ * Instructions, what it is told, unless its INSTRUCTIONS.md has taken over (`identityFieldsOf`). For
+ * whoever manages the Bot; anybody else reads the rows. An edit to Instructions sends them alone
+ * (`ownInstructions`), and an edit to What it does never touches them. A Bot that keeps its
+ * instructions elsewhere (the Chief of Staff) is refused, and the refusal shows on the field.
  *
  * Before, each was a row that opened a screen of its own, so renaming a Bot and giving it a title
  * took two trips. Each field keeps its screen (`BotSetupFieldPage`) for an address that links to it.
@@ -396,7 +434,7 @@ export function SetupFieldForm({
  * update. Enter in a one-line field saves, but not the Enter that confirms a composed character.
  */
 export function IdentityForm({ agent }: { agent: AgentProfile }) {
-  const fields = identityFieldsOf(agent);
+  const fields = identityFieldsOf(agent, useBotInstructionsText(agent));
   const update = useMutation(updateAgentMutationOptions(queryClient));
   const shown = Object.fromEntries(
     fields.map((entry) => [entry.slug, shownValue(agent, entry)]),
@@ -460,6 +498,12 @@ export function IdentityForm({ agent }: { agent: AgentProfile }) {
       });
       setSaved(true);
     } catch (failure) {
+      if (instructionsElsewhere(failure)) {
+        // Instructions this Bot doesn't keep here: the save is refused whole, said on that field.
+        setErrors({ instructions: INSTRUCTIONS_ELSEWHERE_SAID });
+        document.getElementById(`${baseId}-instructions`)?.focus();
+        return;
+      }
       setRefused(failureOf(failure, "Couldn't save. Try again."));
     }
   };

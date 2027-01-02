@@ -9,6 +9,8 @@ import {
   takeEarlySocket,
   waitForEventsSocket,
 } from "@/lib/channels/early-socket";
+import { channelKeys } from "@/lib/channels/queries";
+import { noteReadStarts, readBeforeLive } from "@/lib/live/resync";
 
 /*
  * THE SOCKET THE SIGN-IN GATE OPENS BEFORE THE PAGE'S READS: ONE A TAB, THE SIGNED-IN PERSON'S, AND
@@ -81,28 +83,49 @@ beforeEach(() => {
 });
 
 const last = () => StandIn.made.at(-1) as StandIn;
+/** The tab's query client, whose reads the gate notes while it holds a socket. */
+const tab = new QueryClient();
 
-test("a socket refused before it opens lets the page's reads go at once, and they are not taken as after it was live", async () => {
-  openEventsSocketEarly("dana");
+/** A conversation read, as the page reads one: its answer holds what the server knew as it answered. */
+const readConversation = (queryClient: QueryClient, id: string) =>
+  queryClient.fetchQuery({
+    queryKey: channelKeys.detail(id),
+    queryFn: async () => ({ id }),
+  });
+
+test("a socket refused before it opens lets the page's reads go at once", async () => {
+  openEventsSocketEarly("dana", new QueryClient());
   const waiting = waitForEventsSocket(60_000);
   last().refuse();
   // Resolved by the refusal, not the wait: a hang here would be the test's own time limit's.
   await waiting;
-  const taken = takeEarlySocket();
-  expect(taken?.readsAfterLive).toBe(false);
   // Its refusal goes to the screen, which handles it as it would its own socket's.
-  expect(taken?.heard.map((one) => one.kind)).toEqual(["close"]);
+  expect(takeEarlySocket()?.heard.map((one) => one.kind)).toEqual(["close"]);
 }, 5_000);
 
-test("a socket live before the wait lets the reads go at once, as after it was live", async () => {
-  openEventsSocketEarly("dana");
+test("reads asked once the early socket is live are known to be after it, and one asked before is not", async () => {
+  const queryClient = new QueryClient();
+  openEventsSocketEarly("dana", queryClient);
+  // The gate's own read, while the socket is still going live.
+  await readConversation(queryClient, "before");
   last().accept();
+  // Live before the wait: the page's reads go at once.
   await waitForEventsSocket(60_000);
-  expect(takeEarlySocket()?.readsAfterLive).toBe(true);
+  // The screen notes reads for itself before it takes the socket, as useChannelEvents does.
+  const stopNoting = noteReadStarts(queryClient);
+  const taken = takeEarlySocket();
+  const opened = taken?.heard[0];
+  if (opened?.kind !== "open") throw new Error("the opening wasn't kept");
+  // The first opening's one rule (lib/live/resync.ts), as of where the socket went live.
+  expect(readBeforeLive(queryClient, opened.live)).toBe(true);
+  queryClient.removeQueries({ queryKey: channelKeys.detail("before") });
+  await readConversation(queryClient, "after");
+  expect(readBeforeLive(queryClient, opened.live)).toBe(false);
+  stopNoting();
 }, 5_000);
 
 test("signing out closes the socket opened for the person, and the next sign-in opens its own", () => {
-  openEventsSocketEarly("dana");
+  openEventsSocketEarly("dana", tab);
   const dana = last();
   // What the sign-out does once the server has signed the person out.
   signOutMutationOptions(new QueryClient()).onSuccess?.(
@@ -114,28 +137,28 @@ test("signing out closes the socket opened for the person, and the next sign-in 
   expect(dana.closedByPage).toBe(true);
   expect(takeEarlySocket()).toBeUndefined();
 
-  openEventsSocketEarly("sam");
+  openEventsSocketEarly("sam", tab);
   expect(StandIn.made).toHaveLength(2);
   expect(takeEarlySocket()?.socket).toBe(last() as unknown as WebSocket);
 });
 
 test("a tab signed in as somebody else closes the last person's socket and opens its own", () => {
-  openEventsSocketEarly("dana");
+  openEventsSocketEarly("dana", tab);
   const dana = last();
-  openEventsSocketEarly("sam");
+  openEventsSocketEarly("sam", tab);
   expect(dana.closedByPage).toBe(true);
   expect(StandIn.made).toHaveLength(2);
 });
 
 test("one socket a tab: none opened again for the same person, nor while the screen holds its own", () => {
-  openEventsSocketEarly("dana");
-  openEventsSocketEarly("dana");
+  openEventsSocketEarly("dana", tab);
+  openEventsSocketEarly("dana", tab);
   expect(StandIn.made).toHaveLength(1);
   takeEarlySocket();
   const release = holdingEventsSocket();
-  openEventsSocketEarly("dana");
+  openEventsSocketEarly("dana", tab);
   expect(StandIn.made).toHaveLength(1);
   release();
-  openEventsSocketEarly("dana");
+  openEventsSocketEarly("dana", tab);
   expect(StandIn.made).toHaveLength(2);
 });
