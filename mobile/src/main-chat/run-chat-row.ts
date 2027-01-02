@@ -57,6 +57,12 @@ export function runChatRow(
   else if (row === "bot-settings")
     router.push({ pathname: "/bot", params: { botId: leadId } });
   else if (row === "back-to-bot") backToBot(conversation, leadId);
+  else if (row === "participants")
+    // Its Bots, each to mention there, and Mention a Bot or Take over (app/participants.tsx).
+    router.push({
+      pathname: "/participants",
+      params: { channelId: conversation.id },
+    });
   else if (row === "people-in-group")
     // A group's details, as its header opens them: the Bots in it, and starting a shared conversation with them.
     router.push({
