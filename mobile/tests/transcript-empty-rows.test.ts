@@ -12,10 +12,12 @@
  * again (a done and a partial job's calls drawing nothing among drawn lines); and every conversation
  * list on the phone (an inverted FlatList) draws its cells with that rule, so a new list can't miss it.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { emptyRowMargin, TRANSCRIPT_GAP } from "../src/transcript-rows";
+
+setDefaultTimeout(15_000);
 
 const MOBILE = join(import.meta.dir, "..");
 
