@@ -10,10 +10,8 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
-  type AnyRoute,
   createMemoryHistory,
   createRootRouteWithContext,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -24,6 +22,7 @@ import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute, onboardingLetsThrough } from "@/routes/_authed";
 import { serveOnboarding } from "./onboarding-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -122,33 +121,24 @@ function openApp(start: string) {
   const root = createRootRouteWithContext<RouterContext>()({
     component: Outlet,
   });
-  const gate = AuthedRoute.options as unknown as Record<string, unknown>;
-  const authed = createRoute({
-    id: "_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-    ...{ beforeLoad: gate.beforeLoad },
-  } as never) as unknown as AnyRoute;
   const page = (path: string, text: string) =>
-    createRoute({
-      getParentRoute: () => authed,
+    under(AuthedRoute, {
       path,
       component: () => (
         <UnlessOnboarding>
           <p>{text}</p>
         </UnlessOnboarding>
       ),
-    } as never) as unknown as AnyRoute;
+    });
   const router = createRouter({
-    routeTree: root.addChildren([
-      authed.addChildren([
-        page("/", "Home"),
-        page("/settings", "Settings"),
-        page("/onboarding", "Onboarding"),
-        page("/terms", "Terms"),
-        page("/connections", "Connections"),
-        page("/connections/$key", "The app's page"),
-      ]),
+    routeTree: routeTreeWith(root, [
+      real(AuthedRoute, { take: ["beforeLoad"], component: Outlet }),
+      page("/", "Home"),
+      page("/settings", "Settings"),
+      page("/onboarding", "Onboarding"),
+      page("/terms", "Terms"),
+      page("/connections", "Connections"),
+      page("/connections/$key", "The app's page"),
     ]),
     history: createMemoryHistory({ initialEntries: [start] }),
     context: { queryClient },

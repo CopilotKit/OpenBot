@@ -3,9 +3,7 @@ import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRoute,
-  createRoute,
   createRouter,
-  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
@@ -23,6 +21,7 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as ChannelRoute } from "@/routes/_authed/_app/channel/$channelId";
 import { Route as GroupRoute } from "@/routes/_authed/_app/group/$channelId";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * A Bot's main chat as its route draws it, for phone-team-chat-browser.test.tsx to bundle and load
@@ -85,45 +84,11 @@ const rootRoute = createRootRoute({
   ),
 });
 
-/*
- * TanStack's generated tree wires a file route with update({ id, path, getParentRoute })
- * (app/src/routeTree.gen.ts); the update type leaves those fields out, hence the cast.
- */
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  component: Outlet,
-});
-const appRoute = createRoute({
-  id: "/_app",
-  getParentRoute: () => authedRoute,
-  component: Outlet,
-});
-const conversationRoute = ChannelRoute.update({
-  id: "/channel/$channelId",
-  path: "/channel/$channelId",
-  getParentRoute: () => appRoute,
-} as Parameters<typeof ChannelRoute.update>[0] & {
-  id: string;
-  path: string;
-  getParentRoute: () => typeof appRoute;
-});
-const groupRoute = GroupRoute.update({
-  id: "/group/$channelId",
-  path: "/group/$channelId",
-  getParentRoute: () => appRoute,
-} as Parameters<typeof GroupRoute.update>[0] & {
-  id: string;
-  path: string;
-  getParentRoute: () => typeof appRoute;
-});
-
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    authedRoute.addChildren([
-      appRoute.addChildren([conversationRoute, groupRoute]),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    real(ChannelRoute, { take: "all" }),
+    real(GroupRoute, { take: "all" }),
   ]),
 });
 

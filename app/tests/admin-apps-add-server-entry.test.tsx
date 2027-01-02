@@ -11,7 +11,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -26,6 +25,7 @@ import {
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -76,27 +76,8 @@ function draw(
     role,
   } as never);
   const root = createRootRoute({ component: Outlet });
-  const authed = createRoute({
-    id: "/_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-  });
-  const admin = createRoute({
-    path: "/admin",
-    getParentRoute: () => authed,
-    component: Outlet,
-  });
-  const apps = (
-    AdminAppsRoute as unknown as { update: (o: unknown) => unknown }
-  ).update({
-    id: "/plugins/",
-    path: "/plugins/",
-    getParentRoute: () => admin,
-  });
   const router = createRouter({
-    routeTree: root.addChildren([
-      authed.addChildren([admin.addChildren([apps as never])]),
-    ]),
+    routeTree: routeTreeWith(root, [real(AdminAppsRoute, { take: "all" })]),
     history: createMemoryHistory({ initialEntries: ["/admin/plugins"] }),
   });
   return render(

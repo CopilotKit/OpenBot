@@ -19,6 +19,7 @@ import { parseSearchText } from "@/lib/search-text";
 import { handoverDeps } from "@/lib/what-if/handover";
 import { queryClient } from "@/query-client";
 import { Route as WhatIfRoute } from "@/routes/_authed/admin/what-if";
+import { real, routeTreeWith } from "./real-route-ids";
 import answers from "./what-if.fixture.json";
 
 /**
@@ -42,32 +43,14 @@ const auditRoute = createRoute({
   ),
 });
 
-const authedRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "/_authed",
-  component: Outlet,
-});
-const adminRoute = createRoute({
-  getParentRoute: () => authedRoute,
-  path: "/admin",
-  component: Outlet,
-});
-const whatIfRoute = (
-  WhatIfRoute as unknown as { update: (options: unknown) => never }
-).update({
-  id: "/what-if",
-  path: "/what-if",
-  getParentRoute: () => adminRoute,
-});
-
 const router = createRouter({
   history: createBrowserHistory(),
   context: { queryClient },
   parseSearch: parseSearchText,
   defaultErrorComponent: ReportedErrorComponent,
-  routeTree: rootRoute.addChildren([
+  routeTree: routeTreeWith(rootRoute, [
     auditRoute,
-    authedRoute.addChildren([adminRoute.addChildren([whatIfRoute])]),
+    real(WhatIfRoute, { take: "all" }),
   ]),
 });
 

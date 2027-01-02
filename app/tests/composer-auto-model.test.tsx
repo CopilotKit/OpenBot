@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -21,6 +20,7 @@ import { currentOrganizationId } from "@/lib/organizations/current";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
 import { catalogueBody, catalogueView } from "./models-api";
+import { real, routeTreeWith } from "./real-route-ids";
 
 await drawHomeWithoutSidebarToggle();
 
@@ -147,13 +147,8 @@ function renderHome(redesign: boolean) {
   } satisfies DeploymentCapabilities);
   const rootRoute = createRootRoute({ component: Outlet });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      createRoute({
-        getParentRoute: () => rootRoute,
-        path: "/",
-        validateSearch: HomeRoute.options.validateSearch,
-        component: HomeRoute.options.component,
-      }),
+    routeTree: routeTreeWith(rootRoute, [
+      real(HomeRoute, { take: ["validateSearch", "component"] }),
     ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });

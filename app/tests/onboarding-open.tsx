@@ -13,6 +13,7 @@ import { MotionConfig } from "motion/react";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as OnboardingRoute } from "@/routes/_authed/onboarding";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * Onboarding at an address, under a router with home and Settings beside it, with "reduce motion"
@@ -22,36 +23,21 @@ export function openOnboarding(path: string, { motion = false } = {}) {
   const rootRoute = createRootRouteWithContext<RouterContext>()({
     component: Outlet,
   });
-  const authedRoute = createRoute({
-    id: "/_authed",
-    getParentRoute: () => rootRoute,
-    component: Outlet,
-  });
-  const wired = (
-    OnboardingRoute as unknown as {
-      update: (options: unknown) => typeof OnboardingRoute;
-    }
-  ).update({
-    id: "/onboarding",
-    path: "/onboarding",
-    getParentRoute: () => authedRoute,
-  });
   const history = createMemoryHistory({ initialEntries: [path] });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([
-        createRoute({
-          path: "/",
-          getParentRoute: () => authedRoute,
-          component: () => <p>Home</p>,
-        }),
-        createRoute({
-          path: "/settings",
-          getParentRoute: () => authedRoute,
-          component: () => <p>Settings</p>,
-        }),
-        wired,
-      ]),
+    // Onboarding under its real id (real-route-ids.ts), never moved out of the app's tree.
+    routeTree: routeTreeWith(rootRoute, [
+      createRoute({
+        path: "/",
+        getParentRoute: () => rootRoute,
+        component: () => <p>Home</p>,
+      }),
+      createRoute({
+        path: "/settings",
+        getParentRoute: () => rootRoute,
+        component: () => <p>Settings</p>,
+      }),
+      real(OnboardingRoute, { take: "all" }),
     ]),
     history,
     context: { queryClient },

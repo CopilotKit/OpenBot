@@ -11,7 +11,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -21,6 +20,7 @@ import userEvent from "@testing-library/user-event";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { identityKeys } from "@/lib/identity/queries";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as ConnectionsRoute } from "@/routes/_authed/_app/connections.index";
 import { APPS_SETTING_PATH, appsSettingResponse } from "./admin-settings-api";
 import {
@@ -30,6 +30,7 @@ import {
   type TodayServer,
 } from "./apps-api";
 import { connectionPage, connectionsCall } from "./connections-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -161,40 +162,19 @@ function draw(at = "/connections") {
     github: false,
   });
   const root = createRootRoute({ component: Outlet });
-  const authed = createRoute({
-    id: "/_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-  });
-  const app = createRoute({
-    id: "/_app",
-    getParentRoute: () => authed,
-    component: Outlet,
-  });
-  const list = (
-    ConnectionsRoute as unknown as { update: (o: unknown) => unknown }
-  ).update({
-    id: "/connections/",
-    path: "/connections/",
-    getParentRoute: () => app,
-  });
-  const page = createRoute({
-    path: "/connections/$key",
-    getParentRoute: () => app,
-    validateSearch: (search: Record<string, unknown>) => search,
-    component: () => <p data-testid="app-page">the app's page</p>,
-  });
-  const browse = createRoute({
-    path: "/connections/browse/composio",
-    getParentRoute: () => app,
-    component: () => <p data-testid="directory">the directory</p>,
-  });
   const history = createMemoryHistory({ initialEntries: [at] });
   const router = createRouter({
-    routeTree: root.addChildren([
-      authed.addChildren([
-        app.addChildren([list as never, page as never, browse as never]),
-      ]),
+    routeTree: routeTreeWith(root, [
+      real(ConnectionsRoute, { take: "all" }),
+      under(AppRoute, {
+        path: "/connections/$key",
+        validateSearch: (search: Record<string, unknown>) => search,
+        component: () => <p data-testid="app-page">the app's page</p>,
+      }),
+      under(AppRoute, {
+        path: "/connections/browse/composio",
+        component: () => <p data-testid="directory">the directory</p>,
+      }),
     ]),
     history,
   });

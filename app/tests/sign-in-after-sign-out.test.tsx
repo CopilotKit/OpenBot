@@ -9,10 +9,8 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
-  type AnyRoute,
   createMemoryHistory,
   createRootRouteWithContext,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -30,6 +28,7 @@ import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as SignRoute } from "@/routes/sign";
 import { OrganizationsServed } from "./organizations-served";
 import { nativeFetch, pageFetch } from "./page-fetch";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -200,30 +199,16 @@ function openApp(start: string) {
   const root = createRootRouteWithContext<RouterContext>()({
     component: Outlet,
   });
-  const gate = AuthedRoute.options as unknown as Record<string, unknown>;
-  const authed = createRoute({
-    id: "_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-    ...{ beforeLoad: gate.beforeLoad, errorComponent: gate.errorComponent },
-  } as never) as unknown as AnyRoute;
-  const home = createRoute({
-    getParentRoute: () => authed,
-    path: "/",
-    component: Home,
-  } as never) as unknown as AnyRoute;
-  const sign = SignRoute.options as unknown as Record<string, unknown>;
-  const signIn = createRoute({
-    getParentRoute: () => root,
-    path: "/sign",
-    ...{
-      validateSearch: sign.validateSearch,
-      beforeLoad: sign.beforeLoad,
-      component: sign.component,
-    },
-  } as never) as unknown as AnyRoute;
+  // The gate and the sign-in screen are the app's own routes, under their real ids (real-route-ids.ts).
   const router = createRouter({
-    routeTree: root.addChildren([authed.addChildren([home]), signIn]),
+    routeTree: routeTreeWith(root, [
+      real(AuthedRoute, {
+        take: ["beforeLoad", "errorComponent"],
+        component: Outlet,
+      }),
+      under(AuthedRoute, { path: "/", component: Home }),
+      real(SignRoute, { take: ["validateSearch", "beforeLoad", "component"] }),
+    ]),
     history: createMemoryHistory({ initialEntries: [start] }),
     context: { queryClient },
     defaultErrorComponent: ReportedErrorComponent,

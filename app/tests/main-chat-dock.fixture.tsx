@@ -20,6 +20,7 @@ import {
   type ChannelPage,
   channelKeys,
 } from "@/lib/channels/queries";
+import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { EscalationTool } from "@/lib/copilot/escalation-tool";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import {
@@ -88,6 +89,16 @@ const SHOWN =
         ? OLDER
         : MAIN_CHAT;
 
+/**
+ * `?live=1`: the page's live socket, as the app runs it (`LiveUpdates`), so a case can say what the
+ * server says on it (a `dataChanged` word). Off by default: a case that says nothing needs no socket.
+ */
+const LIVE = new URLSearchParams(window.location.search).get("live") === "1";
+function LiveSocket() {
+  useChannelEvents();
+  return null;
+}
+
 /** The conversation screen's frame as the route draws it: its header steps aside while reading. */
 function Conversation() {
   const reading = useConversationReading();
@@ -121,6 +132,7 @@ queryClient.setQueryData<InfiniteData<ChannelPage>>(channelKeys.list(), {
 const rootRoute = createRootRoute({
   component: () => (
     <SidebarShell className="h-svh overflow-hidden">
+      {LIVE ? <LiveSocket /> : null}
       <AppSidebar />
       <SidebarInset className="min-h-0 overflow-hidden">
         <Outlet />

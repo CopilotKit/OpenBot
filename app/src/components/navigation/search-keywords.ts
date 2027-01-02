@@ -34,4 +34,45 @@ export const SEARCH_KEYWORDS = {
     "help",
     "something went wrong",
   ],
+  /*
+   * The design's other places (`commandLinks` after Goals). Where the app's page is headed otherwise
+   * than the design's entry (AI providers for "Model connections"), the entry keeps the page's heading
+   * and the design's name is one of its words, so both find it.
+   */
+  proactivity: [
+    "proactive checks",
+    "proactivity",
+    "focus",
+    "watch",
+    "triggers",
+  ],
+  home: ["openbot home"],
+  workspace: [],
+  // The navigation's Connectors page, beside its own words (lib/navigation.ts), in this search only.
+  connections: ["global connectors"],
+  billing: ["billing and payment methods", "payments", "card"],
+  usage: ["run usage", "quota", "tokens"],
+  "add-card": [
+    "add a credit card",
+    "add card",
+    "add credit card",
+    "payment card",
+  ],
+  import: ["history", "chatgpt", "claude", "grok"],
+  help: ["shortcuts"],
+  spend: ["monthly spend limits", "budget", "costs"],
+  "support-access": [],
+  notifications: ["push", "reminder", "routes"],
+  approvals: ["safety", "manual", "auto"],
+  providers: ["model connections", "providers", "models", "ai keys"],
+  sessions: ["signed-in devices", "sessions"],
+  invitations: ["received", "invite", "join organization"],
+  "every-bot": ["instructions"],
+  "bot-settings": ["bot details", "setup"],
+  "bot-plugins": ["bot plugins", "connectors", "plug-ins"],
+  files: [],
+  computer: ["browser", "terminal"],
+  "focus-mode": ["focus", "hide navigation", "hide panels"],
+  shortcuts: [],
+  "new-bot": ["create bot"],
 } as const satisfies Record<string, readonly string[]>;

@@ -1,10 +1,10 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import type { WhatIfAction } from "@openbot/shared/what-if";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -13,11 +13,12 @@ import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AuditPage } from "@/components/manage/audit-page";
 import { agentKeys } from "@/lib/agents/queries";
-import type { WhatIfAction } from "@openbot/shared/what-if";
 import { parseSearchText } from "@/lib/search-text";
 import { handOver } from "@/lib/what-if/handover";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { Route as WhatIfRoute } from "@/routes/_authed/admin/what-if";
 import { AUDIT_PATH, auditPage } from "./audit-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 import answers from "./what-if.fixture.json";
 
@@ -285,23 +286,6 @@ test("against an OpenBot older than the pickers, Audit's Bot filter lists the vo
 
 function renderWhatIf(entry = "/admin/what-if") {
   const root = createRootRoute({ component: Outlet });
-  const authed = createRoute({
-    id: "/_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-  });
-  const admin = createRoute({
-    path: "/admin",
-    getParentRoute: () => authed,
-    component: Outlet,
-  });
-  const page = (
-    WhatIfRoute as unknown as { update: (options: unknown) => never }
-  ).update({
-    id: "/what-if",
-    path: "/what-if",
-    getParentRoute: () => admin,
-  });
   const pages = [
     "plugins",
     "permissions",
@@ -309,15 +293,13 @@ function renderWhatIf(entry = "/admin/what-if") {
     "boundaries",
     "approvals",
   ].map((name) =>
-    createRoute({
-      getParentRoute: () => admin,
-      path: `/${name}`,
-      component: () => null,
-    }),
+    under(AdminRoute, { path: `/${name}`, component: () => null }),
   );
   const router = createRouter({
-    routeTree: root.addChildren([
-      authed.addChildren([admin.addChildren([page, ...pages])]),
+    routeTree: routeTreeWith(root, [
+      real(AdminRoute, { component: Outlet }),
+      real(WhatIfRoute, { take: "all" }),
+      ...pages,
     ]),
     history: createMemoryHistory({ initialEntries: [entry] }),
     parseSearch: parseSearchText,

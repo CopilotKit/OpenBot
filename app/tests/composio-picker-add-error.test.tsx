@@ -11,7 +11,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -19,8 +18,10 @@ import {
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route as ComposioRoute } from "@/routes/_authed/admin/plugins/composio";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { APPS_PATH, answerAppsApi, appBody } from "./apps-api";
 import { connectionsCall, startResponse } from "./connections-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * WHAT A FAILED ADD SAYS WHEN A SECOND ADD IS PRESSED BEFORE THE FIRST ONE ANSWERS.
@@ -153,17 +154,6 @@ beforeEach(() => {
 });
 
 /*
- * Capture and restore of the exported `Route` singleton, verbatim from `agent-roster-error.test.tsx`
- * and `brokered-account-row.test.tsx` and for the reason recorded there: `.update()` merges into the
- * live object, `createRouter()` derives `_id`/`parentRoute` off it, and nothing re-runs `init()` on
- * a replay — so a render here would otherwise leave the real router pointed at a decoy parent.
- */
-const originalOptions = { ...ComposioRoute.options };
-afterEach(() => {
-  Object.assign(ComposioRoute.options, originalOptions);
-});
-
-/*
  * Each press is Connect, which claims a tab for the sign-in on the click: a tab that records nothing
  * and is closed when the add is refused.
  */
@@ -190,32 +180,10 @@ afterEach(() => {
 
 function renderPicker() {
   const rootRoute = createRootRoute({ component: Outlet });
-  const authedRoute = createRoute({
-    id: "/_authed",
-    getParentRoute: () => rootRoute,
-    component: Outlet,
-  });
-  const adminRoute = createRoute({
-    path: "/admin",
-    getParentRoute: () => authedRoute,
-    component: Outlet,
-  });
-  const pluginsRoute = createRoute({
-    path: "/plugins/",
-    getParentRoute: () => adminRoute,
-    component: () => null,
-  });
-  const wired = (
-    ComposioRoute as unknown as {
-      update: (options: unknown) => typeof ComposioRoute;
-    }
-  ).update({
-    id: "/plugins/composio",
-    path: "/plugins/composio",
-    getParentRoute: () => adminRoute,
-  });
-  const tree = rootRoute.addChildren([
-    authedRoute.addChildren([adminRoute.addChildren([pluginsRoute, wired])]),
+  // The picker under its real id, everything its route file gives it, beside a stand-in list.
+  const tree = routeTreeWith(rootRoute, [
+    real(ComposioRoute, { take: "all" }),
+    under(AdminRoute, { path: "/plugins/", component: () => null }),
   ]);
   const router = createRouter({
     routeTree: tree,

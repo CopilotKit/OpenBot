@@ -4,9 +4,9 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { BeingDeletedGate } from "@/components/auth/being-deleted-page";
 import { GroupChat } from "@/components/channels/group-chat";
@@ -24,6 +24,7 @@ import { approvalInboxResponse } from "./approvals-api";
 import { answerBotsList } from "./bots-api";
 import { answerGroupRead, type GroupFixture } from "./conversations-api";
 import { OrganizationsServed } from "./organizations-served";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * Settings, General, with its Delete account section, as a page of its own for
@@ -284,8 +285,6 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   return Response.json({ detail: "not served" }, { status: 404 });
 }) as typeof fetch;
 
-const General = GeneralRoute.options.component as ComponentType;
-
 /** The box that picks somebody from the organization, as the Add people dialog holds it. */
 function Picker() {
   return (
@@ -304,36 +303,41 @@ function Ghost() {
   return <GroupChat channelId={GROUP} />;
 }
 
-const Page =
+const Other =
   state === "members"
     ? OrganizationSettingsPage
     : state === "picker"
       ? Picker
       : state === "ghost"
         ? Ghost
-        : General;
+        : null;
 const rootRoute = createRootRoute({
   component: () => (
     <div className="bg-background text-foreground">
       <ThemeProvider>
         <BeingDeletedGate>
           <div className="flex h-svh flex-col">
-            <Page />
+            <Outlet />
           </div>
         </BeingDeletedGate>
       </ThemeProvider>
     </div>
   ),
 });
+// Settings' General is the real page at its own address; the other states are drawn at /.
 const router = createRouter({
-  routeTree: rootRoute.addChildren([
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/",
-      component: () => null,
-    }),
+  routeTree: routeTreeWith(rootRoute, [
+    Other
+      ? createRoute({
+          getParentRoute: () => rootRoute,
+          path: "/",
+          component: Other,
+        })
+      : real(GeneralRoute),
   ]),
-  history: createMemoryHistory({ initialEntries: ["/"] }),
+  history: createMemoryHistory({
+    initialEntries: [Other ? "/" : "/settings"],
+  }),
 });
 
 const root = document.getElementById("root");

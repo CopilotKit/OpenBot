@@ -13,6 +13,7 @@ import {
   IconChevronRight,
   IconDeviceDesktop,
 } from "@/components/icons";
+import { GalleryMarkdown } from "@/components/gallery/markdown";
 import { lazyPanelView } from "@/components/redesign-shell/side-panel/lazy-view";
 import {
   type SidePanel,
@@ -325,11 +326,18 @@ export function ComputerRequestCard({
             {underWay ??
               (holding ? COMPUTER_STATE_WORDS.held : `${who} needs you`)}
           </h3>
-          <p>
-            {holding
-              ? `${who} will wait until you hand the computer back.`
-              : (asked ?? `${who} asked you to take over its browser.`)}
-          </p>
+          {/* What the Bot needs, in its words: drawn as the chat draws its reply, a list a list. */}
+          {holding || !asked ? (
+            <p>
+              {holding
+                ? `${who} will wait until you hand the computer back.`
+                : `${who} asked you to take over its browser.`}
+            </p>
+          ) : (
+            <GalleryMarkdown className="card-words computer-request-asked">
+              {asked}
+            </GalleryMarkdown>
+          )}
         </div>
         <div className="computer-thumbnail">
           {thumbnail.frame ? (

@@ -23,17 +23,18 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import type { ComponentType } from "react";
 import { keepSignUpClick, keptSignUpClick } from "@/lib/auth/hosted";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import type { DesktopStatus } from "@/lib/desktop/queries";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as ComputerRoute } from "@/routes/_authed/settings/computer";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 const ADDRESS = "https://openbot.northwind.example";
@@ -169,10 +170,9 @@ function newQueryClient() {
 
 function renderComputer(kind: Shell) {
   installShell(kind);
-  const Page = ComputerRoute.options.component as ComponentType;
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => <Page /> }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: routeTreeWith(createRootRoute(), [real(ComputerRoute)]),
+    history: createMemoryHistory({ initialEntries: ["/settings/computer"] }),
   });
   return render(
     <QueryClientProvider client={newQueryClient()}>
@@ -472,16 +472,32 @@ test("with OpenBot on this computer or in a browser, Sign out is the web sign-ou
   }
 });
 
+/** Opens Home behind the app's real sign-in gate (`_authed`'s `beforeLoad`); where it lands. */
+async function throughTheGate(): Promise<string> {
+  const root = createRootRoute();
+  const router = createRouter({
+    routeTree: routeTreeWith(root, [
+      real(AuthedRoute, { take: ["beforeLoad"] }),
+      under(AuthedRoute, { path: "/", component: () => <p>Home</p> }),
+      createRoute({
+        getParentRoute: () => root,
+        path: "/sign",
+        component: () => <p>Sign in</p>,
+      }),
+    ]),
+    context: { queryClient: newQueryClient() },
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  } as never) as unknown as {
+    load: () => Promise<void>;
+    state: { location: { pathname: string } };
+  };
+  await router.load().catch(() => undefined);
+  return router.state.location.pathname;
+}
+
 test("connected, a sign-in that stopped working goes back to the desktop app's setup", async () => {
   installShell("connected");
-  const guard = AuthedRoute.options.beforeLoad as (input: {
-    context: { queryClient: QueryClient };
-    location: { pathname: string };
-  }) => Promise<void>;
-  await guard({
-    context: { queryClient: newQueryClient() },
-    location: { pathname: "/" },
-  }).catch(() => undefined);
+  await throughTheGate();
   expect(fetched).toContain("/api/v2/organizations/default/people/me");
   expect(asked).toContain("sign_out");
 });
@@ -490,34 +506,12 @@ test("when the gate can't read whether this is OpenBot Cloud, it forgets a click
   const origin = window.location.origin;
   keepSignUpClick(origin, { ft_gclid: "Old" });
   expect(keptSignUpClick(origin)).toEqual({ ft_gclid: "Old" });
-  const guard = AuthedRoute.options.beforeLoad as (input: {
-    context: { queryClient: QueryClient };
-    location: { pathname: string };
-  }) => Promise<void>;
   // Every request here fails, the sign-in screen's answer included: the gate reads "not Cloud".
-  const thrown = await guard({
-    context: { queryClient: newQueryClient() },
-    location: { pathname: "/" },
-  }).then(
-    () => null,
-    (error) => error,
-  );
-  expect(JSON.stringify(thrown?.options ?? thrown)).toContain("/sign");
+  expect(await throughTheGate()).toBe("/sign");
   expect(keptSignUpClick(origin)).toBeUndefined();
 });
 
 test("in a browser, a visitor who is not signed in goes to the sign-in screen and no desktop app is asked", async () => {
-  const guard = AuthedRoute.options.beforeLoad as (input: {
-    context: { queryClient: QueryClient };
-    location: { pathname: string };
-  }) => Promise<void>;
-  const thrown = await guard({
-    context: { queryClient: newQueryClient() },
-    location: { pathname: "/" },
-  }).then(
-    () => null,
-    (error) => error,
-  );
+  expect(await throughTheGate()).toBe("/sign");
   expect(asked).toEqual([]);
-  expect(JSON.stringify(thrown?.options ?? thrown)).toContain("/sign");
 });

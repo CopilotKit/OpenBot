@@ -419,6 +419,10 @@ export const listConversationsResponseConversationsItemLastReadMessageIdMax = 50
 
 export const listConversationsResponseConversationsItemImportedFromSourceNameMin = 1;
 
+export const listConversationsResponseConversationsItemOthersNamesMax = 5;
+
+export const listConversationsResponseConversationsItemOthersMoreMin = 0;
+
 export const listConversationsResponseConversationsItemAudienceSharedByMax = 100;
 
 export const listConversationsResponseConversationsItemRunMin = 0;
@@ -644,6 +648,21 @@ export const ListConversationsResponse = zod.object({
           .optional()
           .describe(
             "Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.",
+          ),
+        others: zod
+          .object({
+            names: zod
+              .array(zod.string())
+              .max(listConversationsResponseConversationsItemOthersNamesMax)
+              .describe("The first of them, by name, at most five."),
+            more: zod
+              .int()
+              .min(listConversationsResponseConversationsItemOthersMoreMin)
+              .describe("How many more there are beyond names."),
+          })
+          .optional()
+          .describe(
+            "For a shared conversation: who else is in it, as the caller may see them, so an app can call it after them until it has a name or anybody's first words (summary, opening), as group chats are called after their members. The people in it other than the caller, in the order they joined, each by name (their email where they have none), then its Bots after the one it was started with, each by the name it has now. Sent with shared, and only where somebody besides the caller and its first Bot is in it. Absent for any other conversation and from a server that predates it, where an app calls it what it calls any conversation with no name yet.",
           ),
         audience: zod
           .object({
@@ -894,6 +913,10 @@ export const CreateConversationBody = zod.object({
 
 export const createConversationResponseConversationImportedFromSourceNameMin = 1;
 
+export const createConversationResponseConversationOthersNamesMax = 5;
+
+export const createConversationResponseConversationOthersMoreMin = 0;
+
 export const createConversationResponseConversationAudienceSharedByMax = 100;
 
 export const createConversationResponseConversationRunMin = 0;
@@ -1012,6 +1035,21 @@ export const CreateConversationResponse = zod.object({
         .optional()
         .describe(
           "Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.",
+        ),
+      others: zod
+        .object({
+          names: zod
+            .array(zod.string())
+            .max(createConversationResponseConversationOthersNamesMax)
+            .describe("The first of them, by name, at most five."),
+          more: zod
+            .int()
+            .min(createConversationResponseConversationOthersMoreMin)
+            .describe("How many more there are beyond names."),
+        })
+        .optional()
+        .describe(
+          "For a shared conversation: who else is in it, as the caller may see them, so an app can call it after them until it has a name or anybody's first words (summary, opening), as group chats are called after their members. The people in it other than the caller, in the order they joined, each by name (their email where they have none), then its Bots after the one it was started with, each by the name it has now. Sent with shared, and only where somebody besides the caller and its first Bot is in it. Absent for any other conversation and from a server that predates it, where an app calls it what it calls any conversation with no name yet.",
         ),
       unavailableBot: zod
         .object({
@@ -1266,6 +1304,10 @@ export const GetConversationParams = zod.object({
 
 export const getConversationResponseConversationImportedFromSourceNameMin = 1;
 
+export const getConversationResponseConversationOthersNamesMax = 5;
+
+export const getConversationResponseConversationOthersMoreMin = 0;
+
 export const getConversationResponseConversationAudienceSharedByMax = 100;
 
 export const getConversationResponseConversationRunMin = 0;
@@ -1379,6 +1421,21 @@ export const GetConversationResponse = zod.object({
         .optional()
         .describe(
           "Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.",
+        ),
+      others: zod
+        .object({
+          names: zod
+            .array(zod.string())
+            .max(getConversationResponseConversationOthersNamesMax)
+            .describe("The first of them, by name, at most five."),
+          more: zod
+            .int()
+            .min(getConversationResponseConversationOthersMoreMin)
+            .describe("How many more there are beyond names."),
+        })
+        .optional()
+        .describe(
+          "For a shared conversation: who else is in it, as the caller may see them, so an app can call it after them until it has a name or anybody's first words (summary, opening), as group chats are called after their members. The people in it other than the caller, in the order they joined, each by name (their email where they have none), then its Bots after the one it was started with, each by the name it has now. Sent with shared, and only where somebody besides the caller and its first Bot is in it. Absent for any other conversation and from a server that predates it, where an app calls it what it calls any conversation with no name yet.",
         ),
       unavailableBot: zod
         .object({
@@ -1775,6 +1832,10 @@ export const OpenMainConversationHeader = zod.object({
 
 export const openMainConversationResponseConversationImportedFromSourceNameMin = 1;
 
+export const openMainConversationResponseConversationOthersNamesMax = 5;
+
+export const openMainConversationResponseConversationOthersMoreMin = 0;
+
 export const openMainConversationResponseConversationAudienceSharedByMax = 100;
 
 export const openMainConversationResponseConversationRunMin = 0;
@@ -1890,6 +1951,21 @@ export const OpenMainConversationResponse = zod.object({
         .optional()
         .describe(
           "Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.",
+        ),
+      others: zod
+        .object({
+          names: zod
+            .array(zod.string())
+            .max(openMainConversationResponseConversationOthersNamesMax)
+            .describe("The first of them, by name, at most five."),
+          more: zod
+            .int()
+            .min(openMainConversationResponseConversationOthersMoreMin)
+            .describe("How many more there are beyond names."),
+        })
+        .optional()
+        .describe(
+          "For a shared conversation: who else is in it, as the caller may see them, so an app can call it after them until it has a name or anybody's first words (summary, opening), as group chats are called after their members. The people in it other than the caller, in the order they joined, each by name (their email where they have none), then its Bots after the one it was started with, each by the name it has now. Sent with shared, and only where somebody besides the caller and its first Bot is in it. Absent for any other conversation and from a server that predates it, where an app calls it what it calls any conversation with no name yet.",
         ),
       unavailableBot: zod
         .object({
@@ -2093,6 +2169,10 @@ export const CreateSubthreadBody = zod.object({
 
 export const createSubthreadResponseConversationImportedFromSourceNameMin = 1;
 
+export const createSubthreadResponseConversationOthersNamesMax = 5;
+
+export const createSubthreadResponseConversationOthersMoreMin = 0;
+
 export const createSubthreadResponseConversationAudienceSharedByMax = 100;
 
 export const createSubthreadResponseConversationRunMin = 0;
@@ -2206,6 +2286,21 @@ export const CreateSubthreadResponse = zod.object({
         .optional()
         .describe(
           "Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.",
+        ),
+      others: zod
+        .object({
+          names: zod
+            .array(zod.string())
+            .max(createSubthreadResponseConversationOthersNamesMax)
+            .describe("The first of them, by name, at most five."),
+          more: zod
+            .int()
+            .min(createSubthreadResponseConversationOthersMoreMin)
+            .describe("How many more there are beyond names."),
+        })
+        .optional()
+        .describe(
+          "For a shared conversation: who else is in it, as the caller may see them, so an app can call it after them until it has a name or anybody's first words (summary, opening), as group chats are called after their members. The people in it other than the caller, in the order they joined, each by name (their email where they have none), then its Bots after the one it was started with, each by the name it has now. Sent with shared, and only where somebody besides the caller and its first Bot is in it. Absent for any other conversation and from a server that predates it, where an app calls it what it calls any conversation with no name yet.",
         ),
       unavailableBot: zod
         .object({
