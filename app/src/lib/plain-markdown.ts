@@ -1,5 +1,5 @@
+import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
-import { defaultRemarkPlugins } from "streamdown";
 import { unified } from "unified";
 
 /**
@@ -13,11 +13,16 @@ import { unified } from "unified";
  * has one line, it showed the marks as typed: "Which venue should I **book** for the offsite? -
  * Lisbon: … - Porto: …".
  *
- * THE CHAT'S OWN PARSER, NOT A PATTERN. The same remark parser and the same plugins (Streamdown's
- * defaults, GFM among them) that read a reply in the conversation read the text here, so what is a
- * list, bold, a link or code is decided once, the same way, and a `*` or `-` that is only a
- * character stays one. Its words are then read off the tree: a link is its text, a picture its
- * description, code its code, and raw HTML is dropped, as the chat's sanitising drops it.
+ * THE CHAT'S OWN PARSER, NOT A PATTERN. The same remark parser and GFM that read a reply in the
+ * conversation read the text here (Streamdown's default remark plugins are GFM and a code-meta tag
+ * that adds no words), so what is a list, bold, a link or code is decided once, the same way, and a
+ * `*` or `-` that is only a character stays one. Its words are then read off the tree: a link is
+ * its text, a picture its description, code its code, and raw HTML is dropped, as the chat's
+ * sanitising drops it.
+ *
+ * WITHOUT THE RENDERER. One-line places are drawn on every page (a task's title in the menu, a row
+ * in a list), so this takes the parser alone and never Streamdown, whose renderer, HTML parser and
+ * highlighter would load with every page's entry point (app/tests/page-bundle-budget.test.ts).
  *
  * ONE LINE. Each paragraph, heading and list item is a piece; pieces are joined by a space where
  * the Bot ended one with a stop, a question mark or a colon, by "; " between items of one list, and
@@ -71,9 +76,7 @@ type Node = {
 /** A piece of the text, and whether it is an item of a list (joined to the next item by "; "). */
 type Piece = { words: string; item: boolean };
 
-const parser = unified()
-  .use(remarkParse)
-  .use(Object.values(defaultRemarkPlugins));
+const parser = unified().use(remarkParse).use(remarkGfm);
 
 /*
  * The same words are read on every render of every row that shows them; each text is parsed once.
