@@ -2350,6 +2350,46 @@ components:
             - type: 'null'
         fallback:
           $ref: '#/components/schemas/ModelFallback'
+        runsOn:
+          $ref: '#/components/schemas/TaskRunsOn'
+    TaskRunsOn:
+      type: object
+      description: >-
+        What a task's conversation runs on while nothing is picked in it,
+        decided by the same rule its runs use: the model chosen for the agent
+        the task was handed to, else the pick of the conversation that handed
+        it out. getModelChoice answers it for a task's conversation with no
+        model picked, where it runs on one of these. Absent for every other
+        conversation, once a model is picked, and where the task runs on the
+        default. A client shows it in place of the default under Auto, and
+        follows it as the default, as it follows a Bot's own default.
+      required: [model, label, effort, connection, from]
+      properties:
+        model:
+          type: string
+          description: The model's id.
+        label:
+          type: string
+          description: Its name, as a model picker shows it.
+        effort:
+          type: [string, 'null']
+          description: >-
+            The thinking effort it runs at. Null: none is sent, so the model
+            thinks on its own default.
+        connection:
+          type: [string, 'null']
+          description: >-
+            The AI connection it runs on, by id, as ModelChoice names one. Null
+            for the default connection.
+        from:
+          type: string
+          x-extensible-enum: [main-chat, conversation, agent]
+          description: >-
+            Whose model it is. main-chat: the model picked in the person's main
+            chat with the Bot, which handed the task out, as the agent has no
+            model of its own. conversation: the same, picked in another
+            conversation that handed it out, such as a subthread. agent: the
+            model chosen for the agent the task was handed to.
     ModelFallback:
       type: object
       description: >-

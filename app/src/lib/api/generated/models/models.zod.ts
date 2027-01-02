@@ -380,6 +380,32 @@ export const GetModelChoiceResponse = zod
       .describe(
         "The model this conversation moved to after the model it ran on declined a message (a provider's safety classifier refused it), the one the provider recommends for the refusal's category. Later messages stay on it until the person picks a model, which puts the conversation back on what they pick. Absent while the conversation runs on its choice or its default.",
       ),
+    runsOn: zod
+      .object({
+        model: zod.string().describe("The model's id."),
+        label: zod.string().describe("Its name, as a model picker shows it."),
+        effort: zod
+          .string()
+          .nullable()
+          .describe(
+            "The thinking effort it runs at. Null: none is sent, so the model thinks on its own default.",
+          ),
+        connection: zod
+          .string()
+          .nullable()
+          .describe(
+            "The AI connection it runs on, by id, as ModelChoice names one. Null for the default connection.",
+          ),
+        from: zod
+          .string()
+          .describe(
+            "Whose model it is. main-chat: the model picked in the person's main chat with the Bot, which handed the task out, as the agent has no model of its own. conversation: the same, picked in another conversation that handed it out, such as a subthread. agent: the model chosen for the agent the task was handed to.",
+          ),
+      })
+      .optional()
+      .describe(
+        "What a task's conversation runs on while nothing is picked in it, decided by the same rule its runs use: the model chosen for the agent the task was handed to, else the pick of the conversation that handed it out. getModelChoice answers it for a task's conversation with no model picked, where it runs on one of these. Absent for every other conversation, once a model is picked, and where the task runs on the default. A client shows it in place of the default under Auto, and follows it as the default, as it follows a Bot's own default.",
+      ),
   })
   .describe(
     "The model and thinking effort a person chose for one conversation. Null model: the default model. Null effort: none is sent, so the model thinks on its own default.",
@@ -564,6 +590,32 @@ export const ReplaceModelChoiceResponse = zod
       .optional()
       .describe(
         "The model this conversation moved to after the model it ran on declined a message (a provider's safety classifier refused it), the one the provider recommends for the refusal's category. Later messages stay on it until the person picks a model, which puts the conversation back on what they pick. Absent while the conversation runs on its choice or its default.",
+      ),
+    runsOn: zod
+      .object({
+        model: zod.string().describe("The model's id."),
+        label: zod.string().describe("Its name, as a model picker shows it."),
+        effort: zod
+          .string()
+          .nullable()
+          .describe(
+            "The thinking effort it runs at. Null: none is sent, so the model thinks on its own default.",
+          ),
+        connection: zod
+          .string()
+          .nullable()
+          .describe(
+            "The AI connection it runs on, by id, as ModelChoice names one. Null for the default connection.",
+          ),
+        from: zod
+          .string()
+          .describe(
+            "Whose model it is. main-chat: the model picked in the person's main chat with the Bot, which handed the task out, as the agent has no model of its own. conversation: the same, picked in another conversation that handed it out, such as a subthread. agent: the model chosen for the agent the task was handed to.",
+          ),
+      })
+      .optional()
+      .describe(
+        "What a task's conversation runs on while nothing is picked in it, decided by the same rule its runs use: the model chosen for the agent the task was handed to, else the pick of the conversation that handed it out. getModelChoice answers it for a task's conversation with no model picked, where it runs on one of these. Absent for every other conversation, once a model is picked, and where the task runs on the default. A client shows it in place of the default under Auto, and follows it as the default, as it follows a Bot's own default.",
       ),
   })
   .describe(
