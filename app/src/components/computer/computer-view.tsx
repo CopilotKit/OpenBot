@@ -55,6 +55,7 @@ import {
 } from "@/lib/computers/screen";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { useOffersSignInBackToForm } from "@/lib/deployment/queries";
+import { waitAfterFailure } from "@/lib/failure-wait";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { useSignInAtWheel } from "@/lib/passwords/at-wheel";
 import { askForPrivateSignIn } from "@/lib/passwords/form-asked";
@@ -687,6 +688,14 @@ export function ComputerView({
     let unchanged = 0;
     let lastFrame = "";
     const graceStartedAt = Date.now();
+    /*
+     * Failed reads in a row, and why the last one failed: each asks again later than the one before,
+     * never sooner than the server said, and not on a timer at all where asking again can't change
+     * the answer (`failure-wait.ts`). A screen that couldn't be read was asked every second for as
+     * long as the panel was open, a 429 included.
+     */
+    let failures = 0;
+    let lastFailure: unknown;
 
     /** Continue while active, human-driven, secret-pending, or not yet visually settled. */
     const shouldContinue = () => {
@@ -701,9 +710,11 @@ export function ComputerView({
     // Always fetch at least one frame; only repeated refreshes are conditional.
     const tick = async () => {
       try {
-        const { frame, error, notReady, refused } =
+        const { frame, error, thrown, notReady, refused } =
           await readScreenshot(computerId);
         if (generation.current !== mine) return;
+        failures = !frame && !notReady && !refused ? failures + 1 : 0;
+        lastFailure = thrown;
 
         if (refused) {
           /*
@@ -760,7 +771,11 @@ export function ComputerView({
         }
       } finally {
         if (generation.current === mine && shouldContinue()) {
-          timer = setTimeout(tick, intervalMs);
+          const wait =
+            failures > 0
+              ? waitAfterFailure(lastFailure, failures, intervalMs)
+              : intervalMs;
+          if (wait !== null) timer = setTimeout(tick, wait);
         }
       }
     };

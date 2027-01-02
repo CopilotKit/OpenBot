@@ -7,6 +7,7 @@ import {
   watchWindowAttention,
   windowAttention,
 } from "@/lib/desktop/window-attention";
+import { waitAfterFailure } from "@/lib/failure-wait";
 import { type Hint, hintsSent, onHint } from "@/lib/live/hinted";
 import { queryClient } from "@/query-client";
 import {
@@ -46,7 +47,7 @@ type ControlStore = {
   subscribe: (listener: () => void) => () => void;
 };
 const stores = new Map<string, ControlStore>();
-/** How many reads in a row may fail before input is paused: two, about two seconds. */
+/** How many reads in a row may fail before input is paused: two, about two to three seconds. */
 const MISSED_READS_BEFORE_PAUSE = 2;
 /** The pace of the read while something is moving. See `nextReadIn` for when it slows. */
 const READ_EVERY_MS = 1000;
@@ -59,6 +60,8 @@ function createControlStore(computerId: string): ControlStore {
   let reading: AbortController | undefined;
   /** Reads in a row that could not reach the computer. See `refresh`. */
   let failures = 0;
+  /** Why the last read failed, when it did: how long the next waits (`waitAfterFailure`). */
+  let lastFailure: unknown;
   /** Reads in a row that answered what the one before did, which slows the next (`nextReadIn`). */
   let unchanged = 0;
   /** The last read answered that the Bot is not this person's to use, or that nobody is signed in. See `read`. */
@@ -93,11 +96,24 @@ function createControlStore(computerId: string): ControlStore {
       !snapshot.control?.transitioning
     )
       return;
-    const wait = nextReadIn(
+    const paced = nextReadIn(
       attention,
       snapshot.control?.transitioning ? 0 : unchanged,
       READ_EVERY_MS,
     );
+    if (paced === null) return;
+    /*
+     * A READ THAT FAILED IS ASKED AGAIN LATER EACH TIME, never sooner than the server said, and not on
+     * a timer at all when asking again can't change the answer (`failure-wait.ts`). Found on staging
+     * (build 333): a computer that could not be reached was asked every second for as long as the
+     * conversation stayed open, and a 429 was asked again a second later whatever it said, so one tab
+     * was refused on every other read too. Looking at the window again, or a hint about this
+     * computer, still reads at once.
+     */
+    const wait =
+      failures > 0
+        ? waitAfterFailure(lastFailure, failures, READ_EVERY_MS)
+        : paced;
     if (wait === null) return;
     timer = setTimeout(() => {
       timer = undefined;
@@ -110,9 +126,14 @@ function createControlStore(computerId: string): ControlStore {
     reading?.abort();
     const abort = new AbortController();
     reading = abort;
-    const answer = await readControlOrGone(computerId, abort.signal).catch(
-      () => null,
-    );
+    lastFailure = undefined;
+    const answer = await readControlOrGone(
+      computerId,
+      abort.signal,
+      (error) => {
+        lastFailure = error;
+      },
+    ).catch(() => null);
     if (reading === abort) reading = undefined;
     if (abort.signal.aborted || mine !== version || snapshot.busy) return;
     read(answer);
