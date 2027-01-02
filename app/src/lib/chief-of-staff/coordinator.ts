@@ -227,6 +227,19 @@ export function useNamedBots<T extends { id: string; name: string }>(
 }
 
 /**
+ * One Bot a screen was handed (a panel's Bot, a server read's Bot), named by the one rule: its own
+ * name, or "Checks across Bots" for the coordinator's in the new design. Everything else kept as is.
+ */
+export function useNamedBot<T extends { id: string; name: string }>(bot: T): T {
+  const listed = useListedBot();
+  const name = listed.from(bot.id, bot.name);
+  return useMemo(
+    () => (name === bot.name ? bot : { ...bot, name }),
+    [bot, name],
+  );
+}
+
+/**
  * The person's Bots list (`agentListQueryOptions`) with every Bot named by the one rule: for a card or
  * screen that looks a Bot up to say its name. `data` is undefined until both are in.
  */

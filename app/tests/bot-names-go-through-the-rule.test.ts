@@ -18,9 +18,9 @@ setDefaultTimeout(15_000);
  *
  * So two checks, over the new design's conversation, Inbox, shell and Bot-tool code, and the phone's:
  *
- * 1. A file that reads the Bot list (`agentListQueryOptions`, the screen's `agentProfiles`,
- *    `scopeBots`) and says a Bot's `.name` reads the rule too (`useListedBot`, `useNamedBots`,
- *    `useListedBots`, or the shared rule itself).
+ * 1. A file that holds a Bot as the server named it (the Bot list, one Bot's read, a panel's Bot, a
+ *    read whose rows carry Bots' names: see READS_BOT_LIST) and says a Bot's `.name` reads the rule
+ *    too (`useListedBot`, `useNamedBot`, `useNamedBots`, `useListedBots`, or the shared rule itself).
  * 2. A file that says "{Bot} is driving" says the rule's words for the checks too (`CHECKS_SAID`).
  *
  * And a third over the whole app: a settings or Routines card is drawn only from a tool's answer
@@ -41,16 +41,27 @@ const SCANNED = [
   "app/src/components/inbox",
   "app/src/components/channels",
   "app/src/components/settings-tools",
+  // The Tasks list's entries and a look's card in chat, the plan panel and Routines & triggers in it,
+  // and the checks' suggestions: found naming "Chief of Staff" in 1.5 (E2E, build 357).
+  "app/src/components/tasks-list",
+  "app/src/components/planning",
+  "app/src/components/plan-admin",
+  "app/src/components/suggestions",
   "app/src/routes/_authed/_app/channel",
   "app/src/routes/_authed/_app/group",
   "mobile/src/main-chat",
   "mobile/app/conversation.tsx",
 ];
 
-/** Reads the Bot list. */
-const READS_BOT_LIST = /agentListQueryOptions|\bagentProfiles\b|\bscopeBots\(/;
+/**
+ * Holds a Bot as the server named it: the Bot list, one Bot's read, a panel handed a Bot, or a read
+ * whose rows carry their Bots' names (a task's Bots, the Bots a finding came from, a Bot gone from the
+ * list). The server writes the coordinator's stored name, "Chief of Staff", into every one of them.
+ */
+const READS_BOT_LIST =
+  /agentListQueryOptions|agentQueryOptions|\bagentProfiles\b|\bscopeBots\(|\bPlanBot\b|\bTaskListBot\b|\bCheckInItemOriginBot\b|\boriginBots\b|\bLostBotItems\b|\bbot:\s*Bot\b/;
 /** Says a Bot's name. */
-const SAYS_A_NAME = /\.name\b/;
+const SAYS_A_NAME = /\.name\b|\.botName\b/;
 /** Reads the one rule. */
 const READS_THE_RULE =
   /@\/lib\/chief-of-staff\/coordinator|@openbot\/shared\/coordinator|\.\.?\/(?:\.\.\/)*(?:src\/)?(?:coordinator|use-listed-bots)"/;
@@ -64,7 +75,14 @@ const SAYS_CHECKS = /\bCHECKS_SAID\b/;
  * Files that read the Bot list and name a Bot without the rule, or say "{Bot} is driving" without its
  * words for the checks, each with why. ONLY SHRINKS.
  */
-const EXCEPTIONS: Readonly<Record<string, string>> = {};
+const EXCEPTIONS: Readonly<Record<string, string>> = {
+  "app/src/components/settings-tools/manage-shared-conversation-card.tsx":
+    "Its Bots' names are the tool's answer's, renamed by the rule before any card reads it (settings-tool-card.tsx, `useNamedAnswer`), which the third test holds.",
+  "app/src/components/tasks-list/look-card.tsx":
+    "Its `.name` is an event's (`args.event.name`); its entries' Bots are named by `EntryBots` (tasks-list/parts.tsx), which reads the rule.",
+  "app/src/components/planning/plan-heading.tsx":
+    "Its `.name` is the side panel's (`current.name`); it names no Bot, only opens the panel, whose title and views name it by the rule.",
+};
 
 function files(path: string): string[] {
   const full = join(repo, path);

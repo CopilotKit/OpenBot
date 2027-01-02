@@ -9,12 +9,16 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
 import {
   type MainChatViewInput,
   useMainChatView,
 } from "@/components/main-chat/use-main-chat-view";
+import { AdminRoutinesView } from "@/components/plan-admin/admin-routines";
 import { SettingsToolCall } from "@/components/settings-tools/settings-tool-card";
+import { EntryBots } from "@/components/tasks-list/parts";
+import type { TaskListBot } from "@/lib/api/generated/model";
 import { authKeys } from "@/lib/auth/queries";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
@@ -264,6 +268,66 @@ test("in the new design, a card about the coordinator's Bot names the checks acr
 test("in today's design, the same card names the coordinator's Bot as the server does", async () => {
   const view = drawCard(false);
   expect((await view.findAllByText(CHIEF.name)).length).toBeGreaterThan(0);
+});
+
+/** A screen drawn in a router, as the app draws it, with the query cache the app uses. */
+function drawIn(component: () => ReactNode, redesign: boolean) {
+  serve(redesign);
+  const router = createRouter({
+    routeTree: createRootRoute({ component }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+}
+
+/** A finding's Bots as the server sends them: the coordinator's holds it, raised from another Bot's. */
+const FINDING_BOTS: TaskListBot[] = [
+  {
+    id: CHIEF.id,
+    name: CHIEF.name,
+    avatarSeed: CHIEF.seed,
+    finish: null,
+    role: "owner",
+  },
+  {
+    id: "general",
+    name: "General Assistant",
+    avatarSeed: "general",
+    finish: null,
+    role: "origin",
+  },
+];
+
+test("in the new design, a finding in chat is the checks', from the Bot it came from, never Chief of Staff's (E2E 357)", async () => {
+  const view = drawIn(() => <EntryBots bots={FINDING_BOTS} />, true);
+  expect(
+    await view.findByText(`${CHECKS_SAID.from}, from General Assistant`),
+  ).toBeTruthy();
+  expect(view.container.innerHTML).not.toContain("Chief of Staff");
+});
+
+test("in the new design, Routines & triggers for the coordinator's Bot names the checks, never Chief of Staff (E2E 357)", async () => {
+  const view = drawIn(
+    () => <AdminRoutinesView bot={CHIEF} chat={null} />,
+    true,
+  );
+  expect(
+    await view.findByText(
+      `Everything that starts ${CHECKS_SAID.from} on its own, whoever set it up.`,
+    ),
+  ).toBeTruthy();
+  expect(view.container.textContent).not.toContain("Chief of Staff");
+});
+
+test("in today's design, a finding's Bots keep the server's names", async () => {
+  const view = drawIn(() => <EntryBots bots={FINDING_BOTS} />, false);
+  expect(
+    await view.findByText("Chief of Staff, from General Assistant"),
+  ).toBeTruthy();
 });
 
 test("an answer's Bots are renamed where the answer names the Bot, and nothing else is", () => {

@@ -51,6 +51,7 @@ import {
 } from "@/lib/bot-proactivity/looking";
 import { conversationLabel } from "@/lib/channels/label";
 import { channelListQueryOptions } from "@/lib/channels/queries";
+import { useNamedBotList } from "@/lib/chief-of-staff/coordinator";
 import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
@@ -96,7 +97,8 @@ export function SuggestionsInbox({
   const shown = (suggestions.data ?? []).filter(
     (suggestion) => agentId === undefined || suggestion.botId === agentId,
   );
-  const bots = useQuery(agentListQueryOptions());
+  // Named by the one rule: the coordinator's Bot is the checks across Bots in the new design.
+  const bots = useNamedBotList();
   const [expanded, setExpanded] = useState(false);
   const botName = (id: string) =>
     bots.data?.find((bot) => bot.id === id)?.name ?? "Your Bot";
@@ -209,7 +211,8 @@ export function ProactiveResearchSettings({
   agentId?: string;
 } = {}) {
   const settings = useQuery(proactiveSettingsQueryOptions());
-  const bots = useQuery(agentListQueryOptions());
+  // Named by the one rule: the coordinator's Bot is the checks across Bots in the new design.
+  const bots = useNamedBotList();
   const blocked = useCheckInsBlocked();
   const [adding, setAdding] = useState(false);
   const shown = (settings.data ?? []).filter(
