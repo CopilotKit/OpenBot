@@ -73,9 +73,7 @@ export function stoppedByYou(task: JobLike | null | undefined): boolean {
  * SEEN IN REAL USE: a job taken over read "Stopped", with the Stop mark, and the
  * cut step "interrupted" after it finished.
  */
-export function jobHeld(
-  task: { jobState?: string | null } | null | undefined,
-) {
+export function jobHeld(task: { jobState?: string | null } | null | undefined) {
   return jobStateOf(task) === "held";
 }
 
