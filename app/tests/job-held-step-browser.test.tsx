@@ -473,7 +473,7 @@ describe.skipIf(!asked)(
   "A job's step that drew a table and asked for the browser, handed back",
   () => {
     for (const engine of engines)
-      for (const [size, window] of [
+      for (const [size, screen] of [
         ["laptop", LAPTOP],
         ["phone", PHONE],
       ] as const)
@@ -484,7 +484,7 @@ describe.skipIf(!asked)(
               `job-held-step-${step}-${size}-${theme}-${engine}`;
             fresh(true);
             // Held: the person drives; the table the step drew beside its call for help is there.
-            let page = await open(engine, window, theme, JOB);
+            let page = await open(engine, screen, theme, JOB);
             await page
               .getByRole("button", { name: "Message options" })
               .waitFor({ timeout: 20_000 });
@@ -508,7 +508,7 @@ describe.skipIf(!asked)(
             await page.close();
 
             // After a reload: read from the server, the same.
-            page = await open(engine, window, theme, JOB);
+            page = await open(engine, screen, theme, JOB);
             await page.getByText(RESULT).first().waitFor({ timeout: 20_000 });
             await expectSettled(() => endedShows(page)).toEqual(ENDED);
             await styleConversation(page);
@@ -516,7 +516,7 @@ describe.skipIf(!asked)(
             await page.close();
 
             // The main chat: the take over's word has given way to the job's result.
-            page = await open(engine, window, theme, CONVERSATION);
+            page = await open(engine, screen, theme, CONVERSATION);
             await page.getByText(RESULT).first().waitFor({ timeout: 20_000 });
             await expectSettled(async () => ({
               held: await page
