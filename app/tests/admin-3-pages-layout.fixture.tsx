@@ -98,6 +98,26 @@ queryClient.setQueryData(appKeys.list(), [
     source: "catalogue",
     tools: [tool("search_pages", ["b1", "b2"])],
   },
+  // One row of each mark a connector can lead with, beside Gmail's and Notion's brand pictures:
+  // OpenBot's own line glyph, and the initial of a server with no mark at all.
+  {
+    id: "routines",
+    title: "Routines",
+    logo: null,
+    summary: "Schedules",
+    lastError: null,
+    source: "catalogue",
+    tools: [tool("list_routines", ["b1"])],
+  },
+  {
+    id: "e2e-chat",
+    title: "E2E Chat",
+    logo: null,
+    summary: "Chat",
+    lastError: null,
+    source: "catalogue",
+    tools: [tool("send_chat", ["b1"])],
+  },
 ]);
 queryClient.setQueryData(appKeys.catalogue(), [
   { key: "linear", title: "Linear", summary: "Issues", auth: "user-oauth" },

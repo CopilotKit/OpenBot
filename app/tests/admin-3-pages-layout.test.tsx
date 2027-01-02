@@ -7,7 +7,7 @@ import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
-import { style } from "./page-style";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -294,6 +294,33 @@ describe.skipIf(!asked)(
                 // The title starts where the page's words start: the design's 564 at 1440.
                 const titleBox = await look(page, "[data-slot=page-title]");
                 if (!phone) expect(titleBox.x).toBe(564);
+
+                // Every connector's title starts in one column, whatever leads its row: a brand's
+                // picture (Gmail, Notion), a line glyph (Routines) or an initial (E2E Chat). Each
+                // mark takes the one slot the design's glyph takes.
+                if (scene === "organization-connectors") {
+                  const leads = [];
+                  for (const [id, drawn] of [
+                    ["gmail", "img"],
+                    ["notion", "img"],
+                    ["routines", "svg"],
+                    ["e2e-chat", "span"],
+                  ] as const) {
+                    const row = page.getByTestId(`plugin-${id}`);
+                    const media = row.locator("[data-slot=item-media]");
+                    await drawnBox(media.locator(drawn).first());
+                    const mark = await drawnBox(media);
+                    const title = await drawnBox(
+                      row.locator("[data-slot=item-title]"),
+                    );
+                    leads.push({ id, width: mark.width, x: title.x });
+                  }
+                  const [first] = leads;
+                  for (const lead of leads) {
+                    expect(lead.width).toBeCloseTo(first.width, 1);
+                    expect(lead.x).toBeCloseTo(first.x, 1);
+                  }
+                }
               } finally {
                 await page.close();
               }
